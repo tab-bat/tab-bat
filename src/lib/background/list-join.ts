@@ -9,28 +9,23 @@
  *     lists/<list>/join/<id>/reveal.json    the new device: its public key, after the offer
  *     lists/<list>/join/<id>/answer.json    the key, encrypted with what both keys share
  *
- * Each side computes only with what it noted itself (see `sync/join.ts`).
+ * Each side computes only with what it noted itself (see `sync/join.ts`); the steps on the
+ * files are those of the storage join (`sync/join-steps.ts`).
  */
 import { listFolder } from '../lists/event-log';
 import { fromBase64, importRaw, toBase64, exportRaw } from '../sync/format';
-import { parseAs } from '../guards';
+import { compareCode, JOIN_MAX_AGE_MS, newJoinKeys, publicKeyText } from '../sync/join';
 import {
-  isJoinOffer,
-  isJoinRequest,
-  isJoinReveal,
-  commitTo,
-  compareCode,
-  JOIN_MAX_AGE_MS,
-  joinExpired,
-  newJoinKeys,
-  publicKeyText,
-  revealMatches,
-  sealSecret,
-  secretOf,
-  type JoinOffer,
-  type JoinRequest,
-  type JoinReveal,
-} from '../sync/join';
+  answersIn,
+  firstOffer,
+  newRequest,
+  putAnswer,
+  putOffer,
+  putRequest,
+  putReveal,
+  readRequest,
+  revealIn,
+} from '../sync/join-steps';
 import { keyStore, type KeyStore } from '../sync/keystore';
 
 /** The keys of this device; a test passes each device's own. */
@@ -85,11 +80,6 @@ const joinPath = (listId: ListId, id: string) => `${joinFolder(listId)}/${id}`;
 /** What the code is about: this list, this request. */
 const codeContext = (listId: ListId, id: string) => `tab-bat-list-join:${listId}:${id}`;
 
-/** A file of the join, if it has its shape. */
-function parse<T>(text: string | undefined, guard: (value: unknown) => value is T): T | undefined {
-  return text ? parseAs(text, guard) : undefined;
-}
-
 /** The new device: puts its request into every place. */
 export async function requestJoin(
   stores: SyncStore[],
@@ -97,20 +87,10 @@ export async function requestJoin(
   self: { name: string; browser: string },
   vault: KeyStore = ownKeys,
 ): Promise<OutgoingJoin> {
-  const keys = await newJoinKeys();
-  const id = crypto.randomUUID();
-  const request: JoinRequest = {
-    id,
-    commit: await commitTo(await publicKeyText(keys)),
-    name: self.name,
-    browser: self.browser,
-    createdAt: Date.now(),
-  };
+  const { keys, request } = await newRequest(self, Date.now());
+  const { id } = request;
   await vault.saveJoinKeys(id, keys);
-  for (const store of stores) {
-    await store.makeFolders(joinPath(listId, id));
-    await store.put(`${joinPath(listId, id)}/request.json`, JSON.stringify(request));
-  }
+  await putRequest(stores, joinPath(listId, id), request);
   return { id, listId, createdAt: request.createdAt };
 }
 
@@ -147,33 +127,23 @@ export async function followJoin(
   const path = joinPath(join.listId, join.id);
   let { offerPub, from } = join;
   // The first offer seen counts; a later one in its place changes nothing.
-  for (const store of stores) {
-    if (offerPub) break;
-    const offer = parse(await store.get(`${path}/offer.json`).catch(() => undefined), isJoinOffer);
-    if (typeof offer?.pub !== 'string') continue;
+  if (!offerPub) {
+    const offer = await firstOffer(stores, path);
+    if (!offer) return join;
     offerPub = offer.pub;
     from = offer.name;
   }
-  if (!offerPub) return join;
   const ownPub = await publicKeyText(keys);
   if (!join.offerPub) {
     // Noted for good first: if this throws, nothing was shown and the next round starts over.
     await remember({ ...join, offerPub, ...(from ? { from } : {}) });
-    const reveal: JoinReveal = { pub: ownPub };
-    for (const store of stores) {
-      await store.put(`${path}/reveal.json`, JSON.stringify(reveal)).catch(() => undefined);
-    }
+    // A storage location that does not take it now is no reason to stop.
+    await putReveal(stores, path, ownPub).catch(() => undefined);
   }
   const code = await compareCode(ownPub, offerPub, codeContext(join.listId, join.id));
   const now: OutgoingJoin = { ...join, offerPub, ...(from ? { from } : {}), code };
-  for (const store of stores) {
-    // One not made for this device's key is not from the device it compared with.
-    const secret = await secretOf(
-      await store.get(`${path}/answer.json`).catch(() => undefined),
-      keys,
-      offerPub,
-    );
-    if (!secret) continue;
+  // One not made for this device's key is not from the device it compared with.
+  for await (const secret of answersIn(stores, path, keys, offerPub)) {
     let key: CryptoKey;
     try {
       key = await importRaw(fromBase64(secret.key));
@@ -214,19 +184,16 @@ export async function findRequests(
       for (const entry of await store.list(joinFolder(listId)).catch(() => [])) {
         if (!entry.folder || found.has(entry.name)) continue;
         const path = joinPath(listId, entry.name);
-        const request = parse(
-          await store.get(`${path}/request.json`).catch(() => undefined),
-          isJoinRequest,
-        );
-        // Requests of an older version (without the hash) or damaged ones are left alone.
-        if (typeof request?.commit !== 'string' || typeof request.createdAt !== 'number') continue;
-        if (joinExpired(request, now)) {
+        // Damaged ones, those of an older version (without the hash) and answered ones are
+        // left alone.
+        const request = await readRequest(store, path, now);
+        if (request === 'expired') {
           await store.delete(path).catch(() => undefined);
           // An offer this device made for it goes too.
           await vault.clearJoinKeys(`offer:${entry.name}`).catch(() => undefined);
           continue;
         }
-        if (await store.get(`${path}/answer.json`).catch(() => undefined)) continue;
+        if (!request) continue;
         found.set(entry.name, {
           id: entry.name,
           listId,
@@ -249,16 +216,8 @@ export async function offerJoin(
   vault: KeyStore = ownKeys,
 ): Promise<void> {
   const keys = await newJoinKeys();
-  const offer: JoinOffer = { pub: await publicKeyText(keys), name, createdAt: Date.now() };
   await vault.saveJoinKeys(`offer:${join.id}`, keys);
-  let put = false;
-  for (const store of stores) {
-    const path = joinPath(join.listId, join.id);
-    if (!(await store.get(`${path}/request.json`).catch(() => undefined))) continue;
-    await store.put(`${path}/offer.json`, JSON.stringify(offer));
-    put = true;
-  }
-  if (!put) throw new Error('gone');
+  await putOffer(stores, joinPath(join.listId, join.id), keys, name, Date.now());
 }
 
 /**
@@ -272,21 +231,13 @@ export async function revealOf(
 ): Promise<{ revealPub: string; code: string } | undefined> {
   const keys = await vault.loadJoinKeys(`offer:${join.id}`);
   if (!keys) return undefined;
-  for (const store of stores) {
-    const path = joinPath(join.listId, join.id);
-    const reveal = parse(
-      await store.get(`${path}/reveal.json`).catch(() => undefined),
-      isJoinReveal,
-    );
-    if (!reveal || !(await revealMatches(join.commit, reveal.pub))) continue;
-    const code = await compareCode(
-      reveal.pub,
-      await publicKeyText(keys),
-      codeContext(join.listId, join.id),
-    );
-    return { revealPub: reveal.pub, code };
-  }
-  return undefined;
+  return revealIn(
+    stores,
+    joinPath(join.listId, join.id),
+    join.commit,
+    keys,
+    codeContext(join.listId, join.id),
+  );
 }
 
 /**
@@ -302,15 +253,10 @@ export async function approveJoin(
   const key = await vault.loadListKey(join.listId);
   const raw = key ? await exportRaw(key) : undefined;
   if (!keys || !raw || !join.revealPub || !join.code) throw new Error('no-key');
-  const answer = await sealSecret(keys, join.revealPub, {
+  await putAnswer(stores, joinPath(join.listId, join.id), keys, join.revealPub, {
     key: toBase64(raw),
     keyCheck: '',
     encryption: 'key',
   });
-  for (const store of stores) {
-    const path = joinPath(join.listId, join.id);
-    if (!(await store.get(`${path}/request.json`).catch(() => undefined))) continue;
-    await store.put(`${path}/answer.json`, JSON.stringify(answer));
-  }
   await vault.clearJoinKeys(`offer:${join.id}`).catch(() => undefined);
 }
