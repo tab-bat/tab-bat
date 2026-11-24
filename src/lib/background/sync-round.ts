@@ -221,6 +221,9 @@ export async function syncRound(
     read = places.length > 0;
     // Packs that wait (a gap, one that does not open): said, not hidden.
     if (lists.waiting().length > 0) errors.lists = t.background.listPacksWaiting;
+    // A list that failed: said; the others went on.
+    const [failed] = lists.listErrors().values();
+    if (failed !== undefined) errors.lists ??= failed;
     // A place that failed: said with its name; the others went on.
     for (const [placeId, message] of lists.placeErrors()) {
       const target = placeId as SyncTarget | 'server';

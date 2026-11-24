@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type NodeId, type TabNode, type TreeNode, type WindowNode } from '../tree/types';
+import { isRoomEvent } from '../guards';
 import {
+  aheadOf,
   applyEvents,
   Clock,
+  MAX_AHEAD_MS,
   diffEvents,
   emptyState,
   materialize,
@@ -292,6 +295,23 @@ describe('the clock and newer versions', () => {
       expect(next > last).toBe(true);
       last = next;
     }
+  });
+
+  it('a time far ahead of this clock does not move it; its next time stays valid', () => {
+    const now = 1_700_000_000_000;
+    const clock = new Clock('me', () => now);
+    clock.see('9999999999999:9999:evil');
+    clock.see(`${now + 2 * MAX_AHEAD_MS}:0000:evil`);
+    const next = clock.tick();
+    expect(next.startsWith(`${now}:`)).toBe(true);
+    expect(isRoomEvent({ node: 'n', hlc: next, deleted: true })).toBe(true);
+    // Up to the bound it follows, and what it makes after that is still valid.
+    clock.see(`${now + MAX_AHEAD_MS}:0005:other`);
+    const after = clock.tick();
+    expect(after > `${now + MAX_AHEAD_MS}:0005:other`).toBe(true);
+    expect(isRoomEvent({ node: 'n', hlc: after, deleted: true })).toBe(true);
+    expect(aheadOf(after, now)).toBe(false);
+    expect(aheadOf(`${now + MAX_AHEAD_MS + 1}:0000:x`, now)).toBe(true);
   });
 
   it('a kind of node this version does not know stays out of the tree, and is not deleted', () => {

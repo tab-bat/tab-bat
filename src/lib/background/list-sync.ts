@@ -138,6 +138,8 @@ export interface ListSync {
   waiting(): ListId[];
   /** Places that failed in the last round, with why. */
   placeErrors(): ReadonlyMap<string, string>;
+  /** Lists that failed in the last round (the others went on), with why. */
+  listErrors(): ReadonlyMap<ListId, string>;
   /** The read-only lists as last read. */
   passive(): RemoteTree[];
   /** The devices using the places, as last read. */
@@ -174,6 +176,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   const records = new Map<ListId, ListRecord>();
   /** Places that failed in the last round, with why: the others went on. */
   let placeErrors = new Map<string, string>();
+  /** Lists that failed in the last round, with why. */
+  let listErrors = new Map<ListId, string>();
   const placeError = (place: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!placeErrors.has(place)) deps.log('list-place-error', { place, message });
@@ -479,6 +483,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     lastPlaces = [...knownPlaces.values()];
     // Errors of this round only, from its first write on.
     placeErrors = new Map();
+    listErrors = new Map();
     lastSelf = self;
     lastKey = key;
     if (places.length === 0) return false;
@@ -676,156 +681,174 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const loggedWaits = new Set<string>();
     const reading = new Set<ListId>();
     for (const list of sendable) {
-      if (unsure.has(list.id)) continue;
-      // Locked here: its key no longer fits; nothing in or out until it does.
-      if (lockedIds.has(list.id)) continue;
-      const listKey = await keyOf(list, key);
-      // Private, and its key not here (yet): it waits.
-      if (list.private && !listKey) continue;
-      const seal = sealWith(listKey);
-      const status = deps.statusOf(list.id);
-      if (status === 'unloaded') {
-        passive.delete(list.id);
-        continue;
-      }
-      // Read here (active or read only): said in the note, for tidying up.
-      reading.add(list.id);
-      const current = await record(list.id, member, places);
-      if (current.member !== member) {
-        current.member = member;
-        current.seq = 0;
-        for (const place of places) {
-          current.seq = Math.max(
-            current.seq,
-            await place.log.lastSeq(list.id, member).catch(() => 0),
-          );
-        }
-        const before = current.seq;
-        await restart(current, seal);
-        // Packs this device wrote under this id before: not in the state, so read.
-        if (before > 0) current.ownBefore = before;
-      }
-      // Once after 0.42.1: a snapshot right away, so that gaps before whole-state packs of
-      // 0.41/0.42 get covered on the devices that wait at them.
-      if ((current.snapshotFix ?? 0) < 1) {
-        current.packsSince = Math.max(current.packsSince ?? 0, SNAPSHOT_AFTER_PACKS);
-        current.snapshotFix = 1;
-      }
-      // A place back after a key change elsewhere is emptied first; one still to be
-      // emptied is left out of reading and writing.
-      if (current.clearPending?.length) await clearWhatIsDue(current, places, list, key);
-      const ready = places.filter((place) => !current.clearPending?.includes(place.id));
-      const active = status === 'active';
-      // Loaded again: what came in meanwhile goes into the tree.
-      const loadedNow = active && !current.active;
-      if (loadedNow) current.fresh = true;
-      current.active = active;
-      const clock = clockFor(current);
-      const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
-      const pulled = await pull(
-        current,
-        ready,
-        seal,
-        clock,
-        (place, blocked) => {
-          if (!waitingNow.has(place)) waitingNow.set(place, new Set());
-          waitingNow.get(place)!.add(list.id);
-          // Once per round and device: which list, which device (shortened id), where it
-          // waits and why. Ids and numbers only, nothing of the content.
-          const key = `${list.id}|${place}|${blocked.member}`;
-          if (loggedWaits.has(key)) return;
-          loggedWaits.add(key);
-          deps.log('list-pack-waiting', {
-            list: list.id.slice(0, 8),
-            place,
-            member: blocked.member.slice(0, 8),
-            own: blocked.member === member,
-            why: blocked.why,
-            at: blocked.at,
-            found: blocked.found,
-            ...(blocked.reason ? { reason: blocked.reason } : {}),
-            private: Boolean(list.private),
-          });
-        },
-        placeError,
-        gone,
-      );
-      // Still loaded and still here, checked in the queue itself: hidden, unloaded or left
-      // while reading, the list would look emptied, and that would go out as deleted.
-      const stillHere = () =>
-        deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
-      if (active) {
-        passive.delete(list.id);
-        // As read, before it meets the tree: kept if the tree cannot be saved.
-        const unexchanged = structuredClone(current);
-        const { value: result, saved } = await deps.inQueueSaved((tree) =>
-          stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
-        );
-        if (!result) {
-          deps.log('list-round-skipped', { list: list.id });
-          if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
+      try {
+        if (unsure.has(list.id)) continue;
+        // Locked here: its key no longer fits; nothing in or out until it does.
+        if (lockedIds.has(list.id)) continue;
+        const listKey = await keyOf(list, key);
+        // Private, and its key not here (yet): it waits.
+        if (list.private && !listKey) continue;
+        const seal = sealWith(listKey);
+        const status = deps.statusOf(list.id);
+        if (status === 'unloaded') {
+          passive.delete(list.id);
           continue;
         }
-        const { applied, events } = result;
-        if (applied) deps.follow(applied);
-        if (!saved) {
-          // The tree is not in the database: the record stays as it was before the exchange
-          // (to be taken into the tree again), and nothing goes out. Stored with the new
-          // `known`, a stop now would leave the old tree beside it, and the next round would
-          // send what came from elsewhere as deleted here.
-          unexchanged.fresh = true;
-          records.set(list.id, unexchanged);
-          await recordDb.save(unexchanged);
-          deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
-          continue;
+        // Read here (active or read only): said in the note, for tidying up.
+        reading.add(list.id);
+        const current = await record(list.id, member, places);
+        if (current.member !== member) {
+          current.member = member;
+          current.seq = 0;
+          for (const place of places) {
+            current.seq = Math.max(
+              current.seq,
+              await place.log.lastSeq(list.id, member).catch(() => 0),
+            );
+          }
+          const before = current.seq;
+          await restart(current, seal);
+          // Packs this device wrote under this id before: not in the state, so read.
+          if (before > 0) current.ownBefore = before;
         }
-        // Noted before it goes out, and again after: a stop in between loses no number.
-        await recordDb.save(current);
-        try {
-          await push(current, ready, seal, events, configured, placeError);
-        } finally {
-          await recordDb.save(current);
+        // Once after 0.42.1: a snapshot right away, so that gaps before whole-state packs of
+        // 0.41/0.42 get covered on the devices that wait at them.
+        if ((current.snapshotFix ?? 0) < 1) {
+          current.packsSince = Math.max(current.packsSince ?? 0, SNAPSHOT_AFTER_PACKS);
+          current.snapshotFix = 1;
         }
-        changed ||= pulled || events.length > 0;
-      } else if (pulled || !passive.has(list.id)) {
-        passive.set(list.id, {
-          folder: `list:${list.id}`,
-          machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
-          writtenAt: Date.now(),
-          nodes: [...materialize(current.state).values()].map(localNode),
-        });
-        changed = true;
-      } else {
-        // Renamed (here or elsewhere): the read-only list shows its new name (0.35.4).
-        const shown = passive.get(list.id)!;
-        if (shown.machine.name !== list.name) {
-          passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
-          changed = true;
-        }
-      }
-      // Now and then the whole state as a snapshot; what all devices have then goes.
-      if (snapshotDue(current, Date.now())) {
-        // Not written: said, and nothing tidied away this round.
-        const written = await writeSnapshots(current, ready, seal, Date.now()).then(
-          () => true,
-          (error: unknown) => {
-            deps.log('list-snapshot-error', {
+        // A place back after a key change elsewhere is emptied first; one still to be
+        // emptied is left out of reading and writing.
+        if (current.clearPending?.length) await clearWhatIsDue(current, places, list, key);
+        const ready = places.filter((place) => !current.clearPending?.includes(place.id));
+        const active = status === 'active';
+        // Loaded again: what came in meanwhile goes into the tree.
+        const loadedNow = active && !current.active;
+        if (loadedNow) current.fresh = true;
+        current.active = active;
+        const clock = clockFor(current);
+        const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
+        const heldBefore = current.ahead?.length ?? 0;
+        const pulled = await pull(
+          current,
+          ready,
+          seal,
+          clock,
+          (place, blocked) => {
+            if (!waitingNow.has(place)) waitingNow.set(place, new Set());
+            waitingNow.get(place)!.add(list.id);
+            // Once per round and device: which list, which device (shortened id), where it
+            // waits and why. Ids and numbers only, nothing of the content.
+            const key = `${list.id}|${place}|${blocked.member}`;
+            if (loggedWaits.has(key)) return;
+            loggedWaits.add(key);
+            deps.log('list-pack-waiting', {
               list: list.id.slice(0, 8),
-              message: error instanceof Error ? error.name : 'error',
+              place,
+              member: blocked.member.slice(0, 8),
+              own: blocked.member === member,
+              why: blocked.why,
+              at: blocked.at,
+              found: blocked.found,
+              ...(blocked.reason ? { reason: blocked.reason } : {}),
+              private: Boolean(list.private),
             });
-            return false;
           },
+          placeError,
+          gone,
         );
-        if (written) {
-          await pruneCovered(list.id, ready, readersOf(devices, list.id, member), seal);
+        // Stamped too far ahead of this device's clock: held, said (how many, not what).
+        const heldNow = (current.ahead?.length ?? 0) - heldBefore;
+        if (heldNow > 0) {
+          deps.log('list-events-ahead', { list: list.id.slice(0, 8), count: heldNow });
         }
+        // Still loaded and still here, checked in the queue itself: hidden, unloaded or left
+        // while reading, the list would look emptied, and that would go out as deleted.
+        const stillHere = () =>
+          deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
+        if (active) {
+          passive.delete(list.id);
+          // As read, before it meets the tree: kept if the tree cannot be saved.
+          const unexchanged = structuredClone(current);
+          const { value: result, saved } = await deps.inQueueSaved((tree) =>
+            stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
+          );
+          if (!result) {
+            deps.log('list-round-skipped', { list: list.id });
+            if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
+            continue;
+          }
+          const { applied, events } = result;
+          if (applied) deps.follow(applied);
+          if (!saved) {
+            // The tree is not in the database: the record stays as it was before the exchange
+            // (to be taken into the tree again), and nothing goes out. Stored with the new
+            // `known`, a stop now would leave the old tree beside it, and the next round would
+            // send what came from elsewhere as deleted here.
+            unexchanged.fresh = true;
+            records.set(list.id, unexchanged);
+            await recordDb.save(unexchanged);
+            deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
+            continue;
+          }
+          // Noted before it goes out, and again after: a stop in between loses no number.
+          await recordDb.save(current);
+          try {
+            await push(current, ready, seal, events, configured, placeError);
+          } finally {
+            await recordDb.save(current);
+          }
+          changed ||= pulled || events.length > 0;
+        } else if (pulled || !passive.has(list.id)) {
+          passive.set(list.id, {
+            folder: `list:${list.id}`,
+            machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
+            writtenAt: Date.now(),
+            nodes: [...materialize(current.state).values()].map(localNode),
+          });
+          changed = true;
+        } else {
+          // Renamed (here or elsewhere): the read-only list shows its new name (0.35.4).
+          const shown = passive.get(list.id)!;
+          if (shown.machine.name !== list.name) {
+            passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
+            changed = true;
+          }
+        }
+        // Now and then the whole state as a snapshot; what all devices have then goes.
+        if (snapshotDue(current, Date.now())) {
+          // Not written: said, and nothing tidied away this round.
+          const written = await writeSnapshots(current, ready, seal, Date.now()).then(
+            () => true,
+            (error: unknown) => {
+              deps.log('list-snapshot-error', {
+                list: list.id.slice(0, 8),
+                message: error instanceof Error ? error.name : 'error',
+              });
+              return false;
+            },
+          );
+          if (written) {
+            await pruneCovered(list.id, ready, readersOf(devices, list.id, member), seal);
+          }
+        }
+        // Left or deleted meanwhile: its record goes, it is not written back.
+        if (!deps.lists().some((l) => l.id === list.id)) {
+          await forget(list.id);
+          continue;
+        }
+        await recordDb.save(current);
+      } catch (error) {
+        // One list that cannot be synced (something in its state or a step that throws) stops
+        // only itself: the other lists, the device notes and the joins go on. Its record is
+        // taken again as saved, so that the next round tries it from there.
+        records.delete(list.id);
+        listErrors.set(list.id, error instanceof Error ? error.message : String(error));
+        deps.log('list-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
       }
-      // Left or deleted meanwhile: its record goes, it is not written back.
-      if (!deps.lists().some((l) => l.id === list.id)) {
-        await forget(list.id);
-        continue;
-      }
-      await recordDb.save(current);
     }
     for (const id of [...passive.keys()]) {
       if (!roundLists.some((l) => l.id === id)) passive.delete(id);
@@ -1108,6 +1131,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     round,
     waiting: () => [...allWaiting()],
     placeErrors: () => placeErrors,
+    listErrors: () => listErrors,
     passive: () => [...passive.values()],
     devices: () => devices,
     activity: async () =>

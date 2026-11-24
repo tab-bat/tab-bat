@@ -41,6 +41,7 @@ function fakeLists() {
   const rounds: { places: string[]; configured?: readonly string[] }[] = [];
   let waiting: string[] = [];
   let placeErrors = new Map<string, string>();
+  let listErrors = new Map<string, string>();
   let fails: Error | undefined;
   const lists = {
     round: (
@@ -54,6 +55,7 @@ function fakeLists() {
     },
     waiting: () => waiting,
     placeErrors: () => placeErrors,
+    listErrors: () => listErrors,
     passive: () => [],
   } as unknown as ListSync;
   return {
@@ -61,6 +63,7 @@ function fakeLists() {
     rounds,
     setWaiting: (ids: string[]) => (waiting = ids),
     setPlaceErrors: (errors: Map<string, string>) => (placeErrors = errors),
+    setListErrors: (errors: Map<string, string>) => (listErrors = errors),
     failWith: (error: Error) => (fails = error),
   };
 }
@@ -240,6 +243,14 @@ describe('sync round: places, backups and status', () => {
     await syncRound(t.deps, settings());
     expect(t.status().errors?.lists).toBeDefined();
     expect(t.status().errors?.local).toBe('broken');
+  });
+
+  it('a list that failed is said; the round read the others', async () => {
+    const t = setup();
+    t.lists.setListErrors(new Map([['list-1', 'cannot be read']]));
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBe('cannot be read');
+    expect(t.status().lastFetch).toBeDefined();
   });
 
   it('the lists failing is said, and the round still ends with a status', async () => {

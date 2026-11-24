@@ -3,7 +3,7 @@
  * Typed only by a cast, a wrong shape would go on as if it were right; checked here, what
  * does not fit is left out (and the caller says so once) instead of stopping a list.
  */
-import type { RoomEvent } from './shared/crdt';
+import { HLC_FORM, inheritedName, type RoomEvent } from './shared/crdt';
 import type { Presence } from './shared/presence';
 import type { ListMeta } from './lists/registry';
 import { isListId } from './tree/types';
@@ -19,8 +19,12 @@ const isStrings = (value: unknown): value is string[] =>
 /** A change of one node: node id, time stamp, and only fields, place or deletion. */
 export function isRoomEvent(value: unknown): value is RoomEvent {
   if (!isRecord(value) || !isString(value.node) || value.node === '') return false;
-  if (!isString(value.hlc) || !/^\d{13}:\d{4}:/.test(value.hlc)) return false;
-  if (value.fields !== undefined && !isRecord(value.fields)) return false;
+  if (!isString(value.hlc) || !HLC_FORM.test(value.hlc)) return false;
+  if (value.fields !== undefined) {
+    if (!isRecord(value.fields)) return false;
+    // A field name every object has would find what objects inherit: never a field.
+    if (Object.keys(value.fields).some(inheritedName)) return false;
+  }
   if (value.place !== undefined) {
     const place = value.place;
     if (!isRecord(place) || !isString(place.parent)) return false;

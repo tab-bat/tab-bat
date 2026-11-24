@@ -70,6 +70,11 @@ export interface ListRecord {
    * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
    */
   waitingSince?: Record<string, Record<string, number>>;
+  /**
+   * Events read whose time is further ahead of this device's clock than `MAX_AHEAD_MS`: not
+   * in the state yet, taken in once their time comes (at most `MAX_HELD_AHEAD`).
+   */
+  ahead?: RoomEvent[];
 }
 
 export function newListRecord(listId: ListId, member: string): ListRecord {
@@ -97,6 +102,57 @@ export interface Seal {
   seal(events: RoomEvent[], context?: string): Promise<string>;
   /** Throws if the pack cannot be opened (another key, or made for something else). */
   open(data: string, context?: string): Promise<RoomEvent[]>;
+}
+
+/**
+ * How many events far ahead a record holds. A device whose clock is ahead by more than a day
+ * is rare; more than this are left out (and said in the log) so that made-up ones cannot
+ * make the record grow without end.
+ */
+export const MAX_HELD_AHEAD = 1000;
+
+/**
+ * Takes events read from a place into the state. One stamped further ahead than this
+ * device's clock allows is held, not applied and not seen by the clock: else a single
+ * made-up stamp would win against every change made here after it, for good. Gives whether
+ * the state changed.
+ */
+function takeIn(record: ListRecord, events: RoomEvent[], clock: Clock): boolean {
+  const fit: RoomEvent[] = [];
+  for (const event of events) {
+    if (clock.ahead(event.hlc)) hold(record, event);
+    else fit.push(event);
+  }
+  for (const event of fit) clock.see(event.hlc);
+  return applyEvents(record.state, fit);
+}
+
+function hold(record: ListRecord, event: RoomEvent): void {
+  const held = record.ahead ?? [];
+  const same = (other: RoomEvent) =>
+    other.node === event.node &&
+    other.hlc === event.hlc &&
+    Boolean(other.deleted) === Boolean(event.deleted);
+  if (held.some(same) || held.length >= MAX_HELD_AHEAD) return;
+  record.ahead = [...held, event];
+}
+
+/** Held events whose time has come go into the state. Gives whether the state changed. */
+function release(record: ListRecord, clock: Clock): boolean {
+  if (!record.ahead) return false;
+  const due = record.ahead.filter((event) => !clock.ahead(event.hlc));
+  if (due.length === 0) return false;
+  const rest = record.ahead.filter((event) => clock.ahead(event.hlc));
+  if (rest.length > 0) record.ahead = rest;
+  else delete record.ahead;
+  for (const event of due) clock.see(event.hlc);
+  applyEvents(record.state, due);
+  return true;
+}
+
+/** Everything this record has: the state's events and those held until their time. */
+function everything(record: ListRecord): RoomEvent[] {
+  return [...stateEvents(record.state), ...(record.ahead ?? [])];
 }
 
 /** A clock that comes after every time in the state. */
@@ -143,7 +199,7 @@ export async function pull(
   gone: ReadonlySet<string> = new Set(),
   now: number = Date.now(),
 ): Promise<boolean> {
-  let pulled = false;
+  let pulled = release(record, clock);
   for (const place of places) {
     try {
       if (await pullPlace(record, place, seal, clock, onBlocked, gone, now)) pulled = true;
@@ -185,7 +241,7 @@ async function pullPlace(
       record.cursors[place.id] = {};
       record.sent[place.id] = there;
       // With their own times: nothing deleted comes back, nothing newer is overwritten.
-      const events = stateEvents(record.state);
+      const events = everything(record);
       if (events.length > 0) {
         record.seq = Math.max(record.seq, there) + 1;
         record.packs.push({
@@ -218,9 +274,7 @@ async function pullPlace(
   const takeAnyway = async (pack: Pack) => {
     if (!pastBound(pack.member)) return;
     try {
-      const events = await open(pack);
-      for (const event of events) clock.see(event.hlc);
-      if (applyEvents(record.state, events)) pulled = true;
+      if (takeIn(record, await open(pack), clock)) pulled = true;
     } catch {
       // Does not open (yet): it stays held like the one waited at.
     }
@@ -260,9 +314,8 @@ async function pullPlace(
     }
     try {
       const events = await open(pack);
-      for (const event of events) clock.see(event.hlc);
       // Its own pack read again changes nothing: then nothing came in.
-      if (applyEvents(record.state, events) || !own) {
+      if (takeIn(record, events, clock) || !own) {
         pulled = true;
         record.packsSince = (record.packsSince ?? 0) + 1;
       }
@@ -347,8 +400,7 @@ async function fillFromSnapshot(
     } catch {
       continue;
     }
-    for (const event of events) clock.see(event.hlc);
-    applyEvents(record.state, events);
+    takeIn(record, events, clock);
     filled = true;
     for (const [member] of covers) {
       done[member] = Math.max(done[member] ?? 0, file.cursor[member] ?? 0);
@@ -484,7 +536,7 @@ export async function push(
     return sent < record.seq && first > sent + 1;
   });
   if (behindGap) {
-    const all = stateEvents(record.state);
+    const all = everything(record);
     if (all.length > 0) {
       record.seq += 1;
       record.packs.push({
@@ -524,7 +576,7 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   // Its packs from before went out with the old key and are gone: nothing to wait for.
   delete record.ownBefore;
   delete record.waitingSince;
-  const events = stateEvents(record.state);
+  const events = everything(record);
   if (events.length > 0) {
     record.seq += 1;
     record.packs.push({
@@ -618,7 +670,7 @@ export async function writeSnapshots(
   seal: Seal,
   now: number,
 ): Promise<void> {
-  const events = stateEvents(record.state);
+  const events = everything(record);
   for (const place of places) {
     const read = record.cursors[place.id] ?? {};
     const sent = record.sent[place.id] ?? 0;
@@ -693,8 +745,7 @@ async function startFromSnapshot(
   for (const file of files) {
     try {
       const events = await seal.open(file.data, snapshotContext(record.listId, file));
-      for (const event of events) clock.see(event.hlc);
-      applyEvents(record.state, events);
+      takeIn(record, events, clock);
       record.cursors[place.id] = { ...file.cursor };
       return true;
     } catch {

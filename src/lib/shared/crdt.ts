@@ -23,6 +23,22 @@ import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
 /** `wwwwwwwwwwwww:cccc:member`, comparable as text. */
 export type Hlc = string;
 
+/** The form of a time stamp: what `format` makes and what is taken in from elsewhere. */
+export const HLC_FORM = /^\d{13}:\d{4}:/;
+
+/**
+ * How far a time from elsewhere may be ahead of this device's clock. A time further ahead
+ * does not move the clock (else one stamp from the far future would make every later change
+ * here lose against it, or push the clock past what a stamp can hold), and its event waits
+ * until its time comes.
+ */
+export const MAX_AHEAD_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a time is further ahead of `now` than `MAX_AHEAD_MS`. */
+export function aheadOf(hlc: Hlc, now: number): boolean {
+  return parse(hlc)[0] > now + MAX_AHEAD_MS;
+}
+
 export class Clock {
   private last = 0;
   private counter = 0;
@@ -49,8 +65,17 @@ export class Clock {
     return format(this.last, this.counter, this.member);
   }
 
-  /** Takes note of a time from elsewhere, so that the next tick comes after it. */
+  /** Whether a time is too far ahead of this clock to be taken (`MAX_AHEAD_MS`). */
+  ahead(hlc: Hlc): boolean {
+    return aheadOf(hlc, this.now());
+  }
+
+  /**
+   * Takes note of a time from elsewhere, so that the next tick comes after it. A time too far
+   * ahead of this clock is not taken: one made-up stamp must not move it arbitrarily far.
+   */
   see(hlc: Hlc): void {
+    if (this.ahead(hlc)) return;
     const [wall, counter] = parse(hlc);
     if (wall > this.last || (wall === this.last && counter > this.counter)) {
       this.last = wall;
@@ -68,6 +93,15 @@ function format(wall: number, counter: number, member: string): Hlc {
 function parse(hlc: Hlc): [number, number] {
   const [wall = '0', counter = '0'] = hlc.split(':');
   return [Number(wall), Number(counter)];
+}
+
+/**
+ * A field name every object already has (`__proto__`, `constructor`, `toString` …). Looked
+ * up on a plain object it would find what the object inherits, not a field: such a name is
+ * never a field.
+ */
+export function inheritedName(key: string): boolean {
+  return key in Object.prototype;
 }
 
 // --- Events and state ---------------------------------------------------------------------
@@ -197,6 +231,7 @@ export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): bool
       changed = true;
     }
     for (const [key, value] of Object.entries(event.fields ?? {})) {
+      if (inheritedName(key)) continue;
       if (newer(event.hlc, node.fields[key]?.hlc)) {
         node.fields[key] = { value, hlc: event.hlc };
         changed = true;
@@ -237,6 +272,7 @@ export function materialize(state: RoomState): Map<NodeId, SharedNode> {
     const fields: Record<string, unknown> = {};
     const type = node.fields.type?.value;
     for (const [key, stamped] of Object.entries(node.fields)) {
+      if (inheritedName(key)) continue;
       if (stamped.value === undefined || stamped.value === null) continue;
       // A value of the wrong type (another device's bug, made up) counts as not set.
       if (fieldFits(type, key, stamped.value)) fields[key] = stamped.value;

@@ -49,6 +49,46 @@ describe('data from outside is checked', () => {
     expect(tab.future).toEqual({ x: 1 });
   });
 
+  it('field names every object has: the event is left out, nothing throws', () => {
+    const base = { node: 't', hlc: at(1), place: { parent: 'root', after: null } };
+    for (const name of ['hasOwnProperty', 'toString', 'constructor', '__proto__', 'valueOf']) {
+      // As it arrives: parsed from text, so `__proto__` is a field of its own.
+      const event: unknown = JSON.parse(
+        JSON.stringify({ ...base, fields: { type: 'tab', url: 'https://a' } }).replace(
+          '"url"',
+          `"${name}":1,"url"`,
+        ),
+      );
+      expect(isRoomEvent(event), name).toBe(false);
+    }
+    expect(roomEvents([{ ...base, fields: { type: 'tab' } }]).dropped).toBe(0);
+  });
+
+  it('a kind or field name every object has does not stop the tree being built', () => {
+    const state = emptyState();
+    // Straight into the state, past the guard (as an older version may have saved it).
+    const fields: Record<string, unknown> = JSON.parse(
+      '{"type":"tab","url":"https://a","hasOwnProperty":1,"toString":"x","constructor":2,"__proto__":{"url":5}}',
+    );
+    applyEvents(state, [
+      { node: 't', hlc: at(1), fields, place: { parent: 'root', after: null } },
+      { node: 'c', hlc: at(2), fields: { type: 'constructor', name: 'x' } },
+      { node: 's', hlc: at(3), fields: { type: 'toString', text: 'x' } },
+    ]);
+    let shared: ReturnType<typeof materialize> | undefined;
+    expect(() => (shared = materialize(state))).not.toThrow();
+    const tab = shared!.get('t')!;
+    expect(tab.url).toBe('https://a');
+    expect(Object.hasOwn(tab, 'hasOwnProperty')).toBe(false);
+    expect(Object.hasOwn(tab, 'constructor')).toBe(false);
+    expect(Object.getPrototypeOf(tab)).toBe(Object.prototype);
+  });
+
+  it('a time stamp that the clock could never make is left out', () => {
+    const good = { node: 'n', hlc: at(1), fields: { type: 'note' } };
+    expect(isRoomEvent({ ...good, hlc: '10000000000000:0000:dev' })).toBe(false);
+  });
+
   it('device notes, list descriptions and join files', () => {
     const note = { name: 'A', browser: 'Chrome', app: '1', seenAt: 1, open: ['w'], lists: ['l'] };
     expect(isPresence(note)).toBe(true);

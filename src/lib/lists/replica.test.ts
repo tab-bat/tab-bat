@@ -4,6 +4,7 @@ import { listView } from './list-tree';
 import {
   clockFor,
   exchange,
+  MAX_HELD_AHEAD,
   newListRecord,
   pull,
   pruneCovered,
@@ -16,7 +17,7 @@ import {
   type Place,
   type Seal,
 } from './replica';
-import type { RoomEvent } from '../shared/crdt';
+import { Clock, MAX_AHEAD_MS, type RoomEvent } from '../shared/crdt';
 import { Tree } from '../tree/tree';
 import { isOpen, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '../tree/types';
 
@@ -1250,5 +1251,64 @@ describe('no pack is passed over', () => {
     expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
     expect(b.record.cursors.folder?.a).toBe(3);
     expect(b.record.waitingSince).toBeUndefined();
+  });
+});
+
+describe('a time stamp far ahead of this device', () => {
+  const windowAt = (node: string, hlc: string, name: string): RoomEvent => ({
+    node,
+    hlc,
+    fields: { type: 'window', name },
+    place: { parent: ROOT_ID, after: null },
+  });
+
+  it('is held, does not move the clock, and is taken in once its time comes', async () => {
+    const folder = new MemoryStore();
+    const log = new FileLog(folder);
+    const places = [{ id: 'folder', log }];
+    const now = Date.now();
+    const later = `${now + 2 * MAX_AHEAD_MS}:0000:x`;
+    await log.append('s', 'x', [
+      {
+        seq: 1,
+        data: JSON.stringify([
+          windowAt('later', later, 'Later'),
+          windowAt('now', `${now}:0000:x`, 'Now'),
+        ]),
+      },
+    ]);
+    const b = new Device('b', places);
+    await b.round();
+    expect(b.tree.get('later')).toBeUndefined();
+    expect(b.tree.get('now')).toBeDefined();
+    expect(b.record.ahead?.map((event) => event.node)).toEqual(['later']);
+    // Its next change is stamped as now, not after the far time.
+    expect(clockFor(b.record).tick() < `${now + MAX_AHEAD_MS}`).toBe(true);
+    // Held, it is in this device's snapshot: a device starting from it holds it too.
+    await writeSnapshots(b.record, places, plain, 1);
+    const snapshot = (await log.readSnapshots('s')).find((file) => file.member === 'b')!;
+    const inSnapshot = JSON.parse((JSON.parse(snapshot.data) as { data: string }).data);
+    expect((inSnapshot as RoomEvent[]).some((event) => event.hlc === later)).toBe(true);
+    // Its time comes: in the tree.
+    const clock = new Clock('b', () => now + MAX_AHEAD_MS + 1);
+    const pulled = await pull(b.record, places, plain, clock);
+    expect(pulled).toBe(true);
+    exchange(b.record, b.tree, clock, pulled);
+    expect(b.tree.get('later')).toBeDefined();
+    expect(b.record.ahead).toBeUndefined();
+  });
+
+  it('holds only so many; the rest is left out', async () => {
+    const folder = new MemoryStore();
+    const log = new FileLog(folder);
+    const places = [{ id: 'folder', log }];
+    const far = Date.now() + 2 * MAX_AHEAD_MS;
+    const events = Array.from({ length: MAX_HELD_AHEAD + 5 }, (_, i) =>
+      windowAt(`w${i}`, `${far + i}:0000:x`, 'Later'),
+    );
+    await log.append('s', 'x', [{ seq: 1, data: JSON.stringify(events) }]);
+    const b = new Device('b', places);
+    await b.round();
+    expect(b.record.ahead).toHaveLength(MAX_HELD_AHEAD);
   });
 });

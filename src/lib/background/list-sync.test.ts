@@ -42,6 +42,8 @@ function setup({ secret = false } = {}) {
   const store = new MemoryStore();
   const log = new FileLog(store);
   let onRead: (() => void) | undefined;
+  let failNextExchange = false;
+  const logged: string[] = [];
   const place: ListPlace = {
     id: 'folder',
     store,
@@ -63,7 +65,13 @@ function setup({ secret = false } = {}) {
   };
   const sync = createListSync({
     inQueue: (step) => Promise.resolve(step(tree)),
-    inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
+    inQueueSaved: (step) => {
+      if (failNextExchange) {
+        failNextExchange = false;
+        return Promise.reject(new Error('cannot be read'));
+      }
+      return Promise.resolve({ value: step(tree), saved: true });
+    },
     follow: () => undefined,
     lists: () => lists,
     setLists: (next) => {
@@ -86,7 +94,7 @@ function setup({ secret = false } = {}) {
       return Promise.resolve();
     },
     renameList: () => Promise.resolve(),
-    log: () => undefined,
+    log: (event) => logged.push(event),
     onDevices: () => undefined,
     onJoinRequest: () => undefined,
     onSharedId: () => (sharedIds += 1),
@@ -114,6 +122,8 @@ function setup({ secret = false } = {}) {
     sent,
     setLists: (next: ListInfo[]) => (lists = next),
     whileReading: (step: () => void) => (onRead = step),
+    failNextExchange: () => (failNextExchange = true),
+    logged,
   };
 }
 
@@ -142,6 +152,25 @@ describe('a list parked or left during a round', () => {
     await a.sync.round([a.place], undefined, device);
     expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
     expect(await loadRecord(LIST)).toBeUndefined();
+  });
+});
+
+describe('a list that fails', () => {
+  it('stops only itself: the next list still syncs, and it is tried again next round', async () => {
+    const a = setup();
+    a.tree.insert(
+      { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'second' },
+      ROOT_ID,
+    );
+    a.setLists([...a.lists(), { id: 'second', name: 'Second' }]);
+    a.failNextExchange();
+    await expect(a.sync.round([a.place], undefined, device)).resolves.toBeDefined();
+    const nodes = (await a.sent()).map((event) => event.node);
+    expect(nodes).toContain('w2');
+    expect(nodes).not.toContain('w');
+    expect(a.logged).toContain('list-error');
+    await a.sync.round([a.place], undefined, device);
+    expect((await a.sent()).map((event) => event.node)).toContain('w');
   });
 });
 

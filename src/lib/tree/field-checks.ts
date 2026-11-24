@@ -84,7 +84,17 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
  */
 export function fieldFits(type: unknown, key: string, value: unknown): boolean {
   if (key === 'type') return typeof value === 'string';
-  const checks = typeof type === 'string' ? FIELDS[type as TreeNode['type']] : undefined;
-  const check = checks?.[key] ?? COMMON[key];
+  // Own names only: kind and field come from elsewhere, and a name like `constructor` or
+  // `hasOwnProperty` would otherwise find what every object inherits.
+  const checks =
+    typeof type === 'string' && Object.hasOwn(FIELDS, type)
+      ? FIELDS[type as TreeNode['type']]
+      : undefined;
+  const check =
+    checks && Object.hasOwn(checks, key)
+      ? checks[key]
+      : Object.hasOwn(COMMON, key)
+        ? COMMON[key]
+        : undefined;
   return check ? check(value) : true;
 }
