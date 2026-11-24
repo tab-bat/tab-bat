@@ -418,18 +418,25 @@ function windowSignature(tree: Tree, windowId: NodeId): string {
 
 /**
  * Removes imported top-level entries the tree has already. An imported window with the
- * same tabs and notes as an existing one (open, saved or archived) goes away and fills in
- * what the existing window lacks: position, state, name. The existing window keeps its
- * name, place and everything else, since changes made in the tree count more than the file.
- * Imported top-level notes with the text of an existing one go, and so do imported
- * separators left without any imported entries. Returns the windows that went away and how
- * many tabs they had.
+ * same tabs and notes as an existing one (open, saved or archived) in the list it went into
+ * goes away and fills in what the existing window lacks: position, state, name. The
+ * existing window keeps its name, place and everything else, since changes made in the tree
+ * count more than the file. Imported top-level notes with the text of an existing one in the
+ * same list go, and so do imported separators left without any imported entries. Returns
+ * the windows that went away and how many tabs they had.
+ *
+ * Only ever within one list: a twin in another list is not "already there". Merging across
+ * lists would write a private list's names, notes and stars into a normal list in the clear,
+ * and leave the private list without the window the import was to bring back.
  */
 function mergeDuplicates(
   tree: Tree,
   existingIds: NodeId[],
   importedIds: NodeId[],
 ): { windows: Set<NodeId>; tabs: number; filled: number } {
+  // Keyed by list and signature, so that only twins in the same list meet.
+  const key = (id: NodeId, value: string) =>
+    JSON.stringify([tree.get(id)?.listId ?? MAIN_LIST, value]);
   const pool = new Map<string, NodeId[]>();
   for (const id of existingIds) {
     if (tree.get(id)?.type !== 'window') continue;
@@ -439,7 +446,7 @@ function mergeDuplicates(
     // A window that is only open tabs, without a name, has no place of its own yet; the
     // imported window takes it over instead and keeps its place (`adoptOpenWindows`).
     if (isPlainOpenWindow(tree, id)) continue;
-    const signature = windowSignature(tree, id);
+    const signature = key(id, windowSignature(tree, id));
     pool.set(signature, [...(pool.get(signature) ?? []), id]);
   }
   const removed = new Set<NodeId>();
@@ -448,7 +455,7 @@ function mergeDuplicates(
   for (const id of importedIds) {
     const imported = tree.get(id);
     if (imported?.type !== 'window') continue;
-    const existingId = pool.get(windowSignature(tree, id))?.shift();
+    const existingId = pool.get(key(id, windowSignature(tree, id)))?.shift();
     if (existingId === undefined) continue;
     const existing = tree.require(existingId) as WindowNode;
     tree.update<WindowNode>(existingId, {
@@ -485,12 +492,16 @@ function mergeDuplicates(
   const existingNotes = new Set(
     existingIds.flatMap((id) => {
       const node = tree.get(id);
-      return node?.type === 'note' ? [node.text] : [];
+      return node?.type === 'note' ? [key(id, node.text)] : [];
     }),
   );
   for (const id of importedIds) {
     const node = tree.get(id);
-    if (node?.type === 'note' && node.children.length === 0 && existingNotes.has(node.text)) {
+    if (
+      node?.type === 'note' &&
+      node.children.length === 0 &&
+      existingNotes.has(key(id, node.text))
+    ) {
       tree.remove(id);
     }
   }

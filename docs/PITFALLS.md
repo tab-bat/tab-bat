@@ -35,6 +35,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 ## Private data
 
 - **Sealed data restored into a public list.** A restore without a target let a private list's entries fall back to the default list. Sealed content goes only into its own private list; private data never falls back to a default.
+- **Duplicate detection across lists.** Import and restore took a private list's window for "already there" when a normal list had one with the same tabs, and wrote its name, notes and star into the normal one. Comparing, merging and taking over happen only within the target list, and never into or out of a private list.
 - **Private windows into normal lists.** Several paths changed a list id without checking privacy (taking open windows, moving a mixed selection, deleting or unloading a list, a new window in a list). Only the confirmed move crosses between private and normal.
 - **A denylist for the diagnostic log.** It carried titles, addresses, notes and private nodes; an unsalted address hash is still private data. Allow fields one by one; replace private identifiers.
 - **A fallback that writes unsealed data.** The export fell back to the view's own nodes when the background did not answer. On privacy-critical paths, fail visibly instead of falling back.

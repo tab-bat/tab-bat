@@ -175,6 +175,7 @@ export class ListsController {
       listForNewWindow: (windowId?: number) => this.listForNewWindow(windowId),
       listOrder: () => [...this.lists.map((list) => list.id), PRIVATE_LIST],
       openPrivately: (id: ListId) => this.privately(id),
+      keptPrivate: (id: ListId) => this.keptPrivate(id),
       listForPrivateWindow: () => this.listForPrivateWindow(),
       archiveSizeOf: (id: ListId) => this.lists.find((list) => list.id === id)?.archiveSize,
       // What is in the tree, not what is wanted: a list on its way out is still here.

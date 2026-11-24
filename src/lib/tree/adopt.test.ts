@@ -209,6 +209,63 @@ describe('saved windows taking over open ones', () => {
     });
   });
 
+  describe('never across a private list', () => {
+    /** Lists: "main" and "work" normal, "secret" a private list that opens normally. */
+    const withLists = (newWindows: string) =>
+      new TreeSync(Tree.empty(), {
+        newId: () => `n${++counter}`,
+        now: () => 0,
+        listForNewWindow: () => newWindows,
+        keptPrivate: (id) => id === 'secret' || id === 'private',
+      });
+    const importInto = (sync: TreeSync, list: string) =>
+      importBackup(
+        sync.tree,
+        exported(),
+        () => `i${++counter}`,
+        () => list,
+      );
+
+    it("a saved window in a normal list does not take a private list's open window", () => {
+      const sync = withLists('secret');
+      sync.reconcile([win(5, ['a', 'b', 'c'])]);
+
+      const added = importInto(sync, 'main');
+
+      expect(sync.adoptOpenWindows(added.windowIds, added.wasOpen)).toBe(0);
+      expect(sync.adoptOpenWindows(added.windowIds, new Set(), { loose: true })).toBe(0);
+      // The open tabs stay in the private list; nothing of them reaches "main".
+      const open = sync.tree
+        .childrenOf(ROOT_ID)
+        .find((n) => n.type === 'window' && n.chromeWindowId === 5)!;
+      expect(open.listId).toBe('secret');
+      expect(sync.tree.descendantsOf(open.id).map((n) => (n as TabNode).title)).toEqual([
+        'a',
+        'b',
+        'c',
+      ]);
+    });
+
+    it("a private list's saved window does not take a normal list's open window", () => {
+      const sync = withLists('main');
+      sync.reconcile([win(5, ['a', 'b', 'c'])]);
+
+      const added = importInto(sync, 'secret');
+
+      expect(sync.adoptOpenWindows(added.windowIds, added.wasOpen)).toBe(0);
+    });
+
+    it('still links within the same private list, and between normal lists', () => {
+      const own = withLists('secret');
+      own.reconcile([win(5, ['a', 'b', 'c'])]);
+      expect(own.adoptOpenWindows(importInto(own, 'secret').windowIds)).toBe(1);
+
+      const normal = withLists('main');
+      normal.reconcile([win(5, ['a', 'b', 'c'])]);
+      expect(normal.adoptOpenWindows(importInto(normal, 'work').windowIds)).toBe(1);
+    });
+  });
+
   it('lets an imported window take over an identical open window at its own place', () => {
     const sync = newSync();
     // Open, unnamed, all tabs open: exactly "Rest" from the export.
