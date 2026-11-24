@@ -140,14 +140,54 @@ describe('private lists', () => {
     expect(merged.lists.map((l) => l.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
-  it('made public elsewhere: no longer private here', () => {
+  it('made public elsewhere, proven with the list key: no longer private here', () => {
+    const merged = mergeLists(
+      [{ id: 'a', name: 'Secret', updatedAt: 1, private: true }],
+      new Map([meta('a', 'Open', 2)]),
+      new Set(['a']),
+      100,
+      { proven: new Set(['a']) },
+    );
+    expect(merged.lists).toEqual([{ id: 'a', name: 'Open', updatedAt: 2 }]);
+    expect(merged.keptPrivate).toEqual([]);
+  });
+
+  it('public and newer elsewhere without proof of the list key: stays private here', () => {
     const merged = mergeLists(
       [{ id: 'a', name: 'Secret', updatedAt: 1, private: true }],
       new Map([meta('a', 'Open', 2)]),
       new Set(['a']),
       100,
     );
-    expect(merged.lists).toEqual([{ id: 'a', name: 'Open', updatedAt: 2 }]);
+    expect(merged.lists).toEqual([{ id: 'a', name: 'Secret', updatedAt: 1, private: true }]);
+    // Its private description goes out again.
+    expect(merged.write).toEqual([{ id: 'a', name: 'Secret', updatedAt: 1, private: true }]);
+    expect(merged.keptPrivate).toEqual(['a']);
+  });
+
+  it('a public deletion mark without proof of the list key deletes nothing', () => {
+    const merged = mergeLists(
+      [{ id: 'a', name: 'Secret', updatedAt: 1, private: true }],
+      new Map([meta('a', '', 2, 2)]),
+      new Set(['a']),
+      100,
+    );
+    expect(merged.deleteHere).toEqual([]);
+    expect(merged.lists.map((l) => l.id)).toEqual(['a']);
+    expect(merged.keptPrivate).toEqual(['a']);
+  });
+
+  it('public here and newer, private there with a key not here: locked, nothing written', () => {
+    const merged = mergeLists(
+      [{ id: 'a', name: 'Renamed', updatedAt: 9 }],
+      new Map(),
+      new Set(['a']),
+      100,
+      { invisible: new Map([['a', 5]]) },
+    );
+    expect(merged.write).toEqual([]);
+    expect(merged.locked).toEqual(['a']);
+    expect(merged.lists).toEqual([{ id: 'a', name: 'Renamed', updatedAt: 9 }]);
   });
 });
 

@@ -201,6 +201,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const seenIn = new Map<ListId, Map<string, number>>();
     const invisible = new Map<ListId, number>();
     const unsure = new Set<ListId>();
+    /** Lists private here whose public description carries a mark sealed with their key. */
+    const proven = new Set<ListId>();
+    const privateHere = new Set(
+      deps
+        .lists()
+        .filter((l) => l.private)
+        .map((l) => l.id),
+    );
     let pending: { id: string; key: CryptoKey }[] | undefined;
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
@@ -221,6 +229,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (!meta || meta.id !== entry.name) continue;
         if (!seenIn.has(meta.id)) seenIn.set(meta.id, new Map());
         seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
+        if (!meta.private && privateHere.has(meta.id) && (await madePublic(place, meta.id))) {
+          proven.add(meta.id);
+        }
         if (meta.private) {
           let sealed: string | undefined;
           try {
@@ -246,6 +257,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
               deps.log('list-key-found', {});
               break;
             }
+          }
+          // The mark of a list made public, but the description says private: written in
+          // between, or not by the list's devices. Unsure until the pair fits.
+          if (opened?.madePublicAt !== undefined) {
+            unsure.add(meta.id);
+            continue;
           }
           if (!opened) {
             // Sealed, but with another key: locked here. Missing or damaged: unsure; neither
@@ -285,7 +302,27 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       await listKeyWrongSetting.setValue(Date.now());
       deps.log('list-key-wrong', {});
     }
-    return { metas, invisible, unsure, seenIn };
+    return { metas, invisible, unsure, seenIn, proven };
+  }
+
+  /**
+   * Whether the place holds the mark that a list was made public, sealed with the list's
+   * key here: only someone holding the key can have written it.
+   */
+  async function madePublic(place: ListPlace, id: ListId): Promise<boolean> {
+    const own = await vault.loadListKey(id);
+    if (!own) return false;
+    const sealed = await place.store.get(secretPath(id)).catch(() => undefined);
+    return (await openMeta(own, sealed, id))?.madePublicAt !== undefined;
+  }
+
+  /**
+   * The mark that a list was made public, sealed with the key it had (kept on the devices
+   * that hold it). No name: the list is public, its name is in its description.
+   */
+  async function publicMark(own: CryptoKey, id: ListId, updatedAt: number): Promise<string> {
+    const mark: ListMeta = { id, name: '', updatedAt, madePublicAt: updatedAt };
+    return sealText(own, JSON.stringify(mark), `secret|${id}`);
   }
 
   /**
@@ -308,7 +345,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       ...(list.private ? { private: true } : {}),
       ...(list.private && list.openPrivately ? { openPrivately: true } : {}),
     };
-    const own = list.private ? await vault.loadListKey(list.id) : undefined;
+    // Public again: the key it had, kept for the mark that proves it.
+    const own = await vault.loadListKey(list.id);
     for (const place of due) {
       try {
         await place.log.clear(list.id);
@@ -324,7 +362,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             await sealText(key, JSON.stringify(open), `meta|${list.id}`),
           );
         } else if (!list.private) {
-          await place.store.delete(secretPath(list.id)).catch(() => undefined);
+          // Without the key here the old secret stays: removing it proves nothing, and a
+          // device holding the key keeps the list private until the mark is there.
+          if (own) {
+            const mark = await publicMark(own, list.id, meta.updatedAt);
+            await place.store.put(secretPath(list.id), mark);
+          }
           await place.store.put(
             metaPath(list.id),
             await sealText(key, JSON.stringify(meta), `meta|${list.id}`),
@@ -413,7 +456,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
 
     // Which lists there are.
-    const { metas, invisible, unsure, seenIn } = await readMetas(places, key);
+    const { metas, invisible, unsure, seenIn, proven } = await readMetas(places, key);
     const synced = new Set(await recordDb.ids());
     const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
     // In use here: changed here lately, or with open windows. Deleted elsewhere, such
@@ -431,7 +474,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       unsure,
       inUse: (id) => inUse.has(id),
       device: `${self.name} · ${self.browser}`,
+      proven,
     });
+    if (merged.keptPrivate.length > 0) {
+      deps.log('list-public-unproven', { count: merged.keptPrivate.length });
+    }
     deps.onDeletionAsks?.(merged.asked);
     lockedIds = new Set(merged.locked);
     if (JSON.stringify(merged.locked) !== JSON.stringify(await lockedListsSetting.getValue())) {
@@ -475,6 +522,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             `secret|${meta.id}`,
           );
         } else secret = await sealText(own, JSON.stringify(meta), `secret|${meta.id}`);
+      } else {
+        // Public, and the key it had is here: the mark that it was made public goes along.
+        // Without the key, `secret.json` is left as it is (a mark written before stays).
+        const own = await vault.loadListKey(meta.id);
+        if (own) secret = await publicMark(own, meta.id, meta.updatedAt);
       }
       const text = await sealText(key, JSON.stringify(open), `meta|${meta.id}`);
       for (const place of targets) {
@@ -483,7 +535,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           await place.store.makeFolders(listFolder(meta.id));
           // The secret first: a device reading in between finds the new pair or the old one.
           if (secret) await place.store.put(secretPath(meta.id), secret);
-          else await place.store.delete(secretPath(meta.id)).catch(() => undefined);
           await place.store.put(metaPath(meta.id), text);
         } catch (error) {
           placeError(place.id, error);

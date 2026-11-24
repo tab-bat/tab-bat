@@ -607,9 +607,9 @@ export class ListsController {
       const generated = await generateKey();
       await this.keys.saveListKey(listId, generated.key);
       code = generated.code;
-    } else {
-      await this.keys.clearListKey(listId);
     }
+    // Made public: the key stays here. The places get a mark sealed with it, the proof that
+    // a device holding the key made the list public; devices with the key accept nothing less.
     const next: ListInfo = { ...list, updatedAt: this.now() };
     if (on) next.private = true;
     else {

@@ -60,7 +60,8 @@ export function isListMeta(value: unknown): value is ListMeta {
     (value.private === undefined || typeof value.private === 'boolean') &&
     (value.openPrivately === undefined || typeof value.openPrivately === 'boolean') &&
     (value.deletedAt === undefined || isNumber(value.deletedAt)) &&
-    (value.deletedBy === undefined || isString(value.deletedBy))
+    (value.deletedBy === undefined || isString(value.deletedBy)) &&
+    (value.madePublicAt === undefined || isNumber(value.madePublicAt))
   );
 }
 
