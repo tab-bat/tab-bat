@@ -5,7 +5,6 @@
  * in the log, nor read for the page search.
  */
 import { browser, type Browser } from 'wxt/browser';
-import { urlHash } from '../diagnostics';
 import { t } from '../i18n';
 import { ROOT_ID, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
@@ -42,7 +41,16 @@ export function createBrowserEvents(
 ) {
   const { state, commit, log } = bg;
   const enqueue = commit.enqueue.bind(commit);
-  const { isPrivate } = privateWindows;
+  const { isPrivate, whenKnown } = privateWindows;
+  /**
+   * Notes an event of a browser window in the log, unless the window is private. Asked once
+   * the private windows from before the background slept are known: an event that wakes it
+   * comes first.
+   */
+  const logUnlessPrivate = (windowId: number, kind: string, data: Record<string, unknown>) =>
+    whenKnown(() => {
+      if (!isPrivate(windowId)) log(kind, data);
+    });
 
   function tabCreated(tab: Tab): void {
     // Private tabs: in the private list, never in the diagnostic log.
@@ -77,7 +85,8 @@ export function createBrowserEvents(
       log('tab-updated', {
         tab: tabId,
         window: tab.windowId,
-        ...(changeInfo.url !== undefined ? { url: urlHash(changeInfo.url) } : {}),
+        // That the address changed, never which address, not even as a hash.
+        ...(changeInfo.url !== undefined ? { urlChanged: true } : {}),
         ...(changeInfo.groupId !== undefined ? { group: changeInfo.groupId } : {}),
         ...(changeInfo.pinned !== undefined ? { pinned: changeInfo.pinned } : {}),
       });
@@ -98,9 +107,11 @@ export function createBrowserEvents(
     tabId: number,
     { isWindowClosing, windowId }: { isWindowClosing: boolean; windowId: number },
   ): void {
-    if (!isPrivate(windowId)) {
-      log('tab-removed', { tab: tabId, window: windowId, windowClosing: isWindowClosing });
-    }
+    logUnlessPrivate(windowId, 'tab-removed', {
+      tab: tabId,
+      window: windowId,
+      windowClosing: isWindowClosing,
+    });
     enqueue(() => {
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
@@ -125,9 +136,12 @@ export function createBrowserEvents(
     tabId: number,
     { windowId, fromIndex, toIndex }: { windowId: number; fromIndex: number; toIndex: number },
   ): void {
-    if (!isPrivate(windowId)) {
-      log('tab-moved', { tab: tabId, window: windowId, from: fromIndex, to: toIndex });
-    }
+    logUnlessPrivate(windowId, 'tab-moved', {
+      tab: tabId,
+      window: windowId,
+      from: fromIndex,
+      to: toIndex,
+    });
     enqueue(async () => {
       // Moved by Tab-Bat itself: it only follows.
       if (state.following.delete(tabId)) return actions.syncWindowById(windowId);
@@ -141,9 +155,11 @@ export function createBrowserEvents(
     tabId: number,
     { newWindowId, newPosition }: { newWindowId: number; newPosition: number },
   ): void {
-    if (!isPrivate(newWindowId)) {
-      log('tab-attached', { tab: tabId, window: newWindowId, index: newPosition });
-    }
+    logUnlessPrivate(newWindowId, 'tab-attached', {
+      tab: tabId,
+      window: newWindowId,
+      index: newPosition,
+    });
     enqueue(async () => {
       await actions.syncWindowById(newWindowId);
       return actions.adoptedStep();
@@ -213,7 +229,7 @@ export function createBrowserEvents(
 
   /** Tab groups. Firefox before version 139 has none. */
   const groupChanged = (kind: string) => (group: { id: number; windowId: number }) => {
-    if (!isPrivate(group.windowId)) log(kind, { group: group.id, window: group.windowId });
+    logUnlessPrivate(group.windowId, kind, { group: group.id, window: group.windowId });
     enqueue(() => actions.syncWindowById(group.windowId));
   };
 
@@ -222,6 +238,11 @@ export function createBrowserEvents(
   }
 
   function windowRemoved(windowId: number): void {
+    // A private window that closes while the background sleeps: still known as private.
+    whenKnown(() => windowGone(windowId));
+  }
+
+  function windowGone(windowId: number): void {
     if (privateWindows.windowRemoved(windowId)) return;
     log('window-removed', { window: windowId });
     // Emptied by moving its tabs into a saved window: closed at once, not a step of

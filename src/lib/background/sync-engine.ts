@@ -27,7 +27,7 @@ import {
 } from '../settings';
 import { type MachineInfo } from '../sync/format';
 import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
-import { isJoinRequest, JOIN_FOLDER, JOIN_MAX_AGE_MS } from '../sync/join';
+import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
 import { parseAs } from '../guards';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
@@ -213,12 +213,15 @@ export function startSyncEngine({
       if (!entry.folder) continue;
       const path = `${folder}/${JOIN_FOLDER}/${entry.name}`;
       const text = await store.get(`${path}/request.json`);
-      // Only a request of its shape; anything else goes once it is old.
+      // Only a request of its shape; anything else goes once it is known to be old.
       const request = text ? parseAs(text, isJoinRequest) : undefined;
-      if (!request || Date.now() - request.createdAt > JOIN_MAX_AGE_MS) {
-        if (Date.now() - (request?.createdAt ?? entry.modified ?? 0) > JOIN_MAX_AGE_MS) {
-          await store.delete(path);
-        }
+      const now = Date.now();
+      if (!request || joinExpired(request, now)) {
+        const modified = request
+          ? undefined
+          : (entry.modified ??
+            (await store.stat(`${path}/request.json`).catch(() => undefined))?.modified);
+        if (joinExpired(request ?? { modified }, now)) await store.delete(path);
         continue;
       }
       if (noticedJoins.has(entry.name) || (await store.stat(`${path}/answer.json`))) continue;

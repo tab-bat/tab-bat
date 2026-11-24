@@ -14,6 +14,8 @@ export default defineMessages({
     retry: 'Try again',
     unsafe:
       'Tab-Bat does not open this kind of address by itself: it can run code or show content made up by the address, and it may come from someone else (a shared list, a file). The tab stays saved in Tab-Bat.',
+    browserPage:
+      'Tab-Bat opens only a few of the browser’s own pages by itself: some act as soon as they open (quitting or resetting the browser, for example), and the address may come from someone else (a shared list, a file). The tab stays saved in Tab-Bat.',
     openAnyway: 'Open anyway',
     copy: 'Copy address',
     failedAgain: 'That didn’t work either.',
@@ -31,6 +33,8 @@ export default defineMessages({
     retry: 'Erneut versuchen',
     unsafe:
       'Diese Art Adresse öffnet Tab-Bat nicht von selbst: Sie kann Code ausführen oder Inhalte zeigen, die in der Adresse selbst stecken, und sie kann von jemand anderem stammen (geteilte Liste, Datei). Der Tab bleibt in Tab-Bat gespeichert.',
+    browserPage:
+      'Von den eigenen Seiten des Browsers öffnet Tab-Bat nur wenige von selbst: Manche handeln, sobald sie sich öffnen (etwa den Browser beenden oder zurücksetzen), und die Adresse kann von jemand anderem stammen (geteilte Liste, Datei). Der Tab bleibt in Tab-Bat gespeichert.',
     openAnyway: 'Trotzdem öffnen',
     copy: 'Adresse kopieren',
     failedAgain: 'Das hat wieder nicht geklappt.',

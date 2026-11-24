@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   commitTo,
   compareCode,
+  JOIN_MAX_AGE_MS,
+  joinExpired,
   newJoinKeys,
   openSecret,
   publicKeyText,
   revealMatches,
   sealSecret,
+  secretOf,
 } from './join';
 
 describe('joining with a confirmation', () => {
@@ -40,5 +43,42 @@ describe('joining with a confirmation', () => {
     expect(await openSecret(request, await publicKeyText(offer), answer)).toEqual(secret);
     const intruder = await newJoinKeys();
     await expect(openSecret(intruder, await publicKeyText(offer), answer)).rejects.toThrow();
+  });
+
+  it('an answer that is damaged or not for these keys is no answer: the join goes on waiting', async () => {
+    const request = await newJoinKeys();
+    const offer = await newJoinKeys();
+    const offerPub = await publicKeyText(offer);
+    const answer = await sealSecret(offer, await publicKeyText(request), secret);
+    expect(await secretOf(JSON.stringify(answer), request, offerPub)).toEqual(secret);
+    expect(await secretOf(undefined, request, offerPub)).toBeUndefined();
+    expect(await secretOf('{"iv":', request, offerPub)).toBeUndefined();
+    expect(await secretOf('{"iv":1,"data":2}', request, offerPub)).toBeUndefined();
+    expect(await secretOf('{"iv":"!!","data":"!!"}', request, offerPub)).toBeUndefined();
+    // Made for someone else's key.
+    const foreign = await sealSecret(offer, await publicKeyText(await newJoinKeys()), secret);
+    expect(await secretOf(JSON.stringify(foreign), request, offerPub)).toBeUndefined();
+    // Sealed for these keys, but no secret inside.
+    const odd = await sealSecret(offer, await publicKeyText(request), {
+      key: 'x',
+    } as unknown as typeof secret);
+    expect(await secretOf(JSON.stringify(odd), request, offerPub)).toBeUndefined();
+  });
+});
+
+describe('when a join has expired', () => {
+  const NOW = 1_000_000_000_000;
+
+  it('a request: too old, or stamped further ahead than clocks differ', () => {
+    expect(joinExpired({ createdAt: NOW - 1000 }, NOW)).toBe(false);
+    expect(joinExpired({ createdAt: NOW - JOIN_MAX_AGE_MS - 1 }, NOW)).toBe(true);
+    expect(joinExpired({ createdAt: NOW + 30 * 1000 }, NOW)).toBe(false);
+    expect(joinExpired({ createdAt: NOW + 10 * 60 * 60 * 1000 }, NOW)).toBe(true);
+  });
+
+  it('without a readable request: only when its age is known and old', () => {
+    expect(joinExpired({}, NOW)).toBe(false);
+    expect(joinExpired({ modified: NOW - 1000 }, NOW)).toBe(false);
+    expect(joinExpired({ modified: NOW - JOIN_MAX_AGE_MS - 1 }, NOW)).toBe(true);
   });
 });

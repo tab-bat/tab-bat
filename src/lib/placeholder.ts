@@ -1,10 +1,19 @@
 import { browser } from 'wxt/browser';
+import { browserPageUrl } from './tree/openable';
 
 /** Path of the page that stands in for a tab the browser would not open. */
 export const PLACEHOLDER_PAGE_PATH = '/placeholder.html';
 
-/** `unsafe`: an address Tab-Bat does not open by itself (see `openableUrl`). */
-export type PlaceholderReason = 'file-access' | 'blocked' | 'unsafe';
+/**
+ * `unsafe`: an address Tab-Bat does not open by itself (see `openableUrl`); `browser-page`: the
+ * same for one of the browser's own pages, which the page names as such.
+ */
+export type PlaceholderReason = 'file-access' | 'blocked' | 'unsafe' | 'browser-page';
+
+/** Why an address that Tab-Bat does not open by itself stands as a placeholder page. */
+export function notOpenedReason(url: string): PlaceholderReason {
+  return browserPageUrl(url) ? 'browser-page' : 'unsafe';
+}
 
 /** URL of a placeholder page for a tab that could not be opened. */
 export function placeholderUrl(url: string, title: string, reason: PlaceholderReason): string {

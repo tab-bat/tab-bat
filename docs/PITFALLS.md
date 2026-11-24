@@ -49,6 +49,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Undo after a list left.** Undo restored private entries into another list. Forget undo steps when a list leaves the device.
 - **Repair that re-homes into the default list.** Undo after a private window closed put its nested tabs into a "found again" window without a list, which fell into the main list and so into the database, backups and sync; strays of a sealed list in an imported file did the same. A step remembers each node's list; a repair puts a stray only into its own list, never into another.
 - **Private ids in the log from a new event.** A newly handled browser event logged private tab ids. Every log entry goes through `scrubPrivate`.
+- **"Private" known only in memory.** An event that woke the background (a private window closing) came before the set of private windows was filled, so it was logged with its ids and its "keep its tabs?" question was skipped. What decides privacy must survive the background sleeping (`storage.session`) and be loaded before it is asked.
 - **Deleting a private list left its open tabs in the database.** Everything under a node that became private is removed from what is stored.
 - **Local files in a release package.** The sources package for addons.mozilla.org contained a local database, tickets and notes, because WXT ignores `.gitignore`. The packaging step checks the sources zip against `git ls-files` and forbidden patterns.
 

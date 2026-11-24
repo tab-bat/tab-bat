@@ -109,10 +109,17 @@ export interface SearchRequest {
   at: number;
 }
 
+/**
+ * In memory only (`storage.session`): the text may have been typed in a private window, and
+ * it waits there until the tree view takes it, or for ever if it never does.
+ */
 export const searchRequestSetting = storage.defineItem<SearchRequest | null>(
-  'local:searchRequest',
+  'session:searchRequest',
   { fallback: null },
 );
+
+/** Where older versions kept the request, on disk: cleared on start. */
+export const OLD_SEARCH_REQUEST_KEY = 'searchRequest';
 
 /** Whether a request is fresh enough to act on. */
 export function freshSearch(request: SearchRequest | null, now: number): request is SearchRequest {

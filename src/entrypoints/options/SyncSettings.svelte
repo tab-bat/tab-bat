@@ -40,15 +40,15 @@
     compareCode,
     JOIN_FOLDER,
     JOIN_MAX_AGE_MS,
+    joinExpired,
     newJoinKeys,
-    isJoinAnswer,
     isJoinOffer,
     isJoinRequest,
     isJoinReveal,
-    openSecret,
     publicKeyText,
     revealMatches,
     sealSecret,
+    secretOf,
     type JoinOffer,
     type JoinRequest,
     type JoinReveal,
@@ -59,6 +59,7 @@
     connectTarget,
     KEY_CHECK,
     kindOf,
+    parseKeyCheck,
     rekeyTargets,
     type OtherPlace,
   } from '@/lib/sync/connect';
@@ -100,9 +101,7 @@
   void loadSyncKey().then((key) => (hasKey = key !== undefined));
   /** How the key on this computer was made: a recovery code or a passphrase. */
   let storedKind = $state<KeyCheck['kind'] | undefined>();
-  void loadKeyCheck().then(
-    (text) => (storedKind = text ? (JSON.parse(text) as KeyCheck).kind : undefined),
-  );
+  void loadKeyCheck().then((text) => (storedKind = parseKeyCheck(text)?.kind));
   /** The fields for a key are shown although one is set up: it did not fit, or asked for. */
   let keyEntry = $state(false);
   /** Whether to ask for a key: none here yet, another kind chosen, or it did not fit. */
@@ -269,14 +268,14 @@
           code: await compareCode(ownPub, offer.pub, `tab-bat-storage-join:${path}`),
           from: offer.name,
         };
-        const answerText = await store.get(`${path}/answer.json`);
-        if (!answerText) return;
+        // A damaged answer, or one not made for this device's key, is not the one it waits
+        // for: it goes on waiting (until its time is up) instead of stopping without a word.
+        const secret = await secretOf(await store.get(`${path}/answer.json`), keys, offer.pub);
+        if (!secret) return;
         clearInterval(joinTimer);
-        const answer = parseAs(answerText, isJoinAnswer);
-        if (!answer) return;
-        const secret = await openSecret(keys, offer.pub, answer);
         const key = await importRaw(fromBase64(secret.key));
-        if (!(await keyMatches(key, JSON.parse(checkText) as KeyCheck))) {
+        const check = parseKeyCheck(checkText);
+        if (!check || !(await keyMatches(key, check))) {
           throw new Error(t.options.syncWrongKey);
         }
         await saveSyncKey(key);
@@ -340,7 +339,7 @@
         if (!request) continue;
         // Requests of an older version (without the hash) are left alone.
         if (typeof request.commit !== 'string' || typeof request.createdAt !== 'number') continue;
-        if (Date.now() - request.createdAt > JOIN_MAX_AGE_MS) continue;
+        if (joinExpired(request, Date.now())) continue;
         if (await store.stat(`${path}/answer.json`).catch(() => undefined)) continue;
         found.push({ store, path, request });
       }

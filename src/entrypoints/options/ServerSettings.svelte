@@ -11,13 +11,8 @@
     type ServerConfig,
     type SyncStatus,
   } from '@/lib/settings';
-  import {
-    generateKey,
-    keyFromCode,
-    keyMatches,
-    makeKeyCheck,
-    type KeyCheck,
-  } from '@/lib/sync/format';
+  import { generateKey, keyFromCode, keyMatches, makeKeyCheck } from '@/lib/sync/format';
+  import { parseKeyCheck } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import Section from './Section.svelte';
   import { ago, when } from './time';
@@ -141,7 +136,8 @@
       if (!key || !settings.server) throw new Error(t.options.syncWrongKey);
       const api = new TabBatServer(settings.server.url, settings.server.token);
       const check = (await api.get('keycheck.json')) ?? (await loadKeyCheck());
-      if (check && !(await keyMatches(key, JSON.parse(check) as KeyCheck))) {
+      const parsed = parseKeyCheck(check);
+      if (check && !(parsed && (await keyMatches(key, parsed)))) {
         throw new Error(t.options.syncWrongKey);
       }
       await saveSyncKey(key);

@@ -11,6 +11,7 @@ import {
   portableKeys,
   settingsChanges,
   SettingsFileError,
+  syncAccessOf,
   toSetupCode,
   type SyncAccess,
 } from './portable-settings';
@@ -81,6 +82,38 @@ describe('portable settings', () => {
     expect(JSON.stringify(file)).not.toContain('geheim');
     expect(await openAccess(file, 'pass-wort')).toEqual(access);
     await expect(openAccess(file, 'falsch')).rejects.toThrow('wrong-password');
+  });
+
+  it('takes over only an access of the right shape, and only its known fields', async () => {
+    const sync = {
+      target: 'webdav',
+      url: 'https://dav.example/',
+      user: 'anna',
+      password: 'geheim',
+      folder: 'Tab-Bat',
+      encryption: 'key',
+    };
+    expect(syncAccessOf({ sync: { ...sync, connected: ['webdav'], extra: 1 }, other: 2 })).toEqual({
+      sync: { ...sync, connected: ['webdav'] },
+    });
+    for (const wrong of [
+      null,
+      'access',
+      { sync: 'x' },
+      { sync: { ...sync, url: 5 } },
+      { sync: { ...sync, encryption: 'rot13' } },
+      { sync: { ...sync, target: 'ftp' } },
+      { sync: { ...sync, connected: ['webdav', 'ftp'] } },
+      { sync, key: 5 },
+    ]) {
+      expect(syncAccessOf(wrong), JSON.stringify(wrong)).toBeUndefined();
+    }
+    // Sealed with the right password, but not an access: no settings, not a type error later.
+    const file = await makeSettingsFile(
+      {},
+      { value: { sync: 'x' } as unknown as SyncAccess, password: 'pass-wort' },
+    );
+    await expect(openAccess(file, 'pass-wort')).rejects.toThrow('not-settings');
   });
 
   it('turns a file into a setup code and back', async () => {

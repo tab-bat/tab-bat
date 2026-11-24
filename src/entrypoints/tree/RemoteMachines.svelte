@@ -13,7 +13,7 @@
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
   import { openableUrl } from '@/lib/tree/openable';
-  import { ownOrigin, placeholderUrl } from '@/lib/placeholder';
+  import { notOpenedReason, ownOrigin, placeholderUrl } from '@/lib/placeholder';
   import { remoteHitKey, searchWords, tabMatches, textMatches } from '@/lib/tree/remote-search';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -138,7 +138,7 @@
 
   /** Another computer's address: one Tab-Bat does not open by itself as the placeholder. */
   const safe = (url: string) =>
-    openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, 'unsafe');
+    openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, notOpenedReason(url));
 
   function openTab(url: string) {
     void browser.tabs.create({ url: safe(url) }).catch(() => undefined);

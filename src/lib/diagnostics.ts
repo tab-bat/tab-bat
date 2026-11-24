@@ -26,7 +26,7 @@ export interface DiagnosticsFile {
 
 /**
  * The latest events and actions of the background script, for bug reports about things that
- * are hard to reproduce. Holds ids and hashes, never titles or addresses.
+ * are hard to reproduce. Holds ids, never titles, addresses or anything derived from them.
  */
 export class DiagnosticLog {
   private entries: DiagnosticEntry[] = [];
@@ -52,20 +52,10 @@ export class DiagnosticLog {
 }
 
 /**
- * A short hash of an address. Equal addresses get equal hashes, so a log shows that two
- * tabs had the same page, without saying which page (FNV-1a, 32 bits).
+ * A node as the log shows it: structure and browser ids, no titles or addresses. A tab shows
+ * the number `page` when it is given (see `describeTree`).
  */
-export function urlHash(url: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < url.length; i++) {
-    hash ^= url.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, '0');
-}
-
-/** A node as the log shows it: structure and browser ids, no titles or addresses. */
-export function describeNode(node: TreeNode): Record<string, unknown> {
+export function describeNode(node: TreeNode, page?: number): Record<string, unknown> {
   const base: Record<string, unknown> = { id: node.id, type: node.type, parent: node.parentId };
   if (node.children.length > 0) base.children = node.children;
   if (node.collapsed) base.collapsed = true;
@@ -84,7 +74,7 @@ export function describeNode(node: TreeNode): Record<string, unknown> {
         ...(node.closingSince !== undefined ? { closingSince: node.closingSince } : {}),
       };
     case 'tab':
-      return { ...base, chromeTabId: node.chromeTabId, url: urlHash(node.url) };
+      return { ...base, chromeTabId: node.chromeTabId, ...(page !== undefined ? { page } : {}) };
     case 'group':
       return { ...base, chromeGroupId: node.chromeGroupId, color: node.color };
     case 'separator':
@@ -92,6 +82,42 @@ export function describeNode(node: TreeNode): Record<string, unknown> {
     default:
       return base;
   }
+}
+
+/** Stands for an id that the log must not show. */
+const PRIVATE_MARK = '(private)';
+
+/**
+ * The tree part of the diagnostics file. Tabs with the same address get the same `page`
+ * number, counted from 1 in the order of `nodes`: a bug report can still say that two tabs had
+ * the same page, but the number is not derived from the address, so nobody can test the file
+ * for a given address (a hash, even a salted one, could be guessed against a list of
+ * addresses). Nodes for which `leftOut` says so (private lists) are not described at all, and
+ * where other nodes name them as children or parent, they are replaced by "(private)".
+ */
+export function describeTree(
+  nodes: Iterable<TreeNode>,
+  leftOut: (node: TreeNode) => boolean,
+): Record<string, unknown>[] {
+  const kept: TreeNode[] = [];
+  const hidden = new Set<string>();
+  for (const node of nodes) {
+    if (leftOut(node)) hidden.add(node.id);
+    else kept.push(node);
+  }
+  const pages = new Map<string, number>();
+  const shown = (id: string) => (hidden.has(id) ? PRIVATE_MARK : id);
+  return kept.map((node) => {
+    let page: number | undefined;
+    if (node.type === 'tab') {
+      page = pages.get(node.url) ?? pages.size + 1;
+      pages.set(node.url, page);
+    }
+    const described = describeNode(node, page);
+    if (node.parentId !== null) described.parent = shown(node.parentId);
+    if (node.children.length > 0) described.children = node.children.map(shown);
+    return described;
+  });
 }
 
 /**
@@ -181,8 +207,8 @@ export function scrubPrivate(
   // Numbers only where the field names an id: a count of 3 is no tab 3.
   const idField = (key: string) => /(id|ids|window|windows|tab|group|node)$/i.test(key);
   const scrub = (value: unknown, key: string): unknown => {
-    if (typeof value === 'string' && isPrivate(value)) return '(private)';
-    if (typeof value === 'number' && idField(key) && isPrivate(value)) return '(private)';
+    if (typeof value === 'string' && isPrivate(value)) return PRIVATE_MARK;
+    if (typeof value === 'number' && idField(key) && isPrivate(value)) return PRIVATE_MARK;
     if (Array.isArray(value)) return value.map((inner) => scrub(inner, key));
     if (value && typeof value === 'object') {
       return Object.fromEntries(

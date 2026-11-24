@@ -7,7 +7,8 @@
  */
 import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
 import { checkPortable } from './portable-values';
-import type { SyncSettings } from './settings';
+import { isRecord } from './guards';
+import type { SyncSettings, SyncTarget } from './settings';
 
 /** The settings that may travel, by the section of the settings page they belong to. */
 export const PORTABLE_GROUPS = {
@@ -184,23 +185,88 @@ export function parseSettingsFile(text: string): SettingsFile {
     version: raw.version,
     createdAt: Number(raw.createdAt) || 0,
     settings: pickPortable((raw.settings ?? {}) as Record<string, unknown>),
-    ...(raw.access ? { access: raw.access } : {}),
+    // Only the three texts of an encrypted access; anything else is no access.
+    ...(isRecord(raw.access) &&
+    typeof raw.access.salt === 'string' &&
+    typeof raw.access.iv === 'string' &&
+    typeof raw.access.data === 'string'
+      ? { access: { salt: raw.access.salt, iv: raw.access.iv, data: raw.access.data } }
+      : {}),
+  };
+}
+
+const isTarget = (value: unknown): value is SyncTarget => value === 'webdav' || value === 'local';
+
+/**
+ * The sync access of a file, as a new object of the known fields only: it is spread into the
+ * sync setting, so nothing else may come along. Undefined if it does not have the shape.
+ */
+export function syncAccessOf(value: unknown): SyncAccess | undefined {
+  if (!isRecord(value) || !isRecord(value.sync)) return undefined;
+  const sync = value.sync;
+  const text = (field: unknown) => typeof field === 'string';
+  if (!text(sync.url) || !text(sync.user) || !text(sync.password) || !text(sync.folder)) {
+    return undefined;
+  }
+  if (sync.encryption !== 'none' && sync.encryption !== 'key' && sync.encryption !== 'passphrase') {
+    return undefined;
+  }
+  if (sync.target !== 'off' && !isTarget(sync.target)) return undefined;
+  if (
+    sync.connected !== undefined &&
+    !(Array.isArray(sync.connected) && sync.connected.every(isTarget))
+  ) {
+    return undefined;
+  }
+  if (value.key !== undefined && !text(value.key)) return undefined;
+  if (value.keyCheck !== undefined && !text(value.keyCheck)) return undefined;
+  const flag = (field: unknown) => (typeof field === 'boolean' ? field : undefined);
+  const webdav = flag(sync.webdav);
+  const local = flag(sync.local);
+  const keyChangedAt =
+    typeof sync.keyChangedAt === 'number' && Number.isFinite(sync.keyChangedAt)
+      ? sync.keyChangedAt
+      : undefined;
+  return {
+    sync: {
+      target: sync.target as SyncAccess['sync']['target'],
+      ...(sync.connected !== undefined ? { connected: [...(sync.connected as SyncTarget[])] } : {}),
+      ...(webdav !== undefined ? { webdav } : {}),
+      ...(local !== undefined ? { local } : {}),
+      ...(keyChangedAt !== undefined ? { keyChangedAt } : {}),
+      url: sync.url as string,
+      user: sync.user as string,
+      password: sync.password as string,
+      folder: sync.folder as string,
+      encryption: sync.encryption,
+    },
+    ...(value.key !== undefined ? { key: value.key as string } : {}),
+    ...(value.keyCheck !== undefined ? { keyCheck: value.keyCheck as string } : {}),
   };
 }
 
 export async function openAccess(file: SettingsFile, password: string): Promise<SyncAccess> {
   if (!file.access) throw new SettingsFileError('not-settings');
-  const key = await keyFromPassphrase(password, fromBase64(file.access.salt));
+  let plain: ArrayBuffer;
   try {
-    const plain = await crypto.subtle.decrypt(
+    const key = await keyFromPassphrase(password, fromBase64(file.access.salt));
+    plain = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: fromBase64(file.access.iv) },
       key,
       fromBase64(file.access.data),
     );
-    return JSON.parse(new TextDecoder().decode(plain)) as SyncAccess;
   } catch {
     throw new SettingsFileError('wrong-password');
   }
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder().decode(plain));
+  } catch {
+    throw new SettingsFileError('not-settings');
+  }
+  const access = syncAccessOf(value);
+  if (!access) throw new SettingsFileError('not-settings');
+  return access;
 }
 
 /** A settings file as one line of text to copy (`TBS1-…`). */

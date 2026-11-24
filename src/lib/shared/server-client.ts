@@ -3,6 +3,7 @@
  * joining with a confirmation works the same as with WebDAV), events of rooms, and the
  * WebSocket address for "there is something new". See `server/src/server.ts`.
  */
+import { isRecord } from '../guards';
 import type { StoreEntry, SyncStore } from '../sync/store';
 
 /** How long one request may take before the server counts as not answering. */
@@ -108,7 +109,16 @@ export class TabBatServer implements SyncStore {
 
   async list(path: string): Promise<StoreEntry[]> {
     const response = await this.call(`/v1/list/${TabBatServer.encode(path)}`);
-    return ((await response.json()) as { entries: StoreEntry[] }).entries;
+    const body: unknown = await response.json();
+    const entries = isRecord(body) ? body.entries : undefined;
+    // Not a listing (a login page that answers 200, say): a failure, never "an empty folder".
+    if (!Array.isArray(entries)) throw new ServerError(response.status, `list ${path}: no list`);
+    return entries.filter(isStoreEntry).map((entry) => ({
+      name: entry.name,
+      folder: entry.folder,
+      ...(entry.modified !== undefined ? { modified: entry.modified } : {}),
+      ...(entry.etag !== undefined ? { etag: entry.etag } : {}),
+    }));
   }
 
   async stat(path: string): Promise<StoreEntry | undefined> {
@@ -133,7 +143,12 @@ export class TabBatServer implements SyncStore {
       body: JSON.stringify({ member, batch }),
       headers: { 'Content-Type': 'application/json' },
     });
-    return ((await response.json()) as { last: number }).last;
+    const body: unknown = await response.json();
+    const last = isRecord(body) ? body.last : undefined;
+    // Without the position the events were not taken (a login page that answers 200, say).
+    if (!Number.isSafeInteger(last))
+      throw new ServerError(response.status, `events ${room}: no position`);
+    return last as number;
   }
 
   async events(room: string, after: number): Promise<{ events: ServerEvent[]; last: number }> {
@@ -205,6 +220,18 @@ export class TabBatServer implements SyncStore {
 /** A pack number as it can be: a whole number from 0 to 2^31. */
 export function isPackNumber(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 2 ** 31;
+}
+
+/** An entry of a folder listing; one that is not is left out. */
+function isStoreEntry(value: unknown): value is StoreEntry {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    value.name !== '' &&
+    typeof value.folder === 'boolean' &&
+    (value.modified === undefined || Number.isFinite(value.modified)) &&
+    (value.etag === undefined || typeof value.etag === 'string')
+  );
 }
 
 function isServerEvent(value: unknown): value is ServerEvent {

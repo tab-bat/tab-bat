@@ -9,9 +9,10 @@ import {
   snapshotEvents,
   type RoomMember,
   devicesUsing,
+  openForNote,
 } from './presence';
 import { Tree } from '../tree/tree';
-import { ROOT_ID } from '../tree/types';
+import { ROOT_ID, type TreeNode } from '../tree/types';
 
 const member = (id: string, extra: Partial<RoomMember> = {}): RoomMember => ({
   member: id,
@@ -109,5 +110,29 @@ describe('the devices a list is active on', () => {
     expect(devicesUsing(members, 'main').map((m) => m.member)).toEqual(['here', 'new', 'old']);
     expect(devicesUsing(members, 'work').map((m) => m.member)).toEqual(['new']);
     expect(devicesUsing(members, 'windows')).toEqual([]);
+  });
+});
+
+describe('the windows a note names as open', () => {
+  it('only open windows, none of a private list or of the private windows', () => {
+    const win = (id: string, chromeWindowId: number | null, listId?: string): TreeNode => ({
+      id,
+      type: 'window',
+      parentId: ROOT_ID,
+      children: [],
+      chromeWindowId,
+      createdAt: 0,
+      ...(listId ? { listId } : {}),
+    });
+    const top = [
+      win('main-open', 1),
+      win('main-saved', null),
+      win('work-open', 2, 'work'),
+      win('sealed-open', 3, 'sealed'),
+      win('private-open', 4, 'private'),
+      undefined,
+    ];
+    const kept = new Set(['sealed', 'private']);
+    expect(openForNote(top, (listId) => kept.has(listId))).toEqual(['main-open', 'work-open']);
   });
 });

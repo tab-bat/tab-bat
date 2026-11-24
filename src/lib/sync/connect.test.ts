@@ -238,6 +238,29 @@ describe('connectTarget', () => {
   });
 });
 
+describe('a key check from a storage location', () => {
+  const check = { format: 'x', version: 1, kind: 'passphrase', salt: 'AAAA', iv: 'i', check: 'c' };
+  const parse = (value: unknown) => parseKeyCheck(JSON.stringify(value));
+
+  it('with a sensible number of rounds and a salt', () => {
+    expect(parse({ ...check, rounds: 600_000 })).toEqual({ ...check, rounds: 600_000 });
+    expect(parse(check)).toEqual(check);
+  });
+
+  it('a huge number of rounds (it would hang the passphrase check) or a wrong shape is none', () => {
+    for (const rounds of [1e12, 10_000_001, 0, -5, 1.5, '600000', null]) {
+      expect(parse({ ...check, rounds }), String(rounds)).toBeUndefined();
+    }
+    expect(parse({ ...check, salt: 5 })).toBeUndefined();
+    expect(parse({ ...check, salt: 'A'.repeat(5000) })).toBeUndefined();
+    expect(parse({ ...check, kind: 'other' })).toBeUndefined();
+    expect(parse({ ...check, iv: undefined })).toBeUndefined();
+    expect(parse([check])).toBeUndefined();
+    expect(parseKeyCheck('{')).toBeUndefined();
+    expect(parseKeyCheck(undefined)).toBeUndefined();
+  });
+});
+
 describe('keyFromEntry', () => {
   it('refuses a passphrase for a place set up with a recovery code', async () => {
     const there = await newKey();

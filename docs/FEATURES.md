@@ -242,6 +242,7 @@ Before more tabs than a limit open at once (default 50; Settings → Usage → "
 Some addresses do not open directly; a Tab-Bat page stands in for the tab, which stays saved:
 
 - Addresses that can run code or come from elsewhere (`data:`, `blob:`, `javascript:`, `view-source:`, pages of other extensions): the page says why and offers "Open anyway" and "Copy address".
+- The browser's own pages, except the new tab, settings, extensions, history, downloads and bookmarks pages (some act as soon as they open, such as quitting or resetting the browser): the same, with "Open anyway".
 - Local files (`file://`) in Chrome without "Allow access to file URLs": the page explains how to allow it and links to Tab-Bat's extension details. Firefox does not let extensions open local files at all; the page offers to copy the address.
 - Addresses the browser refuses: "Try again".
 
@@ -469,7 +470,7 @@ The ? button (or ?) opens the help: states, controls, groups, notes and sections
 
 ### Diagnostic log
 
-⋯ → "Save diagnostic log …" saves the latest 500 events (browser events, actions, sync rounds, matching at startup) for a bug report. It contains identifiers, positions, counts and flags only: no page titles, addresses, notes or names, and nothing from private windows.
+⋯ → "Save diagnostic log …" saves the latest 500 events (browser events, actions, sync rounds, matching at startup) for a bug report. It contains identifiers, positions, counts and flags only: no page titles, addresses (not even in a hashed form; tabs showing the same page share a number in the file), notes or names, and nothing from private windows or private lists.
 
 ### Permissions
 

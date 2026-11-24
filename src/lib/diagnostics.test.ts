@@ -3,8 +3,8 @@ import {
   cleanOldEntries,
   describeMessage,
   describeNode,
+  describeTree,
   DiagnosticLog,
-  urlHash,
 } from './diagnostics';
 import type { TreeNode } from './tree/types';
 
@@ -97,13 +97,6 @@ describe('the diagnostic log itself', () => {
     expect(log.all().map((e) => e.kind)).toEqual(['old2', 'old3', 'new']);
   });
 
-  it('equal addresses, equal hashes; the address itself is not in it', () => {
-    expect(urlHash(URL)).toBe(urlHash(URL));
-    expect(urlHash(URL)).not.toBe(urlHash(`${URL}/2`));
-    expect(urlHash(URL)).toMatch(/^[0-9a-f]{8}$/);
-    expect(urlHash('')).toBe('811c9dc5');
-  });
-
   it('nodes are described without titles, addresses, names or notes', () => {
     const nodes: TreeNode[] = [
       {
@@ -158,8 +151,70 @@ describe('the diagnostic log itself', () => {
       type: 'tab',
       parent: 'w',
       chromeTabId: 4,
-      url: urlHash(URL),
     });
+  });
+});
+
+describe('the tree part of the diagnostics file', () => {
+  const tab = (id: string, parentId: string, url: string): TreeNode => ({
+    id,
+    type: 'tab',
+    parentId,
+    children: [],
+    chromeTabId: null,
+    url,
+    title: SECRET,
+    pinned: false,
+    active: false,
+  });
+  const win = (id: string, children: string[], listId?: string): TreeNode => ({
+    id,
+    type: 'window',
+    parentId: 'root',
+    children,
+    chromeWindowId: null,
+    createdAt: 0,
+    ...(listId ? { listId } : {}),
+  });
+  const root: TreeNode = {
+    id: 'root',
+    type: 'root',
+    parentId: null,
+    children: ['w1', 'sealed'],
+  } as TreeNode;
+  const nodes: TreeNode[] = [
+    root,
+    win('w1', ['a', 'b', 'c']),
+    tab('a', 'w1', URL),
+    tab('b', 'w1', `${URL}/other`),
+    tab('c', 'w1', URL),
+    win('sealed', ['s1'], 'secret-list'),
+    tab('s1', 'sealed', `https://sealed.example/${SECRET}`),
+  ];
+  const isSealed = (node: TreeNode) => node.id === 'sealed' || node.id === 's1';
+
+  it('says which tabs show the same page with a number not derived from the address', () => {
+    const tree = describeTree(nodes, () => false);
+    const page = (id: string) => tree.find((d) => d.id === id)?.page;
+    expect([page('a'), page('b'), page('c'), page('s1')]).toEqual([1, 2, 1, 3]);
+    // The same numbers for other addresses in the same places: nothing about the address.
+    const other = describeTree(
+      nodes.map((node) =>
+        node.type === 'tab' ? { ...node, url: node.url.replace(SECRET, 'x') } : node,
+      ),
+      () => false,
+    );
+    expect(other).toEqual(tree);
+    expect(JSON.stringify(tree)).not.toContain(SECRET);
+    expect(JSON.stringify(tree)).not.toContain('example');
+  });
+
+  it('leaves the nodes of a private list out, and replaces their ids where others name them', () => {
+    const tree = describeTree(nodes, isSealed);
+    expect(tree.map((d) => d.id)).toEqual(['root', 'w1', 'a', 'b', 'c']);
+    expect(tree[0]!.children).toEqual(['w1', '(private)']);
+    expect(JSON.stringify(tree)).not.toContain('sealed');
+    expect(JSON.stringify(tree)).not.toContain('s1');
   });
 });
 

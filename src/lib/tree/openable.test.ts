@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followableUrl, openableUrl } from './openable';
+import { browserPageUrl, followableUrl, openableUrl } from './openable';
 
 const OWN = 'chrome-extension://ownid';
 
@@ -12,7 +12,28 @@ describe('addresses Tab-Bat opens by itself', () => {
     ['about:blank', true],
     ['about:newtab', true],
     ['chrome://settings', true],
+    ['chrome://settings/', true],
+    ['chrome://settings/?search=cookies', true],
+    ['CHROME://History', true],
+    ['chrome://extensions', true],
+    ['chrome://downloads', true],
+    ['chrome://bookmarks', true],
     ['edge://newtab', true],
+    // Browser pages that act as soon as they open, or open on a destructive dialog.
+    ['chrome://quit', false],
+    ['chrome://restart/', false],
+    ['chrome://crash', false],
+    ['chrome://hang', false],
+    ['chrome://kill', false],
+    ['chrome://inducebrowsercrashforrealz', false],
+    ['chrome://flags', false],
+    ['chrome://settings/clearBrowserData', false],
+    ['chrome://settings/resetProfileSettings', false],
+    ['edge://settings/clearBrowserData', false],
+    ['brave://rewards', false],
+    ['about:crash', false],
+    ['about:crashparent', false],
+    ['about:config', false],
     [`${OWN}/placeholder.html?url=x`, true],
     ['chrome-extension://otherid/page.html', false],
     ['moz-extension://otherid/page.html', false],
@@ -27,6 +48,15 @@ describe('addresses Tab-Bat opens by itself', () => {
     ['', false],
   ])('%s → %s', (url, open) => {
     expect(openableUrl(url, OWN)).toBe(open);
+  });
+
+  it('the browser pages that do not open by themselves are still known as such', () => {
+    expect(browserPageUrl('chrome://quit')).toBe(true);
+    expect(browserPageUrl('about:config')).toBe(true);
+    expect(browserPageUrl('vivaldi://flags')).toBe(true);
+    expect(browserPageUrl('javascript:x')).toBe(false);
+    expect(browserPageUrl('https://example.com')).toBe(false);
+    expect(browserPageUrl('not an address')).toBe(false);
   });
 
   it('a tab following a list is only sent to web pages', () => {

@@ -78,6 +78,14 @@ describe('share codes only with addresses Tab-Bat opens by itself', () => {
     const items = await decodeShareCode(code);
     expect(items?.map((item) => item.url)).toEqual(['https://example.com']);
   });
+
+  it('the browser’s own pages stay, also those that open only through the placeholder', async () => {
+    const urls = ['chrome://settings', 'chrome://flags', 'about:config'];
+    const code = await encodeShareCode(
+      urls.map((url) => ({ kind: 'tab' as const, url, text: url, children: [] })),
+    );
+    expect((await decodeShareCode(code))?.map((item) => item.url)).toEqual(urls);
+  });
 });
 
 describe('a code that unpacks to far more than it is', () => {
