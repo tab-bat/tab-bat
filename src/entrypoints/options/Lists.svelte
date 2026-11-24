@@ -27,7 +27,8 @@
   import { archivedInList } from '@/lib/storage/read';
   import Section from './Section.svelte';
   import LeaveDialog from './LeaveDialog.svelte';
-  import { downloadJson, fileTimestamp } from '@/lib/download';
+  import { downloadJson } from '@/lib/download';
+  import { leaveCopyFileName, leaveWithCopy } from '@/lib/lists/leave';
   import type { BackupData } from '@/lib/backup';
   import { inviteCode, type IncomingJoin, type OutgoingJoin } from '@/lib/background/list-join';
 
@@ -276,7 +277,7 @@
   async function makePrivate(list: ListInfo, on: boolean) {
     message = undefined;
     const question = !on
-      ? t.options.listPublicConfirm(label(list))
+      ? t.options.listPublicConfirm(label(list), Boolean(list.openPrivately))
       : list.private
         ? t.options.listNewKeyConfirm(label(list))
         : t.options.listPrivateConfirm(label(list));
@@ -380,31 +381,35 @@
 
   let leaveDialog = $state<LeaveDialog>();
 
-  /** A list's name as part of a file name. */
-  const fileName = (name: string) =>
-    name
-      .replace(/[^\p{L}\p{N}]+/gu, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 40) || 'list';
-
-  /** A private list goes from this device only. */
+  /**
+   * A private list goes from this device only. The copy first, and the list goes only once
+   * the user says the file is saved: the page cannot see whether the browser saved it.
+   */
   async function leave(list: ListInfo) {
     message = undefined;
     if (lists.length <= 1 || !leaveDialog) return;
     const copy = await leaveDialog.open({ id: list.id, name: label(list) });
     if (!copy) return;
     try {
-      if (copy.mode !== 'none') {
-        // The file first: without it, the list stays.
-        const backup = await ask<BackupData>({
-          type: 'lists-export-leaving',
-          listId: list.id,
-          ...(copy.mode === 'passphrase' ? { passphrase: copy.passphrase } : {}),
-        });
-        downloadJson(backup, `tab-bat-${fileName(label(list))}-${fileTimestamp(new Date())}.json`);
-      }
-      await ask({ type: 'lists-leave', listId: list.id });
-      message = { text: t.options.listLeft(label(list)) };
+      const result = await leaveWithCopy(copy, {
+        exportCopy: (made) =>
+          ask<BackupData>({ type: 'lists-export-leaving', listId: list.id, copy: made }),
+        save: (backup) => downloadJson(backup, leaveCopyFileName(new Date())),
+        confirmSaved: () =>
+          confirmAction({
+            title: t.options.leaveSavedTitle,
+            text: t.options.leaveSavedText(label(list)),
+            action: t.options.leaveSavedAction,
+            danger: true,
+          }),
+        leave: () => ask({ type: 'lists-leave', listId: list.id }).then(() => undefined),
+      });
+      message = {
+        text:
+          result === 'left'
+            ? t.options.listLeft(label(list))
+            : t.options.listLeaveKept(label(list)),
+      };
     } catch (error) {
       fail(error);
     }

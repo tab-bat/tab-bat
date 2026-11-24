@@ -7,6 +7,7 @@ import {
   suggestKeep,
 } from './duplicates';
 import { TestTree } from './test-tree';
+import { MAIN_LIST, PRIVATE_LIST } from './types';
 
 const WITH = { withQuery: true };
 const WITHOUT = { withQuery: false };
@@ -65,10 +66,13 @@ describe('finding duplicates', () => {
       ...base,
       id,
       open: false,
+      stays: true,
       marked: false,
       ...extra,
     });
     expect(suggestKeep([tab('s', { lastUsed: 9 }), tab('o', { open: true })])).toBe('o');
+    // An entry in a window that stays before an open one in a window that goes.
+    expect(suggestKeep([tab('o', { open: true, stays: false }), tab('s', {})])).toBe('s');
     expect(suggestKeep([tab('s', { lastUsed: 9 }), tab('m', { marked: true })])).toBe('m');
     expect(suggestKeep([tab('x', { lastUsed: 1 }), tab('y', { lastUsed: 2 })])).toBe('y');
     expect(suggestKeep([tab('x', {}), tab('y', {})])).toBe('x');
@@ -86,5 +90,47 @@ describe('finding duplicates', () => {
     // None kept: all go, the marked one still stays.
     expect(duplicatesToRemove(groups, new Map([[groups[0]!.key, KEEP_NONE]]))).toEqual(['a', 'a2']);
     expect(duplicatesToRemove(groups, new Map([[groups[1]!.key, KEEP_NONE]]))).toEqual(['c']);
+  });
+
+  it('leaves the private windows out: a saved tab is never removed for one open privately', () => {
+    const t = new TestTree();
+    t.window('reading', { name: 'Reading' });
+    t.tab('saved', 'reading', { url: 'https://x.example/article' });
+    t.window('incognito', { chromeWindowId: 9, listId: PRIVATE_LIST });
+    t.tab('private', 'incognito', { url: 'https://x.example/article', chromeTabId: 90 });
+    expect(findDuplicates(t.nodes, WITH)).toEqual([]);
+  });
+
+  it('keeps the saved tab over an open one in an unnamed window that goes to the archive', () => {
+    const t = new TestTree();
+    t.window('reading', { name: 'Reading' });
+    t.tab('saved', 'reading', { url: 'https://x.example/article' });
+    t.window('open', { chromeWindowId: 3 });
+    t.tab('opened', 'open', { url: 'https://x.example/article', chromeTabId: 30 });
+    const groups = findDuplicates(t.nodes, WITH);
+    expect(groups.map((g) => g.keep)).toEqual(['saved']);
+    expect(duplicatesToRemove(groups, new Map([[groups[0]!.key, groups[0]!.keep]]))).toEqual([
+      'opened',
+    ]);
+  });
+
+  it('an open tab in a named window is kept over a saved one, as before', () => {
+    const t = new TestTree();
+    t.window('reading', { name: 'Reading' });
+    t.tab('saved', 'reading', { url: 'https://x.example/article' });
+    t.window('work', { chromeWindowId: 3, name: 'Work' });
+    t.tab('opened', 'work', { url: 'https://x.example/article', chromeTabId: 30 });
+    expect(findDuplicates(t.nodes, WITH).map((g) => g.keep)).toEqual(['opened']);
+  });
+
+  it('compares each list on its own: the same address in two lists is no duplicate', () => {
+    const t = new TestTree();
+    t.window('mine', { listId: MAIN_LIST });
+    t.tab('m1', 'mine', { url: 'https://x.example/a' });
+    t.window('shared', { listId: 'shared-list' });
+    t.tab('s1', 'shared', { url: 'https://x.example/a' });
+    t.tab('s2', 'shared', { url: 'https://x.example/a' });
+    const groups = findDuplicates(t.nodes, WITH);
+    expect(groups.map((g) => g.tabs.map((tab) => tab.id))).toEqual([['s1', 's2']]);
   });
 });

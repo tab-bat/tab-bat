@@ -331,10 +331,10 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 ### Private lists
 
-- A list can be made private (Settings → Lists → "More …" → "Private …" → "Make private"). It gets its own key: only devices with that key see it, others not even its name. Backups keep it encrypted with this key. "Show key", "New key" and "Make public again" are there too.
+- A list can be made private (Settings → Lists → "More …" → "Private …" → "Make private"). It gets its own key: only devices with that key see it, others not even its name. Backups keep it encrypted with this key. "Show key", "New key" and "Make public again" are there too. A new key replaces the old one on this device, so older backups then open only with the old key written down. Made public again, a list that opens privately first closes its open private windows, saved in it.
 - Another device joins with an invitation code (TBL-…), confirmed on a device that has the list after both show the same comparison code, or directly with the list's key (TBK-…), under "Join a private list". Joining needs a storage location. The list appears after the next sync, read only at first.
 - If the key of a private list is changed on another device, the list is locked here: its entries stay but nothing syncs until the new key is entered, or the list is left.
-- "Leave …" removes the list and its key from this device only; other devices keep it. Before that it offers to take a copy along as a file: sealed with a passphrase (recommended; importing it needs only the passphrase), not encrypted (with a warning), or none. Imported again, the copy becomes a new private list with a key of its own. The dialog also shows the list's key, which the automatic backups need.
+- "Leave …" removes the list and its key from this device only; other devices keep it. Before that it offers to take a copy along as a file: sealed with a passphrase (recommended; importing it needs only the passphrase), not encrypted (with a warning), or none. The passphrase needs at least 8 characters; the file gets a neutral name (`tab-bat-private-list-…json`). With a copy, the list goes only once you confirm that the file is saved. Imported again, the copy becomes a new private list with a key of its own. The dialog also shows the list's key, which the automatic backups need.
 - "Open in the browser privately": its windows open as private windows (no browser history; logins and cookies end with the window), while the list itself is saved, encrypted, and goes to your devices that have its key. "New private windows go into" chooses whether new private windows go to "Private windows" (never saved) or to such a list.
 - Encryption does not protect against someone at your unlocked device.
 
@@ -424,9 +424,9 @@ A development build has another extension identity than the store version, which
 
 ### Duplicate tabs
 
-- ⋯ → "Clean up …" → "Duplicate tabs" finds the same address more than once in the tree. The part after # never counts; the part after ? counts only with "Addresses that differ after ? are different".
-- Per address, pick the one to keep ("Keep this one"), or "Keep none" to remove all. The default keeps open before saved, with a note or favorite before without. Entries with a note or a favorite mark always stay. Open duplicates are closed.
-- Both clean-ups make a backup first and are one undo step.
+- ⋯ → "Clean up …" → "Duplicate tabs" finds the same address more than once within a list; each list is compared on its own, and the private windows (saved nowhere) not at all. The part after # never counts; the part after ? counts only with "Addresses that differ after ? are different".
+- Per address, pick the one to keep ("Keep this one"), or "Keep none" to remove all. The default keeps an entry in a window that stays (saved, named or favorite) before one in an open unnamed window, then open before saved, with a note or favorite before without. Entries with a note or a favorite mark always stay. Open duplicates are closed.
+- Both clean-ups make a backup first and are one undo step; if that backup fails, nothing is deleted.
 
 ## 11. Appearance and windows
 

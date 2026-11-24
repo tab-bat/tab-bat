@@ -439,7 +439,10 @@ export function createViewMessages(
       if (!state.sync.copy(message.nodeId, message.targetId, message.position)) return;
       return { label: t.background.copied };
     },
-    batch: async (message, port) => batch(message.label, message.messages, port),
+    batch: async (message, port) =>
+      message.backupFirst
+        ? commit.afterPinnedBackup(() => batch(message.label, message.messages, port))
+        : batch(message.label, message.messages, port),
     'new-window': async (message) => newWindow(message.nodeIds),
   };
 

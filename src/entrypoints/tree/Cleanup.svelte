@@ -62,8 +62,7 @@
   /** Deletes all but the kept entry of each chosen group, after a backup; one step. */
   function deleteDuplicates() {
     const ids = duplicatesGone;
-    client.send({ type: 'backup-now' });
-    client.sendBatch(
+    client.sendAfterBackup(
       t.dialogs.duplicatesUndo(ids.length),
       ids.map((nodeId) => ({ type: 'delete' as const, nodeId })),
     );
@@ -128,8 +127,7 @@
   function deleteSelected() {
     const plan = cleanupPlan(all, selected);
     const count = selectedCount;
-    client.send({ type: 'backup-now' });
-    client.sendBatch(t.dialogs.cleanupUndo(count), [
+    client.sendAfterBackup(t.dialogs.cleanupUndo(count), [
       ...plan.windows.map((nodeId) => ({ type: 'delete' as const, nodeId, withChildren: true })),
       ...plan.tabs.map((nodeId) => ({ type: 'delete' as const, nodeId })),
     ]);

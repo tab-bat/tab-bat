@@ -535,6 +535,11 @@ export class TreeClient {
     else if (messages.length > 1) this.send({ type: 'batch', label, messages });
   }
 
+  /** Deletes as one step, only once a backup for it is stored (clean-up). */
+  sendAfterBackup(label: string, messages: FromViewMessage[]): void {
+    if (messages.length > 0) this.send({ type: 'batch', label, messages, backupFirst: true });
+  }
+
   toggleArchive(): void {
     this.archiveOpen = !this.archiveOpen;
     try {

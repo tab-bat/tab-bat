@@ -1,6 +1,7 @@
 import type { RemoteTree } from './background/sync-engine';
 import type { BackupData } from './backup';
 import type { DiagnosticsFile } from './diagnostics';
+import type { LeaveCopyMade } from './lists/leave';
 import type { PrivateWindow } from './private-windows';
 import type { BackupInfo } from './storage/db';
 import type { DropPosition } from './tree/sync';
@@ -192,9 +193,16 @@ export type FromViewMessage =
   | { type: 'redo' }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
-   * whole if every part can be.
+   * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
+   * (clean-up), and not at all if that fails.
    */
-  | { type: 'batch'; label: string; messages: FromViewMessage[]; confirmed?: boolean }
+  | {
+      type: 'batch';
+      label: string;
+      messages: FromViewMessage[];
+      confirmed?: boolean;
+      backupFirst?: boolean;
+    }
   /** Moves tabs into a new window, which opens if any of the tabs are open. */
   | { type: 'new-window'; nodeIds: NodeId[] }
   /** Moves a node before, after or into another node (drag and drop). */
@@ -241,9 +249,9 @@ export type SettingsSyncMessage =
   | { type: 'lists-leave'; listId: string }
   /**
    * The copy of a private list taken along before leaving it, as a file: sealed with the
-   * passphrase, or in the clear without one (the user chose so).
+   * passphrase, or in the clear only when asked for by name (the user chose so).
    */
-  | { type: 'lists-export-leaving'; listId: string; passphrase?: string }
+  | { type: 'lists-export-leaving'; listId: string; copy: LeaveCopyMade }
   /**
    * Private lists: making one private (a new key, also to change it) or public again,
    * its key as a code, and entering the key of a list from elsewhere.

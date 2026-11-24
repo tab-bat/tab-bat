@@ -131,6 +131,9 @@ export default defineMessages({
     saveRecovered: 'Saving works again; nothing was lost.',
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
+    backupFailedNothingDeleted: (reason: string) =>
+      `The backup before deleting failed (${reason}). Nothing was deleted.`,
+    passphraseTooShort: (min: number) => `The passphrase needs at least ${min} characters.`,
     treeHealed: (count: number) =>
       `The tree was damaged: ${count === 1 ? '1 entry could not be reached and is' : `${count} entries could not be reached and are`} back now (some in the window “Found again”).`,
     allDeleted:
@@ -282,6 +285,9 @@ export default defineMessages({
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
+    backupFailedNothingDeleted: (reason: string) =>
+      `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
+    passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
     treeHealed: (count: number) =>
       `Der Baum war beschädigt: ${count === 1 ? '1 Eintrag war nicht erreichbar und ist' : `${count} Einträge waren nicht erreichbar und sind`} wieder da (manches im Fenster „Wiedergefunden“).`,
     allDeleted:

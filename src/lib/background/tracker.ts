@@ -253,7 +253,14 @@ export function startTracker(): void {
   }
 
   function broadcast(message: ToViewMessage): void {
-    for (const port of views) port.postMessage(message);
+    for (const port of views) {
+      try {
+        port.postMessage(message);
+      } catch {
+        // A view closing right now: it gets everything anew when it connects again, and
+        // the other views must still be told.
+      }
+    }
   }
 
   function notify(message: string, options?: { transient?: boolean }): void {
@@ -582,7 +589,8 @@ export function startTracker(): void {
     }
     // This session counts as seen only once the matching is saved: the next task runs after
     // this one's changes are written. Until then a restart matches anew, by address.
-    if (newSession) enqueue(() => browserSessionSeen.setValue(true));
+    // A failed save keeps it unseen until a later save works.
+    if (newSession) enqueue(() => commit.whenSaved(() => browserSessionSeen.setValue(true)));
     log('start', {
       newSession,
       browserWindows: windows

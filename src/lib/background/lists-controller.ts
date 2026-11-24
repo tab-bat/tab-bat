@@ -8,6 +8,7 @@ import { createBackup, type BackupData } from '../backup';
 import { t } from '../i18n';
 import { planImportLists } from '../lists/import-lists';
 import { recordStore, type RecordStore } from '../lists/record-store';
+import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
 import {
@@ -325,11 +326,21 @@ export class ListsController {
       const wanted = this.statusOf(list.id);
       const isParked = this.parked.has(list.id);
       if (wanted === 'active' && isParked) {
-        unparkList(sync.tree, this.parked.get(list.id)!, order);
+        const parked = this.parked.get(list.id)!;
+        unparkList(sync.tree, parked, order);
         this.parked.delete(list.id);
-        await this.deps
-          .store()
-          .saveWithParked(commit.storable(commit.takeAndShow()), undefined, list.id);
+        const saved = await commit
+          .saveWithParked(undefined, list.id, () => {
+            // Still parked in the database: parked here too, tried again with the next start
+            // or status change.
+            parkList(sync.tree, list.id);
+            this.parked.set(list.id, parked);
+          })
+          .then(
+            () => true,
+            () => false,
+          );
+        if (!saved) continue;
         changed = true;
         this.log('list-loaded', { list: list.id });
       } else if (wanted !== 'active' && !isParked) {
@@ -353,9 +364,18 @@ export class ListsController {
         commit.forgetSteps();
         const out = parkList(sync.tree, list.id);
         this.parked.set(list.id, out);
-        await this.deps
-          .store()
-          .saveWithParked(commit.storable(commit.takeAndShow()), out, undefined);
+        const saved = await commit
+          .saveWithParked(out, undefined, () => {
+            // Not parked in the database: back in the tree, so that its entries are written
+            // as they are and nothing lives only in memory.
+            this.parked.delete(list.id);
+            unparkList(sync.tree, out, order);
+          })
+          .then(
+            () => true,
+            () => false,
+          );
+        if (!saved) continue;
         changed = true;
         this.log('list-parked', { list: list.id, entries: out.top.length });
       }
@@ -393,20 +413,26 @@ export class ListsController {
   /**
    * The copy of a private list a device takes along when it leaves it: only that list,
    * under a new id, sealed with the passphrase, or in the clear when the user chose that.
-   * Importing it makes a new private list with a key of its own.
+   * Importing it makes a new private list with a key of its own. The clear copy only when
+   * asked for by name: anything else that is not a fitting passphrase is refused.
    */
-  async exportLeaving(listId: ListId, passphrase?: string): Promise<BackupData> {
+  async exportLeaving(listId: ListId, copy: LeaveCopyMade): Promise<BackupData> {
     if (!this.lists.find((list) => list.id === listId)?.private) {
       throw new Error(t.background.damaged);
     }
+    const sealed = copy.mode !== 'plain';
+    const passphrase = copy.mode === 'passphrase' ? copy.passphrase : undefined;
+    if (sealed && (typeof passphrase !== 'string' || !passphraseFits(passphrase))) {
+      throw new Error(t.background.passphraseTooShort(LEAVE_PASSPHRASE_MIN));
+    }
     const newId = crypto.randomUUID();
-    const copy = onlyList(
+    const data = onlyList(
       createBackup(this.nodesWithParked(), this.now(), this.lists),
       listId,
       newId,
     );
-    this.log('list-export-leaving', { list: listId, sealed: passphrase !== undefined });
-    return passphrase ? sealWithPassphrase(copy, newId, passphrase) : copy;
+    this.log('list-export-leaving', { list: listId, sealed });
+    return passphrase !== undefined ? sealWithPassphrase(data, newId, passphrase) : data;
   }
 
   /**
@@ -422,6 +448,11 @@ export class ListsController {
     let rest = this.lists.filter((list) => list.id !== listId);
     if (rest.length === 0 && !replaceLast) throw new Error(t.background.lastList);
     await commit.backup({ pinned: true });
+    if (this.parked.has(listId)) {
+      // Thrown if this fails: the list stays parked here, as in the database.
+      await commit.saveWithParked(undefined, listId);
+      this.parked.delete(listId);
+    }
     if (rest.length === 0) {
       const fresh: ListInfo = {
         id: crypto.randomUUID(),
@@ -433,13 +464,6 @@ export class ListsController {
       // Known at once, so that what moves into it is not taken for a stray.
       this.lists = [...this.lists, fresh];
       this.log('list-replaced', { list: listId });
-    }
-    if (this.parked.has(listId)) {
-      await this.deps
-        .store()
-        .saveWithParked(commit.storable(commit.takeAndShow()), undefined, listId);
-      // Only once it is gone from the database: if that fails, the list stays parked here.
-      this.parked.delete(listId);
     }
     const target =
       rest.find((l) => l.id === this.defaultList && this.statusOf(l.id) === 'active')?.id ??
@@ -515,14 +539,18 @@ export class ListsController {
   async renameList(from: ListId, to: ListId, name: string): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
-    for (const id of topLevelIn(sync.tree.map, from)) sync.tree.update(id, { listId: to });
     const away = this.parked.get(from);
     if (away) {
+      // First, before anything else changes: if this fails, the list is as it was.
       this.parked.delete(from);
       const moved = { ...away, listId: to };
       this.parked.set(to, moved);
-      await this.deps.store().saveWithParked(commit.storable(commit.takeAndShow()), moved, from);
+      await commit.saveWithParked(moved, from, () => {
+        this.parked.delete(to);
+        this.parked.set(from, away);
+      });
     }
+    for (const id of topLevelIn(sync.tree.map, from)) sync.tree.update(id, { listId: to });
     const plain = (current: string) => !current || current === t.background.mainList;
     this.lists = this.lists.map((list) =>
       list.id === from
@@ -625,6 +653,9 @@ export class ListsController {
       await this.keys.saveListKey(listId, generated.key);
       code = generated.code;
     }
+    // Made public: its private windows close first, saved in it as they are. Left open, every
+    // page opened in them later would go into a public list.
+    if (!on && this.privately(listId)) this.closePrivateWindowsSaved(listId);
     // Made public: the key stays here. The places get a mark sealed with it, the proof that
     // a device holding the key made the list public; devices with the key accept nothing less.
     const next: ListInfo = { ...list, updatedAt: this.now() };
@@ -641,6 +672,18 @@ export class ListsController {
     this.log('list-private', { on });
     this.deps.changed?.();
     return code;
+  }
+
+  /** Saves a list's open windows in it and closes them in the browser. */
+  private closePrivateWindowsSaved(listId: ListId): void {
+    const closing: number[] = [];
+    for (const id of this.openWindowsOf(listId)) {
+      const node = this.sync.tree.require(id);
+      if (node.type !== 'window' || node.chromeWindowId === null) continue;
+      closing.push(node.chromeWindowId);
+      this.sync.saveWindow(id);
+    }
+    for (const windowId of closing) void this.deps.closeWindow?.(windowId);
   }
 
   /** Takes the open windows into a list (a new one); private ones stay. */
@@ -678,7 +721,7 @@ export class ListsController {
       case 'lists-leave':
         return answer(() => commit.inQueueAsync(() => this.leaveList(message.listId)));
       case 'lists-export-leaving':
-        return answer(() => this.exportLeaving(message.listId, message.passphrase));
+        return answer(() => this.exportLeaving(message.listId, message.copy));
       case 'lists-keep-deleted':
         // Newer than the deletion: the next round brings it back everywhere.
         return answer(async () => {
@@ -691,7 +734,10 @@ export class ListsController {
           this.deps.syncNow?.();
         });
       case 'lists-private':
-        return answer(() => this.makePrivate(message.listId, message.private));
+        // In the queue: making a list public closes its private windows in the tree.
+        return answer(() =>
+          commit.inQueueAsync(() => this.makePrivate(message.listId, message.private)),
+        );
       case 'lists-key':
         return answer(async () => {
           const raw = await this.keys

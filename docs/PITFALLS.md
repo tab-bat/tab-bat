@@ -12,6 +12,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Counting a download before it is complete.** Old download backups were removed before the new file existed. Wait for the browser to report completion.
 - **Swallowed write failures.** Changes taken before a save that then failed were gone; a catch-all only logged. Keep what was not saved and send it with the next write; save first, then tell the views; pop an undo step only after it succeeded.
 - **Silent failures followed by cleanup.** A snapshot write failed silently and pruning ran right after it. Log failures, and never clean up after a failed write.
+- **Keeping the copy that is kept nowhere.** Duplicate clean-up suggested keeping a tab open in a private window and deleting the saved one; it also compared across lists. When choosing which of several entries stays, prefer the one that is stored and stays, and compare only within one list.
+- **Deleting after a backup that may have failed.** Clean-up sent "backup now" and the deletion as separate tasks; a failed backup was only logged. Delete in the same task, only once the backup is stored, and do the slow parts after a backup (downloads) outside the queue.
 - **Repair that throws or deletes.** `repair()` threw during undo and left orphans; afterwards startup threw and sync never started. Repair never throws and never deletes; the tree heals itself on load.
 
 ## Sync
