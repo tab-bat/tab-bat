@@ -106,7 +106,6 @@
     <span class="hint">{t.options.syncMachineHint}</span>
   </label>
   {#if devices.length > 0}
-    <h4>{t.options.devices}</h4>
     <ul class="devices">
       {#each devices as device (device.member)}
         <!-- Id and version on hovering, for looking into a sync problem. -->
@@ -138,13 +137,8 @@
 </Section>
 
 <style>
-  h4 {
-    margin: 1rem 0 0.3rem;
-    font-size: 1em;
-  }
-
   .devices {
-    margin: 0 0 0.4rem;
+    margin: 1rem 0 0.4rem;
     padding: 0;
     list-style: none;
   }

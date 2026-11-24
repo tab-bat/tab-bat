@@ -98,7 +98,7 @@ export default defineMessages({
     backupHeading: 'Backup',
     backupIntro:
       'Against slips and mistakes: Tab-Bat backs up all lists automatically in this browser, when it starts and at a fixed interval. They are in the menu ⋯ under “Automatic backups”; importing a file is there too. They go when Tab-Bat is removed: to keep them, set up a storage location.',
-    deviceHeading: 'This device',
+    deviceHeading: 'Devices',
     devicesNone: 'Other devices show up here once a storage location is set up.',
     syncUrl: 'WebDAV address',
     syncUrlHint:
@@ -347,7 +347,6 @@ export default defineMessages({
     transferIn: 'Take over from another device',
     transferSyncOn: 'on',
     lists: 'Lists',
-    devices: 'Devices',
     devicesHint:
       'The devices using the storage locations, with their active lists. Greyed out: not seen for a month. A removed device disappears from here; it comes back if it is used again.',
     deviceRemoveConfirm: (name: string) => `Remove “${name}” from the devices? Its lists stay.`,
@@ -659,7 +658,7 @@ export default defineMessages({
     backupHeading: 'Backup',
     backupIntro:
       'Gegen Versehen und Fehler: Tab-Bat sichert alle Listen automatisch in diesem Browser, beim Start und in einem festen Abstand. Sie liegen im Menü ⋯ unter „Automatische Backups“; dort geht auch der Import einer Datei. Wird Tab-Bat entfernt, sind sie weg: Um sie zu behalten, einen Speicherort einrichten.',
-    deviceHeading: 'Dieses Gerät',
+    deviceHeading: 'Geräte',
     devicesNone: 'Andere Geräte erscheinen hier, sobald ein Speicherort eingerichtet ist.',
     syncUrl: 'WebDAV-Adresse',
     syncUrlHint:
@@ -908,7 +907,6 @@ export default defineMessages({
     transferIn: 'Von einem anderen Gerät übernehmen',
     transferSyncOn: 'an',
     lists: 'Listen',
-    devices: 'Geräte',
     devicesHint:
       'Die Geräte, die die Speicherorte nutzen, mit ihren aktiven Listen. Ausgegraut: seit einem Monat nicht gesehen. Ein entferntes Gerät verschwindet von hier; es kommt wieder, wenn es wieder benutzt wird.',
     deviceRemoveConfirm: (name: string) =>
