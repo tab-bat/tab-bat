@@ -64,11 +64,17 @@ async function setup(lists: ListInfo[]) {
     rekeyed: [] as ListId[],
     /** Off: the storage does not report written lists (or only much later). */
     reportLists: true,
+    /** On: the next write of the lists fails. */
+    failLists: false,
   };
   const later = (step: () => void) => void Promise.resolve().then(step);
   const settings: ListSettings = {
     lists: () => Promise.resolve(values.lists),
     editLists: (change) => {
+      if (values.failLists) {
+        values.failLists = false;
+        return Promise.reject(new Error('quota'));
+      }
       const next = change(values.lists);
       // As the storage: a value given back unchanged is not written, and not reported.
       if (next === values.lists) return Promise.resolve();
@@ -697,6 +703,133 @@ describe('lists controller: the copy taken along when leaving', () => {
     expect(JSON.stringify(sealed)).not.toContain('example.com/saved');
     const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
     expect(JSON.stringify(plain)).toContain('example.com/saved');
+  });
+});
+
+describe('lists controller: a deletion that stops half way', () => {
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: 'work', name: 'Work', archiveSize: 50 },
+  ];
+
+  /** A controller started anew on what `t` stored, with the settings as they are now. */
+  async function restart(t: Awaited<ReturnType<typeof setup>>) {
+    const values = t.values;
+    const settings: ListSettings = {
+      lists: () => Promise.resolve(values.lists),
+      editLists: (change) => {
+        values.lists = change(values.lists);
+        return Promise.resolve();
+      },
+      status: () => Promise.resolve(values.status),
+      editStatus: (change) => {
+        values.status = change(values.status);
+        return Promise.resolve();
+      },
+      defaultList: () => Promise.resolve(values.defaultList),
+      setDefaultList: (id) => {
+        values.defaultList = id;
+        return Promise.resolve();
+      },
+      collapsed: () => Promise.resolve([]),
+      setCollapsed: () => Promise.resolve(),
+      rekeyed: () => Promise.resolve([]),
+      setRekeyed: () => Promise.resolve(),
+      archiveSize: () => Promise.resolve(50),
+    };
+    const logged: string[] = [];
+    const ctl = new ListsController({
+      commit: t.commit,
+      sync: t.sync,
+      store: () => t.store,
+      settings,
+      keys: t.keys,
+      records: t.records,
+      log: (kind) => logged.push(kind),
+    });
+    await ctl.load();
+    return { ctl, logged };
+  }
+
+  it('the entries leave the tree marked, before the lists change', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    // The lists' write fails: the deletion is saved as begun, the list gone here.
+    t.values.failLists = true;
+    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('quota');
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'work']);
+    expect(t.sync().tree.get('work-saved')).toBeUndefined();
+    expect((await t.stored()).has('work-saved')).toBe(false);
+    expect(await t.store.loadParked()).toEqual([
+      expect.objectContaining({ listId: 'work', deleting: true }),
+    ]);
+    // A value with the list, as the storage reports it, does not bring it back here.
+    t.ctl.listsChanged(t.values.lists);
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    // The next start finishes it: out of the lists and of the database.
+    const { ctl } = await restart(t);
+    expect(ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(await t.store.loadParked()).toEqual([]);
+    expect(ctl.parked.size).toBe(0);
+  });
+
+  it('a later write of the lists leaves out a list being deleted', async () => {
+    const t = await setup(lists);
+    t.values.reportLists = false;
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
+    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('blocked');
+    // Written back as stored before, the list in it: it stays out.
+    t.values.lists = [...t.values.lists, lists[1]!];
+    await t.ctl.editLists((now) => now.map((l) => (l.id === MAIN_LIST ? { ...l, name: 'M' } : l)));
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    const { ctl } = await restart(t);
+    expect(ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(await t.store.loadParked()).toEqual([]);
+  });
+
+  it('a start that cannot finish it keeps the list gone here and tries again', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
+    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('blocked');
+    t.values.lists = [...t.values.lists, lists[1]!];
+    vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
+    const first = await restart(t);
+    expect(first.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(first.logged).toContain('list-delete-unfinished');
+    expect(first.ctl.parked.size).toBe(0);
+    await restart(t);
+    expect(await t.store.loadParked()).toEqual([]);
+  });
+
+  it('a marked list that is the only one left stays, with its entries', async () => {
+    const t = await setup([{ id: 'work', name: 'Work', archiveSize: 50 }]);
+    await t.store.editParked({ listId: 'work', top: ['w'], nodes: [], deleting: true }, undefined);
+    const { ctl } = await restart(t);
+    expect(ctl.lists.map((l) => l.id)).toEqual(['work']);
+    expect(ctl.parked.get('work')).toEqual({ listId: 'work', top: ['w'], nodes: [] });
+    expect(await t.store.loadParked()).toEqual([{ listId: 'work', top: ['w'], nodes: [] }]);
+  });
+
+  it('a failed first write leaves the list as it was, its open windows in it', async () => {
+    const t = await setup(lists);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'work-open', 'work', 5);
+      addWindow(t.sync().tree, 'work-saved', 'work', null);
+    });
+    vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
+    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('blocked');
+    await t.settle();
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'work']);
+    expect(listOfNode(t.sync(), 'work-open')).toBe('work');
+    expect(listOfNode(t.sync(), 'work-saved')).toBe('work');
+    const stored = await t.stored();
+    expect(stored.get('work-open')?.listId).toBe('work');
+    expect(stored.has('work-saved')).toBe(true);
+    expect(await t.store.loadParked()).toEqual([]);
   });
 });
 

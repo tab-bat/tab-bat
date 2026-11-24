@@ -443,9 +443,7 @@ describe('interrupted at every write: nothing is lost', () => {
     );
   });
 
-  // Known loss: the lists are written before the tree's removal is saved (entries move into
-  // another list after a stop), and a failed write still saves the removal (sent as deleted).
-  it.fails('deleting a list', async () => {
+  it('deleting a list', async () => {
     await runInterrupted(
       {
         lists: TWO_LISTS,
@@ -476,8 +474,7 @@ describe('interrupted at every write: nothing is lost', () => {
     );
   });
 
-  // Known loss, as deleting a list: after a stop the private entries move into a normal list.
-  it.fails('leaving a private list with a copy', async () => {
+  it('leaving a private list with a copy', async () => {
     const lists: ListInfo[] = [
       { id: HOME, name: 'Home', archiveSize: 50 },
       { id: SECRET, name: 'Secret', private: true, archiveSize: 50 },

@@ -33,6 +33,11 @@ export interface ParkedList {
   /** Its entries on the top level, in order, and everything below them. */
   top: NodeId[];
   nodes: TreeNode[];
+  /**
+   * The list is being deleted: its entries are out of the tree, the rest of the deletion
+   * (the lists, its status, then this record) may not be written yet. A start finishes it.
+   */
+  deleting?: true;
 }
 
 interface TabBatDb extends DBSchema {
@@ -126,6 +131,14 @@ export class TreeStore {
     for (const id of changes.deletes) void nodes.delete(id);
     if (park) void parked.put(park);
     if (unpark !== undefined) void parked.delete(unpark);
+    await tx.done;
+  }
+
+  /** Changes the parked lists alone: one stored (`put`), one taken out (`drop`), in one write. */
+  async editParked(put: ParkedList | undefined, drop: ListId | undefined): Promise<void> {
+    const tx = this.db.transaction('parked', 'readwrite');
+    if (put) void tx.store.put(put);
+    if (drop !== undefined) void tx.store.delete(drop);
     await tx.done;
   }
 

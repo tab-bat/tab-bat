@@ -33,6 +33,7 @@ import {
   parkList,
   shrunkArchives,
   topLevelIn,
+  unfinishedDeletions,
   validArchiveSize,
   unparkList,
   withoutReserved,
@@ -161,6 +162,11 @@ export class ListsController {
   focusedList: ListId | undefined;
   /** Where new private windows go: the chosen list if it is still one. */
   defaultPrivateList: ListId = PRIVATE_LIST;
+  /**
+   * Lists whose entries are out of the tree for their deletion, the rest of it not written
+   * yet: gone here, and left out of every write of the lists (see `finishDeletion`).
+   */
+  private readonly deleting = new Set<ListId>();
 
   private readonly settings: ListSettings;
   private readonly keys: NonNullable<ListsDeps['keys']>;
@@ -184,7 +190,13 @@ export class ListsController {
 
   /** Reads the lists at the start; the first list gets a name, every list an archive size. */
   async load(): Promise<void> {
-    this.lists = withoutReserved(await this.settings.lists());
+    // Deletions that stopped half way are finished first: their entries never go back into
+    // the tree, and the lists never hold them again, not even for a moment.
+    const parked = await this.deps.store().loadParked();
+    const lists = withoutReserved(await this.settings.lists());
+    const { finish, keep } = unfinishedDeletions(parked, lists);
+    for (const id of finish) this.deleting.add(id);
+    this.lists = lists.filter((list) => !this.deleting.has(list.id));
     // The first list gets a real name once, in the language of now; from then on it is a
     // list like any other and keeps its name in exports and on other computers.
     if (this.lists.some((list) => !list.name)) {
@@ -195,8 +207,31 @@ export class ListsController {
     this.status = await this.settings.status();
     this.defaultList = await this.settings.defaultList();
     this.parked = new Map(
-      (await this.deps.store().loadParked()).map((list) => [list.listId, list]),
+      parked.flatMap((list) => {
+        if (this.deleting.has(list.listId)) return [];
+        // Kept as the only list: parked as any other, the mark gone (`unfinishedDeletions`).
+        if (!keep.includes(list.listId)) return [[list.listId, list] as const];
+        const kept = { ...list };
+        delete kept.deleting;
+        return [[list.listId, kept] as const];
+      }),
     );
+    for (const id of keep) {
+      await this.deps
+        .store()
+        .editParked(this.parked.get(id), undefined)
+        // ignore: still marked in the database, it is kept again with the next start.
+        .catch(() => undefined);
+    }
+    for (const id of finish) {
+      await this.finishDeletion(id, this.activeDefault()).catch((error: unknown) => {
+        // Gone here all the same; the next start tries again.
+        this.log('list-delete-unfinished', {
+          list: id,
+          message: error instanceof Error ? error.name : 'error',
+        });
+      });
+    }
   }
 
   /** What the tree's sync asks of the lists. */
@@ -489,6 +524,12 @@ export class ListsController {
    * `replaceLast`: a deletion made on another device, which this device follows without
    * asking (it was decided there, and the backup is here). A device needs a list, so a new,
    * empty one takes the last one's place.
+   *
+   * The entries leave the tree first, parked and marked as deleting in the same write; the
+   * lists change after that (`finishDeletion`). A stop at any point leaves either the list
+   * as it was, or a deletion the next start finishes: never entries in the tree without
+   * their list (they would be taken into another one, a private list's into a normal one),
+   * and never the list there without its entries (a round would send them as deleted).
    */
   async deleteList(listId: ListId, { replaceLast = false } = {}): Promise<void> {
     const { commit } = this.deps;
@@ -496,11 +537,6 @@ export class ListsController {
     const others = () => this.lists.filter((list) => list.id !== listId);
     if (others().length === 0 && !replaceLast) throw new Error(t.background.lastList);
     await commit.backup({ pinned: true });
-    if (this.parked.has(listId)) {
-      // Thrown if this fails: the list stays parked here, as in the database.
-      await commit.saveWithParked(undefined, listId);
-      this.parked.delete(listId);
-    }
     // Asked again after the awaits: a list may have arrived (or gone) meanwhile.
     if (others().length === 0) {
       const archiveSize = await this.settings.archiveSize();
@@ -520,18 +556,41 @@ export class ListsController {
       rest.find((l) => this.statusOf(l.id) === 'active')?.id ??
       rest[0]!.id;
     commit.forgetSteps();
+    const order = this.lists.map((list) => list.id);
     // What is open of a private list goes to the private windows, never into a normal list:
     // shown as long as it is open, saved nowhere.
     const openInto = this.keptPrivate(listId) ? PRIVATE_LIST : target;
+    const moved: NodeId[] = [];
     for (const id of topLevelIn(sync.tree.map, listId)) {
-      if (sync.tree.hasOpen(id)) {
-        // A normal list's open windows into the default list, which may be a private one.
-        commit.allowCrossing('list-leaves');
-        sync.tree.update(id, { listId: openInto });
-      } else {
-        sync.tree.remove(id);
-      }
+      if (!sync.tree.hasOpen(id)) continue;
+      // A normal list's open windows into the default list, which may be a private one.
+      commit.allowCrossing('list-leaves');
+      sync.tree.update(id, { listId: openInto });
+      moved.push(id);
     }
+    const wasParked = this.parked.get(listId);
+    const out = wasParked ?? parkList(sync.tree, listId);
+    // Thrown if this fails: the list stays as it was, here as in the database.
+    await commit.saveWithParked({ ...out, deleting: true }, undefined, () => {
+      if (!wasParked) unparkList(sync.tree, out, order);
+      // The open windows back as well, by the path that moved them.
+      if (moved.length > 0) commit.allowCrossing('list-leaves');
+      for (const id of moved) sync.tree.update(id, { listId });
+    });
+    this.parked.delete(listId);
+    await this.finishDeletion(listId, target);
+    this.log('list-deleted', { list: listId });
+  }
+
+  /**
+   * The rest of a deletion whose entries are out of the tree, marked as deleting: the list
+   * leaves the lists, its status and the default, and only then its entries the database.
+   * Until all of it is written, the list is gone here and left out of every write of the
+   * lists (`deleting`), so that no round finds it empty and sends its entries as deleted;
+   * a write that fails leaves the mark, and the next start finishes it (see `load`).
+   */
+  private async finishDeletion(listId: ListId, target: ListId): Promise<void> {
+    this.deleting.add(listId);
     // Known at once, not only when the storage reports it: a sync step waiting in the queue
     // checks whether the list is still here, and must not find it.
     await this.changeLists((now) => now.filter((list) => list.id !== listId));
@@ -541,8 +600,12 @@ export class ListsController {
       delete status[listId];
       return status;
     });
-    if (this.defaultList === listId) await this.settings.setDefaultList(target);
-    this.log('list-deleted', { list: listId });
+    if (this.defaultList === listId) {
+      await this.settings.setDefaultList(target);
+      this.defaultList = target;
+    }
+    await this.deps.store().editParked(undefined, listId);
+    this.deleting.delete(listId);
   }
 
   /**
@@ -669,8 +732,9 @@ export class ListsController {
     // Unchanged gives `now` itself back: nothing is written. What is stored is edited too
     // when the lists here stay as they are: it may hold what never belongs there (a
     // reserved id written by another tool).
+    // A list being deleted stays out, also of a value stored before its deletion.
     const edit = (now: ListInfo[]) => {
-      const next = withoutReserved(change(now));
+      const next = withoutReserved(change(now)).filter((list) => !this.deleting.has(list.id));
       return JSON.stringify(next) === JSON.stringify(now) ? now : next;
     };
     const before = this.lists;
@@ -743,7 +807,8 @@ export class ListsController {
 
   /** The lists changed in the settings (renamed, archive size) or by the background. */
   listsChanged(changed: ListInfo[]): void {
-    const value = withoutReserved(changed);
+    // A list being deleted stays gone, even if a value with it is reported.
+    const value = withoutReserved(changed).filter((list) => !this.deleting.has(list.id));
     // Changed from outside the background (an older settings page, another tool): out to
     // the other devices soon. What the background wrote itself is already in `lists`.
     const fromOptions = JSON.stringify(value) !== JSON.stringify(this.lists);

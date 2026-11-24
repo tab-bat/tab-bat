@@ -122,6 +122,19 @@ describe('opening the database', () => {
     expect(await store.loadParked()).toEqual([]);
     store.close();
   });
+
+  it('the parked lists change alone, the tree untouched', async () => {
+    const store = await TreeStore.open('test-edit-parked');
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    await store.save(tree.takeChanges());
+    await store.editParked({ listId: 'l', top: [], nodes: [], deleting: true }, undefined);
+    expect(await store.loadParked()).toEqual([{ listId: 'l', top: [], nodes: [], deleting: true }]);
+    await store.editParked({ listId: 'm', top: [], nodes: [] }, 'l');
+    expect((await store.loadParked()).map((p) => p.listId)).toEqual(['m']);
+    expect((await store.loadNodes()).map((n) => n.id).sort()).toEqual([ROOT_ID, 'w'].sort());
+    store.close();
+  });
 });
 
 describe('parking a list and loading it again', () => {

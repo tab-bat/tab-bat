@@ -276,3 +276,25 @@ export function unparkList(tree: Tree, parked: Parked, order: readonly ListId[] 
     if (tree.root.children.length > before) at++;
   }
 }
+
+/**
+ * Deletions a start finds unfinished: the list's entries are out of the tree and marked as
+ * deleting (`deleting`), what came after may not be written. Each is finished (`finish`): its
+ * entries never go back into the tree, where they would be without their list and taken
+ * into another one. Only if that left no list at all do the marked lists still in the lists
+ * stay, with their entries (`keep`): a device needs a list.
+ */
+export function unfinishedDeletions(
+  parked: readonly { listId: ListId; deleting?: boolean }[],
+  lists: readonly ListInfo[],
+): { finish: ListId[]; keep: ListId[] } {
+  const marked = new Set(parked.filter((list) => list.deleting === true).map((l) => l.listId));
+  if (marked.size === 0 || lists.some((list) => !marked.has(list.id))) {
+    return { finish: [...marked], keep: [] };
+  }
+  const listed = new Set(lists.map((list) => list.id));
+  return {
+    finish: [...marked].filter((id) => !listed.has(id)),
+    keep: [...marked].filter((id) => listed.has(id)),
+  };
+}

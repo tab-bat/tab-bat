@@ -9,6 +9,7 @@ import {
   shrunkArchives,
   topLevelIn,
   topLevelOf,
+  unfinishedDeletions,
   validArchiveSize,
   unparkList,
 } from './lists';
@@ -115,6 +116,35 @@ describe('parking a list', () => {
     unparkList(tree, parked, [MAIN_LIST, 'home', 'work']);
     const after = JSON.stringify([...tree.all()].map((n) => [n.id, n.parentId, n.children]).sort());
     expect(after).toEqual(before);
+  });
+});
+
+describe('unfinishedDeletions', () => {
+  const lists = (...ids: string[]) => ids.map((id) => ({ id, name: id }));
+
+  it('finishes every list marked as deleting, still in the lists or not', () => {
+    expect(
+      unfinishedDeletions(
+        [{ listId: 'a', deleting: true }, { listId: 'b' }, { listId: 'c', deleting: true }],
+        lists('a', 'b', 'home'),
+      ),
+    ).toEqual({ finish: ['a', 'c'], keep: [] });
+  });
+
+  it('nothing marked: nothing to do', () => {
+    expect(unfinishedDeletions([{ listId: 'a' }], lists('a'))).toEqual({ finish: [], keep: [] });
+  });
+
+  it('keeps a marked list that is the only one left, finishes those already gone', () => {
+    expect(
+      unfinishedDeletions(
+        [
+          { listId: 'a', deleting: true },
+          { listId: 'gone', deleting: true },
+        ],
+        lists('a'),
+      ),
+    ).toEqual({ finish: ['gone'], keep: ['a'] });
   });
 });
 
