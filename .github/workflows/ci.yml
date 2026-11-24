@@ -15,10 +15,10 @@ jobs:
     name: Nothing private published
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       # Personal terms come from a repository secret, never from the repository.
@@ -32,9 +32,11 @@ jobs:
           else
             node scripts/check-publish.mjs --range "$BEFORE..HEAD"
           fi
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The gitleaks program itself (free); its GitHub Action wants a license for organizations.
+      - name: gitleaks
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo
+          zricethezav/gitleaks:v8.18.4 detect --source /repo --redact --verbose
 
   checks:
     name: Checks (${{ matrix.os }})
@@ -45,12 +47,15 @@ jobs:
         os: ${{ startsWith(github.ref, 'refs/tags/') && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The server's packages first: the type check covers its files too.
+      - run: npm ci
+        working-directory: server
       - run: npx vitest run
       - run: npx tsc --noEmit -p .
       - run: npm run check
@@ -62,15 +67,15 @@ jobs:
       - name: Server
         working-directory: server
         run: |
-          npm ci
+          npm run check
           npm test
 
   browser:
     name: Browser tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -84,8 +89,8 @@ jobs:
     needs: [publish, checks, browser]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm

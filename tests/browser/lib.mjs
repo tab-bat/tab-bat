@@ -377,6 +377,8 @@ export async function launch({ profile, extension, restore = false, incognito = 
       '--disable-search-engine-choice-screen',
       '--enable-unsafe-extension-debugging',
       '--lang=de',
+      // GitHub's Ubuntu runners do not allow Chrome's sandbox (user namespaces); only there.
+      ...(process.env.CI ? ['--no-sandbox'] : []),
       ...(restore ? ['--restore-last-session'] : []),
       ...args,
     ],
