@@ -72,6 +72,12 @@ export interface ListPlace extends Place {
 
 export interface ListSyncDeps {
   inQueue: <T>(step: (tree: Tree) => T) => Promise<T>;
+  /**
+   * A step in the queue, waited for until its changes were written; `saved`: they are in the
+   * database. A list's record says what the tree has (`known`): it is stored only once the
+   * tree is, else after a stop the old tree would meet the new record and differ from it.
+   */
+  inQueueSaved: <T>(step: (tree: Tree) => T) => Promise<{ value: T; saved: boolean }>;
   /** What came in for open windows and what to close (deleted elsewhere). */
   follow: (applied: Applied) => void;
   lists: () => ListInfo[];
@@ -707,7 +713,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
       if (active) {
         passive.delete(list.id);
-        const result = await deps.inQueue((tree) =>
+        // As read, before it meets the tree: kept if the tree cannot be saved.
+        const unexchanged = structuredClone(current);
+        const { value: result, saved } = await deps.inQueueSaved((tree) =>
           stillHere() ? exchange(current, tree, clock, pulled) : undefined,
         );
         if (!result) {
@@ -717,6 +725,17 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
         const { applied, events } = result;
         if (applied) deps.follow(applied);
+        if (!saved) {
+          // The tree is not in the database: the record stays as it was before the exchange
+          // (to be taken into the tree again), and nothing goes out. Stored with the new
+          // `known`, a stop now would leave the old tree beside it, and the next round would
+          // send what came from elsewhere as deleted here.
+          unexchanged.fresh = true;
+          records.set(list.id, unexchanged);
+          await recordDb.save(unexchanged);
+          deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
+          continue;
+        }
         // Noted before it goes out, and again after: a stop in between loses no number.
         await recordDb.save(current);
         try {

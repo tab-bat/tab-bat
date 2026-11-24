@@ -440,6 +440,7 @@ describe('lists controller: leaving a list during a sync round', () => {
     };
     const listSync = createListSync({
       inQueue: (step) => t.commit.inQueue(step),
+      inQueueSaved: (step) => t.commit.inQueueSaved(step),
       follow: () => undefined,
       lists: () => t.ctl.lists,
       setLists: (value) => t.ctl.setLists(value),

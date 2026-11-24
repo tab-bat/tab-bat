@@ -586,6 +586,7 @@ export function startTracker(): void {
     // The lists in the places; rooms are gone, the server is one of the places.
     const listSync = createListSync({
       inQueue: (step) => commit.inQueue(step),
+      inQueueSaved: (step) => commit.inQueueSaved(step),
       follow: (applied) => {
         actions.mirrorRoom(applied.mirror);
         // Deleted elsewhere: closed here as well.

@@ -54,6 +54,7 @@ function device(name: string, lists: ListInfo[] = []) {
   const namespace = `${name}${run}`;
   const sync = createListSync({
     inQueue: (step) => Promise.resolve(step(tree)),
+    inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
     lists: () => known,
     setLists: (next) => {
