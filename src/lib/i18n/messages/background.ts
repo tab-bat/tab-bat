@@ -77,6 +77,8 @@ export default defineMessages({
     windowNotOpened: 'The window could not be opened.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    notOpenedPrivately: (titles: string[]) =>
+      `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     quoted: (title: string) => `“${title}”`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
@@ -230,6 +232,8 @@ export default defineMessages({
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    notOpenedPrivately: (titles: string[]) =>
+      `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
     quoted: (title: string) => `„${title}“`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>

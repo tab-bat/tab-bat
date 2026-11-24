@@ -26,6 +26,8 @@ let s;
 const profile = tempDir('profile');
 const secret = `secret${randomBytes(6).toString('hex')}`;
 const plain = `normal${randomBytes(6).toString('hex')}`;
+/** A tab of a list that opens privately that cannot open in a private window. */
+const odd = `odd${randomBytes(6).toString('hex')}`;
 
 before(async () => {
   pages = await pageServer();
@@ -238,6 +240,67 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
   });
 
   await t.test(
+    'a tab of a list that opens privately that cannot open privately stays saved in its list',
+    async () => {
+      await s.send({
+        type: 'import',
+        target: 'keep',
+        data: {
+          ...backupOf([
+            {
+              id: 'odd-w',
+              name: 'Vault odd one',
+              listId: 'vault',
+              tabs: [
+                { id: 'odd-1', url: pages.url('vault-odd') },
+                {
+                  id: 'odd-2',
+                  url: `view-source:${pages.url(odd)}`,
+                  title: `title-${odd}`,
+                },
+              ],
+            },
+          ]),
+          lists: [{ id: 'vault', name: 'Vault', private: true, openPrivately: true }],
+        },
+      });
+      const win = await waitFor(async () =>
+        (await s.nodes()).find((n) => n.name === 'Vault odd one'),
+      );
+      assert.ok(win, 'imported');
+      const oddNode = () =>
+        s.nodes().then((nodes) => nodes.find((n) => n.parentId === win.id && n.url.includes(odd)));
+      assert.ok(await oddNode(), 'with the tab that cannot open privately');
+      await s.send({ type: 'restore', nodeId: win.id, confirmed: true });
+      const opened = await waitFor(
+        async () => (await s.nodes()).find((n) => n.id === win.id)?.chromeWindowId,
+      );
+      assert.ok(opened, 'opened');
+      await sleep(2000);
+      const tabs = await s.run(() =>
+        chrome.tabs.query({}).then((all) => all.map((tab) => ({ ...tab, url: tab.url ?? '' }))),
+      );
+      assert.deepEqual(
+        tabs.filter((tab) => JSON.stringify(tab).includes(odd)),
+        [],
+        'in no window, private or normal',
+      );
+      const nodes = await s.nodes();
+      const node = await oddNode();
+      assert.ok(node, 'still saved');
+      assert.equal(node.parentId, win.id, 'in its window');
+      assert.equal(node.chromeTabId, null, 'not open');
+      for (const n of nodes) {
+        if (JSON.stringify(n).includes(odd)) {
+          assert.ok(n.id === node.id, `only the saved tab holds it (${n.type} ${n.id})`);
+        }
+      }
+      await s.run((id) => chrome.windows.remove(id), opened);
+      await sleep(3000);
+    },
+  );
+
+  await t.test(
     '"open privately" above the threshold opens after confirming (in the interface)',
     async () => {
       // The interface in German: the clicks below look for its German labels.
@@ -393,5 +456,11 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     t.diagnostic(`files with the normal address: ${control.length}`);
     assert.ok(control.length > 0, 'the normal address is found in the profile');
     assert.deepEqual(filesContaining(profile, secret), []);
+    // The saved tab of the private list is in the extension's own database, and nowhere else
+    // (the browser's history, sessions, favicons).
+    assert.deepEqual(
+      filesContaining(profile, odd).filter((file) => !/IndexedDB/i.test(file)),
+      [],
+    );
   });
 });

@@ -245,6 +245,7 @@ Some addresses do not open directly; a Tab-Bat page stands in for the tab, which
 - The browser's own pages, except the new tab, settings, extensions, history, downloads and bookmarks pages (some act as soon as they open, such as quitting or resetting the browser): the same, with "Open anyway".
 - Local files (`file://`) in Chrome without "Allow access to file URLs": the page explains how to allow it and links to Tab-Bat's extension details. Firefox does not let extensions open local files at all; the page offers to copy the address.
 - Addresses the browser refuses: "Try again".
+- Not in private windows: only web pages (and in Chrome local files) open there. Any other tab of a private window stays saved without opening, and a notice names it.
 
 ## 5. Finding things
 

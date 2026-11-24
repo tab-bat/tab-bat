@@ -4,6 +4,8 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import { isFirefox } from '../platform';
+import { isNewTabPage } from '../tree/new-tab';
+import { openableUrl } from '../tree/openable';
 import type { BrowserGroup, BrowserWindow } from '../tree/sync';
 import type { SectionColor } from '../tree/types';
 import { getTreeWindowId } from '../tree-window';
@@ -75,6 +77,26 @@ export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
 export function canOpenPrivately(url: string, firefox = isFirefox): boolean {
   if (/^https?:/i.test(url)) return true;
   return /^file:/i.test(url) && !firefox;
+}
+
+/**
+ * How a saved tab opens: at its own address, as the placeholder page, or not at all (it
+ * stays saved). A private window never gets the placeholder page: it is a page of Tab-Bat,
+ * which a browser may refuse to load in a private window and open in a normal one instead,
+ * with the address and title of the private tab in it. So only what can open privately opens
+ * there.
+ */
+export function tabOpening(
+  url: string,
+  {
+    privateWindow,
+    ownOrigin,
+    firefox = isFirefox,
+  }: { privateWindow: boolean; ownOrigin: string; firefox?: boolean },
+): 'address' | 'placeholder' | 'stay-saved' {
+  if (isNewTabPage(url)) return 'address';
+  if (privateWindow) return canOpenPrivately(url, firefox) ? 'address' : 'stay-saved';
+  return openableUrl(url, ownOrigin) ? 'address' : 'placeholder';
 }
 
 /** The browser's windows as the tree sees them. */
