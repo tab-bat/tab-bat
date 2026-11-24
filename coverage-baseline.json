@@ -1,12 +1,4 @@
 {
-  "server/src/cli.ts": {
-    "lines": 34.86,
-    "branches": 18.18
-  },
-  "server/src/main.ts": {
-    "lines": 90.38,
-    "branches": 25
-  },
   "src/entrypoints/options/time.ts": {
     "lines": 0,
     "branches": 0
@@ -20,15 +12,15 @@
     "branches": 30.95
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 21.88,
-    "branches": 13.2
+    "lines": 22.64,
+    "branches": 14.4
   },
   "src/lib/background/browser-actions.ts": {
-    "lines": 33.51,
-    "branches": 25.58
+    "lines": 39.54,
+    "branches": 30.4
   },
   "src/lib/background/browser-events.ts": {
-    "lines": 76.08,
+    "lines": 76.34,
     "branches": 58.06
   },
   "src/lib/background/browser-io.ts": {
@@ -44,8 +36,8 @@
     "branches": 65.62
   },
   "src/lib/background/lists-controller.ts": {
-    "lines": 81.81,
-    "branches": 69.67
+    "lines": 85.85,
+    "branches": 72.66
   },
   "src/lib/background/omnibox.ts": {
     "lines": 75,
@@ -60,8 +52,8 @@
     "branches": 84.31
   },
   "src/lib/background/view-messages.ts": {
-    "lines": 18.72,
-    "branches": 13.36
+    "lines": 30.37,
+    "branches": 19.78
   },
   "src/lib/download.ts": {
     "lines": 22.22,

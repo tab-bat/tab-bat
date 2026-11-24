@@ -9,6 +9,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import { t } from '@/lib/i18n';
 import { TestTree } from '@/lib/tree/test-tree';
+import { PRIVATE_LIST } from '@/lib/tree/types';
 import { TreeClient } from './tree-client.svelte';
 
 /** The background's end of the connection: what the view sent, and a way to answer. */
@@ -111,5 +112,19 @@ describe('TreeClient', () => {
     const { client, background } = connectedView();
     client.showActive();
     expect(background.sent).toEqual([{ type: 'reveal-active' }]);
+  });
+  it('names how private each kind of list is, and nothing for a normal list', () => {
+    const { client } = connectedView();
+    client.lists = [
+      { id: 'main', name: 'Main' },
+      { id: 'sealed', name: 'Sealed', private: true },
+      { id: 'opens', name: 'Opens', private: true, openPrivately: true },
+    ];
+    expect(client.privacyOf(PRIVATE_LIST)).toBe(t.tree.privateWindowsHint);
+    expect(client.privacyOf('sealed')).toBe(t.tree.privateListHint);
+    expect(client.privacyOf('opens')).toBe(t.tree.privateListOpensHint);
+    expect(client.privacyOf('main')).toBeUndefined();
+    expect(client.opensPrivately('opens')).toBe(true);
+    expect(client.opensPrivately('sealed')).toBe(false);
   });
 });
