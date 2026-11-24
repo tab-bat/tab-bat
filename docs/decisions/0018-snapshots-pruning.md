@@ -1,6 +1,6 @@
 # 0018. Snapshots and pruning
 
-Status: accepted
+Status: accepted; the pruning rule is replaced by [0041](0041-tidying-up-waits-for-readers.md)
 
 ## Context
 

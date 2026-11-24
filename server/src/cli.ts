@@ -4,6 +4,7 @@
  *   tab-bat-server stats                 lists, devices, backups
  *   tab-bat-server delete-list <id>      a list with its events
  *   tab-bat-server delete-device <id>    a device's note and its backups
+ *   tab-bat-server compact               gives the space of deleted data back to the disk
  *
  * Deleting asks first; `--yes` skips the question. The data file is DATA, as for the server.
  */
@@ -35,12 +36,13 @@ function usage(): never {
   stats                 Lists, devices and backups
   delete-list <id>      Delete a list with its events
   delete-device <id>    Delete a device's note and backups
+  compact               Give the space of deleted data back to the disk
 
 Deleting asks first; --yes skips the question. File: DATA (now ${file}).`);
   process.exit(command ? 1 : 0);
 }
 
-if (!['stats', 'delete-list', 'delete-device'].includes(command ?? '')) usage();
+if (!['stats', 'delete-list', 'delete-device', 'compact'].includes(command ?? '')) usage();
 // A wrong DATA must not make an empty database and show empty statistics.
 if (!existsSync(file)) {
   console.error(`No file ${file}. DATA points to the server's file.`);
@@ -92,6 +94,11 @@ try {
       const done = deleteDevice(store, id);
       store.compact();
       console.log(`Deleted: device ${id}, ${done.backups} backup files.`);
+      break;
+    }
+    case 'compact': {
+      store.compact();
+      console.log(`Compacted: ${file}, ${kb(store.size())} in use.`);
       break;
     }
     default:

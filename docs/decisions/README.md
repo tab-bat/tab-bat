@@ -44,3 +44,5 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0038 | [A copy taken along when leaving a private list](0038-copy-when-leaving-a-private-list.md)          |
 | 0039 | [No pack is passed over; a bounded fallback](0039-no-pack-passed-over.md)                           |
 | 0040 | [Backup fields: checked per kind of node, held to the types](0040-backup-fields.md)                 |
+| 0041 | [Tidying up waits for the devices that read the list](0041-tidying-up-waits-for-readers.md)         |
+| 0042 | [A removed device leaves a mark in place of its note](0042-removed-device-leaves-a-mark.md)         |

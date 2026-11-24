@@ -21,6 +21,25 @@ export interface Presence {
   open: NodeId[];
   /** The lists active on it. */
   lists?: string[];
+  /**
+   * The lists it reads (active or read only, with their key): only these write snapshots
+   * there. Missing in notes of older versions.
+   */
+  reads?: string[];
+}
+
+/**
+ * The devices whose snapshots tidying up a list waits for: those that read it. A device that
+ * does not read it (not loaded there, or without its key) never writes one, and waiting for
+ * it would let the list's events grow for good; if it loads the list later, it fills the gap
+ * from the snapshots of the others, which reach at least as far as what was tidied away. A
+ * note that does not say what it reads (an older version) counts as reading everything;
+ * this device always counts.
+ */
+export function readersOf(members: readonly RoomMember[], listId: string, self: string): string[] {
+  return members
+    .filter((m) => m.member === self || m.reads === undefined || m.reads.includes(listId))
+    .map((m) => m.member);
 }
 
 export interface RoomMember extends Presence {

@@ -1,6 +1,6 @@
 # 0024. Devices: identity, notes and removing them
 
-Status: accepted
+Status: accepted; removing a device is replaced by [0042](0042-removed-device-leaves-a-mark.md)
 
 ## Context
 

@@ -21,7 +21,7 @@
     listStatusSetting,
     type ListStatus,
   } from '@/lib/settings';
-  import type { ListInfo } from '@/lib/tree/lists';
+  import type { ListEdit, ListInfo } from '@/lib/tree/lists';
   import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from '@/lib/tree/sync';
   import { askText, chooseAction, confirmAction } from '@/lib/ui/ask.svelte';
   import { archivedInList } from '@/lib/storage/read';
@@ -76,6 +76,11 @@
     if (!reply.ok) throw new Error(reply.error);
     return reply.value;
   }
+  /**
+   * A change of the lists, made by the background on the lists it has: this page's copy may
+   * lack a list that just arrived, and writing it back whole would delete that list.
+   */
+  const edit = (change: ListEdit) => ask<void>({ type: 'lists-edit', edit: change });
   // Which devices a list is active on, and when they were seen (after 0.47.0). Empty while
   // there is no storage location: then no device reports anything.
   let devices = $state<RoomMember[]>([]);
@@ -186,10 +191,12 @@
     const id = crypto.randomUUID();
     // The size chosen last for a list, remembered without a setting of its own.
     const archiveSize = (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE;
-    await listsSetting.setValue([
-      ...$state.snapshot(lists),
-      { id, name, archiveSize, updatedAt: Date.now() },
-    ]);
+    try {
+      await edit({ kind: 'create', id, name, archiveSize });
+    } catch (error) {
+      fail(error);
+      return;
+    }
     if (takeOpen) await ask({ type: 'lists-take-open', listId: id }).catch(fail);
     newName = '';
     takeOpen = false;
@@ -205,12 +212,7 @@
       })
     )?.trim();
     if (!name || name === list.name) return;
-    await listsSetting.setValue(
-      // With the time of the change: the newest name wins across devices.
-      $state
-        .snapshot(lists)
-        .map((l) => (l.id === list.id ? { ...l, name, updatedAt: Date.now() } : l)),
-    );
+    await edit({ kind: 'rename', listId: list.id, name }).catch(fail);
   }
 
   /** How many closed windows a list keeps: its own choice, the only one. */
@@ -244,11 +246,12 @@
       }
     }
     await lastArchiveSizeSetting.setValue(size);
-    await listsSetting.setValue(
-      $state
-        .snapshot(lists)
-        .map((l) => (l.id === list.id ? { ...l, archiveSize: size, updatedAt: Date.now() } : l)),
-    );
+    try {
+      await edit({ kind: 'archive', listId: list.id, size });
+    } catch (error) {
+      fail(error);
+      return false;
+    }
     return true;
   }
 
@@ -352,15 +355,7 @@
 
   /** A private list's windows open as private windows. */
   async function setOpenPrivately(list: ListInfo, on: boolean) {
-    await listsSetting.setValue(
-      $state.snapshot(lists).map((l) => {
-        if (l.id !== list.id) return l;
-        const next: ListInfo = { ...l, updatedAt: Date.now() };
-        if (on) next.openPrivately = true;
-        else delete next.openPrivately;
-        return next;
-      }),
-    );
+    await edit({ kind: 'open-privately', listId: list.id, on }).catch(fail);
   }
 
   /** Where new private windows go. */
@@ -454,11 +449,8 @@
     }
   }
 
-  async function moveUp(index: number) {
-    if (index === 0) return;
-    const next = $state.snapshot(lists);
-    [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
-    await listsSetting.setValue(next);
+  async function moveUp(list: ListInfo) {
+    await edit({ kind: 'move-up', listId: list.id }).catch(fail);
   }
 </script>
 
@@ -553,7 +545,7 @@
               type="button"
               class="btn"
               disabled={index === 0}
-              onclick={() => void moveUp(index)}>{t.options.listMoveUp}</button
+              onclick={() => void moveUp(list)}>{t.options.listMoveUp}</button
             >
           </div>
           <fieldset class="archive">

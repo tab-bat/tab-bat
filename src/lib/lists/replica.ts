@@ -398,6 +398,24 @@ export function exchange(record: ListRecord, tree: Tree, clock: Clock, pulled: b
 }
 
 /**
+ * Whether the tree holds changes of this list made here since the last exchange, not yet in
+ * the record: what `exchange` would send. Changes the state, the record and the tree nowhere.
+ */
+export function changedHere(record: ListRecord, tree: Tree): boolean {
+  // Not taken into the tree yet: whatever the tree has of it is not a change made here.
+  if (record.fresh) return false;
+  const view = listView(tree, record.listId);
+  const known = new Map(record.known);
+  // Waiting to be closed: taken as agreed, as `exchange` does.
+  for (const id of record.pending) {
+    const node = view.get(id);
+    const parent = node?.parentId ? view.get(node.parentId) : undefined;
+    if (node) known.set(id, project(node, parent?.children ?? []));
+  }
+  return diffEvents(view, known, new Clock(record.member)).length > 0;
+}
+
+/**
  * Seals new events as a pack and sends every place what it does not have yet. A pack is
  * kept until every place set up (`configured`, also those not in this round) has it.
  * A place behind a gap (packs it lacks are gone here) gets the whole state.

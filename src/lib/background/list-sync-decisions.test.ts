@@ -10,6 +10,7 @@ import {
   listJoinsSetting,
   listRequestsSetting,
   lockedListsSetting,
+  removedDevicesSetting,
 } from '../settings';
 import type { ListStatus } from '../settings';
 import { exportRaw, generateKey, openText, sealText } from '../sync/format';
@@ -331,6 +332,38 @@ describe('lists from and to other devices', () => {
     expect(b.deletedNotices).toEqual([['Holiday', 'A · Chrome']]);
   });
 
+  it('deleted elsewhere just after a change here not yet sent: in use, kept and asked', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    a.setLists([]);
+    await a.round([place]);
+    // B adds a tab a moment before its next round reads the deletion.
+    b.tree.insert(
+      {
+        id: 'b-fresh',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://b.example',
+        title: 'Just now on B',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    await b.round([place]);
+    expect(b.deleted).toEqual([]);
+    expect(b.asks.at(-1)).toEqual([
+      { listId: LIST, deletedAt: expect.any(Number), deletedBy: 'A · Chrome' },
+    ]);
+  });
+
   it('deleted elsewhere, but deleting here fails: a private list stays as it is, tried again', async () => {
     const { place, a, b, key } = await privateOnA();
     b.setLists([{ id: 'other', name: 'Other' }]);
@@ -538,6 +571,41 @@ describe('snapshots', () => {
     expect(hasTab(b, 'Hotel')).toBe(true);
   });
 
+  it('tidying up waits only for the devices that read the list, not one without its key', async () => {
+    const { place, a, key } = await privateOnA();
+    const b = device('B', [{ id: LIST, name: 'Secret', private: true }]);
+    await b.keys.saveListKey(LIST, key);
+    // C uses the same place but has no key for the list: it never writes a snapshot of it.
+    const c = device('C');
+    await c.round([place]);
+    // B reads the list and writes its snapshot; A sees all three notes.
+    await b.round([place]);
+    await a.round([place]);
+    // A day later A changes the list: its snapshot is due, and what both read can go.
+    a.tree.insert(
+      {
+        id: 'later',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://later.example',
+        title: 'Later',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    const real = Date.now.bind(Date);
+    const day = vi.spyOn(Date, 'now').mockImplementation(() => real() + 25 * 60 * 60 * 1000);
+    const prune = vi.spyOn(place.log, 'prune');
+    try {
+      await a.round([place]);
+    } finally {
+      day.mockRestore();
+    }
+    expect(prune).toHaveBeenCalled();
+    expect(prune.mock.calls[0]![0]).toBe(LIST);
+  });
+
   it('removing a device takes its snapshots too', async () => {
     const store = new MemoryStore();
     const place = placeOn(store);
@@ -548,8 +616,70 @@ describe('snapshots', () => {
     store.files.set('devices/dev-old.json', '{}');
     await a.as(() => a.sync.removeDevice('dev-old'));
     expect(store.files.has(`lists/${LIST}/snapshots/dev-old.json`)).toBe(false);
-    expect(store.files.has('devices/dev-old.json')).toBe(false);
+    // Its note gives way to the mark that it was removed.
+    const left = await openText(undefined, store.files.get('devices/dev-old.json')!, {
+      context: 'presence|dev-old',
+    });
+    expect(JSON.parse(left)).toEqual({ removed: expect.any(Number) });
     expect(store.files.has(`lists/${LIST}/snapshots/dev-A.json`)).toBe(true);
+  });
+
+  /** Devices A and B and an old one, on two places; A and B have seen the old one. */
+  async function withOldDevice() {
+    const one = new MemoryStore();
+    const two = new MemoryStore();
+    const places = [placeOn(one, 'one'), placeOn(two, 'two')];
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    const old = device('Old');
+    for (const d of [old, a, b, a, b]) await d.round(places);
+    const ids = (d: ReturnType<typeof device>) => d.sync.devices().map((m) => m.member);
+    expect(ids(a)).toContain('dev-Old');
+    expect(ids(b)).toContain('dev-Old');
+    return { one, two, places, a, b, old, ids };
+  }
+
+  it('removing a device: a place that fails does not stop the others, and is finished later', async () => {
+    const { one, two, places, a, ids } = await withOldDevice();
+    const put = one.put.bind(one);
+    one.put = () => Promise.reject(new Error('offline'));
+    await a.as(() => a.sync.removeDevice('dev-Old'));
+    // The second place got the mark although the first one failed.
+    const opened = (store: MemoryStore) =>
+      openText(undefined, store.files.get('devices/dev-Old.json')!, {
+        context: 'presence|dev-Old',
+      }).then((text) => JSON.parse(text) as Record<string, unknown>);
+    expect(await opened(two)).toEqual({ removed: expect.any(Number) });
+    expect(a.log).toHaveBeenCalledWith('device-remove-failed', { place: 'one', message: 'Error' });
+    // The first place is back: the next round finishes the removal there, and the device
+    // does not reappear from the note left in it.
+    one.put = put;
+    await a.round(places);
+    expect(await opened(one)).toEqual({ removed: expect.any(Number) });
+    expect(ids(a)).not.toContain('dev-Old');
+  });
+
+  it('a device removed on one device is removed on the others too, until it writes again', async () => {
+    const { places, a, b, old, ids } = await withOldDevice();
+    await a.as(() => a.sync.removeDevice('dev-Old'));
+    await b.round(places);
+    expect(ids(b)).not.toContain('dev-Old');
+    // Not waited for on B either.
+    expect(Object.keys(await b.as(() => removedDevicesSetting.getValue()))).toEqual(['dev-Old']);
+    // It was not gone after all: its next note brings it back everywhere.
+    const real = Date.now.bind(Date);
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => real() + 10 * 60 * 1000);
+    try {
+      await old.round(places);
+    } finally {
+      later.mockRestore();
+    }
+    await a.round(places);
+    await b.round(places);
+    expect(ids(a)).toContain('dev-Old');
+    expect(ids(b)).toContain('dev-Old');
+    expect(await b.as(() => removedDevicesSetting.getValue())).toEqual({});
   });
 });
 

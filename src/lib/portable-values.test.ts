@@ -73,8 +73,11 @@ describe('portable settings only with values that fit', () => {
       now,
     );
     expect(toLocal).toEqual({ theme: { v: 'light', t: now } });
-    // The one here goes back, over the broken one.
-    expect(toSync).toEqual({ backupInterval: { v: 60, t: 10 } });
+    // The one here goes back, over the broken one; the one ahead goes back as now.
+    expect(toSync).toEqual({
+      backupInterval: { v: 60, t: 10 },
+      theme: { v: 'light', t: now },
+    });
   });
 
   it('applyIncomingSettings stores nothing that does not fit', async () => {

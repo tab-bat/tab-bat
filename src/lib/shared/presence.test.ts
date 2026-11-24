@@ -5,6 +5,7 @@ import {
   PRESENCE_AGAIN_MS,
   PRESENCE_FRESH_MS,
   presenceDue,
+  readersOf,
   snapshotEvents,
   type RoomMember,
   devicesUsing,
@@ -39,6 +40,17 @@ describe('presence', () => {
       w1: ['Office · Chrome', 'Laptop · Firefox'],
       w2: ['Office · Chrome'],
     });
+  });
+
+  it('tidying up a list waits for the devices that read it, older notes and this one', () => {
+    const members = [
+      member('me', { self: true, reads: [] }),
+      member('reader', { reads: ['l1', 'l2'] }),
+      member('other', { reads: ['l2'] }),
+      member('older'),
+    ];
+    expect(readersOf(members, 'l1', 'me')).toEqual(['me', 'reader', 'older']);
+    expect(readersOf(members, 'l3', 'me')).toEqual(['me', 'older']);
   });
 
   it('writes again when the open windows or the name change, or after a while', () => {

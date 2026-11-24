@@ -30,6 +30,61 @@ export interface ListInfo {
   openPrivately?: boolean;
 }
 
+/**
+ * A change of the lists asked for on the settings page. The background makes it on the lists
+ * it has, the only writer of the whole array: the page's copy may lack a list that just
+ * arrived, and writing that copy back would read as that list deleted here.
+ */
+export type ListEdit =
+  | { kind: 'create'; id: ListId; name: string; archiveSize: number }
+  | { kind: 'rename'; listId: ListId; name: string }
+  | { kind: 'archive'; listId: ListId; size: number }
+  | { kind: 'open-privately'; listId: ListId; on: boolean }
+  | { kind: 'move-up'; listId: ListId };
+
+/**
+ * The lists after an edit, with the time of the change on the list it changed (the newest
+ * wins across devices). A list that is gone, or an edit that does not fit, changes nothing.
+ */
+export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: number): ListInfo[] {
+  if (edit.kind === 'create') {
+    const name = edit.name.trim();
+    if (!name || !edit.id || lists.some((list) => list.id === edit.id)) return [...lists];
+    if (!Number.isSafeInteger(edit.archiveSize) || edit.archiveSize < -1) return [...lists];
+    return [...lists, { id: edit.id, name, archiveSize: edit.archiveSize, updatedAt: now }];
+  }
+  const index = lists.findIndex((list) => list.id === edit.listId);
+  if (index < 0) return [...lists];
+  const list = lists[index]!;
+  let next: ListInfo;
+  switch (edit.kind) {
+    case 'move-up': {
+      if (index === 0) return [...lists];
+      const moved = [...lists];
+      [moved[index - 1], moved[index]] = [list, moved[index - 1]!];
+      return moved;
+    }
+    case 'rename': {
+      const name = edit.name.trim();
+      if (!name || name === list.name) return [...lists];
+      next = { ...list, name, updatedAt: now };
+      break;
+    }
+    case 'archive':
+      // A number of windows, or -1: unlimited.
+      if (!Number.isSafeInteger(edit.size) || edit.size < -1) return [...lists];
+      next = { ...list, archiveSize: edit.size, updatedAt: now };
+      break;
+    case 'open-privately':
+      next = { ...list, updatedAt: now };
+      // Only a private list opens privately.
+      if (edit.on && list.private) next.openPrivately = true;
+      else delete next.openPrivately;
+      break;
+  }
+  return lists.map((l, i) => (i === index ? next : l));
+}
+
 /** Whether a list's windows are private windows: the private windows, or such a list. */
 export function opensPrivately(
   lists: readonly ListInfo[],

@@ -88,6 +88,16 @@ export interface Unopened {
   proven?: ReadonlySet<ListId>;
 }
 
+/**
+ * The time a list kept after its deletion elsewhere ("keep for all devices") gets: newer than
+ * the deletion mark, also when the deleting device's clock was ahead of this one. With only
+ * this device's now, such a list stayed older than the mark, was asked about again and, once
+ * no longer in use here, deleted despite the choice.
+ */
+export function keptAfter(now: number, deletedAt: number | undefined): number {
+  return deletedAt === undefined ? now : Math.max(now, deletedAt + 1);
+}
+
 /** The properties that travel with a list besides its name. */
 function extras(meta: { archiveSize?: number; private?: boolean; openPrivately?: boolean }) {
   return {

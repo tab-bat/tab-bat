@@ -112,6 +112,46 @@ describe('reconcileSettings', () => {
     expect(plan.toSync).toEqual({ motion: { v: 'off', t: 9 } });
   });
 
+  it('a stamp from a clock that is ahead wins once, then a later change here wins', () => {
+    const day = 24 * 60 * 60 * 1000;
+    // Device A, a day ahead, wrote the setting; here it is 1000.
+    let synced: Record<string, { v: unknown; t: number }> = {
+      clickMode: { v: 'double', t: 1000 + day },
+    };
+    const first = reconcileSettings(
+      keys,
+      { clickMode: 'single' },
+      { clickMode: 500 },
+      synced,
+      1000,
+    );
+    expect(first.toLocal).toEqual({ clickMode: { v: 'double', t: 1000 } });
+    // The future stamp leaves the synced copy.
+    expect(first.toSync).toEqual({ clickMode: { v: 'double', t: 1000 } });
+    synced = { ...synced, ...first.toSync };
+    // The user changes it here at 2000; the next round at 3000 keeps that change.
+    const second = reconcileSettings(
+      keys,
+      { clickMode: 'single' },
+      { clickMode: 2000 },
+      synced,
+      3000,
+    );
+    expect(second.toLocal).toEqual({});
+    expect(second.toSync).toEqual({ clickMode: { v: 'single', t: 2000 } });
+  });
+
+  it('a stamp ahead with the same value as here is written back as now', () => {
+    const plan = reconcileSettings(
+      keys,
+      { theme: 'dark' },
+      { theme: 1 },
+      { theme: { v: 'dark', t: 9999 } },
+      50,
+    );
+    expect(plan).toEqual({ toLocal: {}, toSync: { theme: { v: 'dark', t: 50 } } });
+  });
+
   it('does nothing when both agree', () => {
     const plan = reconcileSettings(
       keys,

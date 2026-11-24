@@ -44,8 +44,17 @@ export function isPresence(value: unknown): value is Presence {
     isString(value.app) &&
     isNumber(value.seenAt) &&
     isStrings(value.open) &&
-    (value.lists === undefined || isStrings(value.lists))
+    (value.lists === undefined || isStrings(value.lists)) &&
+    (value.reads === undefined || isStrings(value.reads))
   );
+}
+
+/**
+ * What stands in `devices/` in place of a removed device's note: up to which of its notes
+ * (their `seenAt`) it is removed.
+ */
+export function isRemovedNote(value: unknown): value is { removed: number } {
+  return isRecord(value) && isNumber(value.removed) && value.seenAt === undefined;
 }
 
 /** A list's description (`meta.json`, `secret.json`). */
