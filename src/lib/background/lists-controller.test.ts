@@ -654,6 +654,62 @@ describe('lists controller: a failed write of a list going in or out of the tree
     expect(await t.store.loadParked()).toEqual([]);
   });
 
+  it('loading that fails: the list counts as not loaded, and a round sends nothing as deleted', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    const files = new MemoryStore();
+    const log = new FileLog(files);
+    const place: ListPlace = { id: 'folder', store: files, log };
+    // Wired as the background wires it.
+    const listSync = createListSync({
+      inQueue: (step) => t.commit.inQueue(step),
+      inQueueSaved: (step) => t.commit.inQueueSaved(step),
+      follow: () => undefined,
+      lists: () => t.ctl.lists,
+      setLists: (value) => t.ctl.setLists(value),
+      statusOf: (id) => t.ctl.statusOf(id),
+      setStatus: (id, value) => t.ctl.setStatus(id, value),
+      deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
+      rekeyed: () => Promise.resolve([]),
+      rekeyDone: (id) => t.ctl.rekeyDone(id),
+      renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
+      log: () => undefined,
+      onDevices: () => undefined,
+      onJoinRequest: () => undefined,
+      onSharedId: () => undefined,
+      namespace: t.namespace,
+    });
+    const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+    await listSync.round([place], undefined, device);
+    const sent = async () => {
+      const events: RoomEvent[] = [];
+      for (const [path, text] of files.files) {
+        if (!path.includes('/events/')) continue;
+        events.push(...(JSON.parse(await openText(undefined, text)) as RoomEvent[]));
+      }
+      return events;
+    };
+    expect((await sent()).map((e) => e.node)).toContain('work-saved');
+    // Unloaded, and switched on again before the next round; loading it fails.
+    t.values.status = { work: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
+    t.values.status = {};
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    expect(t.sync().tree.get('work-saved')).toBeUndefined();
+    expect(t.ctl.statusOf('work')).not.toBe('active');
+    await listSync.round([place], undefined, device);
+    expect((await sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+    // Loaded with the next try: synced as before, still nothing deleted.
+    t.ctl.statusChanged({});
+    await t.settle();
+    expect(t.ctl.statusOf('work')).toBe('active');
+    await listSync.round([place], undefined, device);
+    expect((await sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+  });
+
   it('deleting a list that is not loaded takes a backup, also when the tree here is empty', async () => {
     const t = await setup(lists);
     await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));

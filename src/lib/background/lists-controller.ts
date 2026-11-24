@@ -194,7 +194,19 @@ export class ListsController {
     };
   }
 
+  /**
+   * A list's status as the tree has it. A list that should be active but is still parked
+   * (loading it failed, or it has not happened yet) is not in the tree: it counts as not
+   * loaded, so that nobody (the sync above all) takes its empty place in the tree for a
+   * list whose entries were all deleted. What the settings ask for is `wantedStatus`.
+   */
   statusOf(id: ListId): ListStatus {
+    const wanted = this.wantedStatus(id);
+    return wanted === 'active' && this.parked.has(id) ? 'unloaded' : wanted;
+  }
+
+  /** A list's status as the settings ask for it; `applyListStatus` brings the tree there. */
+  private wantedStatus(id: ListId): ListStatus {
     return this.status[id] ?? 'active';
   }
 
@@ -330,7 +342,7 @@ export class ListsController {
     const order = this.lists.map((list) => list.id);
     let changed = false;
     for (const list of this.lists) {
-      const wanted = this.statusOf(list.id);
+      const wanted = this.wantedStatus(list.id);
       const isParked = this.parked.has(list.id);
       if (wanted === 'active' && isParked) {
         const parked = this.parked.get(list.id)!;
