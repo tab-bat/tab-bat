@@ -48,3 +48,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0042 | [A removed device leaves a mark in place of its note](0042-removed-device-leaves-a-mark.md)               |
 | 0043 | [Only a few of the browser's own pages open by themselves](0043-few-browser-pages-open-by-themselves.md)  |
 | 0044 | [The Tab-Bat server follows a new key like the other storage locations](0044-server-follows-a-new-key.md) |
+| 0045 | [Both sides confirm the comparison code](0045-both-sides-confirm-the-comparison-code.md)                  |

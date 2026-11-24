@@ -1,6 +1,6 @@
 # 0022. Joining with commitment and a comparison code
 
-Status: accepted
+Status: accepted; its confirmation part is replaced by [0045](0045-both-sides-confirm-the-comparison-code.md)
 
 ## Context
 
