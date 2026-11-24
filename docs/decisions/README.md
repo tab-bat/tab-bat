@@ -55,3 +55,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0049 | [Sync stays inside a list and inside a time bound](0049-sync-stays-inside-a-list-and-a-time-bound.md)                                  |
 | 0050 | [The archive never deletes what the user kept; a smaller archive needs a backup here](0050-the-archive-never-deletes-what-was-kept.md) |
 | 0051 | [Shared state changes by edits, never by writing back a copy](0051-shared-state-changes-by-edits.md)                                   |
+| 0052 | [One writer for an entry's list](0052-one-writer-for-an-entrys-list.md)                                                                |
