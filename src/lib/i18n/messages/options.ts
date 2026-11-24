@@ -477,6 +477,8 @@ export default defineMessages({
     serverUrl: 'Server address',
     serverToken: 'Access token of the server',
     serverTokenHint: 'Set when starting the server (TAB_BAT_TOKEN).',
+    serverLiveRefused:
+      'Live updates do not work right now. Syncing still happens every few minutes. Check that the server is version 0.43 or newer and that a proxy in front of it passes WebSocket connections.',
     deviceRemoveTitle: (name: string) => `Remove ${name}?`,
     deviceRemoveAction: 'Remove device',
     resetAction: 'Set back',
@@ -1040,6 +1042,8 @@ export default defineMessages({
     serverUrl: 'Adresse des Servers',
     serverToken: 'Zugangs-Token des Servers',
     serverTokenHint: 'Beim Start des Servers festgelegt (TAB_BAT_TOKEN).',
+    serverLiveRefused:
+      'Live-Updates funktionieren gerade nicht. Der Abgleich läuft weiter alle paar Minuten. Prüfe, ob der Server mindestens Version 0.43 hat und ob ein Proxy davor WebSocket-Verbindungen durchlässt.',
     deviceRemoveTitle: (name: string) => `${name} entfernen?`,
     deviceRemoveAction: 'Gerät entfernen',
     resetAction: 'Zurücksetzen',

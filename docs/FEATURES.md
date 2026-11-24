@@ -351,7 +351,7 @@ A storage location keeps your lists outside the browser: needed for several devi
 
 - **Local folder** (Chrome and other Chromium browsers only): Tab-Bat writes into a folder on this device, and the sync program of your cloud (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …) carries it to your other devices. Choose the same synced folder on each. When the browser asks, pick "Allow on every visit"; otherwise access ends when the settings close or after a restart, and the settings offer "Allow the folder again".
 - **WebDAV** (Nextcloud, ownCloud, most NAS): address, user name and password (an app password is recommended); Tab-Bat uses a folder "Tab-Bat" there.
-- **Tab-Bat server** (self-hosted): address and access token. The quickest: it tells the other devices about changes at once (about a second). Other storage locations sync every two minutes.
+- **Tab-Bat server** (self-hosted): address and access token. The quickest: it tells the other devices about changes at once (about a second). Other storage locations sync every two minutes. When the live connection to the server is refused several times in a row (a proxy that does not pass WebSocket connections, a server older than 0.43), the server's section says that live updates do not work right now; the regular rounds go on, and the hint goes away when a live connection holds again.
 - Unencrypted `http://` addresses ask first, since passwords or tokens would travel in plain text.
 - "Sync now" starts a round at once.
 

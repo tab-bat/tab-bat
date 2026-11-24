@@ -201,6 +201,9 @@
   {#if on && status.errors?.server}
     <p class="message error">{status.errors.server}</p>
   {/if}
+  {#if on && status.places?.server?.liveRefused}
+    <p class="hint">{t.options.serverLiveRefused}</p>
+  {/if}
   {#if on && encryption !== 'none' && !hasKey}
     <h4>{t.options.serverKey}</h4>
     <p class="hint">{t.options.serverKeyHint}</p>

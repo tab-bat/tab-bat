@@ -32,6 +32,7 @@ import { parseAs } from '../guards';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
 import { type SyncStore } from '../sync/store';
+import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
@@ -53,8 +54,6 @@ const RECONNECT_MS = 5_000;
 const PERIOD_MINUTES = 2;
 /** A live connection open at least this long held; a shorter one counts as refused. */
 const LIVE_HELD_MS = 30_000;
-/** After this many refused connections in a row, the diagnostic log says so (once). */
-const LIVE_FAILURES_LOGGED = 3;
 
 /**
  * How long to wait before connecting live again: 5 seconds after a connection that held,
@@ -179,7 +178,19 @@ export function startSyncEngine({
       };
     },
     status: () => syncStatusSetting.getValue(),
-    setStatus: status,
+    // The round writes places as it read them; the live state may have changed meanwhile.
+    setStatus: (change) =>
+      status(
+        change.places && change.places.server?.liveRefused !== showLiveHint(liveFailures)
+          ? {
+              ...change,
+              places: {
+                ...change.places,
+                server: { ...change.places.server, liveRefused: showLiveHint(liveFailures) },
+              },
+            }
+          : change,
+      ),
     backup: makeBackup,
     noticeJoinRequests,
     syncSettings: syncSettingsFile,
@@ -260,6 +271,24 @@ export function startSyncEngine({
   /** Live connections in a row that did not hold. */
   let liveFailures = 0;
 
+  /** Sets the count and tells the settings when the hint appears or goes. */
+  function setLiveFailures(count: number) {
+    const before = showLiveHint(liveFailures);
+    liveFailures = count;
+    if (showLiveHint(count) === before) return;
+    void syncStatusSetting
+      .getValue()
+      .then((current) =>
+        status({
+          places: {
+            ...current.places,
+            server: { ...current.places?.server, liveRefused: showLiveHint(count) },
+          },
+        }),
+      )
+      .catch(() => undefined); // The hint is only a hint; the next change writes it again.
+  }
+
   /** A quick round with the server only, shortly; several wishes make one round. */
   function quickSoon(delay = QUICK_MS) {
     clearTimeout(quickTimer);
@@ -276,7 +305,10 @@ export function startSyncEngine({
     const key = api ? `${api.liveKey()}|${rooms.join(',')}` : '';
     if (socketFor === key && socket && socket.readyState <= WebSocket.OPEN) return;
     closeSocket();
-    if (!api) return;
+    if (!api) {
+      setLiveFailures(0);
+      return;
+    }
     socketFor = key;
     open(api, rooms);
   }
@@ -286,8 +318,11 @@ export function startSyncEngine({
     const ws = new WebSocket(api.liveUrl());
     socket = ws;
     let openedAt: number | undefined;
+    let heldTimer: ReturnType<typeof setTimeout> | undefined;
     ws.onopen = () => {
       openedAt = Date.now();
+      // Open for a while: it works, also when it never closes.
+      heldTimer = setTimeout(() => setLiveFailures(0), LIVE_HELD_MS);
       ws.send(api.liveHello(rooms));
       clearInterval(keepAlive);
       keepAlive = setInterval(() => {
@@ -311,8 +346,9 @@ export function startSyncEngine({
       clearInterval(keepAlive);
       // A connection that held counts as working; one refused or closed at once (a proxy
       // that does not pass it on, a server older than 0.43) as a failure in a row.
-      liveFailures = liveLasted(openedAt, Date.now()) ? 0 : liveFailures + 1;
-      if (liveFailures === LIVE_FAILURES_LOGGED) log('live-failing', { tries: liveFailures });
+      clearTimeout(heldTimer);
+      setLiveFailures(nextLiveFailures(liveFailures, liveLasted(openedAt, Date.now())));
+      if (liveFailures === LIVE_FAILURES_HINT) log('live-failing', { tries: liveFailures });
       setTimeout(() => void now(true), reconnectDelay(liveFailures));
     };
   }
