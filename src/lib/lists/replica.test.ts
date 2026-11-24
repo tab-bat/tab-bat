@@ -306,6 +306,62 @@ describe('a place that lost everything', () => {
   });
 });
 
+describe('the same field changed on both devices', () => {
+  /** A and B share a window with two tabs. */
+  async function shared() {
+    const folder = new MemoryStore();
+    const places = [{ id: 'folder', log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's', name: 'Trip' },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1', 'Hotel'), 'w');
+    a.tree.insert(tab('t2', 'Train'), 'w');
+    await a.round();
+    await b.round();
+    return { a, b };
+  }
+
+  it('a change made here and not sent yet is not lost to an older one from elsewhere', async () => {
+    const { a, b } = await shared();
+    // B changes the title and the note and sends them; A changes both later, not sent yet.
+    b.tree.update<TabNode>('t1', { title: 'Hotel B', note: 'from B' });
+    await b.round();
+    a.tree.update<TabNode>('t1', { title: 'Hotel A', note: 'typed on A' });
+    await a.round();
+    await b.round();
+    for (const device of [a, b]) {
+      expect(device.tree.get('t1')).toMatchObject({ title: 'Hotel A', note: 'typed on A' });
+    }
+  });
+
+  it('a field changed only elsewhere still comes in next to one changed here', async () => {
+    const { a, b } = await shared();
+    b.tree.update<TabNode>('t1', { title: 'Hotel B' });
+    await b.round();
+    a.tree.update<TabNode>('t1', { note: 'typed on A' });
+    await a.round();
+    await b.round();
+    for (const device of [a, b]) {
+      expect(device.tree.get('t1')).toMatchObject({ title: 'Hotel B', note: 'typed on A' });
+    }
+  });
+
+  it('the same entry moved on both: the move made here later counts', async () => {
+    const { a, b } = await shared();
+    b.tree.move('t1', 'w', 2);
+    await b.round();
+    a.tree.move('t1', 't2');
+    await a.round();
+    await b.round();
+    for (const device of [a, b]) {
+      expect(shape(listView(device.tree, 's'), 'w')).toEqual([['t2:Train', ['t1:Hotel']]]);
+    }
+  });
+});
+
 describe('a new key for a list', () => {
   /** Packs marked with their key; opening with another one fails. */
   const keyed = (key: string): Seal => ({

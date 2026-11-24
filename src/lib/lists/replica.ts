@@ -396,6 +396,24 @@ export function exchange(
     record.pending = [];
     record.fresh = true;
   }
+  /** What is different here, as events with times of now, into the state. */
+  const ownChanges = (): RoomEvent[] => {
+    const view = listView(tree, record.listId);
+    // Waiting to be closed: taken as agreed, so that they are not sent back.
+    for (const id of record.pending) {
+      const node = view.get(id);
+      const parent = node?.parentId ? view.get(node.parentId) : undefined;
+      if (node) record.known.set(id, project(node, parent?.children ?? []));
+    }
+    const events = diffEvents(view, record.known, clock);
+    if (events.length > 0) applyEvents(record.state, events);
+    return events;
+  };
+  // What changed here since the last exchange goes into the state first, so that a field
+  // changed here and changed elsewhere is decided by time, field by field, like any other:
+  // a change made here, newer than one from elsewhere, is not lost to it. Not for a record
+  // that never met the tree (it knows nothing yet): there the tree is not a change made here.
+  const events = record.known.size > 0 ? ownChanges() : [];
   if (pulled || record.fresh) {
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     const sub = listTree(tree, record.listId);
@@ -412,15 +430,9 @@ export function exchange(
     if (node) tree.remove(id);
     return false;
   });
-  const view = listView(tree, record.listId);
-  // Waiting to be closed: taken as agreed, so that they are not sent back.
-  for (const id of record.pending) {
-    const node = view.get(id);
-    const parent = node?.parentId ? view.get(node.parentId) : undefined;
-    if (node) record.known.set(id, project(node, parent?.children ?? []));
-  }
-  const events = diffEvents(view, record.known, clock);
-  if (events.length > 0) applyEvents(record.state, events);
+  // What is still different here: kept because open here, lifted out of what went, new here
+  // in a record that knew nothing before.
+  events.push(...ownChanges());
   return { applied, events };
 }
 
