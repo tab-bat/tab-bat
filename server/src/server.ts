@@ -8,25 +8,16 @@
  * messages): the name stays, so that installations and servers of different versions keep
  * understanding each other.
  *
- *   GET    /v1/health                        no token; whether it runs, its version, features
- *   GET    /v1/files/<path>                  a file (404 if there is none)
- *   PUT    /v1/files/<path>                  writes a file (text)
- *   DELETE /v1/files/<path>                  removes a file or a folder (not a whole root)
- *   GET    /v1/list/<path>                   what is in a folder
- *   POST   /v1/move  {from, to}              moves a folder within its root (409 if `to` is taken)
- *   POST   /v1/rooms/<room>/events           {member, batch: [{seq, data}]} → {last}
- *   GET    /v1/rooms/<room>/events?after=n   → {events: [{pos, member, seq, data}], last}
- *   GET    /v1/rooms/<room>/seq?member=m     → {seq}, the member's last number
- *   DELETE /v1/rooms/<room>/events           {upTo: {member: seq}}: events all devices have
- *                                            in their snapshots; a member's newest stays
- *   DELETE /v1/rooms/<room>                  deletes a room: its events and files
+ * The routes are in `ROUTES` below: the router dispatches by it, and the tests walk it
+ * (`test/routes.test.ts`), so a route cannot be added without its row there. Besides them:
+ *
  *   WS     /v1/live                          first message {token, rooms: [...]}, later
  *                                            {rooms: [...]}; get {room, last, file?}. A token
  *                                            in the address is not taken (proxy logs keep it).
  *
- * Errors are {error: <code>}: 400 for what is malformed, 401 without the token, 409 for a
- * taken path, 413 for too much, 507 when the optional limit for the data is reached, 500
- * {error: 'server'} for the server's own (the details go to stderr only).
+ * Errors are {error: <code>}: 400 for what is malformed, 401 without the token, 404 for an
+ * unknown route, 409 for a taken path, 413 for too much, 507 when the optional limit for the
+ * data is reached, 500 {error: 'server'} for the server's own (the details go to stderr only).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -49,6 +40,93 @@ const MAX_MESSAGE = 64 * 1024;
 const MAX_ROOMS = 1000;
 const AUTH_TIMEOUT_MS = 5_000;
 const PING_MS = 25_000;
+/**
+ * Characters of a file path. Tab-Bat's are short (a root, a list id, a file name); the bound
+ * keeps a made-up one below SQLite's limit for patterns, which would make a request fail.
+ */
+const MAX_PATH = 4096;
+
+/** The WebSocket's address. */
+export const LIVE_PATH = '/v1/live';
+
+/** A file's address. `s`: a part with a line break is refused as a path, not an unknown route. */
+const FILE = /^\/v1\/files\/(.+)$/s;
+
+/**
+ * Every HTTP route: its method, its path (the groups are its parameters) and what it takes
+ * and answers. All but `open` ones need the token.
+ */
+export const ROUTES = [
+  {
+    name: 'health',
+    method: 'GET',
+    path: /^\/v1\/health$/,
+    open: true,
+    about: 'no token; whether it runs, its version, features',
+  },
+  { name: 'getFile', method: 'GET', path: FILE, about: 'a file (404 if none)' },
+  { name: 'putFile', method: 'PUT', path: FILE, about: 'writes a file (text)' },
+  {
+    name: 'deleteFile',
+    method: 'DELETE',
+    path: FILE,
+    about: 'removes a file or a folder (not a whole root)',
+  },
+  { name: 'list', method: 'GET', path: /^\/v1\/list(?:\/(.*))?$/s, about: 'what is in a folder' },
+  {
+    name: 'move',
+    method: 'POST',
+    path: /^\/v1\/move$/,
+    about: '{from, to}: moves a folder within its root (409 if `to` is taken)',
+  },
+  {
+    name: 'postEvents',
+    method: 'POST',
+    path: /^\/v1\/rooms\/([\w-]{1,64})\/events$/,
+    about: '{member, batch: [{seq, data}]} → {last}',
+  },
+  {
+    name: 'getEvents',
+    method: 'GET',
+    path: /^\/v1\/rooms\/([\w-]{1,64})\/events$/,
+    about: '?after=n → {events: [{pos, member, seq, data}], last}',
+  },
+  {
+    name: 'pruneEvents',
+    method: 'DELETE',
+    path: /^\/v1\/rooms\/([\w-]{1,64})\/events$/,
+    about:
+      "{upTo: {member: seq}}: events all devices have in their snapshots; a member's newest stays",
+  },
+  {
+    name: 'deleteRoom',
+    method: 'DELETE',
+    path: /^\/v1\/rooms\/([\w-]{1,64})$/,
+    about: 'deletes a room: its events and files',
+  },
+  {
+    name: 'seq',
+    method: 'GET',
+    path: /^\/v1\/rooms\/([\w-]{1,64})\/seq$/,
+    about: "?member=m → {seq}, the member's last number",
+  },
+] as const satisfies readonly {
+  name: string;
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE';
+  path: RegExp;
+  open?: true;
+  about: string;
+}[];
+
+type RouteName = (typeof ROUTES)[number]['name'];
+
+/** What a route's handler gets: the path's groups, the address, the request and the answer. */
+interface Call {
+  params: string[];
+  url: URL;
+  request: IncomingMessage;
+  response: ServerResponse;
+}
 
 export interface ServerOptions {
   /** Above this size of the data file, writing is refused with 507 (MAX_DATA_MB). */
@@ -116,49 +194,73 @@ export function createTabBatServer(
       // ignore: not an address: refused with 400 right here.
       return send(response, 400, { error: 'path' });
     }
-    if (path === '/v1/health') {
-      return send(response, 200, { ok: true, version: VERSION, features: FEATURES });
+    let found: { route: (typeof ROUTES)[number]; params: string[] } | undefined;
+    for (const route of ROUTES) {
+      const match = request.method === route.method ? path.match(route.path) : null;
+      if (match) {
+        found = { route, params: match.slice(1).map((param) => param ?? '') };
+        break;
+      }
     }
 
-    const bearer = request.headers.authorization?.replace(/^Bearer /, '');
-    if (!allowed(bearer)) return send(response, 401, { error: 'token' });
+    if (!found || !('open' in found.route)) {
+      const bearer = request.headers.authorization?.replace(/^Bearer /, '');
+      if (!allowed(bearer)) return send(response, 401, { error: 'token' });
+    }
+    if (!found) return send(response, 404, { error: 'unknown' });
+    return handlers[found.route.name]({ params: found.params, url, request, response });
+  }
 
-    let match: RegExpMatchArray | null;
-    if ((match = path.match(/^\/v1\/files\/(.+)$/))) {
-      const file = clean(match[1]!);
-      if (!file) return send(response, 400, { error: 'path' });
-      if (request.method === 'GET') {
-        const found = store.get(file);
-        if (!found) return send(response, 404, { error: 'missing' });
-        response.writeHead(200, {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Last-Modified': new Date(found.modified).toUTCString(),
-        });
-        return void response.end(found.data);
-      }
-      if (request.method === 'PUT') {
-        checkSpace();
-        const body = await read(request, MAX_FILE);
-        store.put(file, body);
-        // A file of a list changed (its description, a request to join): its devices look.
-        const room = roomOf(file);
-        if (room) tell(room, store.lastPos(room), true);
-        return send(response, 200, { ok: true });
-      }
-      if (request.method === 'DELETE') {
-        // A whole root (lists, backups, the sync folder) would be every device's.
-        if (!file.includes('/')) return send(response, 400, { error: 'root' });
-        store.delete(file);
-        // A device left, a request was answered: the list's devices look, too.
-        const room = roomOf(file);
-        if (room) tell(room, store.lastPos(room), true);
-        return send(response, 200, { ok: true });
-      }
-    }
-    if ((match = path.match(/^\/v1\/list(?:\/(.*))?$/)) && request.method === 'GET') {
-      return send(response, 200, { entries: store.list(clean(match[1] ?? '')) });
-    }
-    if (path === '/v1/move' && request.method === 'POST') {
+  /** A file's path from the address: tidied; a 400 if nothing is left or it is no path. */
+  const fileOf = (param: string): string => {
+    const file = clean(param);
+    if (!file || !goodPath(file)) throw new Refused(400, 'path');
+    return file;
+  };
+
+  const handlers: Record<RouteName, (call: Call) => void | Promise<void>> = {
+    health: ({ response }) =>
+      send(response, 200, { ok: true, version: VERSION, features: FEATURES }),
+
+    getFile: ({ params, response }) => {
+      const found = store.get(fileOf(params[0]!));
+      if (!found) return send(response, 404, { error: 'missing' });
+      response.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Last-Modified': new Date(found.modified).toUTCString(),
+      });
+      response.end(found.data);
+    },
+
+    putFile: async ({ params, request, response }) => {
+      const file = fileOf(params[0]!);
+      checkSpace();
+      const body = await read(request, MAX_FILE);
+      store.put(file, body);
+      // A file of a list changed (its description, a request to join): its devices look.
+      const room = roomOf(file);
+      if (room) tell(room, store.lastPos(room), true);
+      send(response, 200, { ok: true });
+    },
+
+    deleteFile: ({ params, response }) => {
+      const file = fileOf(params[0]!);
+      // A whole root (lists, backups, the sync folder) would be every device's.
+      if (!file.includes('/')) return send(response, 400, { error: 'root' });
+      store.delete(file);
+      // A device left, a request was answered: the list's devices look, too.
+      const room = roomOf(file);
+      if (room) tell(room, store.lastPos(room), true);
+      send(response, 200, { ok: true });
+    },
+
+    list: ({ params, response }) => {
+      const folder = clean(params[0]!);
+      if (!goodPath(folder)) return send(response, 400, { error: 'path' });
+      send(response, 200, { entries: store.list(folder) });
+    },
+
+    move: async ({ request, response }) => {
       const body = await json(request);
       if (typeof body.from !== 'string' || typeof body.to !== 'string') {
         return send(response, 400, { error: 'path' });
@@ -168,6 +270,8 @@ export function createTabBatServer(
       // Within a root, below it, not into itself.
       const root = (p: string) => p.split('/')[0];
       if (
+        !goodPath(from) ||
+        !goodPath(to) ||
         !from.includes('/') ||
         !to.includes('/') ||
         root(from) !== root(to) ||
@@ -178,50 +282,56 @@ export function createTabBatServer(
       }
       if (store.exists(to)) return send(response, 409, { error: 'taken' });
       store.move(from, to);
-      return send(response, 200, { ok: true });
-    }
-    if ((match = path.match(/^\/v1\/rooms\/([\w-]{1,64})\/events$/))) {
-      const room = match[1]!;
-      if (request.method === 'POST') {
-        const body = await json(request);
-        const batch = goodBatch(body);
-        if (!batch) return send(response, 400, { error: 'events' });
-        checkSpace();
-        const last = store.addEvents(room, batch.member, batch.events);
-        tell(room, last);
-        return send(response, 200, { last });
+      send(response, 200, { ok: true });
+    },
+
+    postEvents: async ({ params, request, response }) => {
+      const room = params[0]!;
+      const body = await json(request);
+      const batch = goodBatch(body);
+      if (!batch) return send(response, 400, { error: 'events' });
+      checkSpace();
+      const last = store.addEvents(room, batch.member, batch.events);
+      tell(room, last);
+      send(response, 200, { last });
+    },
+
+    getEvents: ({ params, url, response }) => {
+      const room = params[0]!;
+      const after = Number(url.searchParams.get('after') ?? 0);
+      const events = store.events(room, Number.isSafeInteger(after) ? after : 0, PAGE);
+      send(response, 200, { events, last: store.lastPos(room) });
+    },
+
+    pruneEvents: async ({ params, request, response }) => {
+      const { upTo } = await json(request);
+      if (!upTo || typeof upTo !== 'object' || Array.isArray(upTo)) {
+        return send(response, 400, { error: 'upTo' });
       }
-      if (request.method === 'DELETE') {
-        const { upTo } = await json(request);
-        if (!upTo || typeof upTo !== 'object' || Array.isArray(upTo)) {
-          return send(response, 400, { error: 'upTo' });
-        }
-        // What is not a member and a number is left out, as an older client may send more.
-        const wanted: Record<string, number> = {};
-        for (const [member, seq] of Object.entries(upTo)) {
-          if (ID.test(member) && Number.isSafeInteger(seq)) wanted[member] = seq as number;
-        }
-        return send(response, 200, { removed: store.pruneEvents(room, wanted) });
-      }
-      if (request.method === 'GET') {
-        const after = Number(url.searchParams.get('after') ?? 0);
-        const events = store.events(room, Number.isSafeInteger(after) ? after : 0, PAGE);
-        return send(response, 200, { events, last: store.lastPos(room) });
-      }
-    }
-    if ((match = path.match(/^\/v1\/rooms\/([\w-]{1,64})$/)) && request.method === 'DELETE') {
-      store.deleteRoom(match[1]!);
+      // What is not a member and a number is left out, as an older client may send more.
+      // `fromEntries` makes own fields, also of a member named like `__proto__`.
+      const wanted = Object.fromEntries(
+        Object.entries(upTo).filter(
+          ([member, seq]) => ID.test(member) && Number.isSafeInteger(seq),
+        ),
+      ) as Record<string, number>;
+      send(response, 200, { removed: store.pruneEvents(params[0]!, wanted) });
+    },
+
+    deleteRoom: ({ params, response }) => {
+      const room = params[0]!;
+      store.deleteRoom(room);
       // Its members find it gone and leave it.
-      tell(match[1]!, 0, true);
-      return send(response, 200, { ok: true });
-    }
-    if ((match = path.match(/^\/v1\/rooms\/([\w-]{1,64})\/seq$/)) && request.method === 'GET') {
+      tell(room, 0, true);
+      send(response, 200, { ok: true });
+    },
+
+    seq: ({ params, url, response }) => {
       const member = url.searchParams.get('member') ?? '';
       if (!ID.test(member)) return send(response, 400, { error: 'member' });
-      return send(response, 200, { seq: store.lastSeq(match[1]!, member) });
-    }
-    return send(response, 404, { error: 'unknown' });
-  }
+      send(response, 200, { seq: store.lastSeq(params[0]!, member) });
+    },
+  };
 
   // "There is something new": rooms an installation listens to.
   const live = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
@@ -232,7 +342,7 @@ export function createTabBatServer(
   server.on('upgrade', (request, socket, head) => {
     socket.on('error', () => socket.destroy());
     const url = parse(request.url);
-    if (!url || url.pathname !== '/v1/live') return void socket.destroy();
+    if (!url || url.pathname !== LIVE_PATH) return void socket.destroy();
     live.handleUpgrade(request, socket, head, (ws) => connected(ws));
   });
 
@@ -357,21 +467,43 @@ function clean(path: string): string {
   return parts.join('/');
 }
 
+/**
+ * Whether a tidied path can be stored as asked: not too long, and without control characters
+ * (SQLite's `length` and `substr` stop at a NUL, so a move would cut such a path elsewhere).
+ */
+function goodPath(path: string): boolean {
+  // eslint-disable-next-line no-control-regex -- control characters are what is refused here
+  return path.length <= MAX_PATH && !/[\u0000-\u001f\u007f]/.test(path);
+}
+
 function send(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { 'Content-Type': 'application/json' });
   response.end(JSON.stringify(body));
 }
 
-/** The body as text; too much of it is a 413. */
-async function read(request: IncomingMessage, limit: number): Promise<string> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += (chunk as Buffer).length;
-    if (size > limit) throw new Refused(413, 'too large');
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks).toString('utf8');
+/**
+ * The body as text; too much of it is a 413. The rest of a body too large is read and dropped
+ * rather than the connection cut: cut, the client often gets a reset instead of the answer.
+ */
+function read(request: IncomingMessage, limit: number): Promise<string> {
+  return new Promise((done, fail) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on('data', (chunk: Buffer) => {
+      if (size > limit) return;
+      size += chunk.length;
+      if (size > limit) {
+        chunks.length = 0;
+        fail(new Refused(413, 'too large'));
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    request.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
+    // Ended before its end (the client went away): nobody reads the answer.
+    request.on('close', () => fail(new Refused(400, 'aborted')));
+    request.on('error', fail);
+  });
 }
 
 /** The body as a JSON object; anything else is a 400. */

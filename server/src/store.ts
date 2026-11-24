@@ -51,7 +51,10 @@ export class Store {
   private setUp(): void {
     // FULL: an event the server confirmed is on the disk, also after a power cut.
     // busy_timeout: the command line and the server may write at the same time.
+    // case_sensitive_like: folders are found by `LIKE 'folder/%'`, which otherwise ignores the
+    // case of ASCII letters, and `lists/ABC` would delete or move `lists/abc` as well.
     this.db.exec(`
+      PRAGMA case_sensitive_like = ON;
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
@@ -148,11 +151,14 @@ export class Store {
 
   /** Moves a folder to a path that is free. */
   move(from: string, to: string): void {
+    // The rest is cut in SQL: SQLite counts characters, JavaScript's `length` UTF-16 units,
+    // which differ for characters outside the BMP (an emoji in a folder's name).
     this.db
       .prepare(
-        'UPDATE blobs SET path = ? || substr(path, ?) WHERE path = ? OR path LIKE ? ESCAPE ?',
+        'UPDATE blobs SET path = ? || substr(path, length(?) + 1) ' +
+          'WHERE path = ? OR path LIKE ? ESCAPE ?',
       )
-      .run(to, from.length + 1, from, `${escapeLike(from)}/%`, '\\');
+      .run(to, from, from, `${escapeLike(from)}/%`, '\\');
   }
 
   // --- Events -----------------------------------------------------------------------------
