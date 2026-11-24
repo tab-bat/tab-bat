@@ -383,7 +383,7 @@ export default defineMessages({
     listMakePrivate: 'Make private',
     listOpenPrivately: 'Open in the browser privately',
     listOpenPrivatelyHint:
-      'Its windows open as private windows: nothing of them in the browser history, logins and cookies end with the window. The list itself is saved (encrypted) and goes along to your devices that have its key.',
+      'Its windows open as private windows: nothing of them in the browser history, logins and cookies end with the window. The list itself is saved (encrypted) and goes along to your devices that have its key. Switched off, its open private windows close and stay saved in the list.',
     listDefaultPrivate: 'New private windows go into',
     listDefaultPrivateNone: 'Private windows (never saved)',
     listMakePublic: 'Make public again',
@@ -954,7 +954,7 @@ export default defineMessages({
     listMakePrivate: 'Privat machen',
     listOpenPrivately: 'Im Browser privat öffnen',
     listOpenPrivatelyHint:
-      'Ihre Fenster gehen als private Fenster auf: nichts davon im Verlauf, Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben.',
+      'Ihre Fenster gehen als private Fenster auf: nichts davon im Verlauf, Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Ausgeschaltet schließen sich ihre offenen privaten Fenster und bleiben gespeichert in der Liste.',
     listDefaultPrivate: 'Neue private Fenster kommen in',
     listDefaultPrivateNone: 'Private Fenster (nie gespeichert)',
     listMakePublic: 'Wieder öffentlich machen',

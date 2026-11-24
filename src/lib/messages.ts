@@ -125,6 +125,16 @@ export type FromViewMessage =
   | { type: 'sync-now' }
   /** Copies windows or tabs of another computer into this tree. */
   | { type: 'remote-copy'; machineId: string; nodeIds: NodeId[] }
+  /**
+   * Opens tabs of another computer or a read-only list here: as a new window, or each as a
+   * tab in the current one. Those of a private list open only in a new private window.
+   */
+  | {
+      type: 'remote-open';
+      machineId: string;
+      tabs: { url: string; title: string }[];
+      asWindow: boolean;
+    }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */

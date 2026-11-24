@@ -31,6 +31,7 @@ import {
   listOf,
   opensPrivately,
   parkList,
+  stoppedOpeningPrivately,
   topLevelIn,
   unparkList,
   withoutReserved,
@@ -100,6 +101,8 @@ export interface ListsDeps {
   closeWindow?: (windowId: number) => Promise<void>;
   /** Saves and closes an open window or tab. */
   saveAndClose?: (nodeId: NodeId) => Promise<void>;
+  /** Tells the user (a notice in the views). */
+  notify?: (message: string) => void;
   /** Joining private lists, once the sync runs. */
   joins?: () => ListSync | undefined;
   /** A sync round right now. */
@@ -600,8 +603,30 @@ export class ListsController {
 
   /** The lists as the sync found them. */
   async setLists(value: ListInfo[]): Promise<void> {
+    const before = this.lists;
     this.lists = withoutReserved(value);
     await this.settings.setLists(this.lists);
+    // Made public or set to open in normal windows on another device.
+    const stopped = stoppedOpeningPrivately(before, this.lists, PRIVATE_LIST);
+    if (stopped.length > 0) {
+      this.deps.commit.enqueue(() => this.closeStoppedPrivately(stopped));
+    }
+  }
+
+  /**
+   * Lists that no longer open privately: their private windows close, saved in the list as
+   * they are. Left open, every page opened in them later would go into the list as if
+   * opened in a normal window, and for a list made public, unsealed.
+   */
+  private closeStoppedPrivately(listIds: readonly ListId[]): void {
+    for (const listId of listIds) {
+      // Asked again in the queue: it may open privately again by now.
+      if (this.privately(listId) || this.openWindowsOf(listId).length === 0) continue;
+      this.closePrivateWindowsSaved(listId);
+      // Without the list: the log names no private list.
+      this.log('private-windows-closed');
+      this.deps.notify?.(t.background.privateWindowsClosed(this.listName(listId)));
+    }
   }
 
   /** A list's status as the sync wants it; active is the default and not kept. */
@@ -652,7 +677,9 @@ export class ListsController {
       const old = before.find((l) => l.id === list.id);
       return old !== undefined && size(list.archiveSize) < size(old.archiveSize);
     });
+    const stopped = stoppedOpeningPrivately(before, value, PRIVATE_LIST);
     this.deps.commit.enqueue(async () => {
+      this.closeStoppedPrivately(stopped);
       if (shrinks) await this.deps.commit.backup({ pinned: true }).catch(() => undefined);
       await this.applyListStatus();
       this.sync.pruneArchive();

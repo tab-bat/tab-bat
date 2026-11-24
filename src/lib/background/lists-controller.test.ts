@@ -512,6 +512,70 @@ describe('lists controller: making a private list public again', () => {
     expect(t.ctl.privately(SECRET)).toBe(false);
     expect(t.ctl.lists.find((l) => l.id === SECRET)?.openPrivately).toBeUndefined();
   });
+
+  /** The private window of the list is closed, saved in it; the normal window stays open. */
+  const expectClosedSaved = (t: Awaited<ReturnType<typeof setup>>) => {
+    expect(t.closed).toEqual([5]);
+    expect(t.sync().tree.get('incognito')).toMatchObject({ chromeWindowId: null, listId: SECRET });
+    expect(t.sync().tree.get('incognito-tab')).toMatchObject({ chromeTabId: null });
+    expect(t.sync().tree.get('mine')).toMatchObject({ chromeWindowId: 6 });
+  };
+
+  it('"open privately" switched off closes its private windows, saved, also before making it public', async () => {
+    const t = await setup(lists);
+    await t.keys.saveListKey(SECRET, (await generateKey()).key);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'incognito', SECRET, 5);
+      addWindow(t.sync().tree, 'mine', MAIN_LIST, 6);
+    });
+    const off = await t.ctl.handleMessage({
+      type: 'lists-edit',
+      edit: { kind: 'open-privately', listId: SECRET, on: false },
+    });
+    await t.settle();
+    expect(off.ok).toBe(true);
+    expectClosedSaved(t);
+    // Then public: nothing of a private window left in it.
+    await t.ctl.handleMessage({ type: 'lists-private', listId: SECRET, private: false });
+    await t.settle();
+    expect(t.closed).toEqual([5]);
+    expect(t.ctl.openWindowsOf(SECRET)).toEqual([]);
+  });
+
+  for (const [name, change] of [
+    ['made public', (list: ListInfo): ListInfo => ({ id: list.id, name: list.name })],
+    [
+      'set to open in normal windows',
+      (list: ListInfo): ListInfo => ({ ...list, openPrivately: undefined }),
+    ],
+  ] as const) {
+    it(`on another device (${name}): the change arriving here closes its private windows, saved`, async () => {
+      const t = await setup(lists);
+      await t.step(async () => {
+        addWindow(t.sync().tree, 'incognito', SECRET, 5);
+        addWindow(t.sync().tree, 'mine', MAIN_LIST, 6);
+      });
+      // As the sync hands the lists over after a round.
+      await t.ctl.setLists(t.ctl.lists.map((l) => (l.id === SECRET ? change(l) : l)));
+      await t.settle();
+      expectClosedSaved(t);
+    });
+  }
+
+  it('a list that keeps opening privately keeps its windows open', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'incognito', SECRET, 5));
+    await t.ctl.setLists(
+      t.ctl.lists.map((l) => (l.id === SECRET ? { ...l, name: 'Renamed', updatedAt: 5 } : l)),
+    );
+    await t.ctl.handleMessage({
+      type: 'lists-edit',
+      edit: { kind: 'rename', listId: SECRET, name: 'Again' },
+    });
+    await t.settle();
+    expect(t.closed).toEqual([]);
+    expect(t.sync().tree.get('incognito')).toMatchObject({ chromeWindowId: 5 });
+  });
 });
 
 describe('lists controller: the copy taken along when leaving', () => {

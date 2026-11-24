@@ -245,6 +245,7 @@ Some addresses do not open directly; a Tab-Bat page stands in for the tab, which
 - The browser's own pages, except the new tab, settings, extensions, history, downloads and bookmarks pages (some act as soon as they open, such as quitting or resetting the browser): the same, with "Open anyway".
 - Local files (`file://`) in Chrome without "Allow access to file URLs": the page explains how to allow it and links to Tab-Bat's extension details. Firefox does not let extensions open local files at all; the page offers to copy the address.
 - Addresses the browser refuses: "Try again".
+- Not in private windows: only web pages (and in Chrome local files) open there. Any other tab of a private window stays saved without opening, and a notice names it.
 
 ## 5. Finding things
 
@@ -296,7 +297,7 @@ Type `tb`, a space, then the search. The browser suggests matching open and save
 Per device, each list is:
 
 - **Active**: in the tree under its head. At least one list stays active.
-- **Read only**: at the bottom of the tree under "Other lists", below the archive, collapsed at first, and kept up to date. Open a tab or window from there as a new window here, or copy it into your own list ("Copy into my list (as a saved window)"). Lists of other devices arrive this way first.
+- **Read only**: at the bottom of the tree under "Other lists", below the archive, collapsed at first, and kept up to date. Open a tab or window from there as a new window here, or copy it into your own list ("Copy into my list (as a saved window)"). Lists of other devices arrive this way first. Entries of a private list read only here open only in a new private window (web pages only) and cannot be copied into another list; set the list to active to work with it.
 - **Not loaded**: stored, but out of the way.
 
 ### More per list
@@ -332,7 +333,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 ### Private lists
 
-- A list can be made private (Settings → Lists → "More …" → "Private …" → "Make private"). It gets its own key: only devices with that key see it, others not even its name. Backups keep it encrypted with this key. "Show key", "New key" and "Make public again" are there too. A new key replaces the old one on this device, so older backups then open only with the old key written down. Made public again, a list that opens privately first closes its open private windows, saved in it.
+- A list can be made private (Settings → Lists → "More …" → "Private …" → "Make private"). It gets its own key: only devices with that key see it, others not even its name. Backups keep it encrypted with this key. "Show key", "New key" and "Make public again" are there too. A new key replaces the old one on this device, so older backups then open only with the old key written down. When a list that opens privately stops doing so (made public again, or "open in private windows" switched off, also on another device), its open private windows close, saved in it, and a notice says so.
 - Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list's key (TBK-…), under "Join a private list". Joining needs a storage location. The list appears after the next sync, read only at first.
 - If the key of a private list is changed on another device, the list is locked here: its entries stay but nothing syncs until the new key is entered, or the list is left.
 - "Leave …" removes the list and its key from this device only; other devices keep it. Before that it offers to take a copy along as a file: sealed with a passphrase (recommended; importing it needs only the passphrase), not encrypted (with a warning), or none. The passphrase needs at least 8 characters; the file gets a neutral name (`tab-bat-private-list-…json`). With a copy, the list goes only once you confirm that the file is saved. Imported again, the copy becomes a new private list with a key of its own. The dialog also shows the list's key, which the automatic backups need.

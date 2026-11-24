@@ -105,6 +105,22 @@ export function opensPrivately(
   return Boolean(list?.private && list.openPrivately);
 }
 
+/**
+ * The lists whose windows were private windows before a change of the lists and are not
+ * any more (made public, or set to open in normal windows), and that are still there.
+ */
+export function stoppedOpeningPrivately(
+  before: readonly ListInfo[],
+  after: readonly ListInfo[],
+  privateList: ListId = 'private',
+): ListId[] {
+  return after
+    .map((list) => list.id)
+    .filter(
+      (id) => opensPrivately(before, id, privateList) && !opensPrivately(after, id, privateList),
+    );
+}
+
 /** The entry on the top level that a node is in (or itself). */
 export function topLevelOf(nodes: Nodes, id: NodeId): TreeNode | undefined {
   let node = nodes.get(id);

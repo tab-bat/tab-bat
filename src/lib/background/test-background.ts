@@ -170,7 +170,8 @@ export async function testBackground({
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
     showTreeWindow: () => Promise.resolve(),
-    allRemotes: () => [],
+    // The lists read only here (no sync in tests).
+    allRemotes: () => listsCtl.passiveRemotes(),
     windowLinks: () => ({}),
   };
   const actions = createBrowserActions(bg);

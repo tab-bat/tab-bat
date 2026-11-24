@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isFirefox } from '../platform';
-import { canOpenPrivately } from './browser-io';
+import { canOpenPrivately, tabOpening } from './browser-io';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,5 +22,39 @@ describe('what opens in a private window', () => {
     expect(canOpenPrivately('file:///home/notes.html')).toBe(!isFirefox);
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 Chrome/140.0' });
     expect(canOpenPrivately('file:///home/notes.html')).toBe(!isFirefox);
+  });
+});
+
+describe('how a saved tab opens', () => {
+  const own = 'chrome-extension://own';
+  const normal = { privateWindow: false, ownOrigin: own, firefox: false };
+  const priv = { privateWindow: true, ownOrigin: own, firefox: false };
+
+  it('in a normal window: at its address, or as the placeholder page', () => {
+    expect(tabOpening('https://example.com/', normal)).toBe('address');
+    expect(tabOpening('chrome://newtab/', normal)).toBe('address');
+    expect(tabOpening('chrome://settings', normal)).toBe('address');
+    expect(tabOpening('view-source:https://example.com/', normal)).toBe('placeholder');
+    expect(tabOpening('data:text/html,x', normal)).toBe('placeholder');
+    expect(tabOpening('chrome://flags', normal)).toBe('placeholder');
+  });
+
+  // The placeholder page is Tab-Bat's own: never in a private window, whatever the address.
+  it('in a private window: only what opens privately, never the placeholder page', () => {
+    expect(tabOpening('https://example.com/', priv)).toBe('address');
+    expect(tabOpening('chrome://newtab/', priv)).toBe('address');
+    expect(tabOpening('file:///home/a.html', priv)).toBe('address');
+    expect(tabOpening('file:///home/a.html', { ...priv, firefox: true })).toBe('stay-saved');
+    for (const url of [
+      'view-source:https://example.com/',
+      'data:text/html,x',
+      'javascript:alert(1)',
+      'chrome://settings',
+      'chrome://flags',
+      `${own}/options.html`,
+      'chrome-extension://other/page.html',
+    ]) {
+      expect(tabOpening(url, priv)).toBe('stay-saved');
+    }
   });
 });

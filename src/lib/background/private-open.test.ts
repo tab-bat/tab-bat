@@ -1,0 +1,326 @@
+/**
+ * Opening saved entries of private windows and of lists that open privately, through the
+ * real queue, lists and actions (see `test-background.ts`), against a fake browser that does
+ * what Chrome does with pages of an extension that runs "spanning": it cannot load them in a
+ * private window and opens them in a normal one instead.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { listOf, type ListInfo } from '../tree/lists';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
+import { testBackground } from './test-background';
+
+type Background = Awaited<ReturnType<typeof testBackground>>;
+
+const SECRET: ListId = 'secret';
+const MARKER = 'secretMARKER';
+const LISTS: ListInfo[] = [
+  { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+  { id: SECRET, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
+];
+
+/** A saved window with tabs, straight into the tree and saved. */
+async function savedWindow(
+  t: Background,
+  id: string,
+  listId: ListId,
+  tabs: Record<string, string>,
+): Promise<void> {
+  t.commit.enqueue(() => {
+    const tree = t.state.sync.tree;
+    tree.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId }, ROOT_ID);
+    for (const [tab, url] of Object.entries(tabs)) {
+      tree.insert(
+        {
+          id: tab,
+          type: 'tab',
+          chromeTabId: null,
+          url,
+          title: `title-${tab}-${MARKER}`,
+          pinned: false,
+          active: false,
+        },
+        id,
+      );
+    }
+  });
+  await t.settle();
+}
+
+/**
+ * The browser's windows and tabs as far as opening uses them. A page of the extension asked
+ * for in a private window lands in the normal window `normalId`, as in Chrome.
+ * `elsewhere`: every new tab lands there, whatever was asked.
+ */
+function fakeChrome(
+  t: Background,
+  { normalId = 1, elsewhere }: { normalId?: number; elsewhere?: number } = {},
+) {
+  const created: Browser.tabs.CreateProperties[] = [];
+  const removed: number[] = [];
+  let nextTabId = 100;
+  let nextWindowId = 5;
+  const own = browser.runtime.getURL('/');
+  // The typings pick the callback form of `getInfo`; the code awaits the promise form.
+  vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+    Promise.resolve([])) as never);
+  vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
+  vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
+    const id = nextWindowId++;
+    t.browserModel.open(id, Boolean(data?.incognito));
+    const tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+    return Promise.resolve({ id, incognito: Boolean(data?.incognito), tabs: [tab] });
+  }) as never);
+  vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) => {
+    const window = t.browserModel.windows.get(id);
+    return window
+      ? Promise.resolve({ id, incognito: Boolean(window.incognito) })
+      : Promise.reject(new Error('No window'));
+  }) as never);
+  vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'create').mockImplementation(((props: Browser.tabs.CreateProperties) => {
+    created.push(props);
+    const url = props.url ?? 'chrome://newtab/';
+    // Without a window: the current one, here the normal window.
+    let windowId = props.windowId ?? normalId;
+    if (elsewhere !== undefined) windowId = elsewhere;
+    else if (url.startsWith(own) && t.browserModel.windows.get(windowId)?.incognito) {
+      windowId = normalId;
+    }
+    return Promise.resolve(t.browserModel.addTab(windowId, nextTabId++, url));
+  }) as never);
+  vi.spyOn(browser.tabs, 'remove').mockImplementation(((id: number) => {
+    removed.push(id);
+    t.browserModel.removeTab(id);
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'query').mockImplementation(((query: { windowId?: number }) =>
+    Promise.resolve(
+      (t.browserModel.windows.get(query.windowId!)?.tabs ?? []).map((tab) =>
+        t.browserModel.tab(tab.id)!,
+      ),
+    )) as never);
+  vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) => {
+    const tab = t.browserModel.tab(id);
+    return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
+  }) as never);
+  return { created, removed };
+}
+
+/** A normal window open with one tab, known to the tree. */
+async function normalWindow(t: Background): Promise<void> {
+  t.browserModel.open(1, false);
+  const tab = t.browserModel.addTab(1, 10, 'https://example.com/normal');
+  t.events.windowCreated({ id: 1, incognito: false });
+  t.events.tabCreated(tab);
+  await t.settle();
+}
+
+/** Whether the marker is anywhere it must not be: a normal window, a normal list, the database. */
+async function leaked(t: Background): Promise<string[]> {
+  const where: string[] = [];
+  for (const window of t.browserModel.windows.values()) {
+    if (!window.incognito && JSON.stringify(window.tabs).includes(MARKER)) {
+      where.push(`normal window ${window.id}`);
+    }
+  }
+  for (const node of t.state.sync.tree.all()) {
+    if (node.type === 'root') continue;
+    const list = listOf(t.state.sync.tree.map, node.id);
+    if (!t.lists.keptPrivate(list) && JSON.stringify(node).includes(MARKER)) {
+      where.push(`node ${node.id} in ${list}`);
+    }
+  }
+  const stored = (await t.store.loadNodes()).filter(
+    (node) => node.type === 'tab' && JSON.stringify(node).includes(MARKER),
+  );
+  for (const node of stored) {
+    if (node.listId !== undefined && !t.lists.keptPrivate(node.listId)) where.push('database');
+  }
+  return where;
+}
+
+const tabNode = (t: Background, id: string) => t.state.sync.tree.get(id) as TabNode;
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('opening a tab of a private window', () => {
+  it('never opens the placeholder page: a tab that cannot open privately stays saved', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    const fake = fakeChrome(t);
+    await savedWindow(t, 'w', SECRET, {
+      good: 'https://example.com/good',
+      bad: `view-source:https://example.com/${MARKER}`,
+    });
+
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+
+    // The window opened privately with the web page; the other one was not asked for.
+    expect(fake.created.map((props) => props.url)).toEqual(['https://example.com/good']);
+    expect(tabNode(t, 'good').chromeTabId).not.toBeNull();
+    expect(tabNode(t, 'bad').chromeTabId).toBeNull();
+    expect(listOf(t.state.sync.tree.map, 'bad')).toBe(SECRET);
+    expect(t.state.sync.tree.get('bad')?.parentId).toBe('w');
+    expect(await leaked(t)).toEqual([]);
+    expect(t.views.some((view) => view.type === 'notice')).toBe(true);
+  });
+
+  it('a tab the browser puts into another window is closed and stays saved', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    await savedWindow(t, 'w', SECRET, { a: `https://example.com/${MARKER}` });
+    // The window opens privately, and then the browser puts the tab into the normal window.
+    const fake = fakeChrome(t, { elsewhere: 1 });
+
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+
+    expect(fake.removed).toHaveLength(1);
+    expect(tabNode(t, 'a').chromeTabId).toBeNull();
+    expect(listOf(t.state.sync.tree.map, 'a')).toBe(SECRET);
+    expect(await leaked(t)).toEqual([]);
+  });
+
+  it('in "Private windows": undo of a closed tab keeps it out of normal windows and lists', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    // A private window with a tab that cannot open privately, which the user closes.
+    t.browserModel.open(2, true);
+    t.events.windowCreated({ id: 2, incognito: true });
+    const first = t.browserModel.addTab(2, 20, 'https://example.com/first');
+    t.events.tabCreated(first);
+    const odd = t.browserModel.addTab(2, 21, `view-source:https://example.com/${MARKER}`);
+    t.events.tabCreated(odd);
+    await t.settle();
+    const oddId = t.state.sync.nodeOfTab(21)!.id;
+    expect(listOf(t.state.sync.tree.map, oddId)).toBe(PRIVATE_LIST);
+    t.browserModel.removeTab(21);
+    t.events.tabRemoved(21, { windowId: 2, isWindowClosing: false });
+    await t.settle();
+
+    const fake = fakeChrome(t);
+    vi.spyOn(browser.windows, 'getAll').mockImplementation((() =>
+      Promise.resolve(
+        [...t.browserModel.windows.values()].map((w) => ({
+          id: w.id,
+          incognito: w.incognito,
+          type: 'normal',
+          tabs: w.tabs.map((tab) => t.browserModel.tab(tab.id)!),
+        })),
+      )) as never);
+    t.commit.enqueue(() => t.actions.takeBack('undo'));
+    await t.settle();
+
+    expect(fake.created.filter((props) => props.url !== undefined)).toEqual([]);
+    expect(listOf(t.state.sync.tree.map, oddId)).toBe(PRIVATE_LIST);
+    expect(tabNode(t, oddId).chromeTabId).toBeNull();
+    expect(await leaked(t)).toEqual([]);
+  });
+
+  it('in a normal window, an address that does not open by itself still opens as the placeholder page', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    const fake = fakeChrome(t);
+    await savedWindow(t, 'w', MAIN_LIST, { odd: 'view-source:https://example.com/page' });
+
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+
+    expect(fake.created.map((props) => props.url)).toEqual([
+      expect.stringContaining('placeholder.html'),
+    ]);
+    expect(tabNode(t, 'odd').chromeTabId).not.toBeNull();
+  });
+});
+
+describe('a private list read only on this device', () => {
+  /** The lists, with a saved window in `listId`, which is then set to read only here. */
+  async function readOnly(lists: ListInfo[], listId: ListId) {
+    const t = await testBackground({ lists });
+    await normalWindow(t);
+    await savedWindow(t, 'w', listId, {
+      web: `https://example.com/${MARKER}`,
+      odd: `view-source:https://example.com/${MARKER}`,
+    });
+    await t.lists.setStatus(listId, 'passive');
+    t.commit.enqueue(() => t.lists.applyListStatus());
+    await t.settle();
+    expect(t.state.sync.tree.get('w')).toBeUndefined();
+    expect(t.lists.passiveRemotes().map((remote) => remote.machine.id)).toEqual([`list:${listId}`]);
+    return t;
+  }
+
+  const tabsOf = (t: Background) =>
+    t.lists
+      .passiveRemotes()[0]!
+      .nodes.filter((node): node is TabNode => node.type === 'tab')
+      .map(({ url, title }) => ({ url, title }));
+
+  const normalList: ListInfo = { id: 'other', name: 'Other', archiveSize: 50 };
+
+  for (const [name, list] of [
+    ['that opens privately', LISTS[1]!],
+    ['that opens in normal windows', { id: SECRET, name: 'Vault', private: true, archiveSize: 50 }],
+  ] as const) {
+    describe(name, () => {
+      const lists = [LISTS[0]!, list];
+
+      it('copies nothing into another list', async () => {
+        const t = await readOnly(lists, SECRET);
+        await t.fromView({ type: 'remote-copy', machineId: `list:${SECRET}`, nodeIds: ['w'] });
+        expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain(MARKER);
+        expect(t.views.some((view) => view.type === 'notice')).toBe(true);
+        expect(await leaked(t)).toEqual([]);
+      });
+
+      it('opens its entries only in a private window, and only web pages', async () => {
+        const t = await readOnly(lists, SECRET);
+        const fake = fakeChrome(t);
+        const create = vi.mocked(browser.windows.create);
+        for (const asWindow of [true, false]) {
+          create.mockClear();
+          await t.fromView({
+            type: 'remote-open',
+            machineId: `list:${SECRET}`,
+            tabs: tabsOf(t),
+            asWindow,
+          });
+          expect(create.mock.calls.map(([data]) => data)).toEqual([
+            expect.objectContaining({ incognito: true, url: [`https://example.com/${MARKER}`] }),
+          ]);
+        }
+        expect(fake.created).toEqual([]);
+        expect(await leaked(t)).toEqual([]);
+      });
+    });
+  }
+
+  it('a normal list read only opens as before: in normal windows, unsafe ones as placeholders', async () => {
+    const t = await readOnly([LISTS[0]!, normalList], 'other');
+    const fake = fakeChrome(t);
+    const create = vi.mocked(browser.windows.create);
+    const tabs = tabsOf(t);
+    await t.fromView({ type: 'remote-open', machineId: 'list:other', tabs, asWindow: true });
+    expect(create.mock.calls.map(([data]) => data)).toEqual([
+      expect.objectContaining({
+        url: [`https://example.com/${MARKER}`, expect.stringContaining('placeholder.html')],
+      }),
+    ]);
+    expect(create.mock.calls[0]![0]?.incognito).toBeFalsy();
+    await t.fromView({ type: 'remote-open', machineId: 'list:other', tabs, asWindow: false });
+    expect(fake.created.map((props) => props.url)).toEqual([
+      `https://example.com/${MARKER}`,
+      expect.stringContaining('placeholder.html'),
+    ]);
+  });
+
+  it('copying a normal list read only still works', async () => {
+    const t = await readOnly([LISTS[0]!, normalList], 'other');
+    await t.fromView({ type: 'remote-copy', machineId: 'list:other', nodeIds: ['w'] });
+    expect(JSON.stringify([...t.state.sync.tree.all()])).toContain(MARKER);
+  });
+});

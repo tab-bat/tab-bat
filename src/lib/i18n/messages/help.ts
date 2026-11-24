@@ -113,7 +113,7 @@ export default defineMessages({
       ' (Settings → Docking) keeps the Tab-Bat window at the left edge of its screen, and browser windows next to it if you like.',
     ] as HelpPart[],
     placeholderItem:
-      'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly: a placeholder page says why and offers “Open anyway”.',
+      'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly: a placeholder page says why and offers “Open anyway”. Not in a private window: there such a tab stays saved and does not open.',
     showActive: 'Show active tab',
     showActiveText:
       ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, the tree keeps up with every tab switch.',
@@ -205,7 +205,7 @@ export default defineMessages({
     storageText:
       'A storage location (a folder synced by your cloud, WebDAV or a Tab-Bat server, Settings → Storage location) keeps your lists outside the browser, encrypted with a key only your devices have, and syncs them between your devices. The sign in Tab-Bat’s toolbar shows when it last synced, or what went wrong.',
     devicesText:
-      'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list.',
+      'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied.',
     privateListsText:
       'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows.',
 
@@ -336,7 +336,7 @@ export default defineMessages({
       ' (Einstellungen → Andocken) hält das Tab-Bat-Fenster am linken Rand seines Bildschirms, auf Wunsch die Browserfenster daneben.',
     ],
     placeholderItem:
-      'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an.',
+      'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an. Nicht in einem privaten Fenster: Dort bleibt ein solcher Tab gespeichert und öffnet sich nicht.',
     showActive: 'Aktiven Tab zeigen',
     showActiveText:
       ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ läuft der Baum bei jedem Tab-Wechsel mit.',
@@ -429,7 +429,7 @@ export default defineMessages({
     storageText:
       'Ein Speicherort (ein Ordner, den deine Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, Einstellungen → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Zeichen in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde oder was schiefging.',
     devicesText:
-      'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste.',
+      'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen.',
     privateListsText:
       'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen.',
 

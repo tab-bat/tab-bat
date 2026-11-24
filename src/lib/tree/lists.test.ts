@@ -7,6 +7,7 @@ import {
   parkList,
   segmentOf,
   settleLists,
+  stoppedOpeningPrivately,
   topLevelIn,
   topLevelOf,
   unparkList,
@@ -195,5 +196,30 @@ describe('editLists', () => {
     // Only a private list opens privately.
     const opened = editLists(lists, { kind: 'open-privately', listId: 'a', on: true }, 9);
     expect(opened[0]!.openPrivately).toBeUndefined();
+  });
+});
+
+describe('lists that stop opening privately', () => {
+  const vault = { id: 'vault', name: 'Vault', private: true, openPrivately: true };
+  const main = { id: MAIN_LIST, name: 'Main' };
+  const before = [main, vault];
+
+  it('made public, or set to open in normal windows', () => {
+    expect(stoppedOpeningPrivately(before, [main, { id: 'vault', name: 'Vault' }])).toEqual([
+      'vault',
+    ]);
+    expect(
+      stoppedOpeningPrivately(before, [main, { id: 'vault', name: 'Vault', private: true }]),
+    ).toEqual(['vault']);
+  });
+
+  it('not when it keeps opening privately, starts to, is gone, or never did', () => {
+    expect(stoppedOpeningPrivately(before, [main, { ...vault, name: 'New' }])).toEqual([]);
+    expect(stoppedOpeningPrivately([main, { ...vault, openPrivately: false }], before)).toEqual([]);
+    // A deleted list's windows go to the private windows (see deleting a list).
+    expect(stoppedOpeningPrivately(before, [main])).toEqual([]);
+    expect(stoppedOpeningPrivately([], [])).toEqual([]);
+    // The private windows themselves always open privately.
+    expect(stoppedOpeningPrivately(before, [...before, { id: 'private', name: '' }])).toEqual([]);
   });
 });
