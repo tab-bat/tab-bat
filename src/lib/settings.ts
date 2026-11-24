@@ -16,6 +16,37 @@ export { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE };
  * page watch them, so a change applies right away.
  */
 
+/** A stored value that can be read and written whole. */
+export interface StoredValue<T> {
+  getValue(): Promise<T>;
+  setValue(value: T): Promise<void>;
+}
+
+const editing = new WeakMap<object, Promise<unknown>>();
+
+/**
+ * Changes a stored value as it is at that moment, never as it was read before some await:
+ * read and written with nothing of this context in between, the edits of one value one
+ * after the other. A change that gives `now` itself back writes nothing. Gives the value
+ * as it is afterwards. For state that several steps change (a round of the sync and the
+ * user in the settings, say): writing back a copy read earlier would undo what changed
+ * meanwhile.
+ */
+export function editValue<T>(item: StoredValue<T>, change: (now: T) => T): Promise<T> {
+  const step = (editing.get(item) ?? Promise.resolve()).then(async () => {
+    const now = await item.getValue();
+    const next = change(now);
+    if (next !== now) await item.setValue(next);
+    return next;
+  });
+  // A failed edit fails its caller, not the next one.
+  editing.set(
+    item,
+    step.catch(() => undefined),
+  );
+  return step;
+}
+
 export const MAX_ARCHIVE_SIZE = 500;
 
 /**

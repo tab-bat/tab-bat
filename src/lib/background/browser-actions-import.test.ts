@@ -26,12 +26,12 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
   let lists: ListInfo[] = initial;
   const settings: ListSettings = {
     lists: () => Promise.resolve(lists),
-    setLists: (next) => {
-      lists = next;
+    editLists: (change) => {
+      lists = change(lists);
       return Promise.resolve();
     },
     status: () => Promise.resolve({}),
-    setStatus: () => Promise.resolve(),
+    editStatus: () => Promise.resolve(),
     defaultList: () => Promise.resolve(MAIN_LIST),
     setDefaultList: () => Promise.resolve(),
     collapsed: () => Promise.resolve([]),

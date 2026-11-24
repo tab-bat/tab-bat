@@ -107,13 +107,13 @@ export async function testBackground({
   let status: Record<ListId, ListStatus> = {};
   const settings: ListSettings = {
     lists: () => Promise.resolve(lists),
-    setLists: (next) => {
-      lists = next;
+    editLists: (change) => {
+      lists = change(lists);
       return Promise.resolve();
     },
     status: () => Promise.resolve(status),
-    setStatus: (next) => {
-      status = next;
+    editStatus: (change) => {
+      status = change(status);
       return Promise.resolve();
     },
     defaultList: () => Promise.resolve(MAIN_LIST),
