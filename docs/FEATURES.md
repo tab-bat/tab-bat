@@ -360,7 +360,8 @@ A storage location keeps your lists outside the browser: needed for several devi
 - Everything in a storage location is compressed and encrypted on the device with a key only your devices have. Choices: a generated key (TBK-…, recommended), a passphrase (at least 8 characters; only as strong as the passphrase), or none (the storage location can read every address).
 - The key is shown once: write it down (a password manager is best). Without it nothing in the storage location can be read again, by anyone. One key applies to every storage location.
 - Another device gets the key by entering it, or by joining: it asks, a device with the key shows the request in its settings, both show the same comparison code, and you confirm there.
-- "Create a new key for all devices …": for example after removing a device that should no longer read along. Other devices then need the new key or a confirmation.
+- "Create a new key for all devices …": for example after removing a device that should no longer read along. Other devices then need the new key or a confirmation. It covers every storage location, the Tab-Bat server too.
+- When the key on a device changes, a storage location or Tab-Bat server that holds only this device's files takes it too; its old files are set aside (`_removed/`, kept 30 days). One that holds lists or other devices' files keeps its key, and the settings say so.
 
 ### Status
 

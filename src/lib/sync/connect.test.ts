@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
+import { keyStillFits } from '../background/sync-round';
 import { generateKey, keyMatches, makeKeyCheck } from './format';
 import {
   checkFromPlaces,
@@ -339,5 +340,113 @@ describe('rekeyTargets and checkFromPlaces', () => {
     ];
     expect(await checkFromPlaces(here.key, places, F)).toBe(here.check);
     expect(await checkFromPlaces((await newKey()).key, places, F)).toBeUndefined();
+  });
+});
+
+/**
+ * A Tab-Bat server's files, with its rules (server/src/server.ts): a move only below one top
+ * folder, no removing a top folder; its files lie at its root.
+ */
+class FakeServer extends MemoryStore {
+  override async move(from: string, to: string) {
+    const root = (path: string) => path.split('/')[0];
+    if (!from.includes('/') || !to.includes('/') || root(from) !== root(to)) {
+      throw new Error('POST /v1/move: 400');
+    }
+    await super.move(from, to);
+  }
+  override async delete(path: string) {
+    if (!path.includes('/')) throw new Error(`DELETE ${path}: 400`);
+    await super.delete(path);
+  }
+}
+
+describe('a new key and the Tab-Bat server', () => {
+  const checks = (text: string) => ({ load: async () => text, save: async () => undefined });
+
+  it('re-keys a server with only this device’s files; it is usable with the new key', async () => {
+    const old = await newKey();
+    const next = await newKey();
+    const server = new FakeServer();
+    await server.put('keycheck.json', old.check);
+    await server.put(`backups/${ME}/1.json`, 'backup');
+    await server.put(`devices/${ME}.json`, 'note');
+    await server.put('_join/x/request.json', 'join');
+    // Before: the round stops at the server with the new key.
+    expect(await keyStillFits(server, '', next.key, checks(next.check))).toBe(false);
+    const reported = await rekeyTargets(
+      next.key,
+      next.check,
+      [{ target: 'server', folder: '', store: async () => server }],
+      { folder: F, machineId: ME, now: 7 },
+    );
+    expect(reported).toEqual([]);
+    expect(server.files.get('keycheck.json')).toBe(next.check);
+    // Its old files went aside, as in a folder, not deleted.
+    expect([...server.files.keys()].sort()).toEqual(
+      [
+        `_removed/${ME}--7/backups/${ME}/1.json`,
+        `_removed/${ME}--7/devices/${ME}.json`,
+        '_join/x/request.json',
+        'keycheck.json',
+      ].sort(),
+    );
+    expect(server.files.get(`_removed/${ME}--7/backups/${ME}/1.json`)).toBe('backup');
+    expect(await keyStillFits(server, '', next.key, checks(next.check))).toBe(true);
+    // The device's next round on it finds nothing of its own any more to set aside.
+    expect(await onlyOwnFiles(server, '', ME)).toBe(true);
+  });
+
+  it('gives a server without a key check the new one', async () => {
+    const next = await newKey();
+    const server = new FakeServer();
+    expect(
+      await rekeyTargets(
+        next.key,
+        next.check,
+        [{ target: 'server', folder: '', store: async () => server }],
+        {
+          folder: F,
+          machineId: ME,
+        },
+      ),
+    ).toEqual([]);
+    expect(server.files.get('keycheck.json')).toBe(next.check);
+  });
+
+  it('leaves a server with lists or other devices alone and reports it', async () => {
+    const old = await newKey();
+    const next = await newKey();
+    const withList = new FakeServer();
+    await withList.put('keycheck.json', old.check);
+    await withList.put('lists/L1/meta.json', 'x');
+    const withOther = new FakeServer();
+    await withOther.put('keycheck.json', old.check);
+    await withOther.put(`backups/${OTHER}/1.json`, 'theirs');
+    for (const server of [withList, withOther]) {
+      const before = new Map(server.files);
+      expect(
+        await rekeyTargets(
+          next.key,
+          next.check,
+          [{ target: 'server', folder: '', store: async () => server }],
+          { folder: F, machineId: ME, now: 7 },
+        ),
+      ).toEqual(['server']);
+      expect(server.files).toEqual(before);
+    }
+  });
+
+  it('finds this key’s check on the server, at its root', async () => {
+    const here = await newKey();
+    const server = new FakeServer();
+    await server.put('keycheck.json', here.check);
+    expect(
+      await checkFromPlaces(
+        here.key,
+        [{ target: 'server', folder: '', store: async () => server }],
+        F,
+      ),
+    ).toBe(here.check);
   });
 });
