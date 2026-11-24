@@ -265,6 +265,7 @@ export type SettingsSyncMessage =
   /** Joining a private list with an invitation code, and answering such requests. */
   | { type: 'lists-join'; code: string }
   | { type: 'lists-join-cancel'; id: string }
+  | { type: 'lists-join-confirm'; id: string }
   | { type: 'lists-join-check'; id: string }
   | { type: 'lists-join-approve'; id: string }
   | { type: 'lists-join-reject'; id: string }

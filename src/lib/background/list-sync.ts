@@ -23,6 +23,7 @@ import {
 } from '../settings';
 import {
   approveJoin,
+  confirmListJoin,
   dropJoin,
   findRequests,
   followJoin,
@@ -144,6 +145,8 @@ export interface ListSync {
   /** Joining a private list with an invitation code, and answering such requests. */
   join(code: string): Promise<void>;
   cancelJoin(id: string): Promise<void>;
+  /** The new device: the user confirmed that both show the same code. */
+  confirmJoin(id: string): Promise<void>;
   checkJoin(id: string): Promise<void>;
   approveJoin(id: string): Promise<void>;
   rejectJoin(id: string): Promise<void>;
@@ -815,8 +818,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (next === 'expired') continue;
       outgoing.push(next);
     }
-    joinIds = outgoing.map((join) => join.listId);
-    await listJoinsSetting.setValue(outgoing);
+    // Confirmed by the user while this round ran: kept, not written over.
+    const confirmedNow = new Set(
+      (await listJoinsSetting.getValue()).filter((j) => j.confirmed).map((j) => j.id),
+    );
+    const kept = outgoing.map((join) => (confirmedNow.has(join.id) ? confirmListJoin(join) : join));
+    joinIds = kept.map((join) => join.listId);
+    await listJoinsSetting.setValue(kept);
     const own = lists.filter((list) => list.private).map((list) => list.id);
     const found = await findRequests(stores, own, vault);
     const before = await listRequestsSetting.getValue();
@@ -1080,6 +1088,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const join = joins.find((j) => j.id === id);
       if (join) await dropJoin(stores(), join.listId, id, vault);
       await listJoinsSetting.setValue(joins.filter((j) => j.id !== id));
+    },
+    confirmJoin: async (id) => {
+      const joins = await listJoinsSetting.getValue();
+      const join = joins.find((j) => j.id === id);
+      if (!join?.code) throw new Error('not-ready');
+      await listJoinsSetting.setValue(joins.map((j) => (j.id === id ? confirmListJoin(j) : j)));
     },
     checkJoin: async (id) => {
       const join = await incoming(id);

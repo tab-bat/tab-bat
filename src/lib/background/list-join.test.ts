@@ -6,6 +6,7 @@ import { exportRaw, generateKey } from '../sync/format';
 import { loadListKey, saveListKey } from '../sync/keystore';
 import {
   approveJoin,
+  confirmListJoin,
   findRequests,
   followJoin,
   offerJoin,
@@ -47,7 +48,7 @@ describe('joining a private list', () => {
     expect(shown?.code).toMatch(/^\d{3} \d{3}$/);
     expect(mine.code).toBe(shown?.code);
     await approveJoin([store], { ...theirs!, ...shown });
-    expect(await followJoin([store], mine, { remember })).toBe('done');
+    expect(await followJoin([store], confirmListJoin(mine), { remember })).toBe('done');
     const got = await loadListKey(LIST);
     expect(await exportRaw(got!)).toEqual(await exportRaw(key));
   });
@@ -74,7 +75,7 @@ describe('joining a private list', () => {
     const answer = JSON.parse(store.files.get(path(mine.id, 'answer.json'))!);
     const offer = JSON.parse(store.files.get(path(mine.id, 'offer.json'))!);
     await expect(openSecret(intruder, offer.pub, answer)).rejects.toThrow();
-    expect(await followJoin([store], mine, { remember })).toBe('done');
+    expect(await followJoin([store], confirmListJoin(mine), { remember })).toBe('done');
   });
 
   it('a foreign request: the codes differ, or no code shows at all', async () => {
@@ -126,7 +127,7 @@ describe('joining a private list', () => {
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     await approveJoin([store], { ...theirs!, ...(await revealOf([store], theirs!)) });
-    const next = await followJoin([store], mine, {
+    const next = await followJoin([store], confirmListJoin(mine), {
       fits: () => Promise.resolve(false),
       remember,
     });
@@ -168,6 +169,32 @@ describe('joining a private list', () => {
       followJoin([store], mine, { remember: () => Promise.reject(new Error('full')) }),
     ).rejects.toThrow('full');
     expect(store.files.has(path(mine.id, 'reveal.json'))).toBe(false);
+  });
+
+  it('the new device keeps no key before the code was confirmed on it', async () => {
+    const key = await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    await approveJoin([store], { ...theirs!, ...(await revealOf([store], theirs!)) });
+    // Only the test's key store: the key here must stay as it was until confirmed.
+    const { key: other } = await generateKey();
+    await saveListKey(LIST, other);
+    for (let round = 0; round < 3; round++) mine = await step(store, mine);
+    expect(mine.confirmed).toBeUndefined();
+    expect(await exportRaw((await loadListKey(LIST))!)).toEqual(await exportRaw(other));
+    expect(store.files.has(path(mine.id, 'answer.json'))).toBe(true);
+    // Confirmed: now it is taken.
+    expect(await followJoin([store], confirmListJoin(mine), { remember })).toBe('done');
+    expect(await exportRaw((await loadListKey(LIST))!)).toEqual(await exportRaw(key));
+  });
+
+  it('confirming needs a code to compare', async () => {
+    const store = new MemoryStore();
+    const mine = await requestJoin([store], LIST, self);
+    expect(confirmListJoin(mine).confirmed).toBeUndefined();
   });
 });
 

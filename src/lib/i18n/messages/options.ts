@@ -172,11 +172,13 @@ export default defineMessages({
       'Make a new key for all devices? Your other devices can then no longer read or write until they get it (enter the new key, or join with a confirmation). Use it after removing a device that should not read along any more.',
     joinAsk: 'Let another device confirm this one instead',
     joinAskHint:
-      'Then open the Tab-Bat settings on a device that has the key: it shows a request, both show the same comparison code, you confirm there.',
+      'Then open the Tab-Bat settings on a device that has the key: it shows a request, both show the same comparison code, and you confirm on both.',
     joinWaiting:
       'Waiting for another device … Open the Tab-Bat settings there, under Storage location.',
     joinCompare: (name: string) =>
-      `“${name}” answered. Check that it shows the same comparison code as this one, and if so, confirm there:`,
+      `“${name}” answered. Check that it shows the same comparison code as this one. Only if it does, confirm on both devices:`,
+    joinConfirm: 'Same comparison code: confirm',
+    joinConfirmed: 'Confirmed here. Now confirm on the other device too …',
     joinDone: (name: string) => `Joined: the key came from “${name}”. The first sync is running.`,
     joinTimeout: 'No answer within 30 minutes. Ask again when the other device is ready.',
     joinRequests: 'Requests to join',
@@ -419,9 +421,13 @@ export default defineMessages({
       'With an invitation code (TBL-…) a device that has the list confirms; with the key (TBK-…) it works right away. The list appears after the next sync, read only at first.',
     listEnterKeyButton: 'Join',
     listInviteHint:
-      'Invitation code: enter it on the other device under “Join a private list”, then confirm here. It does not contain the key.',
+      'Invitation code: enter it on the other device under “Join a private list”, then confirm on both devices. It does not contain the key.',
     listJoinWaiting: 'Waiting for a device that has the list to answer …',
     listJoinOwnCode: (from: string) => `Compare with ${from}:`,
+    listJoinConfirmHint:
+      'Only if the other device shows exactly this comparison code, confirm here and there.',
+    listJoinConfirm: 'Same comparison code: confirm',
+    listJoinConfirmed: 'Confirmed here. Now confirm on the other device too …',
     listJoinCancel: 'Cancel',
     listJoinAsks: (device: string, list: string) => `${device} asks to join “${list}”.`,
     listJoinCompare: 'Does the other device show the same comparison code?',
@@ -737,11 +743,13 @@ export default defineMessages({
       'Einen neuen Schlüssel für alle Geräte erzeugen? Deine anderen Geräte können dann nicht mehr lesen oder schreiben, bis sie ihn bekommen (neuen Schlüssel eingeben oder mit Bestätigung beitreten). Gedacht nach dem Entfernen eines Geräts, das nicht mehr mitlesen soll.',
     joinAsk: 'Stattdessen von einem anderen Gerät bestätigen lassen',
     joinAskHint:
-      'Öffne dann die Tab-Bat-Einstellungen auf einem Gerät, das den Schlüssel hat: Dort erscheint eine Anfrage, beide zeigen denselben Vergleichscode, und du bestätigst dort.',
+      'Öffne dann die Tab-Bat-Einstellungen auf einem Gerät, das den Schlüssel hat: Dort erscheint eine Anfrage, beide zeigen denselben Vergleichscode, und du bestätigst auf beiden.',
     joinWaiting:
       'Warte auf ein anderes Gerät … Öffne dort die Tab-Bat-Einstellungen unter Speicherort.',
     joinCompare: (name: string) =>
-      `„${name}“ hat geantwortet. Prüfe, ob dort derselbe Vergleichscode steht wie hier, und bestätige dort, wenn ja:`,
+      `„${name}“ hat geantwortet. Prüfe, ob dort derselbe Vergleichscode steht wie hier. Nur wenn ja, bestätige auf beiden Geräten:`,
+    joinConfirm: 'Vergleichscode gleich: bestätigen',
+    joinConfirmed: 'Hier bestätigt. Bestätige jetzt auch auf dem anderen Gerät …',
     joinDone: (name: string) =>
       `Beigetreten: Der Schlüssel kam von „${name}“. Der erste Abgleich läuft.`,
     joinTimeout:
@@ -984,9 +992,13 @@ export default defineMessages({
       'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich, zunächst lesend.',
     listEnterKeyButton: 'Beitreten',
     listInviteHint:
-      'Einladungscode: auf dem anderen Gerät unter „Einer privaten Liste beitreten“ eingeben, dann hier bestätigen. Er enthält nicht den Schlüssel.',
+      'Einladungscode: auf dem anderen Gerät unter „Einer privaten Liste beitreten“ eingeben, dann auf beiden Geräten bestätigen. Er enthält nicht den Schlüssel.',
     listJoinWaiting: 'Warte auf Antwort eines Geräts, das die Liste hat …',
     listJoinOwnCode: (from: string) => `Mit ${from} vergleichen:`,
+    listJoinConfirmHint:
+      'Nur wenn das andere Gerät genau diesen Vergleichscode zeigt, bestätige hier und dort.',
+    listJoinConfirm: 'Vergleichscode gleich: bestätigen',
+    listJoinConfirmed: 'Hier bestätigt. Bestätige jetzt auch auf dem anderen Gerät …',
     listJoinCancel: 'Abbrechen',
     listJoinAsks: (device: string, list: string) => `${device} möchte „${list}“ beitreten.`,
     listJoinCompare: 'Zeigt das andere Gerät denselben Vergleichscode?',

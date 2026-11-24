@@ -780,6 +780,12 @@ describe('joining a private list through the list sync', () => {
     await a.as(() => a.sync.approveJoin(request!.id));
     expect(await a.as(() => listRequestsSetting.getValue())).toEqual([]);
     expect(a.log).toHaveBeenCalledWith('list-join-approved', {});
+    // Not confirmed on the new device yet: the answer waits, no key is kept.
+    await b.round([place]);
+    expect(b.log).not.toHaveBeenCalledWith('list-joined', {});
+    expect(await b.keys.loadListKey(LIST)).toBeUndefined();
+    await b.as(() => b.sync.confirmJoin(outgoing!.id));
+    expect((await b.as(() => listJoinsSetting.getValue()))[0]?.confirmed).toBe(true);
     expect(await b.round([place])).toBe(true);
     expect(b.log).toHaveBeenCalledWith('list-joined', {});
     expect(await b.as(() => listJoinsSetting.getValue())).toEqual([]);

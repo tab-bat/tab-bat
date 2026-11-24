@@ -793,6 +793,11 @@ export class ListsController {
         });
       case 'lists-join-cancel':
         return answer(async () => this.deps.joins?.()?.cancelJoin(message.id));
+      case 'lists-join-confirm':
+        return answer(async () => {
+          await this.deps.joins?.()?.confirmJoin(message.id);
+          this.deps.syncNow?.();
+        });
       case 'lists-join-check':
         return answer(async () => this.deps.joins?.()?.checkJoin(message.id));
       case 'lists-join-approve':

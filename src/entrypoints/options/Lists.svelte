@@ -809,6 +809,11 @@
           {t.options.listJoinWaiting}
         {/if}
       </p>
+      {#if join.code}
+        <p class="hint">
+          {join.confirmed ? t.options.listJoinConfirmed : t.options.listJoinConfirmHint}
+        </p>
+      {/if}
       <div class="buttons">
         <button
           class="btn"
@@ -816,6 +821,14 @@
           onclick={() => void joinStep('lists-join-cancel', join.id)}
           >{t.options.listJoinCancel}</button
         >
+        {#if join.code && !join.confirmed}
+          <button
+            class="btn btn-primary"
+            type="button"
+            onclick={() => void joinStep('lists-join-confirm', join.id)}
+            >{t.options.listJoinConfirm}</button
+          >
+        {/if}
       </div>
     </div>
   {/each}

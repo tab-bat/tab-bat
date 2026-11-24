@@ -56,6 +56,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 ## Security
 
 - **A comparison code computed from files read again.** Someone who can write to the storage location could sit in the middle; six digits without commitment can be brute-forced. Compute only with values remembered yourself, commit to the key first, and include the context.
+- **A comparison code confirmed on one side only.** The device handing out a key waited for the user, the device receiving it did not: it kept whatever key answered. Both sides confirm the code before either uses what it received.
 - **Plain text accepted despite a key.** A file without encryption was read as plain text. With a key set, reject it; bind ciphertexts to their context.
 - **Deleting with only the storage key.** A deletion mark or an unreadable description deleted a private list everywhere. Proof of the list key is needed to delete; unsure means keep.
 - **Making public with only the storage key.** A newer public description, from anyone with the storage key or from a device that still had the list as public, turned a private list public everywhere and sent its content out again sealed only with the storage key. Turning private into public needs proof of the list key, like deleting; a device that cannot open a private description never writes over it.

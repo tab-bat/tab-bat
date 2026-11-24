@@ -1,7 +1,8 @@
 /**
  * Joining a storage location with a comparison code (see `join.ts`): the new device asks in
  * `<folder>/_join/<id>/`, a device with the storage key answers, both show the same code,
- * and after a click there the key reaches the new device, encrypted for it alone.
+ * and after a click on both the key reaches the new device, encrypted for it alone, and is
+ * kept there.
  *
  * Unlike the list join, both sides live only while the settings page is open: the keys of
  * a join are held in the join's state here, not saved. The steps on the files are those of
@@ -40,6 +41,19 @@ export interface OutgoingStorageJoin {
   offer?: { pub: string; name: string };
   /** The code to compare, once a device with the key offered. */
   code?: string;
+  /**
+   * The user confirmed here that the other device shows the same code. Only then is an
+   * answer opened and its key kept: the code protects both sides only if both confirm.
+   */
+  confirmed?: true;
+}
+
+/**
+ * The user confirmed on this device that both show the same code. Without a code there is
+ * nothing to confirm yet, and the join stays as it is.
+ */
+export function confirmStorageJoin(join: OutgoingStorageJoin): OutgoingStorageJoin {
+  return join.code ? { ...join, confirmed: true } : join;
 }
 
 /** The new device: puts its request (with the hash of its key) into the storage location. */
@@ -62,7 +76,8 @@ export type StorageJoinStep =
 
 /**
  * The new device, each round: once there is an offer, it pins it, shows its own key
- * (reveal) and the code; once there is an answer made for its key, it checks the key
+ * (reveal) and the code; once the user confirmed the code here (`confirmStorageJoin`) and
+ * there is an answer made for its key, it checks the key
  * against the storage location's key check (`checkText`, as read when connecting), has it
  * kept by `save`, and clears the join away. An answer with a key that does not fit throws:
  * it came from the device the code was compared with, so waiting on is no use.
@@ -84,6 +99,9 @@ export async function followStorageJoin(
   }
   const code = await compareCode(join.ownPub, offer.pub, codeContext(join.path));
   const next: OutgoingStorageJoin = { ...join, offer, code };
+  // Not confirmed here yet: an answer may be there, but it is not even opened. Whoever can
+  // write to the storage location could have made the offer and the answer.
+  if (!join.confirmed) return { state: 'waiting', join: next };
   for await (const secret of answersIn([store], join.path, join.keys, offer.pub)) {
     const key = await importRaw(fromBase64(secret.key)).catch(() => undefined);
     const check = parseKeyCheck(checkText);

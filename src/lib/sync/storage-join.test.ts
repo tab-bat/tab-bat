@@ -12,6 +12,7 @@ import {
 } from './join';
 import {
   approveStorageJoin,
+  confirmStorageJoin,
   findStorageJoins,
   followStorageJoin,
   offerStorageJoin,
@@ -87,7 +88,7 @@ describe('joining a storage location', () => {
     expect(theirs.code).toBe(mine.code);
     expect(await approveStorageJoin(theirs, secret)).toBe('sent');
     const saved: CryptoKey[] = [];
-    const done = await followStorageJoin(store, mine, checkText, (got) => {
+    const done = await followStorageJoin(store, confirmStorageJoin(mine), checkText, (got) => {
       saved.push(got);
       return Promise.resolve();
     });
@@ -118,7 +119,7 @@ describe('joining a storage location', () => {
       file(mine, 'answer.json'),
       JSON.stringify(await sealSecret(other.keys, mine.ownPub, secret)),
     );
-    const next = await followStorageJoin(store, mine, checkText, () => {
+    const next = await followStorageJoin(store, confirmStorageJoin(mine), checkText, () => {
       throw new Error('must not save');
     });
     expect(next.state).toBe('waiting');
@@ -165,7 +166,9 @@ describe('joining a storage location', () => {
     const offerPub = JSON.parse(store.files.get(file(mine, 'offer.json'))!).pub;
     await expect(openSecret(other.keys, offerPub, answer)).rejects.toThrow();
     // The new device still gets it.
-    const done = await followStorageJoin(store, mine, checkText, () => Promise.resolve());
+    const done = await followStorageJoin(store, confirmStorageJoin(mine), checkText, () =>
+      Promise.resolve(),
+    );
     expect(done.state).toBe('done');
   });
 
@@ -250,7 +253,7 @@ describe('joining a storage location', () => {
     await findStorageJoins([store], FOLDER, [theirs]);
     await approveStorageJoin(theirs, wrong.secret);
     await expect(
-      followStorageJoin(store, mine, checkText, () => {
+      followStorageJoin(store, confirmStorageJoin(mine), checkText, () => {
         throw new Error('must not save');
       }),
     ).rejects.toThrow(t.options.syncWrongKey);
@@ -277,6 +280,40 @@ describe('joining a storage location', () => {
     expect(await followStorageJoin(store, mine, checkText, () => Promise.resolve(), later)).toEqual(
       { state: 'expired' },
     );
+  });
+
+  it('the new device keeps no key before the code was confirmed on it', async () => {
+    // Someone who can write to the storage location answers with a key and key check of
+    // their own; no device with the real key ever saw the request.
+    const forged = await storageKey();
+    const store = new MemoryStore();
+    let mine = await requestStorageJoin(store, FOLDER, self);
+    const other = await intruder();
+    store.files.set(
+      file(mine, 'offer.json'),
+      JSON.stringify({ pub: other.pub, name: 'Old', createdAt: Date.now() }),
+    );
+    mine = await step(store, mine, forged.checkText);
+    expect(mine.code).toMatch(/^\d{3} \d{3}$/);
+    store.files.set(
+      file(mine, 'answer.json'),
+      JSON.stringify(await sealSecret(other.keys, mine.ownPub, forged.secret)),
+    );
+    for (let round = 0; round < 3; round++) {
+      mine = await step(store, mine, forged.checkText);
+    }
+    const next = await followStorageJoin(store, mine, forged.checkText, () => {
+      throw new Error('must not save');
+    });
+    expect(next.state).toBe('waiting');
+    // The join is still there: nothing was taken, nothing cleared away.
+    expect(store.files.has(file(mine, 'answer.json'))).toBe(true);
+  });
+
+  it('confirming needs a code to compare', async () => {
+    const store = new MemoryStore();
+    const mine = await requestStorageJoin(store, FOLDER, self);
+    expect(confirmStorageJoin(mine).confirmed).toBeUndefined();
   });
 });
 

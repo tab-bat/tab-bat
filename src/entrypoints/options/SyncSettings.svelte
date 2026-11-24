@@ -31,6 +31,7 @@
   import {
     approveStorageJoin,
     cancelStorageJoin,
+    confirmStorageJoin,
     findStorageJoins,
     followStorageJoin,
     offerStorageJoin,
@@ -251,7 +252,9 @@
 
     async function step() {
       // Cancelled, or another request started in the meantime.
-      if (joining !== current) return;
+      if (joining?.path !== current.path) return;
+      // Confirmed here meanwhile: from now on an answer is taken.
+      current = joining;
       try {
         const next = await followStorageJoin(store, current, checkText, async (key) => {
           clearInterval(joinTimer);
@@ -264,7 +267,9 @@
           return;
         }
         if (next.state === 'waiting') {
-          current = next.join;
+          if (joining?.path !== current.path) return;
+          // A confirmation clicked while this step ran is kept.
+          current = joining.confirmed ? confirmStorageJoin(next.join) : next.join;
           joining = current;
           return;
         }
@@ -284,6 +289,11 @@
         message = { text: explainError(error), error: true };
       }
     }
+  }
+
+  /** Both show the same code: confirmed here, so the key is kept once the other side sends it. */
+  function confirmJoin() {
+    if (joining) joining = confirmStorageJoin(joining);
   }
 
   async function cancelJoin() {
@@ -748,12 +758,22 @@
         {#if joining.code}
           <p>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
           <code>{joining.code}</code>
+          {#if joining.confirmed}
+            <p>{t.options.joinConfirmed}</p>
+          {/if}
         {:else}
           <p>{t.options.joinWaiting}</p>
         {/if}
-        <button class="btn" type="button" onclick={() => void cancelJoin()}
-          >{t.common.cancel}</button
-        >
+        <div class="buttons">
+          <button class="btn" type="button" onclick={() => void cancelJoin()}
+            >{t.common.cancel}</button
+          >
+          {#if joining.code && !joining.confirmed}
+            <button class="btn btn-primary" type="button" onclick={confirmJoin}
+              >{t.options.joinConfirm}</button
+            >
+          {/if}
+        </div>
       </div>
     {/if}
 

@@ -2,7 +2,7 @@
  * Joining a private list with an invitation, as joining a storage: the
  * invitation code only says which list is meant. The new device puts a request next to the
  * list, a device with the list's key answers, both show the same short code, and after a
- * click there the key reaches the new device, encrypted for it alone.
+ * click on both the key reaches the new device, encrypted for it alone, and is kept there.
  *
  *     lists/<list>/join/<id>/request.json   the new device: hash of its public key, name, browser
  *     lists/<list>/join/<id>/offer.json     the device with the key: its public key
@@ -43,6 +43,19 @@ export interface OutgoingJoin {
   from?: string;
   /** The code to compare, once a device with the key answered. */
   code?: string;
+  /**
+   * The user confirmed here that the other device shows the same code. Only then is an
+   * answer opened and its key kept: the code protects both sides only if both confirm.
+   */
+  confirmed?: true;
+}
+
+/**
+ * The user confirmed on this device that both show the same code. Without a code there is
+ * nothing to confirm yet, and the join stays as it is.
+ */
+export function confirmListJoin(join: OutgoingJoin): OutgoingJoin {
+  return join.code ? { ...join, confirmed: true } : join;
 }
 
 /** Another device asking to join a private list of this one. */
@@ -109,9 +122,9 @@ export interface FollowJoinOptions {
 
 /**
  * The new device, each round: once there is an offer, it notes the offering key (and has it
- * saved by `remember`), shows its own key (reveal) and the code; once there is an answer, it
- * opens it with the noted key and keeps the list's key if it opens the list (`fits`). Gives
- * the join as it stands, or `done`.
+ * saved by `remember`), shows its own key (reveal) and the code; once the user confirmed the
+ * code here (`confirmListJoin`) and there is an answer, it opens it with the noted key and
+ * keeps the list's key if it opens the list (`fits`). Gives the join as it stands, or `done`.
  */
 export async function followJoin(
   stores: SyncStore[],
@@ -142,6 +155,8 @@ export async function followJoin(
   }
   const code = await compareCode(ownPub, offerPub, codeContext(join.listId, join.id));
   const now: OutgoingJoin = { ...join, offerPub, ...(from ? { from } : {}), code };
+  // Not confirmed here yet: an answer may be there, but it is not even opened.
+  if (!join.confirmed) return now;
   // One not made for this device's key is not from the device it compared with.
   for await (const secret of answersIn(stores, path, keys, offerPub)) {
     let key: CryptoKey;
