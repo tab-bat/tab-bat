@@ -10,6 +10,7 @@ import {
   shrunkArchives,
   topLevelIn,
   topLevelOf,
+  validArchiveSize,
   unparkList,
 } from './lists';
 import { Tree } from './tree';
@@ -143,6 +144,15 @@ describe('opensPrivately', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('validArchiveSize', () => {
+  it('takes a whole number of windows or -1 (all), nothing else', () => {
+    expect([0, 5, -1].map(validArchiveSize)).toEqual([0, 5, -1]);
+    expect([-2, 1.5, NaN, Infinity, '5', undefined, null].map(validArchiveSize)).toEqual(
+      Array(7).fill(undefined),
+    );
   });
 });
 

@@ -124,6 +124,10 @@ export default defineMessages({
     dbFailed:
       'Tab-Bat could not open its database. Nothing was changed; restarting the browser may help.',
     archiveShrunk: 'Archive made smaller',
+    archivedKeptSaved: (count: number) =>
+      count === 1
+        ? '1 archived window came in as a saved window: more than the archive keeps'
+        : `${count} archived windows came in as saved windows: more than the archive keeps`,
     listPacksWaiting:
       'Some changes from other devices cannot be read yet (not fully arrived, or damaged). Tab-Bat tries again with every round.',
     saveFailed: (reason: string) =>
@@ -278,6 +282,10 @@ export default defineMessages({
     dbFailed:
       'Tab-Bat konnte seine Datenbank nicht öffnen. Es wurde nichts geändert; ein Neustart des Browsers hilft vielleicht.',
     archiveShrunk: 'Archiv verkleinert',
+    archivedKeptSaved: (count: number) =>
+      count === 1
+        ? '1 archiviertes Fenster als gespeichertes Fenster übernommen: mehr, als das Archiv behält'
+        : `${count} archivierte Fenster als gespeicherte Fenster übernommen: mehr, als das Archiv behält`,
     listPacksWaiting:
       'Einige Änderungen anderer Geräte lassen sich noch nicht lesen (noch nicht ganz angekommen oder beschädigt). Tab-Bat versucht es mit jeder Runde wieder.',
     saveFailed: (reason: string) =>

@@ -10,7 +10,7 @@ import { TreeStore } from '../storage/db';
 import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, ROOT_ID } from '../tree/types';
+import { MAIN_LIST, ROOT_ID, type TreeNode, type WindowNode } from '../tree/types';
 import { createBrowserActions } from './browser-actions';
 import { Commit } from './commit';
 import { newState, type Background } from './context';
@@ -18,12 +18,12 @@ import { ListsController, type ListSettings } from './lists-controller';
 
 let run = 0;
 
-async function setup() {
+async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]) {
   run++;
   const store = await TreeStore.open(`browser-actions-import-${run}`);
   const views: ToViewMessage[] = [];
   const state = newState({ moveIntoSaved: 'open-moved', openWarning: 0 });
-  let lists: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }];
+  let lists: ListInfo[] = initial;
   const settings: ListSettings = {
     lists: () => Promise.resolve(lists),
     setLists: (next) => {
@@ -141,5 +141,91 @@ describe('replace on import', () => {
       ),
     );
     expect(t.state.sync.tree.get('mine')).toBeDefined();
+  });
+});
+
+describe('archived windows in an imported file', () => {
+  /** A file with archived windows a1 (oldest) to aN in a list, each with a tab. */
+  function fileWithArchive(listId: string, count: number, archiveSize?: number) {
+    const nodes: TreeNode[] = [{ id: ROOT_ID, type: 'root', parentId: null, children: [] }];
+    for (let i = 1; i <= count; i++) {
+      nodes[0]!.children.push(`a${i}`);
+      nodes.push(
+        {
+          id: `a${i}`,
+          type: 'window',
+          parentId: ROOT_ID,
+          children: [`a${i}-tab`],
+          chromeWindowId: null,
+          createdAt: 0,
+          listId,
+          archivedAt: i,
+        },
+        {
+          id: `a${i}-tab`,
+          type: 'tab',
+          parentId: `a${i}`,
+          children: [],
+          chromeTabId: null,
+          url: `https://example.com/archived/${i}`,
+          title: '',
+          pinned: false,
+          active: false,
+        },
+      );
+    }
+    const file = createBackup(nodes, 1);
+    return archiveSize === undefined
+      ? file
+      : { ...file, lists: [{ id: listId, name: 'Trip', archiveSize }] };
+  }
+
+  const windowsByUrl = (t: Awaited<ReturnType<typeof setup>>) =>
+    new Map(
+      t.state.sync.tree
+        .childrenOf(ROOT_ID)
+        .map((w) => [
+          (t.state.sync.tree.childrenOf(w.id)[0] as { url: string }).url.split('/').at(-1),
+          w as WindowNode,
+        ]),
+    );
+
+  it('more than the archive keeps: the oldest come in as saved windows, and that is said', async () => {
+    const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 2 }]);
+    await t.commit.inQueueAsync(() => t.actions.addFromBackup(() => fileWithArchive(MAIN_LIST, 5)));
+    const byUrl = windowsByUrl(t);
+    expect(byUrl.size).toBe(5);
+    expect(['1', '2', '3'].map((i) => byUrl.get(i)!.archivedAt)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(byUrl.get('4')!.archivedAt).toBe(4);
+    expect(byUrl.get('5')!.archivedAt).toBe(5);
+    expect(
+      t.views.some((m) => m.type === 'notice' && m.message.includes('3 archived windows')),
+    ).toBe(true);
+    // The next closed window turns the archive over by one, no more.
+    await t.commit.inQueueAsync(async () => {
+      t.state.sync.syncWindow({
+        id: 9,
+        tabs: [
+          { id: 90, windowId: 9, url: 'https://x.test/', title: '', pinned: false, active: true },
+        ],
+      });
+      t.state.sync.windowRemoved(9);
+      t.state.sync.finishPendingClosings();
+    });
+    expect(t.state.sync.tree.root.children).toHaveLength(5);
+  });
+
+  it('a list made from the file takes its archive size from the file', async () => {
+    const t = await setup();
+    await t.commit.inQueueAsync(() =>
+      t.actions.addFromBackup(() => fileWithArchive('trip', 4, 10), 'keep'),
+    );
+    expect(t.listsCtl.lists.find((l) => l.id === 'trip')?.archiveSize).toBe(10);
+    const byUrl = windowsByUrl(t);
+    expect([...byUrl.values()].every((w) => w.archivedAt !== undefined)).toBe(true);
   });
 });

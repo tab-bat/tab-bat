@@ -33,6 +33,7 @@ import {
   parkList,
   shrunkArchives,
   topLevelIn,
+  validArchiveSize,
   unparkList,
   type ListEdit,
   type ListInfo,
@@ -526,6 +527,11 @@ export class ListsController {
         ...plan.create.map((id) => ({
           id,
           name: named.get(id)?.name || t.background.importedList,
+          // Its archive size along: with this device's, the next closed window could delete
+          // most of its archived windows.
+          ...(validArchiveSize(named.get(id)?.archiveSize) !== undefined
+            ? { archiveSize: named.get(id)!.archiveSize }
+            : {}),
           ...(keys.has(id) ? { private: true } : {}),
           ...(keys.has(id) && named.get(id)?.openPrivately ? { openPrivately: true } : {}),
         })),
