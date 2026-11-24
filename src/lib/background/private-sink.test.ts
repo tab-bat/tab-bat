@@ -11,10 +11,10 @@ import type { BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import type { ListStatus } from '../settings';
 import { TreeStore } from '../storage/db';
-import type { ListInfo } from '../tree/lists';
+import { listOf, type ListInfo } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, type ListId } from '../tree/types';
+import { MAIN_LIST, PRIVATE_LIST, type ListId } from '../tree/types';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { Commit } from './commit';
@@ -199,6 +199,7 @@ async function setup() {
     state,
     commit,
     events,
+    actions,
     privateWindows,
     settle,
   };
@@ -275,5 +276,66 @@ describe('private windows reach no sink', () => {
       }
     }
     expect(t.logged.some((entry) => entry.kind === 'tab-created')).toBe(true);
+  });
+
+  it('undo after the private window closed keeps its nested tabs out of every stored list', async () => {
+    const t = await setup();
+    t.browserModel.open(1, false);
+    const normal = t.browserModel.addTab(1, 10, 'https://example.com/normal');
+    t.events.windowCreated({ id: 1, incognito: false });
+    t.events.tabCreated(normal);
+    await t.settle();
+
+    // A private window with a tab opened from another one: it hangs below it.
+    t.browserModel.open(2, true);
+    t.events.windowCreated({ id: 2, incognito: true });
+    const parent = t.browserModel.addTab(2, 20, `${SECRET}/parent`);
+    t.events.tabCreated(parent);
+    const child = { ...t.browserModel.addTab(2, 21, `${SECRET}/child`), openerTabId: 20 };
+    t.browserModel.windows.get(2)!.tabs[1]!.openerTabId = 20;
+    t.events.tabCreated(child);
+    await t.settle();
+    const childNode = [...t.state.sync.tree.all()].find(
+      (node) => node.type === 'tab' && node.url === `${SECRET}/child`,
+    )!;
+    const parentNode = t.state.sync.tree.get(childNode.parentId!)!;
+    expect(parentNode.type === 'tab' && parentNode.url).toBe(`${SECRET}/parent`);
+
+    // The child tab closed (a step that can be undone), then the private window.
+    t.browserModel.removeTab(21);
+    t.events.tabRemoved(21, { windowId: 2, isWindowClosing: false });
+    await t.settle();
+    t.browserModel.windows.delete(2);
+    t.events.tabRemoved(20, { windowId: 2, isWindowClosing: true });
+    t.events.windowRemoved(2);
+    t.events.focusChanged(1);
+    await t.settle();
+    expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain('secret');
+
+    // Undo: the tabs come back, but only into the private windows.
+    // Reopening is not what this is about: the browser declines.
+    // The typings pick the callback form of `getInfo`; the code awaits the promise form.
+    vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+      Promise.resolve([])) as never);
+    vi.spyOn(browser.windows, 'create').mockImplementation(() => Promise.reject(new Error('no')));
+    t.commit.enqueue(() => t.actions.takeBack('undo'));
+    await t.settle();
+    const back = [...t.state.sync.tree.all()].filter(
+      (node) => node.type === 'tab' && node.url.startsWith(SECRET),
+    );
+    expect(back.map((node) => node.id)).toContain(childNode.id);
+    for (const node of t.state.sync.tree.all()) {
+      if (node.type === 'tab' && node.url.startsWith(SECRET)) {
+        expect(listOf(t.state.sync.tree.map, node.id)).toBe(PRIVATE_LIST);
+      }
+    }
+    await t.commit.backup();
+    const stored = JSON.stringify(await t.store.loadNodes());
+    expect(stored).toContain('example.com/normal');
+    expect(stored).not.toContain('secret');
+    for (const info of await t.store.listBackups()) {
+      expect(JSON.stringify(await t.store.getBackup(info.id))).not.toContain('secret');
+    }
+    for (const data of t.downloads) expect(JSON.stringify(data)).not.toContain('secret');
   });
 });

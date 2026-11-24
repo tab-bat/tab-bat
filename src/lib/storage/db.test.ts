@@ -114,7 +114,11 @@ describe('opening the database', () => {
       undefined,
     );
     expect((await store.loadParked()).map((p) => p.listId)).toEqual(['l']);
-    await store.saveWithParked({ upserts: [], deletes: [], previous: new Map() }, undefined, 'l');
+    await store.saveWithParked(
+      { upserts: [], deletes: [], previous: new Map(), lists: new Map() },
+      undefined,
+      'l',
+    );
     expect(await store.loadParked()).toEqual([]);
     store.close();
   });

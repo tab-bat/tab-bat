@@ -40,8 +40,9 @@ export function createPrivateWindowsController(
   const listName = (id: string) => listsCtl.listName(id);
   const activeDefault = () => listsCtl.activeDefault();
 
-  // Private windows. They never reach the database, backups, the undo list or the
-  // diagnostic log; they are in the tree, in the private list.
+  // Private windows. They never reach the database, backups or the diagnostic log; they
+  // are in the tree, in the private list. Undo (kept in memory only) puts their entries
+  // back into the private list, never into another one (see `Tree.repair`).
   const privateWindowIds = new Set<number>();
 
   const isPrivate = (windowId: number | undefined) =>

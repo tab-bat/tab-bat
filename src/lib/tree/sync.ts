@@ -271,9 +271,13 @@ export class TreeSync {
   /**
    * Undoes a step by putting back the nodes as they were before it (see
    * `TreeChanges.previous`). Tabs and windows that are no longer open in the browser come
-   * back as saved nodes; the caller can open them again.
+   * back as saved nodes; the caller can open them again. `lists`: the list each node was in
+   * (see `TreeChanges.lists`), so that nothing lands in another list.
    */
-  undo(previous: Map<NodeId, TreeNode | null>): void {
+  undo(
+    previous: Map<NodeId, TreeNode | null>,
+    lists: ReadonlyMap<NodeId, ListId> = new Map(),
+  ): void {
     /** The browser id a node is linked to, as `tab:12`, or undefined. */
     const browserKey = (node: TreeNode | null | undefined): string | undefined => {
       if (node?.type === 'tab' && node.chromeTabId !== null) return `tab:${node.chromeTabId}`;
@@ -340,7 +344,7 @@ export class TreeSync {
         adjusted.set(id, node);
       }
     }
-    this.tree.restore(adjusted);
+    this.tree.restore(adjusted, lists);
     this.rebuildIndexes();
   }
 

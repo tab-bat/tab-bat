@@ -756,7 +756,7 @@ export function createBrowserActions(bg: Background) {
       reopen: step.reopen ?? [],
       close: step.close ?? [],
     });
-    state.sync.undo(step.previous);
+    state.sync.undo(step.previous, step.lists);
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
     // Groups as they were: the browser follows the tree before the tree follows the browser.

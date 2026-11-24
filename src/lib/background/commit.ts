@@ -9,6 +9,7 @@ import type { ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { TreeStore } from '../storage/db';
+import { topLevelOf } from '../tree/lists';
 import { PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
@@ -30,6 +31,8 @@ export interface Undoable {
 
 export interface UndoStep extends Undoable {
   previous: TreeChanges['previous'];
+  /** The list of each node, so that undo puts nothing into another list. */
+  lists: TreeChanges['lists'];
 }
 
 export type Task = () => Promise<Undoable | void> | Undoable | void;
@@ -88,7 +91,14 @@ export function treeFromStore(
     ),
     ...privateNodes,
   ]);
-  const healed = tree.heal();
+  // Only the never-stored lists are kept in the session: a node of them whose parent is
+  // missing stays in its list, never put into a stored one by the repair.
+  const keptById = new Map(privateNodes.map((node) => [node.id, node]));
+  const healed = tree.heal(
+    new Map(
+      privateNodes.map((node) => [node.id, topLevelOf(keptById, node.id)?.listId ?? PRIVATE_LIST]),
+    ),
+  );
   return { tree, privateNodes, healed };
 }
 
@@ -234,7 +244,7 @@ export class Commit {
     if (undoable) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
-      steps.push({ ...rest, previous: changes.previous });
+      steps.push({ ...rest, previous: changes.previous, lists: changes.lists });
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();
       if (kind === 'step') this.redoSteps.length = 0;
       this.deps.broadcast(this.undoState());
