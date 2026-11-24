@@ -4,6 +4,10 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.5 – 2026-11-24
+
+- A list deleted on another device that is the only list here is replaced by a new, empty list instead of staying behind.
+
 ## 0.48.4 – 2026-11-24
 
 - A private list stays private unless a device holding its key made it public; a list description or deletion from the storage location alone no longer changes that.

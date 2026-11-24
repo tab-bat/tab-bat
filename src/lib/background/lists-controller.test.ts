@@ -289,6 +289,22 @@ describe('lists controller: private windows never into a normal list', () => {
     const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
     await expect(t.ctl.deleteList(MAIN_LIST)).rejects.toThrow();
   });
+
+  it('deleted elsewhere, the last list here: a new, empty list takes its place', async () => {
+    const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'open', MAIN_LIST, 5);
+      addWindow(t.sync().tree, 'saved', MAIN_LIST, null);
+    });
+    await t.step(() => t.ctl.deleteList(MAIN_LIST, { replaceLast: true }));
+    expect(t.ctl.lists).toHaveLength(1);
+    const fresh = t.ctl.lists[0]!;
+    expect(fresh.id).not.toBe(MAIN_LIST);
+    expect(fresh.name).toBe('');
+    // The open window stays open, in the new list; the saved one goes (the backup has it).
+    expect(listOfNode(t.sync(), 'open')).toBe(fresh.id);
+    expect(t.sync().tree.get('saved')).toBeUndefined();
+  });
 });
 
 describe('lists controller: undo after leaving a private list', () => {

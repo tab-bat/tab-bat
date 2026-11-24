@@ -411,14 +411,29 @@ export class ListsController {
 
   /**
    * Deletes a list with all its entries, after a backup (no data loss without a way back).
-   * Its open windows stay open and go to the default list. The last list stays.
+   * Its open windows stay open and go to the default list. The last list stays, unless
+   * `replaceLast`: a deletion made on another device, which this device follows without
+   * asking (it was decided there, and the backup is here). A device needs a list, so a new,
+   * empty one takes the last one's place.
    */
-  async deleteList(listId: ListId): Promise<void> {
+  async deleteList(listId: ListId, { replaceLast = false } = {}): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
-    const rest = this.lists.filter((list) => list.id !== listId);
-    if (rest.length === 0) throw new Error(t.background.lastList);
+    let rest = this.lists.filter((list) => list.id !== listId);
+    if (rest.length === 0 && !replaceLast) throw new Error(t.background.lastList);
     await commit.backup({ pinned: true });
+    if (rest.length === 0) {
+      const fresh: ListInfo = {
+        id: crypto.randomUUID(),
+        name: '',
+        archiveSize: await this.settings.archiveSize(),
+        updatedAt: this.now(),
+      };
+      rest = [fresh];
+      // Known at once, so that what moves into it is not taken for a stray.
+      this.lists = [...this.lists, fresh];
+      this.log('list-replaced', { list: listId });
+    }
     if (this.parked.has(listId)) {
       await this.deps
         .store()

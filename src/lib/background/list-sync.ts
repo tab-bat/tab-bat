@@ -511,7 +511,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       records.delete(id);
       passive.delete(id);
     }
-    const listsNow = keepUndeleted(merged.lists, local, notDeleted);
+    // A list made while deleting (a new one in place of the last) is kept, too.
+    const made = deps
+      .lists()
+      .filter(
+        (list) =>
+          !local.some((l) => l.id === list.id) && !merged.lists.some((l) => l.id === list.id),
+      );
+    const listsNow = [...keepUndeleted(merged.lists, local, notDeleted), ...made];
     if (JSON.stringify(listsNow) !== JSON.stringify(deps.lists())) {
       await deps.setLists(listsNow);
     }

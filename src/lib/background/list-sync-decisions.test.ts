@@ -68,6 +68,8 @@ function device(name: string, lists: ListInfo[] = []) {
       if (failing.deletes) return Promise.reject(new Error('backup failed'));
       deleted.push(id);
       known = known.filter((l) => l.id !== id);
+      // The last list gets a new, empty one in its place, as the lists controller does.
+      if (known.length === 0) known = [{ id: 'fresh', name: '' }];
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([...rekeyed]),
@@ -242,7 +244,8 @@ describe('lists from and to other devices', () => {
     await a.round([place]);
     await b.round([place]);
     expect(b.deleted).toEqual([LIST]);
-    expect(b.lists()).toEqual([]);
+    // It was the only list on B: a new, empty one takes its place.
+    expect(b.lists().map((l) => l.id)).toEqual(['fresh']);
     expect(await b.records.load(LIST)).toBeUndefined();
     expect(b.sync.passive()).toEqual([]);
   });
@@ -356,6 +359,21 @@ describe('lists from and to other devices', () => {
     expect(b.lists().map((l) => l.id)).toEqual(['other']);
     expect(b.deletedNotices).toEqual([['Secret', 'A · Chrome']]);
     expect(await b.records.load(LIST)).toBeUndefined();
+  });
+
+  it('deleted elsewhere, the last list here: a new, empty list takes its place', async () => {
+    const { place, a, b, key } = await privateOnA();
+    await b.keys.addPendingListKey(key);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+    a.setLists([]);
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.deleted).toEqual([LIST]);
+    // The new list made while deleting is not lost when the round saves the lists.
+    expect(b.lists().map((l) => l.id)).toEqual(['fresh']);
   });
 
   it('new from elsewhere: read only; renamed there, the picture shows the new name', async () => {

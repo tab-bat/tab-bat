@@ -610,7 +610,7 @@ export function startTracker(): void {
       setLists: (value) => listsCtl.setLists(value),
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
-      deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id)),
+      deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsRekeyedSetting.getValue(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
       renameList: (from, to, name) =>
