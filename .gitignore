@@ -5,6 +5,8 @@ node_modules/
 server/data/
 .output/
 .wxt/
+# Reports of npm run coverage.
+coverage/
 web-ext.config.ts
 *.log
 .browsers/

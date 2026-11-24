@@ -15,6 +15,18 @@ Thanks for helping. This file says how work is done here; the README says how to
 3. **Private data stays private.** Nothing from private windows reaches the database, sync, backups, the diagnostic log, the page search, caches or the browser's own stores, unless the user explicitly asks for it. Every new place that stores or sends something checks this. ([0004](docs/decisions/0004-private-data-stays-private.md))
 4. **Data from outside is checked at the boundary.** ([0013](docs/decisions/0013-data-from-outside.md))
 
+## Rules that follow
+
+Every review so far found the same kinds of mistake. These rules name them; the checklist asks for each.
+
+1. **Nothing read before an `await` is trusted after it.** Decide and write inside one queue step, on the state as it is then. Shared state (the lists, a record, a setting) is changed by an edit function `(now) => next`, never by writing back a copy; no function takes the whole value to store. Undo and sync apply a change to the state as it is, they do not put an old object back.
+2. **The work first, the marker last.** Anything that says "done", "seen", "known", "sent" or "read" (a cursor, a record, a flag, a status, a notice to the user) is stored only after what it stands for is saved, and claims only what was applied, not what was seen. Deleting, forgetting and tidying up come after the write they depend on has succeeded. Ask for every pair of writes: what if it stops between them?
+3. **No conclusion from what is missing.** An error, a timeout, an unreadable file, a location not read in this round and a device that did not answer mean "unknown", never "not there", "deleted" or "done". Unknown keeps things as they are and tries again. One failing list, location or file does not stop the others.
+4. **Outside is everything not made by this run of the code**: files, storage locations, the server, other devices, messages, page addresses, the clipboard, and what was stored by an older version. At the boundary it gets a guard (`src/lib/guards.ts`, `isListId` and its like) that checks type, id, size, count, depth and time against this device's own; a name from outside is looked up only in a `Map` or with `Object.hasOwn`. Past the boundary, ids carry their checked type.
+5. **An entry changes its list in one place only.** Between a private and a normal list only the move the user confirmed crosses; undo, repair, import, restore, sync and fallbacks keep an entry in its list or leave it out. "Is this private?" is asked through one function. A new place that stores, sends, logs, names a file or shows a notice is a sink and goes into the sink test.
+6. **An error is handled or passed on.** A catch that neither rethrows nor reports says what the caller does next, in a comment starting `ignore:`; what follows a failed step must not delete, forget or mark as done. What deletes by itself skips what the user chose to keep, and deletes only after its backup is stored.
+7. **One place for each rule.** A list of names, a predicate, a copy of state and a way into a state exist once. When fixing a bug, search for its siblings (the same check on other paths, the same state reached another way) and say in the pull request what was searched.
+
 ## How to work
 
 - **Language:** everything in the repository is English: code, comments, tests, documentation, commit messages. Other languages exist only as translations of the app's texts. ([0001](docs/decisions/0001-english-in-the-repository.md))
@@ -25,31 +37,47 @@ Thanks for helping. This file says how work is done here; the README says how to
 
 ## Checklist for changes
 
-The pull request template repeats this list. Tick what applies; for what does not, say why in one line.
+The pull request template repeats this list. Each item is a question; for "no" or "does not apply", say why in one line.
 
-- **Help** describes the change (`src/lib/i18n/messages/help.ts`, with the words from the glossary). English is enough: the maintainers add or help with the other languages the app offers. The same holds for every other user-facing text.
-- **Info texts** fit: hints in the settings, tooltips, empty states, error messages, links "More in the help".
-- **Feature description** (`docs/FEATURES.md`) is updated.
-- **Store and website texts, screenshots:** checked whether they need a change. Decide whether the change deserves a line in the "what's new" notes for users.
-- **Tests:** logic as pure functions with unit tests, including failures and limits (empty, very large, broken input); a regression test that fails without the fix; a browser test when browser events, restarts or sync are involved.
-- **No data loss:** what happens on interruption, restart, sync and undo? A backup before anything that deletes.
-- **Private data:** does anything reach the database, sync, backups, the log, the search, a cache or the browser itself?
-- **Security:** addresses and data from outside (files, storage locations, server, drag and drop, paste) are checked; no new permission without need ([0029](docs/decisions/0029-permissions.md)).
-- **Firefox:** it works there too, or the limit is named.
+**Data and privacy**
+
+1. **Stops in between:** if the background stops, or a write fails, between any two writes of this change, is nothing lost and no marker ahead of its work? (rule 2)
+2. **Meanwhile:** does everything decided after an `await` look at the state again, and is shared state changed by an edit, not written back? (rule 1)
+3. **Unknown is not gone:** does every error, timeout and missing answer keep things as they are, and does one failing list or location leave the others running? (rules 3, 6)
+4. **Deleting:** does everything this change deletes, forgets or prunes have an undo step or a backup that is stored before it, and does it skip what the user chose to keep?
+5. **Lists:** can an entry change its list through this change only by the confirmed move, also on undo, repair, import, sync and when something fails? (rule 5)
+6. **Sinks:** does nothing private reach the database, sync, backups, the diagnostic log, the search, caches, file names, notices or the browser itself, and is every new sink in the sink test?
+
+**Outside and platform**
+
+7. **Outside:** is everything that comes from a file, a storage location, the server, another device, a message, an address or older stored data checked at the boundary for type, id, size, depth and time, and are its names looked up only among own properties? No new permission without need? (rule 4, [0029](docs/decisions/0029-permissions.md))
+8. **Other participants:** can someone who holds only the storage key, or one faulty device, at most add to what others have, never delete, expose or block it?
+9. **Browser:** is it right when the event wakes the background, in a private window, and in Firefox, or is the limit named? Was what the browser really does checked in the test browser rather than assumed?
+
+**Tests**
+
+10. **Tests:** is the logic outside the glue, with tests for failures and limits; does each guard have a test that fails when the guard is removed (tried); is there a browser test when browser events, restarts or sync are involved; does `npm run coverage` pass?
+11. **Siblings:** for a fix: were the other paths to the same state, and the other places with the same check, searched and named in the pull request? (rule 7)
+
+**Texts and records**
+
+12. **Help and texts:** do the help (`src/lib/i18n/messages/help.ts`), hints, tooltips, empty states, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary? English is enough: the maintainers add or help with the other languages the app offers.
+13. **Outside texts:** were the store and website texts, the store's data declarations, the README and the screenshots checked? Does the change deserve a line in the "what's new" notes for users?
+14. **Records:** is there a decision record for a lasting decision, a PITFALLS line with its test for a bug that teaches something general, and a line in the changelog?
 
 ## Code
 
 - **Where things go:** logic in `src/lib/` (tree in `tree/`, lists in `lists/`, sync in `sync/` and `shared/`, storage in `storage/`); browser glue in `src/lib/background/` (`tracker.ts` only wires; logic goes into the modules next to it, with dependencies injected); views in `src/entrypoints/` hold state and send messages. Browser checks only in `src/lib/platform.ts`. Database reads from views only through `src/lib/storage/read.ts`.
-- **TypeScript:** strict; no `any`, no `@ts-ignore`; no `JSON.parse(...) as T` for outside data (use the guards in `src/lib/guards.ts`); every silent `catch` says why.
+- **TypeScript:** strict; no `any`, no `@ts-ignore`; no `JSON.parse(...) as T` for outside data (use the guards in `src/lib/guards.ts`) and no silent catch without a comment starting `ignore:` (rule 6); an id from outside passes its check (`isListId` and its like) before it is used as an id.
 - **Settings:** defined in `src/lib/settings.ts`; when a setting is renamed in code, its storage key stays. A new setting is either device-only or belongs to a portable group with a validator.
 - **Node fields:** a new field is decided explicitly. Every field is backed up and checked on import (`FIELDS` in `src/lib/tree/field-checks.ts`), unless it is device-only (`DEVICE_FIELDS` in `src/lib/tree/types.ts`, like the browser ids); the compiler rejects a field that is in neither; a field that should reach other devices is also added to `SHARED_FIELDS` (`src/lib/shared/crdt.ts`). A new field does not raise the backup version; a new node type or file section does.
-- **Lists defined once:** a list of message types, fields or groups exists in one place and is imported everywhere.
 
 ## Tests
 
 - `npx vitest run` for unit tests; small trees come from `src/lib/tree/test-tree.ts`. Use a fixed seed and an injected clock; prefer comparing whole tree states.
 - The background's handlers (browser events, the views' requests, undo) run in tests through `src/lib/background/test-background.ts`: the real queue, lists and database with fakes for the browser and the views.
-- Merge and order algorithms have randomized tests with several simulated devices; they assert that all devices agree **and** that nothing is lost.
+- Anything that merges, orders or syncs has randomized tests with several simulated devices, open windows and tabs, and interruptions; they assert that the devices agree, that nothing is lost, and that no entry changed list.
+- **Coverage:** a new or changed logic file has at least 90 % of lines and 80 % of branches covered; a changed file below that keeps its coverage and covers the lines it changes. A guard that a fix adds has a test that fails when the guard is removed; try it.
 - A known bug not fixed yet is recorded as `it.fails` (unit) or `todo` (browser test) until it is fixed.
 - `npm run test:browser` runs the browser tests in the headless test Chrome (`npm run browsers:install` first). Stub `system.display` (headless Chrome crashes otherwise); to put the service worker to sleep, use `ServiceWorker.stopWorker`.
 - Test with real sizes when performance matters: about 450 windows and 6000 tabs.
@@ -73,4 +101,4 @@ See [docs/RELEASING.md](docs/RELEASING.md). What changed for users goes into [CH
 
 ## Working with AI assistants
 
-`CLAUDE.md` points AI assistants to these files. The same rules apply to people and AI: the principles, the checklist, English in the repository, and naming in the pull request what was not checked.
+`CLAUDE.md` points AI assistants to these files. The same rules apply to people and AI: the principles and rules, the checklist, English in the repository, and naming in the pull request what was not checked.

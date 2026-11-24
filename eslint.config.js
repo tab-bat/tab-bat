@@ -9,6 +9,7 @@ export default ts.config(
     ignores: [
       '.output/',
       '.wxt/',
+      'coverage/',
       '.browsers/',
       '.chrome-profile/',
       '.chrome-profile-real/',

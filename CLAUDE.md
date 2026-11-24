@@ -21,5 +21,6 @@ Open source browser extension (Chrome and Firefox) that manages windows and tabs
 - Everything in the repository is English. Talk with the user in the language they use.
 - Planned work and bugs are GitHub issues; commit messages refer to them ("Fixes #12"). No internal ticket numbers in code, comments or commits.
 - Go through the checklist in CONTRIBUTING.md for every change; say in the pull request or the final report what was not checked (for example Firefox, a real browser, screen readers).
+- The seven rules under "Rules that follow" in CONTRIBUTING.md hold for every change; when one cannot be kept, stop and say so instead of working around it.
 - Test only in the test browsers in `.browsers/` (headless where possible), never in the user's everyday browser.
 - Versions: milestones are minor versions, fixes patch versions; 1.0.0 is the first store version. The maintainer decides releases to the stores.

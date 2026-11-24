@@ -1,8 +1,10 @@
 # Pitfalls
 
-Mistakes that already happened in Tab-Bat, each with the rule that keeps it from happening again. Read the sections that touch your change. When a bug teaches something general, add it here.
+Mistakes that already happened in Tab-Bat, each with the rule that keeps it from happening again. Read the sections that touch your change. Each section starts with the rule from [CONTRIBUTING.md](../CONTRIBUTING.md#rules-that-follow) its cases belong to. A new line names the test that holds it: `(test: path)`. When a bug teaches something general, add it here.
 
 ## Data loss
+
+Rules 2, 3 and 6.
 
 - **Treating `windows.onRemoved` as final.** Chrome reports every window as removed when it quits; the tree emptied. Mark first, decide after a grace period, and let the next start match what is still pending. A slow system shutdown can outlast the grace period, so matching after a restart also looks at saved and archived windows.
 - **Saved entries inside something open.** Saved sub-tabs under an open tab were lost when its window closed. Anything saved inside an open structure must survive the structure closing.
@@ -19,6 +21,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Repair that throws or deletes.** `repair()` threw during undo and left orphans; afterwards startup threw and sync never started. Repair never throws and never deletes; the tree heals itself on load.
 
 ## Sync
+
+Rules 1, 2 and 3.
 
 - **Saving state only at the end of a round.** A crash between writing pack N and saving the record gave the next change the number N again; stores that overwrite or ignore duplicates hid the loss. Save around every network step, and never overwrite a pack.
 - **A cursor at "highest seen" with skip on error.** Half-written files, login pages answered with 200, newer formats and out-of-order cloud sync lost packs for good. Move the cursor only over packs read without a gap; retry the rest.
@@ -49,6 +53,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 
 ## Private data
 
+Rule 5.
+
 - **Sealed data restored into a public list.** A restore without a target let a private list's entries fall back to the default list. Sealed content goes only into its own private list; private data never falls back to a default.
 - **Duplicate detection across lists.** Import and restore took a private list's window for "already there" when a normal list had one with the same tabs, and wrote its name, notes and star into the normal one. Comparing, merging and taking over happen only within the target list, and never into or out of a private list.
 - **Private windows into normal lists.** Several paths changed a list id without checking privacy (taking open windows, moving a mixed selection, deleting or unloading a list, a new window in a list). Only the confirmed move crosses between private and normal.
@@ -65,6 +71,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 
 ## Security
 
+Rule 4.
+
 - **A comparison code computed from files read again.** Someone who can write to the storage location could sit in the middle; six digits without commitment can be brute-forced. Compute only with values remembered yourself, commit to the key first, and include the context.
 - **A comparison code confirmed on one side only.** The device handing out a key waited for the user, the device receiving it did not: it kept whatever key answered. Both sides confirm the code before either uses what it received.
 - **Plain text accepted despite a key.** A file without encryption was read as plain text. With a key set, reject it; bind ciphertexts to their context.
@@ -77,6 +85,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Only one format version recognized.** A sniffer knew only version 1, so a locked private list showed as damaged. Update every format check when a version is added.
 
 ## Browsers
+
+Rule 2, and the browser item of the checklist (9).
 
 - **Reconciling before the waking event is handled.** When an event woke the service worker, the start-up reconcile treated a navigation as another page and a close as "save". Within a session, trust tab ids and let the pending event decide.
 - **Reading the tree in an event that wakes the background.** The address-bar search read the tree before the start had loaded it: it threw, and Enter did nothing; before the lists are loaded, a private list is not yet known as private. Every handler of a browser event goes through the queue (the start runs first in it) or waits for the start.
@@ -95,6 +105,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **A startup race in the view.** The active tab was reported before the view had its node, which showed "no active tab known". Requests to show something remember the target and apply it after the next update; only explicit requests report "not found".
 
 ## Tests and code
+
+Rule 7, and the tests item of the checklist (10).
 
 - **Tests that stay green under deliberate bugs.** 15 of 34 hand-made mutations survived, among them data loss and private data in the network. Test decisions and failure paths, not only the happy path; a regression test must fail without its fix.
 - **Testing a path the real handler does not take.** A test passed while the tracker took a shortcut that returned early. Test the real flow.

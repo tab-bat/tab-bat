@@ -4,16 +4,36 @@
 
 ## Checklist
 
-Tick what applies; for what does not, say why in one line. Details: CONTRIBUTING.md → "Checklist for changes".
+Each item is a question; for "no" or "does not apply", say why in one line. Details: CONTRIBUTING.md → "Checklist for changes" and "Rules that follow".
 
-- [ ] **Help** describes it (words from the glossary; English is enough, the maintainers help with other languages)
-- [ ] **Info texts** fit: hints in the settings, tooltips, empty states, error messages, links to the help
-- [ ] **Feature description** (`docs/FEATURES.md`) updated
-- [ ] **Store and website texts, screenshots**: checked whether they need a change
-- [ ] **Tests**: logic as pure functions with unit tests, including failures and limits; a browser test when browser events are involved
-- [ ] **No data loss**: interruption, restart, sync, undo considered; a backup before anything that deletes
-- [ ] **Private data**: nothing from private windows or private lists reaches the database, sync, backups, the diagnostic log, the page search, caches or the browser itself
-- [ ] **Security**: addresses and data from outside (files, sync, server, drag and drop, paste) checked at the boundary (decision 0013); no new permission without need
-- [ ] **Firefox** works too, or the limit is named
-- [ ] **Decision record** added in `docs/decisions/` if this change makes or changes a lasting decision
+**Data and privacy**
+
+- [ ] 1. **Stops in between:** if the background stops, or a write fails, between any two writes of this change, is nothing lost and no marker ahead of its work? (rule 2)
+- [ ] 2. **Meanwhile:** does everything decided after an `await` look at the state again, and is shared state changed by an edit, not written back? (rule 1)
+- [ ] 3. **Unknown is not gone:** does every error, timeout and missing answer keep things as they are, and does one failing list or location leave the others running? (rules 3, 6)
+- [ ] 4. **Deleting:** does everything this change deletes, forgets or prunes have an undo step or a backup that is stored before it, and does it skip what the user chose to keep?
+- [ ] 5. **Lists:** can an entry change its list through this change only by the confirmed move, also on undo, repair, import, sync and when something fails? (rule 5)
+- [ ] 6. **Sinks:** does nothing private reach the database, sync, backups, the diagnostic log, the search, caches, file names, notices or the browser itself, and is every new sink in the sink test?
+
+**Outside and platform**
+
+- [ ] 7. **Outside:** is everything from a file, a storage location, the server, another device, a message, an address or older stored data checked at the boundary for type, id, size, depth and time, with its names looked up only among own properties? No new permission without need? (rule 4, decision 0029)
+- [ ] 8. **Other participants:** can someone who holds only the storage key, or one faulty device, at most add to what others have, never delete, expose or block it?
+- [ ] 9. **Browser:** is it right when the event wakes the background, in a private window, and in Firefox, or is the limit named? Was what the browser really does checked in the test browser?
+
+**Tests**
+
+- [ ] 10. **Tests:** logic outside the glue, with tests for failures and limits; each guard has a test that fails when the guard is removed (tried); a browser test when browser events, restarts or sync are involved; `npm run coverage` passes
+- [ ] 11. **Siblings:** for a fix: the other paths to the same state and the other places with the same check were searched (name them below)
+
+**Texts and records**
+
+- [ ] 12. **Help and texts:** help, hints, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary (English is enough, the maintainers help with other languages)
+- [ ] 13. **Outside texts:** store and website texts, the store's data declarations, the README and the screenshots checked
+- [ ] 14. **Records:** a decision record for a lasting decision, a PITFALLS line with its test for a bug that teaches something general, a line in the changelog
+
 - [ ] All checks pass (`docs/RELEASING.md`, step 1)
+
+## What was not checked
+
+<!-- For example Firefox, a real browser, screen readers. -->
