@@ -48,6 +48,7 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
     now: Date.now,
     log,
     backupData: () => listsCtl.backupData(),
+    keptPrivate: () => listsCtl.keptPrivateIds(),
     backupsKept: () => 20,
     backupIntervalMs: () => 60 * 60 * 1000,
     onError: (error) => {

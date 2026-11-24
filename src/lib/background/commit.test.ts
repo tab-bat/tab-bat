@@ -31,7 +31,9 @@ async function setup({
   failBackups = 0,
   failBroadcasts = 0,
   afterBackup,
+  keptPrivate,
 }: {
+  keptPrivate?: () => ReadonlySet<string>;
   failSaves?: number;
   failBackups?: number;
   /** Telling the views throws this many times (a port closing). */
@@ -80,6 +82,7 @@ async function setup({
     backupData: () =>
       Promise.resolve(createBackup(commit.storableNodes(sync.tree.all()), clock.now)),
     ...(afterBackup ? { afterBackup } : {}),
+    ...(keptPrivate ? { keptPrivate } : {}),
     backupsKept: () => 20,
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
@@ -331,6 +334,134 @@ describe('Commit: undo and redo', () => {
     });
   });
 });
+
+describe('Commit: entries cross between private and normal only with leave', () => {
+  /** A saved window in the private list "vault" and one in "main", saved. */
+  async function twoLists(privateLists: Set<string> = new Set([PRIVATE_LIST, 'vault'])) {
+    const kept = { now: privateLists };
+    const t = await setup({ keptPrivate: () => kept.now });
+    await t.run(() => {
+      for (const [id, listId] of [
+        ['v', 'vault'],
+        ['m', 'main'],
+      ] as const) {
+        t.sync.tree.insert(
+          { id, type: 'window', chromeWindowId: null, createdAt: 0, listId, name: id },
+          ROOT_ID,
+        );
+        t.sync.tree.insert(savedTab(`${id}t`), id);
+      }
+    });
+    return { ...t, kept };
+  }
+  const refusals = (logged: { kind: string; data?: Record<string, unknown> }[]) =>
+    logged.filter((entry) => entry.kind === 'crossing-refused');
+
+  it('a change without the mark (the sync, a repair) is put back: the entry stays saved in its list', async () => {
+    const { sync, run, stored, logged } = await twoLists();
+    await run(() => {
+      sync.tree.update('v', { listId: 'main' });
+      sync.tree.move('mt', 'v');
+    });
+    expect(listOf(sync.tree.map, 'v')).toBe('vault');
+    expect(listOf(sync.tree.map, 'mt')).toBe('main');
+    const nodes = await stored();
+    expect(nodes.get('v')?.listId).toBe('vault');
+    expect(nodes.get('vt')?.parentId).toBe('v');
+    expect(nodes.get('mt')?.parentId).toBe('m');
+    // The kind of step only: no ids, nothing of the entries.
+    expect(refusals(logged)).toEqual([{ kind: 'crossing-refused', data: { kind: 'change' } }]);
+  });
+
+  it('an undo that would take an entry back across is put back too', async () => {
+    const { commit, sync, run, logged } = await twoLists();
+    await run(() => {
+      sync.rename('m', 'renamed');
+      return { label: 'rename' };
+    });
+    // Taken into the private list with leave, not as a step (as "take the open windows").
+    await run(() => {
+      commit.allowCrossing('take-open');
+      sync.tree.update('m', { listId: 'vault' });
+    });
+    expect(refusals(logged)).toEqual([]);
+    const step = commit.latest('undo')!;
+    expect(step.crossing).toBeUndefined();
+    await run(() => {
+      sync.undo(step.previous, step.lists);
+      commit.taken('undo', step);
+      return { label: 'rename', kind: 'undo' };
+    });
+    const node = sync.tree.get('m');
+    expect(node?.type === 'window' && [node.name, node.listId]).toEqual(['m', 'vault']);
+    expect(refusals(logged)).toEqual([{ kind: 'crossing-refused', data: { kind: 'undo' } }]);
+  });
+
+  it('a marked step crosses, and remembers it for undo; the mark holds for that step only', async () => {
+    const { commit, sync, run, stored, logged } = await twoLists();
+    await run(() => {
+      commit.allowCrossing('user-move');
+      sync.tree.update('v', { listId: 'main' });
+      return { label: 'move' };
+    });
+    expect((await stored()).get('v')?.listId).toBe('main');
+    expect(commit.latest('undo')?.crossing).toBe('user-move');
+    await run(() => {
+      sync.tree.update('v', { listId: 'vault' });
+    });
+    expect(sync.tree.get('v')?.listId).toBe('main');
+    expect(refusals(logged)).toHaveLength(1);
+  });
+
+  it('into the private windows (kept nowhere) is a crossing as well', async () => {
+    const { sync, run, stored } = await twoLists();
+    await run(() => {
+      sync.tree.move('mt', 'v');
+      sync.tree.update('m', { listId: PRIVATE_LIST });
+    });
+    expect(sync.tree.get('m')?.listId).toBe('main');
+    expect((await stored()).has('m')).toBe(true);
+    expect(sync.tree.get('mt')?.parentId).toBe('m');
+  });
+
+  it('a list made public or deleted just now still counts as private for what was in it', async () => {
+    const { sync, run, kept, logged } = await twoLists();
+    kept.now = new Set([PRIVATE_LIST]);
+    await run(() => {
+      sync.tree.update('v', { listId: 'main' });
+    });
+    expect(sync.tree.get('v')?.listId).toBe('vault');
+    expect(refusals(logged)).toHaveLength(1);
+    // Once saved as public, moves between it and a normal list are plain moves.
+    await run(() => {
+      sync.tree.update('v', { listId: 'main' });
+    });
+    expect(sync.tree.get('v')?.listId).toBe('main');
+    expect(refusals(logged)).toHaveLength(1);
+  });
+
+  it('between two normal lists and within one, nothing is refused', async () => {
+    const { sync, run, logged } = await twoLists(new Set([PRIVATE_LIST]));
+    await run(() => {
+      sync.tree.update('v', { listId: 'main' });
+      sync.tree.move('mt', 'v');
+    });
+    expect(sync.tree.get('v')?.listId).toBe('main');
+    expect(refusals(logged)).toEqual([]);
+  });
+});
+
+function savedTab(id: string): Omit<TabNode, 'parentId' | 'children'> {
+  return {
+    id,
+    type: 'tab',
+    chromeTabId: null,
+    url: `https://example.com/${id}`,
+    title: id,
+    pinned: false,
+    active: false,
+  };
+}
 
 describe('Commit: saving fails', () => {
   it('keeps the changes, says so once, and writes them with the next change', async () => {

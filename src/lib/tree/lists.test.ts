@@ -3,12 +3,10 @@ import {
   editLists,
   groupLists,
   listOf,
-  opensPrivately,
   parkList,
   segmentOf,
   settleLists,
   shrunkArchives,
-  stoppedOpeningPrivately,
   topLevelIn,
   topLevelOf,
   validArchiveSize,
@@ -130,24 +128,6 @@ describe('entries of lists that are not here', () => {
   });
 });
 
-describe('opensPrivately', () => {
-  it('the private windows, and private lists set so', () => {
-    const lists = [
-      { id: 'a', name: 'A' },
-      { id: 'b', name: 'B', private: true },
-      { id: 'c', name: 'C', private: true, openPrivately: true },
-      { id: 'd', name: 'D', openPrivately: true },
-    ];
-    expect(['private', 'a', 'b', 'c', 'd'].map((id) => opensPrivately(lists, id))).toEqual([
-      true,
-      false,
-      false,
-      true,
-      false,
-    ]);
-  });
-});
-
 describe('validArchiveSize', () => {
   it('takes a whole number of windows or -1 (all), nothing else', () => {
     expect([0, 5, -1].map(validArchiveSize)).toEqual([0, 5, -1]);
@@ -227,30 +207,5 @@ describe('editLists', () => {
     // Only a private list opens privately.
     const opened = editLists(lists, { kind: 'open-privately', listId: 'a', on: true }, 9);
     expect(opened[0]!.openPrivately).toBeUndefined();
-  });
-});
-
-describe('lists that stop opening privately', () => {
-  const vault = { id: 'vault', name: 'Vault', private: true, openPrivately: true };
-  const main = { id: MAIN_LIST, name: 'Main' };
-  const before = [main, vault];
-
-  it('made public, or set to open in normal windows', () => {
-    expect(stoppedOpeningPrivately(before, [main, { id: 'vault', name: 'Vault' }])).toEqual([
-      'vault',
-    ]);
-    expect(
-      stoppedOpeningPrivately(before, [main, { id: 'vault', name: 'Vault', private: true }]),
-    ).toEqual(['vault']);
-  });
-
-  it('not when it keeps opening privately, starts to, is gone, or never did', () => {
-    expect(stoppedOpeningPrivately(before, [main, { ...vault, name: 'New' }])).toEqual([]);
-    expect(stoppedOpeningPrivately([main, { ...vault, openPrivately: false }], before)).toEqual([]);
-    // A deleted list's windows go to the private windows (see deleting a list).
-    expect(stoppedOpeningPrivately(before, [main])).toEqual([]);
-    expect(stoppedOpeningPrivately([], [])).toEqual([]);
-    // The private windows themselves always open privately.
-    expect(stoppedOpeningPrivately(before, [...before, { id: 'private', name: '' }])).toEqual([]);
   });
 });

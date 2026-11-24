@@ -10,7 +10,7 @@ import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { ParkedList, TreeStore } from '../storage/db';
 import { topLevelOf } from '../tree/lists';
-import { PrivateFilter } from '../tree/private-list';
+import { crossings, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type TreeNode } from '../tree/types';
@@ -33,11 +33,34 @@ export interface UndoStep extends Undoable {
   previous: TreeChanges['previous'];
   /** The list of each node, so that undo puts nothing into another list. */
   lists: TreeChanges['lists'];
+  /** The step moved entries between private and normal with leave: taking it back may too. */
+  crossing?: CrossingPath;
 }
+
+/**
+ * The paths that may move an entry between a private list (or the private windows) and a
+ * normal list. Each sets its mark (`Commit.allowCrossing`) in one place; every other change
+ * that does so is refused when it is saved.
+ */
+export type CrossingPath =
+  /** The move between private and normal windows the user confirmed (closed, moved, reopened). */
+  | 'confirmed-move'
+  /** A move by the user between a private list that opens normal windows and a normal list. */
+  | 'user-move'
+  /** The user moved a tab between windows in the browser: the tree follows. */
+  | 'browser-move'
+  /** "Take the open windows into this list" on the settings page. */
+  | 'take-open'
+  /** A list deleted or unloaded here: its open windows go to another list. */
+  | 'list-leaves'
+  /** Undo or redo of a step that crossed with leave itself. */
+  | 'undo-of-crossing';
 
 export type Task = () => Promise<Undoable | void> | Undoable | void;
 
 export const UNDO_STEPS_KEPT = 30;
+/** How often the guard of a save puts entries back before it saves what is left as it is. */
+const MAX_PUT_BACK_ROUNDS = 10;
 /** A failed automatic backup is tried again after this long, not with every change. */
 export const BACKUP_RETRY_MS = 10 * 60 * 1000;
 
@@ -60,8 +83,11 @@ export interface CommitDeps {
   saved?: () => void;
   /** The nodes of the private list, for the session's memory; never throws. */
   keepInSession?: (nodes: TreeNode[]) => Promise<void>;
-  /** Lists never stored; the private list. */
-  ephemeral?: (listId: ListId) => boolean;
+  /**
+   * The lists kept private now, the private windows among them (see `keptPrivate`); without
+   * it, only the private windows.
+   */
+  keptPrivate?: () => ReadonlySet<ListId>;
   /** A task or the queue failed. */
   onError?: (error: unknown) => void;
 }
@@ -125,8 +151,67 @@ export class Commit {
   /** What runs after backups (the download folder), one after another, outside the queue. */
   private afterBackups: Promise<void> = Promise.resolve();
 
+  /** The mark of the task running now: it may move entries between private and normal. */
+  private crossingAllowed: CrossingPath | undefined;
+  /**
+   * The lists kept private when the tree was last saved: a list deleted or made public since
+   * still counts as private for the entries that were in it then.
+   */
+  private privateAtSave: ReadonlySet<ListId> | undefined;
+
   constructor(private readonly deps: CommitDeps) {
-    this.privateFilter = new PrivateFilter(deps.ephemeral ?? ((id) => id === PRIVATE_LIST));
+    this.privateFilter = new PrivateFilter();
+  }
+
+  /**
+   * Lets the task running now move entries between private and normal (see `CrossingPath`);
+   * it holds until its changes are saved.
+   */
+  allowCrossing(path: CrossingPath): void {
+    this.crossingAllowed = path;
+  }
+
+  private keptPrivateNow(): ReadonlySet<ListId> {
+    return this.deps.keptPrivate?.() ?? new Set([PRIVATE_LIST]);
+  }
+
+  /**
+   * The guard of every save: an entry whose list changed between private and normal without
+   * the mark of one of the paths allowed to (`allowCrossing`) goes back into the list it
+   * came from, with what is below it, and the log says so with the kind of step only. This
+   * holds for undo, repair, import, restore, the sync and every path to come alike.
+   * Gives the mark the changes were saved with.
+   */
+  private guardCrossings(tree: Tree, kind: string): CrossingPath | undefined {
+    const allowed = this.crossingAllowed;
+    this.crossingAllowed = undefined;
+    const now = this.keptPrivateNow();
+    const before = this.privateAtSave ?? now;
+    this.privateAtSave = now;
+    if (allowed) return allowed;
+    const isPrivate = (id: ListId) => before.has(id) || now.has(id);
+    let refused = false;
+    // Putting one back can take along what moved below it from the other kind of list:
+    // asked again until nothing crosses. Every round puts entries one level further down
+    // back, so a few rounds are enough for any tree a step makes. An entry whose list is no
+    // longer in the tree goes where `normalizeLists` puts entries of unknown lists, as
+    // before: there is no place to keep it in.
+    let last = '';
+    for (let round = 0; round < MAX_PUT_BACK_ROUNDS; round++) {
+      const pending = tree.pendingChanges();
+      const found = crossings(pending, tree.map, isPrivate);
+      const seen = JSON.stringify(found);
+      if (found.length === 0 || seen === last) break;
+      last = seen;
+      refused = true;
+      putBack(tree, found, pending.previous, {
+        id: () => crypto.randomUUID(),
+        now: this.deps.now(),
+      });
+      this.sync.normalizeLists();
+    }
+    if (refused) this.deps.log('crossing-refused', { kind });
+    return undefined;
   }
 
   private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> {
@@ -285,6 +370,7 @@ export class Commit {
   ): Promise<void> {
     const sync = this.sync;
     sync.normalizeLists();
+    this.guardCrossings(sync.tree, 'parked');
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     try {
       await this.deps.store().saveWithParked(this.storable(changes), park, unpark);
@@ -336,12 +422,21 @@ export class Commit {
     const sync = this.sync;
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
+    const crossing = this.guardCrossings(
+      sync.tree,
+      undoable ? (undoable.kind ?? 'step') : 'change',
+    );
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     if (changes.upserts.length === 0 && changes.deletes.length === 0) return;
     if (undoable) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
-      steps.push({ ...rest, previous: changes.previous, lists: changes.lists });
+      steps.push({
+        ...rest,
+        previous: changes.previous,
+        lists: changes.lists,
+        ...(crossing ? { crossing } : {}),
+      });
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();
       if (kind === 'step') this.redoSteps.length = 0;
     }

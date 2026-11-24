@@ -200,7 +200,7 @@ export function startTracker(): void {
     );
   }
 
-  const commit = new Commit({
+  const commit: Commit = new Commit({
     store: () => state.store,
     sync: () => state.sync,
     broadcast,
@@ -211,6 +211,7 @@ export function startTracker(): void {
     backupsKept: () => backupsKept,
     backupIntervalMs: () => backupIntervalMs,
     saved: () => state.syncEngine?.changed(),
+    keptPrivate: () => listsCtl.keptPrivateIds(),
     keepInSession: async (nodes) => {
       await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes }).catch(() => undefined);
     },

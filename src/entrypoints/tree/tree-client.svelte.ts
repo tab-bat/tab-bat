@@ -49,7 +49,8 @@ import { canMove, placeBelow, windowOf, type DropPosition } from '@/lib/tree/rul
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers, sectionOf } from '@/lib/tree/sections';
 import { remoteHits, searchWords } from '@/lib/tree/remote-search';
-import { listAt, listOf, opensPrivately, type ListInfo } from '@/lib/tree/lists';
+import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
+import { keptPrivate, opensPrivately } from '@/lib/tree/private-list';
 import {
   collapsedListsSetting,
   privateMoveNoAskSetting,
@@ -363,14 +364,13 @@ export class TreeClient {
    */
   privacyOf(listId: string): string | undefined {
     if (listId === PRIVATE_LIST) return t.tree.privateWindowsHint;
-    const list = this.lists.find((l) => l.id === listId);
-    if (!list?.private) return undefined;
-    return list.openPrivately ? t.tree.privateListOpensHint : t.tree.privateListHint;
+    if (!keptPrivate(this.lists, listId)) return undefined;
+    return this.opensPrivately(listId) ? t.tree.privateListOpensHint : t.tree.privateListHint;
   }
 
   /** Whether a list's windows are private windows. */
   opensPrivately(listId: string): boolean {
-    return opensPrivately(this.lists, listId, PRIVATE_LIST);
+    return opensPrivately(this.lists, listId);
   }
 
   /**

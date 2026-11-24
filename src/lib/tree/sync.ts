@@ -6,6 +6,7 @@ import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
 import { groupLists, listOf, listTop, settleLists } from './lists';
+import { listPrivacy, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import {
@@ -156,18 +157,13 @@ export interface SyncOptions {
    */
   activeLists?: () => ListId[];
   /**
-   * Private windows: the lists whose windows are private windows (the private list,
-   * later private lists set to open privately), where new private windows go, and the lists
-   * that are never stored (a closed window of one is gone).
+   * What is private (see `ListPrivacy`): whose windows are private windows, which list is
+   * never stored (a closed window of it is gone), and whose entries never go into a normal
+   * list. Without it, only the private windows are private.
    */
-  openPrivately?: (listId: ListId) => boolean;
+  privacy?: ListPrivacy;
+  /** Where new private windows go. */
   listForPrivateWindow?: () => ListId;
-  ephemeral?: (listId: ListId) => boolean;
-  /**
-   * The lists whose entries must never go into another list: private windows and private
-   * lists (sealed with their own key). Without it, the lists that open privately.
-   */
-  keptPrivate?: (listId: ListId) => boolean;
 }
 
 /** Archive size that keeps every closed window. */
@@ -215,21 +211,17 @@ export class TreeSync {
     this.listOrder = options.listOrder ?? (() => []);
     this.activeLists = options.activeLists;
     this.archiveSizeOf = options.archiveSizeOf ?? (() => undefined);
-    this.openPrivately = options.openPrivately ?? ((id) => id === PRIVATE_LIST);
+    this.privacy = options.privacy ?? listPrivacy(() => []);
     this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
-    this.ephemeral = options.ephemeral ?? ((id) => id === PRIVATE_LIST);
-    this.keptPrivate = options.keptPrivate ?? this.openPrivately;
     this.rebuildIndexes();
   }
 
-  private readonly openPrivately: (listId: ListId) => boolean;
+  private readonly privacy: ListPrivacy;
   private readonly listForPrivateWindow: () => ListId;
-  private readonly ephemeral: (listId: ListId) => boolean;
-  private readonly keptPrivate: (listId: ListId) => boolean;
 
   /** Whether a node's windows are private windows. */
   private isPrivateNode(nodeId: NodeId): boolean {
-    return this.openPrivately(listOf(this.tree.map, nodeId));
+    return this.privacy.opensPrivately(listOf(this.tree.map, nodeId));
   }
 
   /**
@@ -240,7 +232,7 @@ export class TreeSync {
   private mayJoin(a: NodeId, b: NodeId): boolean {
     const from = listOf(this.tree.map, a);
     const to = listOf(this.tree.map, b);
-    return from === to || (!this.keptPrivate(from) && !this.keptPrivate(to));
+    return from === to || (!this.privacy.keptPrivate(from) && !this.privacy.keptPrivate(to));
   }
 
   private readonly activeLists: (() => ListId[]) | undefined;
@@ -1391,7 +1383,8 @@ export class TreeSync {
    */
   privateWindowClosed(windowId: number): NodeId | undefined {
     const nodeId = this.windowNodes.get(windowId);
-    if (nodeId === undefined || !this.ephemeral(listOf(this.tree.map, nodeId))) return undefined;
+    if (nodeId === undefined || !this.privacy.neverStored(listOf(this.tree.map, nodeId)))
+      return undefined;
     this.removeNode(nodeId);
     return nodeId;
   }
@@ -1444,7 +1437,7 @@ export class TreeSync {
    */
   private finishClosing(nodeId: NodeId): void {
     // A window of a list kept in memory only: nothing of it stays.
-    if (this.ephemeral(listOf(this.tree.map, nodeId))) {
+    if (this.privacy.neverStored(listOf(this.tree.map, nodeId))) {
       this.removeNode(nodeId);
       return;
     }

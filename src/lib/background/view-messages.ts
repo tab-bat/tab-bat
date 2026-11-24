@@ -49,6 +49,7 @@ export function createViewMessages(
     applyGroups,
     updateBrowserGroup,
     crossesPrivate,
+    allowUserMove,
     moveAcross,
     splitTabs,
     move,
@@ -370,6 +371,7 @@ export function createViewMessages(
           move(message.nodeId, message.targetId, message.position, message.alone),
         );
       }
+      allowUserMove([message.nodeId], listAt(state.sync.tree.map, message.targetId));
       return move(message.nodeId, message.targetId, message.position, message.alone);
     },
     'new-window-in-list': async (message) => {
@@ -426,6 +428,7 @@ export function createViewMessages(
         }
         return;
       }
+      allowUserMove(message.nodeIds, message.listId);
       let moved = 0;
       for (const id of message.nodeIds) {
         const node = state.sync.tree.get(id);

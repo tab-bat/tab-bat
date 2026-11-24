@@ -138,6 +138,7 @@ export async function testBackground({
       return Promise.resolve();
     },
     backupsKept: () => 20,
+    keptPrivate: () => listsCtl.keptPrivateIds(),
     // A backup with every change: every change is a chance to leak.
     backupIntervalMs: () => 0,
     keepInSession: (nodes) => {

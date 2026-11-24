@@ -13,14 +13,8 @@ import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
 import { decodeEntities } from '../html-entities';
 import type { ListInfo } from '../tree/lists';
 import { windowLabel } from '../tree/labels';
-import {
-  MAIN_LIST,
-  PRIVATE_LIST,
-  ROOT_ID,
-  type NodeId,
-  type TreeNode,
-  type WindowNode,
-} from '../tree/types';
+import { keptPrivateIds } from '../tree/private-list';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
 
 // --- Out -----------------------------------------------------------------------------------
 
@@ -41,7 +35,7 @@ export interface BookmarksLabels {
 export function toBookmarksHtml(backup: BackupData, labels: BookmarksLabels): string {
   const nodes = new Map<NodeId, TreeNode>(backup.nodes.map((node) => [node.id, node]));
   const lists: ListInfo[] = backup.lists ?? [{ id: MAIN_LIST, name: '' }];
-  const privateLists = new Set([PRIVATE_LIST, ...lists.filter((l) => l.private).map((l) => l.id)]);
+  const privateLists = keptPrivateIds(lists);
   const seconds = (ms: number) => Math.floor(ms / 1000);
   const added = seconds(backup.createdAt);
   const out: string[] = [];

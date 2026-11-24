@@ -1,0 +1,154 @@
+/**
+ * The guard of every save (`Commit.flush`) through the real queue, lists, actions and
+ * handlers (see `test-background.ts`): the paths that may move entries between private and
+ * normal do so, every other change that would is put back.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ListInfo } from '../tree/lists';
+import { listOf } from '../tree/lists';
+import { MAIN_LIST, ROOT_ID, type ListId, type NodeId } from '../tree/types';
+import { testBackground } from './test-background';
+
+type Background = Awaited<ReturnType<typeof testBackground>>;
+
+const VAULT: ListId = 'vault';
+const DIARY: ListId = 'diary';
+const LISTS: ListInfo[] = [
+  { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+  // A private list whose windows are normal windows.
+  { id: VAULT, name: 'Vault', private: true, archiveSize: 50 },
+  // A private list whose windows are private windows.
+  { id: DIARY, name: 'Diary', private: true, openPrivately: true, archiveSize: 50 },
+];
+
+afterEach(() => vi.restoreAllMocks());
+
+/** A saved window with one tab, straight into the tree and saved. */
+async function savedWindow(t: Background, id: NodeId, listId: ListId): Promise<void> {
+  t.commit.enqueue(() => {
+    const tree = t.state.sync.tree;
+    tree.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId }, ROOT_ID);
+    tree.insert(
+      {
+        id: `${id}-tab`,
+        type: 'tab',
+        chromeTabId: null,
+        url: `https://example.com/${id}`,
+        title: id,
+        pinned: false,
+        active: false,
+      },
+      id,
+    );
+  });
+  await t.settle();
+}
+
+/** An open normal window with tabs, as the browser's events bring it. */
+async function openWindow(t: Background, windowId: number, tabIds: number[]): Promise<NodeId> {
+  t.browserModel.open(windowId, false);
+  t.events.windowCreated({ id: windowId, incognito: false });
+  for (const tabId of tabIds) {
+    t.events.tabCreated(t.browserModel.addTab(windowId, tabId, `https://example.com/${tabId}`));
+  }
+  await t.settle();
+  return t.state.sync.tree
+    .childrenOf(ROOT_ID)
+    .find((n) => n.type === 'window' && n.chromeWindowId === windowId)!.id;
+}
+
+const listNow = (t: Background, id: NodeId) => listOf(t.state.sync.tree.map, id);
+const refused = (t: Background) => t.logged.filter((entry) => entry.kind === 'crossing-refused');
+
+describe('the paths that may cross between private and normal', () => {
+  it("the user's move out of a private list with normal windows, and its undo and redo", async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', VAULT);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: MAIN_LIST });
+    expect(listNow(t, 'w')).toBe(MAIN_LIST);
+    await t.fromView({ type: 'undo' });
+    expect(listNow(t, 'w')).toBe(VAULT);
+    await t.fromView({ type: 'redo' });
+    expect(listNow(t, 'w')).toBe(MAIN_LIST);
+    expect((await t.store.loadNodes()).find((n) => n.id === 'w')?.listId).toBe(MAIN_LIST);
+    expect(refused(t)).toEqual([]);
+  });
+
+  it("the user's drag into a private list", async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'v', VAULT);
+    await savedWindow(t, 'm', MAIN_LIST);
+    await t.fromView({ type: 'move', nodeId: 'm-tab', targetId: 'v-tab', position: 'after' });
+    expect(listNow(t, 'm-tab')).toBe(VAULT);
+    expect(refused(t)).toEqual([]);
+  });
+
+  it('the confirmed move between private and normal windows, and only that', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'd', DIARY);
+    // Not confirmed: nothing moves.
+    await t.fromView({ type: 'move-to-list', nodeIds: ['d'], listId: MAIN_LIST });
+    expect(listNow(t, 'd')).toBe(DIARY);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['d'], listId: MAIN_LIST, reopen: true });
+    expect(listNow(t, 'd')).toBe(MAIN_LIST);
+    expect(refused(t)).toEqual([]);
+  });
+
+  it('"take the open windows into this list" into a private list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const w = await openWindow(t, 1, [10]);
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
+    await t.settle();
+    expect(listNow(t, w)).toBe(VAULT);
+    expect(refused(t)).toEqual([]);
+  });
+
+  it('a tab the user drags in the browser from a window of a normal list to one of a private list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const m = await openWindow(t, 1, [10, 11]);
+    const v = await openWindow(t, 2, [20]);
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
+    await t.settle();
+    // Only window 2 should be in the vault for this test: window 1 back by the user's move.
+    await t.fromView({ type: 'move-to-list', nodeIds: [m], listId: MAIN_LIST });
+    expect([listNow(t, m), listNow(t, v)]).toEqual([MAIN_LIST, VAULT]);
+
+    const moved = t.browserModel.windows.get(1)!.tabs.pop()!;
+    t.browserModel.windows.get(2)!.tabs.push({ ...moved, windowId: 2 });
+    t.events.tabAttached(11, { newWindowId: 2, newPosition: 1 });
+    await t.settle();
+    expect(listNow(t, t.state.sync.nodeOfTab(11)!.id)).toBe(VAULT);
+    expect(refused(t)).toEqual([]);
+  });
+});
+
+describe('every other change that would cross is put back', () => {
+  // An older step taken back after a window went into a private list: the window stays
+  // in the private list; only what the step changed comes back.
+  it('undo of a step from before "take the open windows" into a private list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const w = await openWindow(t, 1, [10]);
+    await t.fromView({ type: 'rename', nodeId: w, name: 'Renamed' });
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
+    await t.settle();
+    expect(listNow(t, w)).toBe(VAULT);
+
+    await t.fromView({ type: 'undo' });
+    const node = t.state.sync.tree.get(w);
+    expect(node?.type === 'window' && [node.name, node.listId]).toEqual([undefined, VAULT]);
+    expect((await t.store.loadNodes()).find((n) => n.id === w)?.listId).toBe(VAULT);
+    expect(refused(t)).toEqual([{ kind: 'crossing-refused', data: { kind: 'undo' } }]);
+  });
+
+  it("a change of an entry's list from elsewhere (as the sync makes it)", async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'v', VAULT);
+    t.commit.enqueue(() => void t.state.sync.tree.update('v', { listId: MAIN_LIST }));
+    await t.settle();
+    expect(listNow(t, 'v')).toBe(VAULT);
+    const entry = refused(t)[0];
+    expect(entry).toEqual({ kind: 'crossing-refused', data: { kind: 'change' } });
+    expect(JSON.stringify(t.logged)).not.toContain('"v"');
+  });
+});
