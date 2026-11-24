@@ -29,10 +29,8 @@ import {
   editLists,
   groupLists,
   listOf,
-  opensPrivately,
   parkList,
   shrunkArchives,
-  stoppedOpeningPrivately,
   topLevelIn,
   validArchiveSize,
   unparkList,
@@ -40,6 +38,14 @@ import {
   type ListEdit,
   type ListInfo,
 } from '../tree/lists';
+import {
+  keptPrivate,
+  keptPrivateIds,
+  listPrivacy,
+  opensPrivately,
+  stoppedOpeningPrivately,
+  type ListPrivacy,
+} from '../tree/private-list';
 import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE, type TreeSync } from '../tree/sync';
 import {
   MAIN_LIST,
@@ -184,8 +190,7 @@ export class ListsController {
     return {
       listForNewWindow: (windowId?: number) => this.listForNewWindow(windowId),
       listOrder: () => [...this.lists.map((list) => list.id), PRIVATE_LIST],
-      openPrivately: (id: ListId) => this.privately(id),
-      keptPrivate: (id: ListId) => this.keptPrivate(id),
+      privacy: this.privacy,
       listForPrivateWindow: () => this.listForPrivateWindow(),
       archiveSizeOf: (id: ListId) => this.lists.find((list) => list.id === id)?.archiveSize,
       // What is in the tree, not what is wanted: a list on its way out is still here.
@@ -212,17 +217,22 @@ export class ListsController {
     return this.status[id] ?? 'active';
   }
 
+  /** What is private, for the lists as they are when asked (see `ListPrivacy`). */
+  readonly privacy: ListPrivacy = listPrivacy(() => this.lists);
+
   /** Whether a list's windows are private windows. */
   privately(id: ListId): boolean {
-    return opensPrivately(this.lists, id, PRIVATE_LIST);
+    return opensPrivately(this.lists, id);
   }
 
-  /**
-   * Whether what is in a list must never go into a normal one: private windows, and
-   * private lists (sealed with their own key).
-   */
+  /** Whether what is in a list must never go into a normal one (see `keptPrivate`). */
   keptPrivate(id: ListId): boolean {
-    return this.privately(id) || Boolean(this.lists.find((list) => list.id === id)?.private);
+    return keptPrivate(this.lists, id);
+  }
+
+  /** The lists kept private now, the private windows among them. */
+  keptPrivateIds(): Set<ListId> {
+    return keptPrivateIds(this.lists);
   }
 
   /** Where new private windows go: the chosen list if it is still one, else the private windows. */
@@ -377,6 +387,8 @@ export class ListsController {
             closing.push(node.chromeWindowId);
             sync.saveWindow(id);
           } else if (!this.keptPrivate(list.id)) {
+            // Into the default list, which may be a private one.
+            commit.allowCrossing('list-leaves');
             sync.tree.update(id, { listId: target });
           }
         }
@@ -496,6 +508,8 @@ export class ListsController {
     const openInto = this.keptPrivate(listId) ? PRIVATE_LIST : target;
     for (const id of topLevelIn(sync.tree.map, listId)) {
       if (sync.tree.hasOpen(id)) {
+        // A normal list's open windows into the default list, which may be a private one.
+        commit.allowCrossing('list-leaves');
         sync.tree.update(id, { listId: openInto });
       } else {
         sync.tree.remove(id);
@@ -626,7 +640,7 @@ export class ListsController {
     this.lists = withoutReserved(value);
     await this.settings.setLists(this.lists);
     // Made public or set to open in normal windows on another device.
-    const stopped = stoppedOpeningPrivately(before, this.lists, PRIVATE_LIST);
+    const stopped = stoppedOpeningPrivately(before, this.lists);
     if (stopped.length > 0) {
       this.deps.commit.enqueue(() => this.closeStoppedPrivately(stopped));
     }
@@ -717,7 +731,7 @@ export class ListsController {
     if (tell) this.deps.changed?.();
     void this.fillArchiveSizes();
     const shrunk = shrunkArchives(before, value);
-    const stopped = stoppedOpeningPrivately(before, value, PRIVATE_LIST);
+    const stopped = stoppedOpeningPrivately(before, value);
     this.deps.commit.enqueue(async () => {
       this.closeStoppedPrivately(stopped);
       await this.applyListStatus();
@@ -830,6 +844,8 @@ export class ListsController {
       const from = node.listId ?? MAIN_LIST;
       if (this.keptPrivate(from) && !this.keptPrivate(listId)) continue;
       if (this.privately(from) !== this.privately(listId)) continue;
+      // Asked for on the settings page: normal windows may go into a private list.
+      this.deps.commit.allowCrossing('take-open');
       sync.tree.update(node.id, { listId });
     }
   }

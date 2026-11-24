@@ -499,6 +499,21 @@ export function createBrowserActions(bg: Background) {
   }
 
   /**
+   * A move the user asked for in the tree, between a private list whose windows are normal
+   * windows and a normal list (nothing to reopen: the same kind of window): the user's own
+   * move, so the guard of the save lets it through. Moves between private and normal
+   * windows go through `moveAcross` instead.
+   */
+  function allowUserMove(nodeIds: readonly NodeId[], to: ListId): void {
+    const into = listsCtl.keptPrivate(to);
+    const crosses = nodeIds.some(
+      (id) =>
+        state.sync.tree.get(id) && listsCtl.keptPrivate(listOf(state.sync.tree.map, id)) !== into,
+    );
+    if (crosses) commit.allowCrossing('user-move');
+  }
+
+  /**
    * Moves an entry between private and normal windows, after the user agreed: the
    * browser cannot move tabs there, so what is open closes (saved), the entry moves, and it
    * opens again in the other kind of window. Not an undo step: the tabs are other ones now.
@@ -511,6 +526,7 @@ export function createBrowserActions(bg: Background) {
     );
     const windowId = node.type === 'window' ? node.chromeWindowId : null;
     log('move-across', { node: nodeId, tabs: openTabs.length });
+    commit.allowCrossing('confirmed-move');
     if (windowId !== null) {
       state.sync.saveWindow(nodeId);
       await ignoreGone(browser.windows.remove(windowId));
@@ -760,6 +776,8 @@ export function createBrowserActions(bg: Background) {
       reopen: step.reopen ?? [],
       close: step.close ?? [],
     });
+    // A step that crossed between private and normal with leave may cross back; no other.
+    if (step.crossing) commit.allowCrossing('undo-of-crossing');
     state.sync.undo(step.previous, step.lists);
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
@@ -1636,6 +1654,7 @@ export function createBrowserActions(bg: Background) {
     applyGroups,
     updateBrowserGroup,
     crossesPrivate,
+    allowUserMove,
     moveAcross,
     keepSplits,
     resplitSoon,

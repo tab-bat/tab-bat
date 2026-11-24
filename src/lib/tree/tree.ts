@@ -189,6 +189,14 @@ export class Tree {
     this.setChildren(node, children);
   }
 
+  /**
+   * How the nodes changed since the last `takeChanges` looked before, and their lists then,
+   * without taking the changes (see `TreeChanges`).
+   */
+  pendingChanges(): Pick<TreeChanges, 'previous' | 'lists'> {
+    return { previous: new Map(this.previous), lists: new Map(this.previousLists) };
+  }
+
   /** Returns and resets everything that changed since the last call. */
   takeChanges(): TreeChanges {
     const changes: TreeChanges = {

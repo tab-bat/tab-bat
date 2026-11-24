@@ -98,6 +98,8 @@ async function setup(lists: ListInfo[]) {
     archiveSize: () => Promise.resolve(50),
   };
   const messages: ToViewMessage[] = [];
+  /** What the queue logged (the kinds). */
+  const logged: string[] = [];
   const closed: number[] = [];
   const keys = keyStore(namespace);
   const records = recordStore(namespace);
@@ -108,8 +110,9 @@ async function setup(lists: ListInfo[]) {
     sync: () => sync,
     broadcast: (message) => messages.push(message),
     now: () => 1_000_000,
-    log: () => undefined,
+    log: (kind) => logged.push(kind),
     backupData: () => ctl.backupData(),
+    keptPrivate: () => ctl.keptPrivateIds(),
     backupsKept: () => 20,
     backupIntervalMs: () => 60 * 60 * 1000,
     onError: (error) => {
@@ -153,6 +156,7 @@ async function setup(lists: ListInfo[]) {
     values,
     closed,
     messages,
+    logged,
     keys,
     records,
     step,
@@ -246,6 +250,24 @@ describe('lists controller: private windows never into a normal list', () => {
     const [backup] = await t.store.listBackups();
     expect(backup).toBeDefined();
     expect(JSON.stringify(await t.store.getBackup(backup!.id))).toContain('work-saved');
+  });
+
+  it('deleting or unloading a normal list puts its open windows into the default list, also a private one', async () => {
+    const vault: ListInfo = { id: 'vault', name: 'Vault', private: true, archiveSize: 50 };
+    const work = (id: string): ListInfo => ({ id, name: id, archiveSize: 50 });
+    const t = await setup([...lists, vault, work('work'), work('play')]);
+    t.ctl.defaultList = 'vault';
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'work-open', 'work', 6);
+      addWindow(t.sync().tree, 'play-open', 'play', 7);
+    });
+    await t.step(() => t.ctl.deleteList('work'));
+    expect(listOfNode(t.sync(), 'work-open')).toBe('vault');
+    await t.step(() => t.ctl.setStatus('play', 'unloaded'));
+    await t.step(() => t.ctl.applyListStatus());
+    expect(listOfNode(t.sync(), 'play-open')).toBe('vault');
+    expect((await t.stored()).get('play-open')?.listId).toBe('vault');
+    expect(t.logged).not.toContain('crossing-refused');
   });
 
   it('taking the open windows into a new list leaves private windows and private lists', async () => {

@@ -1,17 +1,188 @@
 /**
- * The private list stays in memory: what the tree changed is stored without it. An
- * entry that goes into the private list leaves the database; one that comes out of it is
- * stored with everything below it, as nothing of it was stored before.
+ * Everything that decides whether a list, or an entry by its list, is private.
+ *
+ * "Private" has three senses here, each one named function, and no other place decides it
+ * (no `list.private`, `openPrivately` or a window's `incognito` compared in place to decide
+ * where an entry may go or what may be stored):
+ *
+ * - `neverStored`: kept in memory only, never in the database, the sync or a backup. Only
+ *   the private windows (`PRIVATE_LIST`).
+ * - `opensPrivately`: its windows are private windows. The private windows, and a private
+ *   list set to open privately. Decides the browser side: which kind of window opens, and
+ *   which moves have to close and reopen what is open (the confirmed move).
+ * - `keptPrivate`: its entries never go into a normal list. The private windows and every
+ *   private list, also one whose windows are normal windows (sealed with its own key).
+ *   Decides what may join, be suggested or compared, and what the guard of every save
+ *   (`crossings`) lets through.
+ *
+ * Each sense contains the one before it.
+ *
+ * The private list (the private windows) stays in memory: what the tree changed is stored
+ * without it. An entry that goes into the private list leaves the database; one that comes
+ * out of it is stored with everything below it, as nothing of it was stored before.
  */
-import { listOf } from './lists';
+import { t } from '../i18n';
+import { listOf, type ListInfo } from './lists';
 import type { Tree, TreeChanges } from './tree';
-import { ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+
+/** Whether a list is never stored: the private windows. */
+export function neverStored(listId: ListId): boolean {
+  return listId === PRIVATE_LIST;
+}
+
+/** Whether a list's windows are private windows: the private windows, or such a list. */
+export function opensPrivately(lists: readonly ListInfo[], listId: ListId): boolean {
+  if (neverStored(listId)) return true;
+  const list = lists.find((l) => l.id === listId);
+  return Boolean(list?.private && list.openPrivately);
+}
+
+/**
+ * Whether what is in a list must never go into a normal one: the private windows, and
+ * every private list (sealed with its own key).
+ */
+export function keptPrivate(lists: readonly ListInfo[], listId: ListId): boolean {
+  return opensPrivately(lists, listId) || Boolean(lists.find((l) => l.id === listId)?.private);
+}
+
+/** The lists kept private (see `keptPrivate`), the private windows among them. */
+export function keptPrivateIds(lists: readonly ListInfo[]): Set<ListId> {
+  return new Set([PRIVATE_LIST, ...lists.filter((l) => keptPrivate(lists, l.id)).map((l) => l.id)]);
+}
+
+/** The three senses of "private" for the lists as they are at the moment of asking. */
+export interface ListPrivacy {
+  neverStored: (listId: ListId) => boolean;
+  opensPrivately: (listId: ListId) => boolean;
+  keptPrivate: (listId: ListId) => boolean;
+}
+
+/** `ListPrivacy` over lists read anew with every question. */
+export function listPrivacy(lists: () => readonly ListInfo[]): ListPrivacy {
+  return {
+    neverStored,
+    opensPrivately: (listId) => opensPrivately(lists(), listId),
+    keptPrivate: (listId) => keptPrivate(lists(), listId),
+  };
+}
+
+/**
+ * The lists whose windows were private windows before a change of the lists and are not
+ * any more (made public, or set to open in normal windows), and that are still there.
+ */
+export function stoppedOpeningPrivately(
+  before: readonly ListInfo[],
+  after: readonly ListInfo[],
+): ListId[] {
+  return after
+    .map((list) => list.id)
+    .filter((id) => opensPrivately(before, id) && !opensPrivately(after, id));
+}
+
+/** An entry whose list changed between kept private and normal. */
+export interface Crossing {
+  id: NodeId;
+  from: ListId;
+  to: ListId;
+}
+
+/**
+ * The entries whose list changed between private and normal (`isPrivate`, in the sense of
+ * `keptPrivate`): those of `changes.previous` that were in a list then (`changes.lists`) and
+ * are still in the tree (`next`), in another list of the other kind. Entries below one that
+ * moved follow it without changing themselves, so only the one that moved is named. New and
+ * deleted entries do not cross. Ordered from the top level down, so that putting back the
+ * outer one first can settle the inner ones.
+ */
+export function crossings(
+  changes: Pick<TreeChanges, 'previous' | 'lists'>,
+  next: ReadonlyMap<NodeId, TreeNode>,
+  isPrivate: (listId: ListId) => boolean,
+): Crossing[] {
+  const found: { crossing: Crossing; depth: number }[] = [];
+  for (const [id, before] of changes.previous) {
+    if (id === ROOT_ID || before === null || !next.has(id)) continue;
+    const from = changes.lists.get(id);
+    if (from === undefined) continue;
+    const to = listOf(next, id);
+    if (from === to || isPrivate(from) === isPrivate(to)) continue;
+    found.push({ crossing: { id, from, to }, depth: depthOf(next, id) });
+  }
+  return found.sort((a, b) => a.depth - b.depth).map((entry) => entry.crossing);
+}
+
+function depthOf(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId): number {
+  let depth = 0;
+  const seen = new Set<NodeId>();
+  let node = nodes.get(id);
+  while (node && node.parentId !== null && node.parentId !== ROOT_ID && !seen.has(node.id)) {
+    seen.add(node.id);
+    depth++;
+    node = nodes.get(node.parentId);
+  }
+  return depth;
+}
+
+/**
+ * Puts entries that crossed without leave back into the lists they came from, with what is
+ * below them: on the top level if they were there (or are windows), else below their old
+ * parent if that is still in that list, else in a new saved window "found again" of that
+ * list (one per list). Never deletes anything.
+ */
+export function putBack(
+  tree: Tree,
+  found: readonly Crossing[],
+  previous: ReadonlyMap<NodeId, TreeNode | null>,
+  rescue: { id: () => NodeId; now: number },
+): void {
+  const rescues = new Map<ListId, NodeId>();
+  for (const crossing of found) {
+    const node = tree.get(crossing.id);
+    if (!node || listOf(tree.map, node.id) === crossing.from) continue;
+    const before = previous.get(node.id);
+    if (before?.parentId === ROOT_ID || node.type === 'window' || node.type === 'separator') {
+      if (node.parentId !== ROOT_ID) tree.move(node.id, ROOT_ID);
+      tree.update(node.id, { listId: crossing.from });
+      continue;
+    }
+    const parent = before?.parentId ? tree.get(before.parentId) : undefined;
+    if (
+      parent &&
+      parent.id !== ROOT_ID &&
+      listOf(tree.map, parent.id) === crossing.from &&
+      !tree.descendantsOf(node.id).some((below) => below.id === parent.id)
+    ) {
+      const index = previous.get(parent.id)?.children.indexOf(node.id) ?? -1;
+      const room = parent.children.filter((id) => id !== node.id).length;
+      tree.move(node.id, parent.id, index < 0 ? undefined : Math.min(index, room));
+      continue;
+    }
+    let windowId = rescues.get(crossing.from);
+    if (windowId === undefined) {
+      windowId = rescue.id();
+      rescues.set(crossing.from, windowId);
+      tree.insert(
+        {
+          id: windowId,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: rescue.now,
+          name: t.background.foundAgain,
+          listId: crossing.from,
+        },
+        ROOT_ID,
+      );
+    }
+    tree.move(node.id, windowId);
+  }
+}
 
 export class PrivateFilter {
   /** Nodes kept out of the database, so that they are stored whole once they come out. */
   private readonly held = new Set<NodeId>();
 
-  constructor(private readonly ephemeral: (listId: ListId) => boolean) {}
+  constructor(private readonly ephemeral: (listId: ListId) => boolean = neverStored) {}
 
   /** Nodes that were private before (taken back from the session after a restart). */
   hold(ids: Iterable<NodeId>): void {

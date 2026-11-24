@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBackup, importBackup } from '../backup';
 import { TreeSync, type BrowserWindow } from './sync';
+import { listPrivacy } from './private-list';
 import { Tree } from './tree';
 import { ROOT_ID, type TabNode, type WindowNode } from './types';
 
@@ -216,7 +217,7 @@ describe('saved windows taking over open ones', () => {
         newId: () => `n${++counter}`,
         now: () => 0,
         listForNewWindow: () => newWindows,
-        keptPrivate: (id) => id === 'secret' || id === 'private',
+        privacy: listPrivacy(() => [{ id: 'secret', name: 'Secret', private: true }]),
       });
     const importInto = (sync: TreeSync, list: string) =>
       importBackup(

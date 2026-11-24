@@ -161,6 +161,10 @@ export function createBrowserEvents(
       index: newPosition,
     });
     enqueue(async () => {
+      // Moved by the user in the browser: the tree follows, also between a private list
+      // whose windows are normal windows and a normal list. The browser cannot move a tab
+      // between private and normal windows.
+      commit.allowCrossing('browser-move');
       await actions.syncWindowById(newWindowId);
       return actions.adoptedStep();
     });

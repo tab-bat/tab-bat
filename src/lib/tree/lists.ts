@@ -113,33 +113,6 @@ export function shrunkArchives(before: readonly ListInfo[], after: readonly List
   });
 }
 
-/** Whether a list's windows are private windows: the private windows, or such a list. */
-export function opensPrivately(
-  lists: readonly ListInfo[],
-  listId: ListId,
-  privateList: ListId = 'private',
-): boolean {
-  if (listId === privateList) return true;
-  const list = lists.find((l) => l.id === listId);
-  return Boolean(list?.private && list.openPrivately);
-}
-
-/**
- * The lists whose windows were private windows before a change of the lists and are not
- * any more (made public, or set to open in normal windows), and that are still there.
- */
-export function stoppedOpeningPrivately(
-  before: readonly ListInfo[],
-  after: readonly ListInfo[],
-  privateList: ListId = 'private',
-): ListId[] {
-  return after
-    .map((list) => list.id)
-    .filter(
-      (id) => opensPrivately(before, id, privateList) && !opensPrivately(after, id, privateList),
-    );
-}
-
 /** The entry on the top level that a node is in (or itself). */
 export function topLevelOf(nodes: Nodes, id: NodeId): TreeNode | undefined {
   let node = nodes.get(id);

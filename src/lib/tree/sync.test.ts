@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TreeSync, UNLIMITED_ARCHIVE, type BrowserTab, type BrowserWindow } from './sync';
 import { Tree } from './tree';
+import { listPrivacy } from './private-list';
 import { ROOT_ID, type TabNode, type WindowNode } from './types';
 
 function tab(id: number, windowId: number, extra: Partial<BrowserTab> = {}): BrowserTab {
@@ -1636,7 +1637,9 @@ describe('a private list that opens privately', () => {
   const opts = {
     newId: () => `q${++idCounter}`,
     now: () => 0,
-    openPrivately: (id: string) => id === 'private' || id === 'diary',
+    privacy: listPrivacy(() => [
+      { id: 'diary', name: 'Diary', private: true, openPrivately: true },
+    ]),
     listForPrivateWindow: () => 'diary',
   };
 
