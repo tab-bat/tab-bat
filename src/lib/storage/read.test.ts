@@ -28,6 +28,17 @@ describe('reading the database from a page', () => {
     expect(countArchived(sample(), 'L2')).toBe(0);
   });
 
+  it('counts only archived windows a smaller archive would delete, not kept ones', () => {
+    const tree = new TestTree();
+    tree.window('plain', { archivedAt: 1 });
+    tree.tab('p', 'plain');
+    tree.window('named', { archivedAt: 2, name: 'Trip' });
+    tree.tab('n', 'named');
+    tree.window('noted', { archivedAt: 3 });
+    tree.tab('t', 'noted', { note: 'read later' });
+    expect(countArchived([...tree.nodes.values()], 'main')).toBe(1);
+  });
+
   it('reads what the background saved, and closes the database again', async () => {
     const store = await TreeStore.open('test-read');
     const tree = Tree.empty();

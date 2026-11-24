@@ -60,8 +60,9 @@ export interface WindowNode extends BaseNode {
   /**
    * "Open tabs one by one only" in the interface: the window never opens as a whole, only
    * tab by tab, for windows with so many tabs that opening them all would bring the
-   * computer to its knees. The name is historical; it stays because it is in stored data,
-   * backups and the sync events in the storage locations. A feature that protects a window
+   * computer to its knees. Such a window is kept when it is closed, like a named one. The
+   * name is historical; it stays because it is in stored data, backups and the sync events
+   * in the storage locations. A feature that protects a window
    * from changes would need a name of its own (for example `protected`).
    */
   locked?: boolean;
@@ -122,7 +123,10 @@ export interface TabNode extends BaseNode {
    * a note stays saved when it or its window is closed in the browser.
    */
   note?: string;
-  /** When the tab was marked as a favourite for the quick list. */
+  /**
+   * When the tab was marked as a favourite for the quick list. Like a tab with a note, a
+   * starred tab stays saved when it or its window is closed in the browser.
+   */
   favoriteAt?: number;
   /**
    * Chrome's split view: open tabs shown side by side share this id. Of this device
@@ -207,9 +211,12 @@ export const DEVICE_FIELDS = [
 
 export type DeviceField = (typeof DEVICE_FIELDS)[number];
 
-/** Whether a window stays in the tree with all its tabs when it is closed: named or a favourite. */
+/**
+ * Whether a window stays in the tree with all its tabs when it is closed: named, a
+ * favourite, or set to open tabs one by one only. The archive never deletes such a window.
+ */
 export function isKeptWindow(node: WindowNode): boolean {
-  return Boolean(node.name) || node.favoriteAt !== undefined;
+  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
 }
 
 /** Whether a node is open in the browser. Notes and separators never are. */
