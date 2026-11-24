@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeNodes } from './backup-check';
+import { MAX_BACKUP_NODES, normalizeNodes } from './backup-check';
 import { ROOT_ID, type TreeNode } from './tree/types';
 
 const ids = () => {
@@ -160,5 +160,27 @@ describe('a backup made sound before it is used', () => {
     ]);
     expect(nodes.find((n) => n.id === 'x')).toMatchObject({ type: 'tab', url: 'https://x' });
     expect(nodes.find((n) => n.id === 'y')).toMatchObject({ type: 'note', text: 'Ordner' });
+  });
+});
+
+describe('limits of a backup', () => {
+  it('an id twice: the first node counts, the second is left out and counted as fixed', () => {
+    const { nodes, fixed } = normalizeNodes([
+      node({ id: ROOT_ID, type: 'root', children: ['w'] }),
+      node({ id: 'w', type: 'window', createdAt: 0, children: ['a'] }),
+      node({ id: 'a', type: 'tab', url: 'https://first', title: 'First' }),
+      node({ id: 'a', type: 'tab', url: 'https://second', title: 'Second' }),
+    ]);
+    expect(fixed).toBeGreaterThan(0);
+    expect(nodes.filter((n) => n.id === 'a')).toMatchObject([{ title: 'First' }]);
+    sound(nodes);
+  });
+
+  it('more nodes than the limit: damaged, before anything is looked at', () => {
+    const windows = Array.from({ length: MAX_BACKUP_NODES }, (_, i) =>
+      node({ id: `w${i}`, type: 'window', createdAt: 0 }),
+    );
+    const root = node({ id: ROOT_ID, type: 'root', children: windows.map((w) => w.id) });
+    expect(() => normalizeNodes([root, ...windows])).toThrow();
   });
 });

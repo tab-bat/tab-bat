@@ -48,8 +48,21 @@ describe('the private list is never stored', () => {
     expect(text).not.toContain('geheim.example');
     expect(stored.upserts.map((n) => n.id).sort()).toEqual(['n', 'nt', ROOT_ID].sort());
     expect(stored.upserts.find((n) => n.id === ROOT_ID)?.children).toEqual(['n']);
-    expect(filter.storableNodes(tree, tree.all()).map((n) => n.id)).not.toContain('pt');
+    const storable = filter.storableNodes(tree, tree.all());
+    expect(storable.map((n) => n.id)).not.toContain('pt');
+    // The root of a backup or an export does not list the private windows either.
+    expect(storable.find((n) => n.id === ROOT_ID)?.children).toEqual(['n']);
     expect(filter.heldNodes(tree).map((n) => n.id)).toEqual(['p', 'pt', 'pt2']);
+  });
+
+  it('what is deleted is not held any longer', () => {
+    const { tree, filter } = setup();
+    const held = () => (filter as unknown as { held: Set<string> }).held;
+    filter.storable(tree, tree.takeChanges());
+    expect([...held()].sort()).toEqual(['p', 'pt', 'pt2']);
+    tree.remove('p');
+    filter.storable(tree, tree.takeChanges());
+    expect(held().size).toBe(0);
   });
 
   it('an entry moved into it leaves the database; one moved out goes in whole', () => {

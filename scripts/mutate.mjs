@@ -1,0 +1,106 @@
+// Mutation spot check (docs/RELEASING.md, step 1): for each guard in scripts/guards.json, the
+// line is changed (removed or flipped), the tests named for it run, and they must fail. A
+// guard whose mutation survives has no test that would notice its removal: add the test.
+// Every file is put back as it was, also after an error or Ctrl+C; at the end git must show
+// the same state as at the start. Minutes, not seconds: for releases, not for every push.
+//
+//   npm run mutate                  every guard
+//   npm run mutate -- --only <id>   one guard (ids are in scripts/guards.json)
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { applyMutation, outcomeOf, parseGuards, summarize } from '../src/lib/mutate-check.ts';
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+const vitest = ['node_modules/vitest/vitest.mjs', 'run', '--reporter=dot'];
+
+const only = process.argv.includes('--only')
+  ? process.argv[process.argv.indexOf('--only') + 1]
+  : undefined;
+const all = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
+const guards = only ? all.filter((g) => g.id === only) : all;
+if (guards.length === 0) {
+  console.error(only ? `No guard "${only}".` : 'No guards.');
+  process.exit(1);
+}
+
+const files = [...new Set(guards.map((g) => g.file))];
+const dirty = git('status', '--porcelain', '--', ...files).trim();
+if (dirty) {
+  console.error(`Files of the guards have changes; commit or undo them first:\n${dirty}`);
+  process.exit(1);
+}
+const before = git('status', '--porcelain');
+
+// The text of each file as it is, put back by `restore` (byte for byte, also line ends).
+const originals = new Map(files.map((file) => [file, readFileSync(file)]));
+function restore() {
+  for (const [file, content] of originals) writeFileSync(file, content);
+}
+process.on('exit', restore);
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    restore();
+    process.exit(130);
+  });
+}
+
+const run = (tests) =>
+  spawnSync(process.execPath, [...vitest, ...tests], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 10 * 60_000,
+  });
+
+const results = [];
+try {
+  // The tests pass without the mutation, else "fails" would say nothing.
+  const baseline = new Map();
+  for (const guard of guards) {
+    const key = guard.tests.join(' ');
+    if (baseline.has(key)) continue;
+    console.log(`Without a change: ${key}`);
+    const result = run(guard.tests);
+    baseline.set(key, result.status === 0);
+    if (result.status !== 0) console.log(`Tests fail without any change: ${key}`);
+  }
+  const started = Date.now();
+  for (const guard of guards) {
+    const stamp = Date.now();
+    let outcome;
+    let detail;
+    if (!baseline.get(guard.tests.join(' '))) {
+      outcome = 'broken';
+      detail = 'its tests fail without the mutation';
+    } else {
+      const mutated = applyMutation(originals.get(guard.file).toString('utf8'), guard);
+      if (!mutated.ok) {
+        outcome = 'broken';
+        detail = mutated.problem;
+      } else {
+        writeFileSync(guard.file, mutated.source);
+        try {
+          outcome = outcomeOf(run(guard.tests).status);
+        } finally {
+          restore();
+        }
+      }
+    }
+    results.push({ id: guard.id, outcome, detail });
+    console.log(
+      `${outcome === 'caught' ? 'caught  ' : outcome === 'survived' ? 'SURVIVED' : 'BROKEN  '} ${guard.id} (${Math.round((Date.now() - stamp) / 1000)} s)${detail ? `: ${detail}` : ''}`,
+    );
+  }
+  console.log(`\nTook ${Math.round((Date.now() - started) / 1000)} s.`);
+} finally {
+  restore();
+}
+
+const after = git('status', '--porcelain');
+if (after !== before) {
+  console.error(`git shows other changes than before:\n${after}`);
+  process.exit(1);
+}
+const { lines, failed } = summarize(results);
+console.log(lines.join('\n'));
+process.exit(failed ? 1 : 0);

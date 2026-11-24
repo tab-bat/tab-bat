@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isFirefox } from '../platform';
-import { canOpenPrivately, tabOpening } from './browser-io';
+import { canOpenPrivately, tabOpening, windowIsPrivate } from './browser-io';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -56,5 +56,13 @@ describe('how a saved tab opens', () => {
     ]) {
       expect(tabOpening(url, priv)).toBe('stay-saved');
     }
+  });
+});
+
+describe('whether a window is private', () => {
+  it('as the browser says; a window it cannot tell about counts as private', () => {
+    expect(windowIsPrivate({ incognito: true })).toBe(true);
+    expect(windowIsPrivate({ incognito: false })).toBe(false);
+    expect(windowIsPrivate(undefined)).toBe(true);
   });
 });

@@ -718,6 +718,10 @@ describe('lists controller: a deletion that stops half way', () => {
     const settings: ListSettings = {
       lists: () => Promise.resolve(values.lists),
       editLists: (change) => {
+        if (values.failLists) {
+          values.failLists = false;
+          return Promise.reject(new Error('quota'));
+        }
         values.lists = change(values.lists);
         return Promise.resolve();
       },
@@ -803,6 +807,19 @@ describe('lists controller: a deletion that stops half way', () => {
     expect(first.ctl.parked.size).toBe(0);
     await restart(t);
     expect(await t.store.loadParked()).toEqual([]);
+  });
+
+  it('a start whose write of the lists fails holds the list gone all the same', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    t.values.failLists = true;
+    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('quota');
+    // The start cannot write the lists either: the list is not taken back for that.
+    t.values.failLists = true;
+    const { ctl, logged } = await restart(t);
+    expect(logged).toContain('list-delete-unfinished');
+    expect(ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'work']);
   });
 
   it('a marked list that is the only one left stays, with its entries', async () => {

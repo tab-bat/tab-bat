@@ -1,0 +1,348 @@
+[
+  {
+    "id": "commit-keeps-unsaved",
+    "what": "a failed save keeps its changes for the next flush",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "ok = false;\n      this.unsaved.keep(changes);",
+    "mutation": "ok = false;",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "exchange-resets-fresh",
+    "what": "exchange ends the fresh state of a record",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "record.fresh = false;",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "new-window-opener-kind",
+    "what": "a new window takes its list from an opener of the same kind only",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.isPrivateNode(openerId) === incognito",
+    "mutation": "true",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "backup-duplicate-ids",
+    "what": "a duplicate id in a backup is dropped",
+    "file": "src/lib/backup-check.ts",
+    "pattern": "if (byId.has(id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/backup-check.test.ts"]
+  },
+  {
+    "id": "backup-node-limit",
+    "what": "a backup over the node limit is refused",
+    "file": "src/lib/backup-check.ts",
+    "pattern": "if (raw.length > MAX_BACKUP_NODES)",
+    "mutation": "if (false)",
+    "tests": ["src/lib/backup-check.test.ts"]
+  },
+  {
+    "id": "backup-rounds-bounds",
+    "what": "the passphrase rounds of a backup file are bounded",
+    "file": "src/lib/backup.ts",
+    "pattern": "if (rounds < 100_000 || rounds > 10_000_000) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/backup.test.ts"]
+  },
+  {
+    "id": "private-storable-root",
+    "what": "the root given to backups does not list private lists",
+    "file": "src/lib/tree/private-list.ts",
+    "pattern": "return [{ ...node, children: node.children.filter((id) => !this.isHeld(tree, id)) }];",
+    "mutation": "return [node];",
+    "tests": ["src/lib/tree/private-list.test.ts"]
+  },
+  {
+    "id": "private-deletes-forget",
+    "what": "a deleted node leaves the held set",
+    "file": "src/lib/tree/private-list.ts",
+    "pattern": "for (const id of changes.deletes) this.held.delete(id);",
+    "mutation": "",
+    "tests": ["src/lib/tree/private-list.test.ts"]
+  },
+  {
+    "id": "openable-own-origin",
+    "what": "an own address needs the slash after the origin",
+    "file": "src/lib/tree/openable.ts",
+    "pattern": "url.startsWith(`${ownOrigin}/`)",
+    "mutation": "url.startsWith(ownOrigin)",
+    "tests": ["src/lib/tree/openable.test.ts"]
+  },
+  {
+    "id": "record-after-tree",
+    "what": "a list record is kept as it was when the tree was not saved",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!saved) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-saving.test.ts", "src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "saved-means-saved",
+    "what": "inQueueSaved says saved only when nothing is unsaved",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0;",
+    "mutation": "saved = true;",
+    "tests": ["src/lib/background/commit.test.ts", "src/lib/background/list-sync-saving.test.ts"]
+  },
+  {
+    "id": "remote-delete-keeps-open-survivors",
+    "what": "what stays inside a deleted node is lifted out even in an open window",
+    "file": "src/lib/shared/apply.ts",
+    "pattern": "if (tree.hasOpen(childId)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/shared/apply.test.ts"]
+  },
+  {
+    "id": "remote-delete-lifts-survivors",
+    "what": "a remote delete does not take what is new here along",
+    "file": "src/lib/shared/apply.ts",
+    "pattern": "if (goesToo(child)) {\n          visit(childId);",
+    "mutation": "if (goesToo(child) || holdsOpen(tree, childId)) {\n          visit(childId);",
+    "tests": ["src/lib/shared/apply.test.ts", "src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "private-window-no-placeholder",
+    "what": "a private window never gets the placeholder page",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "if (privateWindow) return canOpenPrivately(url, firefox) ? 'address' : 'stay-saved';",
+    "mutation": "if (privateWindow) return 'address';",
+    "tests": ["src/lib/background/browser-io.test.ts"]
+  },
+  {
+    "id": "private-window-unknown-is-private",
+    "what": "a window the browser cannot tell about counts as private",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "return window === undefined || window.incognito;",
+    "mutation": "return window !== undefined && window.incognito;",
+    "tests": ["src/lib/background/browser-io.test.ts"]
+  },
+  {
+    "id": "private-open-other-window",
+    "what": "a tab opened in another window than asked is closed again",
+    "file": "src/lib/background/browser-actions.ts",
+    "pattern": "tab.windowId !== windowId &&",
+    "mutation": "false &&",
+    "tests": ["src/lib/background/private-open.test.ts"]
+  },
+  {
+    "id": "forget-record-in-memory",
+    "what": "forgetting a list record also drops it from memory",
+    "file": "src/lib/lists/record-store.ts",
+    "pattern": "forget: (listId) => {\n      memory.delete(listId);\n",
+    "mutation": "forget: (listId) => {\n",
+    "tests": ["src/lib/lists/record-store.test.ts", "src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "forget-record-counted",
+    "what": "a record read while it is forgotten is held nowhere",
+    "file": "src/lib/lists/record-store.ts",
+    "pattern": "forgotten.set(listId, (forgotten.get(listId) ?? 0) + 1);",
+    "mutation": "",
+    "tests": ["src/lib/lists/record-store.test.ts"]
+  },
+  {
+    "id": "loaded-again-not-emptied",
+    "what": "a list loaded again is not taken as emptied",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (loadedNow && record.known.size > 0",
+    "mutation": "if (false && record.known.size > 0",
+    "tests": ["src/lib/lists/replica.test.ts", "src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "storage-join-confirmed",
+    "what": "a storage join takes no key before the code is confirmed here",
+    "file": "src/lib/sync/storage-join.ts",
+    "pattern": "if (!join.confirmed) return { state: 'waiting', join: next };",
+    "mutation": "",
+    "tests": ["src/lib/sync/storage-join.test.ts"]
+  },
+  {
+    "id": "list-join-confirmed",
+    "what": "a list join takes no key before the code is confirmed here",
+    "file": "src/lib/background/list-join.ts",
+    "pattern": "if (!join.confirmed) return now;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-join.test.ts"]
+  },
+  {
+    "id": "event-field-inherited-apply",
+    "what": "an event field named like an inherited property is never applied",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (inheritedName(key)) continue;\n      if (newer(event.hlc, node.fields[key]?.hlc)) {",
+    "mutation": "if (newer(event.hlc, node.fields[key]?.hlc)) {",
+    "tests": ["src/lib/shared/crdt.test.ts", "src/lib/guards.test.ts"]
+  },
+  {
+    "id": "event-field-inherited-guard",
+    "what": "an event with an inherited field name is refused at the boundary",
+    "file": "src/lib/guards.ts",
+    "pattern": "if (Object.keys(value.fields).some(inheritedName)) return false;",
+    "mutation": "",
+    "tests": ["src/lib/guards.test.ts"]
+  },
+  {
+    "id": "clock-ignores-far-ahead",
+    "what": "a stamp far ahead does not move the clock",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (this.ahead(hlc)) return;",
+    "mutation": "",
+    "tests": ["src/lib/shared/crdt.test.ts", "src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "field-check-own-kinds",
+    "what": "field checks are looked up among own names only",
+    "file": "src/lib/tree/field-checks.ts",
+    "pattern": "typeof type === 'string' && Object.hasOwn(FIELDS, type)",
+    "mutation": "typeof type === 'string'",
+    "tests": ["src/lib/guards.test.ts", "src/lib/shared/crdt.test.ts"]
+  },
+  {
+    "id": "one-list-fails-alone",
+    "what": "a list that fails does not stop the round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "listErrors.set(list.id, error instanceof Error ? error.message : String(error));",
+    "mutation": "throw error;",
+    "tests": [
+      "src/lib/background/list-sync.test.ts",
+      "src/lib/background/list-sync-decisions.test.ts"
+    ]
+  },
+  {
+    "id": "merge-skips-foreign",
+    "what": "an entry of another list is never moved into this list",
+    "file": "src/lib/lists/list-tree.ts",
+    "pattern": "if (current && !before.has(childId)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/lists/list-tree.test.ts", "src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "exchange-drops-foreign",
+    "what": "the shared state of a list loses entries the tree has elsewhere",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "foreign = withoutForeign(shared, tree, record.listId);",
+    "mutation": "foreign = 0;",
+    "tests": ["src/lib/lists/replica.test.ts", "src/lib/lists/list-tree.test.ts"]
+  },
+  {
+    "id": "list-id-reserved",
+    "what": "the private windows id is no list id",
+    "file": "src/lib/tree/types.ts",
+    "pattern": "value !== PRIVATE_LIST &&",
+    "mutation": "",
+    "tests": ["src/lib/tree/types.test.ts", "src/lib/guards.test.ts"]
+  },
+  {
+    "id": "list-id-inherited",
+    "what": "an inherited property name is no list id",
+    "file": "src/lib/tree/types.ts",
+    "pattern": "!(value in Object.prototype)",
+    "mutation": "true",
+    "tests": ["src/lib/tree/types.test.ts", "src/lib/guards.test.ts"]
+  },
+  {
+    "id": "list-id-safe-name",
+    "what": "a list id is a safe path segment",
+    "file": "src/lib/tree/types.ts",
+    "pattern": "SAFE_NAME.test(value) &&",
+    "mutation": "",
+    "tests": ["src/lib/tree/types.test.ts", "src/lib/guards.test.ts"]
+  },
+  {
+    "id": "sync-sends-list-ids-only",
+    "what": "only lists with a list id go out to a storage location",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const sendable = roundLists.filter((list) => isListId(list.id));",
+    "mutation": "const sendable = roundLists;",
+    "tests": [
+      "src/lib/background/list-sync.test.ts",
+      "src/lib/background/list-sync-decisions.test.ts"
+    ]
+  },
+  {
+    "id": "list-folder-checks-id",
+    "what": "a list folder is made only for a list id",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "if (!isListId(listId)) throw new Error('not-a-list-id');",
+    "mutation": "",
+    "tests": [
+      "src/lib/background/list-sync.test.ts",
+      "src/lib/guards.test.ts",
+      "src/lib/lists/replica.test.ts"
+    ]
+  },
+  {
+    "id": "path-parts-no-dots",
+    "what": "a path never leaves its folder",
+    "file": "src/lib/sync/store.ts",
+    "pattern": "if (parts.some((part) => part === '.' || part === '..')) throw new Error('not-a-path');",
+    "mutation": "",
+    "tests": [
+      "src/lib/sync/webdav.test.ts",
+      "src/lib/sync/local-folder.test.ts",
+      "src/lib/shared/server-client.test.ts"
+    ]
+  },
+  {
+    "id": "import-new-id-for-bad-list",
+    "what": "an imported list with a bad id gets a new id",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "if (!isListId(source)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/lists/import-lists.test.ts"]
+  },
+  {
+    "id": "deleting-mark-stored",
+    "what": "a list deletion is marked so a start can finish it",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "saveWithParked({ ...out, deleting: true }",
+    "mutation": "saveWithParked({ ...out }",
+    "tests": [
+      "src/lib/background/lists-controller.test.ts",
+      "src/lib/background/interrupted.test.ts"
+    ]
+  },
+  {
+    "id": "deleting-finished-on-load",
+    "what": "a start finishes the deletions that stopped half way",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "this.lists = lists.filter((list) => !this.deleting.has(list.id));",
+    "mutation": "this.lists = lists;",
+    "tests": [
+      "src/lib/background/lists-controller.test.ts",
+      "src/lib/background/interrupted.test.ts"
+    ]
+  },
+  {
+    "id": "deleting-stays-out-of-writes",
+    "what": "a list being deleted stays out of every write of the lists",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "withoutReserved(change(now)).filter((list) => !this.deleting.has(list.id))",
+    "mutation": "withoutReserved(change(now))",
+    "tests": [
+      "src/lib/background/lists-controller.test.ts",
+      "src/lib/background/interrupted.test.ts"
+    ]
+  },
+  {
+    "id": "deleting-stays-out-of-reports",
+    "what": "a list being deleted stays gone when a value with it is reported",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "withoutReserved(changed).filter((list) => !this.deleting.has(list.id))",
+    "mutation": "withoutReserved(changed)",
+    "tests": [
+      "src/lib/background/lists-controller.test.ts",
+      "src/lib/background/interrupted.test.ts"
+    ]
+  },
+  {
+    "id": "unfinished-deletions-keep-last",
+    "what": "a marked deletion that left no list is kept",
+    "file": "src/lib/tree/lists.ts",
+    "pattern": "if (marked.size === 0 || lists.some((list) => !marked.has(list.id))) {",
+    "mutation": "if (true) {",
+    "tests": ["src/lib/tree/lists.test.ts", "src/lib/background/lists-controller.test.ts"]
+  }
+]

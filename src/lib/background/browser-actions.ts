@@ -45,7 +45,7 @@ import { notOpenedReason, ownOrigin, placeholderUrl } from '../placeholder';
 import { followableUrl, openableUrl } from '../tree/openable';
 import { placeForOpening, workAreas, type WindowBounds } from '../screen';
 import { getTreeWindowId } from '../tree-window';
-import { canOpenPrivately, ignoreGone, tabOpening } from './browser-io';
+import { canOpenPrivately, ignoreGone, tabOpening, windowIsPrivate } from './browser-io';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 
 /**
@@ -1338,7 +1338,7 @@ export function createBrowserActions(bg: Background) {
     if (privately(listOf(state.sync.tree.map, tabNode.id))) return true;
     // ignore: unknown counts as private (below), which at most keeps a tab saved.
     const window = await browser.windows.get(windowId).catch(() => undefined);
-    return window === undefined || window.incognito;
+    return windowIsPrivate(window);
   }
 
   /**

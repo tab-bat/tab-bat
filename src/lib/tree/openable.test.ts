@@ -36,6 +36,9 @@ describe('addresses Tab-Bat opens by itself', () => {
     ['about:config', false],
     [`${OWN}/placeholder.html?url=x`, true],
     ['chrome-extension://otherid/page.html', false],
+    // Another extension whose id starts with ours.
+    ['chrome-extension://ownidX/page.html', false],
+    [`${OWN}`, false],
     ['moz-extension://otherid/page.html', false],
     ['javascript:alert(1)', false],
     ['java\tscript:alert(1)', false],

@@ -1627,6 +1627,19 @@ describe('private windows as a list in memory', () => {
     expect(sync.tree.childrenOf(ROOT_ID).filter((n) => n.listId === 'private')).toHaveLength(1);
   });
 
+  it('a new window takes its list from an opener of its own kind only', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    // A private window whose first tab names a tab of a normal list as its opener.
+    const listOfWindow = (id: number) =>
+      sync.tree.childrenOf(ROOT_ID).find((n) => (n as WindowNode).chromeWindowId === id)?.listId;
+    sync.syncWindow({ ...incognito(2, [20]), tabs: [tab(20, 2, { openerTabId: 10 })] });
+    expect(listOfWindow(2)).toBe('private');
+    // And the other way round: a normal window naming a tab of a private window.
+    sync.syncWindow({ ...win(3, [30]), tabs: [tab(30, 3, { openerTabId: 20 })] });
+    expect(listOfWindow(3)).toBe('main');
+  });
+
   it('after a restart, a private window is not matched to a saved one', () => {
     const sync = newSync();
     sync.syncWindow(win(1, [10]));
