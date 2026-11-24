@@ -1,6 +1,6 @@
 # 0043. Only a few of the browser's own pages open by themselves
 
-Status: accepted; supersedes "the browsers' own pages" in the openable addresses of [0013](0013-data-from-outside.md)
+Status: accepted; extended by [0046](0046-private-windows-get-only-web-pages.md); supersedes "the browsers' own pages" in the openable addresses of [0013](0013-data-from-outside.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0021. Private windows: a list in memory; crossing only by a confirmed move
 
-Status: accepted
+Status: accepted; extended by [0046](0046-private-windows-get-only-web-pages.md)
 
 ## Context
 
