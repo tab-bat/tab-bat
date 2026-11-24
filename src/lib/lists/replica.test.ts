@@ -18,7 +18,7 @@ import {
 } from './replica';
 import type { RoomEvent } from '../shared/crdt';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from '../tree/types';
+import { isOpen, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '../tree/types';
 
 const plain: Seal = {
   seal: async (events: RoomEvent[]) => JSON.stringify(events),
@@ -53,12 +53,27 @@ class Device {
   async round() {
     const clock = clockFor(this.record);
     const pulled = await pull(this.record, this.places, this.seal, clock);
-    const { events } = exchange(this.record, this.tree, clock, pulled);
+    const { applied, events } = exchange(this.record, this.tree, clock, pulled);
+    // The browser closes what was deleted elsewhere, a window with what is in it.
+    if (applied) closeInBrowser(this.tree, applied.close);
     await push(this.record, this.places, this.seal, events);
     // As the sync does: a snapshot when one is due, so in the same round as a pack that
     // jumps over numbers (a place emptied, a new key).
     if (snapshotDue(this.record, 0)) {
       await writeSnapshots(this.record, this.places, this.seal, this.record.seq);
+    }
+  }
+}
+
+function closeInBrowser(tree: Tree, close: { windows: number[]; tabs: number[] }) {
+  for (const node of [...tree.all()]) {
+    const closes =
+      (node.type === 'window' && close.windows.includes(node.chromeWindowId!)) ||
+      (node.type === 'tab' && close.tabs.includes(node.chromeTabId!));
+    if (!closes) continue;
+    for (const shut of [node, ...tree.descendantsOf(node.id)]) {
+      if (shut.type === 'window') tree.update(shut.id, { chromeWindowId: null } as never);
+      if (shut.type === 'tab') tree.update(shut.id, { chromeTabId: null } as never);
     }
   }
 }
@@ -329,13 +344,26 @@ describe('snapshots', () => {
     return seed / 2 ** 31;
   };
 
-  /** One random change on a device's list: a tab added, renamed, moved or deleted. */
-  function change(device: Device, random: () => number, counter: { n: number }) {
+  /** What was made, and what a device deleted on purpose (with what was below it there). */
+  interface Made {
+    n: number;
+    made: Set<NodeId>;
+    removed: Set<NodeId>;
+  }
+
+  /**
+   * One random change on a device's list: a tab added (open, if the window is open there),
+   * renamed, moved or deleted.
+   */
+  function change(device: Device, random: () => number, counter: Made) {
     const view = listView(device.tree, 's');
     const tabs = [...view.values()].filter((n) => n.type === 'tab');
     const pick = random();
     if (tabs.length === 0 || pick < 0.4) {
-      device.tree.insert(tab(`r${counter.n++}`), 'w');
+      const id = `r${counter.n++}`;
+      counter.made.add(id);
+      const open = isOpen(device.tree.require('w')) && random() < 0.5;
+      device.tree.insert({ ...tab(id), chromeTabId: open ? counter.n : null }, 'w');
     } else if (pick < 0.65) {
       const t = tabs[Math.floor(random() * tabs.length)]!;
       device.tree.update(t.id, { title: `t${counter.n++}` } as never);
@@ -348,7 +376,10 @@ describe('snapshots', () => {
         device.tree.move(a.id, b.id);
       }
     } else {
-      device.tree.remove(tabs[Math.floor(random() * tabs.length)]!.id);
+      const id = tabs[Math.floor(random() * tabs.length)]!.id;
+      counter.removed.add(id);
+      for (const below of device.tree.descendantsOf(id)) counter.removed.add(below.id);
+      device.tree.remove(id);
     }
   }
 
@@ -366,9 +397,14 @@ describe('snapshots', () => {
       );
       await a.round();
       await b.round();
-      const counter = { n: 0 };
+      // Open on B: what is deleted elsewhere closes there, and nothing else goes with it.
+      if (seed % 2 === 1) b.tree.update('w', { chromeWindowId: 1 } as never);
+      const counter: Made = { n: 0, made: new Set(), removed: new Set() };
       for (let round = 0; round < 40; round++) {
-        change(random() < 0.5 ? a : b, random, counter);
+        const first = random() < 0.5 ? a : b;
+        change(first, random, counter);
+        // Often the other device changes something too before they meet.
+        if (random() < 0.5) change(first === a ? b : a, random, counter);
         await a.round();
         await b.round();
         if (snap && round % 8 === 7) {
@@ -387,6 +423,13 @@ describe('snapshots', () => {
       const shapeOf = (device: Device) => shape(listView(device.tree, 's'), 'w');
       expect(shapeOf(c)).toEqual(shapeOf(a));
       expect(shapeOf(b)).toEqual(shapeOf(a));
+      // Nothing made and never deleted on purpose is missing.
+      for (const device of [a, b, c]) {
+        const lost = [...counter.made].filter(
+          (id) => !counter.removed.has(id) && !device.tree.get(id),
+        );
+        expect(lost).toEqual([]);
+      }
       // Something was cleaned up, and each device's newest pack is still there.
       if (snap) expect(before).toBeLessThan(a.record.seq + b.record.seq);
       for (const member of ['a', 'b']) {

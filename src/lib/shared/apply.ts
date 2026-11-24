@@ -12,7 +12,14 @@ import { t } from '../i18n';
 import { listOf } from '../tree/lists';
 import { canContain } from '../tree/rules';
 import { Tree, type NewNode } from '../tree/tree';
-import { isOpen, ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
+import {
+  isOpen,
+  ROOT_ID,
+  type GroupNode,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+} from '../tree/types';
 import { ofNewerVersion, project, SHARED_FIELDS, type Projection, type SharedNode } from './crdt';
 import type { RoomMirror } from './mirror';
 
@@ -183,19 +190,60 @@ export function applyShared(
     }
     return id;
   };
+  /** Closes a node and what is below it in the tree (the browser closes them anyway). */
+  const saveClosed = (id: NodeId) => {
+    for (const node of [tree.get(id)!, ...tree.descendantsOf(id)]) {
+      if (!isOpen(node)) continue;
+      if (node.type === 'tab') tree.update<TabNode>(node.id, { chromeTabId: null });
+      if (node.type === 'group') tree.update<GroupNode>(node.id, { chromeGroupId: null });
+    }
+  };
   /**
    * Lifts what is not deleted there itself out of a node that goes: new here, moved in here,
    * still there elsewhere or changed here. It goes where the shared tree has it, else into
-   * a saved window "found again". What is open stays with the node (it closes with it).
+   * a saved window "found again". What is deleted there too stays with the node, open or
+   * not (it closes with it). What is open here and stays is not closed with it: it goes up
+   * next to the node in its window, or, when that window closes (the node is the window),
+   * into "found again", saved.
    */
   const liftSurvivors = (doomed: NodeId) => {
     const inside = new Set([doomed, ...tree.descendantsOf(doomed).map((d) => d.id)]);
+    const top = tree.get(doomed)!;
+    const windowCloses = top.type === 'window' && isOpen(top);
+    /** Above the node that goes, in the same window: the nearest that can hold `child`. */
+    const besideDoomed = (child: TreeNode): { parent: NodeId; index: number } | undefined => {
+      let below = doomed;
+      for (let at = top.parentId; at && at !== ROOT_ID; at = tree.get(at)?.parentId ?? null) {
+        const holder = tree.get(at);
+        if (!holder) return undefined;
+        if (canContain(tree.map, at, child)) {
+          return { parent: at, index: holder.children.indexOf(below) + 1 };
+        }
+        below = at;
+      }
+      return undefined;
+    };
     const visit = (id: NodeId) => {
       for (const childId of [...(tree.get(id)?.children ?? [])]) {
         const child = tree.get(childId);
         if (!child) continue;
-        if (goesToo(child) || holdsOpen(tree, childId)) {
+        if (goesToo(child)) {
           visit(childId);
+          continue;
+        }
+        if (tree.hasOpen(childId)) {
+          const beside = windowCloses ? undefined : besideDoomed(child);
+          if (beside) {
+            tree.move(childId, beside.parent, beside.index);
+            continue;
+          }
+          const rescue = rescueWindow(doomed);
+          if (!canContain(tree.map, rescue, child)) {
+            visit(childId);
+            continue;
+          }
+          saveClosed(childId);
+          tree.move(childId, rescue);
           continue;
         }
         const there = shared.get(childId)?.parentId;
