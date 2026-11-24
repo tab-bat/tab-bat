@@ -11,7 +11,7 @@ import type { RoomMirror } from '../shared/mirror';
 import type { Applied } from '../shared/apply';
 import { listFolder } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
-import { keepUndeleted, mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
+import { listsAfterRound, mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
 import type { ListActivity } from '../lists/usage';
 import {
   lastWriteSetting,
@@ -73,6 +73,12 @@ export interface ListPlace extends Place {
 
 export interface ListSyncDeps {
   inQueue: <T>(step: (tree: Tree) => T) => Promise<T>;
+  /**
+   * A step in the queue, waited for until its changes were written; `saved`: they are in the
+   * database. A list's record says what the tree has (`known`): it is stored only once the
+   * tree is, else after a stop the old tree would meet the new record and differ from it.
+   */
+  inQueueSaved: <T>(step: (tree: Tree) => T) => Promise<{ value: T; saved: boolean }>;
   /** What came in for open windows and what to close (deleted elsewhere). */
   follow: (applied: Applied) => void;
   lists: () => ListInfo[];
@@ -140,6 +146,8 @@ export interface ListSync {
   activity(): Promise<ListActivity[]>;
   /** Takes a device's note out of the places (an old device). */
   removeDevice(id: string): Promise<void>;
+  /** Forgets a list's record (the list left this device), in the database and in memory. */
+  forget(id: ListId): Promise<void>;
   /** The lists to listen to, also one this device asked to join. */
   ids(): ListId[];
   /** Joining a private list with an invitation code, and answering such requests. */
@@ -192,6 +200,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let lastSelf: Device | undefined;
   /** The storage key of the last round, for removing a device between rounds. */
   let lastKey: CryptoKey | undefined;
+
+  /**
+   * Forgets a list's record here, in the database and in memory: one kept in memory would
+   * come back with the list (joined again, or arrived again in the same lifetime of the
+   * background), and its `known` would send every entry as deleted here.
+   */
+  async function forget(id: ListId): Promise<void> {
+    records.delete(id);
+    await recordDb.forget(id);
+  }
 
   async function record(id: ListId, member: string, places: ListPlace[]): Promise<ListRecord> {
     let found = records.get(id) ?? (await recordDb.load(id));
@@ -495,7 +513,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         inUse.add(list.id);
       }
     }
-    const merged = mergeLists(deps.lists(), metas, synced, now, {
+    // The lists as this round read them: what changes here while it awaits is kept.
+    const local = deps.lists();
+    const merged = mergeLists(local, metas, synced, now, {
       invisible,
       unsure,
       inUse: (id) => inUse.has(id),
@@ -510,7 +530,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (JSON.stringify(merged.locked) !== JSON.stringify(await lockedListsSetting.getValue())) {
       await lockedListsSetting.setValue(merged.locked);
     }
-    const local = deps.lists();
     const notDeleted = new Set<ListId>();
     for (const id of merged.deleteHere) {
       const name = deps.lists().find((list) => list.id === id)?.name ?? '';
@@ -528,25 +547,31 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         continue;
       }
       deps.onDeletedElsewhere?.(name, metas.get(id)?.deletedBy);
-      await recordDb.forget(id);
-      records.delete(id);
+      await forget(id);
       passive.delete(id);
     }
-    // A list made while deleting (a new one in place of the last) is kept, too.
-    const made = deps
-      .lists()
-      .filter(
-        (list) =>
-          !local.some((l) => l.id === list.id) && !merged.lists.some((l) => l.id === list.id),
-      );
-    const listsNow = [...keepUndeleted(merged.lists, local, notDeleted), ...made];
-    if (JSON.stringify(listsNow) !== JSON.stringify(deps.lists())) {
+    // Applied to the lists as they are now, with no await in between: a list renamed, made
+    // private, deleted or made here while the round awaited stays as the user left it (a
+    // new one in place of the last, too).
+    const deletedHere = new Set(merged.deleteHere.filter((id) => !notDeleted.has(id)));
+    const current = deps.lists();
+    const listsNow = listsAfterRound(current, local, merged.lists, deletedHere);
+    if (JSON.stringify(listsNow) !== JSON.stringify(current)) {
       await deps.setLists(listsNow);
     }
+    // What the rest of the round works on: the lists it merged, as they are here now.
+    const mergedIds = new Set(merged.lists.map((list) => list.id));
+    const roundLists = deps.lists().filter((list) => mergedIds.has(list.id));
     // A list from elsewhere is read only here until it is switched on.
     for (const id of merged.arrived) await deps.setStatus(id, 'passive');
-    /** Writes a list's description into some places (its secret too, if private). */
-    const writeMeta = async (meta: ListMeta, targets: readonly ListPlace[]) => {
+    /**
+     * Writes a list's description into some places (its secret too, if private). Gives the
+     * places it went into, or `null` if it cannot go out at all (private, no key here).
+     */
+    const writeMeta = async (
+      meta: ListMeta,
+      targets: readonly ListPlace[],
+    ): Promise<string[] | null> => {
       let secret: string | undefined;
       let open: ListMeta = meta;
       if (meta.private) {
@@ -554,7 +579,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         open = { id: meta.id, name: '', updatedAt: meta.updatedAt, private: true };
         const own = await vault.loadListKey(meta.id);
         // Private without its key here: nothing goes out, not even a deletion.
-        if (!own) return;
+        if (!own) return null;
         if (meta.deletedAt !== undefined) {
           open.deletedAt = meta.deletedAt;
           // The deletion counts only sealed with the list's key.
@@ -577,6 +602,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (own) secret = await publicMark(own, meta.id, meta.updatedAt);
       }
       const text = await sealText(key, JSON.stringify(open), `meta|${meta.id}`);
+      const done: string[] = [];
       for (const place of targets) {
         try {
           // WebDAV wants the folder first (409 otherwise).
@@ -584,17 +610,25 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           // The secret first: a device reading in between finds the new pair or the old one.
           if (secret) await place.store.put(secretPath(meta.id), secret);
           await place.store.put(metaPath(meta.id), text);
+          done.push(place.id);
         } catch (error) {
           placeError(place.id, error);
         }
       }
+      return done;
     };
+    /** Every place set up is in this round: what all of them took is everywhere. */
+    const allPlacesHere = configured.every((id) => places.some((place) => place.id === id));
+    /**
+     * A list deleted here keeps its record until its mark is in every place set up: without
+     * the record, its description still alive in a place would make it arrive again, and the
+     * deletion would never go out. Kept, the next round writes the mark again.
+     */
+    const markedEverywhere = (wrote: string[] | null, targets: readonly ListPlace[]) =>
+      wrote === null || (allPlacesHere && wrote.length === targets.length);
     for (const meta of merged.write) {
-      await writeMeta(meta, places);
-      if (meta.deletedAt !== undefined) {
-        await recordDb.forget(meta.id);
-        records.delete(meta.id);
-      }
+      const wrote = await writeMeta(meta, places);
+      if (meta.deletedAt !== undefined && markedEverywhere(wrote, places)) await forget(meta.id);
     }
     // A place that missed a description (away then, or set up later) gets the newest one,
     // as it gets the events: else a device using only that place never sees the list.
@@ -603,12 +637,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (written.has(meta.id)) continue;
       const there = seenIn.get(meta.id);
       const missing = places.filter((place) => (there?.get(place.id) ?? -1) < meta.updatedAt);
-      if (missing.length > 0) await writeMeta(meta, missing);
+      const wrote = missing.length > 0 ? await writeMeta(meta, missing) : [];
+      // Deleted here, its mark not everywhere then: its record goes once the mark is.
+      const deletedHere =
+        meta.deletedAt !== undefined &&
+        synced.has(meta.id) &&
+        !deps.lists().some((list) => list.id === meta.id);
+      if (deletedHere && markedEverywhere(wrote, missing)) await forget(meta.id);
     }
 
     // Only lists whose id is a list id go out: never the private windows, never a path,
     // whatever got into the lists here (an older import, say). Such a list stays here.
-    const sendable = merged.lists.filter((list) => isListId(list.id));
+    const sendable = roundLists.filter((list) => isListId(list.id));
 
     // Key changed here: its old events leave the places, and it goes out anew.
     const rekeyed = new Set(await deps.rekeyed());
@@ -677,7 +717,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const ready = places.filter((place) => !current.clearPending?.includes(place.id));
       const active = status === 'active';
       // Loaded again: what came in meanwhile goes into the tree.
-      if (active && !current.active) current.fresh = true;
+      const loadedNow = active && !current.active;
+      if (loadedNow) current.fresh = true;
       current.active = active;
       const clock = clockFor(current);
       const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
@@ -715,16 +756,29 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
       if (active) {
         passive.delete(list.id);
-        const result = await deps.inQueue((tree) =>
-          stillHere() ? exchange(current, tree, clock, pulled) : undefined,
+        // As read, before it meets the tree: kept if the tree cannot be saved.
+        const unexchanged = structuredClone(current);
+        const { value: result, saved } = await deps.inQueueSaved((tree) =>
+          stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
         );
         if (!result) {
           deps.log('list-round-skipped', { list: list.id });
-          if (!deps.lists().some((l) => l.id === list.id)) await recordDb.forget(list.id);
+          if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
           continue;
         }
         const { applied, events } = result;
         if (applied) deps.follow(applied);
+        if (!saved) {
+          // The tree is not in the database: the record stays as it was before the exchange
+          // (to be taken into the tree again), and nothing goes out. Stored with the new
+          // `known`, a stop now would leave the old tree beside it, and the next round would
+          // send what came from elsewhere as deleted here.
+          unexchanged.fresh = true;
+          records.set(list.id, unexchanged);
+          await recordDb.save(unexchanged);
+          deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
+          continue;
+        }
         // Noted before it goes out, and again after: a stop in between loses no number.
         await recordDb.save(current);
         try {
@@ -768,13 +822,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       }
       // Left or deleted meanwhile: its record goes, it is not written back.
       if (!deps.lists().some((l) => l.id === list.id)) {
-        await recordDb.forget(list.id);
+        await forget(list.id);
         continue;
       }
       await recordDb.save(current);
     }
     for (const id of [...passive.keys()]) {
-      if (!merged.lists.some((l) => l.id === id)) passive.delete(id);
+      if (!roundLists.some((l) => l.id === id)) passive.delete(id);
     }
     if (droppedEvents > 0) {
       deps.log('list-events-dropped', { count: droppedEvents });
@@ -1010,7 +1064,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * A removed device's note in a place gives way to a mark saying up to which of its notes it
    * is removed: the other devices learn it from there, stop waiting for its packs and do not
    * show it. A note it writes later is newer and takes the mark's place: it is back. Its
-   * snapshots go too. A place that fails is tried again in a later round.
+   * snapshots stay: tidying up may have left one of them the only cover of events that are
+   * gone, for a device that loads the list later. A place that fails is tried again in a
+   * later round.
    */
   async function finishRemoval(
     place: ListPlace,
@@ -1022,12 +1078,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const mark = await sealText(key, JSON.stringify({ removed: upTo }), `presence|${id}`);
       await place.store.makeFolders('devices');
       await place.store.put(devicePath(id), mark);
-      for (const list of deps.lists().filter((l) => isListId(l.id))) {
-        // Often there is none: a device that never read the list.
-        await place.store
-          .delete(`${listFolder(list.id)}/snapshots/${id}.json`)
-          .catch(() => undefined);
-      }
     } catch (error) {
       deps.log('device-remove-failed', {
         place: place.id,
@@ -1073,6 +1123,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }),
       ),
     removeDevice,
+    forget,
     ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
     join: async (code) => {
       const listId = listOfInvite(code);

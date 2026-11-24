@@ -63,6 +63,7 @@ function setup({ secret = false } = {}) {
   };
   const sync = createListSync({
     inQueue: (step) => Promise.resolve(step(tree)),
+    inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
     lists: () => lists,
     setLists: (next) => {

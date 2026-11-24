@@ -200,6 +200,36 @@ export class Commit {
     });
   }
 
+  /**
+   * A step on the tree in the queue, waited for until its changes were written: `saved` says
+   * whether they are in the database now (with everything before them). For markers kept
+   * elsewhere that say "the tree has this": they may be stored only once the tree is.
+   */
+  inQueueSaved<T>(step: (tree: Tree) => T): Promise<{ value: T; saved: boolean }> {
+    return new Promise((resolve, reject) => {
+      this.queue = this.queue
+        .then(async () => {
+          let value: T;
+          try {
+            value = step(this.sync.tree);
+          } catch (error) {
+            // What it changed before it threw is saved all the same, as with `enqueue`.
+            reject(error instanceof Error ? error : new Error(String(error)));
+            await this.flush();
+            return;
+          }
+          let saved = false;
+          try {
+            await this.flush();
+            saved = !this.saveFailing && this.unsaved.size === 0;
+          } finally {
+            resolve({ value, saved });
+          }
+        })
+        .catch((error: unknown) => this.failed(error));
+    });
+  }
+
   /** Runs an async step in the queue and waits for it (the step's changes are saved). */
   inQueueAsync<T>(step: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {

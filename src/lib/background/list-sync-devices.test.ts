@@ -20,6 +20,7 @@ function device(name: string, place: ListPlace, lists: ListInfo[], namespace: st
   const status = new Map<string, ListStatus>();
   const sync = createListSync({
     inQueue: (step) => Promise.resolve(step(tree)),
+    inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
     lists: () => known,
     setLists: (next) => {

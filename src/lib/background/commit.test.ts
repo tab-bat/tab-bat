@@ -399,6 +399,16 @@ describe('Commit: saving fails', () => {
     expect(marked).toEqual(['seen', 'again']);
   });
 
+  it('says whether a step waited for is in the database', async () => {
+    // The first write fails, and so does the next one (still holding the first's changes).
+    const { commit, sync } = await setup({ failSaves: 2 });
+    const first = await commit.inQueueSaved(() => sync.syncWindow(window(1, [10])));
+    expect(first.saved).toBe(false);
+    // Nothing changed by this step, but what is unsaved from before is not in yet either.
+    expect((await commit.inQueueSaved(() => 'nothing')).saved).toBe(false);
+    expect(await commit.inQueueSaved(() => 'value')).toEqual({ value: 'value', saved: true });
+  });
+
   it('makes no backup while saving fails', async () => {
     const { sync, run, backups } = await setup({ failSaves: 1 });
     await run(() => {

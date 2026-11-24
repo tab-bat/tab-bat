@@ -80,6 +80,7 @@ import { fromOwnPage } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
 import type { ListActivity } from '../lists/usage';
+import { recordStore } from '../lists/record-store';
 import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -318,6 +319,8 @@ export function startTracker(): void {
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     notify: (message) => notify(message),
     joins: () => listJoins,
+    // The list sync keeps records in memory too: both forgotten, once it is there.
+    records: { forget: (id) => (listJoins ?? recordStore()).forget(id) },
     syncNow: () => void state.syncEngine?.now(),
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
@@ -587,6 +590,7 @@ export function startTracker(): void {
     // The lists in the places; rooms are gone, the server is one of the places.
     const listSync = createListSync({
       inQueue: (step) => commit.inQueue(step),
+      inQueueSaved: (step) => commit.inQueueSaved(step),
       follow: (applied) => {
         actions.mirrorRoom(applied.mirror);
         // Deleted elsewhere: closed here as well.

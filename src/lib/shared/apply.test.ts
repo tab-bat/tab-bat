@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
-import { applyShared } from './apply';
+import {
+  isOpen,
+  ROOT_ID,
+  type GroupNode,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+} from '../tree/types';
+import { applyShared, type Applied } from './apply';
 import {
   applyEvents,
   Clock,
   diffEvents,
   emptyState,
   materialize,
+  project,
   projections,
   type Projection,
   type RoomEvent,
@@ -31,23 +40,58 @@ class Computer {
   known = new Map<NodeId, Projection>();
   state: RoomState = emptyState();
   clock: Clock;
+  /** Deleted there, open here: kept until the browser closed them (as `exchange` does). */
+  pending: NodeId[] = [];
+  /** What the browser was asked to close. */
+  close: Applied['close'] = { windows: [], tabs: [] };
   constructor(name: string) {
     this.clock = new Clock(name);
   }
   /** Its changes as events (also into its own state). */
   send(): RoomEvent[] {
+    // Closed by now: gone; still open: taken as agreed, not sent back.
+    this.pending = this.pending.filter((id) => {
+      const node = this.tree.get(id);
+      if (node && isOpen(node)) return true;
+      if (node) this.tree.remove(id);
+      return false;
+    });
+    for (const id of this.pending) {
+      const node = this.tree.get(id)!;
+      const parent = this.tree.get(node.parentId!)!;
+      this.known.set(id, project(node, parent.children));
+    }
     const events = diffEvents(this.tree.map, this.known, this.clock);
     applyEvents(this.state, events);
     return events;
   }
   /** Events from elsewhere into the state and the tree; then what is different here goes out. */
-  receive(events: RoomEvent[]): RoomEvent[] {
+  receive(events: RoomEvent[], { closeFirst = false } = {}): RoomEvent[] {
     for (const event of events) this.clock.see(event.hlc);
     applyEvents(this.state, events);
     const shared = materialize(this.state);
-    applyShared(this.tree, shared, this.known);
+    const applied = applyShared(this.tree, shared, this.known);
     this.known = projections(shared);
+    this.pending = [...new Set([...this.pending, ...applied.pending])];
+    this.close.windows.push(...applied.close.windows);
+    this.close.tabs.push(...applied.close.tabs);
+    if (closeFirst) this.browserCloses();
     return this.send();
+  }
+  /** The browser closed what it was asked to: a window with everything in it. */
+  browserCloses(): void {
+    const closed = (node: TreeNode) =>
+      (node.type === 'window' && this.close.windows.includes(node.chromeWindowId!)) ||
+      (node.type === 'tab' && this.close.tabs.includes(node.chromeTabId!));
+    for (const node of [...this.tree.all()]) {
+      if (!closed(node)) continue;
+      for (const shut of [node, ...this.tree.descendantsOf(node.id)]) {
+        if (shut.type === 'window') this.tree.update<WindowNode>(shut.id, { chromeWindowId: null });
+        if (shut.type === 'tab') this.tree.update<TabNode>(shut.id, { chromeTabId: null });
+        if (shut.type === 'group') this.tree.update<GroupNode>(shut.id, { chromeGroupId: null });
+      }
+    }
+    this.close = { windows: [], tabs: [] };
   }
 }
 
@@ -249,35 +293,54 @@ describe('taking in the room', () => {
         for (const c of computers) if (c !== from) inbox.get(c)!.push(...events);
       };
       let counter = 0;
+      /** Browser ids, the same nowhere twice. */
+      let browserId = 1;
       // What was made, and what someone deleted on purpose (with what was below it there).
       const made = new Set<NodeId>();
       const removed = new Set<NodeId>();
       for (let step = 0; step < 120; step++) {
         const c = computers[int(3)]!;
         if (rand() < 0.3) {
-          post(c, c.receive(inbox.get(c)!.splice(0)));
+          // The browser closes at once what was deleted elsewhere.
+          post(c, c.receive(inbox.get(c)!.splice(0), { closeFirst: true }));
         }
         const nodes = [...c.tree.all()].filter((n) => n.id !== ROOT_ID);
         const windows = nodes.filter((n) => n.type === 'window');
-        const op = int(4);
+        const tabs = nodes.filter((n) => n.type === 'tab');
+        const op = int(5);
         if (op === 0 || windows.length === 0) {
           made.add(`w${counter}`);
+          // Some windows are open here (never on the others: open is this computer's own).
+          const open = rand() < 0.4 ? browserId++ : null;
           c.tree.insert(
-            { id: `w${counter++}`, type: 'window', chromeWindowId: null, createdAt: 1 },
+            { id: `w${counter++}`, type: 'window', chromeWindowId: open, createdAt: 1 },
             ROOT_ID,
           );
         } else if (op === 1) {
           const w = windows[int(windows.length)]!;
           made.add(`t${counter}`);
-          c.tree.insert(tab(`t${counter++}`), w.id, int(w.children.length + 1));
-        } else if (op === 2 && nodes.length > 0) {
+          // Into an open window: most often open too.
+          const open = isOpen(w) && rand() < 0.7 ? browserId++ : null;
+          c.tree.insert(
+            tab(`t${counter++}`, { chromeTabId: open }),
+            w.id,
+            int(w.children.length + 1),
+          );
+        } else if (op === 2 && tabs.length > 0) {
+          // A saved entry below a tab (also one that is open).
+          const t = tabs[int(tabs.length)]!;
+          made.add(`t${counter}`);
+          c.tree.insert(tab(`t${counter++}`), t.id);
+        } else if (op === 3 && nodes.length > 0) {
           const n = nodes[int(nodes.length)]!;
           if (n.type === 'tab') c.tree.update<TabNode>(n.id, { title: `x${step}` });
           if (n.type === 'window') c.tree.update<WindowNode>(n.id, { name: `x${step}` });
         } else if (nodes.length > 0) {
           const n = nodes[int(nodes.length)]!;
-          if (n.type === 'tab' && windows.length > 0 && rand() < 0.6) {
-            const w = windows[int(windows.length)]!;
+          // Something open moves only into an open window, as in the browser.
+          const into = windows.filter((w) => isOpen(w) || !c.tree.hasOpen(n.id));
+          if (n.type === 'tab' && into.length > 0 && rand() < 0.6) {
+            const w = into[int(into.length)]!;
             c.tree.move(n.id, w.id, int(w.children.length + 1));
           } else if (rand() < 0.5) {
             removed.add(n.id);
@@ -296,7 +359,7 @@ describe('taking in the room', () => {
           const incoming = inbox.get(c)!.splice(0);
           if (incoming.length === 0) continue;
           any = true;
-          post(c, c.receive(incoming));
+          post(c, c.receive(incoming, { closeFirst: true }));
         }
         if (!any) break;
       }
@@ -305,11 +368,90 @@ describe('taking in the room', () => {
         expect(view(c.tree)).toEqual(view(first));
         for (const n of first.all()) expect(order(c.tree, n.id)).toEqual(n.children);
       }
-      // Nothing made and never deleted on purpose is missing.
-      const lost = [...made].filter((id) => !removed.has(id) && !first.get(id));
-      expect(lost).toEqual([]);
+      // Nothing made and never deleted on purpose is missing, on any computer.
+      for (const c of computers) {
+        const lost = [...made].filter((id) => !removed.has(id) && !c.tree.get(id));
+        expect(lost).toEqual([]);
+      }
     });
   }
+
+  describe('deleted elsewhere, inside a window open here', () => {
+    /** W open on B with saved tabs; A and B in step. */
+    const openOnB = () => {
+      const a = new Computer('a');
+      const b = new Computer('b');
+      a.tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 1 }, ROOT_ID);
+      for (const id of ['o', 't', 'other']) a.tree.insert(tab(id), 'w');
+      b.receive(a.send());
+      b.tree.update<WindowNode>('w', { chromeWindowId: 7 });
+      b.tree.update<TabNode>('o', { chromeTabId: 70 });
+      return { a, b };
+    };
+    const foundAgain = (c: Computer, id: NodeId) =>
+      (c.tree.get(c.tree.get(id)!.parentId!) as WindowNode).name;
+
+    it('a saved entry deleted elsewhere keeps what was added below it here', () => {
+      const { a, b } = openOnB();
+      b.tree.insert({ id: 'n', type: 'note', text: 'remember' }, 't');
+      a.tree.remove('t');
+      const back = b.receive(a.send(), { closeFirst: true });
+      a.receive(back);
+      for (const c of [a, b]) {
+        expect(c.tree.get('t')).toBeUndefined();
+        expect(c.tree.get('n')).toBeDefined();
+        expect(foundAgain(c, 'n')).toBe('Found again');
+      }
+      // The window stays open on B, with its open tab.
+      expect(b.tree.get('w')).toMatchObject({ chromeWindowId: 7 });
+      expect(b.tree.get('o')).toMatchObject({ chromeTabId: 70 });
+      expect(view(a.tree)).toEqual(view(b.tree));
+    });
+
+    it('the window deleted elsewhere keeps what was changed or added in it here', () => {
+      const { a, b } = openOnB();
+      b.tree.update<TabNode>('t', { note: 'changed here' });
+      b.tree.insert(tab('brandnew'), 'w');
+      b.tree.insert(tab('opened', { chromeTabId: 71 }), 'w');
+      a.tree.remove('w');
+      const events = a.send();
+      for (const event of events) b.clock.see(event.hlc);
+      applyEvents(b.state, events);
+      const shared = materialize(b.state);
+      const applied = applyShared(b.tree, shared, b.known);
+      expect(applied.close).toEqual({ windows: [7], tabs: [] });
+      // What changed or is new here is lifted out, saved; what goes waits for the browser.
+      expect(applied.pending.sort()).toEqual(['o', 'other', 'w']);
+      for (const id of ['t', 'brandnew', 'opened']) expect(foundAgain(b, id)).toBe('Found again');
+      expect(b.tree.get('opened')).toMatchObject({ chromeTabId: null });
+      b.known = projections(shared);
+      b.pending = applied.pending;
+      b.close = applied.close;
+      b.browserCloses();
+      a.receive(b.send());
+      for (const c of [a, b]) {
+        for (const id of ['w', 'o', 'other']) expect(c.tree.get(id)).toBeUndefined();
+        expect(c.tree.get('t')).toMatchObject({ note: 'changed here' });
+        for (const id of ['t', 'brandnew', 'opened']) expect(foundAgain(c, id)).toBe('Found again');
+      }
+      expect(view(a.tree)).toEqual(view(b.tree));
+    });
+
+    it('an open tab new here below a saved one deleted elsewhere stays open in its window', () => {
+      const { a, b } = openOnB();
+      b.tree.insert(tab('sub', { chromeTabId: 72 }), 't');
+      a.tree.remove('t');
+      const events = a.send();
+      for (const event of events) b.clock.see(event.hlc);
+      applyEvents(b.state, events);
+      const applied = applyShared(b.tree, materialize(b.state), b.known);
+      expect(applied.close).toEqual({ windows: [], tabs: [] });
+      expect(b.tree.get('t')).toBeUndefined();
+      // Right where the deleted tab was, still open.
+      expect(b.tree.require('w').children).toEqual(['o', 'sub', 'other']);
+      expect(b.tree.get('sub')).toMatchObject({ chromeTabId: 72 });
+    });
+  });
 
   it('a window deleted elsewhere keeps what was added or moved into it here', () => {
     const a = new Computer('a');

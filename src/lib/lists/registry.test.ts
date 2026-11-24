@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepUndeleted, mergeLists, type ListMeta } from './registry';
+import { listsAfterRound, mergeLists, type ListMeta } from './registry';
 
 const meta = (
   id: string,
@@ -225,20 +225,20 @@ describe('a new key here', () => {
   });
 });
 
-describe('a deletion from elsewhere that failed here', () => {
-  const local = [
+describe('the lists after a round', () => {
+  const read = [
     { id: 'a', name: 'A' },
     { id: 'gone', name: 'Gone', private: true },
     { id: 'b', name: 'B' },
   ];
 
-  it('keeps the list as it was, at its place, next to the merged ones', () => {
+  it('a deletion from elsewhere that failed here keeps the list as it was, at its place', () => {
     const merged = [
       { id: 'a', name: 'A renamed', updatedAt: 2 },
       { id: 'b', name: 'B' },
       { id: 'new', name: 'New' },
     ];
-    expect(keepUndeleted(merged, local, new Set(['gone']))).toEqual([
+    expect(listsAfterRound(read, read, merged, new Set())).toEqual([
       { id: 'a', name: 'A renamed', updatedAt: 2 },
       { id: 'gone', name: 'Gone', private: true },
       { id: 'b', name: 'B' },
@@ -246,8 +246,34 @@ describe('a deletion from elsewhere that failed here', () => {
     ]);
   });
 
-  it('changes nothing when every deletion went through', () => {
-    const merged = [{ id: 'a', name: 'A' }];
-    expect(keepUndeleted(merged, local, new Set())).toEqual(merged);
+  it('a deletion that went through: the list goes', () => {
+    const merged = [
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+    ];
+    const current = read.filter((list) => list.id !== 'gone');
+    expect(listsAfterRound(current, read, merged, new Set(['gone']))).toEqual(merged);
+    // Also when it is still in the lists here.
+    expect(listsAfterRound(read, read, merged, new Set(['gone']))).toEqual(merged);
+  });
+
+  it('what the user changed, deleted or made meanwhile stays as the user left it', () => {
+    const merged = [
+      { id: 'a', name: 'A from elsewhere', updatedAt: 2 },
+      { id: 'gone', name: 'Gone', private: true },
+      { id: 'b', name: 'B from elsewhere', updatedAt: 2 },
+      { id: 'arrived', name: 'Arrived' },
+    ];
+    const current = [
+      { id: 'a', name: 'A renamed here', updatedAt: 3 },
+      { id: 'b', name: 'B' },
+      { id: 'made', name: 'Made here' },
+    ];
+    expect(listsAfterRound(current, read, merged, new Set())).toEqual([
+      { id: 'a', name: 'A renamed here', updatedAt: 3 },
+      { id: 'b', name: 'B from elsewhere', updatedAt: 2 },
+      { id: 'made', name: 'Made here' },
+      { id: 'arrived', name: 'Arrived' },
+    ]);
   });
 });

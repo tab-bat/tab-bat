@@ -204,26 +204,34 @@ export function mergeLists(
 }
 
 /**
- * The lists here after deleting those deleted elsewhere: a deletion that failed here leaves
- * its list as it was, at its place, so that its entries keep their list (never moved into
- * another one, a private list's into a normal one) and the deletion is tried again.
+ * The lists after a round, as an edit of the lists as they are now (`current`), not as the
+ * round read them (`read`): the round awaits (deletions with their backups), and what the
+ * user did meanwhile stays. A list changed, deleted or made here since it was read stays as
+ * the user left it; of the others, the round's version (`merged`) counts; a list the round
+ * deleted here (`deleted`) goes. A deletion from elsewhere that failed here leaves its list
+ * as it is, at its place, so that its entries keep their list (never moved into another one,
+ * a private list's into a normal one) and the deletion is tried again.
  */
-export function keepUndeleted(
+export function listsAfterRound(
+  current: readonly ListInfo[],
+  read: readonly ListInfo[],
   merged: readonly ListInfo[],
-  local: readonly ListInfo[],
-  failed: ReadonlySet<ListId>,
+  deleted: ReadonlySet<ListId>,
 ): ListInfo[] {
-  if (failed.size === 0) return [...merged];
-  const byId = new Map(merged.map((list) => [list.id, list]));
+  const readById = new Map(read.map((list) => [list.id, list]));
+  const mergedById = new Map(merged.map((list) => [list.id, list]));
   const lists: ListInfo[] = [];
-  for (const list of local) {
-    if (failed.has(list.id)) lists.push(list);
-    else {
-      const kept = byId.get(list.id);
-      if (kept) lists.push(kept);
-    }
+  for (const list of current) {
+    if (deleted.has(list.id)) continue;
+    const before = readById.get(list.id);
+    const after = mergedById.get(list.id);
+    const untouched = before !== undefined && JSON.stringify(before) === JSON.stringify(list);
+    lists.push(untouched && after ? after : list);
   }
-  const localIds = new Set(local.map((list) => list.id));
-  for (const list of merged) if (!localIds.has(list.id)) lists.push(list);
+  // Arrived from elsewhere; not one that was here when read and is gone now (deleted here).
+  const currentIds = new Set(current.map((list) => list.id));
+  for (const list of merged) {
+    if (!readById.has(list.id) && !currentIds.has(list.id)) lists.push(list);
+  }
   return lists;
 }
