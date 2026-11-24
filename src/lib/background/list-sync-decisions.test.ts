@@ -608,7 +608,7 @@ describe('snapshots', () => {
     expect(prune.mock.calls[0]![0]).toBe(LIST);
   });
 
-  it('removing a device takes its snapshots too', async () => {
+  it('removing a device keeps its snapshots: they may be the only cover of tidied events', async () => {
     const store = new MemoryStore();
     const place = placeOn(store);
     const a = device('A', [{ id: LIST, name: 'Holiday' }]);
@@ -617,7 +617,7 @@ describe('snapshots', () => {
     store.files.set(`lists/${LIST}/snapshots/dev-old.json`, '{}');
     store.files.set('devices/dev-old.json', '{}');
     await a.as(() => a.sync.removeDevice('dev-old'));
-    expect(store.files.has(`lists/${LIST}/snapshots/dev-old.json`)).toBe(false);
+    expect(store.files.has(`lists/${LIST}/snapshots/dev-old.json`)).toBe(true);
     // Its note gives way to the mark that it was removed.
     const left = await openText(undefined, store.files.get('devices/dev-old.json')!, {
       context: 'presence|dev-old',

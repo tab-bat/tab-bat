@@ -39,6 +39,8 @@ const tab = (id: string, title = id) => ({
 class Device {
   tree = Tree.empty();
   record: ListRecord;
+  /** Devices removed here. */
+  gone = new Set<string>();
   constructor(
     name: string,
     readonly places: Place[],
@@ -52,7 +54,15 @@ class Device {
   }
   async round() {
     const clock = clockFor(this.record);
-    const pulled = await pull(this.record, this.places, this.seal, clock);
+    const pulled = await pull(
+      this.record,
+      this.places,
+      this.seal,
+      clock,
+      undefined,
+      undefined,
+      this.gone,
+    );
     const { applied, events } = exchange(this.record, this.tree, clock, pulled);
     // The browser closes what was deleted elsewhere, a window with what is in it.
     if (applied) closeInBrowser(this.tree, applied.close);
@@ -438,6 +448,58 @@ describe('snapshots', () => {
     });
   }
 
+  for (const seed of [3, 17, 64, 255]) {
+    it(`a device removed in between: one reading later lacks nothing (seed ${seed})`, async () => {
+      const random = seeded(seed);
+      const store = new MemoryStore();
+      const places = [{ id: 'dav', log: new FileLog(store) }];
+      const [a, b, d] = ['a', 'b', 'd'].map((name) => new Device(name, places)) as [
+        Device,
+        Device,
+        Device,
+      ];
+      a.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+        ROOT_ID,
+      );
+      let devices = [a, b, d];
+      for (const device of devices) await device.round();
+      const counter: Made = { n: 0, made: new Set(), removed: new Set() };
+      for (let round = 0; round < 30; round++) {
+        change(devices[Math.floor(random() * devices.length)]!, random, counter);
+        for (const device of devices) await device.round();
+        if (round % 6 === 5) {
+          for (const device of devices) {
+            await writeSnapshots(device.record, places, device.seal, round);
+          }
+          await pruneCovered(
+            's',
+            places,
+            devices.map((device) => device.record.member),
+          );
+        }
+        // D is removed: it writes nothing more, nobody waits for it or counts it for tidying.
+        if (round === 14) {
+          devices = [a, b];
+          for (const device of devices) device.gone = new Set(['d']);
+        }
+      }
+      for (const device of devices) await device.round();
+      const c = new Device('c', places);
+      c.gone = new Set(['d']);
+      await c.round();
+      const shapeOf = (device: Device) => shape(listView(device.tree, 's'), 'w');
+      expect(shapeOf(c)).toEqual(shapeOf(a));
+      expect(shapeOf(b)).toEqual(shapeOf(a));
+      for (const device of [a, b, c]) {
+        const lost = [...counter.made].filter(
+          (id) => !counter.removed.has(id) && !device.tree.get(id),
+        );
+        expect(lost).toEqual([]);
+      }
+    });
+  }
+
   it('a device without a snapshot keeps every event', async () => {
     const store = new MemoryStore();
     const places = [{ id: 'dav', log: new FileLog(store) }];
@@ -689,6 +751,8 @@ describe('a removed device is not waited for', () => {
     expect(shape(listView(b.tree, 's'))).toEqual(['w']);
     expect(await read(b, new Set(['a']))).toEqual([]);
     expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t2:t2']]]);
+    // Taken in, not claimed as read: the cursor stays at the hole.
+    expect(b.record.cursors.folder!.a).toBe(1);
   });
 
   it('a pack that does not open: left out once the device is removed', async () => {
@@ -703,6 +767,51 @@ describe('a removed device is not waited for', () => {
     expect(await read(b, new Set())).toEqual(['unreadable']);
     expect(await read(b, new Set(['a']))).toEqual([]);
     expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t2:t2']]]);
+  });
+
+  it('a reader behind a removed device fills the gap from a snapshot first', async () => {
+    const { folder, places, a, b } = setup();
+    const c = new Device('c', places);
+    await a.round();
+    await b.round();
+    await c.round();
+    for (const id of ['t1', 't2', 't3', 't4']) {
+      a.tree.insert(tab(id), 'w');
+      await a.round();
+      await c.round();
+    }
+    // C has read everything and tidies up on its own snapshot; B is behind (pack 1 only).
+    await writeSnapshots(c.record, places, plain, 1);
+    await pruneCovered('s', places, ['c']);
+    expect(folder.files.has(packOf('a', 2))).toBe(false);
+    expect(folder.files.has(packOf('a', 5))).toBe(true);
+    // A is removed: B still takes what the snapshot covers, not only the newest pack.
+    expect(await read(b, new Set(['a']))).toEqual([]);
+    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3', 't4:t4']]]);
+    expect(b.record.cursors.folder!.a).toBe(5);
+  });
+
+  it('packs of a removed device that arrive late are still read, and not claimed before', async () => {
+    const { folder, places, a, b } = setup();
+    await a.round();
+    await b.round();
+    for (const id of ['t1', 't2', 't3']) {
+      a.tree.insert(tab(id), 'w');
+      await a.round();
+    }
+    // Packs 2 and 3 come late (a cloud folder); pack 4 is there first.
+    const late = [2, 3].map((seq) => [packOf('a', seq), folder.files.get(packOf('a', seq))!]);
+    for (const [path] of late) folder.files.delete(path!);
+    expect(await read(b, new Set(['a']))).toEqual([]);
+    // What came after the hole is in; the cursor waits at it, and so does the snapshot.
+    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t3:t3']]]);
+    expect(b.record.cursors.folder!.a).toBe(1);
+    await writeSnapshots(b.record, places, plain, 1);
+    expect(JSON.parse(folder.files.get('lists/s/snapshots/b.json')!).cursor.a).toBe(1);
+    for (const [path, data] of late) folder.files.set(path!, data!);
+    expect(await read(b, new Set(['a']))).toEqual([]);
+    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3']]]);
+    expect(b.record.cursors.folder!.a).toBe(4);
   });
 });
 

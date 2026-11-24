@@ -135,8 +135,10 @@ export async function pull(
     throw error;
   },
   /**
-   * Devices removed here: they write nothing more, so nothing of theirs is waited
-   * for. A gap is read past, a pack that does not open is left out.
+   * Devices removed here: they write nothing more, so nothing of theirs is waited for. At a
+   * gap a snapshot is still tried; what comes after a gap or a pack that does not open is
+   * taken in at once, but the cursor stays there (as after `WAIT_AT_MOST_MS`): a pack that
+   * arrives late is still read, and no snapshot claims what was not read.
    */
   gone: ReadonlySet<string> = new Set(),
   now: number = Date.now(),
@@ -204,9 +206,13 @@ async function pullPlace(
   /** Per device that waits: the pack it waits at and those after it, not taken in order. */
   const held = new Map<string, Pack[]>();
   const waitedSince = record.waitingSince?.[place.id] ?? {};
-  /** Waited too long: what comes after the hole is taken in, the cursor stays. */
+  /**
+   * Waited too long, or removed (not waited for at all): what comes after the hole is taken
+   * in, the cursor stays.
+   */
   const pastBound = (member: string) =>
-    waitedSince[member] !== undefined && now - waitedSince[member] >= WAIT_AT_MOST_MS;
+    gone.has(member) ||
+    (waitedSince[member] !== undefined && now - waitedSince[member] >= WAIT_AT_MOST_MS);
   const open = async (pack: Pack): Promise<RoomEvent[]> =>
     seal.open(pack.data, packContext(record, pack.member, pack.seq));
   const takeAnyway = async (pack: Pack) => {
@@ -222,6 +228,8 @@ async function pullPlace(
   const block = (pack: Pack, at: number, why: Blocked['why'], reason?: string) => {
     blocked.set(pack.member, at);
     held.set(pack.member, [pack]);
+    // A removed device is not waited for: not said as waiting.
+    if (gone.has(pack.member)) return;
     onBlocked(place.id, {
       why,
       member: pack.member,
@@ -245,7 +253,7 @@ async function pullPlace(
       done[pack.member] = pack.seq;
       return;
     }
-    if (pack.seq > expected && !gone.has(pack.member)) {
+    if (pack.seq > expected) {
       block(pack, expected, 'gap');
       await takeAnyway(pack);
       return;
@@ -261,13 +269,11 @@ async function pullPlace(
       // Its own pack it had not noted: its number counts as used.
       if (own) record.seq = Math.max(record.seq, pack.seq);
     } catch (error) {
-      if (!gone.has(pack.member)) {
-        // Why, for the diagnostic log: another key, a newer format, or damaged.
-        const reason =
-          error instanceof SyncError ? error.reason : error instanceof Error ? error.name : 'error';
-        block(pack, pack.seq, 'unreadable', reason);
-        return;
-      }
+      // Why, for the diagnostic log: another key, a newer format, or damaged.
+      const reason =
+        error instanceof SyncError ? error.reason : error instanceof Error ? error.name : 'error';
+      block(pack, pack.seq, 'unreadable', reason);
+      return;
     }
     done[pack.member] = pack.seq;
   };
@@ -293,14 +299,19 @@ async function pullPlace(
   const next: LogCursor = { ...done };
   if (cursor['@pos'] !== undefined) {
     // The server reads by its own count: from the first pack that still waits, if one does.
-    const waits = [...blocked.keys()].flatMap((member) => held.get(member) ?? []);
+    // Not for a removed device: what it still has comes later in the server's count.
+    const waits = [...blocked.keys()]
+      .filter((member) => !gone.has(member))
+      .flatMap((member) => held.get(member) ?? []);
     const first = Math.min(...waits.map((pack) => pack.pos ?? Infinity));
     next['@pos'] = Number.isFinite(first) ? Math.min(cursor['@pos'], first - 1) : cursor['@pos'];
   }
   record.cursors[place.id] = next;
   // Since when each device waits here, for the bound; a device no longer waiting is dropped.
   const since: Record<string, number> = {};
-  for (const member of blocked.keys()) since[member] = waitedSince[member] ?? now;
+  for (const member of blocked.keys()) {
+    if (!gone.has(member)) since[member] = waitedSince[member] ?? now;
+  }
   const waiting = { ...record.waitingSince };
   if (Object.keys(since).length > 0) waiting[place.id] = since;
   else delete waiting[place.id];

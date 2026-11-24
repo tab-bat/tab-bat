@@ -1051,7 +1051,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * A removed device's note in a place gives way to a mark saying up to which of its notes it
    * is removed: the other devices learn it from there, stop waiting for its packs and do not
    * show it. A note it writes later is newer and takes the mark's place: it is back. Its
-   * snapshots go too. A place that fails is tried again in a later round.
+   * snapshots stay: tidying up may have left one of them the only cover of events that are
+   * gone, for a device that loads the list later. A place that fails is tried again in a
+   * later round.
    */
   async function finishRemoval(
     place: ListPlace,
@@ -1063,12 +1065,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const mark = await sealText(key, JSON.stringify({ removed: upTo }), `presence|${id}`);
       await place.store.makeFolders('devices');
       await place.store.put(devicePath(id), mark);
-      for (const list of deps.lists()) {
-        // Often there is none: a device that never read the list.
-        await place.store
-          .delete(`${listFolder(list.id)}/snapshots/${id}.json`)
-          .catch(() => undefined);
-      }
     } catch (error) {
       deps.log('device-remove-failed', {
         place: place.id,
