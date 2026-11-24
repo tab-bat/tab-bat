@@ -26,6 +26,7 @@ import {
   type NodeId,
   type TabNode,
   type TreeNode,
+  type WindowNode,
 } from '../tree/types';
 
 const plain: Seal = {
@@ -1430,7 +1431,7 @@ describe('the first exchange and a list loaded again', () => {
     expect(record.fresh).toBe(true);
     exchange(record, tree, clock, false);
     expect(record.fresh).toBe(false);
-    tree.update('w', { name: 'Renamed' });
+    tree.update<WindowNode>('w', { name: 'Renamed' });
     const { events } = exchange(record, tree, clock, false);
     expect(events.some((event) => event.node === 'w' && event.fields?.name === 'Renamed')).toBe(
       true,

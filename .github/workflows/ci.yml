@@ -69,6 +69,8 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run knip
+      # New lines of docs/PITFALLS.md name their test (needs the whole history, see above).
+      - run: npm run check:pitfalls
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=moderate
       - name: Server

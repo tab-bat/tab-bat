@@ -177,10 +177,9 @@ describe('limits of a backup', () => {
   });
 
   it('more nodes than the limit: damaged, before anything is looked at', () => {
-    const windows = Array.from({ length: MAX_BACKUP_NODES }, (_, i) =>
-      node({ id: `w${i}`, type: 'window', createdAt: 0 }),
-    );
-    const root = node({ id: ROOT_ID, type: 'root', children: windows.map((w) => w.id) });
+    const ids = Array.from({ length: MAX_BACKUP_NODES }, (_, i) => `w${i}`);
+    const windows = ids.map((id) => node({ id, type: 'window', createdAt: 0 }));
+    const root = node({ id: ROOT_ID, type: 'root', children: ids });
     expect(() => normalizeNodes([root, ...windows])).toThrow();
   });
 });
