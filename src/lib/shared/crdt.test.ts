@@ -364,3 +364,14 @@ describe('the last change of a list', () => {
     expect(lastChange(emptyState())).toBeUndefined();
   });
 });
+
+describe('field names every object has', () => {
+  it('are never fields of the state, whatever an event says', () => {
+    const state = emptyState();
+    const fields = JSON.parse(
+      '{"__proto__": 1, "constructor": 2, "toString": 3, "url": "https://x"}',
+    ) as Record<string, unknown>;
+    applyEvents(state, [{ node: 'n', hlc: '0000000000001:0000:a', fields }]);
+    expect(Object.keys(state.get('n')!.fields)).toEqual(['url']);
+  });
+});

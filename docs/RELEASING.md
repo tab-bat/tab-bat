@@ -13,6 +13,7 @@ npm run check          # svelte-check
 npm run lint           # ESLint, type-aware for src/
 npm run format:check   # Prettier
 npm run knip           # unused files, exports, dependencies
+npm run check:pitfalls # new PITFALLS lines name their test, and the files exist
 ```
 
 For larger changes, and always when browser events, the tracker or sync are involved:
@@ -36,6 +37,14 @@ node scripts/check-coverage.mjs --base <commit of the last release>
 ```
 
 It fails when a new or changed file is below 90 % of lines or 80 % of branches, unless a changed file keeps its numbers in `coverage-baseline.json` and covers the lines it changes; when numbers rose, it asks for `--update-baseline` and a commit of the baseline.
+
+For releases (not on every push; a few minutes), the mutation spot check:
+
+```bash
+npm run mutate         # each guard in scripts/guards.json removed or flipped once; the tests must fail
+```
+
+It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. A fix of a critical or high finding adds its guard line to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
 
 ## 2. Review the change against the checklist
 

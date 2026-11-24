@@ -26,6 +26,7 @@ import {
   type NodeId,
   type TabNode,
   type TreeNode,
+  type WindowNode,
 } from '../tree/types';
 
 const plain: Seal = {
@@ -1415,5 +1416,49 @@ describe('a time stamp far ahead of this device', () => {
     const b = new Device('b', places);
     await b.round();
     expect(b.record.ahead).toHaveLength(MAX_HELD_AHEAD);
+  });
+});
+
+describe('the first exchange and a list loaded again', () => {
+  const window = (id: string) =>
+    ({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' }) as const;
+
+  it('ends the fresh state of a record, and what changes here afterwards is sent', () => {
+    const tree = Tree.empty();
+    tree.insert(window('w'), ROOT_ID);
+    const record = newListRecord('s', 'a');
+    const clock = clockFor(record);
+    expect(record.fresh).toBe(true);
+    exchange(record, tree, clock, false);
+    expect(record.fresh).toBe(false);
+    tree.update<WindowNode>('w', { name: 'Renamed' });
+    const { events } = exchange(record, tree, clock, false);
+    expect(events.some((event) => event.node === 'w' && event.fields?.name === 'Renamed')).toBe(
+      true,
+    );
+  });
+
+  const emptiedTree = () => {
+    const tree = Tree.empty();
+    tree.insert(window('w'), ROOT_ID);
+    const record = newListRecord('s', 'a');
+    const clock = clockFor(record);
+    exchange(record, tree, clock, false);
+    // The list left this device (its entries gone), the record stayed in memory.
+    tree.remove('w');
+    return { tree, record, clock };
+  };
+
+  it('a list switched on again is taken in whole, not sent as emptied here', () => {
+    const { tree, record, clock } = emptiedTree();
+    const { events } = exchange(record, tree, clock, false, true);
+    expect(events.filter((event) => event.deleted)).toEqual([]);
+    expect(tree.get('w')).toBeDefined();
+  });
+
+  it('without that, an empty tree beside a record that knows entries is a deletion', () => {
+    const { tree, record, clock } = emptiedTree();
+    const { events } = exchange(record, tree, clock, false, false);
+    expect(events.some((event) => event.node === 'w' && event.deleted)).toBe(true);
   });
 });

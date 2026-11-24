@@ -185,6 +185,23 @@ describe('opening a tab of a private window', () => {
     expect(await leaked(t)).toEqual([]);
   });
 
+  it('a window the browser cannot tell about counts as private: no placeholder page there', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    const fake = fakeChrome(t);
+    vi.spyOn(browser.windows, 'get').mockRejectedValue(new Error('No window'));
+    await savedWindow(t, 'w', MAIN_LIST, {
+      good: 'https://example.com/good',
+      bad: `view-source:https://example.com/${MARKER}`,
+    });
+
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+
+    expect(fake.created.map((props) => props.url)).toEqual(['https://example.com/good']);
+    expect(tabNode(t, 'bad').chromeTabId).toBeNull();
+  });
+
   it('in "Private windows": undo of a closed tab keeps it out of normal windows and lists', async () => {
     const t = await testBackground({ lists: LISTS });
     await normalWindow(t);

@@ -31,7 +31,9 @@
     "screenshots": "wxt build -b chrome && node scripts/store-screenshots.mjs",
     "options-images": "wxt build -b chrome && node scripts/options-images.mjs",
     "postinstall": "wxt prepare",
-    "check:publish": "node scripts/check-publish.mjs"
+    "check:publish": "node scripts/check-publish.mjs",
+    "check:pitfalls": "node scripts/check-pitfalls.mjs",
+    "mutate": "node scripts/mutate.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

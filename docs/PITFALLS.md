@@ -1,6 +1,6 @@
 # Pitfalls
 
-Mistakes that already happened in Tab-Bat, each with the rule that keeps it from happening again. Read the sections that touch your change. Each section starts with the rule from [CONTRIBUTING.md](../CONTRIBUTING.md#rules-that-follow) its cases belong to. A new line names the test that holds it: `(test: path)`. When a bug teaches something general, add it here.
+Mistakes that already happened in Tab-Bat, each with the rule that keeps it from happening again. Read the sections that touch your change. Each section starts with the rule from [CONTRIBUTING.md](../CONTRIBUTING.md#rules-that-follow) its cases belong to. A new line names the test that holds it: `(test: path)`, at the end of the line; `npm run check:pitfalls` (and CI) fails for a new or changed line without one, and for a file that is not there. When a bug teaches something general, add it here.
 
 ## Data loss
 

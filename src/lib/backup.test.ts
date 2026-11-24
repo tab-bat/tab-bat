@@ -564,3 +564,27 @@ describe('a twin in another list is not "there already"', () => {
     ]);
   });
 });
+
+describe('the passphrase of a sealed list in a file', () => {
+  const read = (rounds: unknown) => {
+    const backup = {
+      ...createBackup(Tree.empty().all(), 1),
+      sealed: [{ listId: 'p', data: 'x', passphrase: { salt: 'c2FsdA==', rounds } }],
+    };
+    return parseBackup(JSON.stringify(backup)).sealed?.[0];
+  };
+
+  it('keeps rounds from 100 000 to 10 000 000', () => {
+    expect(read(100_000)?.passphrase).toEqual({ salt: 'c2FsdA==', rounds: 100_000 });
+    expect(read(10_000_000)?.passphrase).toEqual({ salt: 'c2FsdA==', rounds: 10_000_000 });
+  });
+
+  it.each([1, 99_999, 10_000_001, 1_000_000_000, 150_000.5, '200000', null])(
+    'does not take %s rounds (too easy to guess, or opening would hang)',
+    (rounds) => {
+      const entry = read(rounds);
+      expect(entry).toMatchObject({ listId: 'p' });
+      expect(entry?.passphrase).toBeUndefined();
+    },
+  );
+});
