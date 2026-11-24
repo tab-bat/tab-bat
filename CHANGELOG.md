@@ -4,6 +4,13 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.7 – 2026-11-24
+
+- The settings section for devices is now called "Devices".
+- Changing the storage key also re-keys a Tab-Bat server that holds only this device's files (its old files are set aside, not deleted); a shared server keeps its key and the settings say what to do. "Create a new key for all devices" now includes the server.
+- The server settings show a hint when live updates are refused repeatedly (for example by a proxy or an old server); syncing goes on every few minutes.
+- Joining a storage location waits through a moment the location can't be read, shows errors of "Check" and "Approve", and lists a request found in two locations only once.
+
 ## 0.48.6 – 2026-11-24
 
 - Leaving a private list waits until you confirm the copy is saved; the passphrase needs at least 8 characters and the file name no longer shows the list's name.
