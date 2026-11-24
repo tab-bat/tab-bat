@@ -17,3 +17,5 @@ web-ext.config.ts
 !/local/README.md
 # Private planning from before the repository went to GitHub, kept locally.
 /tickets/
+# Local settings and worktrees of Claude Code.
+/.claude/
