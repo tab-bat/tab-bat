@@ -6,9 +6,18 @@
  * Everything here is pure.
  */
 import type { NewNode, Tree } from './tree';
-import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
+
+/**
+ * The lists without one whose id means something else here (the private windows, the
+ * root), however it got into the settings: such an id is never a list. A list with another
+ * unusual id stays (with its entries); the sync leaves it out.
+ */
+export function withoutReserved(lists: readonly ListInfo[]): ListInfo[] {
+  return lists.filter((list) => list.id !== PRIVATE_LIST && list.id !== ROOT_ID);
+}
 
 /** A list: its id and name. What holds per computer (loaded or not) is kept elsewhere. */
 export interface ListInfo {

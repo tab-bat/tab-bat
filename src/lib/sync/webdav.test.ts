@@ -111,6 +111,14 @@ describe('WebDav', () => {
     await expect(dav().makeFolders('a/b')).rejects.toMatchObject({ status: 409 });
   });
 
+  it('a path never leaves the folder set up', async () => {
+    serve(() => ({ status: 200, body: 'content' }));
+    for (const path of ['../x.json', 'lists/../../x', 'lists/./meta.json']) {
+      await expect(dav().get(path)).rejects.toThrow();
+    }
+    expect(calls).toEqual([]);
+  });
+
   it('move goes to a path that does not exist, never over one', async () => {
     serve(() => ({ status: 201 }));
     await dav().move('old', 'new');

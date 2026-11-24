@@ -58,6 +58,10 @@ describe('data from outside is checked', () => {
     expect(isListMeta(meta)).toBe(true);
     expect(isListMeta({ ...meta, private: 'yes' })).toBe(false);
     expect(isListMeta({ ...meta, id: 5 })).toBe(false);
+    // An id that is not a list id: the private windows, or a path.
+    for (const id of ['private', 'root', '..', 'a/b', '__proto__', '']) {
+      expect(isListMeta({ ...meta, id })).toBe(false);
+    }
     expect(parseAs('{"id":"l","name":"x","updatedAt":2}', isListMeta)).toEqual({
       id: 'l',
       name: 'x',

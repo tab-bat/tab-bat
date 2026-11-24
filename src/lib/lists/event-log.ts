@@ -7,7 +7,7 @@
  *     lists/<list>/snapshots/<device>.json        a device's whole state, now and then
  */
 import type { SyncStore } from '../sync/store';
-import type { ListId } from '../tree/types';
+import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
 export type LogCursor = Record<string, number>;
@@ -36,7 +36,14 @@ export interface EventLog {
   prune(listId: ListId, upTo: Record<string, number>): Promise<void>;
 }
 
-export const listFolder = (listId: ListId) => `lists/${listId}`;
+/**
+ * A list's folder in a place. Only for a list id, whatever a caller was given: nothing of
+ * the private windows goes into a place, and no list's files land outside its folder.
+ */
+export function listFolder(listId: ListId): string {
+  if (!isListId(listId)) throw new Error('not-a-list-id');
+  return `lists/${listId}`;
+}
 const eventsFolder = (listId: ListId) => `${listFolder(listId)}/events`;
 const snapshotsFolder = (listId: ListId) => `${listFolder(listId)}/snapshots`;
 

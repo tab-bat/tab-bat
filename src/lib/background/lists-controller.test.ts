@@ -6,12 +6,13 @@ import type { ToViewMessage } from '../messages';
 import type { RoomEvent } from '../shared/crdt';
 import { listDeletionAsksSetting, type ListStatus } from '../settings';
 import { TreeStore } from '../storage/db';
-import { generateKey, openText } from '../sync/format';
+import { generateKey, openText, sealText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import {
+  isListId,
   MAIN_LIST,
   PRIVATE_LIST,
   ROOT_ID,
@@ -19,6 +20,7 @@ import {
   type TreeNode,
   type WindowNode,
 } from '../tree/types';
+import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
@@ -599,5 +601,136 @@ describe('lists controller: a failed write of a list going in or out of the tree
     const backups = await t.store.listBackups();
     expect(backups.length).toBe(before + 1);
     expect(JSON.stringify(await t.store.getBackup(backups[0]!.id))).toContain('work-saved');
+  });
+});
+
+describe('lists controller: list ids from a file, the settings or a storage location', () => {
+  it('the private windows are never a list here, whatever the settings say', async () => {
+    const t = await setup([
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: PRIVATE_LIST, name: 'Reading list', archiveSize: 50 },
+    ]);
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    t.ctl.listsChanged([
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: PRIVATE_LIST, name: 'Reading list', archiveSize: 50 },
+    ]);
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    await t.ctl.setLists([
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: PRIVATE_LIST, name: 'Reading list', archiveSize: 50 },
+    ]);
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+  });
+
+  it('keep: a list of the file with an id that is no list id comes in under a new one', async () => {
+    const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
+    const window = (id: string, listId: ListId): TreeNode => ({
+      id,
+      type: 'window',
+      parentId: ROOT_ID,
+      children: [],
+      chromeWindowId: null,
+      createdAt: 0,
+      listId,
+    });
+    const into = await t.ctl.importTarget(
+      {
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        createdAt: 0,
+        nodes: [
+          { id: ROOT_ID, type: 'root', parentId: null, children: ['w1', 'w2'] },
+          window('w1', PRIVATE_LIST),
+          window('w2', '..'),
+        ],
+        lists: [
+          { id: PRIVATE_LIST, name: 'Reading list' },
+          { id: '..', name: 'Up' },
+        ],
+      },
+      'keep',
+    );
+    const first = into(PRIVATE_LIST);
+    const second = into('..');
+    expect(isListId(first)).toBe(true);
+    expect(isListId(second)).toBe(true);
+    expect(first).not.toBe(second);
+    expect(t.values.lists.map((l) => [l.id, l.name])).toEqual([
+      [MAIN_LIST, 'Main'],
+      [first, 'Reading list'],
+      [second, 'Up'],
+    ]);
+  });
+
+  /** A list sync over one place in memory, with the lists it is given. */
+  function listSyncOf(t: Awaited<ReturnType<typeof setup>>, lists: () => ListInfo[]) {
+    const files = new MemoryStore();
+    const log = new FileLog(files);
+    const place: ListPlace = { id: 'folder', store: files, log };
+    const listSync = createListSync({
+      inQueue: (step) => t.commit.inQueue(step),
+      follow: () => undefined,
+      lists,
+      setLists: (value) => t.ctl.setLists(value),
+      statusOf: (id) => t.ctl.statusOf(id),
+      setStatus: (id, value) => t.ctl.setStatus(id, value),
+      deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
+      rekeyed: () => Promise.resolve([]),
+      rekeyDone: (id) => t.ctl.rekeyDone(id),
+      renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
+      log: () => undefined,
+      onDevices: () => undefined,
+      onJoinRequest: () => undefined,
+      onSharedId: () => undefined,
+      namespace: t.namespace,
+    });
+    const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+    return { files, round: () => listSync.round([place], undefined, device) };
+  }
+
+  it("a description in a place with the private windows' id never arrives", async () => {
+    const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
+    const sync = listSyncOf(t, () => t.ctl.lists);
+    await sync.files.put(
+      `lists/${PRIVATE_LIST}/meta.json`,
+      await sealText(
+        undefined,
+        JSON.stringify({ id: PRIVATE_LIST, name: 'Reading list', updatedAt: 5 }),
+        `meta|${PRIVATE_LIST}`,
+      ),
+    );
+    await sync.round();
+    await t.settle();
+    expect(t.ctl.lists.map((l) => l.id)).not.toContain(PRIVATE_LIST);
+    expect(t.values.lists.map((l) => l.id)).not.toContain(PRIVATE_LIST);
+  });
+
+  it("a list with the private windows' id in the lists: nothing of the private windows goes out", async () => {
+    const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'incognito', PRIVATE_LIST, 4);
+      addWindow(t.sync().tree, 'mine', MAIN_LIST, null);
+    });
+    // Past the checks of the lists controller, as a list from an older version might be.
+    const sync = listSyncOf(t, () => [
+      ...t.ctl.lists,
+      { id: PRIVATE_LIST, name: 'Reading list', archiveSize: 50 },
+    ]);
+    await sync.round();
+    await t.settle();
+    const paths = [...sync.files.files.keys()];
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.some((path) => path.startsWith(`lists/${PRIVATE_LIST}`))).toBe(false);
+    // Without a storage key everything is only packed: unpacked, nothing names the tab.
+    const unpack = (text: string) => openText(undefined, text).catch(() => text);
+    const shown: string[] = [];
+    for (const text of sync.files.files.values()) {
+      const inner = (JSON.parse(text) as { data?: unknown }).data;
+      shown.push(await unpack(text), typeof inner === 'string' ? await unpack(inner) : '');
+    }
+    expect(shown.join()).not.toContain('example.com/incognito');
+    // The first list did go out, with its window: the check above reads what went out.
+    expect(shown.join()).toContain('example.com/mine');
   });
 });

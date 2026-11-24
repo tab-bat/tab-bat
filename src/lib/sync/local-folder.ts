@@ -5,7 +5,7 @@
  * computers, so files may be half written or come as conflict copies at any time: reading
  * them is allowed to fail (the engine treats that like a damaged file).
  */
-import { copyFolder, type StoreEntry, type SyncStore } from './store';
+import { copyFolder, pathParts, type StoreEntry, type SyncStore } from './store';
 
 /** Whether this browser can sync through a local folder. */
 export function localFoldersSupported(): boolean {
@@ -42,14 +42,14 @@ export class LocalFolder implements SyncStore {
 
   private async folder(path: string, create = false): Promise<FileSystemDirectoryHandle> {
     let folder = this.root;
-    for (const part of path.split('/').filter(Boolean)) {
+    for (const part of pathParts(path).filter(Boolean)) {
       folder = await folder.getDirectoryHandle(part, { create });
     }
     return folder;
   }
 
   private split(path: string): [string, string] {
-    const parts = path.split('/').filter(Boolean);
+    const parts = pathParts(path).filter(Boolean);
     return [parts.slice(0, -1).join('/'), parts.at(-1) ?? ''];
   }
 

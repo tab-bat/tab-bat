@@ -1455,7 +1455,7 @@ export function createBrowserActions(bg: Background) {
     // clear: private again, with a new key.
     for (const list of data.lists ?? []) {
       if (!list.private || keys.has(list.id)) continue;
-      const known = listKeys[list.id];
+      const known = Object.hasOwn(listKeys, list.id) ? listKeys[list.id] : undefined;
       keys.set(
         list.id,
         (known ? await keyFromCode(known) : undefined) ?? (await generateKey()).key,

@@ -191,6 +191,26 @@ describe('private lists', () => {
   });
 });
 
+describe('list ids that are not list ids', () => {
+  it('a description with such an id never arrives; one here is kept but never written', () => {
+    const merged = mergeLists(
+      [
+        { id: 'a', name: 'A', updatedAt: 1 },
+        { id: 'private', name: 'Old import' },
+      ],
+      new Map([meta('a', 'A', 1), meta('private', 'Reading list', 5), meta('..', 'Up', 5)]),
+      new Set(['a']),
+      100,
+    );
+    expect(merged.arrived).toEqual([]);
+    expect(merged.write).toEqual([]);
+    expect(merged.lists).toEqual([
+      { id: 'a', name: 'A', updatedAt: 1 },
+      { id: 'private', name: 'Old import' },
+    ]);
+  });
+});
+
 describe('a new key here', () => {
   it('a list changed here after the description it cannot open is written anew', () => {
     const merged = mergeLists(

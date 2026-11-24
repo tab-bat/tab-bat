@@ -4,7 +4,8 @@
  * WebSocket address for "there is something new". See `server/src/server.ts`.
  */
 import { isRecord } from '../guards';
-import type { StoreEntry, SyncStore } from '../sync/store';
+import { pathParts, type StoreEntry, type SyncStore } from '../sync/store';
+import { SAFE_NAME } from '../tree/types';
 
 /** How long one request may take before the server counts as not answering. */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -55,7 +56,7 @@ export class TabBatServer implements SyncStore {
   }
 
   private static encode(path: string): string {
-    return path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    return pathParts(path).filter(Boolean).map(encodeURIComponent).join('/');
   }
 
   /**
@@ -240,7 +241,7 @@ function isServerEvent(value: unknown): value is ServerEvent {
   return (
     Number.isSafeInteger(event.pos) &&
     typeof event.member === 'string' &&
-    /^[\w-]{1,64}$/.test(event.member) &&
+    SAFE_NAME.test(event.member) &&
     isPackNumber(event.seq) &&
     event.seq >= 1 &&
     typeof event.data === 'string'

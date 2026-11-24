@@ -33,6 +33,7 @@ import {
   parkList,
   topLevelIn,
   unparkList,
+  withoutReserved,
   type ListEdit,
   type ListInfo,
 } from '../tree/lists';
@@ -156,7 +157,7 @@ export class ListsController {
 
   /** Reads the lists at the start; the first list gets a name, every list an archive size. */
   async load(): Promise<void> {
-    this.lists = await this.settings.lists();
+    this.lists = withoutReserved(await this.settings.lists());
     // The first list gets a real name once, in the language of now; from then on it is a
     // list like any other and keeps its name in exports and on other computers.
     if (this.lists.some((list) => !list.name)) {
@@ -515,18 +516,18 @@ export class ListsController {
     if (plan.create.length > 0) {
       const named = new Map((data.lists ?? []).map((l) => [l.id, l]));
       // A private list comes in as private, with its key.
-      for (const id of plan.create) {
-        const key = keys.get(id);
+      for (const { id, from } of plan.create) {
+        const key = keys.get(from);
         if (key) await this.keys.saveListKey(id, key);
       }
       // Known here at once, so that their entries are not taken for strays.
       this.lists = [
         ...this.lists,
-        ...plan.create.map((id) => ({
+        ...plan.create.map(({ id, from }) => ({
           id,
-          name: named.get(id)?.name || t.background.importedList,
-          ...(keys.has(id) ? { private: true } : {}),
-          ...(keys.has(id) && named.get(id)?.openPrivately ? { openPrivately: true } : {}),
+          name: named.get(from)?.name || t.background.importedList,
+          ...(keys.has(from) ? { private: true } : {}),
+          ...(keys.has(from) && named.get(from)?.openPrivately ? { openPrivately: true } : {}),
         })),
       ];
       await this.settings.setLists(this.lists);
@@ -599,8 +600,8 @@ export class ListsController {
 
   /** The lists as the sync found them. */
   async setLists(value: ListInfo[]): Promise<void> {
-    this.lists = value;
-    await this.settings.setLists(value);
+    this.lists = withoutReserved(value);
+    await this.settings.setLists(this.lists);
   }
 
   /** A list's status as the sync wants it; active is the default and not kept. */
@@ -617,7 +618,8 @@ export class ListsController {
   }
 
   /** The lists changed in the settings (renamed, archive size) or by the background. */
-  listsChanged(value: ListInfo[]): void {
+  listsChanged(changed: ListInfo[]): void {
+    const value = withoutReserved(changed);
     // Changed from outside the background (an older settings page, another tool): out to
     // the other devices soon. What the background wrote itself is already in `lists`.
     const fromOptions = JSON.stringify(value) !== JSON.stringify(this.lists);

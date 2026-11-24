@@ -31,7 +31,7 @@ import { keyStore, type KeyStore } from '../sync/keystore';
 /** The keys of this device; a test passes each device's own. */
 const ownKeys = keyStore();
 import type { SyncStore } from '../sync/store';
-import type { ListId } from '../tree/types';
+import { isListId, type ListId } from '../tree/types';
 
 /** This device asking to join a list. */
 export interface OutgoingJoin {
@@ -72,7 +72,7 @@ export function listOfInvite(code: string): ListId | undefined {
   const clean = code.trim();
   if (!clean.toUpperCase().startsWith(INVITE_PREFIX)) return undefined;
   const id = clean.slice(INVITE_PREFIX.length).toLowerCase();
-  return /^[0-9a-f-]{36}$/.test(id) ? id : undefined;
+  return /^[0-9a-f-]{36}$/.test(id) && isListId(id) ? id : undefined;
 }
 
 const joinFolder = (listId: ListId) => `${listFolder(listId)}/join`;

@@ -32,6 +32,28 @@ export const MAIN_LIST: ListId = 'main';
  */
 export const PRIVATE_LIST: ListId = 'private';
 
+/**
+ * A name that is safe as one segment of a path in every storage location and on the
+ * Tab-Bat server: letters, digits, `_` and `-`, at most 64.
+ */
+export const SAFE_NAME = /^[\w-]{1,64}$/;
+
+/**
+ * Whether a list id from outside (a file, a storage location, an invitation, the settings)
+ * can be taken as a list: a safe name, and none of the ids that mean something here (the
+ * private windows, the root) or in every object (`__proto__`, `constructor`). Ids made
+ * here (UUIDs, `main`) always are.
+ */
+export function isListId(value: unknown): value is ListId {
+  return (
+    typeof value === 'string' &&
+    SAFE_NAME.test(value) &&
+    value !== PRIVATE_LIST &&
+    value !== ROOT_ID &&
+    !(value in Object.prototype)
+  );
+}
+
 export interface RootNode extends BaseNode {
   type: 'root';
 }

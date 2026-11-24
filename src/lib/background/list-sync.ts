@@ -62,7 +62,7 @@ import { openText, sealText } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
-import { MAIN_LIST, PRIVATE_LIST, type ListId } from '../tree/types';
+import { isListId, MAIN_LIST, PRIVATE_LIST, type ListId } from '../tree/types';
 import { isListMeta, isPresence, isRemovedNote, parseAs, roomEvents } from '../guards';
 
 /** A place as the lists use it: its files (descriptions) and its events. */
@@ -230,7 +230,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     let opener = false;
     for (const place of places) {
       for (const entry of await place.store.list('lists').catch(() => [])) {
-        if (!entry.folder) continue;
+        // A folder whose name is no list id (the private windows', say) is no list.
+        if (!entry.folder || !isListId(entry.name)) continue;
         const text = await place.store.get(metaPath(entry.name)).catch(() => undefined);
         if (!text) continue;
         let meta: ListMeta | undefined;
@@ -602,9 +603,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (missing.length > 0) await writeMeta(meta, missing);
     }
 
+    // Only lists whose id is a list id go out: never the private windows, never a path,
+    // whatever got into the lists here (an older import, say). Such a list stays here.
+    const sendable = merged.lists.filter((list) => isListId(list.id));
+
     // Key changed here: its old events leave the places, and it goes out anew.
     const rekeyed = new Set(await deps.rekeyed());
-    for (const list of merged.lists) {
+    for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
       const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
       if (!rekeyed.has(list.id) && !there) continue;
@@ -627,7 +632,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const waitingNow = new Map<string, Set<ListId>>();
     const loggedWaits = new Set<string>();
     const reading = new Set<ListId>();
-    for (const list of merged.lists) {
+    for (const list of sendable) {
       if (unsure.has(list.id)) continue;
       // Locked here: its key no longer fits; nothing in or out until it does.
       if (lockedIds.has(list.id)) continue;
@@ -776,8 +781,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const place of places) waiting.set(place.id, waitingNow.get(place.id) ?? new Set());
     const after = allWaiting().size;
     if (after > 0 && after !== waitedBefore) deps.log('list-packs-waiting', { lists: after });
-    await presence(places, key, self, merged.lists, reading);
-    changed = (await joins(places, merged.lists)) || changed;
+    await presence(places, key, self, sendable, reading);
+    changed = (await joins(places, sendable)) || changed;
     return changed;
   }
 
@@ -1009,7 +1014,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const mark = await sealText(key, JSON.stringify({ removed: upTo }), `presence|${id}`);
       await place.store.makeFolders('devices');
       await place.store.put(devicePath(id), mark);
-      for (const list of deps.lists()) {
+      for (const list of deps.lists().filter((l) => isListId(l.id))) {
         // Often there is none: a device that never read the list.
         await place.store
           .delete(`${listFolder(list.id)}/snapshots/${id}.json`)

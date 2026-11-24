@@ -61,6 +61,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Making public with only the storage key.** A newer public description, from anyone with the storage key or from a device that still had the list as public, turned a private list public everywhere and sent its content out again sealed only with the storage key. Turning private into public needs proof of the list key, like deleting; a device that cannot open a private description never writes over it.
 - **A server that accepts any number.** A huge pack number made a list unreadable for everyone; `data: null` returned 200 and stored nothing. Validate strictly on both sides.
 - **Unhandled parse and socket errors.** A malformed request or frame killed the server process. Catch around parsing and on every socket, with process-level handlers as a safety net.
+- **Ids from outside taken as they are.** A list id from a file or a storage location was any string, though ids are path segments and some are reserved (the private windows). Check every incoming id with `isListId` at the boundary; an import gives a list whose id fails a new one, a description with such an id is ignored, and the sync and the paths refuse it once more.
 - **Only one format version recognized.** A sniffer knew only version 1, so a locked private list showed as damaged. Update every format check when a version is added.
 
 ## Browsers

@@ -6,6 +6,7 @@
 import type { RoomEvent } from './shared/crdt';
 import type { Presence } from './shared/presence';
 import type { ListMeta } from './lists/registry';
+import { isListId } from './tree/types';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -61,8 +62,8 @@ export function isRemovedNote(value: unknown): value is { removed: number } {
 export function isListMeta(value: unknown): value is ListMeta {
   return (
     isRecord(value) &&
-    isString(value.id) &&
-    value.id !== '' &&
+    // Never the private windows, never a path.
+    isListId(value.id) &&
     isString(value.name) &&
     isNumber(value.updatedAt) &&
     (value.archiveSize === undefined || isNumber(value.archiveSize)) &&

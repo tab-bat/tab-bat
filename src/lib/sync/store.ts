@@ -28,6 +28,16 @@ export interface SyncStore {
   move(from: string, to: string): Promise<void>;
 }
 
+/**
+ * The parts of a path. A part that would leave its folder (`.`, `..`) is refused, whatever
+ * the caller was given: no path reaches outside the folder set up for the place.
+ */
+export function pathParts(path: string): string[] {
+  const parts = path.split('/');
+  if (parts.some((part) => part === '.' || part === '..')) throw new Error('not-a-path');
+  return parts;
+}
+
 /** Copies a folder with everything in it, file by file (for stores without a move). */
 export async function copyFolder(store: SyncStore, from: string, to: string): Promise<void> {
   await store.makeFolders(to);

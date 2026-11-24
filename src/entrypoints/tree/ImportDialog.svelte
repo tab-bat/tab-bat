@@ -70,7 +70,7 @@
       file = { ...file, backup: opened.data };
       // What was opened is selected, as the rest of a file usually is wanted.
       for (const w of listWindows(opened.data)) {
-        if (opened.listKeys[w.listId]) selected.add(w.id);
+        if (Object.hasOwn(opened.listKeys, w.listId)) selected.add(w.id);
       }
       unsealNote = opened.locked > 0 ? t.dialogs.importStillLocked(opened.locked) : undefined;
       keyText = '';

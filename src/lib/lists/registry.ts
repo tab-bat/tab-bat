@@ -5,7 +5,7 @@
  * Pure: the caller reads and writes the descriptions.
  */
 import type { ListInfo } from '../tree/lists';
-import type { ListId } from '../tree/types';
+import { isListId, type ListId } from '../tree/types';
 
 export interface ListMeta {
   id: ListId;
@@ -127,7 +127,8 @@ export function mergeLists(
   const keptPrivate: ListId[] = [];
   const localIds = new Set(local.map((list) => list.id));
   for (const list of local) {
-    if (unopened.unsure?.has(list.id)) {
+    // Unsure, or an id that is no list id (it never goes out): kept as it is.
+    if (unopened.unsure?.has(list.id) || !isListId(list.id)) {
       lists.push(list);
       continue;
     }
@@ -184,7 +185,8 @@ export function mergeLists(
     }
   }
   for (const [id, there] of remote) {
-    if (localIds.has(id) || there.deletedAt !== undefined) continue;
+    // A description whose id is no list id never becomes a list here.
+    if (localIds.has(id) || there.deletedAt !== undefined || !isListId(id)) continue;
     if (synced.has(id)) {
       // It was here and is gone: deleted here.
       write.push({

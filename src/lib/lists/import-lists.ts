@@ -2,7 +2,7 @@
  * Where imported entries go, by the list they were in. Pure, so that the rule
  * "private never into a normal list" is tested apart from the background.
  */
-import type { ListId } from '../tree/types';
+import { isListId, type ListId } from '../tree/types';
 
 export interface ImportListInput {
   /** The lists of the backup's top-level entries. */
@@ -16,34 +16,49 @@ export interface ImportListInput {
   target: string | undefined;
   /** Where new windows go here. */
   fallback: ListId;
+  /** A new list id, for a list of the file whose id cannot be taken. */
+  newId?: () => ListId;
 }
 
 export interface ImportListPlan {
-  /** Lists to make here first (missing ones the entries go back into). */
-  create: ListId[];
+  /**
+   * Lists to make here first (missing ones the entries go back into): the id here, and the
+   * list of the file it is made for (the same id, unless that one could not be taken).
+   */
+  create: { id: ListId; from: ListId }[];
   /** Per list of the backup: the list here, or null to leave its entries out. */
   into: Map<ListId, ListId | null>;
 }
 
 export function planImportLists(input: ImportListInput): ImportListPlan {
   const { sealed, known, parked, target, fallback } = input;
-  const create: ListId[] = [];
+  const newId = input.newId ?? (() => crypto.randomUUID());
+  const create: { id: ListId; from: ListId }[] = [];
   const into = new Map<ListId, ListId | null>();
+  /**
+   * The list a list of the file goes back into. An id from a file can be anything: one
+   * that is not a list id (the private windows', a path) never becomes a list here; its
+   * entries come in as a new list instead, nothing left out.
+   */
+  const own = (source: ListId) => {
+    if (!isListId(source)) {
+      const id = newId();
+      create.push({ id, from: source });
+      return id;
+    }
+    if (!known.has(source)) create.push({ id: source, from: source });
+    return source;
+  };
   const chosen =
     target !== undefined && target !== 'keep' && known.has(target) && !parked.has(target);
   for (const source of new Set(input.used)) {
     if (sealed.has(source)) {
       // A private list's entries go back into it, or nowhere: never into another list.
-      if (parked.has(source)) into.set(source, null);
-      else {
-        if (!known.has(source)) create.push(source);
-        into.set(source, source);
-      }
+      into.set(source, parked.has(source) ? null : own(source));
     } else if (chosen) {
       into.set(source, target);
     } else if (target === 'keep' && !parked.has(source)) {
-      if (!known.has(source)) create.push(source);
-      into.set(source, source);
+      into.set(source, own(source));
     } else {
       into.set(source, fallback);
     }

@@ -3,7 +3,7 @@
  * servers. Files only below the address the user gave; Basic auth with an app password.
  */
 
-import type { StoreEntry, SyncStore } from './store';
+import { pathParts, type StoreEntry, type SyncStore } from './store';
 
 /** How long one request may take before the place counts as not answering. */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -34,7 +34,7 @@ export class WebDav implements SyncStore {
   }
 
   private url(path: string): string {
-    return this.base + path.split('/').map(encodeURIComponent).join('/');
+    return this.base + pathParts(path).map(encodeURIComponent).join('/');
   }
 
   private async request(
