@@ -389,12 +389,16 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
         const theirs = ((await b.storage('listJoins')).listJoins ?? []).find(
           (j) => j.listId === list,
         );
-        return mine?.code && theirs?.code ? { mine: mine.code, theirs: theirs.code } : undefined;
+        return mine?.code && theirs?.code
+          ? { mine: mine.code, theirs: theirs.code, joinId: theirs.id }
+          : undefined;
       },
       { timeout: 20000, every: 600 },
     );
     assert.ok(codes, 'both show a code');
     assert.equal(codes.mine, codes.theirs, 'the same code on both devices');
+    // Both sides confirm the same code: B, then A hands out the key.
+    await b.ask({ type: 'lists-join-confirm', id: codes.joinId });
     await a.ask({ type: 'lists-join-approve', id: request.id });
     await activate(b, list);
     const got = await arrives(b, (nodes) => windowNamed(nodes, 'Secret window'), 30000);

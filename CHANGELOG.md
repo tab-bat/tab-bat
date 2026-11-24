@@ -4,6 +4,18 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.8 – 2026-11-24
+
+Fixes for the critical and high findings of the full review.
+
+- Sync between devices no longer loses entries: when the background stops between two saving steps, when an entry is deleted on another device while its window is open here (new or changed tabs in it are kept, in "Found again" if needed), or when a list is left and added again. A change made here and not yet sent no longer loses to an older one from another device.
+- A removed device's changes are no longer skipped, and its snapshots stay. A rename or deletion of a list during a sync round is no longer undone, and a deletion that could not be written everywhere is written again.
+- One odd change from another device or a storage location can no longer stop syncing or move entries between lists; changes stamped more than a day ahead wait until their time. A list that fails to sync is shown in the status while the others go on.
+- Private windows: tabs that are not web pages (for example `view-source:`) no longer open outside a private window; they stay saved and a notice names them. Entries of read-only private lists open only in a private window and cannot be copied. When a list stops opening privately, also on another device, its private windows close, saved in it.
+- Joining a list or a storage location: the new device now also confirms the comparison code ("Same comparison code: confirm") before it takes the key.
+- List ids from files and storage locations are checked; odd ones get a new id on import.
+- The archive no longer deletes named, starred, one-by-one or annotated windows; starred tabs and one-by-one windows stay saved when closed. Making an archive smaller (also on another device) needs a stored backup first and can be undone. Imports keep their archived windows.
+
 ## 0.48.7 – 2026-11-24
 
 - The settings section for devices is now called "Devices".
