@@ -429,3 +429,19 @@ describe('an event that does not fit is left out, the list goes on', () => {
     expect(a.sync.waiting()).toEqual([]);
   });
 });
+
+describe('a list whose id is no list id', () => {
+  it('stays here: nothing of it goes out, and the other lists are synced as ever', async () => {
+    const a = setup();
+    a.setLists([
+      ...a.lists(),
+      { id: 'private', name: 'Windows' },
+      { id: '../outside', name: 'Path' },
+    ]);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sync.listErrors().size).toBe(0);
+    expect([...a.store.files.keys()].some((path) => /private|\.\./.test(path))).toBe(false);
+    expect((await a.sent()).length).toBeGreaterThan(0);
+    expect(a.lists().map((l) => l.id)).toEqual(expect.arrayContaining(['private', '../outside']));
+  });
+});
