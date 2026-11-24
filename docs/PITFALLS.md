@@ -42,6 +42,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **A denylist for the diagnostic log.** It carried titles, addresses, notes and private nodes; an unsalted address hash is still private data. Allow fields one by one; replace private identifiers.
 - **A fallback that writes unsealed data.** The export fell back to the view's own nodes when the background did not answer. On privacy-critical paths, fail visibly instead of falling back.
 - **Undo after a list left.** Undo restored private entries into another list. Forget undo steps when a list leaves the device.
+- **Repair that re-homes into the default list.** Undo after a private window closed put its nested tabs into a "found again" window without a list, which fell into the main list and so into the database, backups and sync; strays of a sealed list in an imported file did the same. A step remembers each node's list; a repair puts a stray only into its own list, never into another.
 - **Private ids in the log from a new event.** A newly handled browser event logged private tab ids. Every log entry goes through `scrubPrivate`.
 - **Deleting a private list left its open tabs in the database.** Everything under a node that became private is removed from what is stored.
 - **Local files in a release package.** The sources package for addons.mozilla.org contained a local database, tickets and notes, because WXT ignores `.gitignore`. The packaging step checks the sources zip against `git ls-files` and forbidden patterns.

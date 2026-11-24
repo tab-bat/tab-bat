@@ -34,7 +34,7 @@ export class UnsavedChanges {
         deletes.add(id);
       }
     }
-    return { upserts: [...upserts.values()], deletes: [...deletes], previous: changes.previous };
+    return { ...changes, upserts: [...upserts.values()], deletes: [...deletes] };
   }
 
   /** Saved after all. */

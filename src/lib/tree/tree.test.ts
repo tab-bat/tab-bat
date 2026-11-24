@@ -210,6 +210,60 @@ describe('a damaged tree is healed, nothing thrown away', () => {
     expect(tree.descendantsOf(ROOT_ID).length).toBe(tree.map.size - 1);
   });
 
+  it('undo never puts a node into another list: a private tab whose window is gone', () => {
+    const tree = Tree.empty();
+    tree.insert({ ...windowNode('main'), listId: 'main' }, ROOT_ID);
+    tree.insert({ ...windowNode('w'), listId: 'private' }, ROOT_ID);
+    tree.insert(tab('parent'), 'w');
+    tree.insert(tab('child'), 'parent');
+    tree.takeChanges();
+    // The child closed (the step), then the private window with the parent.
+    tree.remove('child');
+    const step = tree.takeChanges();
+    tree.remove('w');
+    tree.takeChanges();
+    tree.restore(step.previous, step.lists);
+    const holder = tree.get(tree.get('parent')!.parentId!)!;
+    expect(holder.type).toBe('window');
+    expect(holder.parentId).toBe(ROOT_ID);
+    expect(holder.listId).toBe('private');
+    expect(tree.get('child')!.parentId).toBe('parent');
+    expect(allReachable(tree)).toBe(true);
+  });
+
+  it('a stray goes to its old ancestor only while that is in the same list', () => {
+    const tree = Tree.fromNodes([
+      node({ id: ROOT_ID, type: 'root', parentId: null, children: ['w'] }),
+      node({ ...windowNode('w'), parentId: ROOT_ID, children: ['a'], listId: 'main' }),
+      node({ ...tab('a'), parentId: 'w', children: [] }),
+      node({ ...tab('x'), parentId: 'gone', children: [] }),
+      node({ ...tab('y'), parentId: 'gone', children: [] }),
+    ]);
+    // Both hung below "gone", which hung below "a"; "x" was in another list.
+    tree.repair(new Map([['gone', 'a']]), new Map([['x', 'private']]));
+    expect(tree.get('y')!.parentId).toBe('a');
+    const holder = tree.get(tree.get('x')!.parentId!)!;
+    expect(holder.listId).toBe('private');
+    expect(holder.id).not.toBe('w');
+  });
+
+  it('a window or section of a known list goes to the top level in that list', () => {
+    const tree = Tree.fromNodes([
+      node({ id: ROOT_ID, type: 'root', parentId: null, children: [] }),
+      node({ ...windowNode('w'), parentId: 'gone', children: [] }),
+      node({ id: 's', type: 'separator', parentId: 'gone', children: [] }),
+    ]);
+    tree.heal(
+      new Map([
+        ['w', 'private'],
+        ['s', 'private'],
+      ]),
+    );
+    expect(tree.root.children).toEqual(['w', 's']);
+    expect(tree.get('w')!.listId).toBe('private');
+    expect(tree.get('s')!.listId).toBe('private');
+  });
+
   it('a sound tree is left as it is', () => {
     const tree = Tree.empty();
     tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);

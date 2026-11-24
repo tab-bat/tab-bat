@@ -1,5 +1,13 @@
 import { t } from '../i18n';
-import { isOpen, ROOT_ID, type NodeId, type RootNode, type TreeNode } from './types';
+import {
+  isOpen,
+  MAIN_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type RootNode,
+  type TreeNode,
+} from './types';
 
 export interface TreeChanges {
   upserts: TreeNode[];
@@ -9,6 +17,12 @@ export interface TreeChanges {
    * Putting these back undoes the changes.
    */
   previous: Map<NodeId, TreeNode | null>;
+  /**
+   * The list every node in `previous` was in before the changes, where it could be told.
+   * Undo needs it: a node it cannot hang back in its old place stays in that list, never
+   * in another one (a private entry must never fall into a stored list).
+   */
+  lists: Map<NodeId, ListId>;
 }
 
 /** Distributes Omit over the members of a union, so that `type` still discriminates. */
@@ -27,6 +41,7 @@ export class Tree {
   private readonly upserted = new Set<NodeId>();
   private readonly deleted = new Set<NodeId>();
   private readonly previous = new Map<NodeId, TreeNode | null>();
+  private readonly previousLists = new Map<NodeId, ListId>();
 
   private constructor() {}
 
@@ -180,19 +195,25 @@ export class Tree {
       upserts: [...this.upserted].map((id) => this.require(id)),
       deletes: [...this.deleted],
       previous: new Map(this.previous),
+      lists: new Map(this.previousLists),
     };
     this.upserted.clear();
     this.deleted.clear();
     this.previous.clear();
+    this.previousLists.clear();
     return changes;
   }
 
   /**
    * Puts nodes back the way `previous` describes: nodes that did not exist are removed,
    * all others get their earlier version. Later changes to the same nodes are lost, so the
-   * tree is repaired afterwards to stay consistent.
+   * tree is repaired afterwards to stay consistent; what it cannot put back in its old
+   * place stays in the list `lists` says it was in (see `TreeChanges.lists`).
    */
-  restore(previous: Map<NodeId, TreeNode | null>): void {
+  restore(
+    previous: Map<NodeId, TreeNode | null>,
+    lists: ReadonlyMap<NodeId, ListId> = new Map(),
+  ): void {
     // Where the nodes that go now hung, so that what is left below them finds a place.
     const lost = new Map<NodeId, NodeId | null>();
     for (const [id, node] of previous) {
@@ -207,7 +228,7 @@ export class Tree {
         this.replace(node);
       }
     }
-    this.repair(lost);
+    this.repair(lost, lists);
   }
 
   /**
@@ -215,9 +236,14 @@ export class Tree {
    * reached from the root. Never deletes and never throws: a node whose parent is
    * gone goes to its nearest ancestor still there (`lost`: where removed nodes hung), else
    * a window or section to the top level and anything else into a saved window "found
-   * again". Gives how many nodes it had to move.
+   * again". Never into another list: a node whose list is known (`lists`, by node id: the
+   * list it was in) goes only to an ancestor in that list, and otherwise to the top level or
+   * a "found again" window of that list. Gives how many nodes it had to move.
    */
-  repair(lost: ReadonlyMap<NodeId, NodeId | null> = new Map()): number {
+  repair(
+    lost: ReadonlyMap<NodeId, NodeId | null> = new Map(),
+    lists: ReadonlyMap<NodeId, ListId> = new Map(),
+  ): number {
     if (!this.nodes.has(ROOT_ID)) {
       this.replace({ id: ROOT_ID, type: 'root', parentId: null, children: [] });
     }
@@ -228,7 +254,9 @@ export class Tree {
       this.setChildren(node, [...new Set(children)]);
     }
     let moved = 0;
-    let rescue: NodeId | undefined;
+    /** The "found again" windows made here, one per list (undefined: list not known). */
+    const rescues = new Map<ListId | undefined, NodeId>();
+    const listHere = (id: NodeId) => this.listOfNode(id) ?? MAIN_LIST;
     const attach = (node: TreeNode, parentId: NodeId) => {
       const parent = this.require(parentId);
       // Taken out of the list of a parent that still names it (a cycle).
@@ -273,13 +301,25 @@ export class Tree {
         asked.add(ancestor);
         ancestor = lost.get(ancestor);
       }
+      // The list the stray part was in: told by the node itself, else by where it hung.
+      const list =
+        lists.get(top.id) ??
+        (top.parentId === ROOT_ID ? top.listId : undefined) ??
+        [...seen, ...asked].map((id) => lists.get(id)).find((id) => id !== undefined);
       let target: NodeId;
       if (top.type === 'window' || top.type === 'separator') target = ROOT_ID;
-      else if (ancestor != null && reachable.has(ancestor) && ancestor !== ROOT_ID) {
+      else if (
+        ancestor != null &&
+        reachable.has(ancestor) &&
+        ancestor !== ROOT_ID &&
+        (list === undefined || listHere(ancestor) === list)
+      ) {
         target = ancestor;
       } else {
+        let rescue = rescues.get(list);
         if (rescue === undefined || !this.nodes.has(rescue)) {
           rescue = crypto.randomUUID();
+          rescues.set(list, rescue);
           this.insert(
             {
               id: rescue,
@@ -287,6 +327,7 @@ export class Tree {
               chromeWindowId: null,
               createdAt: Date.now(),
               name: t.background.foundAgain,
+              ...(list !== undefined ? { listId: list } : {}),
             },
             ROOT_ID,
           );
@@ -294,14 +335,21 @@ export class Tree {
         target = rescue;
       }
       attach(top, target);
+      // On the top level it carries its list, so that nothing gives it another one.
+      if (target === ROOT_ID && list !== undefined && this.require(top.id).listId !== list) {
+        this.replace({ ...this.require(top.id), listId: list });
+      }
       moved++;
     }
     return moved;
   }
 
-  /** Hangs in what cannot be reached from the root after loading; how many it moved. */
-  heal(): number {
-    return this.repair();
+  /**
+   * Hangs in what cannot be reached from the root after loading; how many it moved.
+   * `lists`: the list of nodes whose list is known (see `repair`).
+   */
+  heal(lists: ReadonlyMap<NodeId, ListId> = new Map()): number {
+    return this.repair(new Map(), lists);
   }
 
   private setChildren(node: TreeNode, children: NodeId[]): void {
@@ -331,7 +379,25 @@ export class Tree {
 
   /** Keeps the first version of a node seen since the last `takeChanges`. */
   private remember(id: NodeId): void {
-    if (!this.previous.has(id)) this.previous.set(id, this.nodes.get(id) ?? null);
+    if (this.previous.has(id)) return;
+    this.previous.set(id, this.nodes.get(id) ?? null);
+    const list = this.listOfNode(id);
+    if (list !== undefined) this.previousLists.set(id, list);
+  }
+
+  /**
+   * The list of the entry on the top level a node is in, if it can be told; safe in a
+   * damaged tree (a cycle or a missing parent gives undefined).
+   */
+  private listOfNode(id: NodeId): ListId | undefined {
+    const seen = new Set<NodeId>();
+    let node = this.nodes.get(id);
+    while (node && node.parentId !== ROOT_ID) {
+      if (node.parentId === null || seen.has(node.id)) return undefined;
+      seen.add(node.id);
+      node = this.nodes.get(node.parentId);
+    }
+    return node?.listId;
   }
 }
 

@@ -4,6 +4,7 @@
  */
 import { t } from '../i18n';
 import type { BackupData, SealedList } from '../backup';
+import { normalizeNodes } from '../backup-check';
 import {
   fromBase64,
   keyFromPassphrase,
@@ -84,7 +85,7 @@ export async function openSealedList(
   const content = JSON.parse(
     await openText(key, entry.data, { context: `backup|${listId}` }),
   ) as SealedContent;
-  // Its shape checked; the nodes themselves are made sound with the rest.
+  // Its shape checked; the nodes themselves are made sound below.
   const isNode = (node: unknown) =>
     typeof node === 'object' &&
     node !== null &&
@@ -98,14 +99,30 @@ export async function openSealedList(
   ) {
     throw new Error(t.background.damaged);
   }
-  const tops = content.nodes.filter((node) => node.parentId === ROOT_ID).map((node) => node.id);
+  // Made sound on its own, so that an entry whose parent is missing stays in this list (in
+  // a "found again" window of it) and never falls into another one; every entry on its top
+  // level is in the list it was sealed for.
+  const sound = normalizeNodes([
+    {
+      id: ROOT_ID,
+      type: 'root',
+      parentId: null,
+      children: content.nodes.filter((node) => node.parentId === ROOT_ID).map((node) => node.id),
+    },
+    ...content.nodes.filter((node) => node.id !== ROOT_ID),
+  ]).nodes;
+  const tops = sound.find((node) => node.id === ROOT_ID)?.children ?? [];
+  const own = sound.flatMap((node) => {
+    if (node.id === ROOT_ID) return [];
+    return [node.parentId === ROOT_ID ? { ...node, listId } : node];
+  });
   const nodes = backup.nodes.map((node) =>
     node.id === ROOT_ID ? { ...node, children: [...node.children, ...tops] } : node,
   );
   const rest = (backup.sealed ?? []).filter((s) => s.listId !== listId);
   const result: BackupData = {
     ...backup,
-    nodes: [...nodes, ...content.nodes],
+    nodes: [...nodes, ...own],
     lists: [...(backup.lists ?? []), { ...content.list, private: true }],
   };
   if (rest.length > 0) result.sealed = rest;

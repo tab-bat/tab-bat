@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createBackup, type BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
+import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode } from '../tree/types';
@@ -446,6 +447,23 @@ describe('treeFromStore: the tree at the start', () => {
     expect(tree.root.children).toEqual(['w', 'p']);
     expect(privateNodes.map((n) => n.id)).toEqual(['p']);
     expect(healed).toBe(0);
+  });
+
+  it('a private node whose parent is gone stays in the private list', () => {
+    const tab = {
+      id: 't',
+      type: 'tab',
+      parentId: 'gone',
+      children: [],
+      chromeTabId: null,
+      url: 'https://secret.example',
+      title: 'Secret',
+      pinned: false,
+      active: false,
+    } as TreeNode;
+    const { tree, healed } = treeFromStore([root(['w']), windowNode('w', 'main')], [tab]);
+    expect(healed).toBe(1);
+    expect(listOf(tree.map, 't')).toBe(PRIVATE_LIST);
   });
 
   it('takes the stored node where the session has one of the same id', () => {

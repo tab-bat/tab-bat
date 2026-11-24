@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createBackup, parseBackup } from '../backup';
-import { generateKey } from '../sync/format';
+import { createBackup, parseBackup, soundBackup } from '../backup';
+import { generateKey, sealText } from '../sync/format';
+import { listOf } from '../tree/lists';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import {
   keyForPassphrase,
@@ -75,6 +76,32 @@ describe('private lists in backups', () => {
     expect(opened.sealed).toBeUndefined();
     expect(opened.nodes.find((n) => n.id === ROOT_ID)?.children).toEqual(['w1', 'w2']);
     expect(opened.lists).toContainEqual({ id: 'secret', name: 'Diary', private: true });
+  });
+
+  it('an entry of a sealed list whose parent is missing stays in that list', async () => {
+    const { key } = await generateKey();
+    const content = {
+      list: { id: 'secret', name: 'Diary' },
+      nodes: [
+        nodes[3],
+        nodes[4],
+        { ...nodes[4], id: 't3', parentId: 'gone', url: 'https://secret.example/stray' },
+      ],
+    };
+    const backup = {
+      ...createBackup(nodes.slice(0, 3), 1, [lists[0]!]),
+      sealed: [
+        {
+          listId: 'secret',
+          data: await sealText(key, JSON.stringify(content), 'backup|secret'),
+        },
+      ],
+    };
+    const opened = soundBackup(await openSealedList(backup, 'secret', key));
+    const byId = new Map(opened.nodes.map((n) => [n.id, n]));
+    expect(listOf(byId, 't3')).toBe('secret');
+    expect(listOf(byId, 't2')).toBe('secret');
+    expect(listOf(byId, 't1')).toBe('a');
   });
 
   it('without its key a private list is left out, never in the clear', async () => {
