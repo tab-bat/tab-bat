@@ -1,6 +1,6 @@
 # 0042. A removed device leaves a mark in place of its note
 
-Status: accepted; replaces how removing works in [0024](0024-devices.md)
+Status: accepted; reading a removed device's packs is replaced by [0047](0047-removed-device-packs-taken-in-not-claimed.md); replaces how removing works in [0024](0024-devices.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0016. Each device writes its own event log; merged with hybrid logical clocks
 
-Status: accepted
+Status: accepted; the merge order of a round is refined by [0048](0048-changes-here-before-changes-from-elsewhere.md)
 
 ## Context
 

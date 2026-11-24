@@ -1,6 +1,6 @@
 # 0039. No pack is passed over: waiting without exceptions, a bounded fallback
 
-Status: accepted; replaces the waiting rule of [0017](0017-packs-cursors-errors.md)
+Status: accepted; refined for removed devices by [0047](0047-removed-device-packs-taken-in-not-claimed.md); replaces the waiting rule of [0017](0017-packs-cursors-errors.md)
 
 ## Context
 
