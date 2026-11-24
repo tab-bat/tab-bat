@@ -9,6 +9,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Keep its tabs?" is no longer asked when a window of a private list that opens privately closes (it stays saved in that list), and keeping tabs no longer copies such a list's windows, or those of any other list, into a normal list.
 - An older backup or file that holds a list in the clear from before it became private no longer puts that list's entries into the default list when the list is not loaded on this device; they go only into that list.
 - The diagnostic log no longer holds the ids of private tabs brought back by undo, nor the id of a new tab group.
+- A window deleted on another device while it is open here no longer takes along, once it closes, a tab you put or moved into it in the meantime: the window stays with the tab, on every device. When such a window was changed on a third device in the meantime, which brings it back, closing it here no longer deletes it again everywhere.
 
 ## 0.48.9 – 2026-11-24
 

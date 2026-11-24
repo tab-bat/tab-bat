@@ -20,7 +20,15 @@ import {
 import { applyEvents, Clock, MAX_AHEAD_MS, type RoomEvent } from '../shared/crdt';
 import { Tree } from '../tree/tree';
 import {
-  isOpen,
+  closeInBrowser,
+  report,
+  runNothingLost,
+  seeds,
+  SHARED_LIST,
+  TIMEOUT,
+  type Layer,
+} from '../test/nothing-lost';
+import {
   PRIVATE_LIST,
   ROOT_ID,
   type NodeId,
@@ -80,19 +88,6 @@ class Device {
     // jumps over numbers (a place emptied, a new key).
     if (snapshotDue(this.record, 0)) {
       await writeSnapshots(this.record, this.places, this.seal, this.record.seq);
-    }
-  }
-}
-
-function closeInBrowser(tree: Tree, close: { windows: number[]; tabs: number[] }) {
-  for (const node of [...tree.all()]) {
-    const closes =
-      (node.type === 'window' && close.windows.includes(node.chromeWindowId!)) ||
-      (node.type === 'tab' && close.tabs.includes(node.chromeTabId!));
-    if (!closes) continue;
-    for (const shut of [node, ...tree.descendantsOf(node.id)]) {
-      if (shut.type === 'window') tree.update(shut.id, { chromeWindowId: null } as never);
-      if (shut.type === 'tab') tree.update(shut.id, { chromeTabId: null } as never);
     }
   }
 }
@@ -432,159 +427,78 @@ describe('a new key for a list', () => {
   });
 });
 
+/**
+ * A list's record on each device in the "nothing lost" harness: a folder that a sync program
+ * copies between the devices and a shared place that fails now and then, rounds as the sync
+ * runs them, snapshots when due (and now and then besides), and tidying up after them.
+ */
+const records: Layer = {
+  name: 'record',
+  list: SHARED_LIST,
+  ownLists: true,
+  open: true,
+  places: true,
+  create(name, world) {
+    let tree = Tree.empty();
+    let record = newListRecord(SHARED_LIST, name);
+    const gone = new Set<string>();
+    const places: Place[] = [
+      { id: 'folder', log: new FileLog(world.folder.copy(name)) },
+      { id: 'dav', log: new FileLog(world.dav) },
+    ];
+    // A place that fails is left out of the round; the others go on.
+    const skip = () => undefined;
+    return Promise.resolve({
+      name,
+      get tree() {
+        return tree;
+      },
+      async round() {
+        const clock = clockFor(record);
+        const pulled = await pull(record, places, plain, clock, undefined, skip, gone);
+        const { applied, events } = exchange(record, tree, clock, pulled);
+        if (applied) closeInBrowser(tree, applied.close);
+        await push(record, places, plain, events, undefined, skip);
+        if (snapshotDue(record, Date.now()) || world.rng.chance(0.15)) {
+          try {
+            await writeSnapshots(record, places, plain, Date.now());
+            await pruneCovered(SHARED_LIST, places, [...world.members], plain);
+          } catch {
+            // ignore: a place that is down: snapshots and tidying up wait for the next round.
+          }
+        }
+      },
+      record: () => Promise.resolve(record),
+      save: () => Promise.resolve(structuredClone({ nodes: [...tree.all()], record })),
+      restore(saved) {
+        const old = structuredClone(saved as { nodes: TreeNode[]; record: ListRecord });
+        tree = Tree.fromNodes(old.nodes);
+        record = old.record;
+        return Promise.resolve();
+      },
+      removed(member) {
+        gone.add(member);
+        return Promise.resolve();
+      },
+    });
+  },
+  openPack: (data) => plain.open(data),
+};
+
+describe('nothing lost', () => {
+  for (const seed of seeds([1, 7, 42, 99, 123, 512, 2026, 31337])) {
+    it(
+      `devices agree and lack nothing, whatever the places do (seed ${seed})`,
+      async () => {
+        const outcome = await runNothingLost(records, { seed });
+        expect(outcome.problems, report(outcome)).toEqual([]);
+      },
+      TIMEOUT,
+    );
+  }
+});
+
 describe('snapshots', () => {
-  /** A seeded random number, so that a failing run can be repeated. */
-  const seeded = (seed: number) => () => {
-    seed = (seed * 1103515245 + 12345) % 2 ** 31;
-    return seed / 2 ** 31;
-  };
-
-  /** What was made, and what a device deleted on purpose (with what was below it there). */
-  interface Made {
-    n: number;
-    made: Set<NodeId>;
-    removed: Set<NodeId>;
-  }
-
-  /**
-   * One random change on a device's list: a tab added (open, if the window is open there),
-   * renamed, moved or deleted.
-   */
-  function change(device: Device, random: () => number, counter: Made) {
-    const view = listView(device.tree, 's');
-    const tabs = [...view.values()].filter((n) => n.type === 'tab');
-    const pick = random();
-    if (tabs.length === 0 || pick < 0.4) {
-      const id = `r${counter.n++}`;
-      counter.made.add(id);
-      const open = isOpen(device.tree.require('w')) && random() < 0.5;
-      device.tree.insert({ ...tab(id), chromeTabId: open ? counter.n : null }, 'w');
-    } else if (pick < 0.65) {
-      const t = tabs[Math.floor(random() * tabs.length)]!;
-      device.tree.update(t.id, { title: `t${counter.n++}` } as never);
-    } else if (pick < 0.85 && tabs.length > 1) {
-      const [a, b] = [
-        tabs[Math.floor(random() * tabs.length)]!,
-        tabs[Math.floor(random() * tabs.length)]!,
-      ];
-      if (a.id !== b.id && !device.tree.descendantsOf(a.id).some((n) => n.id === b.id)) {
-        device.tree.move(a.id, b.id);
-      }
-    } else {
-      const id = tabs[Math.floor(random() * tabs.length)]!.id;
-      counter.removed.add(id);
-      for (const below of device.tree.descendantsOf(id)) counter.removed.add(below.id);
-      device.tree.remove(id);
-    }
-  }
-
-  const seeds = [1, 7, 42, 99, 123, 512, 2026, 31337].map((seed) => [seed, true] as const);
-  for (const [seed, snap] of [...seeds, [42, false] as const]) {
-    it(`a new device from a snapshot has what all events give (seed ${seed}${snap ? '' : ', no snapshots'})`, async () => {
-      const random = seeded(seed);
-      const store = new MemoryStore();
-      const places = [{ id: 'dav', log: new FileLog(store) }];
-      const a = new Device('a', places);
-      const b = new Device('b', places);
-      a.tree.insert(
-        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
-        ROOT_ID,
-      );
-      await a.round();
-      await b.round();
-      // Open on B: what is deleted elsewhere closes there, and nothing else goes with it.
-      if (seed % 2 === 1) b.tree.update('w', { chromeWindowId: 1 } as never);
-      const counter: Made = { n: 0, made: new Set(), removed: new Set() };
-      for (let round = 0; round < 40; round++) {
-        const first = random() < 0.5 ? a : b;
-        change(first, random, counter);
-        // Often the other device changes something too before they meet.
-        if (random() < 0.5) change(first === a ? b : a, random, counter);
-        await a.round();
-        await b.round();
-        if (snap && round % 8 === 7) {
-          // Both write snapshots, and what both have goes.
-          for (const device of [a, b]) {
-            await writeSnapshots(device.record, places, device.seal, round);
-          }
-          await pruneCovered('s', places, ['a', 'b']);
-        }
-      }
-      await a.round();
-      await b.round();
-      const before = [...store.files.keys()].filter((k) => k.includes('/events/')).length;
-      const c = new Device('c', places);
-      await c.round();
-      const shapeOf = (device: Device) => shape(listView(device.tree, 's'), 'w');
-      expect(shapeOf(c)).toEqual(shapeOf(a));
-      expect(shapeOf(b)).toEqual(shapeOf(a));
-      // Nothing made and never deleted on purpose is missing.
-      for (const device of [a, b, c]) {
-        const lost = [...counter.made].filter(
-          (id) => !counter.removed.has(id) && !device.tree.get(id),
-        );
-        expect(lost).toEqual([]);
-      }
-      // Something was cleaned up, and each device's newest pack is still there.
-      if (snap) expect(before).toBeLessThan(a.record.seq + b.record.seq);
-      for (const member of ['a', 'b']) {
-        expect([...store.files.keys()].some((k) => k.includes(`/events/${member}/`))).toBe(true);
-      }
-    });
-  }
-
-  for (const seed of [3, 17, 64, 255]) {
-    it(`a device removed in between: one reading later lacks nothing (seed ${seed})`, async () => {
-      const random = seeded(seed);
-      const store = new MemoryStore();
-      const places = [{ id: 'dav', log: new FileLog(store) }];
-      const [a, b, d] = ['a', 'b', 'd'].map((name) => new Device(name, places)) as [
-        Device,
-        Device,
-        Device,
-      ];
-      a.tree.insert(
-        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
-        ROOT_ID,
-      );
-      let devices = [a, b, d];
-      for (const device of devices) await device.round();
-      const counter: Made = { n: 0, made: new Set(), removed: new Set() };
-      for (let round = 0; round < 30; round++) {
-        change(devices[Math.floor(random() * devices.length)]!, random, counter);
-        for (const device of devices) await device.round();
-        if (round % 6 === 5) {
-          for (const device of devices) {
-            await writeSnapshots(device.record, places, device.seal, round);
-          }
-          await pruneCovered(
-            's',
-            places,
-            devices.map((device) => device.record.member),
-          );
-        }
-        // D is removed: it writes nothing more, nobody waits for it or counts it for tidying.
-        if (round === 14) {
-          devices = [a, b];
-          for (const device of devices) device.gone = new Set(['d']);
-        }
-      }
-      for (const device of devices) await device.round();
-      const c = new Device('c', places);
-      c.gone = new Set(['d']);
-      await c.round();
-      const shapeOf = (device: Device) => shape(listView(device.tree, 's'), 'w');
-      expect(shapeOf(c)).toEqual(shapeOf(a));
-      expect(shapeOf(b)).toEqual(shapeOf(a));
-      for (const device of [a, b, c]) {
-        const lost = [...counter.made].filter(
-          (id) => !counter.removed.has(id) && !device.tree.get(id),
-        );
-        expect(lost).toEqual([]);
-      }
-    });
-  }
-
   it('a device without a snapshot keeps every event', async () => {
     const store = new MemoryStore();
     const places = [{ id: 'dav', log: new FileLog(store) }];
@@ -1109,6 +1023,75 @@ describe('deleted there, still open here', () => {
     expect(b.record.pending).toEqual([]);
     await a.round();
     expect(shape(listView(a.tree, 's'))).toEqual([]);
+  });
+
+  it('brought back elsewhere while it waited: it stays, and no deletion goes out', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: 'folder', log: new FileLog(folder) }];
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => new Device(name, places)) as [
+      Device,
+      Device,
+      Device,
+    ];
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1'), 'w');
+    for (const device of [a, b, c]) await device.round();
+    b.tree.update('w', { chromeWindowId: 5 } as never);
+    await b.round();
+    a.tree.remove('w');
+    await a.round();
+    // B takes the deletion in, and the browser closes the window.
+    await b.round();
+    expect(b.record.pending).toContain('w');
+    b.tree.update('w', { chromeWindowId: null } as never);
+    // C has not seen the deletion and names the window: a later change brings it back.
+    c.tree.update('w', { name: 'Kept' } as never);
+    await c.round();
+    await b.round();
+    for (const device of [a, c, b, a, c]) await device.round();
+    for (const device of [a, b, c]) {
+      expect(device.tree.get('w'), device.record.member).toBeDefined();
+    }
+  });
+
+  it('what was put into it meanwhile is not removed with it', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: 'folder', log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      ROOT_ID,
+    );
+    a.tree.insert(
+      { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1'), 'w');
+    a.tree.insert(tab('kept'), 'v');
+    await a.round();
+    await b.round();
+    b.tree.update('w', { chromeWindowId: 5 } as never);
+    await b.round();
+    a.tree.remove('w');
+    await a.round();
+    // B takes the deletion in: W waits until the browser closed it, and the browser does.
+    await b.round();
+    expect(b.record.pending).toContain('w');
+    b.tree.update('w', { chromeWindowId: null } as never);
+    // Meanwhile the user puts a new tab and one from elsewhere into the closed window.
+    b.tree.insert(tab('new'), 'w');
+    b.tree.move('kept', 'w');
+    await b.round();
+    await a.round();
+    for (const device of [a, b]) {
+      expect(device.tree.get('new')?.parentId).toBe('w');
+      expect(device.tree.get('kept')?.parentId).toBe('w');
+    }
+    expect(shape(listView(a.tree, 's'))).toEqual(shape(listView(b.tree, 's')));
   });
 });
 

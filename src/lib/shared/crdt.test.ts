@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type NodeId, type TabNode, type TreeNode, type WindowNode } from '../tree/types';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
 import { isRoomEvent } from '../guards';
 import {
   aheadOf,
@@ -15,47 +15,10 @@ import {
   type Projection,
   type RoomEvent,
   type RoomState,
-  type SharedNode,
   lastChange,
 } from './crdt';
 import { applyShared } from './apply';
-
-/** A small seeded random generator, so that a failing run can be repeated. */
-function random(seed: number) {
-  let a = seed >>> 0;
-  const next = () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    next,
-    int: (n: number) => Math.floor(next() * n),
-    pick<T>(list: readonly T[]): T {
-      return list[Math.floor(next() * list.length)]!;
-    },
-    shuffle<T>(list: T[]): T[] {
-      const copy = [...list];
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(next() * (i + 1));
-        [copy[i], copy[j]] = [copy[j]!, copy[i]!];
-      }
-      return copy;
-    },
-  };
-}
-
-/** The shared part of a tree, to compare trees from different computers. */
-function shape(nodes: ReadonlyMap<NodeId, SharedNode>) {
-  const known = projections(nodes);
-  return Object.fromEntries(
-    [...nodes.keys()]
-      .sort()
-      .map((id) => [id, { children: nodes.get(id)!.children, ...known.get(id)?.fields }]),
-  );
-}
+import { LONG, report, runNothingLost, seeds, TIMEOUT, type Layer } from '../test/nothing-lost';
 
 /** One computer: its own tree, what it last agreed on, its clock, its copy of the state. */
 class Member {
@@ -84,6 +47,32 @@ class Member {
     this.known = projections(shared);
   }
 }
+
+/**
+ * The merge alone in the "nothing lost" harness: each computer records its changes and takes
+ * in what reached it, packs handed over directly (late, twice, out of order).
+ */
+const merging: Layer = {
+  name: 'merge',
+  list: MAIN_LIST,
+  ownLists: false,
+  open: false,
+  places: false,
+  create(name, world) {
+    const member = new Member(name, () => Date.now());
+    return Promise.resolve({
+      name,
+      get tree() {
+        return member.tree;
+      },
+      round() {
+        world.bus.send(name, member.record());
+        member.catchUp(world.bus.receive(name, world.settling).flat());
+        return Promise.resolve();
+      },
+    });
+  },
+};
 
 const tab = (id: string) => ({
   id,
@@ -183,75 +172,15 @@ describe('room events', () => {
     expect(materialize(state).get('n')!.text).toBe('still there');
   });
 
-  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
-    it(`brings three computers to the same tree, whatever the order (run ${seed})`, () => {
-      const r = random(seed);
-      let wall = 1;
-      const members = ['a', 'b', 'c'].map((name) => new Member(name, () => wall));
-      const sent: RoomEvent[] = [];
-      let counter = 0;
-      const created = new Set<NodeId>();
-      const deleted = new Set<NodeId>();
-
-      for (let step = 0; step < 80; step++) {
-        wall += r.int(3);
-        const m = r.pick(members);
-        // Sometimes a computer catches up first, sometimes it works on an old state.
-        if (r.next() < 0.4) m.catchUp(r.shuffle(sent));
-        const nodes = [...m.tree.all()].filter((n) => n.id !== ROOT_ID);
-        const containers = [
-          m.tree.root,
-          ...nodes.filter((n) => n.type === 'window' || n.type === 'tab'),
-        ];
-        const op = r.int(5);
-        if (op <= 1 || nodes.length < 3) {
-          const id = `n${counter++}`;
-          const parent = r.pick(containers);
-          const index = r.int(parent.children.length + 1);
-          if (parent.id === ROOT_ID) {
-            m.tree.insert(
-              { id, type: 'window', chromeWindowId: null, createdAt: wall },
-              ROOT_ID,
-              index,
-            );
-          } else {
-            m.tree.insert(tab(id), parent.id, index);
-          }
-          created.add(id);
-        } else if (op === 2) {
-          const node = r.pick(nodes);
-          if (node.type === 'window') m.tree.update<WindowNode>(node.id, { name: `w${step}` });
-          else if (node.type === 'tab') m.tree.update<TabNode>(node.id, { title: `t${step}` });
-        } else if (op === 3) {
-          const node = r.pick(nodes);
-          const target = r.pick(containers);
-          const inside =
-            target.id === node.id || m.tree.descendantsOf(node.id).some((d) => d.id === target.id);
-          if (!inside && (node.type !== 'window') === (target.id !== ROOT_ID)) {
-            m.tree.move(node.id, target.id, r.int(target.children.length + 1));
-          }
-        } else {
-          const node = r.pick(nodes);
-          for (const d of [node, ...m.tree.descendantsOf(node.id)]) deleted.add(d.id);
-          m.tree.remove(node.id);
-        }
-        sent.push(...m.record());
-      }
-
-      // Everyone gets everything, in its own order, some events twice.
-      const trees = members.map(() => {
-        const state = emptyState();
-        applyEvents(state, r.shuffle([...sent, ...sent.slice(0, r.int(sent.length))]));
-        return materialize(state);
-      });
-      for (const tree of trees.slice(1)) expect(shape(tree)).toEqual(shape(trees[0]!));
-      // Nothing created and never deleted is lost.
-      for (const id of created) if (!deleted.has(id)) expect(trees[0]!.has(id), id).toBe(true);
-      // And a computer that takes everything in sees exactly that tree.
-      const last = members[0]!;
-      last.catchUp(sent);
-      expect(shape(materialize(last.state))).toEqual(shape(trees[0]!));
-    });
+  for (const seed of seeds([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])) {
+    it(
+      `brings every computer to the same tree, nothing lost, whatever the order (seed ${seed})`,
+      async () => {
+        const outcome = await runNothingLost(merging, { seed, steps: LONG ? 300 : 80 });
+        expect(outcome.problems, report(outcome)).toEqual([]);
+      },
+      TIMEOUT,
+    );
   }
 });
 
