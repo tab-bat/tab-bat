@@ -85,6 +85,20 @@ export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: numbe
   return lists.map((l, i) => (i === index ? next : l));
 }
 
+/** How many windows an archive size keeps: a negative or missing size keeps all. */
+const archiveKeeps = (size: number | undefined) =>
+  size === undefined || size < 0 ? Infinity : size;
+
+/** The lists whose archive keeps fewer windows after than before (a new list shrinks none). */
+export function shrunkArchives(before: readonly ListInfo[], after: readonly ListInfo[]): ListId[] {
+  return after.flatMap((list) => {
+    const old = before.find((l) => l.id === list.id);
+    return old !== undefined && archiveKeeps(list.archiveSize) < archiveKeeps(old.archiveSize)
+      ? [list.id]
+      : [];
+  });
+}
+
 /** Whether a list's windows are private windows: the private windows, or such a list. */
 export function opensPrivately(
   lists: readonly ListInfo[],

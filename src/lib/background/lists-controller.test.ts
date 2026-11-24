@@ -601,3 +601,112 @@ describe('lists controller: a failed write of a list going in or out of the tree
     expect(JSON.stringify(await t.store.getBackup(backups[0]!.id))).toContain('work-saved');
   });
 });
+
+describe('lists controller: a smaller archive', () => {
+  const one: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archiveSize: 50, updatedAt: 1 }];
+  type Setup = Awaited<ReturnType<typeof setup>>;
+
+  /** Archived windows w1 (oldest) to wN, each with a tab. */
+  async function withArchive(t: Setup, count: number) {
+    await t.step(async () => {
+      const tree = t.sync().tree;
+      for (let i = 1; i <= count; i++) {
+        tree.insert(
+          { id: `w${i}`, type: 'window', chromeWindowId: null, createdAt: 0, archivedAt: i },
+          ROOT_ID,
+        );
+        tree.insert(
+          {
+            id: `w${i}-tab`,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://example.com/${i}`,
+            title: '',
+            pinned: false,
+            active: false,
+          },
+          `w${i}`,
+        );
+      }
+    });
+  }
+
+  const archived = (t: Setup) =>
+    t
+      .sync()
+      .tree.childrenOf(ROOT_ID)
+      .filter((n) => (n as WindowNode).archivedAt !== undefined)
+      .map((n) => n.id);
+
+  const pinnedBackups = async (t: Setup) =>
+    (await t.store.listBackups()).filter((b) => b.pinnedUntil !== undefined);
+
+  it('made here: a pinned backup first, then the oldest go, as one step to undo', async () => {
+    const t = await setup(one);
+    await withArchive(t, 5);
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-edit',
+      edit: { kind: 'archive', listId: MAIN_LIST, size: 2 },
+    });
+    expect(reply.ok).toBe(true);
+    await t.settle();
+    expect(archived(t)).toEqual(['w4', 'w5']);
+    expect(await pinnedBackups(t)).toHaveLength(1);
+    expect(t.commit.latest('undo')?.label).toBe('Archive made smaller');
+  });
+
+  it('made here, the backup fails: nothing is deleted and the size stays', async () => {
+    const t = await setup(one);
+    await withArchive(t, 5);
+    vi.spyOn(t.store, 'addBackup').mockRejectedValue(new Error('quota'));
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-edit',
+      edit: { kind: 'archive', listId: MAIN_LIST, size: 2 },
+    });
+    expect(reply.ok).toBe(false);
+    await t.settle();
+    expect(archived(t)).toHaveLength(5);
+    expect(t.ctl.lists[0]!.archiveSize).toBe(50);
+    // Nor does the next closed window delete them.
+    await t.step(async () => {
+      const tab = { id: 90, windowId: 9, url: 'https://example.com/9', title: '' };
+      t.sync().syncWindow({ id: 9, tabs: [{ ...tab, pinned: false, active: true }] });
+      t.sync().windowRemoved(9);
+      t.sync().finishPendingClosings();
+    });
+    expect(archived(t)).toHaveLength(6);
+  });
+
+  it('from another device: a pinned backup first, then the oldest go, as one step to undo', async () => {
+    const t = await setup(one);
+    await withArchive(t, 5);
+    await t.ctl.setLists([{ ...one[0]!, archiveSize: 2, updatedAt: 2 }]);
+    await t.settle();
+    expect(archived(t)).toEqual(['w4', 'w5']);
+    expect(await pinnedBackups(t)).toHaveLength(1);
+    expect(t.commit.latest('undo')?.label).toBe('Archive made smaller');
+  });
+
+  it('from another device, the backup fails: nothing is deleted and the list keeps its size', async () => {
+    const t = await setup(one);
+    await withArchive(t, 5);
+    vi.spyOn(t.store, 'addBackup').mockRejectedValue(new Error('quota'));
+    await t.ctl.setLists([{ ...one[0]!, archiveSize: 2, updatedAt: 2 }]);
+    await t.settle();
+    expect(archived(t)).toHaveLength(5);
+    // Back to the size before, newer than the change from elsewhere, so that it goes out.
+    expect(t.ctl.lists[0]!.archiveSize).toBe(50);
+    expect(t.ctl.lists[0]!.updatedAt).toBeGreaterThan(2);
+    expect(t.values.lists[0]!.archiveSize).toBe(50);
+    expect(t.messages.some((m) => m.type === 'notice')).toBe(true);
+  });
+
+  it('a change of the lists that shrinks no archive deletes nothing', async () => {
+    const t = await setup([{ ...one[0]!, archiveSize: 2 }]);
+    // More than the size, as after undoing a smaller archive.
+    await withArchive(t, 5);
+    await t.ctl.setLists([{ ...one[0]!, archiveSize: 2, name: 'Renamed', updatedAt: 2 }]);
+    await t.settle();
+    expect(archived(t)).toHaveLength(5);
+  });
+});
