@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeLists, type ListMeta } from './registry';
+import { keepUndeleted, mergeLists, type ListMeta } from './registry';
 
 const meta = (
   id: string,
@@ -162,5 +162,32 @@ describe('a new key here', () => {
     );
     expect(merged.deleteHere).toEqual([]);
     expect(merged.write).toEqual([{ id: 'a', name: 'Secret', updatedAt: 9, private: true }]);
+  });
+});
+
+describe('a deletion from elsewhere that failed here', () => {
+  const local = [
+    { id: 'a', name: 'A' },
+    { id: 'gone', name: 'Gone', private: true },
+    { id: 'b', name: 'B' },
+  ];
+
+  it('keeps the list as it was, at its place, next to the merged ones', () => {
+    const merged = [
+      { id: 'a', name: 'A renamed', updatedAt: 2 },
+      { id: 'b', name: 'B' },
+      { id: 'new', name: 'New' },
+    ];
+    expect(keepUndeleted(merged, local, new Set(['gone']))).toEqual([
+      { id: 'a', name: 'A renamed', updatedAt: 2 },
+      { id: 'gone', name: 'Gone', private: true },
+      { id: 'b', name: 'B' },
+      { id: 'new', name: 'New' },
+    ]);
+  });
+
+  it('changes nothing when every deletion went through', () => {
+    const merged = [{ id: 'a', name: 'A' }];
+    expect(keepUndeleted(merged, local, new Set())).toEqual(merged);
   });
 });

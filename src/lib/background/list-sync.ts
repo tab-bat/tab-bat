@@ -11,7 +11,7 @@ import type { RoomMirror } from '../shared/mirror';
 import type { Applied } from '../shared/apply';
 import { listFolder } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
-import { mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
+import { keepUndeleted, mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
 import type { ListActivity } from '../lists/usage';
 import {
   lastWriteSetting,
@@ -70,7 +70,10 @@ export interface ListSyncDeps {
   setLists: (lists: ListInfo[]) => Promise<void>;
   statusOf: (id: ListId) => ListStatus;
   setStatus: (id: ListId, status: ListStatus) => Promise<void>;
-  /** Deletes a list here that was deleted elsewhere. */
+  /**
+   * Deletes a list here that was deleted elsewhere. Rejects when it could not (the backup
+   * before it failed, the last list): the list then stays as it is and is tried again.
+   */
   deleteHere: (id: ListId) => Promise<void>;
   /** Lists whose key changed here (made private, new key, public again), not yet out. */
   rekeyed: () => Promise<ListId[]>;
@@ -437,16 +440,31 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (JSON.stringify(merged.locked) !== JSON.stringify(await lockedListsSetting.getValue())) {
       await lockedListsSetting.setValue(merged.locked);
     }
+    const local = deps.lists();
+    const notDeleted = new Set<ListId>();
     for (const id of merged.deleteHere) {
       const name = deps.lists().find((list) => list.id === id)?.name ?? '';
-      await deps.deleteHere(id);
+      try {
+        await deps.deleteHere(id);
+      } catch (error) {
+        // Not deleted here: the list, its record and its entries stay as they are, and the
+        // next round tries again. Dropping it anyway would leave its entries without a list,
+        // and they would be taken into another one (a private list's into a normal one).
+        notDeleted.add(id);
+        deps.log('list-delete-failed', {
+          list: id,
+          message: error instanceof Error ? error.name : 'error',
+        });
+        continue;
+      }
       deps.onDeletedElsewhere?.(name, metas.get(id)?.deletedBy);
       await recordDb.forget(id);
       records.delete(id);
       passive.delete(id);
     }
-    if (JSON.stringify(merged.lists) !== JSON.stringify(deps.lists())) {
-      await deps.setLists(merged.lists);
+    const listsNow = keepUndeleted(merged.lists, local, notDeleted);
+    if (JSON.stringify(listsNow) !== JSON.stringify(deps.lists())) {
+      await deps.setLists(listsNow);
     }
     // A list from elsewhere is read only here until it is switched on.
     for (const id of merged.arrived) await deps.setStatus(id, 'passive');

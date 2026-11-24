@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { ToViewMessage } from '../messages';
@@ -258,6 +258,33 @@ describe('lists controller: private windows never into a normal list', () => {
     expect((await t.stored()).has('incognito')).toBe(false);
   });
 
+  it('a deletion that fails leaves the list as it was, entries included', async () => {
+    const t = await setup(lists);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'open', SECRET, 5);
+      addWindow(t.sync().tree, 'saved', SECRET, null);
+    });
+    vi.spyOn(t.store, 'addBackup').mockRejectedValueOnce(new Error('quota'));
+    await expect(t.step(() => t.ctl.deleteList(SECRET))).rejects.toThrow('quota');
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST, SECRET]);
+    expect(listOfNode(t.sync(), 'open')).toBe(SECRET);
+    expect(listOfNode(t.sync(), 'saved')).toBe(SECRET);
+  });
+
+  it('a parked list whose deletion failed is still taken out of the database when tried again', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'saved', SECRET, null));
+    t.values.status = { [SECRET]: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    expect((await t.store.loadParked()).map((p) => p.listId)).toEqual([SECRET]);
+    vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
+    await expect(t.step(() => t.ctl.deleteList(SECRET))).rejects.toThrow('blocked');
+    await t.step(() => t.ctl.deleteList(SECRET));
+    expect(await t.store.loadParked()).toEqual([]);
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+  });
+
   it('the last list is never deleted', async () => {
     const t = await setup([{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
     await expect(t.ctl.deleteList(MAIN_LIST)).rejects.toThrow();
@@ -356,7 +383,7 @@ describe('lists controller: leaving a list during a sync round', () => {
       setLists: (value) => t.ctl.setLists(value),
       statusOf: (id) => t.ctl.statusOf(id),
       setStatus: (id, value) => t.ctl.setStatus(id, value),
-      deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)).catch(() => undefined),
+      deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),

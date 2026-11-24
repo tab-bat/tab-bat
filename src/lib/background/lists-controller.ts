@@ -420,10 +420,11 @@ export class ListsController {
     if (rest.length === 0) throw new Error(t.background.lastList);
     await commit.backup({ pinned: true });
     if (this.parked.has(listId)) {
-      this.parked.delete(listId);
       await this.deps
         .store()
         .saveWithParked(commit.storable(commit.takeAndShow()), undefined, listId);
+      // Only once it is gone from the database: if that fails, the list stays parked here.
+      this.parked.delete(listId);
     }
     const target =
       rest.find((l) => l.id === this.defaultList && this.statusOf(l.id) === 'active')?.id ??
