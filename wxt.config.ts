@@ -62,6 +62,8 @@ export default defineConfig({
       '.claude/**',
       'server/**',
       'tickets/**',
+      // Reports of npm run coverage; ignored by git.
+      'coverage/**',
       'CLAUDE.md',
       '**/*.sqlite*',
       '**/.env*',

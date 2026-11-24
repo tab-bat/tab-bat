@@ -5,3 +5,4 @@ test
 *.config.js
 tsconfig.json
 .prettier*
+coverage

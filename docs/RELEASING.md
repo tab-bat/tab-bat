@@ -7,7 +7,7 @@ Every version bump goes through these steps, in this order. Versions before 1.0.
 All of them must pass:
 
 ```bash
-npx vitest run
+npm run coverage       # unit tests with the coverage floors
 npx tsc --noEmit -p .
 npm run check          # svelte-check
 npm run lint           # ESLint, type-aware for src/
@@ -24,14 +24,22 @@ npm run test:browser   # builds Chrome, then runs tests/browser/*.test.mjs headl
 When the server changed:
 
 ```bash
-cd server && npm test
+cd server && npm test   # with the server's coverage floors
 ```
 
 and set `version` in `server/package.json` (and its lockfile) to the release that changes it, so that a server can be told from an older one.
 
+Last, the coverage of the files changed since the last release (it reads the reports of `npm run coverage` and of the server's tests):
+
+```bash
+node scripts/check-coverage.mjs --base <commit of the last release>
+```
+
+It fails when a new or changed file is below 90 % of lines or 80 % of branches, unless a changed file keeps its numbers in `coverage-baseline.json` and covers the lines it changes; when numbers rose, it asks for `--update-baseline` and a commit of the baseline.
+
 ## 2. Review the change against the checklist
 
-Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: help, info texts, feature description, store and website texts, tests, data loss, private data, security, Firefox. Decide which changes are worth a line in the "what's new" notes for users.
+Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: interruptions, awaits, failures, deleting, lists, sinks, data from outside, other participants, browsers, tests and the coverage of the changed files, siblings of fixes, help and texts, store and website texts, records. Decide which changes are worth a line in the "what's new" notes for users.
 
 ## 3. Version and lockfile
 

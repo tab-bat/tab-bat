@@ -1,0 +1,158 @@
+{
+  "server/src/cli.ts": {
+    "lines": 34.86,
+    "branches": 18.18
+  },
+  "server/src/main.ts": {
+    "lines": 90.38,
+    "branches": 25
+  },
+  "src/entrypoints/options/time.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/entrypoints/tree/context-menu-items.ts": {
+    "lines": 58.64,
+    "branches": 61.75
+  },
+  "src/entrypoints/tree/keyboard.ts": {
+    "lines": 34.29,
+    "branches": 30.95
+  },
+  "src/entrypoints/tree/tree-client.svelte.ts": {
+    "lines": 21.88,
+    "branches": 13.2
+  },
+  "src/lib/background/browser-actions.ts": {
+    "lines": 33.51,
+    "branches": 25.58
+  },
+  "src/lib/background/browser-events.ts": {
+    "lines": 76.08,
+    "branches": 58.06
+  },
+  "src/lib/background/browser-io.ts": {
+    "lines": 33.33,
+    "branches": 46.66
+  },
+  "src/lib/background/browser-read.ts": {
+    "lines": 100,
+    "branches": 73.33
+  },
+  "src/lib/background/download-backup.ts": {
+    "lines": 89.36,
+    "branches": 65.62
+  },
+  "src/lib/background/lists-controller.ts": {
+    "lines": 81.81,
+    "branches": 69.67
+  },
+  "src/lib/background/omnibox.ts": {
+    "lines": 75,
+    "branches": 79.16
+  },
+  "src/lib/background/private-windows-controller.ts": {
+    "lines": 44.64,
+    "branches": 38.38
+  },
+  "src/lib/background/sync-engine.ts": {
+    "lines": 87.83,
+    "branches": 84.31
+  },
+  "src/lib/background/view-messages.ts": {
+    "lines": 18.72,
+    "branches": 13.36
+  },
+  "src/lib/download.ts": {
+    "lines": 22.22,
+    "branches": 100
+  },
+  "src/lib/favicon.ts": {
+    "lines": 33.76,
+    "branches": 42.85
+  },
+  "src/lib/i18n/define.ts": {
+    "lines": 16.66,
+    "branches": 25
+  },
+  "src/lib/i18n/locale.ts": {
+    "lines": 91.66,
+    "branches": 60
+  },
+  "src/lib/language.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/lib/lists/sealed-backup.ts": {
+    "lines": 98.63,
+    "branches": 73.13
+  },
+  "src/lib/local-build.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/lib/options-link.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/lib/placeholder.ts": {
+    "lines": 100,
+    "branches": 75
+  },
+  "src/lib/platform.ts": {
+    "lines": 100,
+    "branches": 75
+  },
+  "src/lib/side-panel.ts": {
+    "lines": 28.57,
+    "branches": 0
+  },
+  "src/lib/storage/read.ts": {
+    "lines": 87.5,
+    "branches": 100
+  },
+  "src/lib/sync/badge.ts": {
+    "lines": 53.33,
+    "branches": 60
+  },
+  "src/lib/sync/store.ts": {
+    "lines": 70,
+    "branches": 75
+  },
+  "src/lib/theme.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/lib/tree-keys.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/lib/tree-window.ts": {
+    "lines": 84.9,
+    "branches": 63.63
+  },
+  "src/lib/tree/filter.ts": {
+    "lines": 90.32,
+    "branches": 77.61
+  },
+  "src/lib/tree/markdown.ts": {
+    "lines": 85.36,
+    "branches": 66.95
+  },
+  "src/lib/tree/remote-copy.ts": {
+    "lines": 100,
+    "branches": 66.66
+  },
+  "src/lib/tree/share-code.ts": {
+    "lines": 100,
+    "branches": 78.37
+  },
+  "src/lib/ui/ask.svelte.ts": {
+    "lines": 0,
+    "branches": 0
+  },
+  "src/lib/ui/menu-keys.ts": {
+    "lines": 25,
+    "branches": 34.37
+  }
+}

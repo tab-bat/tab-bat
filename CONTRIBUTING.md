@@ -74,10 +74,10 @@ The pull request template repeats this list. Each item is a question; for "no" o
 
 ## Tests
 
-- `npx vitest run` for unit tests; small trees come from `src/lib/tree/test-tree.ts`. Use a fixed seed and an injected clock; prefer comparing whole tree states.
+- `npx vitest run` for unit tests, `npm run coverage` for the same with the coverage floors per folder; small trees come from `src/lib/tree/test-tree.ts`. Use a fixed seed and an injected clock; prefer comparing whole tree states.
 - The background's handlers (browser events, the views' requests, undo) run in tests through `src/lib/background/test-background.ts`: the real queue, lists and database with fakes for the browser and the views.
 - Anything that merges, orders or syncs has randomized tests with several simulated devices, open windows and tabs, and interruptions; they assert that the devices agree, that nothing is lost, and that no entry changed list.
-- **Coverage:** a new or changed logic file has at least 90 % of lines and 80 % of branches covered; a changed file below that keeps its coverage and covers the lines it changes. A guard that a fix adds has a test that fails when the guard is removed; try it.
+- **Coverage:** a new or changed logic file has at least 90 % of lines and 80 % of branches covered; a changed file below that keeps its numbers in `coverage-baseline.json` and covers the lines it changes. `node scripts/check-coverage.mjs` checks this after `npm run coverage` (and `npm test` in `server/`). A guard that a fix adds has a test that fails when the guard is removed; try it.
 - A known bug not fixed yet is recorded as `it.fails` (unit) or `todo` (browser test) until it is fixed.
 - `npm run test:browser` runs the browser tests in the headless test Chrome (`npm run browsers:install` first). Stub `system.display` (headless Chrome crashes otherwise); to put the service worker to sleep, use `ServiceWorker.stopWorker`.
 - Test with real sizes when performance matters: about 450 windows and 6000 tabs.

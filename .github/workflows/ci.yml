@@ -51,6 +51,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        # The whole history: the coverage check compares with where the change started.
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -59,7 +62,8 @@ jobs:
       # The server's packages first: the type check covers its files too.
       - run: npm ci
         working-directory: server
-      - run: npx vitest run
+      # The unit tests, with the coverage floors per folder.
+      - run: npm run coverage
       - run: npx tsc --noEmit -p .
       - run: npm run check
       - run: npm run lint
@@ -72,6 +76,18 @@ jobs:
         run: |
           npm run check
           npm test
+      # New and changed files against the coverage rule (CONTRIBUTING.md, "Tests"), with the
+      # reports of both test runs; once is enough, the numbers are the same on every system.
+      - name: Coverage of changed files
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            node scripts/check-coverage.mjs --base ""
+          else
+            node scripts/check-coverage.mjs --base "$BEFORE"
+          fi
 
   server-image:
     name: Server image
