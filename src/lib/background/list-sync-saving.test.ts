@@ -46,6 +46,8 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
   let known = lists;
   const status = new Map<string, ListStatus>();
   const deleted: string[] = [];
+  /** Runs while a deletion from elsewhere is carried out here (the user acts meanwhile). */
+  const hooks: { whileDeleting?: () => Promise<void> } = {};
   let commit!: Commit;
   let sync!: ListSync;
   const start = () => {
@@ -74,10 +76,17 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
         status.set(id, to);
         return Promise.resolve();
       },
-      deleteHere: (id) => {
+      deleteHere: async (id) => {
+        const step = hooks.whileDeleting;
+        delete hooks.whileDeleting;
+        await step?.();
         deleted.push(id);
         known = known.filter((l) => l.id !== id);
-        return Promise.resolve();
+        await commit.inQueue((tree) => {
+          for (const node of tree.childrenOf(ROOT_ID)) {
+            if (node.type === 'window' && node.listId === id) tree.remove(node.id);
+          }
+        });
       },
       rekeyed: () => Promise.resolve([]),
       rekeyDone: () => Promise.resolve(),
@@ -108,6 +117,7 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
     failing,
     status,
     deleted,
+    hooks,
     lists: () => known,
     setLists: (next: ListInfo[]) => (known = next),
     records: recordStore(namespace),
@@ -136,9 +146,9 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
 
 type Device = ReturnType<typeof device>;
 
-function addWindow(tree: Tree, id: string, title: string) {
+function addWindow(tree: Tree, id: string, title: string, listId = LIST) {
   tree.insert(
-    { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: id },
+    { id, type: 'window', chromeWindowId: null, createdAt: 0, listId, name: id },
     ROOT_ID,
   );
   tree.insert(
@@ -312,5 +322,95 @@ describe('a list that leaves this device and comes back while the background run
       // Not through the list sync: its memory still has the record.
       await a.records.forget(LIST);
     });
+  });
+});
+
+/** A list's description in the place, as written there (public lists, no key). */
+async function metaOf(store: MemoryStore, id: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await openText(undefined, store.files.get(`lists/${id}/meta.json`)!)) as Record<
+    string,
+    unknown
+  >;
+}
+
+/** Every event a device sent for one list. */
+async function sentFor(store: MemoryStore, listId: string, d: string): Promise<RoomEvent[]> {
+  const events: RoomEvent[] = [];
+  for (const [path, text] of store.files) {
+    if (!path.startsWith(`lists/${listId}/events/dev-${d}/`)) continue;
+    events.push(...(JSON.parse(await openText(undefined, text)) as RoomEvent[]));
+  }
+  return events;
+}
+
+describe('a round and the lists changed here meanwhile', () => {
+  const OTHER: ListInfo = { id: 'other', name: 'Other' };
+
+  it('a list deleted or renamed here while the round deletes another stays as the user left it', async () => {
+    const store = new MemoryStore();
+    const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
+    const two: ListInfo = { id: 'two', name: 'Two', updatedAt: 1 };
+    const three: ListInfo = { id: 'three', name: 'Three', updatedAt: 1 };
+    const a = device('A', [{ id: LIST, name: 'Holiday' }, OTHER]);
+    await a.edit((tree) => addWindow(tree, 'w', 'Hotel'));
+    await a.round([place]);
+    const b = device('B', [two, three]);
+    await b.edit((tree) => {
+      addWindow(tree, 'w2', 'Second', 'two');
+      addWindow(tree, 'w3', 'Third', 'three');
+    });
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    expect(title(b, 'w-tab')).toBe('Hotel');
+    // A deletes its list; while B follows, the user there deletes one list and renames another.
+    a.setLists([OTHER]);
+    await a.round([place]);
+    const renamed = { ...three, name: 'Three renamed', updatedAt: Date.now() };
+    b.hooks.whileDeleting = async () => {
+      b.setLists([renamed]);
+      await b.edit((tree) => tree.remove('w2'));
+    };
+    await b.round([place]);
+    expect(b.deleted).toEqual([LIST]);
+    expect(b.lists()).toEqual([renamed]);
+    await b.round([place]);
+    expect(b.lists()).toEqual([renamed]);
+    // The list deleted by the user goes out as deleted, its entries are not sent as deleted.
+    expect((await sentFor(store, 'two', 'B')).filter((e) => e.deleted)).toEqual([]);
+    expect(await metaOf(store, 'two')).toMatchObject({ deletedAt: expect.any(Number) });
+    expect(await metaOf(store, 'three')).toMatchObject({ name: 'Three renamed' });
+  });
+
+  it('a deletion mark that could not be written is written later; the list does not come back', async () => {
+    /** A place that refuses descriptions for a while (full, read only). */
+    class Refusing extends MemoryStore {
+      refuse = false;
+      override async put(path: string, text: string) {
+        if (this.refuse && path.endsWith('/meta.json')) throw new Error('507');
+        return super.put(path, text);
+      }
+    }
+    const store = new Refusing();
+    const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
+    const a = device('A', [{ id: LIST, name: 'Holiday' }, OTHER]);
+    await a.edit((tree) => addWindow(tree, 'w', 'Hotel'));
+    await a.round([place]);
+    // Deleted here; the mark cannot be written this time.
+    a.setLists([OTHER]);
+    await a.edit((tree) => tree.remove('w'));
+    store.refuse = true;
+    await a.round([place]);
+    expect(await metaOf(store, LIST)).not.toHaveProperty('deletedAt');
+    expect(await a.records.load(LIST)).toBeDefined();
+    store.refuse = false;
+    await a.round([place]);
+    expect(a.lists().map((l) => l.id)).toEqual(['other']);
+    expect(await metaOf(store, LIST)).toMatchObject({ deletedAt: expect.any(Number) });
+    // Once the mark is out, the record goes.
+    expect(await a.records.load(LIST)).toBeUndefined();
+    await a.round([place]);
+    expect(a.lists().map((l) => l.id)).toEqual(['other']);
+    expect((await sentFor(store, LIST, 'A')).filter((e) => e.deleted)).toEqual([]);
   });
 });
