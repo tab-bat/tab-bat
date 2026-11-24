@@ -316,6 +316,7 @@ export function startTracker(): void {
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
     closeWindow: (windowId) => ignoreGone(browser.windows.remove(windowId)),
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
+    notify: (message) => notify(message),
     joins: () => listJoins,
     syncNow: () => void state.syncEngine?.now(),
   });
