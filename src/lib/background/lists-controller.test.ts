@@ -735,6 +735,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
     const place: ListPlace = { id: 'folder', store: files, log };
     const listSync = createListSync({
       inQueue: (step) => t.commit.inQueue(step),
+      inQueueSaved: (step) => t.commit.inQueueSaved(step),
       follow: () => undefined,
       lists,
       setLists: (value) => t.ctl.setLists(value),
