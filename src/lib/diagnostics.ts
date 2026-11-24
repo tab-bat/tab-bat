@@ -1,4 +1,5 @@
-import type { TreeNode } from './tree/types';
+import type { Tree } from './tree/tree';
+import type { NodeId, TreeNode } from './tree/types';
 
 /** How many entries the diagnostic log keeps; older ones drop out. */
 export const DIAGNOSTICS_KEPT = 500;
@@ -85,7 +86,7 @@ export function describeNode(node: TreeNode, page?: number): Record<string, unkn
 }
 
 /** Stands for an id that the log must not show. */
-const PRIVATE_MARK = '(private)';
+export const PRIVATE_MARK = '(private)';
 
 /**
  * The tree part of the diagnostics file. Tabs with the same address get the same `page`
@@ -138,7 +139,8 @@ const SAFE_FIELDS = new Set([
   'rowId',
   'parentId',
   'afterId',
-  'groupId',
+  // Not `groupId`: chosen by the view for a group not made yet, so that whether it is
+  // private cannot be told when the message is logged.
   'machineId',
   'index',
   'mode',
@@ -218,4 +220,26 @@ export function scrubPrivate(
     return value;
   };
   return scrub(data, '') as Record<string, unknown>;
+}
+
+/**
+ * The question `scrubPrivate` asks: whether a value is the id of a node of a never-stored
+ * list (`isHeld`), of a private browser window (`isPrivateWindow`), or of a browser window or
+ * tab whose node is such a node. Without a tree (before the start) only private windows are.
+ */
+export function privateIdTest(
+  tree: () => Pick<Tree, 'get' | 'all'> | undefined,
+  isHeld: (id: NodeId) => boolean,
+  isPrivateWindow: (windowId: number) => boolean,
+): (value: string | number) => boolean {
+  return (value) => {
+    const nodes = tree();
+    if (typeof value === 'string') return nodes?.get(value) !== undefined && isHeld(value);
+    if (isPrivateWindow(value)) return true;
+    for (const node of nodes?.all() ?? []) {
+      if (node.type === 'tab' && node.chromeTabId === value) return isHeld(node.id);
+      if (node.type === 'window' && node.chromeWindowId === value) return isHeld(node.id);
+    }
+    return false;
+  };
 }

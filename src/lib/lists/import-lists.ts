@@ -9,6 +9,11 @@ export interface ImportListInput {
   used: Iterable<ListId>;
   /** Lists opened from the backup's sealed part: private, they go only into themselves. */
   sealed: ReadonlySet<ListId>;
+  /**
+   * The lists kept private here: entries of one of them in the clear (from before it was
+   * private) are private all the same, and go only into it too.
+   */
+  privateHere: ReadonlySet<ListId>;
   /** The lists here, and those of them not loaded on this device. */
   known: ReadonlySet<ListId>;
   parked: ReadonlySet<ListId>;
@@ -31,7 +36,7 @@ export interface ImportListPlan {
 }
 
 export function planImportLists(input: ImportListInput): ImportListPlan {
-  const { sealed, known, parked, target, fallback } = input;
+  const { sealed, privateHere, known, parked, target, fallback } = input;
   const newId = input.newId ?? (() => crypto.randomUUID());
   const create: { id: ListId; from: ListId }[] = [];
   const into = new Map<ListId, ListId | null>();
@@ -52,7 +57,7 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
   const chosen =
     target !== undefined && target !== 'keep' && known.has(target) && !parked.has(target);
   for (const source of new Set(input.used)) {
-    if (sealed.has(source)) {
+    if (sealed.has(source) || privateHere.has(source)) {
       // A private list's entries go back into it, or nowhere: never into another list.
       into.set(source, parked.has(source) ? null : own(source));
     } else if (chosen) {

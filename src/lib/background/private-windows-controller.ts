@@ -8,7 +8,9 @@ import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
 import { t } from '../i18n';
 import { privateWindowsAsBackup, type PrivateWindow } from '../private-windows';
-import { PRIVATE_LIST, ROOT_ID, type NodeId, type TabNode } from '../tree/types';
+import { listOf } from '../tree/lists';
+import { neverStored } from '../tree/private-list';
+import { ROOT_ID, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
 import { canOpenPrivately, ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
@@ -127,10 +129,12 @@ export function createPrivateWindowsController(
     bg.commit.enqueue(() => {
       const closed = privateWindowOf(windowId);
       // A window of a list kept in memory only goes at once. One of a saved list that
-      // opens privately is closed like any other window: kept, after the grace.
+      // opens privately is closed like any other window: kept, after the grace; nothing to
+      // offer then, and its tabs never go into another list by an offer.
       if (state.sync.privateWindowClosed(windowId) === undefined) {
         state.sync.windowRemoved(windowId);
         actions.finishClosingLater();
+        return;
       }
       // Opened from a saved window: offer to update that one, whatever the setting.
       const source = sourceId === undefined ? undefined : state.sync.tree.get(sourceId);
@@ -187,7 +191,9 @@ export function createPrivateWindowsController(
     return state.sync.tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
-        n.type === 'window' && n.chromeWindowId !== null && n.listId === PRIVATE_LIST
+        n.type === 'window' &&
+        n.chromeWindowId !== null &&
+        neverStored(listOf(state.sync.tree.map, n.id))
           ? [privateWindowOf(n.chromeWindowId)!]
           : [],
       );
@@ -264,14 +270,22 @@ export function createPrivateWindowsController(
     }
   }
 
+  /**
+   * Keeps private windows' tabs in the list new windows go into. Open ones from the tree,
+   * and only those of the private windows: a window of any other list is where it belongs
+   * already (and one of a private list must never be copied into a normal one). Without one
+   * open, the windows as the view sent them: those the tree window was offered on closing.
+   */
   async function adoptPrivate(windows: PrivateWindow[]): Promise<Undoable | void> {
     const withTabs = windows.filter((window) => window.tabs.length > 0);
     if (withTabs.length === 0) return;
     // From the tree: with names, nesting and notes, as saved windows.
     const ids = new Set(withTabs.map((window) => window.id));
-    const tops = state.sync.tree
+    const open = state.sync.tree
       .childrenOf(ROOT_ID)
       .filter((n) => n.type === 'window' && n.chromeWindowId !== null && ids.has(n.chromeWindowId));
+    const tops = open.filter((n) => neverStored(listOf(state.sync.tree.map, n.id)));
+    if (open.length > 0 && tops.length === 0) return;
     const nodes = tops.flatMap((n) => [n, ...state.sync.tree.descendantsOf(n.id)]);
     await addFromBackup(() =>
       tops.length > 0

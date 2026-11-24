@@ -245,4 +245,43 @@ describe('nothing private in the log, not even as an id', () => {
       mode: 'order',
     });
   });
+
+  it('asks the tree: held nodes, private windows, and windows and tabs of held nodes', async () => {
+    const { privateIdTest } = await import('./diagnostics');
+    const nodes: TreeNode[] = [
+      { id: 'pw', type: 'window', parentId: 'root', children: [], chromeWindowId: 7 },
+      { id: 'pt', type: 'tab', parentId: 'pw', children: [], chromeTabId: 70 },
+      { id: 'nw', type: 'window', parentId: 'root', children: [], chromeWindowId: 8 },
+      { id: 'nt', type: 'tab', parentId: 'nw', children: [], chromeTabId: 80 },
+    ] as unknown as TreeNode[];
+    const tree = { get: (id: string) => nodes.find((n) => n.id === id), all: () => nodes.values() };
+    const isPrivate = privateIdTest(
+      () => tree,
+      (id) => id.startsWith('p'),
+      (windowId) => windowId === 9,
+    );
+    expect(['pw', 'pt', 7, 70, 9].map(isPrivate)).toEqual([true, true, true, true, true]);
+    expect(['nw', 'nt', 'gone', 8, 80, 99].map(isPrivate)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    // Before the tree is there: only what is known to be a private window.
+    const early = privateIdTest(
+      () => undefined,
+      () => true,
+      (windowId) => windowId === 9,
+    );
+    expect([9, 7, 'pw'].map(early)).toEqual([true, false, false]);
+  });
+
+  it('a group id the view chose is not logged: it cannot be told private yet', () => {
+    expect(describeMessage({ type: 'group-tabs', nodeIds: ['a'], groupId: 'new' })).toEqual({
+      type: 'group-tabs',
+      nodeIds: ['a'],
+    });
+  });
 });

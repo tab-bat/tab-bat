@@ -331,6 +331,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 - Right-click the head: "New private window", "Keep all" (take them all into a list as saved windows), "Close all". Ctrl+drag copies one into a list. Browser shortcuts "Close private windows" and "Keep private windows in a list" can be set.
 - Settings → Private windows → "Offer to keep a private window when it closes" (off by default): a notice offers to keep its addresses as a saved window. Otherwise closed private windows are simply gone.
 - A saved window opened privately: when that private window closes, a notice offers to update the saved entry from it.
+- Neither is offered for a window of a private list that opens privately: it stays saved in that list when it closes.
 
 ### Private lists
 

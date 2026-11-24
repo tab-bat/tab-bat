@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { listOf } from '../tree/lists';
 import { PRIVATE_LIST } from '../tree/types';
-import { testBackground as setup } from './test-background';
+import { expectNoSink, testBackground as setup } from './test-background';
 
 const SECRET = 'https://secret.example';
 
@@ -84,6 +84,8 @@ describe('private windows reach no sink', () => {
       }
     }
     expect(t.logged.some((entry) => entry.kind === 'tab-created')).toBe(true);
+    // And every other sink.
+    await expectNoSink(t, 'secret', { ids: { numbers: [20, 21, 22] } });
   });
 
   it('a navigation is logged without anything derived from the address, also in normal windows', async () => {

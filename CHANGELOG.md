@@ -4,6 +4,12 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- "Keep its tabs?" is no longer asked when a window of a private list that opens privately closes (it stays saved in that list), and keeping tabs no longer copies such a list's windows, or those of any other list, into a normal list.
+- An older backup or file that holds a list in the clear from before it became private no longer puts that list's entries into the default list when the list is not loaded on this device; they go only into that list.
+- The diagnostic log no longer holds the ids of private tabs brought back by undo, nor the id of a new tab group.
+
 ## 0.48.9 – 2026-11-24
 
 Rules from the reviews, enforced where possible.

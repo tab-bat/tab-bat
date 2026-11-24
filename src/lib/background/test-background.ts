@@ -5,19 +5,23 @@
  * With `persisted` it starts again from what an earlier one stored (a restart), and with
  * `place` its lists sync there. Not used outside tests.
  */
+import { expect } from 'vitest';
 import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { BackupData } from '../backup';
+import { describeMessage, privateIdTest, scrubPrivate } from '../diagnostics';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { FromViewMessage, ToViewMessage } from '../messages';
 import type { ListStatus } from '../settings';
 import { TreeStore } from '../storage/db';
+import { fromBase64, gunzipText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
-import { topLevelIn, type ListInfo } from '../tree/lists';
+import { listOf, topLevelIn, type ListInfo } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, type ListId, type TreeNode } from '../tree/types';
+import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
+import { downloadBackupName } from './download-backup';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { Commit, treeFromStore } from './commit';
@@ -147,13 +151,20 @@ export class FakeWindows {
     this.windows.set(id, { id, incognito, tabs: [] });
   }
 
-  addTab(windowId: number, id: number, url: string): Tab {
+  /** A tab at the end of a window; its title says its address, unless one is given. */
+  addTab(
+    windowId: number,
+    id: number,
+    url: string,
+    details: { title?: string; favIconUrl?: string } = {},
+  ): Tab {
     const window = this.windows.get(windowId)!;
     window.tabs.push({
       id,
       windowId,
       url,
-      title: `Title of ${url}`,
+      title: details.title ?? `Title of ${url}`,
+      ...(details.favIconUrl !== undefined ? { favIconUrl: details.favIconUrl } : {}),
       pinned: false,
       active: window.tabs.length === 0,
     });
@@ -178,6 +189,7 @@ export class FakeWindows {
         index,
         url: tab.url,
         title: tab.title,
+        ...(tab.favIconUrl !== undefined ? { favIconUrl: tab.favIconUrl } : {}),
         pinned: false,
         active: tab.active,
         highlighted: false,
@@ -218,6 +230,8 @@ export async function testBackground({
   backupIntervalMs?: number;
 } = {}) {
   run++;
+  watchOutward();
+  outward().length = 0;
   const store = await TreeStore.open(`test-background-${kept?.name ?? run}`);
   const browserModel = kept?.browserModel ?? new FakeWindows();
   const logged: { kind: string; data?: Record<string, unknown> }[] = [];
@@ -257,7 +271,15 @@ export async function testBackground({
     if (kept) Object.assign(kept.session, items);
     return Promise.resolve();
   };
-  const log = (kind: string, data?: Record<string, unknown>) => logged.push({ kind, data });
+  // As the tracker writes the log: private ids taken out.
+  const isPrivateId = privateIdTest(
+    () => (state.sync as TreeSync | undefined)?.tree,
+    (id) => commit.privateFilter.isHeld(state.sync.tree, id),
+    (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
+  );
+  const privateWindowsRef: { current?: { isPrivate: (windowId: number) => boolean } } = {};
+  const log = (kind: string, data?: Record<string, unknown>) =>
+    logged.push({ kind, data: scrubPrivate(data, isPrivateId) });
   const commit: Commit = new Commit({
     store: () => state.store,
     sync: () => state.sync,
@@ -320,6 +342,7 @@ export async function testBackground({
     get: (key) => fromSession.then((all) => (key in all ? { [key]: all[key] } : {})),
     set: keepInSession,
   });
+  privateWindowsRef.current = privateWindows;
   const events = createBrowserEvents(bg, {
     actions,
     privateWindows,
@@ -331,16 +354,23 @@ export async function testBackground({
     hasBoundsEvent: true,
     noWindow: -1,
   });
+  /** The diagnostic file, as the tracker makes it: private lists left out too. */
+  const diagnostics = () =>
+    diagnosticsFile(
+      logged.map((entry, i) => ({ t: i, ...entry })),
+      state.sync.tree.all(),
+      commit,
+      {
+        version: '0.0.0',
+        userAgent: 'test',
+        now: 0,
+        leftOut: (node) => listsCtl.keptPrivate(listOf(state.sync.tree.map, node.id)),
+      },
+    );
   const viewMessages = createViewMessages(bg, {
     actions,
     privateWindows,
-    diagnosticsFile: () =>
-      diagnosticsFile(
-        logged.map((entry, i) => ({ t: i, ...entry })),
-        state.sync.tree.all(),
-        commit,
-        { version: '0.0.0', userAgent: 'test', now: 0 },
-      ),
+    diagnosticsFile: diagnostics,
   });
   /** What a tree view's port got, as the tracker passes it to the handlers. */
   const port = {
@@ -410,6 +440,9 @@ export async function testBackground({
   }
   /** A message from a view, through the queue as the tracker runs it. */
   const fromView = async (message: FromViewMessage) => {
+    if (message.type !== 'ping') {
+      log('view', describeMessage(message as unknown as Record<string, unknown>));
+    }
     commit.enqueue(() =>
       viewMessages.askBeforeOpening(message, port)
         ? undefined
@@ -441,7 +474,191 @@ export async function testBackground({
     fromView,
     settle,
     round,
+    /** The storage location its lists sync with, if any. */
+    place,
+    /** The diagnostic file as it would be saved now. */
+    diagnostics,
     /** The databases' namespace of the lists' records and keys, with `persisted`. */
     namespace,
   };
+}
+
+export type TestBackground = Awaited<ReturnType<typeof testBackground>>;
+
+const OUTWARD = Symbol.for('tab-bat.test-background.outward');
+const WATCHED = Symbol.for('tab-bat.test-background.watched');
+
+/**
+ * What left the background on its own since the last background started: every line on the
+ * console and every network request (favicons among them). Kept on the global object, so
+ * that a module loaded again for another test file writes into the same list.
+ */
+function outward(): string[] {
+  const holder = globalThis as { [OUTWARD]?: string[] };
+  return (holder[OUTWARD] ??= []);
+}
+
+function asText(value: unknown): string {
+  if (value instanceof Error) return `${value.name}: ${value.message}\n${value.stack ?? ''}`;
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    // ignore: not serializable (a cycle): its own text is what a console would show.
+    return String(value);
+  }
+}
+
+/** Notes the console and `fetch` in `outward`, passing everything on. Once per process. */
+function watchOutward(): void {
+  const holder = globalThis as { [WATCHED]?: boolean };
+  if (holder[WATCHED]) return;
+  holder[WATCHED] = true;
+  for (const name of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+    const original = console[name].bind(console);
+    console[name] = (...args: unknown[]) => {
+      outward().push(`console.${name}: ${args.map(asText).join(' ')}`);
+      original(...args);
+    };
+  }
+  const fetch = globalThis.fetch?.bind(globalThis);
+  if (fetch) {
+    globalThis.fetch = (input, init) => {
+      outward().push(`fetch: ${input instanceof Request ? input.url : String(input)}`);
+      return fetch(input, init);
+    };
+  }
+}
+
+/**
+ * A file of a storage location as anyone with access reads it: one in a box that is not
+ * sealed (no key in use) unpacked, as far as it goes; a sealed one as it is.
+ */
+async function unpacked(text: string): Promise<string> {
+  let box: unknown;
+  try {
+    box = JSON.parse(text);
+  } catch {
+    // ignore: not JSON: read as it is.
+    return text;
+  }
+  if (!box || typeof box !== 'object') return text;
+  const { d, iv } = box as { d?: unknown; iv?: unknown };
+  if (typeof d !== 'string' || iv !== undefined) return text;
+  const inner = await gunzipText(fromBase64(d));
+  return `${text}\n${await unpacked(inner)}`;
+}
+
+function numbersIn(value: unknown): number[] {
+  if (typeof value === 'number') return [value];
+  if (value === null || typeof value !== 'object') return [];
+  return Object.values(value).flatMap(numbersIn);
+}
+
+/** What else identifies private entries: their node ids, and their windows' and tabs' ids. */
+export interface PrivateIds {
+  nodes?: readonly NodeId[];
+  numbers?: readonly number[];
+}
+
+/**
+ * Every sink, checked for a private secret (put it into addresses: a notice may name an
+ * entry by its title, 0046) and for the private entries' ids. Sync rounds run first if the
+ * background has a storage location. `keptIn`: the stored private list the secret belongs
+ * to; it may be in this device's own stores of that list in the clear (its database rows,
+ * parked entries and page texts, 0020), and nowhere else either.
+ *
+ * Sinks: the database and the parked lists, the stored backups, the download folder
+ * (contents and file names), the export, the diagnostic log and file, the page texts, the
+ * session storage beyond the private list's own key, `storage.*`, the storage location,
+ * notices, the console and network requests.
+ */
+export async function expectNoSink(
+  t: TestBackground,
+  secret: string,
+  { keptIn, ids = {} }: { keptIn?: ListId; ids?: PrivateIds } = {},
+): Promise<void> {
+  // Two rounds: a device's first one may only give its first list an id of its own.
+  if (t.place) {
+    await t.round();
+    await t.round();
+  }
+  const reached: string[] = [];
+  const nodeIds = [...(ids.nodes ?? [])];
+  const numbers = new Set(ids.numbers ?? []);
+  /** Where in a value the secret or an id is, with a little around it; empty if nowhere. */
+  const hit = (value: unknown) => {
+    const text = typeof value === 'string' ? value : asText(value);
+    const at = [secret, ...nodeIds.map((id) => `"${id}"`)]
+      .map((needle) => text.indexOf(needle))
+      .find((index) => index >= 0);
+    return at === undefined ? '' : text.slice(Math.max(0, at - 40), at + 60);
+  };
+  const holds = (value: unknown) => hit(value) !== '';
+  const check = (where: string, value: unknown) => {
+    const found = hit(value);
+    if (found) reached.push(`${where} (…${found}…)`);
+  };
+  const mayKeep = (listId: ListId) => keptIn !== undefined && listId === keptIn;
+
+  // This device's own stores: only the rows of the list the secret belongs to.
+  const stored = await t.store.loadNodes();
+  const map = new Map(stored.map((node) => [node.id, node]));
+  for (const node of stored) {
+    if (node.type === 'root') {
+      if (keptIn === undefined && node.children.some((id) => nodeIds.includes(id))) {
+        reached.push('database: root');
+      }
+    } else if (holds(node) && !mayKeep(listOf(map, node.id))) {
+      reached.push(`database: ${node.id}`);
+    }
+  }
+  for (const list of await t.store.loadParked()) {
+    if (!mayKeep(list.listId)) check(`parked list ${list.listId}`, list);
+  }
+  for (const page of t.pageTexts) {
+    if (keptIn === undefined) check(`page text of tab ${page.tabId}`, page.url ?? '');
+  }
+
+  // What leaves this device's own stores, or outlives its lists.
+  for (const info of await t.store.listBackups()) {
+    check(`backup ${info.id}`, await t.store.getBackup(info.id));
+  }
+  for (const data of t.downloads) {
+    check('download folder', data);
+    check('download file name', downloadBackupName(data.createdAt));
+  }
+  check('export', await t.lists.backupData());
+  check('diagnostic file', t.diagnostics());
+  for (const view of t.views) {
+    if (view.type === 'diagnostics') check('diagnostic file sent', view.data);
+    if (view.type === 'notice') check(`notice "${view.message}"`, view.message);
+  }
+  for (const entry of t.logged) {
+    check(`log ${entry.kind}`, entry);
+    if (numbersIn(entry.data).some((n) => numbers.has(n))) reached.push(`log ${entry.kind}: id`);
+  }
+  // The session's memory may name private windows and entries by id, for when the background
+  // wakes; their content only in the private list's own key.
+  const session = [...t.session, await fakeBrowser.storage.session.get()];
+  for (const items of session) {
+    for (const [key, value] of Object.entries(items)) {
+      if (key !== 'privateList' && asText(value).includes(secret)) reached.push(`session ${key}`);
+    }
+  }
+  for (const [name, area] of Object.entries({
+    local: fakeBrowser.storage.local,
+    sync: fakeBrowser.storage.sync,
+  })) {
+    for (const [key, value] of Object.entries(await area.get())) {
+      check(`storage.${name} ${key}`, value);
+    }
+  }
+  if (t.place?.store instanceof MemoryStore) {
+    for (const [path, text] of t.place.store.files) {
+      check(`place ${path}`, `${path} ${await unpacked(text)}`);
+    }
+  }
+  for (const line of outward()) check(line.slice(0, line.indexOf(':')), line);
+  expect(reached, `the secret reached ${reached.join(', ')}`).toEqual([]);
 }

@@ -2,6 +2,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { parseBackup, type BackupData } from '../backup';
 import {
   DiagnosticLog,
+  privateIdTest,
   scrubPrivate,
   cleanOldEntries,
   describeMessage,
@@ -142,6 +143,18 @@ export function startTracker(): void {
     (state.openWarning = parseOpenWarning(count) ?? OPEN_WARNING_DEFAULT);
   void openWarningSetting.getValue().then(applyOpenWarning);
   openWarningSetting.watch(applyOpenWarning);
+  /** Set once the private windows' part exists; the log may be written before. */
+  const privateWindowsRef: { current?: { isPrivate: (windowId: number) => boolean } } = {};
+  /**
+   * Whether a value in a log entry is the id of something private: a node of the
+   * private list (or a never-stored one), or a browser window or tab of a private window.
+   * Asked before the tree and the parts exist: nothing is private then.
+   */
+  const isPrivateId = privateIdTest(
+    () => (state.sync as TreeSync | undefined)?.tree,
+    (id) => commit.privateFilter.isHeld(state.sync.tree, id),
+    (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
+  );
   const diagnostics = new DiagnosticLog();
   let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
   const diagnosticsLoaded = diagnosticsItem
@@ -158,34 +171,6 @@ export function startTracker(): void {
       void diagnosticsLoaded.then(() => diagnosticsItem.setValue(diagnostics.all()));
     }, DIAGNOSTICS_SAVE_DELAY_MS);
   }
-
-  /**
-   * Whether a value in a log entry is the id of something private: a node of the
-   * private list (or a never-stored one), or a browser window or tab of a private window.
-   * Asked before the tree and the parts exist: nothing is private then.
-   */
-  function isPrivateId(value: string | number): boolean {
-    const tree = state.sync?.tree;
-    if (typeof value === 'string') {
-      return (
-        tree !== undefined &&
-        tree.get(value) !== undefined &&
-        commit.privateFilter.isHeld(tree, value)
-      );
-    }
-    if (privateWindowsRef.current?.isPrivate(value)) return true;
-    if (!tree) return false;
-    for (const node of tree.all()) {
-      if (node.type === 'tab' && node.chromeTabId === value)
-        return commit.privateFilter.isHeld(tree, node.id);
-      if (node.type === 'window' && node.chromeWindowId === value) {
-        return commit.privateFilter.isHeld(tree, node.id);
-      }
-    }
-    return false;
-  }
-  /** Set once the private windows' part exists; the log may be written before. */
-  const privateWindowsRef: { current?: { isPrivate: (windowId: number) => boolean } } = {};
 
   /** Which browser window each open window node is linked to, for the log. */
   function windowLinks(): Record<string, number> {

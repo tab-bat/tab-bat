@@ -5,6 +5,7 @@ import { planImportLists, type ImportListInput } from './import-lists';
 const base: ImportListInput = {
   used: ['main', 'work', 'secret'],
   sealed: new Set(['secret']),
+  privateHere: new Set(['secret']),
   known: new Set(['main', 'work', 'secret']),
   parked: new Set(),
   target: undefined,
@@ -15,6 +16,15 @@ describe('where imported entries go', () => {
   it('a private list goes into itself, whatever the target', () => {
     for (const target of [undefined, 'keep', 'work', 'main', 'gone']) {
       expect(planImportLists({ ...base, target }).into.get('secret')).toBe('secret');
+    }
+  });
+
+  it('a list private here, in the clear in the file (from before): into itself or nowhere', () => {
+    const clear = { ...base, sealed: new Set<string>() };
+    for (const target of [undefined, 'keep', 'work']) {
+      expect(planImportLists({ ...clear, target }).into.get('secret')).toBe('secret');
+      const away = planImportLists({ ...clear, parked: new Set(['secret']), target });
+      expect(away.into.get('secret')).toBeNull();
     }
   });
 

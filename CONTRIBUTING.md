@@ -46,7 +46,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 3. **Unknown is not gone:** does every error, timeout and missing answer keep things as they are, and does one failing list or location leave the others running? (rules 3, 6)
 4. **Deleting:** does everything this change deletes, forgets or prunes have an undo step or a backup that is stored before it, and does it skip what the user chose to keep?
 5. **Lists:** can an entry change its list through this change only by the confirmed move, also on undo, repair, import, sync and when something fails? (rule 5)
-6. **Sinks:** does nothing private reach the database, sync, backups, the diagnostic log, the search, caches, file names, notices or the browser itself, and is every new sink in the sink test?
+6. **Sinks:** does nothing private reach the database, sync, backups, the diagnostic log, the search, caches, file names, notices or the browser itself, and is every new sink in the sink test (`expectNoSink` in `src/lib/background/test-background.ts`; a new message or browser event gets its row in `private-sink-table.test.ts`)?
 
 **Outside and platform**
 

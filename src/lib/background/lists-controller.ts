@@ -621,6 +621,7 @@ export class ListsController {
       used: data.nodes.flatMap((n) => (n.parentId === ROOT_ID ? [n.listId ?? MAIN_LIST] : [])),
       // Opened from the sealed part: private lists, only ever into themselves.
       sealed: new Set(keys.keys()),
+      privateHere: new Set(this.lists.filter((l) => this.keptPrivate(l.id)).map((l) => l.id)),
       known: new Set(this.lists.map((l) => l.id)),
       parked: new Set(this.parked.keys()),
       target,

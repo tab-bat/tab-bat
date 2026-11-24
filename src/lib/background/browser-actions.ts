@@ -25,6 +25,8 @@ import { windowOf } from '../tree/rules';
 import { isNewTabPage } from '../tree/new-tab';
 import { movesToOrder, type RoomMirror } from '../shared/mirror';
 import { listOf } from '../tree/lists';
+import { neverStored } from '../tree/private-list';
+import { PRIVATE_MARK } from '../diagnostics';
 import {
   type BrowserTab,
   type DropPosition,
@@ -788,11 +790,14 @@ export function createBrowserActions(bg: Background) {
     if (!step) return;
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
-    // Without the label, which names tabs and windows.
+    // Without the label, which names tabs and windows. The entries of private windows by the
+    // list the step remembers: one deleted then is not in the tree to tell when logging.
+    const shown = (id: NodeId) =>
+      neverStored(step.lists.get(id) ?? listOf(state.sync.tree.map, id)) ? PRIVATE_MARK : id;
     log(kind, {
-      nodes: [...step.previous.keys()],
-      reopen: step.reopen ?? [],
-      close: step.close ?? [],
+      nodes: [...step.previous.keys()].map(shown),
+      reopen: (step.reopen ?? []).map(shown),
+      close: (step.close ?? []).map(shown),
     });
     // A step that crossed between private and normal with leave may cross back; no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
