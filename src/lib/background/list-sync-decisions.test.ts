@@ -13,6 +13,7 @@ import {
 } from '../settings';
 import type { ListStatus } from '../settings';
 import { exportRaw, generateKey, openText, sealText } from '../sync/format';
+import { commitTo, newJoinKeys, publicKeyText, type JoinRequest } from '../sync/join';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
@@ -655,6 +656,37 @@ describe('joining a private list through the list sync', () => {
     expect(await exportRaw((await b.keys.loadListKey(LIST))!)).toEqual(await exportRaw(key));
     await b.round([place]);
     expect(b.lists().map((l) => l.name)).toEqual(['Secret']);
+  });
+
+  // Someone who can write to the place swaps the request and shows a key of their own after
+  // "Check". The device with the key computes only with the request as it noted it first,
+  // so the intruder's key matches nothing: no code to compare, and nothing to approve.
+  it('a request and reveal swapped in after "Check" give no code, and the key does not go out', async () => {
+    const { store, place, a, b } = await privateOnA();
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    await a.round([place]);
+    const [request] = await a.as(() => listRequestsSetting.getValue());
+    await a.as(() => a.sync.checkJoin(request!.id));
+
+    const intruder = await newJoinKeys();
+    const intruderPub = await publicKeyText(intruder);
+    const folder = `lists/${LIST}/join/${request!.id}`;
+    const original = JSON.parse(store.files.get(`${folder}/request.json`)!) as JoinRequest;
+    store.files.set(
+      `${folder}/request.json`,
+      JSON.stringify({ ...original, commit: await commitTo(intruderPub) }),
+    );
+    store.files.set(`${folder}/reveal.json`, JSON.stringify({ pub: intruderPub }));
+    await a.round([place]);
+    await a.round([place]);
+
+    const [shown] = await a.as(() => listRequestsSetting.getValue());
+    expect(shown?.commit).toBe(original.commit);
+    expect(shown?.revealPub).toBeUndefined();
+    expect(shown?.code).toBeUndefined();
+    await expect(a.as(() => a.sync.approveJoin(request!.id))).rejects.toThrow('no-key');
+    expect(store.files.has(`${folder}/answer.json`)).toBe(false);
   });
 
   it('rejected: the request is gone there and here', async () => {

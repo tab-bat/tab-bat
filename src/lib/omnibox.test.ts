@@ -52,6 +52,14 @@ describe('the search from the address bar', () => {
     expect(escapeXml(`a<b>&"c'`)).toBe('a&#60;b&#62;&#38;&#34;c&#39;');
   });
 
+  // XML forbids these, even as references; one title with them and Chrome refuses every
+  // suggestion.
+  it('characters XML does not allow become spaces; tabs, line breaks and emoji stay', () => {
+    expect(escapeXml('a\u0000b\u0007c\u001Fd\u000Be\uFFFFf')).toBe('a b c d e f');
+    expect(escapeXml('a\uD800b\uDC00c')).toBe('a b c');
+    expect(escapeXml('a\tb\nc\rd 🦇')).toBe('a\tb\nc\rd 🦇');
+  });
+
   it('a request to search in the tree counts only for a while', () => {
     expect(freshSearch({ query: 'rome', at: 0 }, 1000)).toBe(true);
     expect(freshSearch({ query: 'rome', at: 0 }, 60_000)).toBe(false);

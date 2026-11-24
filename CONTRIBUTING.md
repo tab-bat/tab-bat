@@ -48,6 +48,7 @@ The pull request template repeats this list. Tick what applies; for what does no
 ## Tests
 
 - `npx vitest run` for unit tests; small trees come from `src/lib/tree/test-tree.ts`. Use a fixed seed and an injected clock; prefer comparing whole tree states.
+- The background's handlers (browser events, the views' requests, undo) run in tests through `src/lib/background/test-background.ts`: the real queue, lists and database with fakes for the browser and the views.
 - Merge and order algorithms have randomized tests with several simulated devices; they assert that all devices agree **and** that nothing is lost.
 - A known bug not fixed yet is recorded as `it.fails` (unit) or `todo` (browser test) until it is fixed.
 - `npm run test:browser` runs the browser tests in the headless test Chrome (`npm run browsers:install` first). Stub `system.display` (headless Chrome crashes otherwise); to put the service worker to sleep, use `ServiceWorker.stopWorker`.

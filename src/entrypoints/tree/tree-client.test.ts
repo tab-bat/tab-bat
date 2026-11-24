@@ -1,0 +1,115 @@
+/**
+ * The tree view's client without a page: a fake port in place of the background, and just
+ * enough of `window`, `document` and `location` for the parts that measure rows (there
+ * are none here, so scrolling finds nothing and gives up).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
+import { t } from '@/lib/i18n';
+import { TestTree } from '@/lib/tree/test-tree';
+import { TreeClient } from './tree-client.svelte';
+
+/** The background's end of the connection: what the view sent, and a way to answer. */
+function fakePort() {
+  const listeners: ((message: ToViewMessage) => void)[] = [];
+  const sent: FromViewMessage[] = [];
+  const port = {
+    name: 'tree-view',
+    postMessage: (message: FromViewMessage) => sent.push(message),
+    onMessage: {
+      addListener: (listener: (message: ToViewMessage) => void) => listeners.push(listener),
+    },
+    onDisconnect: { addListener: () => undefined },
+    disconnect: () => undefined,
+  };
+  return {
+    port: port as unknown as Browser.runtime.Port,
+    sent,
+    receive: (message: ToViewMessage) => {
+      for (const listener of listeners) listener(message);
+    },
+  };
+}
+
+/** A view connected to a fake background, with a tree of one window and two tabs. */
+function connectedView() {
+  const background = fakePort();
+  vi.spyOn(browser.runtime, 'connect').mockReturnValue(background.port);
+  const client = new TreeClient();
+  client.connect();
+  const tree = new TestTree();
+  tree.window('w', { chromeWindowId: 1 });
+  tree.tab('a', 'w', { chromeTabId: 10, active: true });
+  return { client, background, tree };
+}
+
+describe('TreeClient', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.useFakeTimers();
+    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollTo: () => undefined });
+    vi.stubGlobal('document', { querySelector: () => null, querySelectorAll: () => [] });
+    vi.stubGlobal('CSS', { escape: (text: string) => text });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('takes the tree from the snapshot and patches', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    expect(client.loaded).toBe(true);
+    expect([...client.nodes.keys()].sort()).toEqual(['a', 'root', 'w']);
+    background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
+    expect(client.nodes.has('a')).toBe(false);
+  });
+
+  // The view connects after an update while the background is still catching up: the
+  // active tab is reported before the view has its node.
+  it('following the active tab, a tab not here yet is shown once it arrives, without a note', () => {
+    const { client, background, tree } = connectedView();
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    expect(client.notice).toBeUndefined();
+    expect(client.selection.has('b')).toBe(false);
+
+    const later = tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'patch', upserts: [later, tree.nodes.get('w')!], deletes: [] });
+    expect(client.notice).toBeUndefined();
+    expect([...client.selection]).toEqual(['b']);
+  });
+
+  it('asked to show the active tab, one that is not here is said', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b', reveal: true });
+    expect(client.notice).toBe(t.tree.noActiveTab);
+  });
+
+  it('a later active tab replaces the one following waited for', () => {
+    const { client, background, tree } = connectedView();
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['a']);
+    client.selection.clear();
+    // The tab waited for before arrives: it is no longer the active one, nothing jumps.
+    const later = tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'patch', upserts: [later], deletes: [] });
+    expect(client.selection.size).toBe(0);
+    expect(client.notice).toBeUndefined();
+  });
+
+  it('sends what the view asks for through the port', () => {
+    const { client, background } = connectedView();
+    client.showActive();
+    expect(background.sent).toEqual([{ type: 'reveal-active' }]);
+  });
+});

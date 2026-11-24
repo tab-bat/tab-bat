@@ -6,7 +6,70 @@ import {
   findTerms,
   forbiddenPath,
   parseTerms,
+  sourcesZipProblems,
+  zipEntries,
 } from './publish-check';
+
+/** A zip as WXT writes one, stored without compression; folders end with a slash. */
+function zipOf(names: string[]): Uint8Array {
+  const encoder = new TextEncoder();
+  const local: number[] = [];
+  const central: number[] = [];
+  const u16 = (n: number) => [n & 0xff, (n >> 8) & 0xff];
+  const u32 = (n: number) => [...u16(n & 0xffff), ...u16(n >>> 16)];
+  for (const name of names) {
+    const bytes = [...encoder.encode(name)];
+    const offset = local.length;
+    local.push(...u32(0x04034b50), ...new Array<number>(22).fill(0), ...u16(bytes.length));
+    local.push(...u16(0), ...bytes);
+    central.push(...u32(0x02014b50), ...new Array<number>(24).fill(0), ...u16(bytes.length));
+    central.push(...u16(0), ...u16(0), ...new Array<number>(8).fill(0), ...u32(offset), ...bytes);
+  }
+  const end = [
+    ...u32(0x06054b50),
+    ...u16(0),
+    ...u16(0),
+    ...u16(names.length),
+    ...u16(names.length),
+    ...u32(central.length),
+    ...u32(local.length),
+    ...u16(0),
+  ];
+  return new Uint8Array([...local, ...central, ...end]);
+}
+
+describe('the sources zip for addons.mozilla.org', () => {
+  const tracked = new Set(['package.json', 'src/lib/tree/tree.ts', 'server/package.json']);
+
+  it('reads the names of the files in a zip, without folders', () => {
+    expect(zipEntries(zipOf(['src/', 'src/lib/tree/tree.ts', 'package.json']))).toEqual([
+      'src/lib/tree/tree.ts',
+      'package.json',
+    ]);
+    expect(() => zipEntries(new Uint8Array(30))).toThrow('Not a zip file');
+  });
+
+  it('accepts only files git tracks', () => {
+    expect(sourcesZipProblems(['package.json', 'src/lib/tree/tree.ts'], tracked)).toEqual([]);
+    expect(sourcesZipProblems(['notes.txt'], tracked)).toEqual(['notes.txt: not in git']);
+  });
+
+  it('refuses local data, the server and private planning, tracked or not', () => {
+    for (const name of [
+      'server/data/x.sqlite',
+      'server/package.json',
+      'tab-bat.sqlite-wal',
+      '.env',
+      'server/.env',
+      'tickets/0001.md',
+      'local/samples/export.json',
+      'CLAUDE.md',
+      '.claude/settings.local.json',
+    ]) {
+      expect(sourcesZipProblems([name], tracked), name).toEqual([`${name}: never in the sources`]);
+    }
+  });
+});
 
 describe('what must not be pushed', () => {
   it('local, private and generated files', () => {
@@ -22,6 +85,15 @@ describe('what must not be pushed', () => {
     expect(forbiddenPath('my-TabsOutliner-export.json')).toBeDefined();
     expect(forbiddenPath('src\\lib\\tree\\tree.ts')).toBeUndefined();
     expect(forbiddenPath('src/lib/import/tabs-outliner.ts')).toBeUndefined();
+  });
+
+  it('a file in the root named like a piece of a command line', () => {
+    expect(forbiddenPath('console.log(m.chromePath()))')).toBeDefined();
+    expect(forbiddenPath('notes .txt')).toBeDefined();
+    expect(forbiddenPath('a;b')).toBeDefined();
+    expect(forbiddenPath('package.json')).toBeUndefined();
+    expect(forbiddenPath('.prettierrc.json')).toBeUndefined();
+    expect(forbiddenPath('src/lib/i18n/messages/de.ts')).toBeUndefined();
   });
 
   it('only the noreply addresses as authors', () => {

@@ -20,5 +20,5 @@ An extension spends most of its code reacting to browser events. Logic mixed int
 ## Consequences
 
 - New logic that sits in a component or event handler is moved to `src/lib/` before it gets a test.
-- `TreeClient` has no test environment; logic there is a reason to pull it out.
+- `TreeClient` has a small test environment (`tree-client.test.ts`: a fake port, no page) for what it does with messages; logic there is still a reason to pull it out.
 - The browser tests (see 0033) cover what only a browser can show.

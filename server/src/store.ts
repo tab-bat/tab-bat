@@ -1,11 +1,14 @@
 /**
  * What the Tab-Bat server keeps, in one SQLite file. With a key set in Tab-Bat,
- * rooms, events and files arrive encrypted by the installations; without one they
- * are stored as they come, titles and addresses readable.
+ * events and files arrive encrypted by the installations; without one they are stored as
+ * they come, titles and addresses readable.
  *
- * - blobs: small files by path (room descriptions, key checks, requests to join, snapshots)
- * - events: the changes of the rooms, in the order they arrived (`pos`); each installation
+ * - blobs: small files by path (list descriptions, key checks, requests to join, snapshots)
+ * - events: the changes of the lists, in the order they arrived (`pos`); each installation
  *   numbers its own (`seq`), so that sending twice stores once
+ *
+ * A list is a "room" in the protocol and in the table (`room`): the name of the column and
+ * of the server's paths stays, so that existing data files and installations keep working.
  */
 import { DatabaseSync } from 'node:sqlite';
 
@@ -187,7 +190,7 @@ export class Store {
   }
 
   /**
-   * A room with everything in it: its events and its files, and its lists' snapshots (made
+   * A list (room) with everything in it: its events and its files, and its lists' snapshots (made
    * with the old key).
    */
   deleteRoom(room: string): void {

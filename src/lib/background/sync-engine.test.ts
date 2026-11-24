@@ -10,7 +10,7 @@ import { JOIN_FOLDER, JOIN_MAX_AGE_MS } from '../sync/join';
 import type { ListSync } from './list-sync';
 import { settingsTimes } from './settings-sync';
 import type { RoundDeps, RoundResult } from './sync-round';
-import { startSyncEngine, type RemoteTree } from './sync-engine';
+import { liveLasted, reconnectDelay, startSyncEngine, type RemoteTree } from './sync-engine';
 
 /** The round itself has its own tests (sync-round.test.ts): here only when rounds run. */
 const syncRound = vi.hoisted(() =>
@@ -428,6 +428,61 @@ describe('live with the server', () => {
     engine.changed();
     await settle(1000);
     expect(syncRound).not.toHaveBeenCalled();
+  });
+
+  // A proxy that does not pass WebSocket connections on, or a server older than 0.43, ends
+  // every connection at once: not a quick round every 5 seconds for good.
+  it('refused again and again: waits longer each time, up to the period of the rounds', async () => {
+    await withServer();
+    start();
+    await settle();
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const socket = FakeSocket.all.at(-1)!;
+      socket.drop();
+      const before = rounds().length;
+      let waited = 0;
+      while (rounds().length === before) {
+        await settle(1000);
+        waited += 1000;
+      }
+      waits.push(waited);
+    }
+    expect(waits).toEqual([5000, 10_000, 20_000, 40_000, 80_000, 120_000, 120_000, 120_000]);
+    expect(log.mock.calls.filter(([kind]) => kind === 'live-failing')).toEqual([
+      ['live-failing', { tries: 3 }],
+    ]);
+  });
+
+  it('a connection that held starts over at 5 seconds', async () => {
+    await withServer();
+    start();
+    await settle();
+    for (let i = 0; i < 3; i++) {
+      FakeSocket.all.at(-1)!.drop();
+      await settle(120_000);
+    }
+    const socket = FakeSocket.all.at(-1)!;
+    socket.open();
+    await settle(60_000);
+    socket.drop();
+    const before = rounds().length;
+    await settle(5000);
+    expect(rounds()).toHaveLength(before + 1);
+  });
+});
+
+describe('waiting before connecting live again', () => {
+  it('5 seconds, then twice as long after each refusal, at most two minutes', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 20].map(reconnectDelay)).toEqual([
+      5000, 5000, 10_000, 20_000, 40_000, 80_000, 120_000, 120_000,
+    ]);
+  });
+
+  it('a connection held when it was open for half a minute', () => {
+    expect(liveLasted(undefined, NOW)).toBe(false);
+    expect(liveLasted(NOW, NOW + 29_999)).toBe(false);
+    expect(liveLasted(NOW, NOW + 30_000)).toBe(true);
   });
 });
 

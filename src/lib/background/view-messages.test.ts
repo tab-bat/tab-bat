@@ -1,0 +1,247 @@
+/**
+ * The views' requests through the real handlers, queue and database (see
+ * `test-background.ts`): batches, importing with "replace", undo, the diagnostic file.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { createBackup } from '../backup';
+import { ROOT_ID, type TreeNode } from '../tree/types';
+import { MAIN_LIST } from '../tree/types';
+import { testBackground } from './test-background';
+
+type Background = Awaited<ReturnType<typeof testBackground>>;
+
+/** A saved window with tabs, straight into the tree and saved. */
+async function savedWindow(t: Background, id: string, tabs: string[]): Promise<void> {
+  t.commit.enqueue(() => {
+    const tree = t.state.sync.tree;
+    tree.insert(
+      { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: MAIN_LIST, name: id },
+      ROOT_ID,
+    );
+    for (const tab of tabs) {
+      tree.insert(
+        {
+          id: tab,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${tab}`,
+          title: tab,
+          pinned: false,
+          active: false,
+        },
+        id,
+      );
+    }
+  });
+  await t.settle();
+}
+
+const ids = (t: Background) => [...t.state.sync.tree.all()].map((node) => node.id).sort();
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('a batch from a view', () => {
+  // Deleting a selection where one entry is gone by now (deleted on another device, or in
+  // a second view): the rest is deleted, and the whole can still be undone.
+  it('with an entry that is gone by now is still one step undo takes back', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    await savedWindow(t, 'w2', ['b']);
+    await t.fromView({
+      type: 'batch',
+      label: 'Delete',
+      messages: [
+        { type: 'delete', nodeId: 'w1', withChildren: true },
+        { type: 'delete', nodeId: 'gone', withChildren: true },
+        { type: 'delete', nodeId: 'w2', withChildren: true },
+      ],
+    });
+    expect(ids(t)).toEqual([ROOT_ID]);
+    expect(t.commit.latest('undo')?.label).toBe('Delete');
+
+    await t.fromView({ type: 'undo' });
+    expect(ids(t)).toEqual(['a', 'b', ROOT_ID, 'w1', 'w2'].sort());
+  });
+
+  it('with a part that cannot be undone is no step', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    await t.fromView({
+      type: 'batch',
+      label: 'Mixed',
+      messages: [
+        { type: 'delete', nodeId: 'w1', withChildren: true },
+        // Changes nothing and makes no step of its own.
+        { type: 'set-collapsed', nodeId: 'w1', collapsed: true },
+      ],
+    });
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
+});
+
+describe('importing with "replace"', () => {
+  it('a file that cannot take the place of everything deletes nothing', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const empty = createBackup([{ id: ROOT_ID, type: 'root', parentId: null, children: [] }]);
+    await t.fromView({ type: 'import', data: empty, replace: true });
+    expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
+    expect((await t.store.loadNodes()).map((node) => node.id).sort()).toEqual(
+      ['a', ROOT_ID, 'w1'].sort(),
+    );
+    expect(t.views).toContainEqual({ type: 'notice', message: expect.any(String) as string });
+  });
+
+  it('a file with a private list nothing opens deletes nothing', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const other = await testBackground();
+    await savedWindow(other, 'x', ['y']);
+    const data = {
+      ...createBackup(other.state.sync.tree.all()),
+      sealed: [{ listId: 'locked', data: 'not to be opened' }],
+    };
+    await t.fromView({ type: 'import', data, replace: true });
+    expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
+  });
+
+  it('a file that cannot be read deletes nothing', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    t.commit.enqueue(async () => {
+      await t.actions.addFromBackup(() => Promise.reject(new Error('unreadable')), undefined, [], {
+        replace: true,
+      });
+    });
+    await t.settle();
+    expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
+  });
+
+  it('a sound file takes the place of everything', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const other = await testBackground();
+    await savedWindow(other, 'x', ['y']);
+    await t.fromView({
+      type: 'import',
+      data: createBackup(other.state.sync.tree.all()),
+      replace: true,
+    });
+    const tabs = [...t.state.sync.tree.all()].filter((node) => node.type === 'tab');
+    expect(tabs.map((node) => node.type === 'tab' && node.url)).toEqual(['https://example.com/y']);
+  });
+});
+
+describe('undo', () => {
+  // A step that fails while it is taken back stays on the list, to be tried again; it is
+  // not lost with nothing taken back.
+  it('keeps the step when taking it back fails in the tree', async () => {
+    const errors: unknown[] = [];
+    const t = await testBackground({ onError: (error) => errors.push(error) });
+    await savedWindow(t, 'w1', ['a']);
+    await t.fromView({ type: 'delete', nodeId: 'w1', withChildren: true });
+    const step = t.commit.latest('undo');
+    expect(step).toBeDefined();
+
+    const undo = vi.spyOn(t.state.sync, 'undo').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await t.fromView({ type: 'undo' });
+    expect(errors).toHaveLength(1);
+    expect(t.commit.latest('undo')).toBe(step);
+    expect(ids(t)).toEqual([ROOT_ID]);
+
+    undo.mockRestore();
+    // The browser part after it has nothing to open; reading the screens is not the point.
+    vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+      Promise.resolve([])) as never);
+    await t.fromView({ type: 'undo' });
+    expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
+});
+
+describe('a private window of a saved list that opens privately', () => {
+  // Such a window is kept like any other when it closes: saved after the grace, and no
+  // longer linked to a browser window.
+  it('is saved when it closes, and no longer linked', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const t = await testBackground({
+        lists: [
+          { id: MAIN_LIST, name: 'Main' },
+          { id: 'secret', name: 'Secret', private: true, openPrivately: true },
+        ],
+      });
+      t.browserModel.open(2, true);
+      t.events.windowCreated({ id: 2, incognito: true });
+      const tab = t.browserModel.addTab(2, 20, 'https://example.com/private');
+      t.events.tabCreated(tab);
+      await settleWithTimers(t);
+      const node = windowNode(t, 2)!;
+      t.commit.enqueue(() => void t.state.sync.tree.update(node.id, { listId: 'secret' }));
+      await settleWithTimers(t);
+
+      t.browserModel.windows.delete(2);
+      t.events.tabRemoved(20, { windowId: 2, isWindowClosing: true });
+      t.events.windowRemoved(2);
+      await settleWithTimers(t);
+      await vi.advanceTimersByTimeAsync(5000);
+      await settleWithTimers(t);
+
+      const kept = t.state.sync.tree.get(node.id);
+      expect(kept?.type === 'window' && kept.chromeWindowId).toBe(null);
+      expect(kept?.type === 'window' && kept.closingSince).toBeUndefined();
+      const tabs = t.state.sync.tree.descendantsOf(node.id);
+      expect(tabs.map((n) => n.type === 'tab' && [n.url, n.chromeTabId])).toEqual([
+        ['https://example.com/private', null],
+      ]);
+      // Stored, as the list is (sealed in the places, but kept on this device).
+      expect((await t.store.loadNodes()).some((n) => n.id === node.id)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the diagnostic file', () => {
+  it('has none of the nodes of an open private window', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    t.browserModel.open(2, true);
+    t.events.windowCreated({ id: 2, incognito: true });
+    const tab = t.browserModel.addTab(2, 20, 'https://secret.example/page');
+    t.events.tabCreated(tab);
+    await t.settle();
+    const privateNode = windowNode(t, 2)!;
+    expect(privateNode).toBeDefined();
+
+    await t.fromView({ type: 'get-diagnostics' });
+    const file = t.views.find((message) => message.type === 'diagnostics');
+    expect(file?.type).toBe('diagnostics');
+    if (file?.type !== 'diagnostics') return;
+    const ids = file.data.tree.map((node) => node.id);
+    expect(ids).toContain('w1');
+    expect(ids).not.toContain(privateNode.id);
+    for (const child of t.state.sync.tree.descendantsOf(privateNode.id)) {
+      expect(ids).not.toContain(child.id);
+    }
+    expect(JSON.stringify(file.data.tree)).not.toContain('"chromeWindowId":2');
+  });
+});
+
+function windowNode(t: Background, chromeWindowId: number): TreeNode | undefined {
+  return t.state.sync.tree
+    .childrenOf(ROOT_ID)
+    .find((n) => n.type === 'window' && n.chromeWindowId === chromeWindowId);
+}
+
+/** `settle` waits with `setTimeout`, which fake timers hold: they are run along. */
+async function settleWithTimers(t: Background): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await vi.advanceTimersByTimeAsync(0);
+    await t.commit.settled();
+  }
+}

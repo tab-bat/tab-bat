@@ -1,12 +1,10 @@
 import { browser, type Browser } from 'wxt/browser';
 import { parseBackup, type BackupData } from '../backup';
 import {
-  DIAGNOSTICS_FORMAT,
   DiagnosticLog,
   scrubPrivate,
   cleanOldEntries,
   describeMessage,
-  describeNode,
   type DiagnosticEntry,
   type DiagnosticsFile,
 } from '../diagnostics';
@@ -26,7 +24,7 @@ import {
   readablePage,
   savePageText,
 } from '../page-text';
-import { neededOrigins, originsToDrop } from '../permissions';
+import { accessKeeper, neededOrigins } from '../permissions';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
   listDeletionAsksSetting,
@@ -76,12 +74,14 @@ import { createBrowserEvents } from './browser-events';
 import { browserWindows, ignoreGone } from './browser-io';
 import { Commit, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
+import { diagnosticsFile as diagnosticsFileOf } from './diagnostics-file';
 import { startOmnibox } from './omnibox';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
 import type { ListActivity } from '../lists/usage';
 import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
+import { matchSession } from './session-start';
 import { startSyncEngine, type RemoteTree } from './sync-engine';
 import { createViewMessages } from './view-messages';
 
@@ -474,35 +474,26 @@ export function startTracker(): void {
 
   // --- Access ----------------------------------------------------------------------
 
-  // Access nothing needs any more goes back: at the start everything granted that
-  // is not needed; on a change only what was needed before and is not now (a sweep then
-  // could take back the access a connection in the settings just got, before its address
-  // is saved).
-  async function neededNow(): Promise<string[]> {
-    const sync = await syncSetting.getValue();
-    const rooms = await serverSetting.getValue();
-    return neededOrigins(
-      syncTargets(sync).includes('webdav') ? sync.url : undefined,
-      rooms.server && rooms.server.enabled !== false ? rooms.server.url : undefined,
-      await searchPageTextSetting.getValue(),
-    );
-  }
-  let neededBefore: string[] = [];
-  async function dropUnneededAccess(sweep: boolean): Promise<void> {
-    const needed = await neededNow();
-    const granted = sweep
-      ? ((await browser.permissions.getAll().catch(() => ({ origins: [] }))).origins ?? [])
-      : neededBefore;
-    neededBefore = needed;
-    const fixed = browser.runtime.getManifest().host_permissions ?? [];
-    for (const origin of originsToDrop(granted, needed, fixed)) {
-      await browser.permissions.remove({ origins: [origin] }).catch(() => false);
-    }
-  }
-  void dropUnneededAccess(true);
-  syncSetting.watch(() => void dropUnneededAccess(false));
-  serverSetting.watch(() => void dropUnneededAccess(false));
-  searchPageTextSetting.watch(() => void dropUnneededAccess(false));
+  // Access nothing needs any more goes back (see `accessKeeper`): all of it when a browser
+  // session starts (from the start task below), on a change what that change made unneeded.
+  const access = accessKeeper({
+    needed: async () => {
+      const sync = await syncSetting.getValue();
+      const { server } = await serverSetting.getValue();
+      return neededOrigins(
+        syncTargets(sync).includes('webdav') ? sync.url : undefined,
+        server && server.enabled !== false ? server.url : undefined,
+        await searchPageTextSetting.getValue(),
+      );
+    },
+    granted: async () =>
+      (await browser.permissions.getAll().catch(() => ({ origins: [] }))).origins ?? [],
+    remove: (origin) => browser.permissions.remove({ origins: [origin] }).catch(() => false),
+    fixed: browser.runtime.getManifest().host_permissions ?? [],
+  });
+  syncSetting.watch(() => void access.changed());
+  serverSetting.watch(() => void access.changed());
+  searchPageTextSetting.watch(() => void access.changed());
 
   // --- Private windows -------------------------------------------------------
 
@@ -545,30 +536,23 @@ export function startTracker(): void {
     commit.holdPrivate(privateNodes);
     // Older lists without list ids: everything is in the first list.
     if (settleLists(sync.tree, MAIN_LIST) > 0) log('lists-settled', {});
-    // Session storage is empty after a browser start (and after an extension update).
-    const newSession = !(await browserSessionSeen.getValue());
     commit.lastBackupAt = await store.latestBackupTime();
-    // A browser start is when the most can go wrong, so keep the state from before it. A
-    // failed backup is said, and does not stop the start.
-    if (newSession) {
-      await commit.backup().catch((error: unknown) => {
-        log('backup-error', { message: error instanceof Error ? error.name : 'error' });
+    const { newSession, windows, linkedBefore } = await matchSession({
+      commit,
+      sync,
+      // Session storage is empty after a browser start (and after an extension update).
+      sessionSeen: {
+        get: () => browserSessionSeen.getValue(),
+        set: (seen) => browserSessionSeen.setValue(seen),
+      },
+      allWindows: () => browserWindows.allWindows(),
+      log,
+      backupFailed: (error) => {
         startNotice = t.background.backupFailed(
           error instanceof Error ? error.message || error.name : String(error),
         );
-      });
-    }
-    const windows = await browserWindows.allWindows();
-    const linkedBefore = new Set(
-      sync.tree
-        .childrenOf(ROOT_ID)
-        .flatMap((n) =>
-          n.type === 'window' && n.chromeWindowId !== null ? [n.chromeWindowId] : [],
-        ),
-    );
-    // Woken in the same session: the events that woke it come next and are taken as they
-    // are; links they do not settle go a moment later.
-    sync.reconcile(windows, { newSession, waking: !newSession });
+      },
+    });
     if (!newSession) {
       // A saved window it was opening when it stopped.
       await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
@@ -580,9 +564,7 @@ export function startTracker(): void {
         WINDOW_CLOSE_GRACE_MS * 2,
       );
     }
-    // This session counts as seen only once the matching is saved: the next task runs after
-    // this one's changes are written. Until then a restart matches anew, by address.
-    if (newSession) enqueue(() => browserSessionSeen.setValue(true));
+    void access.started(newSession);
     log('start', {
       newSession,
       browserWindows: windows
@@ -775,14 +757,10 @@ export function startTracker(): void {
 
   /** The diagnostic log with the tree as it is now, ready to be saved as a file. */
   function diagnosticsFile(): DiagnosticsFile {
-    return {
-      format: DIAGNOSTICS_FORMAT,
-      createdAt: Date.now(),
+    return diagnosticsFileOf(diagnostics.all(), state.sync.tree.all(), commit, {
       version: browser.runtime.getManifest().version,
       userAgent: navigator.userAgent,
-      entries: diagnostics.all(),
-      // Nothing of private windows, not even their shape.
-      tree: commit.storableNodes(state.sync.tree.all()).map(describeNode),
-    };
+      now: Date.now(),
+    });
   }
 }

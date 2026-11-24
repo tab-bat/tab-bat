@@ -1,8 +1,12 @@
 /**
- * The Tab-Bat server: a mailbox for rooms. HTTP for files and events, a WebSocket
- * that tells the installations of a room when there is something new. Everything needs
+ * The Tab-Bat server: a mailbox for the lists. HTTP for files and events, a WebSocket
+ * that tells the devices using a list when there is something new. Everything needs
  * the server's access token; with a key set in Tab-Bat, what is stored is encrypted by the
  * installations.
+ *
+ * In the protocol a list is still called a room (`/v1/rooms/<room>`, `rooms` in the live
+ * messages): the name stays, so that installations and servers of different versions keep
+ * understanding each other.
  *
  *   GET    /v1/health                        no token; whether it runs, its version, features
  *   GET    /v1/files/<path>                  a file (404 if there is none)
@@ -135,7 +139,7 @@ export function createTabBatServer(
         checkSpace();
         const body = await read(request, MAX_FILE);
         store.put(file, body);
-        // A file of a room changed (its settings, a request to join): its members look.
+        // A file of a list changed (its description, a request to join): its devices look.
         const room = roomOf(file);
         if (room) tell(room, store.lastPos(room), true);
         return send(response, 200, { ok: true });
@@ -144,7 +148,7 @@ export function createTabBatServer(
         // A whole root (lists, backups, the sync folder) would be every device's.
         if (!file.includes('/')) return send(response, 400, { error: 'root' });
         store.delete(file);
-        // A member left, a request was answered: the room's members look, too.
+        // A device left, a request was answered: the list's devices look, too.
         const room = roomOf(file);
         if (room) tell(room, store.lastPos(room), true);
         return send(response, 200, { ok: true });

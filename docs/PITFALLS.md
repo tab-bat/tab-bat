@@ -61,6 +61,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 
 - **Reconciling before the waking event is handled.** When an event woke the service worker, the start-up reconcile treated a navigation as another page and a close as "save". Within a session, trust tab ids and let the pending event decide.
 - **Setting a "done" marker before the work is saved.** "Session seen" was set before the reconcile was saved; a failed start left stale ids that clashed with the small ids Chrome reuses. Set markers last.
+- **Tidying up on every start of the service worker.** The worker starts many times within a session; a sweep of unused access at each start could take back access the settings page had just been granted, before it saved the address. Tidy up what others may be in the middle of only when a browser session starts.
 - **The service worker stops in the middle of a multi-step operation.** A half-opened window came back as a new one with all tabs twice. Record such operations in `storage.session` and resume them on waking.
 - **Opening a tab outside its group.** A single saved tab opened outside its tab group, and the tree followed the browser. An opening plan carries its window and group.
 - **Chrome refuses `tabs.move` during a mouse drag.** Wait for the release.
