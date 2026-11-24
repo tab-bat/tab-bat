@@ -1744,3 +1744,134 @@ describe('waking up in the same session', () => {
     expect(tabs.map((t) => t.chromeTabId)).toEqual([10, null]);
   });
 });
+
+describe('the archive never deletes what the user chose to keep', () => {
+  /** A tree whose clock moves on with every call, with the archive size given. */
+  function clocked(archiveSizeOf: (list: string) => number | undefined = () => 1) {
+    let now = 0;
+    return new TreeSync(Tree.empty(), {
+      newId: () => `k${++idCounter}`,
+      now: () => ++now,
+      archiveSize: 1,
+      archiveSizeOf,
+    });
+  }
+
+  function close(sync: TreeSync, windowId: number) {
+    sync.windowRemoved(windowId);
+    sync.finishPendingClosings();
+  }
+
+  const nodeOfWindow = (sync: TreeSync, windowId: number) =>
+    sync.tree.childrenOf(ROOT_ID).find((w) => (w as WindowNode).chromeWindowId === windowId)!;
+
+  it('pruning keeps archived windows that got a name, a star, a lock, a note or a kept tab', () => {
+    const sync = clocked();
+    const firstTab = (id: string) => sync.tree.childrenOf(id)[0]!.id;
+    const marks: [number, (id: string) => void][] = [
+      [1, (id) => sync.tree.update<WindowNode>(id, { name: 'Named' })],
+      [2, (id) => sync.tree.update<WindowNode>(id, { favoriteAt: 1 })],
+      [3, (id) => sync.tree.update<WindowNode>(id, { locked: true })],
+      [4, (id) => sync.tree.insert({ id: 'note-in-archive', type: 'note', text: 'remember' }, id)],
+      [5, (id) => sync.tree.update<TabNode>(firstTab(id), { note: 'n' })],
+      [6, (id) => sync.tree.update<TabNode>(firstTab(id), { favoriteAt: 1 })],
+    ];
+    const ids: string[] = [];
+    for (const [windowId, mark] of marks) {
+      sync.syncWindow(win(windowId, [windowId * 10]));
+      const id = nodeOfWindow(sync, windowId).id;
+      close(sync, windowId);
+      ids.push(id);
+      // Marked while in the archive (straight in the tree, as a change from another device).
+      mark(id);
+    }
+    // More windows close: the archive (size 1) turns over, the marked ones stay.
+    for (const windowId of [7, 8, 9]) {
+      sync.syncWindow(win(windowId, [windowId * 10]));
+      close(sync, windowId);
+    }
+    for (const id of ids) expect(sync.tree.get(id)).toBeDefined();
+    // The kept ones do not count: the newest plain window is there besides them.
+    const plain = archivedOrNot(sync, true).filter((w) => !ids.includes(w.id));
+    expect(plain.map((w) => (sync.tree.childrenOf(w.id)[0] as TabNode).url)).toEqual([
+      'https://example.com/90',
+    ]);
+  });
+
+  it('naming, starring or locking an archived window takes it out of the archive', () => {
+    const sync = clocked(() => 5);
+    for (const windowId of [1, 2, 3]) {
+      sync.syncWindow(win(windowId, [windowId * 10]));
+      close(sync, windowId);
+    }
+    const [a, b, c] = archivedOrNot(sync, true).map((w) => w.id);
+    sync.rename(a!, 'Trip');
+    sync.setFavorite([b!], true);
+    sync.setLocked([c!], true);
+    for (const id of [a, b, c]) {
+      expect((sync.tree.require(id!) as WindowNode).archivedAt).toBeUndefined();
+    }
+  });
+
+  it('a window set to open tabs one by one only stays saved when closed', () => {
+    const sync = clocked();
+    sync.syncWindow(win(1, [10, 11]));
+    const id = nodeOfWindow(sync, 1).id;
+    sync.setLocked([id], true);
+    close(sync, 1);
+    const node = sync.tree.require(id) as WindowNode;
+    expect(node.archivedAt).toBeUndefined();
+    expect(sync.tree.childrenOf(id)).toHaveLength(2);
+  });
+
+  it('a starred tab stays saved when its window or the tab itself is closed', () => {
+    const sync = clocked();
+    sync.syncWindow(win(1, [10, 11, 12]));
+    const window = nodeOfWindow(sync, 1).id;
+    const starred = sync.nodeOfTab(10)!.id;
+    const alone = sync.nodeOfTab(12)!.id;
+    sync.setFavorite([starred, alone], true);
+    sync.tabRemoved(12);
+    expect((sync.tree.require(alone) as TabNode).chromeTabId).toBeNull();
+    close(sync, 1);
+    // The starred tabs stay in the window; the plain one goes to the archive.
+    expect(sync.tree.require(starred).parentId).toBe(window);
+    expect((sync.tree.require(window) as WindowNode).archivedAt).toBeUndefined();
+    const [archived] = archivedOrNot(sync, true);
+    expect(sync.tree.childrenOf(archived!.id).map((n) => (n as TabNode).url)).toEqual([
+      'https://example.com/11',
+    ]);
+  });
+
+  it('a window closing in one list does not prune the archive of another', () => {
+    const sync = clocked((list) => (list === 'other' ? 1 : 5));
+    for (const i of [0, 1, 2]) {
+      sync.tree.insert(
+        {
+          id: `o${i}`,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: 0,
+          listId: 'other',
+          archivedAt: i,
+        },
+        ROOT_ID,
+      );
+      sync.tree.insert(
+        {
+          id: `o${i}-tab`,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/o${i}`,
+          title: '',
+          pinned: false,
+          active: false,
+        },
+        `o${i}`,
+      );
+    }
+    sync.syncWindow(win(1, [10]));
+    close(sync, 1);
+    expect(['o0', 'o1', 'o2'].every((id) => sync.tree.get(id))).toBe(true);
+  });
+});

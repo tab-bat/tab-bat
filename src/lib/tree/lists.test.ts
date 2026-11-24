@@ -7,9 +7,11 @@ import {
   parkList,
   segmentOf,
   settleLists,
+  shrunkArchives,
   stoppedOpeningPrivately,
   topLevelIn,
   topLevelOf,
+  validArchiveSize,
   unparkList,
 } from './lists';
 import { Tree } from './tree';
@@ -143,6 +145,35 @@ describe('opensPrivately', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('validArchiveSize', () => {
+  it('takes a whole number of windows or -1 (all), nothing else', () => {
+    expect([0, 5, -1].map(validArchiveSize)).toEqual([0, 5, -1]);
+    expect([-2, 1.5, NaN, Infinity, '5', undefined, null].map(validArchiveSize)).toEqual(
+      Array(7).fill(undefined),
+    );
+  });
+});
+
+describe('shrunkArchives', () => {
+  it('names the lists whose archive keeps fewer windows; all (-1) keeps the most', () => {
+    const before = [
+      { id: 'a', name: 'A', archiveSize: 20 },
+      { id: 'b', name: 'B', archiveSize: -1 },
+      { id: 'c', name: 'C', archiveSize: 5 },
+      { id: 'd', name: 'D', archiveSize: 5 },
+    ];
+    const after = [
+      { id: 'a', name: 'A', archiveSize: 10 },
+      { id: 'b', name: 'B', archiveSize: 500 },
+      { id: 'c', name: 'C', archiveSize: -1 },
+      { id: 'd', name: 'D renamed', archiveSize: 5 },
+      { id: 'new', name: 'New', archiveSize: 0 },
+    ];
+    expect(shrunkArchives(before, after)).toEqual(['a', 'b']);
+    expect(shrunkArchives(after, before)).toEqual(['c']);
   });
 });
 

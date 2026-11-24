@@ -59,7 +59,7 @@ export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: numbe
   if (edit.kind === 'create') {
     const name = edit.name.trim();
     if (!name || !edit.id || lists.some((list) => list.id === edit.id)) return [...lists];
-    if (!Number.isSafeInteger(edit.archiveSize) || edit.archiveSize < -1) return [...lists];
+    if (validArchiveSize(edit.archiveSize) === undefined) return [...lists];
     return [...lists, { id: edit.id, name, archiveSize: edit.archiveSize, updatedAt: now }];
   }
   const index = lists.findIndex((list) => list.id === edit.listId);
@@ -81,7 +81,7 @@ export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: numbe
     }
     case 'archive':
       // A number of windows, or -1: unlimited.
-      if (!Number.isSafeInteger(edit.size) || edit.size < -1) return [...lists];
+      if (validArchiveSize(edit.size) === undefined) return [...lists];
       next = { ...list, archiveSize: edit.size, updatedAt: now };
       break;
     case 'open-privately':
@@ -92,6 +92,25 @@ export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: numbe
       break;
   }
   return lists.map((l, i) => (i === index ? next : l));
+}
+
+/** An archive size as a list may hold it (a number of windows, or -1: all), or undefined. */
+export function validArchiveSize(size: unknown): number | undefined {
+  return Number.isSafeInteger(size) && (size as number) >= -1 ? (size as number) : undefined;
+}
+
+/** How many windows an archive size keeps: a negative or missing size keeps all. */
+const archiveKeeps = (size: number | undefined) =>
+  size === undefined || size < 0 ? Infinity : size;
+
+/** The lists whose archive keeps fewer windows after than before (a new list shrinks none). */
+export function shrunkArchives(before: readonly ListInfo[], after: readonly ListInfo[]): ListId[] {
+  return after.flatMap((list) => {
+    const old = before.find((l) => l.id === list.id);
+    return old !== undefined && archiveKeeps(list.archiveSize) < archiveKeeps(old.archiveSize)
+      ? [list.id]
+      : [];
+  });
 }
 
 /** Whether a list's windows are private windows: the private windows, or such a list. */

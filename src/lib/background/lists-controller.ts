@@ -31,14 +31,16 @@ import {
   listOf,
   opensPrivately,
   parkList,
+  shrunkArchives,
   stoppedOpeningPrivately,
   topLevelIn,
+  validArchiveSize,
   unparkList,
   withoutReserved,
   type ListEdit,
   type ListInfo,
 } from '../tree/lists';
-import { DEFAULT_ARCHIVE_SIZE, type TreeSync } from '../tree/sync';
+import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE, type TreeSync } from '../tree/sync';
 import {
   MAIN_LIST,
   PRIVATE_LIST,
@@ -47,7 +49,7 @@ import {
   type NodeId,
   type TreeNode,
 } from '../tree/types';
-import type { Commit } from './commit';
+import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
 
@@ -541,6 +543,11 @@ export class ListsController {
         ...plan.create.map(({ id, from }) => ({
           id,
           name: named.get(from)?.name || t.background.importedList,
+          // Its archive size along: with this device's, the next closed window could delete
+          // most of its archived windows.
+          ...(validArchiveSize(named.get(from)?.archiveSize) !== undefined
+            ? { archiveSize: named.get(from)!.archiveSize }
+            : {}),
           ...(keys.has(from) ? { private: true } : {}),
           ...(keys.has(from) && named.get(from)?.openPrivately ? { openPrivately: true } : {}),
         })),
@@ -623,6 +630,12 @@ export class ListsController {
     if (stopped.length > 0) {
       this.deps.commit.enqueue(() => this.closeStoppedPrivately(stopped));
     }
+    // A smaller archive from another device goes the same way as one made here. Compared
+    // here: once the storage reports the lists, they are these already.
+    const shrunk = shrunkArchives(before, this.lists);
+    if (shrunk.length > 0) {
+      this.deps.commit.enqueue(() => this.shrinkArchives(shrunk, before));
+    }
   }
 
   /**
@@ -674,29 +687,85 @@ export class ListsController {
     const before = this.lists;
     const next = editLists(before, edit, this.now());
     if (JSON.stringify(next) === JSON.stringify(before)) return;
+    const shrinks = shrunkArchives(before, next).length > 0;
+    if (shrinks) {
+      // A smaller archive deletes: the backup first. If it fails, nothing changes, and the
+      // settings page says why.
+      try {
+        await this.deps.commit.backup({ pinned: true });
+      } catch (error) {
+        throw new Error(t.background.backupFailedNothingDeleted(errorText(error)), {
+          cause: error,
+        });
+      }
+    }
     this.lists = next;
     await this.settings.setLists(next);
-    this.followListChange(before, next, true);
+    this.followListChange(before, next, true, shrinks);
   }
 
-  /** What follows a change of the lists: out soon, archive sizes, a smaller archive. */
-  private followListChange(before: ListInfo[], value: ListInfo[], tell: boolean): void {
+  /**
+   * What follows a change of the lists: out soon, archive sizes, a smaller archive.
+   * `backedUp`: the backup before a smaller archive is stored already.
+   */
+  private followListChange(
+    before: ListInfo[],
+    value: ListInfo[],
+    tell: boolean,
+    backedUp = false,
+  ): void {
     if (tell) this.deps.changed?.();
     void this.fillArchiveSizes();
-    // A list's archive got smaller: a backup first, and a step to undo it.
-    const size = (n: number | undefined) => (n === undefined || n < 0 ? Infinity : n);
-    const shrinks = value.some((list) => {
-      const old = before.find((l) => l.id === list.id);
-      return old !== undefined && size(list.archiveSize) < size(old.archiveSize);
-    });
+    const shrunk = shrunkArchives(before, value);
     const stopped = stoppedOpeningPrivately(before, value, PRIVATE_LIST);
     this.deps.commit.enqueue(async () => {
       this.closeStoppedPrivately(stopped);
-      if (shrinks) await this.deps.commit.backup({ pinned: true }).catch(() => undefined);
       await this.applyListStatus();
-      this.sync.pruneArchive();
-      if (shrinks) return { label: t.background.archiveShrunk };
+      if (shrunk.length > 0) return this.shrinkArchives(shrunk, before, backedUp);
     });
+  }
+
+  /**
+   * Archives got smaller (here, on another device or by another tool): what is beyond the
+   * new sizes goes, after a pinned backup, as one step to undo. Only a smaller archive
+   * deletes more than the window that just closed. If the backup fails, nothing goes and the
+   * lists keep the size they had, so that the next closed window does not delete what the
+   * backup should hold; that size goes out to the other devices as the newer one.
+   */
+  private async shrinkArchives(
+    ids: ListId[],
+    before: ListInfo[],
+    backedUp = false,
+  ): Promise<Undoable | undefined> {
+    const prune = () => {
+      this.sync.pruneArchive(ids);
+      return { label: t.background.archiveShrunk };
+    };
+    if (backedUp) return prune();
+    const done = await this.deps.commit.afterPinnedBackup(prune);
+    if (done) return done;
+    await this.keepArchiveSizes(ids, before);
+    return undefined;
+  }
+
+  /** Puts back the archive sizes of before, where they are still smaller now. */
+  private async keepArchiveSizes(ids: ListId[], before: ListInfo[]): Promise<void> {
+    const now = this.now();
+    const still = new Set(shrunkArchives(before, this.lists).filter((id) => ids.includes(id)));
+    if (still.size === 0) return;
+    this.lists = this.lists.map((list) => {
+      if (!still.has(list.id)) return list;
+      const old = before.find((l) => l.id === list.id);
+      return {
+        ...list,
+        archiveSize: old?.archiveSize ?? UNLIMITED_ARCHIVE,
+        // Newer than the change it answers, also when that came from a clock ahead.
+        updatedAt: Math.max(now, (list.updatedAt ?? 0) + 1),
+      };
+    });
+    await this.settings.setLists(this.lists);
+    this.deps.changed?.();
+    this.log('archive-size-kept', { lists: still.size });
   }
 
   /** Which lists are loaded here changed in the settings. */

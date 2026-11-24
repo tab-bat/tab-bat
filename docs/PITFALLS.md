@@ -14,6 +14,8 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Silent failures followed by cleanup.** A snapshot write failed silently and pruning ran right after it. Log failures, and never clean up after a failed write.
 - **Keeping the copy that is kept nowhere.** Duplicate clean-up suggested keeping a tab open in a private window and deleting the saved one; it also compared across lists. When choosing which of several entries stays, prefer the one that is stored and stays, and compare only within one list.
 - **Deleting after a backup that may have failed.** Clean-up sent "backup now" and the deletion as separate tasks; a failed backup was only logged. Delete in the same task, only once the backup is stored, and do the slow parts after a backup (downloads) outside the queue.
+- **Automatic deletion that looks only at age.** Archive pruning took the oldest archived windows whatever they held, also those named, starred or given a note in the archive; imported archived windows beyond the size went with the next closed window. What deletes by itself skips what the user chose to keep, and deletes more than its usual turnover only after a backup.
+- **Comparing with a state already replaced.** A smaller archive size from another device was compared after the lists had been replaced, looked like no change, and pruned without backup or undo. Work out what a change does against the state before it, where it is applied.
 - **Repair that throws or deletes.** `repair()` threw during undo and left orphans; afterwards startup threw and sync never started. Repair never throws and never deletes; the tree heals itself on load.
 
 ## Sync

@@ -1478,6 +1478,7 @@ export function createBrowserActions(bg: Background) {
   ): Promise<void> {
     let added: ImportResult;
     let locked: number;
+    let keptSaved: number;
     try {
       const sealed = await openPrivateLists(await load(), codes, listKeys);
       locked = sealed.locked;
@@ -1493,6 +1494,9 @@ export function createBrowserActions(bg: Background) {
       const into = await listsCtl.importTarget(data, target, sealed.keys);
       if (replace) await clearAll();
       added = importBackup(state.sync.tree, data, undefined, into);
+      // More archived windows than an archive keeps: the rest as saved windows, not left for
+      // the next closed window to delete without a backup.
+      keptSaved = state.sync.keepArchiveSurplus(added.windowIds);
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error));
       return;
@@ -1507,6 +1511,7 @@ export function createBrowserActions(bg: Background) {
       ...(added.filled > 0 ? [t.background.tabsFilledIn(added.filled)] : []),
       ...(locked > 0 ? [t.background.privateListsLocked(locked)] : []),
       ...(added.left > 0 ? [t.background.privateEntriesLeft(added.left)] : []),
+      ...(keptSaved > 0 ? [t.background.archivedKeptSaved(keptSaved)] : []),
     ];
     notify(`${parts.join(', ')}.`);
   }

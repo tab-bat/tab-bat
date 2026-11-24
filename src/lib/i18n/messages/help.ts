@@ -26,7 +26,7 @@ export default defineMessages({
       `Closed in the browser but kept in the list, in gray text with a gray icon. ${click} reopens it in its place.`,
     archive: 'Archive',
     archiveText:
-      'Unnamed windows you close in the browser go to the archive at the end of the tree, on a grey ground. Named windows stay at the top. How many closed windows a list keeps is set per list: Settings → Lists → More ….',
+      'Unnamed windows you close in the browser go to the archive at the end of the tree, on a grey ground. Named windows stay at the top. How many closed windows a list keeps is set per list: Settings → Lists → More …. The archive never deletes a window you named, starred, set to “Open tabs one by one only”, or that holds a note or a tab with a note or star.',
     cleanup: 'Clean up',
     cleanupText:
       '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time; delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Its second tab, “Duplicate tabs”, finds the same address more than once within a list (the part after # never counts, the part after ? if you like; private windows are left out) and keeps one of each (“Keep none” removes them all): one in a window that stays (saved, named or favourite) first, then open before saved, with a note or favourite before without. Entries with a note or a favourite mark always stay.',
@@ -249,7 +249,7 @@ export default defineMessages({
       `Im Browser geschlossen, aber in der Liste behalten, mit grauer Schrift und grauem Symbol. ${click} öffnet es wieder an seinem Platz.`,
     archive: 'Archiv',
     archiveText:
-      'Fenster ohne Namen, die du im Browser schließt, landen im Archiv am Ende des Baums, auf grauem Grund. Benannte Fenster bleiben oben. Wie viele geschlossene Fenster eine Liste behält, stellst du je Liste ein: Einstellungen → Listen → Mehr ….',
+      'Fenster ohne Namen, die du im Browser schließt, landen im Archiv am Ende des Baums, auf grauem Grund. Benannte Fenster bleiben oben. Wie viele geschlossene Fenster eine Liste behält, stellst du je Liste ein: Einstellungen → Listen → Mehr …. Das Archiv löscht nie ein Fenster, das du benannt, als Favorit markiert oder auf „Nur einzeln öffnen“ gestellt hast oder das eine Notiz oder einen Tab mit Notiz oder Stern enthält.',
     cleanup: 'Aufräumen',
     cleanupText:
       '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast; du löschst oder behältst sie. Tab-Bat schlägt das auch ab und zu vor (siehe Einstellungen). Der zweite Reiter „Doppelte Tabs“ findet dieselbe Adresse mehrfach in einer Liste (was nach # kommt, zählt nie, was nach ? kommt, wahlweise; private Fenster bleiben außen vor) und behält je eine („Keinen behalten“ entfernt alle): zuerst eine in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), dann offen vor gespeichert, mit Notiz oder Favorit vor ohne. Einträge mit Notiz oder Favoritenmarke bleiben immer.',

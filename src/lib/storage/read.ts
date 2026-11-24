@@ -5,6 +5,7 @@
  * writes, and private windows are never in the database.
  */
 import type { BackupData } from '../backup';
+import { holdsKept } from '../tree/archive';
 import { MAIN_LIST, type ListId, type TreeNode } from '../tree/types';
 import { TreeStore } from './db';
 
@@ -38,13 +39,15 @@ export function countWindowsAndTabs(nodes: readonly TreeNode[]): {
   };
 }
 
-/** The archived windows of a list. */
+/** The archived windows of a list that a smaller archive may delete: not the kept ones. */
 export function countArchived(nodes: readonly TreeNode[], listId: ListId): number {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
   return nodes.filter(
     (node) =>
       node.type === 'window' &&
       node.archivedAt !== undefined &&
-      (node.listId ?? MAIN_LIST) === listId,
+      (node.listId ?? MAIN_LIST) === listId &&
+      !holdsKept((id) => byId.get(id), node.id),
   ).length;
 }
 
