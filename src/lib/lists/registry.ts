@@ -161,3 +161,28 @@ export function mergeLists(
   }
   return { lists, write, deleteHere, locked, arrived, asked };
 }
+
+/**
+ * The lists here after deleting those deleted elsewhere: a deletion that failed here leaves
+ * its list as it was, at its place, so that its entries keep their list (never moved into
+ * another one, a private list's into a normal one) and the deletion is tried again.
+ */
+export function keepUndeleted(
+  merged: readonly ListInfo[],
+  local: readonly ListInfo[],
+  failed: ReadonlySet<ListId>,
+): ListInfo[] {
+  if (failed.size === 0) return [...merged];
+  const byId = new Map(merged.map((list) => [list.id, list]));
+  const lists: ListInfo[] = [];
+  for (const list of local) {
+    if (failed.has(list.id)) lists.push(list);
+    else {
+      const kept = byId.get(list.id);
+      if (kept) lists.push(kept);
+    }
+  }
+  const localIds = new Set(local.map((list) => list.id));
+  for (const list of merged) if (!localIds.has(list.id)) lists.push(list);
+  return lists;
+}

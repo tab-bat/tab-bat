@@ -37,6 +37,7 @@ function device(name: string, lists: ListInfo[] = []) {
   let known = lists;
   const status = new Map<string, ListStatus>();
   const deleted: string[] = [];
+  const failing = { deletes: false };
   const rekeyed = new Set<string>();
   const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
   const joinRequests: [string, string][] = [];
@@ -58,6 +59,8 @@ function device(name: string, lists: ListInfo[] = []) {
       return Promise.resolve();
     },
     deleteHere: (id) => {
+      // Deleting here can fail (the backup before it, the last list): nothing changed then.
+      if (failing.deletes) return Promise.reject(new Error('backup failed'));
       deleted.push(id);
       known = known.filter((l) => l.id !== id);
       return Promise.resolve();
@@ -95,6 +98,7 @@ function device(name: string, lists: ListInfo[] = []) {
     self,
     status,
     deleted,
+    failing,
     rekeyed,
     log,
     joinRequests,
@@ -300,6 +304,36 @@ describe('lists from and to other devices', () => {
     await b.round([place]);
     expect(b.deleted).toEqual([LIST]);
     expect(b.deletedNotices).toEqual([['Holiday', 'A · Chrome']]);
+  });
+
+  it('deleted elsewhere, but deleting here fails: a private list stays as it is, tried again', async () => {
+    const { place, a, b, key } = await privateOnA();
+    b.setLists([{ id: 'other', name: 'Other' }]);
+    await b.keys.addPendingListKey(key);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    expect(await b.records.load(LIST)).toBeDefined();
+    a.setLists([]);
+    await a.round([place]);
+    b.failing.deletes = true;
+    await b.round([place]);
+    // Kept as it was, private, with its record: nothing said, nothing taken into another list.
+    expect(b.lists().map((l) => [l.id, Boolean(l.private)])).toEqual([
+      ['other', false],
+      [LIST, true],
+    ]);
+    expect(b.deletedNotices).toEqual([]);
+    expect(await b.records.load(LIST)).toBeDefined();
+    expect(b.log).toHaveBeenCalledWith('list-delete-failed', { list: LIST, message: 'Error' });
+    expect(b.tree.get('w')?.listId).toBe(LIST);
+    // The next round tries again.
+    b.failing.deletes = false;
+    await b.round([place]);
+    expect(b.deleted).toEqual([LIST]);
+    expect(b.lists().map((l) => l.id)).toEqual(['other']);
+    expect(b.deletedNotices).toEqual([['Secret', 'A · Chrome']]);
+    expect(await b.records.load(LIST)).toBeUndefined();
   });
 
   it('new from elsewhere: read only; renamed there, the picture shows the new name', async () => {

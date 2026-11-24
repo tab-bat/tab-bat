@@ -31,6 +31,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **Descriptions written only when they differ.** A storage location that was away (or added later) never got a list's description. Every location converges to the newest state, not only to changes.
 - **Mutating a value returned from storage.** Changing it in place altered the shared fallback object. Copy before changing.
 - **Concluding from absence.** "Active on no device" was shown as fact, though devices report only in the locations they use; deleting on that basis could take a list from someone. Use data that travels everywhere, phrase it as "seen from here", and keep when in doubt.
+- **Forgetting a list whose deletion failed.** A deletion from elsewhere that failed here (the backup before it) was swallowed; the round still dropped the list and its record, and its entries went into another list, a private list's into a normal one. Drop a list's record and description only after the local deletion succeeded; otherwise keep it as it is and try again.
 
 ## Private data
 
