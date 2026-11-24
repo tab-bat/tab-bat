@@ -114,10 +114,10 @@
   {
     "id": "private-window-unknown-is-private",
     "what": "a window the browser cannot tell about counts as private",
-    "file": "src/lib/background/browser-io.ts",
+    "file": "src/lib/background/browser-actions.ts",
     "pattern": "return window === undefined || window.incognito;",
     "mutation": "return window !== undefined && window.incognito;",
-    "tests": ["src/lib/background/browser-io.test.ts"]
+    "tests": ["src/lib/background/private-open.test.ts"]
   },
   {
     "id": "private-open-other-window",

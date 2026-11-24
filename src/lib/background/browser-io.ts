@@ -112,13 +112,5 @@ export function tabOpening(
   return openableUrl(url, ownOrigin) ? 'address' : 'placeholder';
 }
 
-/**
- * Whether a window the browser told about is private; one it could not tell about counts as
- * private, which at most keeps a tab saved.
- */
-export function windowIsPrivate(window: { incognito: boolean } | undefined): boolean {
-  return window === undefined || window.incognito;
-}
-
 /** The browser's windows as the tree sees them. */
 export const browserWindows: WindowReader = { window: readWindow, allWindows: readAllWindows };
