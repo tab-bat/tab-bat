@@ -184,10 +184,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     let found = records.get(id) ?? (await recordDb.load(id));
     if (!found) {
       found = newListRecord(id, member);
-      // Back on a device that wrote to this list before: going on with its numbers.
+      // Back on a device that wrote to this list before: going on with its numbers. What
+      // those packs hold is not in this new record's state: they are read like any others.
       for (const place of places) {
         found.seq = Math.max(found.seq, await place.log.lastSeq(id, member).catch(() => 0));
       }
+      if (found.seq > 0) found.ownBefore = found.seq;
     }
     records.set(id, found);
     return found;
@@ -623,7 +625,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             await place.log.lastSeq(list.id, member).catch(() => 0),
           );
         }
+        const before = current.seq;
         await restart(current, seal);
+        // Packs this device wrote under this id before: not in the state, so read.
+        if (before > 0) current.ownBefore = before;
       }
       // Once after 0.42.1: a snapshot right away, so that gaps before whole-state packs of
       // 0.41/0.42 get covered on the devices that wait at them.
