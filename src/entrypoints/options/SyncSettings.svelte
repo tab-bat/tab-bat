@@ -10,10 +10,12 @@
     syncActive,
     syncSetting,
     syncStatusSetting,
+    type ServerConfig,
     type SyncSettings,
     type SyncStatus,
     type SyncTarget,
   } from '@/lib/settings';
+  import { TabBatServer } from '@/lib/shared/server-client';
   import {
     exportRaw,
     fromBase64,
@@ -57,6 +59,7 @@
   import {
     checkFromPlaces,
     connectTarget,
+    inFolder,
     KEY_CHECK,
     kindOf,
     parseKeyCheck,
@@ -130,11 +133,28 @@
 
   const errorText = syncErrorText;
 
-  /** The other places set up before, opened when needed. */
-  const otherPlaces = (except: SyncTarget): OtherPlace<SyncTarget>[] =>
-    connectedTargets(settings)
+  /** The Tab-Bat server as set up: a place the key follows too, while it is on. */
+  let server = $state<ServerConfig['server']>();
+  void serverSetting.getValue().then((value) => (server = value.server));
+  serverSetting.watch((value) => (server = value.server));
+
+  /** The other places set up before, the server too, opened when needed. */
+  const otherPlaces = (except?: SyncTarget): OtherPlace<SyncTarget | 'server'>[] => {
+    const places: OtherPlace<SyncTarget | 'server'>[] = connectedTargets(settings)
       .filter((other) => other !== except)
       .map((other) => ({ target: other, store: () => storeOf(other) }));
+    if (server && server.enabled !== false) {
+      const { url, token } = server;
+      // Its files lie at its root. First: a new key for all stops there before any other
+      // place has it, if the server cannot be reached.
+      places.unshift({
+        target: 'server',
+        folder: '',
+        store: async () => new TabBatServer(url, token),
+      });
+    }
+    return places;
+  };
 
   /**
    * Sets up a target with the one key of this computer (0.28.1); what counts is decided in
@@ -182,9 +202,10 @@
         const last = elsewhere.at(-1);
         if (last) {
           message = {
-            text: t.options.syncOtherKeyElsewhere(
-              last === 'local' ? t.options.syncLocalShort : 'WebDAV',
-            ),
+            text:
+              last === 'server'
+                ? t.options.syncOtherKeyServer
+                : t.options.syncOtherKeyElsewhere(placeName(last)),
             error: true,
           };
         }
@@ -424,9 +445,10 @@
     try {
       const generated = await generateKey();
       const checkText = JSON.stringify(await makeKeyCheck(generated.key, 'code'));
-      for (const target of connectedTargets(settings)) {
-        const store = await storeOf(target);
-        await store?.put(`${folder()}/${KEY_CHECK}`, checkText);
+      // Every place, the server too: a new key for all devices.
+      for (const place of otherPlaces()) {
+        const store = await place.store();
+        await store?.put(inFolder(place.folder ?? folder(), KEY_CHECK), checkText);
       }
       await saveSyncKey(generated.key);
       await saveKeyCheck(checkText);

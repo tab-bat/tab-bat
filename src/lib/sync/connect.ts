@@ -13,6 +13,8 @@
  *     <folder>/backups/<device>/…         a backup a day per device
  *     <folder>/_join/…                    joining with a confirmation
  *     <folder>/<device>/…                 before 0.35.2: a device's own folder
+ *
+ * The Tab-Bat server has the same layout at its root: its folder is ''.
  */
 import { parseAs } from '../guards';
 import { t } from '../i18n';
@@ -25,7 +27,7 @@ import {
   fromBase64,
   type KeyCheck,
 } from './format';
-import type { SyncStore } from './store';
+import { copyFolder, type SyncStore } from './store';
 
 export const KEY_CHECK = 'keycheck.json';
 /**
@@ -35,6 +37,10 @@ export const KEY_CHECK = 'keycheck.json';
 export const ASIDE_FOLDER = '_removed';
 /** How long what was put aside stays: long enough to notice a mistake. */
 export const ASIDE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** A path in a place's folder; the server's files lie at its root (folder ''). */
+export const inFolder = (folder: string, name: string): string =>
+  folder ? `${folder}/${name}` : name;
 
 /** Of the folders put aside (`<device>--<time>`), those older than `ASIDE_KEEP_MS`. */
 export function staleAside(names: readonly string[], now: number): string[] {
@@ -158,7 +164,7 @@ export async function onlyOwnFiles(
   for (const entry of await store.list(folder)) {
     if (!entry.folder || entry.name.startsWith('_')) continue;
     if (own && entry.name === own) continue;
-    const path = `${folder}/${entry.name}`;
+    const path = inFolder(folder, entry.name);
     if (entry.name === 'devices') {
       const notes = await store.list(path);
       if (!notes.every((note) => !note.folder && own && note.name === `${own}.json`)) {
@@ -195,19 +201,46 @@ export async function moveOwnAside(
     (entry) => entry.name !== KEY_CHECK && !(entry.folder && entry.name.startsWith('_')),
   );
   if (entries.length === 0) return undefined;
-  const aside = `${folder}/${ASIDE_FOLDER}/${machineId || 'device'}--${now}`;
+  const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
   await store.makeFolders(aside);
   for (const entry of entries) {
-    await store.move(`${folder}/${entry.name}`, `${aside}/${entry.name}`);
+    await moveEntry(store, inFolder(folder, entry.name), `${aside}/${entry.name}`, entry.folder);
   }
-  const kept = await store.list(`${folder}/${ASIDE_FOLDER}`).catch(() => []);
+  const kept = await store.list(inFolder(folder, ASIDE_FOLDER)).catch(() => []);
   for (const old of staleAside(
     kept.filter((entry) => entry.folder).map((entry) => entry.name),
     now,
   )) {
-    await store.delete(`${folder}/${ASIDE_FOLDER}/${old}`).catch(() => undefined);
+    await store.delete(inFolder(folder, `${ASIDE_FOLDER}/${old}`)).catch(() => undefined);
   }
   return aside;
+}
+
+/**
+ * Moves a file or folder aside. The Tab-Bat server moves only below one of its top folders
+ * and never removes a top folder (`backups`, `devices` at its root): there it is copied,
+ * and then what is in it removed. The copy comes first: stopped halfway, both are there.
+ */
+async function moveEntry(
+  store: SyncStore,
+  from: string,
+  to: string,
+  folder: boolean,
+): Promise<void> {
+  try {
+    await store.move(from, to);
+    return;
+  } catch {
+    // Not movable as a whole in this store: copied instead.
+  }
+  if (!folder) {
+    const text = await store.get(from);
+    if (text !== undefined) await store.put(to, text);
+    await store.delete(from);
+    return;
+  }
+  await copyFolder(store, from, to);
+  for (const entry of await store.list(from)) await store.delete(`${from}/${entry.name}`);
 }
 
 export interface ConnectOptions {
@@ -258,7 +291,7 @@ export async function connectTarget(
   const { folder, encryption, stored, storedCheck: storedCheckText } = options;
   await store.makeFolders(folder);
   if (encryption === 'none') return { status: 'plain' };
-  const path = `${folder}/${KEY_CHECK}`;
+  const path = inFolder(folder, KEY_CHECK);
   const text = await store.get(path);
   const check = parseKeyCheck(text);
   const storedCheck = parseKeyCheck(storedCheckText);
@@ -318,6 +351,8 @@ export async function connectTarget(
 export interface OtherPlace<T extends string = string> {
   target: T;
   store: () => Promise<SyncStore | undefined>;
+  /** Its folder, where not the one set for the places: '' for the server (its root). */
+  folder?: string;
 }
 
 /**
@@ -332,7 +367,7 @@ export async function checkFromPlaces(
   for (const place of places) {
     try {
       const store = await place.store();
-      const text = await store?.get(`${folder}/${KEY_CHECK}`);
+      const text = await store?.get(inFolder(place.folder ?? folder, KEY_CHECK));
       const check = parseKeyCheck(text);
       if (text && check && (await keyMatches(key, check))) return text;
     } catch {
@@ -343,10 +378,10 @@ export async function checkFromPlaces(
 }
 
 /**
- * After the key changed, the other connected places follow: one with only this
- * computer's files gets the new key check (its old files move aside); one that holds
- * other computers' files with another key is left as it is and returned, to be reported.
- * A place without a key check gets it.
+ * After the key changed, the other connected places follow, the Tab-Bat server too: one
+ * with only this computer's files gets the new key check (its old files move aside); one
+ * that holds other computers' files or lists with another key is left as it is and
+ * returned, to be reported. A place without a key check gets it.
  */
 export async function rekeyTargets<T extends string>(
   key: CryptoKey,
@@ -363,16 +398,17 @@ export async function rekeyTargets<T extends string>(
     try {
       const store = await place.store();
       if (!store) continue;
-      const path = `${folder}/${KEY_CHECK}`;
+      const at = place.folder ?? folder;
+      const path = inFolder(at, KEY_CHECK);
       const text = await store.get(path);
       const check = parseKeyCheck(text);
       if (check && (await keyMatches(key, check))) continue;
-      const own = await onlyOwnFiles(store, folder, machineId);
+      const own = await onlyOwnFiles(store, at, machineId);
       if (text && !own) {
         otherKey.push(place.target);
         continue;
       }
-      if (own) await moveOwnAside(store, folder, machineId, now ?? Date.now());
+      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now());
       await store.put(path, checkText);
     } catch {
       // Not reachable right now; it shows its error in the next round.

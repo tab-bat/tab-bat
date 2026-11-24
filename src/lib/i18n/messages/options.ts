@@ -190,6 +190,8 @@ export default defineMessages({
       'The key here cannot be handed on. Enter it here once more (“Enter the key of your other devices”), then confirm again.',
     syncOtherKeyElsewhere: (target: string) =>
       `Connected. ${target} holds other devices’ files with another key; set those devices to this key, or connect ${target} again with its key.`,
+    syncOtherKeyServer:
+      'Connected. The Tab-Bat server keeps its other key: it holds lists or other devices’ files written with it. To use one key everywhere, choose “Create a new key for all devices …” here; your other devices then need that key.',
     syncKeyOther: 'Enter the key of your other devices',
     syncKeySave: 'Save key',
     syncKeySaved: 'Key saved. The sync uses it from now on.',
@@ -754,6 +756,8 @@ export default defineMessages({
       'Der Schlüssel lässt sich hier nicht weitergeben. Gib ihn hier einmal neu ein („Schlüssel deiner anderen Geräte eingeben“) und bestätige dann erneut.',
     syncOtherKeyElsewhere: (target: string) =>
       `Verbunden. ${target} enthält Dateien anderer Geräte mit einem anderen Schlüssel; stelle diese Geräte auf diesen Schlüssel um oder verbinde ${target} erneut mit seinem Schlüssel.`,
+    syncOtherKeyServer:
+      'Verbunden. Der Tab-Bat-Server behält seinen anderen Schlüssel: Er enthält Listen oder Dateien anderer Geräte, die damit geschrieben sind. Für einen Schlüssel überall wähle hier „Neuen Schlüssel für alle Geräte erzeugen …“; deine anderen Geräte brauchen dann diesen Schlüssel.',
     syncKeyOther: 'Schlüssel deiner anderen Geräte eingeben',
     syncKeySave: 'Schlüssel speichern',
     syncKeySaved: 'Schlüssel gespeichert. Der Abgleich nutzt ihn ab jetzt.',

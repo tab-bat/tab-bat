@@ -14,6 +14,7 @@
   import { generateKey, keyFromCode, keyMatches, makeKeyCheck } from '@/lib/sync/format';
   import { parseKeyCheck } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+  import { syncErrorText } from '@/lib/sync/badge';
   import Section from './Section.svelte';
   import { ago, when } from './time';
 
@@ -199,7 +200,7 @@
     </p>
   {/if}
   {#if on && status.errors?.server}
-    <p class="message error">{status.errors.server}</p>
+    <p class="message error">{syncErrorText(status.errors.server)}</p>
   {/if}
   {#if on && encryption !== 'none' && !hasKey}
     <h4>{t.options.serverKey}</h4>
