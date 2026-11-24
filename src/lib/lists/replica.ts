@@ -23,7 +23,7 @@ import type { Tree } from '../tree/tree';
 import { topLevelIn } from '../tree/lists';
 import { isOpen, type ListId, type NodeId } from '../tree/types';
 import type { EventLog, LogCursor, Pack } from './event-log';
-import { listTree, listView, mergeList } from './list-tree';
+import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 
 export interface ListRecord {
@@ -425,6 +425,8 @@ export interface Blocked {
 export interface Exchanged {
   applied?: Applied;
   events: RoomEvent[];
+  /** Nodes of the shared state left out because the tree has them in another list. */
+  foreign?: number;
 }
 
 /**
@@ -443,6 +445,7 @@ export function exchange(
   loadedNow = false,
 ): Exchanged {
   let applied: Applied | undefined;
+  let foreign = 0;
   if (loadedNow && record.known.size > 0 && topLevelIn(tree.map, record.listId).length === 0) {
     record.known = new Map();
     record.pending = [];
@@ -468,6 +471,8 @@ export function exchange(
   const events = record.known.size > 0 ? ownChanges() : [];
   if (pulled || record.fresh) {
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
+    // Only this list's entries: what the tree has in another list stays there.
+    foreign = withoutForeign(shared, tree, record.listId);
     const sub = listTree(tree, record.listId);
     applied = applyShared(sub, shared, record.known);
     mergeList(tree, record.listId, sub);
@@ -475,8 +480,11 @@ export function exchange(
     record.fresh = false;
     record.pending = [...new Set([...record.pending, ...applied.pending])];
   }
-  // Deleted there and closed here by now: gone here too.
+  // Deleted there and closed here by now: gone here too. Only from this list: one moved into
+  // another list here meanwhile is no longer this list's to remove.
+  const mine = listView(tree, record.listId);
   record.pending = record.pending.filter((id) => {
+    if (!mine.has(id)) return false;
     const node = tree.get(id);
     if (node && isOpen(node)) return true;
     if (node) tree.remove(id);
@@ -485,7 +493,7 @@ export function exchange(
   // What is still different here: kept because open here, lifted out of what went, new here
   // in a record that knew nothing before.
   events.push(...ownChanges());
-  return { applied, events };
+  return { applied, events, ...(foreign > 0 ? { foreign } : {}) };
 }
 
 /**

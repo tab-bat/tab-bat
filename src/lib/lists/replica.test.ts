@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore, ServerLog, type LogCursor } from './event-log';
-import { listView } from './list-tree';
+import { listView, mergeList } from './list-tree';
 import {
   clockFor,
   exchange,
@@ -17,9 +17,16 @@ import {
   type Place,
   type Seal,
 } from './replica';
-import { Clock, MAX_AHEAD_MS, type RoomEvent } from '../shared/crdt';
+import { applyEvents, Clock, MAX_AHEAD_MS, type RoomEvent } from '../shared/crdt';
 import { Tree } from '../tree/tree';
-import { isOpen, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '../tree/types';
+import {
+  isOpen,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+} from '../tree/types';
 
 const plain: Seal = {
   seal: async (events: RoomEvent[]) => JSON.stringify(events),
@@ -1251,6 +1258,84 @@ describe('no pack is passed over', () => {
     expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
     expect(b.record.cursors.folder?.a).toBe(3);
     expect(b.record.waitingSince).toBeUndefined();
+  });
+});
+
+describe('an event naming an entry of another list', () => {
+  /** A tree with a window and a tab in `list`, and a record of list "A" with `events`. */
+  const setupForeign = (list: string, events: RoomEvent[]) => {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'mine', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'A' },
+      ROOT_ID,
+    );
+    tree.insert(
+      {
+        id: 'secretwin',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: list,
+        name: 'Mine',
+      },
+      ROOT_ID,
+    );
+    tree.insert(tab('secrettab', 'secret'), 'secretwin');
+    const record = newListRecord('A', 'me');
+    const clock = clockFor(record);
+    // What list A agreed on so far: its own window.
+    exchange(record, tree, clock, false);
+    expect(record.known.has('mine')).toBe(true);
+    applyEvents(record.state, events);
+    record.fresh = true;
+    const before = structuredClone([...tree.map.values()]);
+    const result = exchange(record, tree, clock, true);
+    return { tree, record, before, result };
+  };
+  const hlc = `${Date.now()}:0000:x`;
+
+  for (const list of ['L', PRIVATE_LIST]) {
+    it(`leaves an entry of ${list === PRIVATE_LIST ? 'the private windows' : 'another list'} where it is and sends nothing of it`, () => {
+      const { tree, record, before, result } = setupForeign(list, [
+        {
+          node: 'secretwin',
+          hlc,
+          fields: { type: 'window', createdAt: 0 },
+          place: { parent: ROOT_ID, after: null },
+        },
+        // Below an entry of the list: an entry of the other list is not taken either.
+        {
+          node: 'secrettab',
+          hlc,
+          fields: { type: 'tab', url: 'https://x' },
+          place: { parent: 'mine', after: null },
+        },
+      ]);
+      expect([...tree.map.values()]).toEqual(before);
+      expect(tree.require('secretwin').listId).toBe(list);
+      expect((tree.require('secretwin') as { name?: string }).name).toBe('Mine');
+      expect(tree.require('secrettab').parentId).toBe('secretwin');
+      expect(result.events.map((event) => event.node)).not.toContain('secrettab');
+      expect(result.events.map((event) => event.node)).not.toContain('secretwin');
+      expect(record.known.has('secretwin')).toBe(false);
+      expect(record.known.has('secrettab')).toBe(false);
+      expect(result.foreign).toBe(2);
+    });
+  }
+
+  it('merging a list touches nothing outside it', () => {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'other', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'L' },
+      ROOT_ID,
+    );
+    tree.insert(tab('t'), 'other');
+    const sub = Tree.empty();
+    sub.insert({ id: 'other', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    sub.insert(tab('t', 'changed'), 'other');
+    const before = structuredClone([...tree.map.values()]);
+    mergeList(tree, 'A', sub);
+    expect([...tree.map.values()]).toEqual(before);
   });
 });
 

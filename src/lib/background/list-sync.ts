@@ -778,8 +778,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
             continue;
           }
-          const { applied, events } = result;
+          const { applied, events, foreign } = result;
           if (applied) deps.follow(applied);
+          // Named entries of another list here: left where they are, said (a count only).
+          if (foreign) {
+            deps.log('list-foreign-skipped', { list: list.id.slice(0, 8), count: foreign });
+          }
           if (!saved) {
             // The tree is not in the database: the record stays as it was before the exchange
             // (to be taken into the tree again), and nothing goes out. Stored with the new

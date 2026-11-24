@@ -6,6 +6,7 @@
  *
  * Nodes are never changed in place (see `Tree`), so the list's tree can share them.
  */
+import type { SharedNode } from '../shared/crdt';
 import { topLevelIn } from '../tree/lists';
 import { Tree, type NewNode } from '../tree/tree';
 import { ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
@@ -27,6 +28,38 @@ export function listTree(tree: Tree, listId: ListId): Tree {
   return Tree.fromNodes(listView(tree, listId).values());
 }
 
+/**
+ * Takes out of a list's shared tree what belongs elsewhere here: a node whose id the tree
+ * has outside this list (another list, the private windows), and what is below it in the
+ * shared tree. The sync never moves an entry from one list into another: ids are random, so
+ * an event of this list naming an entry of another one is made up or stale, and the entry
+ * stays where it is. Gives how many nodes were taken out.
+ */
+export function withoutForeign(
+  shared: Map<NodeId, SharedNode>,
+  tree: Tree,
+  listId: ListId,
+): number {
+  const mine = listView(tree, listId);
+  const out = new Set<NodeId>();
+  const takeOut = (id: NodeId) => {
+    if (out.has(id)) return;
+    out.add(id);
+    for (const child of shared.get(id)?.children ?? []) takeOut(child);
+  };
+  for (const id of shared.keys()) {
+    if (id !== ROOT_ID && tree.get(id) && !mine.has(id)) takeOut(id);
+  }
+  if (out.size === 0) return 0;
+  for (const id of out) shared.delete(id);
+  for (const node of shared.values()) {
+    if (node.children.some((child) => out.has(child))) {
+      node.children = node.children.filter((child) => !out.has(child));
+    }
+  }
+  return out.size;
+}
+
 /** The fields of a node without its place, to compare. */
 function fieldsOf(node: TreeNode): Record<string, unknown> {
   const fields: Record<string, unknown> = { ...node };
@@ -46,6 +79,15 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
   let changes = 0;
   const before = listView(tree, listId);
+  /**
+   * In the tree, but not in this list (another list, the private windows): never changed,
+   * moved or taken into this list from here, and neither is what is below it in `sub`.
+   */
+  const skipped = new Set<NodeId>();
+  const skip = (id: NodeId) => {
+    skipped.add(id);
+    for (const child of sub.get(id)?.children ?? []) skip(child);
+  };
 
   // Gone from the list: removed (the outermost ones; their children go with them).
   for (const [id, node] of before) {
@@ -63,6 +105,10 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
       const wanted = sub.require(childId);
       const parent = parentId === ROOT_ID ? ROOT_ID : parentId;
       const current = tree.get(childId);
+      if (current && !before.has(childId)) {
+        skip(childId);
+        continue;
+      }
       if (!current) {
         const fields = fieldsOf(wanted);
         if (parent === ROOT_ID) fields.listId = listId;
@@ -97,7 +143,7 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
 
   // Order: below each node as in the list's tree; on the top level within the list's places.
   for (const node of sub.all()) {
-    if (node.id === ROOT_ID || node.children.length === 0) continue;
+    if (node.id === ROOT_ID || node.children.length === 0 || skipped.has(node.id)) continue;
     const children = tree.require(node.id).children;
     if (!same(children, node.children) && same([...children].sort(), [...node.children].sort())) {
       tree.reorderChildren(node.id, node.children);
@@ -106,9 +152,9 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
   }
   const top = tree.root.children;
   const slots = top.flatMap((id, i) =>
-    sub.get(id) && sub.get(id)!.parentId === ROOT_ID ? [i] : [],
+    sub.get(id) && sub.get(id)!.parentId === ROOT_ID && !skipped.has(id) ? [i] : [],
   );
-  const wanted = sub.root.children.filter((id) => top.includes(id));
+  const wanted = sub.root.children.filter((id) => top.includes(id) && !skipped.has(id));
   if (slots.length === wanted.length) {
     const next = [...top];
     slots.forEach((slot, i) => (next[slot] = wanted[i]!));
