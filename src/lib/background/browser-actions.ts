@@ -42,10 +42,10 @@ import {
   type WindowNode,
 } from '../tree/types';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../placeholder';
-import { followableUrl } from '../tree/openable';
+import { followableUrl, openableUrl } from '../tree/openable';
 import { placeForOpening, workAreas, type WindowBounds } from '../screen';
 import { getTreeWindowId } from '../tree-window';
-import { ignoreGone, tabOpening } from './browser-io';
+import { canOpenPrivately, ignoreGone, tabOpening } from './browser-io';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 
 /**
@@ -1404,12 +1404,60 @@ export function createBrowserActions(bg: Background) {
    * windows with the same tabs as open ones take those over, so that nothing is doubled.
    */
   /**
+   * Whether a tree shown read only is a private list (also one that only private windows
+   * open): `list:<id>` for the lists read only here.
+   */
+  function privateRemote(machineId: string): boolean {
+    const listId = /^list:(.+)$/.exec(machineId)?.[1];
+    return listId !== undefined && listsCtl.keptPrivate(listId);
+  }
+
+  /**
+   * Opens tabs of another computer or of a list read only here: as a new window, or each
+   * as a tab in the current window. Those of a private list open only in a new private
+   * window, and only web pages: in a normal window, the tabs would become entries of a
+   * normal list. Addresses Tab-Bat does not open by itself open as the placeholder page.
+   */
+  async function openFromRemote(
+    machineId: string,
+    tabs: readonly { url: string; title: string }[],
+    asWindow: boolean,
+  ): Promise<void> {
+    if (tabs.length === 0) return;
+    if (privateRemote(machineId)) {
+      const urls = [...new Set(tabs.map((tab) => tab.url).filter((url) => canOpenPrivately(url)))];
+      if (urls.length === 0) return notify(t.background.privateNothing);
+      try {
+        await createWindowAt(undefined, { incognito: true, url: urls });
+      } catch (error) {
+        console.warn('Tab-Bat: private window refused', error);
+        return notify(t.background.privateNotAllowed);
+      }
+      const left = tabs.filter((tab) => !canOpenPrivately(tab.url)).map((tab) => tab.title);
+      return tellStaySaved(left);
+    }
+    const safe = (url: string) =>
+      openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, notOpenedReason(url));
+    if (asWindow) {
+      await browser.windows
+        .create({ url: tabs.map((tab) => safe(tab.url)), focused: true })
+        .catch(() => undefined);
+      return;
+    }
+    for (const tab of tabs) {
+      await browser.tabs.create({ url: safe(tab.url) }).catch(() => undefined);
+    }
+  }
+
+  /**
    * Copies windows (or tabs) of another computer's tree into this one, as saved entries
    * after the existing ones. Nothing of them is linked to windows open here.
    */
   function copyFromRemote(machineId: string, nodeIds: string[]): Undoable | void {
     const remote = allRemotes().find((r) => r.machine.id === machineId);
     if (!remote) return;
+    // What is in a private list never goes into another one by a copy.
+    if (privateRemote(machineId)) return notify(t.background.remoteCopyPrivate);
     const nodes = remoteCopy(remote.nodes, nodeIds, remote.machine.name, Date.now());
     try {
       const added = importBackup(state.sync.tree, soundBackup(createBackup(nodes)));
@@ -1615,6 +1663,7 @@ export function createBrowserActions(bg: Background) {
     clearAllStep,
     clearAll,
     copyFromRemote,
+    openFromRemote,
     addFromBackup,
     openPrivateLists,
     unsealForImport,

@@ -205,7 +205,7 @@ export default defineMessages({
     storageText:
       'A storage location (a folder synced by your cloud, WebDAV or a Tab-Bat server, Settings → Storage location) keeps your lists outside the browser, encrypted with a key only your devices have, and syncs them between your devices. The sign in Tab-Bat’s toolbar shows when it last synced, or what went wrong.',
     devicesText:
-      'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list.',
+      'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied.',
     privateListsText:
       'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on a device that has the list after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows.',
 
@@ -429,7 +429,7 @@ export default defineMessages({
     storageText:
       'Ein Speicherort (ein Ordner, den deine Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, Einstellungen → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Zeichen in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde oder was schiefging.',
     devicesText:
-      'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste.',
+      'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen.',
     privateListsText:
       'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den ein Gerät mit der Liste bestätigt, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen.',
 

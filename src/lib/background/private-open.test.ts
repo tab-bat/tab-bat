@@ -82,7 +82,8 @@ function fakeChrome(
   vi.spyOn(browser.tabs, 'create').mockImplementation(((props: Browser.tabs.CreateProperties) => {
     created.push(props);
     const url = props.url ?? 'chrome://newtab/';
-    let windowId = props.windowId!;
+    // Without a window: the current one, here the normal window.
+    let windowId = props.windowId ?? normalId;
     if (elsewhere !== undefined) windowId = elsewhere;
     else if (url.startsWith(own) && t.browserModel.windows.get(windowId)?.incognito) {
       windowId = normalId;
@@ -233,5 +234,93 @@ describe('opening a tab of a private window', () => {
       expect.stringContaining('placeholder.html'),
     ]);
     expect(tabNode(t, 'odd').chromeTabId).not.toBeNull();
+  });
+});
+
+describe('a private list read only on this device', () => {
+  /** The lists, with a saved window in `listId`, which is then set to read only here. */
+  async function readOnly(lists: ListInfo[], listId: ListId) {
+    const t = await testBackground({ lists });
+    await normalWindow(t);
+    await savedWindow(t, 'w', listId, {
+      web: `https://example.com/${MARKER}`,
+      odd: `view-source:https://example.com/${MARKER}`,
+    });
+    await t.lists.setStatus(listId, 'passive');
+    t.commit.enqueue(() => t.lists.applyListStatus());
+    await t.settle();
+    expect(t.state.sync.tree.get('w')).toBeUndefined();
+    expect(t.lists.passiveRemotes().map((remote) => remote.machine.id)).toEqual([`list:${listId}`]);
+    return t;
+  }
+
+  const tabsOf = (t: Background) =>
+    t.lists
+      .passiveRemotes()[0]!
+      .nodes.filter((node): node is TabNode => node.type === 'tab')
+      .map(({ url, title }) => ({ url, title }));
+
+  const normalList: ListInfo = { id: 'other', name: 'Other', archiveSize: 50 };
+
+  for (const [name, list] of [
+    ['that opens privately', LISTS[1]!],
+    ['that opens in normal windows', { id: SECRET, name: 'Vault', private: true, archiveSize: 50 }],
+  ] as const) {
+    describe(name, () => {
+      const lists = [LISTS[0]!, list];
+
+      it('copies nothing into another list', async () => {
+        const t = await readOnly(lists, SECRET);
+        await t.fromView({ type: 'remote-copy', machineId: `list:${SECRET}`, nodeIds: ['w'] });
+        expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain(MARKER);
+        expect(t.views.some((view) => view.type === 'notice')).toBe(true);
+        expect(await leaked(t)).toEqual([]);
+      });
+
+      it('opens its entries only in a private window, and only web pages', async () => {
+        const t = await readOnly(lists, SECRET);
+        const fake = fakeChrome(t);
+        const create = vi.mocked(browser.windows.create);
+        for (const asWindow of [true, false]) {
+          create.mockClear();
+          await t.fromView({
+            type: 'remote-open',
+            machineId: `list:${SECRET}`,
+            tabs: tabsOf(t),
+            asWindow,
+          });
+          expect(create.mock.calls.map(([data]) => data)).toEqual([
+            expect.objectContaining({ incognito: true, url: [`https://example.com/${MARKER}`] }),
+          ]);
+        }
+        expect(fake.created).toEqual([]);
+        expect(await leaked(t)).toEqual([]);
+      });
+    });
+  }
+
+  it('a normal list read only opens as before: in normal windows, unsafe ones as placeholders', async () => {
+    const t = await readOnly([LISTS[0]!, normalList], 'other');
+    const fake = fakeChrome(t);
+    const create = vi.mocked(browser.windows.create);
+    const tabs = tabsOf(t);
+    await t.fromView({ type: 'remote-open', machineId: 'list:other', tabs, asWindow: true });
+    expect(create.mock.calls.map(([data]) => data)).toEqual([
+      expect.objectContaining({
+        url: [`https://example.com/${MARKER}`, expect.stringContaining('placeholder.html')],
+      }),
+    ]);
+    expect(create.mock.calls[0]![0]?.incognito).toBeFalsy();
+    await t.fromView({ type: 'remote-open', machineId: 'list:other', tabs, asWindow: false });
+    expect(fake.created.map((props) => props.url)).toEqual([
+      `https://example.com/${MARKER}`,
+      expect.stringContaining('placeholder.html'),
+    ]);
+  });
+
+  it('copying a normal list read only still works', async () => {
+    const t = await readOnly([LISTS[0]!, normalList], 'other');
+    await t.fromView({ type: 'remote-copy', machineId: 'list:other', nodeIds: ['w'] });
+    expect(JSON.stringify([...t.state.sync.tree.all()])).toContain(MARKER);
   });
 });

@@ -297,7 +297,7 @@ Type `tb`, a space, then the search. The browser suggests matching open and save
 Per device, each list is:
 
 - **Active**: in the tree under its head. At least one list stays active.
-- **Read only**: at the bottom of the tree under "Other lists", below the archive, collapsed at first, and kept up to date. Open a tab or window from there as a new window here, or copy it into your own list ("Copy into my list (as a saved window)"). Lists of other devices arrive this way first.
+- **Read only**: at the bottom of the tree under "Other lists", below the archive, collapsed at first, and kept up to date. Open a tab or window from there as a new window here, or copy it into your own list ("Copy into my list (as a saved window)"). Lists of other devices arrive this way first. Entries of a private list read only here open only in a new private window (web pages only) and cannot be copied into another list; set the list to active to work with it.
 - **Not loaded**: stored, but out of the way.
 
 ### More per list

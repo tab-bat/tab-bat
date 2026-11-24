@@ -12,8 +12,6 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
-  import { openableUrl } from '@/lib/tree/openable';
-  import { notOpenedReason, ownOrigin, placeholderUrl } from '@/lib/placeholder';
   import { remoteHitKey, searchWords, tabMatches, textMatches } from '@/lib/tree/remote-search';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -136,17 +134,24 @@
     damaged: t.tree.remoteDamaged,
   };
 
-  /** Another computer's address: one Tab-Bat does not open by itself as the placeholder. */
-  const safe = (url: string) =>
-    openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, notOpenedReason(url));
-
-  function openTab(url: string) {
-    void browser.tabs.create({ url: safe(url) }).catch(() => undefined);
+  /**
+   * Opens tabs of a computer or list through the background, which knows whether the list
+   * is private (then only in a private window) and which addresses open by themselves.
+   */
+  function openTabs(machineId: string, tabs: TabNode[], asWindow: boolean) {
+    if (tabs.length === 0) return;
+    client.send({
+      type: 'remote-open',
+      machineId,
+      tabs: tabs.map(({ url, title }) => ({ url, title })),
+      asWindow,
+    });
   }
 
-  function openUrls(urls: string[]) {
-    if (urls.length === 0) return;
-    void browser.windows.create({ url: urls.map(safe), focused: true }).catch(() => undefined);
+  /** A private list read only here: its entries are not copied into another list. */
+  function privateList(machineId: string): boolean {
+    const listId = /^list:(.+)$/.exec(machineId)?.[1];
+    return listId !== undefined && client.privacyOf(listId) !== undefined;
   }
 
   /** A row of the section: a window or a tab of one computer. */
@@ -200,22 +205,25 @@
   const remoteOf = (machineId: string | undefined) =>
     client.remotes.find((remote) => remote.machine.id === machineId);
 
-  /** The addresses of rows: a window's tabs, a tab's own; each once. */
-  function urlsOf(rows: Row[]): string[] {
+  /** The tabs of rows: a window's tabs, a tab itself; each address once. */
+  function tabsOf(rows: Row[]): TabNode[] {
     const tabs = rows.flatMap((row) => (row.window ? row.window.tabs : row.tab ? [row.tab] : []));
-    return [...new Set(tabs.map((tab) => tab.url))];
+    return tabs.filter((tab, index) => tabs.findIndex((other) => other.url === tab.url) === index);
   }
 
   /** Opens rows: windows as new windows, other tabs as tabs in the current window. */
   function openRows(rows: Row[]) {
+    const machineId = rows[0]?.machineId;
+    if (machineId === undefined) return;
     const windows = rows.filter((row) => row.window);
-    for (const row of windows) openUrls(urlsOf([row]));
-    const inside = insideOf(remoteOf(rows[0]?.machineId), new Set(windows.map((r) => r.nodeId)));
-    for (const row of rows) if (row.tab && !inside(row.nodeId)) openTab(row.tab.url);
+    for (const row of windows) openTabs(machineId, tabsOf([row]), true);
+    const inside = insideOf(remoteOf(machineId), new Set(windows.map((r) => r.nodeId)));
+    const loose = rows.flatMap((row) => (row.tab && !inside(row.nodeId) ? [row.tab] : []));
+    openTabs(machineId, loose, false);
   }
 
   function openAsWindow(row: Row) {
-    openUrls(urlsOf(rowsFor(row)));
+    openTabs(row.machineId, tabsOf(rowsFor(row)), true);
   }
 
   function copy(row: Row) {
@@ -279,15 +287,17 @@
     >
       <Icon name="window" />
     </button>
-    <button
-      type="button"
-      class="action"
-      title={many ? t.tree.remoteCopySelected(many) : t.tree.remoteCopy}
-      aria-label={many ? t.tree.remoteCopySelected(many) : t.tree.remoteCopy}
-      onclick={() => copy(row)}
-    >
-      <Icon name="keep" />
-    </button>
+    {#if !privateList(row.machineId)}
+      <button
+        type="button"
+        class="action"
+        title={many ? t.tree.remoteCopySelected(many) : t.tree.remoteCopy}
+        aria-label={many ? t.tree.remoteCopySelected(many) : t.tree.remoteCopy}
+        onclick={() => copy(row)}
+      >
+        <Icon name="keep" />
+      </button>
+    {/if}
   </span>
 {/snippet}
 

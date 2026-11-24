@@ -19,6 +19,8 @@ export default defineMessages({
       `“${name}” wants to join your sync. Confirm it in the settings under Storage location, comparing the comparison code.`,
     remoteCopied: (machine: string, windows: number, tabs: number) =>
       `Copied from “${machine}”: ${windows === 1 ? '1 window' : `${windows} windows`}, ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
+    remoteCopyPrivate:
+      'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
     closed: (title: string) => `“${title}” closed`,
     allWindowsClosed: 'All windows closed',
@@ -171,6 +173,8 @@ export default defineMessages({
       `„${name}“ möchte deinem Abgleich beitreten. Bestätige es in den Einstellungen unter Speicherort und vergleiche dabei den Vergleichscode.`,
     remoteCopied: (machine: string, windows: number, tabs: number) =>
       `Von „${machine}“ übernommen: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}, ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
+    remoteCopyPrivate:
+      'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
     closed: (title: string) => `„${title}“ geschlossen`,
     allWindowsClosed: 'Alle Fenster geschlossen',
