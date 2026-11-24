@@ -52,3 +52,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0046 | [Private windows get only web pages; private lists open only privately](0046-private-windows-get-only-web-pages.md)         |
 | 0047 | [A removed device's packs are taken in, not claimed; its snapshots stay](0047-removed-device-packs-taken-in-not-claimed.md) |
 | 0048 | [Changes made here go into the state before what came from elsewhere](0048-changes-here-before-changes-from-elsewhere.md)   |
+| 0049 | [Sync stays inside a list and inside a time bound](0049-sync-stays-inside-a-list-and-a-time-bound.md)                       |
