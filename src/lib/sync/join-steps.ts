@@ -8,6 +8,7 @@
  * it saw, the device with the key the request as it first saw it (its `commit`).
  */
 import { parseAs } from '../guards';
+import { UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 import {
   commitTo,
   compareCode,
@@ -27,12 +28,15 @@ import {
 } from './join';
 import type { SyncStore } from './store';
 
-/** A file's text; undefined if there is none or the storage location cannot be read now. */
-const read = (store: SyncStore, file: string) => store.get(file).catch(() => undefined);
+/** A file's text; undefined if there is none, `UNKNOWN` if the location cannot be read now. */
+const read = (store: SyncStore, file: string) => unknownOnError(store.get(file));
 
-/** A file of the join, if it has its shape. */
-function parse<T>(text: string | undefined, guard: (value: unknown) => value is T): T | undefined {
-  return text ? parseAs(text, guard) : undefined;
+/** A file of the join, if it has its shape; one not read now is not there yet either. */
+function parse<T>(
+  text: string | undefined | Unknown,
+  guard: (value: unknown) => value is T,
+): T | undefined {
+  return text && text !== UNKNOWN ? parseAs(text, guard) : undefined;
 }
 
 // --- The new device ------------------------------------------------------------------
@@ -108,7 +112,9 @@ export async function* answersIn(
   offerPub: string,
 ): AsyncGenerator<JoinSecret> {
   for (const store of stores) {
-    const secret = await secretOf(await read(store, `${path}/answer.json`), keys, offerPub);
+    // One not read now is waited for like one not there yet.
+    const text = await read(store, `${path}/answer.json`);
+    const secret = text === UNKNOWN ? undefined : await secretOf(text, keys, offerPub);
     if (secret) yield secret;
   }
 }
@@ -124,12 +130,16 @@ export async function readRequest(
   store: SyncStore,
   path: string,
   now: number,
-): Promise<JoinRequest | 'expired' | undefined> {
-  const request = parse(await read(store, `${path}/request.json`), isJoinRequest);
+): Promise<JoinRequest | 'expired' | Unknown | undefined> {
+  const text = await read(store, `${path}/request.json`);
+  // Not read now: neither there nor gone; the caller keeps what it knows of it.
+  if (text === UNKNOWN) return UNKNOWN;
+  const request = parse(text, isJoinRequest);
   if (typeof request?.commit !== 'string' || typeof request.createdAt !== 'number') {
     return undefined;
   }
   if (joinExpired(request, now)) return 'expired';
+  // ignore: unknown whether it was answered: the request is shown; answering again is harmless.
   if (await store.stat(`${path}/answer.json`).catch(() => undefined)) return undefined;
   return request;
 }
@@ -146,12 +156,11 @@ export async function putOffer(
   now: number,
 ): Promise<void> {
   const offer: JoinOffer = { pub: await publicKeyText(keys), name, createdAt: now };
-  let put = false;
-  for (const store of stores) {
-    if (!(await read(store, `${path}/request.json`))) continue;
-    await store.put(`${path}/offer.json`, JSON.stringify(offer));
-    put = true;
-  }
+  const { put, failure } = await whereRequestIs(stores, path, (store) =>
+    store.put(`${path}/offer.json`, JSON.stringify(offer)),
+  );
+  // Not readable now is not gone: the error, so that the user tries again.
+  if (!put && failure) throw failure.error;
   if (!put) throw new Error('gone');
 }
 
@@ -188,11 +197,36 @@ export async function putAnswer(
   secret: JoinSecret,
 ): Promise<boolean> {
   const answer = await sealSecret(keys, revealPub, secret);
+  const { put, failure } = await whereRequestIs(stores, path, (store) =>
+    store.put(`${path}/answer.json`, JSON.stringify(answer)),
+  );
+  // Not readable now is not gone: the error, and the caller keeps the request and its keys.
+  if (!put && failure) throw failure.error;
+  return put;
+}
+
+/**
+ * Writes into each location where the request still is. One that cannot be read now is
+ * passed over (the others go on); the first such error is given back.
+ */
+async function whereRequestIs(
+  stores: SyncStore[],
+  path: string,
+  write: (store: SyncStore) => Promise<void>,
+): Promise<{ put: boolean; failure?: { error: unknown } }> {
   let put = false;
+  let failure: { error: unknown } | undefined;
   for (const store of stores) {
-    if (!(await read(store, `${path}/request.json`))) continue;
-    await store.put(`${path}/answer.json`, JSON.stringify(answer));
+    let request: string | undefined;
+    try {
+      request = await store.get(`${path}/request.json`);
+    } catch (error) {
+      failure ??= { error };
+      continue;
+    }
+    if (!request) continue;
+    await write(store);
     put = true;
   }
-  return put;
+  return { put, ...(failure ? { failure } : {}) };
 }

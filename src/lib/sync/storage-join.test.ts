@@ -330,6 +330,21 @@ describe('requests seen by the device with the key', () => {
     expect(old.path).not.toBe(fine.path);
   });
 
+  it('one known stays as first seen while its storage location cannot be read', async () => {
+    const store = new MemoryStore();
+    await requestStorageJoin(store, FOLDER, self);
+    const theirs = await onlyRequest(store);
+    // Offline for a moment: unknown, not gone.
+    const offline = Object.assign(Object.create(store) as MemoryStore, {
+      list: () => Promise.reject(new Error('offline')),
+    });
+    const found = await findStorageJoins([offline], FOLDER, [{ ...theirs, store: offline }]);
+    expect(found.map((join) => join.path)).toEqual([theirs.path]);
+    // Read again and it is not there: now it is gone.
+    store.files.clear();
+    expect(await findStorageJoins([store], FOLDER, [theirs])).toEqual([]);
+  });
+
   it('one seen in two storage locations shows once', async () => {
     const first = new MemoryStore();
     const mine = await requestStorageJoin(first, FOLDER, self);

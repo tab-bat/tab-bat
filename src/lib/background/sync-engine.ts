@@ -28,7 +28,8 @@ import {
 import { type MachineInfo } from '../sync/format';
 import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
 import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
-import { parseAs } from '../guards';
+import { isRecord, parseAs } from '../guards';
+import { UNKNOWN, unknownOnError } from '../unknown';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
 import { type SyncStore } from '../sync/store';
@@ -106,12 +107,14 @@ async function openStore(
   if (target === 'local') {
     const handle = await loadSyncFolder();
     if (!handle) return { error: 'no-folder' };
+    // ignore: unknown access counts as none: said as such, nothing is synced there.
     if ((await folderAccess(handle).catch(() => 'denied')) !== 'granted') {
       return { error: 'folder-access' };
     }
     return { store: new LocalFolder(handle), folder };
   }
   const origin = WebDav.originOf(settings.url);
+  // ignore: unknown access counts as none: said as such, nothing is synced there.
   if (!(await browser.permissions.contains({ origins: [origin] }).catch(() => false))) {
     return { error: 'no-access' };
   }
@@ -170,6 +173,7 @@ export function startSyncEngine({
         name:
           settings.machineName ||
           defaultMachineName(
+            // ignore: unknown system: a name without it.
             (await browser.runtime.getPlatformInfo().catch(() => undefined))?.os,
             browserName(),
           ),
@@ -221,12 +225,15 @@ export function startSyncEngine({
     if (!server || server.enabled === false) return undefined;
     const allowed = await browser.permissions
       .contains({ origins: [TabBatServer.originOf(server.url)] })
+      // ignore: unknown access counts as none: the server is left out this round.
       .catch(() => false);
     if (!allowed) return undefined;
     const api = new TabBatServer(server.url, server.token);
     const check = await loadKeyCheck();
-    if (check && !(await api.get('keycheck.json').catch(() => undefined))) {
-      await api.put('keycheck.json', check);
+    if (check) {
+      // Only where the server surely has none: one not read now may be another key's check.
+      const there = await unknownOnError(api.get('keycheck.json'));
+      if (there !== UNKNOWN && !there) await api.put('keycheck.json', check);
     }
     return { id: 'server', store: api, log: new ServerLog(api) };
   }
@@ -238,6 +245,7 @@ export function startSyncEngine({
     .then((stored) => {
       for (const id of (stored.noticedJoins as string[] | undefined) ?? []) noticedJoins.add(id);
     })
+    // ignore: not readable: a request may be told about once more.
     .catch(() => undefined);
   async function noticeJoinRequests(store: SyncStore, folder: string): Promise<void> {
     for (const entry of await store.list(`${folder}/${JOIN_FOLDER}`)) {
@@ -251,12 +259,14 @@ export function startSyncEngine({
         const modified = request
           ? undefined
           : (entry.modified ??
+            // ignore: age unknown: not taken as expired, nothing deleted.
             (await store.stat(`${path}/request.json`).catch(() => undefined))?.modified);
         if (joinExpired(request ?? { modified }, now)) await store.delete(path);
         continue;
       }
       if (noticedJoins.has(entry.name) || (await store.stat(`${path}/answer.json`))) continue;
       noticedJoins.add(entry.name);
+      // ignore: kept in memory only: a request may be told about once more after a sleep.
       void browser.storage.session?.set({ noticedJoins: [...noticedJoins] }).catch(() => undefined);
       onNotice(t.background.syncJoinRequest(request.name || request.browser));
     }
@@ -286,6 +296,7 @@ export function startSyncEngine({
           },
         }),
       )
+      // ignore: the hint is not written now.
       .catch(() => undefined); // The hint is only a hint; the next change writes it again.
   }
 
@@ -331,13 +342,10 @@ export function startSyncEngine({
     };
     ws.onmessage = (message) => {
       try {
-        const { last, file } = JSON.parse(String(message.data)) as {
-          last?: number;
-          file?: boolean;
-        };
-        if (file || typeof last === 'number') quickSoon(LIVE_MS);
+        const data: unknown = JSON.parse(String(message.data));
+        if (isRecord(data) && (data.file || typeof data.last === 'number')) quickSoon(LIVE_MS);
       } catch {
-        // Not for Tab-Bat.
+        // ignore: not for Tab-Bat.
       }
     };
     ws.onclose = () => {

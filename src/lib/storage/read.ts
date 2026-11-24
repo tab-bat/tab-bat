@@ -51,11 +51,10 @@ export function countArchived(nodes: readonly TreeNode[], listId: ListId): numbe
   ).length;
 }
 
-/** The archived windows of a list in the database, to say what a smaller archive deletes. */
+/**
+ * The archived windows of a list in the database, to say what a smaller archive deletes.
+ * Throws if the database cannot be read: unknown is not "none", the caller does not go on.
+ */
 export async function archivedInList(listId: ListId, name?: string): Promise<number> {
-  try {
-    return countArchived(await readSavedNodes(name), listId);
-  } catch {
-    return 0;
-  }
+  return countArchived(await readSavedNodes(name), listId);
 }

@@ -51,4 +51,17 @@ describe('reading the database from a page', () => {
     expect((await readSavedNodes('test-read')).map((n) => n.id).sort()).toEqual(['root', 'w']);
     expect(await archivedInList('main', 'test-read')).toBe(1);
   });
+
+  it('a database it cannot read gives no count of archived windows, not none', async () => {
+    // Made by a newer version: not opened here.
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('test-read-newer', 9999);
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+    });
+    await expect(archivedInList('main', 'test-read-newer')).rejects.toThrow();
+  });
 });

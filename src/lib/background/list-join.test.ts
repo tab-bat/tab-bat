@@ -41,7 +41,7 @@ describe('joining a private list', () => {
     const key = await holderKey();
     const store = new MemoryStore();
     let mine = await requestJoin([store], LIST, self);
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     const shown = await revealOf([store], theirs!);
@@ -57,7 +57,7 @@ describe('joining a private list', () => {
     await holderKey();
     const store = new MemoryStore();
     let mine = await requestJoin([store], LIST, self);
-    const [first] = await findRequests([store], [LIST]);
+    const [first] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], first!, 'Alt');
     mine = await step(store, mine);
     const shown = await revealOf([store], first!);
@@ -90,7 +90,7 @@ describe('joining a private list', () => {
       path(mine.id, 'request.json'),
       JSON.stringify({ ...request, commit: await commitTo(intruderPub) }),
     );
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     // The new device's own key does not fit the swapped hash: no code over there.
@@ -106,7 +106,7 @@ describe('joining a private list', () => {
     await holderKey();
     const store = new MemoryStore();
     let mine = await requestJoin([store], LIST, self);
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     const code = mine.code;
@@ -123,7 +123,7 @@ describe('joining a private list', () => {
     await holderKey();
     const store = new MemoryStore();
     let mine = await requestJoin([store], LIST, self);
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     await approveJoin([store], { ...theirs!, ...(await revealOf([store], theirs!)) });
@@ -138,7 +138,7 @@ describe('joining a private list', () => {
     await holderKey();
     const store = new MemoryStore();
     const mine = await requestJoin([store], LIST, self);
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     const offerPub = JSON.parse(store.files.get(path(mine.id, 'offer.json'))!).pub;
     const order: string[] = [];
@@ -163,7 +163,7 @@ describe('joining a private list', () => {
     await holderKey();
     const store = new MemoryStore();
     const mine = await requestJoin([store], LIST, self);
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     await expect(
       followJoin([store], mine, { remember: () => Promise.reject(new Error('full')) }),
@@ -175,7 +175,7 @@ describe('joining a private list', () => {
     const key = await holderKey();
     const store = new MemoryStore();
     let mine = await requestJoin([store], LIST, self);
-    const [theirs] = await findRequests([store], [LIST]);
+    const [theirs] = (await findRequests([store], [LIST])).found;
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     await approveJoin([store], { ...theirs!, ...(await revealOf([store], theirs!)) });
@@ -207,14 +207,84 @@ describe('requests are checked', () => {
       path(mine.id, 'request.json'),
       JSON.stringify({ ...request, createdAt: Date.now() + 10 * 60 * 60 * 1000 }),
     );
-    expect(await findRequests([store], [LIST])).toEqual([]);
+    expect((await findRequests([store], [LIST])).found).toEqual([]);
     expect(store.files.has(path(mine.id, 'request.json'))).toBe(false);
   });
 
   it('a damaged one is left alone', async () => {
     const store = new MemoryStore();
     store.files.set(path('x', 'request.json'), '{"commit":');
-    expect(await findRequests([store], [LIST])).toEqual([]);
+    expect((await findRequests([store], [LIST])).found).toEqual([]);
+  });
+});
+
+describe('a storage location that cannot be read', () => {
+  /** The store, failing every read while `down`. */
+  function flaky(store: MemoryStore) {
+    const state = { down: false };
+    const fail = () => Promise.reject(new Error('offline'));
+    const flakyStore = Object.assign(Object.create(store) as MemoryStore, {
+      get: (path: string) => (state.down ? fail() : store.get(path)),
+      list: (path: string) => (state.down ? fail() : store.list(path)),
+    });
+    return { store: flakyStore, state };
+  }
+
+  it('leaves the requests of the list unread, not gone', async () => {
+    const store = new MemoryStore();
+    await requestJoin([store], LIST, self);
+    const { store: down, state } = flaky(store);
+    state.down = true;
+    expect(await findRequests([down], [LIST])).toEqual({ found: [], unread: new Set([LIST]) });
+    state.down = false;
+    const { found, unread } = await findRequests([down], [LIST]);
+    expect(found).toHaveLength(1);
+    expect(unread.size).toBe(0);
+  });
+
+  it('does not take an approval as sent, and keeps the keys for it', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = (await findRequests([store], [LIST])).found;
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    const shown = await revealOf([store], theirs!);
+    const { store: down, state } = flaky(store);
+    state.down = true;
+    await expect(approveJoin([down], { ...theirs!, ...shown })).rejects.toThrow('offline');
+    // Back again: the same approval goes out, the keys for it are still here.
+    state.down = false;
+    await approveJoin([down], { ...theirs!, ...shown });
+    expect(await followJoin([store], confirmListJoin(mine), { remember })).toBe('done');
+  });
+
+  it('an approval for a request that is gone says so', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = (await findRequests([store], [LIST])).found;
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    const shown = await revealOf([store], theirs!);
+    store.files.delete(path(mine.id, 'request.json'));
+    await expect(approveJoin([store], { ...theirs!, ...shown })).rejects.toThrow('gone');
+  });
+
+  it('shows the key of the new device again when no location took it', async () => {
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = (await findRequests([store], [LIST])).found;
+    await offerJoin([store], theirs!, 'Alt');
+    const refusing = Object.assign(Object.create(store) as MemoryStore, {
+      put: () => Promise.reject(new Error('offline')),
+    });
+    mine = await step(refusing, mine);
+    expect(store.files.has(path(mine.id, 'reveal.json'))).toBe(false);
+    // The next round shows it, and the device with the key gets its code.
+    mine = await step(store, mine);
+    expect(store.files.has(path(mine.id, 'reveal.json'))).toBe(true);
+    expect((await revealOf([store], theirs!))?.code).toBe(mine.code);
   });
 });
 

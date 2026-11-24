@@ -898,6 +898,18 @@ describe('TreeSync', () => {
       });
     });
 
+    it('keeps the links to groups when the groups could not be read', () => {
+      const { sync, groupId } = grouped();
+      const tabs = [tab(10, 1), tab(11, 1, { groupId: 7 }), tab(12, 1, { groupId: 7 }), tab(13, 1)];
+      // Read without the groups (the browser refused): unknown, so the group stays open.
+      sync.reconcile([{ id: 1, tabs }]);
+      expect(sync.tree.require(groupId)).toMatchObject({ type: 'group', chromeGroupId: 7 });
+      // Read with them, and the group is not there: no longer linked.
+      sync.reconcile([{ id: 1, tabs, groups: [] }]);
+      const after = sync.tree.get(groupId);
+      expect(after?.type === 'group' ? after.chromeGroupId : null).toBeNull();
+    });
+
     it('plans a saved tab outside groups without a group', () => {
       const { sync } = grouped();
       const saved = sync.nodeOfTab(13)!;
