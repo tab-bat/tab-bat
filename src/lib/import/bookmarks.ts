@@ -10,6 +10,7 @@
  * only hold folders become sections. Bookmarks outside any folder go into one window.
  */
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
+import { decodeEntities } from '../html-entities';
 import type { ListInfo } from '../tree/lists';
 import { windowLabel } from '../tree/labels';
 import {
@@ -168,29 +169,8 @@ export function isBookmarksHtml(text: string): boolean {
   );
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-};
-
 function decode(text: string): string {
-  return text
-    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-      if (code.startsWith('#')) {
-        const hex = code[1] === 'x' || code[1] === 'X';
-        const value = hex ? parseInt(code.slice(2), 16) : Number(code.slice(1));
-        return Number.isFinite(value) && value > 0 && value <= 0x10ffff
-          ? String.fromCodePoint(value)
-          : match;
-      }
-      return ENTITIES[code.toLowerCase()] ?? match;
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
+  return decodeEntities(text).replace(/\s+/g, ' ').trim();
 }
 
 function attribute(tag: string, name: string): string | undefined {

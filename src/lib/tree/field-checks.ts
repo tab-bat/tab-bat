@@ -2,7 +2,7 @@
  * Which fields each kind of node may have, and of which type: for backups and
  * for what comes in from a shared list. A value of the wrong type is left out.
  */
-import { SECTION_COLORS, type TreeNode } from './types';
+import { SECTION_COLORS, type DeviceField, type TreeNode } from './types';
 
 type Check = (value: unknown) => boolean;
 export const isString: Check = (v) => typeof v === 'string';
@@ -18,8 +18,33 @@ const isBounds: Check = (v) =>
   ['left', 'top', 'width', 'height'].every((k) => isNumber((v as Record<string, unknown>)[k]));
 const isColor = oneOf(...SECTION_COLORS);
 
+/** What places a node in the tree: set by the tree's structure, not copied as a field. */
+type Structural = 'id' | 'type' | 'parentId' | 'children';
+
+/**
+ * Fields that name another node by id. An import gives every node a new id, so a backup
+ * does not carry them.
+ */
+export const ID_FIELDS = ['activeTab'] as const;
+
+type NodeOf<K extends TreeNode['type']> = Extract<TreeNode, { type: K }>;
+/** The fields every kind of node has (those of the base node). */
+type CommonField = Exclude<keyof TreeNode, Structural>;
+/**
+ * The fields of a kind a backup carries: all but the structural, common, device-only and
+ * id ones. A new field of a node type that is none of those is a compile error below until
+ * it gets a check, so that a backup never drops it without a decision.
+ */
+type BackedUpField<K extends TreeNode['type']> = Exclude<
+  keyof NodeOf<K>,
+  Structural | CommonField | DeviceField | (typeof ID_FIELDS)[number]
+>;
+
 /** The fields every kind of node may have besides id, type, parent and children. */
-export const COMMON: Record<string, Check> = { collapsed: isBoolean, listId: isString };
+export const COMMON: Record<string, Check> = {
+  collapsed: isBoolean,
+  listId: isString,
+} satisfies Record<CommonField, Check>;
 
 /** The fields of each kind that a backup carries; anything else stays out. */
 export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
@@ -51,7 +76,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
   note: { text: isString },
   separator: { text: isString, color: isColor, favoriteAt: isNumber },
   group: { title: isString, color: isColor },
-};
+} satisfies { [K in TreeNode['type']]: Record<BackedUpField<K>, Check> };
 
 /**
  * Whether a field of a node may take this value. A field this version does not know (from

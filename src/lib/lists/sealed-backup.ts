@@ -102,7 +102,7 @@ export async function openSealedList(
   // Made sound on its own, so that an entry whose parent is missing stays in this list (in
   // a "found again" window of it) and never falls into another one; every entry on its top
   // level is in the list it was sealed for.
-  const sound = normalizeNodes([
+  const { nodes: sound, wasOpen } = normalizeNodes([
     {
       id: ROOT_ID,
       type: 'root',
@@ -110,7 +110,7 @@ export async function openSealedList(
       children: content.nodes.filter((node) => node.parentId === ROOT_ID).map((node) => node.id),
     },
     ...content.nodes.filter((node) => node.id !== ROOT_ID),
-  ]).nodes;
+  ]);
   const tops = sound.find((node) => node.id === ROOT_ID)?.children ?? [];
   const own = sound.flatMap((node) => {
     if (node.id === ROOT_ID) return [];
@@ -124,6 +124,8 @@ export async function openSealedList(
     ...backup,
     nodes: [...nodes, ...own],
     lists: [...(backup.lists ?? []), { ...content.list, private: true }],
+    // Its windows that were open, which making it sound took the browser ids of.
+    ...(wasOpen.size > 0 ? { wasOpen: [...(backup.wasOpen ?? []), ...wasOpen] } : {}),
   };
   if (rest.length > 0) result.sealed = rest;
   else delete result.sealed;

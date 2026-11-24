@@ -7,14 +7,26 @@ import { t } from '../i18n';
 import { omniboxHits, omniboxSuggestion, pickedNode, searchRequestSetting } from '../omnibox';
 import { isFirefox } from '../platform';
 import { listOf } from '../tree/lists';
+import type { TreeSync } from '../tree/sync';
 import { isOpen } from '../tree/types';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 
-export function startOmnibox(bg: Background, actions: ReturnType<typeof createBrowserActions>) {
-  const omnibox = browser.omnibox;
-  if (!omnibox) return;
-  const { state, lists } = bg;
+type Suggestion = { content: string; description: string };
+
+/**
+ * What the address bar's events do. Typing there can wake the background before the start
+ * has loaded the tree (and the lists, which tell what is private): both wait for it in the
+ * queue, where the start runs first, and answer with nothing if the tree did not load.
+ */
+export function omniboxHandlers(
+  bg: Pick<Background, 'state' | 'lists' | 'commit' | 'showTreeWindow' | 'toTreeWindow'>,
+  actions: Pick<ReturnType<typeof createBrowserActions>, 'activate' | 'restore'>,
+  { markup }: { markup: boolean },
+) {
+  const { state, lists, commit } = bg;
+  /** The tree, once the start loaded it; undefined before, or if it failed. */
+  const loaded = () => state.sync as TreeSync | undefined;
   const include = (listId: string) => !lists.keptPrivate(listId);
   const labels = () => ({
     open: t.background.omniboxOpen,
@@ -22,34 +34,52 @@ export function startOmnibox(bg: Background, actions: ReturnType<typeof createBr
     window: t.background.omniboxWindow,
   });
 
+  function inputChanged(text: string, suggest: (suggestions: Suggestion[]) => void): void {
+    const answer = () => {
+      const sync = loaded();
+      const hits = sync ? omniboxHits(sync.tree.map, text, include) : [];
+      suggest(hits.map((hit) => omniboxSuggestion(hit, { markup, labels: labels() })));
+    };
+    // Loaded: at once, so that typing stays quick; else after the start.
+    if (loaded()) answer();
+    else commit.enqueue(answer);
+  }
+
+  function inputEntered(text: string): void {
+    // In the queue like every other action: after the start, and not in the middle of
+    // another change.
+    commit.enqueue(() => {
+      const sync = loaded();
+      const nodeId = pickedNode(text);
+      const node = sync && nodeId !== undefined ? sync.tree.get(nodeId) : undefined;
+      if (!sync || !node || node.type === 'root' || !include(listOf(sync.tree.map, node.id))) {
+        // Enter without a pick (or the tree did not load): the hits in the tree window,
+        // which also says what went wrong at the start.
+        void searchRequestSetting
+          .setValue({ query: text.trim(), at: Date.now() })
+          .then(() => bg.showTreeWindow());
+        return;
+      }
+      const id = node.id;
+      if (isOpen(node)) return actions.activate(id);
+      // Many tabs at once, or a locked window: shown in the tree, where the user decides.
+      const many = state.openWarning > 0 && sync.tabsToOpen(id) > state.openWarning;
+      if (many || sync.blockedByLock(id)) {
+        void bg.showTreeWindow().then(() => bg.toTreeWindow({ type: 'reveal', nodeId: id }));
+        return;
+      }
+      return actions.restore(id);
+    });
+  }
+
+  return { inputChanged, inputEntered };
+}
+
+export function startOmnibox(bg: Background, actions: ReturnType<typeof createBrowserActions>) {
+  const omnibox = browser.omnibox;
+  if (!omnibox) return;
+  const handlers = omniboxHandlers(bg, actions, { markup: !isFirefox });
   void omnibox.setDefaultSuggestion({ description: t.background.omniboxDefault });
-
-  omnibox.onInputChanged.addListener((text, suggest) => {
-    const hits = omniboxHits(state.sync.tree.map, text, include);
-    suggest(hits.map((hit) => omniboxSuggestion(hit, { markup: !isFirefox, labels: labels() })));
-  });
-
-  omnibox.onInputEntered.addListener((text) => {
-    const nodeId = pickedNode(text);
-    const node = nodeId === undefined ? undefined : state.sync.tree.get(nodeId);
-    if (!node || node.type === 'root' || !include(listOf(state.sync.tree.map, nodeId!))) {
-      // Enter without a pick: the hits in the tree.
-      void searchRequestSetting
-        .setValue({ query: text.trim(), at: Date.now() })
-        .then(() => bg.showTreeWindow());
-      return;
-    }
-    const id = nodeId!;
-    if (isOpen(node)) {
-      void actions.activate(id);
-      return;
-    }
-    // Many tabs at once, or a locked window: shown in the tree, where the user decides.
-    const many = state.openWarning > 0 && state.sync.tabsToOpen(id) > state.openWarning;
-    if (many || state.sync.blockedByLock(id)) {
-      void bg.showTreeWindow().then(() => bg.toTreeWindow({ type: 'reveal', nodeId: id }));
-      return;
-    }
-    bg.commit.enqueue(() => actions.restore(id));
-  });
+  omnibox.onInputChanged.addListener(handlers.inputChanged);
+  omnibox.onInputEntered.addListener((text) => handlers.inputEntered(text));
 }

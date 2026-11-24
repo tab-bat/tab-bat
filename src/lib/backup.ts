@@ -2,10 +2,12 @@ import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
 import { convertBookmarks, isBookmarksHtml } from './import/bookmarks';
+import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
 import type { ListInfo } from './tree/lists';
 import {
+  DEVICE_FIELDS,
   isKeptWindow,
   MAIN_LIST,
   PRIVATE_LIST,
@@ -35,6 +37,12 @@ export interface BackupData {
   lists?: ListInfo[];
   /** Private lists, each sealed with its own key: entries and name. */
   sealed?: SealedList[];
+  /**
+   * Windows that were open when the backup was written, by id. Not written into files (they
+   * carry the browser's window ids instead): kept here once a file was made sound, which
+   * clears those ids.
+   */
+  wasOpen?: NodeId[];
 }
 
 export interface SealedList {
@@ -127,12 +135,13 @@ export interface ImportWindow {
 }
 
 /**
- * Reads a file to import: a Tab-Bat export or a Tabs Outliner export.
- * Throws an error with a readable message if it is neither.
+ * Reads a file to import: a Tab-Bat export, a Tabs Outliner export or a bookmark file.
+ * Throws an error with a readable message if it is none of them.
  */
 export function readImportFile(text: string): ImportFile {
-  // The browsers' bookmark file.
-  if (isBookmarksHtml(text)) {
+  // The browsers' bookmark file. Only text that is not JSON can be one: an export whose
+  // notes hold bookmark HTML must still be read as the export it is.
+  if (!looksLikeJson(text) && isBookmarksHtml(text)) {
     const { backup, skipped } = convertBookmarks(text);
     return { backup, source: 'bookmarks', skipped };
   }
@@ -153,6 +162,7 @@ export function listWindows(backup: BackupData): ImportWindow[] {
       return child ? [child, ...descendants(childId)] : [];
     });
   const root = byId.get(ROOT_ID);
+  const open = new Set(backup.wasOpen);
   return (root?.children ?? []).flatMap((id) => {
     const window = byId.get(id);
     if (window?.type !== 'window') return [];
@@ -164,7 +174,7 @@ export function listWindows(backup: BackupData): ImportWindow[] {
         label: window.name ?? active?.title ?? t.background.window,
         named: window.name !== undefined,
         tabs: tabs.length,
-        wasOpen: window.chromeWindowId !== null,
+        wasOpen: open.has(id) || window.chromeWindowId !== null,
         listId: window.listId ?? MAIN_LIST,
       },
     ];
@@ -208,6 +218,11 @@ export function parseBackup(text: string): BackupData {
   return parseBackupData(parseJson(text));
 }
 
+/** Whether a text starts like JSON (an object or an array); `\s` also skips a byte order mark. */
+function looksLikeJson(text: string): boolean {
+  return /^\s*[[{]/.test(text);
+}
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -223,12 +238,11 @@ function parseBackupData(data: unknown): BackupData {
   if (typeof data.version !== 'number') throw new Error(t.background.damaged);
   if (data.version > BACKUP_VERSION) throw new Error(t.background.newerVersion);
   // Made sound before anything is done with it.
-  const { nodes } = normalizeNodes(data.nodes);
   const result: BackupData = {
     format: BACKUP_FORMAT,
     version: data.version,
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
-    nodes,
+    ...soundNodes(data.nodes, data.wasOpen),
   };
   if (Array.isArray(data.lists)) {
     result.lists = data.lists.flatMap((list) =>
@@ -276,8 +290,32 @@ function passphraseOf(
 
 /** The nodes of a backup made sound, for backups not read from a file. */
 export function soundBackup(backup: BackupData): BackupData {
-  return { ...backup, nodes: normalizeNodes(backup.nodes).nodes };
+  const rest = { ...backup };
+  delete rest.wasOpen;
+  return { ...rest, ...soundNodes(backup.nodes, backup.wasOpen) };
 }
+
+/**
+ * Nodes made sound, with the windows that were open: those the nodes say (browser ids) and
+ * those an earlier pass found (`known`, from a backup made sound before, such as one a view
+ * read and sent on), as far as they are windows still.
+ */
+function soundNodes(raw: unknown, known: unknown): Pick<BackupData, 'nodes' | 'wasOpen'> {
+  const { nodes, wasOpen } = normalizeNodes(raw);
+  if (Array.isArray(known)) {
+    for (const id of known) if (typeof id === 'string') wasOpen.add(id);
+  }
+  const open = nodes.flatMap((node) =>
+    node.type === 'window' && wasOpen.has(node.id) ? [node.id] : [],
+  );
+  return { nodes, ...(open.length > 0 ? { wasOpen: open } : {}) };
+}
+
+/**
+ * What an import does not carry over from a node: its place and list (given anew), the
+ * links to the browser that wrote it, and fields naming other nodes of the file by id.
+ */
+const NOT_COPIED = ['id', 'parentId', 'children', 'listId', ...DEVICE_FIELDS, ...ID_FIELDS];
 
 /**
  * Adds the windows (and top-level notes and separators) of a backup to the tree as saved
@@ -299,6 +337,7 @@ export function importBackup(
   const byId = new Map(backup.nodes.map((node) => [node.id, node]));
   const root = byId.get(ROOT_ID);
   if (root?.type !== 'root') throw new Error(t.background.damaged);
+  const openInFile = new Set(backup.wasOpen);
 
   let windows = 0;
   const windowIds: NodeId[] = [];
@@ -306,24 +345,9 @@ export function importBackup(
   let tabs = 0;
   const existingIds = [...tree.root.children];
   const topIds: NodeId[] = [];
-  /** What a backup does not carry over: links to this browser, ids of the file. */
-  const DEVICE_FIELDS = [
-    'id',
-    'parentId',
-    'children',
-    'listId',
-    'chromeWindowId',
-    'chromeTabId',
-    'chromeGroupId',
-    'closingSince',
-    'splitViewId',
-    'audible',
-    'muted',
-    'activeTab',
-  ];
   /**
-   * Copies a node with everything below it. All its fields come along (a new field is
-   * never left out), only those of this browser not; one step after another (no recursion,
+   * Copies a node with everything below it. All fields the sound node has come along (no
+   * list here to forget one), only `NOT_COPIED` not; one step after another (no recursion,
    * so that a deep file does not overflow the stack).
    */
   const copy = (startId: NodeId, startParent: NodeId, startIndex?: number) => {
@@ -341,14 +365,14 @@ export function importBackup(
           ? (listFor(source.listId ?? MAIN_LIST) ?? undefined)
           : undefined;
       const fields: Record<string, unknown> = { ...source };
-      for (const field of DEVICE_FIELDS) delete fields[field];
+      for (const field of NOT_COPIED) delete fields[field];
       fields.id = id;
       if (listId) fields.listId = listId;
       if (source.type === 'window') {
         fields.chromeWindowId = null;
         windows++;
         windowIds.push(id);
-        if (source.chromeWindowId !== null) wasOpen.add(id);
+        if (source.chromeWindowId !== null || openInFile.has(sourceId)) wasOpen.add(id);
       } else if (source.type === 'tab') {
         fields.chromeTabId = null;
         tabs++;

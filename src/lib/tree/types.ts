@@ -131,7 +131,8 @@ export interface TabNode extends BaseNode {
   splitViewId?: number;
   /**
    * Whether the open tab plays sound, and whether it is muted. Of this device only,
-   * like being open: cleared when the tab closes, never synced or backed up.
+   * like being open: cleared when the tab closes, never synced; a backup may hold them,
+   * but an import leaves them out (`DEVICE_FIELDS`).
    */
   audible?: boolean;
   muted?: boolean;
@@ -186,6 +187,25 @@ export interface GroupNode extends BaseNode {
 }
 
 export type TreeNode = RootNode | WindowNode | TabNode | GroupNode | NoteNode | SeparatorNode;
+
+/**
+ * The fields of this browser only: its ids of windows, tabs and groups, and states that
+ * mean nothing on another device or after a restore. Never synced; an import and a
+ * restore leave them out (a backup may hold them: an open window's id tells that it was
+ * open). Every other field is backed up and checked on import (`FIELDS` in
+ * `field-checks.ts`, which the compiler holds to the node types).
+ */
+export const DEVICE_FIELDS = [
+  'chromeWindowId',
+  'chromeTabId',
+  'chromeGroupId',
+  'closingSince',
+  'splitViewId',
+  'audible',
+  'muted',
+] as const;
+
+export type DeviceField = (typeof DEVICE_FIELDS)[number];
 
 /** Whether a window stays in the tree with all its tabs when it is closed: named or a favourite. */
 export function isKeptWindow(node: WindowNode): boolean {

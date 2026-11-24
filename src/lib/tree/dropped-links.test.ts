@@ -20,6 +20,22 @@ describe('links dragged in from outside', () => {
     ]);
   });
 
+  it('a character reference beyond Unicode in the link text does not make the drop fail', () => {
+    expect(
+      droppedLinks({
+        uriList: 'https://a.example/',
+        html: '<a href="https://a.example/">Odd &#x110000; &#1114112; &#65; text</a>',
+      }),
+    ).toEqual([
+      {
+        kind: 'tab',
+        url: 'https://a.example/',
+        text: 'Odd &#x110000; &#1114112; A text',
+        children: [],
+      },
+    ]);
+  });
+
   it('Firefox: address and title line by line, several links', () => {
     const items = droppedLinks({
       mozUrl: 'https://a.example/\nPage A\nhttps://b.example/\nPage B',

@@ -3,6 +3,7 @@
  * another program. They become tabs at the drop mark: open ones in a window that is open
  * in the browser, saved ones elsewhere. What the drop carries is read here.
  */
+import { decodeEntities } from '../html-entities';
 import type { PastedItem } from './markdown';
 import { windowOf } from './rules';
 import type { NodeId, TreeNode } from './types';
@@ -29,26 +30,6 @@ export function droppableUrl(url: string): boolean {
   } catch {
     return false;
   }
-}
-
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-};
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-    if (code.startsWith('#')) {
-      const value =
-        code[1] === 'x' || code[1] === 'X' ? parseInt(code.slice(2), 16) : Number(code.slice(1));
-      return Number.isFinite(value) ? String.fromCodePoint(value) : match;
-    }
-    return ENTITIES[code.toLowerCase()] ?? match;
-  });
 }
 
 /** The texts of the links in a piece of HTML, by address. */

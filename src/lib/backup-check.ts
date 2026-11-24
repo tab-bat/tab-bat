@@ -2,8 +2,9 @@
  * Makes the nodes of a backup (a file, a sealed list, another device's tree) sound before
  * anything is done with them: exactly one root, every id once, every node a
  * child of at most one other, no cycles; per kind of node only the fields Tab-Bat knows,
- * each of the right type (a wrong one is left out); what hangs nowhere goes into a window
- * "found again" instead of being dropped; a kind of node from a newer version becomes a tab
+ * each of the right type (a wrong one is left out); what hangs nowhere is kept instead of
+ * dropped, with what hangs below it: windows and sections on the top level, anything else
+ * in a window "found again"; a kind of node from a newer version becomes a tab
  * (if it has an address) or a note. Throws "damaged" for what cannot be read at all.
  */
 import { t } from './i18n';
@@ -57,6 +58,11 @@ export interface Normalized {
   nodes: TreeNode[];
   /** How many nodes had to be moved, made new or left out (for a hint, and the log). */
   fixed: number;
+  /**
+   * The windows that were open in the browser that wrote the file. Their browser ids are
+   * cleared above (they mean nothing here); this keeps the fact for choosing and linking.
+   */
+  wasOpen: Set<NodeId>;
 }
 
 /**
@@ -73,6 +79,7 @@ export function normalizeNodes(
   let fixed = 0;
   const byId = new Map<NodeId, TreeNode>();
   const listed = new Map<NodeId, NodeId[]>();
+  const wasOpen = new Set<NodeId>();
   for (const item of raw) {
     if (!isRecord(item) || !isString(item.id) || !isString(item.type)) {
       fixed++;
@@ -84,10 +91,12 @@ export function normalizeNodes(
       continue;
     }
     const isRoot = id === ROOT_ID;
-    byId.set(
-      id,
-      isRoot ? { id: ROOT_ID, type: 'root', parentId: null, children: [] } : cleanNode(item),
-    );
+    const clean: TreeNode = isRoot
+      ? { id: ROOT_ID, type: 'root', parentId: null, children: [] }
+      : cleanNode(item);
+    byId.set(id, clean);
+    // Tab-Bat writes the browser's id of an open window, Tabs Outliner's converter a 0.
+    if (clean.type === 'window' && typeof item.chromeWindowId === 'number') wasOpen.add(id);
     listed.set(
       id,
       Array.isArray(item.children) ? item.children.filter((c): c is string => isString(c)) : [],
@@ -99,35 +108,34 @@ export function normalizeNodes(
     listed.set(ROOT_ID, []);
     fixed++;
   }
-  // From the root down: each node once, as the child of the first that names it.
   const placed = new Set<NodeId>([ROOT_ID]);
   /** Nodes inside a window: only there may tabs be. */
   const inWindow = new Set<NodeId>();
-  const queue: NodeId[] = [ROOT_ID];
-  while (queue.length > 0) {
-    const parentId = queue.shift()!;
-    const parent = byId.get(parentId)!;
-    for (const childId of listed.get(parentId) ?? []) {
-      const child = byId.get(childId);
-      if (
-        !child ||
-        placed.has(childId) ||
-        !fits(parent, child, parent.type === 'window' || inWindow.has(parentId))
-      ) {
-        fixed++;
-        continue;
+  /** Each node once, as the child of the first placed node that names it, from `start` down. */
+  const placeBelow = (start: NodeId) => {
+    const queue: NodeId[] = [start];
+    while (queue.length > 0) {
+      const parentId = queue.shift()!;
+      const parent = byId.get(parentId)!;
+      const insideWindow = parent.type === 'window' || inWindow.has(parentId);
+      for (const childId of listed.get(parentId) ?? []) {
+        const child = byId.get(childId);
+        if (!child || placed.has(childId) || !fits(parent, child, insideWindow)) {
+          fixed++;
+          continue;
+        }
+        placed.add(childId);
+        if (insideWindow) inWindow.add(childId);
+        parent.children.push(childId);
+        child.parentId = parentId;
+        queue.push(childId);
       }
-      placed.add(childId);
-      if (parent.type === 'window' || inWindow.has(parentId)) inWindow.add(childId);
-      parent.children.push(childId);
-      child.parentId = parentId;
-      queue.push(childId);
     }
-  }
+  };
+  placeBelow(ROOT_ID);
   // What hangs nowhere (left out of every list, in a cycle, or in the wrong place).
   const strays = [...byId.values()].filter((node) => !placed.has(node.id));
   if (strays.length > 0) {
-    fixed += strays.length;
     const root = byId.get(ROOT_ID)!;
     let rescue: TreeNode | undefined;
     const rescueWindow = () => {
@@ -146,23 +154,29 @@ export function normalizeNodes(
       }
       return rescue;
     };
-    for (const stray of strays) {
-      // Its own children that are strays too stay below it, if they fit there.
-      const parent = stray.type === 'window' || stray.type === 'separator' ? root : rescueWindow();
-      if (!fits(parent, stray, parent.type === 'window')) continue;
+    // Strays no other stray names first: they head what hangs below them (a window the root
+    // does not list, with its tabs). The rest (in a cycle, or named where they do not fit)
+    // after them.
+    const named = new Set(strays.flatMap((stray) => listed.get(stray.id) ?? []));
+    const heads = [
+      ...strays.filter((stray) => !named.has(stray.id)),
+      ...strays.filter((stray) => named.has(stray.id)),
+    ];
+    for (const stray of heads) {
+      if (placed.has(stray.id)) continue;
+      fixed++;
+      const onTop = stray.type === 'window' || stray.type === 'separator';
+      // Anything that is not a window or a section, groups too, goes into the rescue window.
+      const parent = onTop ? root : rescueWindow();
       parent.children.push(stray.id);
       stray.parentId = parent.id;
       placed.add(stray.id);
-    }
-    for (const stray of strays) {
-      if (placed.has(stray.id)) continue;
-      // A group or a tab that fits nowhere on its own: into the rescue window as a tab or note.
-      const window = rescueWindow();
-      window.children.push(stray.id);
-      stray.parentId = window.id;
+      if (!onTop) inWindow.add(stray.id);
+      // Its own children that hang nowhere either stay below it, as far as they fit there.
+      placeBelow(stray.id);
     }
   }
-  return { nodes: [...byId.values()], fixed };
+  return { nodes: [...byId.values()], fixed, wasOpen };
 }
 
 /** Whether a node may hang below another (as `canContain`, without the browser parts). */

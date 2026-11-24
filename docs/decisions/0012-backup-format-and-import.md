@@ -1,6 +1,6 @@
 # 0012. Backup format and import: only add, check first, all or nothing
 
-Status: accepted
+Status: accepted; the rule on which fields are copied is superseded by [0040](0040-backup-fields.md)
 
 ## Context
 

@@ -78,6 +78,19 @@ describe('private lists in backups', () => {
     expect(opened.lists).toContainEqual({ id: 'secret', name: 'Diary', private: true });
   });
 
+  it('a window of a sealed list that was open is still known as such once opened', async () => {
+    const { key } = await generateKey();
+    const open = nodes.map((n) => (n.id === 'w2' ? { ...n, chromeWindowId: 5 } : n));
+    const sealed = await sealPrivateLists(
+      createBackup(open, 1, lists),
+      ['secret'],
+      async () => key,
+    );
+    const opened = await openSealedList(sealed, 'secret', key);
+    expect(opened.nodes.find((n) => n.id === 'w2')).toMatchObject({ chromeWindowId: null });
+    expect(opened.wasOpen).toEqual(['w2']);
+  });
+
   it('an entry of a sealed list whose parent is missing stays in that list', async () => {
     const { key } = await generateKey();
     const content = {

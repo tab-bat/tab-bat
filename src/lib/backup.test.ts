@@ -1,9 +1,21 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { setLocale } from './i18n';
-import { createBackup, importBackup, parseBackup, summarize } from './backup';
+import {
+  createBackup,
+  importBackup,
+  listWindows,
+  parseBackup,
+  readImportFile,
+  selectWindows,
+  soundBackup,
+  summarize,
+  type BackupData,
+} from './backup';
+import { SHARED_FIELDS } from './shared/crdt';
+import { COMMON, FIELDS } from './tree/field-checks';
 import { TreeSync, type BrowserWindow } from './tree/sync';
 import { Tree } from './tree/tree';
-import { ROOT_ID, type TabNode, type WindowNode } from './tree/types';
+import { DEVICE_FIELDS, ROOT_ID, type TabNode, type TreeNode, type WindowNode } from './tree/types';
 
 let counter = 0;
 const newId = () => `i${++counter}`;
@@ -158,6 +170,44 @@ describe('backups', () => {
   });
 });
 
+describe('reading a file to import', () => {
+  it('an export whose note holds bookmark HTML is still read as an export', () => {
+    const tree = sampleTree();
+    const window = tree.childrenOf(ROOT_ID)[0]!;
+    tree.insert(
+      { id: 'html-note', type: 'note', text: '<DL><p><DT><A HREF="https://x.example">X</A></DL>' },
+      window.id,
+    );
+    const file = readImportFile(JSON.stringify(createBackup(tree.all(), 1)));
+    expect(file.source).toBe('tab-bat');
+    expect(summarize(file.backup.nodes)).toEqual({ windows: 2, tabs: 3 });
+  });
+
+  it('windows open when the file was written are offered and imported as such', () => {
+    // Both windows of the sample are open; the second is saved in the file.
+    const tree = sampleTree();
+    const [open, saved] = tree.childrenOf(ROOT_ID) as WindowNode[];
+    tree.update<WindowNode>(saved!.id, { chromeWindowId: null });
+    const file = readImportFile(JSON.stringify(createBackup(tree.all(), 1)));
+    expect(listWindows(file.backup).map((w) => [w.id, w.wasOpen])).toEqual([
+      [open!.id, true],
+      [saved!.id, false],
+    ]);
+    // As the view sends the chosen windows on, and the background makes them sound again.
+    const sent = JSON.parse(
+      JSON.stringify(selectWindows(file.backup, [open!.id, saved!.id])),
+    ) as BackupData;
+    const target = Tree.empty();
+    const added = importBackup(target, soundBackup(sent), newId);
+    expect([...added.wasOpen]).toEqual([added.windowIds[0]]);
+    // Also when the file goes through the background to open its private lists.
+    expect(listWindows(parseBackup(JSON.stringify(sent))).map((w) => w.wasOpen)).toEqual([
+      true,
+      false,
+    ]);
+  });
+});
+
 describe('backups with lists', () => {
   it('keeps the lists and their names, and imports into the lists asked for', () => {
     const source = Tree.empty();
@@ -266,6 +316,31 @@ describe('every field comes through export and import', () => {
     for (const field of ['id', 'parentId', 'children', 'listId']) delete rest[field];
     return rest;
   };
+
+  it('the tree above has every field a backup carries', () => {
+    // So that a field added to `FIELDS` cannot pass the round trip below untested.
+    const present = new Map<string, Set<string>>();
+    for (const node of fullTree().all()) {
+      const keys = present.get(node.type) ?? new Set<string>();
+      for (const key of Object.keys(node)) keys.add(key);
+      present.set(node.type, keys);
+    }
+    for (const [type, checks] of Object.entries(FIELDS)) {
+      if (type === 'root') continue;
+      expect([...present.get(type)!]).toEqual(expect.arrayContaining(Object.keys(checks)));
+    }
+  });
+
+  it('a field of this browser only is neither carried by a backup nor shared', () => {
+    for (const [type, checks] of Object.entries(FIELDS)) {
+      const fields = [
+        ...Object.keys(checks),
+        ...Object.keys(COMMON),
+        ...SHARED_FIELDS[type as TreeNode['type']],
+      ];
+      for (const field of DEVICE_FIELDS) expect(fields).not.toContain(field);
+    }
+  });
 
   it('a tree with every field arrives with every field', () => {
     const source = fullTree();
