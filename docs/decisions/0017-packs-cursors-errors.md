@@ -1,6 +1,6 @@
 # 0017. Packs, cursors and errors per storage location
 
-Status: accepted
+Status: accepted; the waiting rule is replaced by [0039](0039-no-pack-passed-over.md)
 
 ## Context
 

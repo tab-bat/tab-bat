@@ -262,6 +262,22 @@ describe('lists from and to other devices', () => {
       'w',
     );
     await b.round([place]);
+    // A adds a tab after its last snapshot; B reads it.
+    a.tree.insert(
+      {
+        id: 'late',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://late.example',
+        title: 'Late from A',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    await a.round([place]);
+    await b.round([place]);
+    expect(hasTab(b, 'Late from A')).toBe(true);
     // A deletes it.
     a.setLists([]);
     await a.round([place]);
@@ -278,11 +294,12 @@ describe('lists from and to other devices', () => {
     await a.round([place]);
     expect(a.lists().map((l) => l.id)).toEqual([LIST]);
     await a.round([place]);
-    // Back on A as a list from elsewhere: read only, with B's entries.
+    // Back on A as a list from elsewhere: read only, with B's entries and all of its own,
+    // also the one from after its last snapshot (its record is new, its pack is read).
     const titles = a.sync
       .passive()
       .flatMap((remote) => remote.nodes.flatMap((n) => (n.type === 'tab' ? [n.title] : [])));
-    expect(titles).toEqual(expect.arrayContaining(['Hotel', 'From B']));
+    expect(titles).toEqual(expect.arrayContaining(['Hotel', 'From B', 'Late from A']));
   });
 
   it('deleted elsewhere and not in use here: deleted, with a notice naming the device', async () => {

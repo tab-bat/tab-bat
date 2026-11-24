@@ -172,26 +172,42 @@ export function stateEvents(state: RoomState): RoomEvent[] {
   return events;
 }
 
-/** Takes events in; any order, any number of times, gives the same state. */
-export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): void {
+/**
+ * Takes events in; any order, any number of times, gives the same state. Gives whether the
+ * state changed (events taken in before change nothing).
+ */
+export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): boolean {
+  let changed = false;
   for (const event of events) {
     let node = state.get(event.node);
     if (!node) {
       node = { fields: {} };
       state.set(event.node, node);
+      changed = true;
     }
     if (event.deleted) {
-      if (newer(event.hlc, node.deleted)) node.deleted = event.hlc;
+      if (newer(event.hlc, node.deleted)) {
+        node.deleted = event.hlc;
+        changed = true;
+      }
       continue;
     }
-    if (newer(event.hlc, node.changed)) node.changed = event.hlc;
+    if (newer(event.hlc, node.changed)) {
+      node.changed = event.hlc;
+      changed = true;
+    }
     for (const [key, value] of Object.entries(event.fields ?? {})) {
-      if (newer(event.hlc, node.fields[key]?.hlc)) node.fields[key] = { value, hlc: event.hlc };
+      if (newer(event.hlc, node.fields[key]?.hlc)) {
+        node.fields[key] = { value, hlc: event.hlc };
+        changed = true;
+      }
     }
     if (event.place && newer(event.hlc, node.place?.hlc)) {
       node.place = { value: event.place, hlc: event.hlc };
+      changed = true;
     }
   }
+  return changed;
 }
 
 function alive(node: NodeState): boolean {

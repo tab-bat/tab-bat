@@ -42,3 +42,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0036 | [Public documentation instead of a private ticket archive](0036-public-documentation.md)            |
 | 0037 | [Publishing: one clean first commit, a handle, a check before every push](0037-publishing.md)       |
 | 0038 | [A copy taken along when leaving a private list](0038-copy-when-leaving-a-private-list.md)          |
+| 0039 | [No pack is passed over; a bounded fallback](0039-no-pack-passed-over.md)                           |

@@ -57,6 +57,18 @@ export interface ListRecord {
    * packs of 0.41/0.42 left without one).
    */
   snapshotFix?: number;
+  /**
+   * The highest of this device's own numbers whose packs this record did not write itself (a
+   * record made anew on a device that wrote to the list before, or numbers used before a
+   * stop): their events reach the state only by reading them, like another device's. Cleared
+   * once they are read; until then a snapshot does not claim them.
+   */
+  ownBefore?: number;
+  /**
+   * Per place and device: since when its packs wait (a gap, one that does not open). After
+   * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
+   */
+  waitingSince?: Record<string, Record<string, number>>;
 }
 
 export function newListRecord(listId: ListId, member: string): ListRecord {
@@ -97,6 +109,16 @@ export function clockFor(record: ListRecord): Clock {
 }
 
 /**
+ * How long a device's packs wait at a gap or at one that does not open before the packs after
+ * it are taken in anyway. The device that wrote them covers a hole with a snapshot within a
+ * day if it is still in use; one away for longer would otherwise hold back everything it
+ * wrote after the hole. Taking events in out of order loses nothing (any order gives the same
+ * state); the cursor still waits at the hole, so the missing pack is read once it shows up
+ * and no snapshot claims it.
+ */
+export const WAIT_AT_MOST_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
  * Reads what is new in every place. Packs that cannot be opened are counted, not applied;
  * the caller decides what that means (another key). Gives whether anything came in.
  */
@@ -116,11 +138,12 @@ export async function pull(
    * for. A gap is read past, a pack that does not open is left out.
    */
   gone: ReadonlySet<string> = new Set(),
+  now: number = Date.now(),
 ): Promise<boolean> {
   let pulled = false;
   for (const place of places) {
     try {
-      if (await pullPlace(record, place, seal, clock, onBlocked, gone)) pulled = true;
+      if (await pullPlace(record, place, seal, clock, onBlocked, gone, now)) pulled = true;
     } catch (error) {
       onPlaceError(place.id, error);
     }
@@ -138,114 +161,150 @@ async function pullPlace(
   clock: Clock,
   onBlocked: (place: string, why: Blocked) => void,
   gone: ReadonlySet<string>,
+  now: number,
 ): Promise<boolean> {
   let pulled = false;
-  {
-    // New to the list here: from the newest snapshot, then only what came after.
-    if (await startFromSnapshot(record, place, seal, clock)) pulled = true;
-    // The place lost what this device wrote there (emptied, a new server): it reads the
-    // place from the start, and the whole state goes there again as one pack.
-    const sent = record.sent[place.id] ?? 0;
-    const there = await place.log.lastSeq(record.listId, record.member);
-    // A number this device already used there (it stopped before noting it): the next pack
-    // takes a new one, so that nothing is written over or dropped.
-    if (there > record.seq) record.seq = there;
-    if (sent > 0) {
-      if (there < sent) {
-        record.cursors[place.id] = {};
-        record.sent[place.id] = there;
-        // With their own times: nothing deleted comes back, nothing newer is overwritten.
-        const events = stateEvents(record.state);
-        if (events.length > 0) {
-          record.seq = Math.max(record.seq, there) + 1;
-          record.packs.push({
-            seq: record.seq,
-            data: await seal.seal(events, packContext(record, record.member, record.seq)),
-          });
-          wholeStateWritten(record);
-        }
+  // New to the list here: from the newest snapshot, then only what came after.
+  if (await startFromSnapshot(record, place, seal, clock)) pulled = true;
+  // The place lost what this device wrote there (emptied, a new server): it reads the
+  // place from the start, and the whole state goes there again as one pack.
+  const sent = record.sent[place.id] ?? 0;
+  const there = await place.log.lastSeq(record.listId, record.member);
+  // A number this device already used there (it stopped before noting it): the next pack
+  // takes a new one, so that nothing is written over or dropped. What that pack holds is not
+  // in the state here: it is read like another device's.
+  if (there > record.seq) {
+    record.ownBefore = Math.max(record.ownBefore ?? 0, there);
+    record.seq = there;
+  }
+  if (sent > 0) {
+    if (there < sent) {
+      record.cursors[place.id] = {};
+      record.sent[place.id] = there;
+      // With their own times: nothing deleted comes back, nothing newer is overwritten.
+      const events = stateEvents(record.state);
+      if (events.length > 0) {
+        record.seq = Math.max(record.seq, there) + 1;
+        record.packs.push({
+          seq: record.seq,
+          data: await seal.seal(events, packContext(record, record.member, record.seq)),
+        });
+        wholeStateWritten(record);
       }
     }
-    const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
-    // How far each device's packs are read without a gap: a number further on only
-    // once all before it are in. A gap (not there yet, or tidied away) or a pack that does
-    // not open waits for the next round, or for a snapshot that covers it.
-    const done: LogCursor = { ...(record.cursors[place.id] ?? {}) };
-    const blocked = new Map<string, number>();
-    let firstBlockedPos: number | undefined;
-    const block = (pack: Pack, at: number, why: Blocked['why'], reason?: string) => {
-      blocked.set(pack.member, at);
-      if (pack.pos !== undefined) firstBlockedPos = Math.min(firstBlockedPos ?? pack.pos, pack.pos);
-      onBlocked(place.id, {
-        why,
-        member: pack.member,
-        at,
-        found: pack.seq,
-        ...(reason ? { reason } : {}),
-      });
-    };
-    for (const pack of packs) {
-      const own = pack.member === record.member;
-      if (blocked.has(pack.member)) {
-        if (pack.pos !== undefined)
-          firstBlockedPos = Math.min(firstBlockedPos ?? pack.pos, pack.pos);
-        continue;
-      }
-      const expected = (done[pack.member] ?? 0) + 1;
-      if (pack.seq < expected) continue;
-      if (own && pack.seq <= record.seq) {
-        // Its own pack, already in the state.
-        done[pack.member] = pack.seq;
-        continue;
-      }
-      // A gap only after something read from that device here: a reader new to it starts
-      // where the place starts (emptied, a new key, a whole-state pack: on purpose).
-      if (
-        !own &&
-        pack.seq > expected &&
-        done[pack.member] !== undefined &&
-        !gone.has(pack.member)
-      ) {
-        block(pack, expected, 'gap');
-        continue;
-      }
-      try {
-        const events = await seal.open(pack.data, packContext(record, pack.member, pack.seq));
-        for (const event of events) clock.see(event.hlc);
-        applyEvents(record.state, events);
+  }
+  const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
+  // How far each device's packs are read without a gap: a number further on only once all
+  // before it are in, also for a device read here for the first time (its first packs may
+  // arrive after later ones). A gap (not there yet, or tidied away) or a pack that does not
+  // open waits for the next round, or for a snapshot that covers it.
+  const done: LogCursor = { ...(record.cursors[place.id] ?? {}) };
+  const blocked = new Map<string, number>();
+  /** Per device that waits: the pack it waits at and those after it, not taken in order. */
+  const held = new Map<string, Pack[]>();
+  const waitedSince = record.waitingSince?.[place.id] ?? {};
+  /** Waited too long: what comes after the hole is taken in, the cursor stays. */
+  const pastBound = (member: string) =>
+    waitedSince[member] !== undefined && now - waitedSince[member] >= WAIT_AT_MOST_MS;
+  const open = async (pack: Pack): Promise<RoomEvent[]> =>
+    seal.open(pack.data, packContext(record, pack.member, pack.seq));
+  const takeAnyway = async (pack: Pack) => {
+    if (!pastBound(pack.member)) return;
+    try {
+      const events = await open(pack);
+      for (const event of events) clock.see(event.hlc);
+      if (applyEvents(record.state, events)) pulled = true;
+    } catch {
+      // Does not open (yet): it stays held like the one waited at.
+    }
+  };
+  const block = (pack: Pack, at: number, why: Blocked['why'], reason?: string) => {
+    blocked.set(pack.member, at);
+    held.set(pack.member, [pack]);
+    onBlocked(place.id, {
+      why,
+      member: pack.member,
+      at,
+      found: pack.seq,
+      ...(reason ? { reason } : {}),
+    });
+  };
+  const take = async (pack: Pack) => {
+    const own = pack.member === record.member;
+    if (blocked.has(pack.member)) {
+      held.get(pack.member)!.push(pack);
+      await takeAnyway(pack);
+      return;
+    }
+    const expected = (done[pack.member] ?? 0) + 1;
+    if (pack.seq < expected) return;
+    // Its own pack, written by this record: already in the state. Only once its own numbers
+    // from before this record are read; those it has to read like any other device's.
+    if (own && expected > (record.ownBefore ?? 0) && pack.seq <= record.seq) {
+      done[pack.member] = pack.seq;
+      return;
+    }
+    if (pack.seq > expected && !gone.has(pack.member)) {
+      block(pack, expected, 'gap');
+      await takeAnyway(pack);
+      return;
+    }
+    try {
+      const events = await open(pack);
+      for (const event of events) clock.see(event.hlc);
+      // Its own pack read again changes nothing: then nothing came in.
+      if (applyEvents(record.state, events) || !own) {
         pulled = true;
         record.packsSince = (record.packsSince ?? 0) + 1;
-        // Its own pack it had not noted: its number counts as used.
-        if (own) record.seq = Math.max(record.seq, pack.seq);
-      } catch (error) {
-        if (!own && !gone.has(pack.member)) {
-          // Why, for the diagnostic log: another key, a newer format, or damaged.
-          const reason =
-            error instanceof SyncError
-              ? error.reason
-              : error instanceof Error
-                ? error.name
-                : 'error';
-          block(pack, pack.seq, 'unreadable', reason);
-          continue;
-        }
       }
-      done[pack.member] = pack.seq;
+      // Its own pack it had not noted: its number counts as used.
+      if (own) record.seq = Math.max(record.seq, pack.seq);
+    } catch (error) {
+      if (!gone.has(pack.member)) {
+        // Why, for the diagnostic log: another key, a newer format, or damaged.
+        const reason =
+          error instanceof SyncError ? error.reason : error instanceof Error ? error.name : 'error';
+        block(pack, pack.seq, 'unreadable', reason);
+        return;
+      }
     }
-    // A snapshot that reaches past where a device waits fills the gap.
-    if (blocked.size > 0 && (await fillFromSnapshot(record, place, seal, clock, done, blocked))) {
-      pulled = true;
+    done[pack.member] = pack.seq;
+  };
+  for (const pack of packs) await take(pack);
+  // A snapshot that reaches past where a device waits fills the gap. The packs held after it
+  // are taken then (the server hands them out only once); a gap further on waits again, and
+  // another snapshot may reach past that one.
+  while (blocked.size > 0) {
+    const before = new Set(blocked.keys());
+    if (await fillFromSnapshot(record, place, seal, clock, done, blocked)) pulled = true;
+    const filled = [...before].filter((member) => !blocked.has(member));
+    if (filled.length === 0) break;
+    for (const member of filled) {
+      const again = held.get(member) ?? [];
+      held.delete(member);
+      for (const pack of again) await take(pack);
     }
-    const next: LogCursor = { ...done };
-    if (cursor['@pos'] !== undefined) {
-      // The server reads by its own count: from the first pack that waits, if one does.
-      next['@pos'] =
-        firstBlockedPos !== undefined && blocked.size > 0
-          ? Math.min(cursor['@pos'], firstBlockedPos - 1)
-          : cursor['@pos'];
-    }
-    record.cursors[place.id] = next;
   }
+  // Own numbers from before this record, read now: its state has them.
+  if ((record.ownBefore ?? 0) > 0 && (done[record.member] ?? 0) >= record.ownBefore!) {
+    delete record.ownBefore;
+  }
+  const next: LogCursor = { ...done };
+  if (cursor['@pos'] !== undefined) {
+    // The server reads by its own count: from the first pack that still waits, if one does.
+    const waits = [...blocked.keys()].flatMap((member) => held.get(member) ?? []);
+    const first = Math.min(...waits.map((pack) => pack.pos ?? Infinity));
+    next['@pos'] = Number.isFinite(first) ? Math.min(cursor['@pos'], first - 1) : cursor['@pos'];
+  }
+  record.cursors[place.id] = next;
+  // Since when each device waits here, for the bound; a device no longer waiting is dropped.
+  const since: Record<string, number> = {};
+  for (const member of blocked.keys()) since[member] = waitedSince[member] ?? now;
+  const waiting = { ...record.waitingSince };
+  if (Object.keys(since).length > 0) waiting[place.id] = since;
+  else delete waiting[place.id];
+  if (Object.keys(waiting).length > 0) record.waitingSince = waiting;
+  else delete record.waitingSince;
   return pulled;
 }
 
@@ -405,6 +464,9 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   record.cursors = {};
   record.sent = {};
   record.packs = [];
+  // Its packs from before went out with the old key and are gone: nothing to wait for.
+  delete record.ownBefore;
+  delete record.waitingSince;
   const events = stateEvents(record.state);
   if (events.length > 0) {
     record.seq += 1;
@@ -501,9 +563,13 @@ export async function writeSnapshots(
 ): Promise<void> {
   const events = stateEvents(record.state);
   for (const place of places) {
+    const read = record.cursors[place.id] ?? {};
+    const sent = record.sent[place.id] ?? 0;
     const cursor: LogCursor = {
-      ...(record.cursors[place.id] ?? {}),
-      [record.member]: record.sent[place.id] ?? 0,
+      ...read,
+      // Its own packs are in the state up to what it sent, unless some from before this
+      // record are not read yet: then only as far as it read them without a gap.
+      [record.member]: record.ownBefore ? Math.min(sent, read[record.member] ?? 0) : sent,
     };
     const head = { v: 1 as const, at: now, member: record.member, cursor };
     const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
