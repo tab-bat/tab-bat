@@ -34,6 +34,7 @@ import {
 } from './list-join';
 import { keyStore } from '../sync/keystore';
 import {
+  changedHere,
   clockFor,
   exchange,
   newListRecord,
@@ -49,13 +50,13 @@ import {
   type Seal,
 } from '../lists/replica';
 import type { ListStatus } from '../settings';
-import { presenceDue, type Presence, type RoomMember } from '../shared/presence';
+import { presenceDue, readersOf, type Presence, type RoomMember } from '../shared/presence';
 import { openText, sealText } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from '../tree/types';
-import { isListMeta, isPresence, parseAs, roomEvents } from '../guards';
+import { isListMeta, isPresence, isRemovedNote, parseAs, roomEvents } from '../guards';
 
 /** A place as the lists use it: its files (descriptions) and its events. */
 export interface ListPlace extends Place {
@@ -179,6 +180,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   /** The device notes found in each place, from the last round that read it. */
   const notesByPlace = new Map<string, Map<string, Presence>>();
   let lastSelf: Device | undefined;
+  /** The storage key of the last round, for removing a device between rounds. */
+  let lastKey: CryptoKey | undefined;
 
   async function record(id: ListId, member: string, places: ListPlace[]): Promise<ListRecord> {
     let found = records.get(id) ?? (await recordDb.load(id));
@@ -448,6 +451,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Errors of this round only, from its first write on.
     placeErrors = new Map();
     lastSelf = self;
+    lastKey = key;
     if (places.length === 0) return false;
     const member = self.id;
     const device = self.name;
@@ -465,14 +469,20 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const synced = new Set(await recordDb.ids());
     const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
     // In use here: changed here lately, or with open windows. Deleted elsewhere, such
-    // a list is kept and the user asked.
+    // a list is kept and the user asked. Only asked of lists with a deletion mark.
     const now = Date.now();
     const inUse = new Set<ListId>();
     for (const list of deps.lists()) {
       if (deps.statusOf(list.id) !== 'active') continue;
+      if (metas.get(list.id)?.deletedAt === undefined) continue;
       const record = records.get(list.id) ?? (await recordDb.load(list.id));
       const own = record ? lastChange(record.state, record.member) : undefined;
-      if ((own && now - own.at < IN_USE_MS) || deps.hasOpen?.(list.id)) inUse.add(list.id);
+      // Changes made since the last round are not in the record yet: they count too.
+      const pending = async () =>
+        record !== undefined && (await deps.inQueue((tree) => changedHere(record, tree)));
+      if ((own && now - own.at < IN_USE_MS) || deps.hasOpen?.(list.id) || (await pending())) {
+        inUse.add(list.id);
+      }
     }
     const merged = mergeLists(deps.lists(), metas, synced, now, {
       invisible,
@@ -609,6 +619,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     let changed = false;
     const waitingNow = new Map<string, Set<ListId>>();
     const loggedWaits = new Set<string>();
+    const reading = new Set<ListId>();
     for (const list of merged.lists) {
       if (unsure.has(list.id)) continue;
       // Locked here: its key no longer fits; nothing in or out until it does.
@@ -622,6 +633,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         passive.delete(list.id);
         continue;
       }
+      // Read here (active or read only): said in the note, for tidying up.
+      reading.add(list.id);
       const current = await record(list.id, member, places);
       if (current.member !== member) {
         current.member = member;
@@ -735,12 +748,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           },
         );
         if (written) {
-          await pruneCovered(
-            list.id,
-            ready,
-            devices.map((device) => device.member),
-            seal,
-          );
+          await pruneCovered(list.id, ready, readersOf(devices, list.id, member), seal);
         }
       }
       // Left or deleted meanwhile: its record goes, it is not written back.
@@ -761,7 +769,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const place of places) waiting.set(place.id, waitingNow.get(place.id) ?? new Set());
     const after = allWaiting().size;
     if (after > 0 && after !== waitedBefore) deps.log('list-packs-waiting', { lists: after });
-    await presence(places, key, self, merged.lists);
+    await presence(places, key, self, merged.lists, reading);
     changed = (await joins(places, merged.lists)) || changed;
     return changed;
   }
@@ -830,6 +838,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     key: CryptoKey | undefined,
     self: Device,
     lists: ListInfo[],
+    reading: ReadonlySet<ListId>,
   ) {
     const open = await deps.inQueue((tree) =>
       tree.root.children.filter((id) => {
@@ -866,6 +875,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         seenAt: now,
         open,
         lists: lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id),
+        reads: [...reading],
       };
       const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
       // Noted before it is written: stopped in between (an update, a place that
@@ -882,6 +892,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       }
       written = { open, seenAt: now, name: self.name };
     }
+    /** Removed devices: up to which of its notes (their own time) each counts as removed. */
+    const removed = { ...(await removedDevicesSetting.getValue()) };
+    let learned = false;
     for (const place of places) {
       let entries;
       try {
@@ -896,14 +909,30 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const id = entry.name.slice(0, -'.json'.length);
         const text = await place.store.get(devicePath(id)).catch(() => undefined);
         if (!text) continue;
+        let plain: string;
         try {
-          const note = parseAs(
-            await openText(key, text, { context: `presence|${id}` }),
-            isPresence,
-          );
-          if (note) notes.set(id, note);
+          plain = await openText(key, text, { context: `presence|${id}` });
         } catch {
           // Another key: a device that has not got this one yet.
+          continue;
+        }
+        const note = parseAs(plain, isPresence);
+        const gone = removed[id];
+        if (note && id !== self.id && gone !== undefined && note.seenAt <= gone) {
+          // A note from before its removal, in a place the removal did not reach (away
+          // then, failing, or not known yet): the removal is finished here now.
+          await finishRemoval(place, id, gone, key);
+          continue;
+        }
+        if (note) {
+          notes.set(id, note);
+          continue;
+        }
+        // Removed on another device: not waited for here either, and not shown.
+        const mark = parseAs(plain, isRemovedNote);
+        if (mark && id !== self.id && mark.removed > (removed[id] ?? -Infinity)) {
+          removed[id] = mark.removed;
+          learned = true;
         }
       }
       notesByPlace.set(place.id, notes);
@@ -912,6 +941,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const found = new Map<string, RoomMember>();
     for (const [placeId, notes] of notesByPlace) {
       for (const [id, note] of notes) {
+        // From before its removal (read in an earlier round, or the removal was learned
+        // from another place just now): not shown.
+        if (id !== self.id && note.seenAt <= (removed[id] ?? -Infinity)) continue;
         const known = found.get(id);
         const where = [...(known?.places ?? []), placeId];
         found.set(
@@ -926,12 +958,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (!found.has(self.id)) written = undefined;
     // A removed device that is there again (written after it was removed): waited for
     // again like any other.
-    const removed = await removedDevicesSetting.getValue();
-    const back = Object.keys(removed).filter((id) => (found.get(id)?.seenAt ?? 0) > removed[id]!);
-    if (back.length > 0) {
-      const rest = { ...removed };
-      for (const id of back) delete rest[id];
-      await removedDevicesSetting.setValue(rest);
+    const back = Object.keys(removed).filter((id) => found.has(id));
+    if (back.length > 0 || learned) {
+      // Merged with the setting as it is now: a removal clicked while the notes were read
+      // stays.
+      const current = { ...(await removedDevicesSetting.getValue()) };
+      for (const [id, upTo] of Object.entries(removed)) {
+        if (upTo > (current[id] ?? -Infinity)) current[id] = upTo;
+      }
+      for (const id of back) {
+        if (found.get(id)!.seenAt > (current[id] ?? -Infinity)) delete current[id];
+      }
+      await removedDevicesSetting.setValue(current);
     }
     devices = [...found.values()].sort(
       (a, b) => Number(b.self) - Number(a.self) || b.seenAt - a.seenAt,
@@ -939,19 +977,48 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     deps.onDevices(devices);
   }
 
-  async function removeDevice(id: string) {
-    // Nothing more comes from it: its packs are no longer waited for.
-    const removed = await removedDevicesSetting.getValue();
-    await removedDevicesSetting.setValue({ ...removed, [id]: Date.now() });
-    for (const place of lastPlaces) {
-      await place.store.delete(devicePath(id));
-      // Its snapshots go too: they would let tidying up count it as up to date.
+  /**
+   * A removed device's note in a place gives way to a mark saying up to which of its notes it
+   * is removed: the other devices learn it from there, stop waiting for its packs and do not
+   * show it. A note it writes later is newer and takes the mark's place: it is back. Its
+   * snapshots go too. A place that fails is tried again in a later round.
+   */
+  async function finishRemoval(
+    place: ListPlace,
+    id: string,
+    upTo: number,
+    key: CryptoKey | undefined,
+  ): Promise<void> {
+    try {
+      const mark = await sealText(key, JSON.stringify({ removed: upTo }), `presence|${id}`);
+      await place.store.makeFolders('devices');
+      await place.store.put(devicePath(id), mark);
       for (const list of deps.lists()) {
+        // Often there is none: a device that never read the list.
         await place.store
           .delete(`${listFolder(list.id)}/snapshots/${id}.json`)
           .catch(() => undefined);
       }
+    } catch (error) {
+      deps.log('device-remove-failed', {
+        place: place.id,
+        message: error instanceof Error ? error.name : 'error',
+      });
     }
+  }
+
+  async function removeDevice(id: string) {
+    // Up to its last note, in its own time: a note it writes later is newer, whatever the
+    // clock here says.
+    const upTo = devices.find((device) => device.member === id)?.seenAt ?? Date.now();
+    // Nothing more comes from it: its packs are no longer waited for.
+    const removed = await removedDevicesSetting.getValue();
+    await removedDevicesSetting.setValue({
+      ...removed,
+      [id]: Math.max(removed[id] ?? -Infinity, upTo),
+    });
+    // Each place on its own: one that fails does not keep the others from it.
+    for (const place of lastPlaces) await finishRemoval(place, id, upTo, lastKey);
     for (const notes of notesByPlace.values()) notes.delete(id);
     devices = devices.filter((device) => device.member !== id);
     deps.onDevices(devices);

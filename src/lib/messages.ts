@@ -4,6 +4,7 @@ import type { DiagnosticsFile } from './diagnostics';
 import type { PrivateWindow } from './private-windows';
 import type { BackupInfo } from './storage/db';
 import type { DropPosition } from './tree/sync';
+import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
 import type { NodeId, SectionColor, TreeNode } from './tree/types';
@@ -235,6 +236,8 @@ export type SettingsSyncMessage =
   | { type: 'lists-delete'; listId: string }
   /** Keeps a list that another device deleted, for everyone. */
   | { type: 'lists-keep-deleted'; listId: string }
+  /** Makes, renames, moves a list or changes its archive size or how it opens. */
+  | { type: 'lists-edit'; edit: ListEdit }
   /** When each list was changed last, and by which device. */
   | { type: 'list-activity' }
   /** A private list goes from this device only; the others keep it. */

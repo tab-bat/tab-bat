@@ -64,7 +64,11 @@ same file works like this: `docker run --env-file .env …`.
 | `TAB_BAT_TOKEN` | Access token that you enter in Tab-Bat (at least 16 characters, random) |
 | `PORT`          | Port, default `8787`                                                    |
 | `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)        |
-| `MAX_DATA_MB`   | Optional: from this file size on, the server accepts nothing more (507) |
+| `MAX_DATA_MB`   | Optional: from this much data on, the server accepts nothing more (507) |
+
+A value that does not fit (`MAX_DATA_MB=500MB`, a `PORT` that is not a number) stops the server
+with a message. The limit counts the data in use: what devices tidy up or you delete makes room
+again at once; `compact` (below) also gives the space back to the disk.
 
 Whether it is running: `curl http://localhost:8787/v1/health` shows version and capabilities,
 without a token. The Docker image checks this itself (`HEALTHCHECK`).
@@ -99,6 +103,7 @@ encrypted, the overview shows only ids and sizes anyway):
 docker exec -it tab-bat tab-bat-server stats
 docker exec -it tab-bat tab-bat-server delete-list <id>
 docker exec -it tab-bat tab-bat-server delete-device <id>
+docker exec -it tab-bat tab-bat-server compact
 ```
 
 - `stats`: lists with events and size, devices with their last write, backups per device
@@ -106,6 +111,8 @@ docker exec -it tab-bat tab-bat-server delete-device <id>
   sync; deleting it for good is done in Tab-Bat (Settings, Lists)
 - `delete-device`: a device's note and backups (its part of the lists stays, it is their
   content)
+- `compact`: gives the space of deleted data back to the disk (the file only shrinks then;
+  `delete-list` and `delete-device` do it by themselves)
 
 Deleting asks first; `--yes` skips the question. Without Docker: `npm run admin -- stats`
 (with `DATA` as for the server; if the file does not exist, the tool aborts).

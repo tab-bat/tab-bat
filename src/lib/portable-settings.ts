@@ -252,9 +252,18 @@ export function reconcileSettings(
     const remote = syncedValue(key, synced[key], now);
     const value = local[key];
     const changedAt = times[key] ?? 0;
-    if (remote && same(remote.v, value)) continue;
-    if (remote && remote.t > changedAt) toLocal[key] = remote;
-    else if (value !== undefined) toSync[key] = { v: value, t: changedAt || now };
+    // A stamp from a clock that is ahead: counted as now, and written back as now, so that
+    // it leaves the synced copy. Left there, it would count as now again in every round and
+    // win over each later change here until real time caught up with it.
+    const ahead = remote !== undefined && (synced[key]?.t ?? 0) > now;
+    if (remote && same(remote.v, value)) {
+      if (ahead) toSync[key] = remote;
+      continue;
+    }
+    if (remote && remote.t > changedAt) {
+      toLocal[key] = remote;
+      if (ahead) toSync[key] = remote;
+    } else if (value !== undefined) toSync[key] = { v: value, t: changedAt || now };
   }
   return { toLocal, toSync };
 }

@@ -343,7 +343,11 @@ export const syncStatusSetting = storage.defineItem<SyncStatus>('local:syncStatu
   fallback: {},
 });
 
-/** Devices removed on this one, with when: their packs are no longer waited for. */
+/**
+ * Removed devices, here or on another device: their packs are no longer waited for, and
+ * their notes up to this time (their own `seenAt`; before, the time of the removal) are not
+ * shown. A newer note brings the device back.
+ */
 export const removedDevicesSetting = storage.defineItem<Record<string, number>>(
   'local:removedDevices',
   { fallback: {} },

@@ -164,9 +164,8 @@ export async function onlyOwnFiles(
 /**
  * This device's own files in a place, written with another key, go aside into
  * `_removed/<device>--<time>/`: everything but the key check and the `_` folders (only
- * called where `onlyOwnFiles` holds). What was put aside more than 30 days ago goes then,
- * in both the new and the old folder. Returns where they went, or undefined if there was
- * nothing to move.
+ * called where `onlyOwnFiles` holds). What was put aside there more than 30 days ago goes
+ * then. Returns where they went, or undefined if there was nothing to move.
  */
 export async function moveOwnAside(
   store: SyncStore,

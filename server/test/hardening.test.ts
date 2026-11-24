@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
+import { readEnv } from '../src/env.ts';
 import { createTabBatServer, FEATURES, VERSION } from '../src/server.ts';
 import { Store, StoreError } from '../src/store.ts';
 
@@ -320,6 +321,29 @@ describe('hardening', () => {
       }
     });
 
+    it('with a limit for the data, deleting makes room again (no compacting needed)', async () => {
+      const limited = new Store(join(dir(), 'refilled.sqlite'));
+      const empty = limited.size();
+      const other = createTabBatServer(limited, TOKEN, { maxDataBytes: empty + 1024 * 1024 });
+      await new Promise<void>((done) => other.listen(0, done));
+      const at = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+      const headers = { Authorization: `Bearer ${TOKEN}` };
+      try {
+        // Past the limit: about 2 MB in many files.
+        for (let i = 0; i < 40; i++) limited.put(`lists/l1/big/${i}`, 'x'.repeat(50_000));
+        const full = await fetch(`${at}/v1/files/a/b`, { method: 'PUT', body: 'x', headers });
+        assert.equal(full.status, 507);
+        const remove = await fetch(`${at}/v1/files/lists/l1`, { method: 'DELETE', headers });
+        assert.equal(remove.status, 200);
+        const put = await fetch(`${at}/v1/files/a/b`, { method: 'PUT', body: 'x', headers });
+        assert.equal(put.status, 200);
+      } finally {
+        other.close();
+        other.closeAllConnections();
+        limited.close();
+      }
+    });
+
     it('main.ts does not start with an empty, short or simple token', () => {
       for (const token of ['', 'short', 'aaaaaaaaaaaaaaaaaaaa', 'abababababababababab']) {
         const run = spawnSync(process.execPath, ['src/main.ts'], {
@@ -329,6 +353,52 @@ describe('hardening', () => {
         });
         assert.equal(run.status, 1, token);
         assert.match(run.stderr, /TAB_BAT_TOKEN/);
+      }
+    });
+
+    it('main.ts does not start with a size limit or port that is not a number', () => {
+      for (const [name, value] of [
+        ['MAX_DATA_MB', '500MB'],
+        ['PORT', 'abc'],
+        ['PORT', '70000'],
+      ] as const) {
+        const run = spawnSync(process.execPath, ['src/main.ts'], {
+          env: {
+            ...process.env,
+            TAB_BAT_TOKEN: TOKEN,
+            DATA: join(dir(), 'x.sqlite'),
+            PORT: '0',
+            MAX_DATA_MB: '',
+            [name]: value,
+          },
+          cwd: SERVER,
+          encoding: 'utf8',
+          timeout: 10_000,
+        });
+        assert.equal(run.status, 1, `${name}=${value}`);
+        assert.match(run.stderr, new RegExp(name));
+      }
+    });
+
+    it('reads the settings: numbers checked, the limit optional', () => {
+      const base = { TAB_BAT_TOKEN: TOKEN };
+      assert.deepEqual(readEnv(base), {
+        ok: true,
+        env: { token: TOKEN, port: 8787, file: './data/tab-bat.sqlite' },
+      });
+      const set = readEnv({ ...base, PORT: '9000', DATA: '/d/x.sqlite', MAX_DATA_MB: '2' });
+      assert.deepEqual(set, {
+        ok: true,
+        env: { token: TOKEN, port: 9000, file: '/d/x.sqlite', maxDataBytes: 2 * 1024 * 1024 },
+      });
+      // 0 or empty: no limit, as before.
+      assert.equal(readEnv({ ...base, MAX_DATA_MB: '0' }).ok, true);
+      assert.equal(readEnv({ ...base, MAX_DATA_MB: '' }).ok, true);
+      for (const wrong of ['500MB', '-1', 'abc', '1e3']) {
+        assert.equal(readEnv({ ...base, MAX_DATA_MB: wrong }).ok, false, wrong);
+      }
+      for (const wrong of ['abc', '-1', '8.5', '65536']) {
+        assert.equal(readEnv({ ...base, PORT: wrong }).ok, false, wrong);
       }
     });
   });

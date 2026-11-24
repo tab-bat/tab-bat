@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  editLists,
   groupLists,
   listOf,
   opensPrivately,
@@ -141,5 +142,58 @@ describe('opensPrivately', () => {
       true,
       false,
     ]);
+  });
+});
+
+describe('editLists', () => {
+  const lists = [
+    { id: 'a', name: 'A', updatedAt: 1 },
+    { id: 'b', name: 'B', updatedAt: 1, private: true },
+    { id: 'c', name: 'C', updatedAt: 1 },
+  ];
+
+  it('changes only the list it is about, with the time of the change', () => {
+    expect(editLists(lists, { kind: 'rename', listId: 'a', name: ' New ' }, 9)).toEqual([
+      { id: 'a', name: 'New', updatedAt: 9 },
+      lists[1],
+      lists[2],
+    ]);
+    expect(editLists(lists, { kind: 'archive', listId: 'c', size: 0 }, 9)[2]).toEqual({
+      id: 'c',
+      name: 'C',
+      archiveSize: 0,
+      updatedAt: 9,
+    });
+    expect(editLists(lists, { kind: 'open-privately', listId: 'b', on: true }, 9)[1]).toEqual({
+      ...lists[1],
+      openPrivately: true,
+      updatedAt: 9,
+    });
+    expect(editLists(lists, { kind: 'move-up', listId: 'c' }, 9).map((l) => l.id)).toEqual([
+      'a',
+      'c',
+      'b',
+    ]);
+    expect(
+      editLists(lists, { kind: 'create', id: 'd', name: 'D', archiveSize: 50 }, 9).at(-1),
+    ).toEqual({ id: 'd', name: 'D', archiveSize: 50, updatedAt: 9 });
+  });
+
+  it('changes nothing for a list that is gone or an edit that does not fit', () => {
+    for (const edit of [
+      { kind: 'rename', listId: 'gone', name: 'X' },
+      { kind: 'rename', listId: 'a', name: '  ' },
+      { kind: 'rename', listId: 'a', name: 'A' },
+      { kind: 'archive', listId: 'a', size: -2 },
+      { kind: 'archive', listId: 'a', size: 1.5 },
+      { kind: 'move-up', listId: 'a' },
+      { kind: 'create', id: 'a', name: 'Again', archiveSize: 50 },
+      { kind: 'create', id: 'e', name: '', archiveSize: 50 },
+    ] as const) {
+      expect(editLists(lists, edit, 9)).toEqual(lists);
+    }
+    // Only a private list opens privately.
+    const opened = editLists(lists, { kind: 'open-privately', listId: 'a', on: true }, 9);
+    expect(opened[0]!.openPrivately).toBeUndefined();
   });
 });

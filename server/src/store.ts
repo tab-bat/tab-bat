@@ -74,11 +74,16 @@ export class Store {
     this.db.close();
   }
 
-  /** How big the data file is, roughly (for the optional limit, MAX_DATA_MB). */
+  /**
+   * How much of the data file is in use, roughly (for the optional limit, MAX_DATA_MB). Pages
+   * freed by deleting stay in the file until it is compacted; they are not counted, so that
+   * deleting makes room again at once instead of the limit refusing every write for good.
+   */
   size(): number {
     const pages = this.db.prepare('PRAGMA page_count').get() as { page_count: number };
+    const free = this.db.prepare('PRAGMA freelist_count').get() as { freelist_count: number };
     const size = this.db.prepare('PRAGMA page_size').get() as { page_size: number };
-    return pages.page_count * size.page_size;
+    return (pages.page_count - free.freelist_count) * size.page_size;
   }
 
   /** Whether there is a file at a path, or a folder (files below it). */

@@ -4,7 +4,7 @@ import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { ToViewMessage } from '../messages';
 import type { RoomEvent } from '../shared/crdt';
-import type { ListStatus } from '../settings';
+import { listDeletionAsksSetting, type ListStatus } from '../settings';
 import { TreeStore } from '../storage/db';
 import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
@@ -60,13 +60,15 @@ async function setup(lists: ListInfo[]) {
     defaultList: MAIN_LIST as ListId,
     collapsed: [] as ListId[],
     rekeyed: [] as ListId[],
+    /** Off: the storage does not report written lists (or only much later). */
+    reportLists: true,
   };
   const later = (step: () => void) => void Promise.resolve().then(step);
   const settings: ListSettings = {
     lists: () => Promise.resolve(values.lists),
     setLists: (next) => {
       values.lists = next;
-      later(() => ctl.listsChanged(next));
+      if (values.reportLists) later(() => ctl.listsChanged(next));
       return Promise.resolve();
     },
     status: () => Promise.resolve(values.status),
@@ -304,6 +306,50 @@ describe('lists controller: private windows never into a normal list', () => {
     // The open window stays open, in the new list; the saved one goes (the backup has it).
     expect(listOfNode(t.sync(), 'open')).toBe(fresh.id);
     expect(t.sync().tree.get('saved')).toBeUndefined();
+  });
+
+  it('a deleted list is gone from the lists at once, before the storage reports it', async () => {
+    const t = await setup(lists);
+    t.values.reportLists = false;
+    await t.step(() => t.ctl.deleteList(SECRET));
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+  });
+});
+
+describe('lists controller: the lists written only by the background', () => {
+  const two: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50, updatedAt: 1 },
+    { id: 'other', name: 'Other', archiveSize: 50, updatedAt: 1 },
+  ];
+
+  it('an edit from the settings page keeps a list that arrived after the page read the lists', async () => {
+    const t = await setup(two);
+    // A list arrives from elsewhere; the page still shows only the two before.
+    const arrived: ListInfo = { id: 'arrived', name: 'From elsewhere', updatedAt: 5 };
+    await t.ctl.setLists([...t.ctl.lists, arrived]);
+    await t.settle();
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-edit',
+      edit: { kind: 'rename', listId: 'other', name: 'Renamed' },
+    });
+    expect(reply.ok).toBe(true);
+    await t.settle();
+    expect(t.values.lists.map((l) => [l.id, l.name])).toEqual([
+      [MAIN_LIST, 'Main'],
+      ['other', 'Renamed'],
+      ['arrived', 'From elsewhere'],
+    ]);
+  });
+
+  it('"keep (for all devices)" is newer than the deletion, also from a clock that is ahead', async () => {
+    const t = await setup(two);
+    const deletedAt = Date.now() + 24 * 60 * 60 * 1000;
+    await listDeletionAsksSetting.setValue([{ listId: 'other', deletedAt }]);
+    const reply = await t.ctl.handleMessage({ type: 'lists-keep-deleted', listId: 'other' });
+    expect(reply.ok).toBe(true);
+    const kept = t.ctl.lists.find((l) => l.id === 'other')!;
+    expect(kept.updatedAt).toBeGreaterThan(deletedAt);
+    expect(await listDeletionAsksSetting.getValue()).toEqual([]);
   });
 });
 

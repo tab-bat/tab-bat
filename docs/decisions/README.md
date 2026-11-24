@@ -43,3 +43,5 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0037 | [Publishing: one clean first commit, a handle, a check before every push](0037-publishing.md)       |
 | 0038 | [A copy taken along when leaving a private list](0038-copy-when-leaving-a-private-list.md)          |
 | 0039 | [No pack is passed over; a bounded fallback](0039-no-pack-passed-over.md)                           |
+| 0040 | [Tidying up waits for the devices that read the list](0040-tidying-up-waits-for-readers.md)         |
+| 0041 | [A removed device leaves a mark in place of its note](0041-removed-device-leaves-a-mark.md)         |

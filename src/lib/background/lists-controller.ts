@@ -7,6 +7,7 @@
 import { createBackup, type BackupData } from '../backup';
 import { t } from '../i18n';
 import { planImportLists } from '../lists/import-lists';
+import { keptAfter } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
 import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
@@ -24,12 +25,14 @@ import type { ParkedList, TreeStore } from '../storage/db';
 import { codeFromBytes, exportRaw, generateKey, keyFromCode } from '../sync/format';
 import { keyStore, type KeyStore } from '../sync/keystore';
 import {
+  editLists,
   groupLists,
   listOf,
   opensPrivately,
   parkList,
   topLevelIn,
   unparkList,
+  type ListEdit,
   type ListInfo,
 } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, type TreeSync } from '../tree/sync';
@@ -456,6 +459,9 @@ export class ListsController {
         sync.tree.remove(id);
       }
     }
+    // Known at once, not only when the storage reports it: a sync step waiting in the queue
+    // checks whether the list is still here, and must not find it.
+    this.lists = rest;
     await this.settings.setLists(rest);
     const status = { ...this.status };
     delete status[listId];
@@ -584,12 +590,31 @@ export class ListsController {
 
   /** The lists changed in the settings (renamed, archive size) or by the background. */
   listsChanged(value: ListInfo[]): void {
-    // Changed in the options (renamed, archive size): out to the other devices soon, not
-    // only at the next full round. What the background wrote itself is already in `lists`.
+    // Changed from outside the background (an older settings page, another tool): out to
+    // the other devices soon. What the background wrote itself is already in `lists`.
     const fromOptions = JSON.stringify(value) !== JSON.stringify(this.lists);
     const before = this.lists;
     this.lists = value;
-    if (fromOptions) this.deps.changed?.();
+    this.followListChange(before, value, fromOptions);
+  }
+
+  /**
+   * A change of the lists asked for on the settings page, made on the lists the background
+   * has: the page's copy may be older (a list that just arrived missing from it), and
+   * writing it back whole would delete that list here and so everywhere.
+   */
+  async editLists(edit: ListEdit): Promise<void> {
+    const before = this.lists;
+    const next = editLists(before, edit, this.now());
+    if (JSON.stringify(next) === JSON.stringify(before)) return;
+    this.lists = next;
+    await this.settings.setLists(next);
+    this.followListChange(before, next, true);
+  }
+
+  /** What follows a change of the lists: out soon, archive sizes, a smaller archive. */
+  private followListChange(before: ListInfo[], value: ListInfo[], tell: boolean): void {
+    if (tell) this.deps.changed?.();
     void this.fillArchiveSizes();
     // A list's archive got smaller: a backup first, and a step to undo it.
     const size = (n: number | undefined) => (n === undefined || n < 0 ? Infinity : n);
@@ -679,12 +704,18 @@ export class ListsController {
         return answer(() => commit.inQueueAsync(() => this.leaveList(message.listId)));
       case 'lists-export-leaving':
         return answer(() => this.exportLeaving(message.listId, message.passphrase));
+      case 'lists-edit':
+        return answer(() => commit.inQueueAsync(() => this.editLists(message.edit)));
       case 'lists-keep-deleted':
         // Newer than the deletion: the next round brings it back everywhere.
         return answer(async () => {
+          const ask = (await listDeletionAsksSetting.getValue()).find(
+            (a) => a.listId === message.listId,
+          );
+          const at = keptAfter(this.now(), ask?.deletedAt);
           await this.setLists(
             this.lists.map((list) =>
-              list.id === message.listId ? { ...list, updatedAt: this.now() } : list,
+              list.id === message.listId ? { ...list, updatedAt: at } : list,
             ),
           );
           await this.dropDeletionAsk(message.listId);

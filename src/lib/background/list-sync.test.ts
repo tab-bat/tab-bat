@@ -356,9 +356,13 @@ describe('the device list over several places', () => {
       'only-folder': ['folder'],
       'on-both': ['folder', 'server'],
     });
-    // Removed during such a round: gone from the folder too, and from the list.
+    // Removed during such a round: in the folder too its note gives way to the mark, and it
+    // is gone from the list.
     await a.sync.removeDevice('only-folder');
-    expect(a.store.files.has('devices/only-folder.json')).toBe(false);
+    const left = await openText(undefined, a.store.files.get('devices/only-folder.json')!, {
+      context: 'presence|only-folder',
+    });
+    expect(JSON.parse(left)).toEqual({ removed: 1 });
     await a.sync.round([serverPlace], undefined, device, configured);
     expect(Object.keys(where()).sort()).toEqual(['dev-a', 'on-both']);
   });
