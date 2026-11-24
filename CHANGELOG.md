@@ -4,6 +4,17 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.9 – 2026-11-24
+
+Rules from the reviews, enforced where possible.
+
+- Deleting or leaving a list that is cut short (the browser stops Tab-Bat at that moment) is finished at the next start: its entries no longer end up in another list, and an emptied list no longer sends deletions.
+- An entry can change between a private and a normal list only on the paths meant for it (the confirmed move, a move you make, taking open windows into a list, a list leaving); any other change of that kind is put back, saved, in its old list.
+- A storage location that cannot be read for a moment is no longer taken as empty: descriptions, deletion marks, device notes, join requests and the server's key check there are not written over, and packs no longer reuse numbers.
+- Changes made to the lists while a sync round runs are kept.
+- After a failed save while opening a saved window, a restart no longer opens its tabs twice.
+- Making an archive smaller or unloading a list with open windows shows an error instead of going on when the count cannot be read.
+
 ## 0.48.8 – 2026-11-24
 
 Fixes for the critical and high findings of the full review.
