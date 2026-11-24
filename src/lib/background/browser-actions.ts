@@ -1022,14 +1022,18 @@ export function createBrowserActions(bg: Background) {
 
   /**
    * Forgets the window being opened once the tree's links to it are saved: in a task of its
-   * own, which runs after the current one's changes are written. Not if another opening
-   * took its place meanwhile.
+   * own, which runs after the current one's changes are written, and only once they are in
+   * the database (a failed save waits for the next one that works). Forgotten before, a stop
+   * would leave the opened window to come back as a new one, with every tab twice. Not if
+   * another opening took its place meanwhile.
    */
   function forgetOpeningLater(windowNodeId: NodeId): void {
-    enqueue(async () => {
-      if ((await keptOpening())?.windowNodeId !== windowNodeId) return;
-      await browser.storage.session?.remove(OPENING_SESSION_KEY).catch(() => undefined);
-    });
+    enqueue(() =>
+      commit.whenSaved(async () => {
+        if ((await keptOpening())?.windowNodeId !== windowNodeId) return;
+        await browser.storage.session?.remove(OPENING_SESSION_KEY).catch(() => undefined);
+      }),
+    );
   }
 
   /**
