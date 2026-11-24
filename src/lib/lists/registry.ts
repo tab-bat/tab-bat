@@ -27,6 +27,12 @@ export interface ListMeta {
   deletedAt?: number;
   /** The device that deleted it, as its name shows. */
   deletedBy?: string;
+  /**
+   * Only in `secret.json` of a list made public: sealed with the key the list had, it shows
+   * that someone holding that key made it public. Without it a public description does not
+   * turn a private list public.
+   */
+  madePublicAt?: number;
 }
 
 /** A list deleted elsewhere that this device still uses: kept until the user decides. */
@@ -52,6 +58,11 @@ export interface Merged {
   arrived: ListId[];
   /** Deleted elsewhere, but in use here: kept, and the user is asked. */
   asked: DeletionAsk[];
+  /**
+   * Private here, public in the places without proof of the list's key: kept private, and
+   * the private description goes out again.
+   */
+  keptPrivate: ListId[];
 }
 
 /** Private lists in the places this device cannot open. */
@@ -70,6 +81,11 @@ export interface Unopened {
   inUse?: (id: ListId) => boolean;
   /** This device's name, written with a deletion made here. */
   device?: string;
+  /**
+   * Lists private here whose public description is proven: the places hold a mark sealed
+   * with the list's key saying it was made public. Only these become public here.
+   */
+  proven?: ReadonlySet<ListId>;
 }
 
 /** The properties that travel with a list besides its name. */
@@ -98,6 +114,7 @@ export function mergeLists(
   const locked: ListId[] = [];
   const arrived: ListId[] = [];
   const asked: DeletionAsk[] = [];
+  const keptPrivate: ListId[] = [];
   const localIds = new Set(local.map((list) => list.id));
   for (const list of local) {
     if (unopened.unsure?.has(list.id)) {
@@ -106,6 +123,17 @@ export function mergeLists(
     }
     const there = remote.get(list.id);
     const lockedAt = unopened.invisible?.get(list.id);
+    const here = list.updatedAt ?? 0;
+    // Private here, public there: only someone holding the list's key can make it public
+    // (or delete it as a public list). Without that proof, whatever the times say, the
+    // list stays private and its private description goes out again; its content never
+    // goes out with only the storage key.
+    if (list.private && there && !there.private && !unopened.proven?.has(list.id)) {
+      write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
+      lists.push(here ? list : { ...list, updatedAt: now });
+      keptPrivate.push(list.id);
+      continue;
+    }
     if (there?.deletedAt !== undefined) {
       if ((list.updatedAt ?? 0) > there.deletedAt) {
         // Kept here after the deletion: the list comes back, for everyone.
@@ -122,13 +150,14 @@ export function mergeLists(
       } else deleteHere.push(list.id);
       continue;
     }
-    // In doubt, keep: a list the key here no longer opens is locked, not deleted.
-    if (lockedAt !== undefined && (list.updatedAt ?? 0) <= lockedAt) {
+    // In doubt, keep: a list the key here no longer opens is locked, not deleted. Only a
+    // private list changed here after it (a new key here) is written anew: a public
+    // description never goes over a private one, however new it is here.
+    if (lockedAt !== undefined && (!list.private || here <= lockedAt)) {
       lists.push(list);
       locked.push(list.id);
       continue;
     }
-    const here = list.updatedAt ?? 0;
     if (!there || here > there.updatedAt) {
       write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
       lists.push(here ? list : { ...list, updatedAt: now });
@@ -159,7 +188,7 @@ export function mergeLists(
     lists.push({ id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
     arrived.push(id);
   }
-  return { lists, write, deleteHere, locked, arrived, asked };
+  return { lists, write, deleteHere, locked, arrived, asked, keptPrivate };
 }
 
 /**

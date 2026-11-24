@@ -5,7 +5,12 @@ import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { DeletionAsk } from '../lists/registry';
 import type { RoomEvent } from '../shared/crdt';
-import { listKeyWrongSetting, listJoinsSetting, listRequestsSetting } from '../settings';
+import {
+  listKeyWrongSetting,
+  listJoinsSetting,
+  listRequestsSetting,
+  lockedListsSetting,
+} from '../settings';
 import type { ListStatus } from '../settings';
 import { exportRaw, generateKey, openText, sealText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
@@ -514,18 +519,26 @@ describe('snapshots', () => {
 });
 
 describe('a list made public again', () => {
-  it('its secret goes, and its description is in the clear with its name', async () => {
-    const { store, place, a } = await privateOnA();
+  it('its description is in the clear with its name, its secret only the mark', async () => {
+    const { store, place, a, key } = await privateOnA();
+    const b = device('B', [{ id: LIST, name: 'Secret', private: true }]);
+    await b.keys.saveListKey(LIST, key);
+    await b.round([place]);
     a.setLists([{ id: LIST, name: 'Open', updatedAt: Date.now() + 1000 }]);
     a.rekeyed.add(LIST);
     await a.round([place]);
-    expect(store.files.has(secret())).toBe(false);
     const opened = JSON.parse(
       await openText(undefined, store.files.get(meta())!, { context: `meta|${LIST}` }),
     ) as { name: string; private?: boolean };
     expect(opened.name).toBe('Open');
     expect(opened.private).toBeUndefined();
     expect(a.rekeyed.size).toBe(0);
+    // The secret is now only the mark, sealed with the list's key: no name.
+    const mark = JSON.parse(
+      await openText(key, store.files.get(secret())!, { context: `secret|${LIST}` }),
+    ) as { name: string; madePublicAt?: number };
+    expect(mark.name).toBe('');
+    expect(mark.madePublicAt).toBeDefined();
     // Its events are readable without the list's key now.
     const packs = [...store.files].filter(([p]) => p.includes('/events/'));
     expect(packs.length).toBeGreaterThan(0);
@@ -534,6 +547,43 @@ describe('a list made public again', () => {
       const context = `pack|${LIST}|${member}|${Number(file!.slice(0, -5))}`;
       const events = JSON.parse(await openText(undefined, text, { context })) as RoomEvent[];
       expect(Array.isArray(events)).toBe(true);
+    }
+    // A device with the key follows: proven by the mark.
+    await b.round([place]);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Open' })]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+  });
+
+  it('public on another device with a newer time: no device makes it public again', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+    // A makes it private.
+    const madePrivate = Date.now();
+    await a.keys.saveListKey(LIST, (await generateKey()).key);
+    a.setLists([{ id: LIST, name: 'Holiday', updatedAt: madePrivate, private: true }]);
+    a.rekeyed.add(LIST);
+    await a.round([place]);
+    // B renamed it before it saw that (or its clock is ahead): newer, but public.
+    b.setLists([{ id: LIST, name: 'Renamed', updatedAt: madePrivate + 60_000 }]);
+    await b.round([place]);
+    // B cannot open it: locked there, and nothing public written over it.
+    expect(await b.as(() => lockedListsSetting.getValue())).toEqual([LIST]);
+    expect(store.files.has(secret())).toBe(true);
+    const there = JSON.parse(
+      await openText(undefined, store.files.get(meta())!, { context: `meta|${LIST}` }),
+    ) as { private?: boolean };
+    expect(there.private).toBe(true);
+    await a.round([place]);
+    expect(a.lists()[0]?.private).toBe(true);
+    for (const [path, text] of store.files) {
+      const clear = await openText(undefined, text).catch(() => '');
+      if (path.includes('/events/')) expect(clear, path).not.toContain('Hotel');
     }
   });
 });

@@ -200,6 +200,34 @@ describe('a private list goes only by its own key', () => {
     expect(await lockedListsSetting.getValue()).toEqual([LIST]);
   });
 
+  it('a public description without proof of the list key: stays private, nothing in the clear', async () => {
+    const a = await privateDevice();
+    const later = Date.now() + 60_000;
+    a.store.files.set(
+      meta,
+      await sealText(
+        undefined,
+        JSON.stringify({ id: LIST, name: 'x', updatedAt: later }),
+        `meta|${LIST}`,
+      ),
+    );
+    await a.sync.round([a.place], undefined, device);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.lists()).toEqual([
+      expect.objectContaining({ id: LIST, name: 'Holiday', private: true }),
+    ]);
+    // The private description is back, and nothing in the place opens without the list key.
+    const opened = JSON.parse(
+      await openText(undefined, a.store.files.get(meta)!, { context: `meta|${LIST}` }),
+    );
+    expect(opened).toMatchObject({ private: true, name: '' });
+    for (const [path, text] of a.store.files) {
+      const clear = await openText(undefined, text).catch(() => '');
+      expect(clear, path).not.toContain('Hotel');
+      expect(clear, path).not.toContain('Holiday');
+    }
+  });
+
   it('a deletion sealed with the list key deletes it', async () => {
     const a = await privateDevice();
     // Deleted here: the next round writes the sealed deletion; a second device would follow.
