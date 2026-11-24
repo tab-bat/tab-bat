@@ -56,3 +56,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0050 | [The archive never deletes what the user kept; a smaller archive needs a backup here](0050-the-archive-never-deletes-what-was-kept.md) |
 | 0051 | [Shared state changes by edits, never by writing back a copy](0051-shared-state-changes-by-edits.md)                                   |
 | 0052 | [One writer for an entry's list](0052-one-writer-for-an-entrys-list.md)                                                                |
+| 0053 | [A list deletion that has begun completes, also after a stop](0053-a-begun-list-deletion-completes.md)                                 |

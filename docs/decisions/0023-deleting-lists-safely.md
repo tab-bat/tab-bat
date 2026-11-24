@@ -1,6 +1,6 @@
 # 0023. Deleting lists safely
 
-Status: accepted
+Status: accepted; extended by [0053](0053-a-begun-list-deletion-completes.md)
 
 ## Context
 
