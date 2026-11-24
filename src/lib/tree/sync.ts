@@ -162,6 +162,11 @@ export interface SyncOptions {
   openPrivately?: (listId: ListId) => boolean;
   listForPrivateWindow?: () => ListId;
   ephemeral?: (listId: ListId) => boolean;
+  /**
+   * The lists whose entries must never go into another list: private windows and private
+   * lists (sealed with their own key). Without it, the lists that open privately.
+   */
+  keptPrivate?: (listId: ListId) => boolean;
 }
 
 /** Archive size that keeps every closed window. */
@@ -212,16 +217,29 @@ export class TreeSync {
     this.openPrivately = options.openPrivately ?? ((id) => id === PRIVATE_LIST);
     this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
     this.ephemeral = options.ephemeral ?? ((id) => id === PRIVATE_LIST);
+    this.keptPrivate = options.keptPrivate ?? this.openPrivately;
     this.rebuildIndexes();
   }
 
   private readonly openPrivately: (listId: ListId) => boolean;
   private readonly listForPrivateWindow: () => ListId;
   private readonly ephemeral: (listId: ListId) => boolean;
+  private readonly keptPrivate: (listId: ListId) => boolean;
 
   /** Whether a node's windows are private windows. */
   private isPrivateNode(nodeId: NodeId): boolean {
     return this.openPrivately(listOf(this.tree.map, nodeId));
+  }
+
+  /**
+   * Whether one window may take over another's entries: within one list, or between two
+   * normal lists. Never out of or into a private list or the private windows, as the entries
+   * would cross into a list that is stored, synced or sealed differently.
+   */
+  private mayJoin(a: NodeId, b: NodeId): boolean {
+    const from = listOf(this.tree.map, a);
+    const to = listOf(this.tree.map, b);
+    return from === to || (!this.keptPrivate(from) && !this.keptPrivate(to));
   }
 
   private readonly activeLists: (() => ListId[]) | undefined;
@@ -527,8 +545,9 @@ export class TreeSync {
         ({ o, c, score }) =>
           score > 0 &&
           (loose || score * 2 >= Math.max(o.tabs.length, c.tabs.length)) &&
-          // A private window never takes a normal saved window, nor the other way.
-          this.isPrivateNode(o.nodeId) === this.isPrivateNode(c.node.id),
+          // A private window never takes a normal saved window, nor the other way, and a
+          // private list's window none of another list.
+          this.mayJoin(o.nodeId, c.node.id),
       )
       // Identical windows first, then the most tabs in common, then the larger share of the
       // saved window (the more specific match).

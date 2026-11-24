@@ -408,3 +408,84 @@ describe('a window that is there already', () => {
     expect(result.merged).toBe(0);
   });
 });
+
+describe('a twin in another list is not "there already"', () => {
+  /** A saved window with tabs A and B in a list; with a name, tab A gets a note, too. */
+  const twin = (tree: Tree, id: string, listId: string, extra: Partial<WindowNode> = {}) => {
+    tree.insert(
+      { id, type: 'window', chromeWindowId: null, createdAt: 0, listId, ...extra },
+      ROOT_ID,
+    );
+    for (const url of ['https://a', 'https://b']) {
+      tree.insert(
+        {
+          id: `${id}-${url}`,
+          type: 'tab',
+          chromeTabId: null,
+          url,
+          title: url,
+          pinned: false,
+          active: false,
+          ...(extra.name && url === 'https://a' ? { note: `${extra.name} note` } : {}),
+        },
+        id,
+      );
+    }
+  };
+  // As the import routes them: every list into itself (a private list always is).
+  const intoOwnList = (list: string) => list;
+
+  it('a private list window does not fill in its twin in a normal list', () => {
+    const here = Tree.empty();
+    twin(here, 'normal', 'main');
+    const file = Tree.empty();
+    twin(file, 'w', 'secret', { name: 'Secret project', favoriteAt: 5 });
+
+    const result = importBackup(here, createBackup(file.all(), 1), newId, intoOwnList);
+
+    expect(result).toMatchObject({ windows: 1, merged: 0, filled: 0 });
+    // The normal window stays as it was: nothing from the private list in the clear.
+    const normal = here.get('normal') as WindowNode;
+    expect(normal.name).toBeUndefined();
+    expect(normal.favoriteAt).toBeUndefined();
+    expect(here.descendantsOf('normal').some((n) => n.type === 'tab' && n.note)).toBe(false);
+    // The private window arrives in its own list.
+    const restored = here.get(result.windowIds[0]!) as WindowNode;
+    expect(restored).toMatchObject({ listId: 'secret', name: 'Secret project', favoriteAt: 5 });
+  });
+
+  it('with the private list first in the tree, each import fills in only its own list', () => {
+    const here = Tree.empty();
+    twin(here, 'private', 'secret');
+    twin(here, 'normal', 'main');
+    const file = Tree.empty();
+    twin(file, 'w', 'main', { name: 'Public' });
+
+    const result = importBackup(here, createBackup(file.all(), 1), newId, intoOwnList);
+
+    expect(result).toMatchObject({ windows: 0, merged: 1, filled: 1 });
+    expect(here.get('normal')).toMatchObject({ name: 'Public' });
+    expect((here.get('private') as WindowNode).name).toBeUndefined();
+
+    const sealed = Tree.empty();
+    twin(sealed, 'w', 'secret', { name: 'Secret project' });
+    const again = importBackup(here, createBackup(sealed.all(), 1), newId, intoOwnList);
+    expect(again).toMatchObject({ windows: 0, merged: 1 });
+    expect(here.get('private')).toMatchObject({ name: 'Secret project' });
+    expect(here.get('normal')).toMatchObject({ name: 'Public' });
+  });
+
+  it('a top-level note of a private list is kept beside the same note in a normal list', () => {
+    const here = Tree.empty();
+    here.insert({ id: 'n', type: 'note', text: 'plans', listId: 'main' }, ROOT_ID);
+    const file = Tree.empty();
+    file.insert({ id: 'n', type: 'note', text: 'plans', listId: 'secret' }, ROOT_ID);
+
+    importBackup(here, createBackup(file.all(), 1), newId, intoOwnList);
+
+    expect(here.childrenOf(ROOT_ID).map((n) => [n.type, n.listId])).toEqual([
+      ['note', 'main'],
+      ['note', 'secret'],
+    ]);
+  });
+});
