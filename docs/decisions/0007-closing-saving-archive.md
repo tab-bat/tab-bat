@@ -1,6 +1,6 @@
 # 0007. Closing, saving and the archive
 
-Status: accepted
+Status: accepted; extended by [0050](0050-the-archive-never-deletes-what-was-kept.md)
 
 ## Context
 
