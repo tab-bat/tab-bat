@@ -4,6 +4,14 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.4 – 2026-11-24
+
+- A private list stays private unless a device holding its key made it public; a list description or deletion from the storage location alone no longer changes that.
+- Undo after closing a private window keeps its tabs in the private windows, never in a stored list.
+- Import and restore only merge windows within the same list; a twin in another list is imported as its own window. Linking open windows never crosses into or out of a private list.
+- If deleting a list that was deleted on another device fails here, the list stays as it was and the deletion is tried again.
+- Sync no longer skips changes that arrive out of order, changes from before a list was kept again, or changes after a gap on the Tab-Bat server.
+
 ## 0.48.3 – 2026-11-24
 
 - Windows that open one by one only have a new mark: a tab coming out of a window, instead of the padlock.
