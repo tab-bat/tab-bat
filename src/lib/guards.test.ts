@@ -1,9 +1,76 @@
 import { describe, expect, it } from 'vitest';
-import { isListMeta, isPresence, isRoomEvent, parseAs, roomEvents } from './guards';
+import {
+  isListMeta,
+  isPresence,
+  isRoomEvent,
+  isSealedBox,
+  isSealedContent,
+  isSnapshotFile,
+  parseAs,
+  roomEvents,
+} from './guards';
 import { applyEvents, emptyState, materialize } from './shared/crdt';
 import { isJoinAnswer, isJoinOffer, isJoinRequest, isJoinReveal } from './sync/join';
 
 const at = (n: number) => `${String(n).padStart(13, '0')}:0000:dev`;
+
+describe('files read back are checked, not cast', () => {
+  it('a sealed box: format, data, and a nonce only as text', () => {
+    expect(isSealedBox({ v: 2, iv: 'abc', d: 'xyz' })).toBe(true);
+    expect(isSealedBox({ v: 1, d: 'xyz' })).toBe(true);
+    for (const bad of [
+      null,
+      [],
+      'x',
+      { v: '2', d: 'x' },
+      { v: 2 },
+      { v: 2, d: 5 },
+      { v: 2, d: 'x', iv: 1 },
+    ]) {
+      expect(isSealedBox(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('a snapshot file: its cursor holds pack numbers only', () => {
+    const good = { v: 1, at: 5, member: 'a', cursor: { a: 3, '@pos': 0 }, data: 'x' };
+    expect(isSnapshotFile(good)).toBe(true);
+    expect(isSnapshotFile({ ...good, member: undefined })).toBe(true);
+    for (const bad of [
+      null,
+      { ...good, v: 2 },
+      { ...good, at: Infinity },
+      { ...good, at: '5' },
+      { ...good, data: 1 },
+      { ...good, member: 7 },
+      { ...good, cursor: [] },
+      { ...good, cursor: { a: -1 } },
+      { ...good, cursor: { a: 1.5 } },
+      { ...good, cursor: { a: '3' } },
+    ]) {
+      expect(isSnapshotFile(bad), JSON.stringify(bad)).toBe(false);
+    }
+    expect(parseAs('{"v":1', isSnapshotFile)).toBeUndefined();
+  });
+
+  it('a sealed list: a list with id and name, nodes with id and children', () => {
+    const good = {
+      list: { id: 'l', name: 'Secret' },
+      nodes: [{ id: 'n', children: [] }],
+    };
+    expect(isSealedContent(good)).toBe(true);
+    for (const bad of [
+      null,
+      { ...good, nodes: {} },
+      { ...good, nodes: [{ id: 5, children: [] }] },
+      { ...good, nodes: [{ id: 'n' }] },
+      { ...good, list: undefined },
+      { ...good, list: { id: 'l' } },
+      { ...good, list: { id: 1, name: 'x' } },
+    ]) {
+      expect(isSealedContent(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
 
 describe('data from outside is checked', () => {
   it('room events: only of their shape', () => {

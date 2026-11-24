@@ -7,7 +7,7 @@ export default defineConfig({
   // Svelte compiles the runes of `.svelte.ts` modules, so that `TreeClient` can be tested.
   plugins: [WxtVitest(), svelte({ configFile: false })],
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'eslint-rules/**/*.test.js'],
     setupFiles: ['src/test/setup.ts'],
     // `npm run coverage`. Per file, new and changed files are held to more by
     // scripts/check-coverage.mjs (CONTRIBUTING.md, "Tests").

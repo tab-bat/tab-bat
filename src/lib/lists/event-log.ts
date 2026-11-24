@@ -53,8 +53,10 @@ async function readSnapshotFiles(
   listId: ListId,
 ): Promise<{ member: string; data: string }[]> {
   const found: { member: string; data: string }[] = [];
+  // ignore: not read: no snapshot from here; callers then wait and tidy nothing away.
   for (const entry of await store.list(snapshotsFolder(listId)).catch(() => [])) {
     if (entry.folder || !entry.name.endsWith('.json')) continue;
+    // ignore: not read: as if there were none; callers then wait and tidy nothing away.
     const data = await store.get(`${snapshotsFolder(listId)}/${entry.name}`).catch(() => undefined);
     if (data !== undefined) found.push({ member: entry.name.slice(0, -'.json'.length), data });
   }
@@ -94,8 +96,9 @@ export class FileLog implements EventLog {
     await this.store.makeFolders(`${eventsFolder(listId)}/${member}`);
     for (const pack of packs) {
       const path = `${eventsFolder(listId)}/${member}/${fileOf(pack.seq)}`;
-      // Written once: a pack already there is never written over.
-      if (await this.store.stat(path).catch(() => undefined)) continue;
+      // Written once: a pack already there is never written over. Not known whether it is
+      // there (the location does not answer): the error goes up, and the push is tried again.
+      if (await this.store.stat(path)) continue;
       await this.store.put(path, pack.data);
     }
   }
@@ -123,6 +126,7 @@ export class FileLog implements EventLog {
 
   async prune(listId: ListId, upTo: Record<string, number>) {
     for (const [member, seq] of Object.entries(upTo)) {
+      // ignore: not read: nothing is pruned for this device now.
       const numbers = (await this.store.list(`${eventsFolder(listId)}/${member}`).catch(() => []))
         .map((entry) => seqOf(entry.name))
         .filter(Number.isFinite);
@@ -202,6 +206,7 @@ export class ServerLog implements EventLog {
   /** Events and snapshots, as `FileLog.clear` (the latter also for an older server). */
   async clear(listId: ListId) {
     await this.server.deleteRoom(listId);
+    // ignore: left over (an older server): sealed with the old key, passed over by readers.
     await this.server.delete(snapshotsFolder(listId)).catch(() => undefined);
   }
 

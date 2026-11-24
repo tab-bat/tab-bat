@@ -75,6 +75,7 @@ function finished(id: number, limitMs: number): Promise<'complete' | string> {
         if (item?.state === 'complete') done('complete');
         if (item?.state === 'interrupted') done(item.error ?? 'interrupted');
       })
+      // ignore: state unknown: the listener or the time limit decides.
       .catch(() => undefined);
   });
 }
@@ -105,10 +106,13 @@ export async function writeDownloadBackup(data: BackupData, keep: number): Promi
   if (result !== 'complete') throw new Error(result);
   const found = await browser.downloads
     .search({ filenameRegex: `${PREFIX}[0-9T-]+Z?\\.json$`, exists: true })
+    // ignore: old backups unknown: none is removed this time.
     .catch(() => []);
   for (const id of pickOld(found, keep)) {
     if (id === newId) continue;
+    // ignore: the file stays in the download folder; nothing else depends on it.
     await browser.downloads.removeFile(id).catch(() => undefined);
+    // ignore: the entry stays in the browser's download list.
     await browser.downloads.erase({ id }).catch(() => undefined);
   }
 }

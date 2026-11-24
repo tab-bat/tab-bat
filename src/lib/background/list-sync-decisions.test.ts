@@ -471,6 +471,109 @@ describe('lists from and to other devices', () => {
   });
 });
 
+describe('a place that cannot be read is unknown, not empty', () => {
+  /** The store, failing the reads whose path passes `failing` while `down`. */
+  function unreadable(store: MemoryStore, failing: (path: string) => boolean) {
+    const state = { down: true };
+    const fail = () => Promise.reject(new Error('offline'));
+    const place = placeOn(
+      Object.assign(Object.create(store) as MemoryStore, {
+        get: (path: string) => (state.down && failing(path) ? fail() : store.get(path)),
+        list: (path: string) => (state.down && failing(path) ? fail() : store.list(path)),
+      }),
+    );
+    return { place, state };
+  }
+
+  it('a description not read is not written over: a deletion mark there stays', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    a.setLists([]);
+    await a.round([place]);
+    const deletedThere = async () =>
+      (
+        JSON.parse(
+          await openText(undefined, store.files.get(meta())!, { context: `meta|${LIST}` }),
+        ) as { deletedAt?: number }
+      ).deletedAt;
+    expect(await deletedThere()).toBeDefined();
+    // B cannot read the description this round: the list stays, and so does the mark.
+    const { place: down } = unreadable(store, (path) => path === meta());
+    await b.round([down]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+    expect(await deletedThere()).toBeDefined();
+    // Read again: deleted here too.
+    await b.round([place]);
+    expect(b.deleted).toEqual([LIST]);
+  });
+
+  it('the list of descriptions not read: nothing is written over what is there', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    // Renamed on A; B, not reading the folder of lists, keeps the old name and writes nothing.
+    a.setLists([{ id: LIST, name: 'Trip', updatedAt: 2 }]);
+    await a.round([place]);
+    const before = store.files.get(meta());
+    const { place: down } = unreadable(store, (path) => path === 'lists');
+    await b.round([down]);
+    expect(store.files.get(meta())).toBe(before);
+    await b.round([place]);
+    expect(b.lists().map((l) => l.name)).toEqual(['Trip']);
+  });
+
+  it('own numbers not read in a place: no pack takes a number used there before', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([place]);
+    const numbers = () =>
+      [...store.files.keys()]
+        .filter((p) => p.startsWith(`lists/${LIST}/events/dev-A/`))
+        .map((p) => Number(p.slice(-'0000000000.json'.length, -'.json'.length)));
+    const used = Math.max(...numbers());
+    expect(used).toBeGreaterThan(0);
+    // The same device id again, without the record (a new installation of a copied profile);
+    // its folder of packs not readable this round.
+    const x = device('X', [{ id: LIST, name: 'Holiday' }]);
+    const asA = { ...x.self, id: 'dev-A' };
+    const { place: down } = unreadable(store, (path) => path.includes('/events/dev-A'));
+    await x.as(() => x.sync.round([down], undefined, asA));
+    // No record with a number from nothing: the list waits.
+    expect(x.log).toHaveBeenCalledWith('list-error', expect.anything());
+    expect(await x.records.load(LIST)).toBeUndefined();
+    // Readable again: it goes on after the numbers used there.
+    await x.as(() => x.sync.round([place], undefined, asA));
+    expect((await x.records.load(LIST))?.seq).toBeGreaterThanOrEqual(used);
+  });
+
+  it('a device note not read stays as read before', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.sync.devices().map((d) => d.member)).toContain('dev-A');
+    const { place: down } = unreadable(store, (path) => path === 'devices/dev-A.json');
+    await b.round([down]);
+    expect(b.sync.devices().map((d) => d.member)).toContain('dev-A');
+  });
+});
+
 describe('a place that fails', () => {
   /** A store that refuses to write the files whose path passes `refused`. */
   function refusing(refused: (path: string) => boolean) {
@@ -823,6 +926,31 @@ describe('joining a private list through the list sync', () => {
     expect(shown?.code).toBeUndefined();
     await expect(a.as(() => a.sync.approveJoin(request!.id))).rejects.toThrow('no-key');
     expect(store.files.has(`${folder}/answer.json`)).toBe(false);
+  });
+
+  it('a request is kept as first noted while its folder cannot be read', async () => {
+    const { store, place, a, b } = await privateOnA();
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    await a.round([place]);
+    await a.as(async () => a.sync.checkJoin((await listRequestsSetting.getValue())[0]!.id));
+    const [noted] = await a.as(() => listRequestsSetting.getValue());
+    expect(noted?.offered).toBe(true);
+    // The join folder does not answer for a round: unknown, so nothing is forgotten.
+    const list = store.list.bind(store);
+    store.list = (path: string) =>
+      path.includes('/join') ? Promise.reject(new Error('offline')) : list(path);
+    await a.round([place]);
+    expect(await a.as(() => listRequestsSetting.getValue())).toEqual([noted]);
+    // Readable again: still the same request, not a new one to be told about.
+    store.list = list;
+    await a.round([place]);
+    expect((await a.as(() => listRequestsSetting.getValue()))[0]).toMatchObject({
+      id: noted!.id,
+      commit: noted!.commit,
+      offered: true,
+    });
+    expect(a.joinRequests).toHaveLength(1);
   });
 
   it('rejected: the request is gone there and here', async () => {

@@ -206,11 +206,13 @@ export async function moveOwnAside(
   for (const entry of entries) {
     await moveEntry(store, inFolder(folder, entry.name), `${aside}/${entry.name}`, entry.folder);
   }
+  // ignore: not read: nothing old is removed this time.
   const kept = await store.list(inFolder(folder, ASIDE_FOLDER)).catch(() => []);
   for (const old of staleAside(
     kept.filter((entry) => entry.folder).map((entry) => entry.name),
     now,
   )) {
+    // ignore: stays aside until the next time a device moves its files there.
     await store.delete(inFolder(folder, `${ASIDE_FOLDER}/${old}`)).catch(() => undefined);
   }
   return aside;
@@ -231,7 +233,7 @@ async function moveEntry(
     await store.move(from, to);
     return;
   } catch {
-    // Not movable as a whole in this store: copied instead.
+    // ignore: not movable as a whole in this store: copied instead.
   }
   if (!folder) {
     const text = await store.get(from);
@@ -371,7 +373,7 @@ export async function checkFromPlaces(
       const check = parseKeyCheck(text);
       if (text && check && (await keyMatches(key, check))) return text;
     } catch {
-      // Not reachable right now: the key cannot be checked against it.
+      // ignore: not reachable right now: the key cannot be checked against it.
     }
   }
   return undefined;
@@ -411,7 +413,7 @@ export async function rekeyTargets<T extends string>(
       if (own) await moveOwnAside(store, at, machineId, now ?? Date.now());
       await store.put(path, checkText);
     } catch {
-      // Not reachable right now; it shows its error in the next round.
+      // ignore: not reachable right now; it shows its error in the next round.
     }
   }
   return otherKey;

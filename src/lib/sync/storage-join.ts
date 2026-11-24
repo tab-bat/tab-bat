@@ -24,6 +24,7 @@ import {
   revealIn,
 } from './join-steps';
 import type { SyncStore } from './store';
+import { UNKNOWN, unknownOnError } from '../unknown';
 
 const joinFolder = (folder: string) => `${folder}/${JOIN_FOLDER}`;
 /** What the code is about: this storage location's folder, this request. */
@@ -103,6 +104,7 @@ export async function followStorageJoin(
   // write to the storage location could have made the offer and the answer.
   if (!join.confirmed) return { state: 'waiting', join: next };
   for await (const secret of answersIn([store], join.path, join.keys, offer.pub)) {
+    // ignore: not a key: refused right below as the wrong key.
     const key = await importRaw(fromBase64(secret.key)).catch(() => undefined);
     const check = parseKeyCheck(checkText);
     if (!key || !check || !(await keyMatches(key, check))) throw new Error(t.options.syncWrongKey);
@@ -115,6 +117,7 @@ export async function followStorageJoin(
 
 /** Takes this device's request away (cancelled or past its time). */
 export async function cancelStorageJoin(store: SyncStore, join: OutgoingStorageJoin) {
+  // ignore: a request left there runs out and is cleared away by the device with the key.
   await store.delete(join.path).catch(() => undefined);
 }
 
@@ -145,8 +148,15 @@ export async function findStorageJoins(
   now = Date.now(),
 ): Promise<IncomingStorageJoin[]> {
   const found = new Map<string, IncomingStorageJoin>();
+  /** Locations not read now: what is known of their requests stays as it is. */
+  const unread = new Set<SyncStore>();
   for (const store of stores) {
-    for (const entry of await store.list(joinFolder(folder)).catch(() => [])) {
+    const entries = await unknownOnError(store.list(joinFolder(folder)));
+    if (entries === UNKNOWN) {
+      unread.add(store);
+      continue;
+    }
+    for (const entry of entries) {
       const path = `${joinFolder(folder)}/${entry.name}`;
       if (!entry.folder || found.has(path)) continue;
       const seen = known.find((join) => join.path === path);
@@ -157,8 +167,12 @@ export async function findStorageJoins(
       }
       // Past its time ones are cleared away by the sync round.
       const request = await readRequest(store, path, now);
+      if (request === UNKNOWN) continue;
       if (request && request !== 'expired') found.set(path, { store, path, request });
     }
+  }
+  for (const join of known) {
+    if (unread.has(join.store) && !found.has(join.path)) found.set(join.path, join);
   }
   return [...found.values()];
 }

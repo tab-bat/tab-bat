@@ -10,6 +10,7 @@ export async function exportFromBackground(tries = 3): Promise<BackupData | unde
   for (let attempt = 0; attempt < tries; attempt++) {
     const reply = (await browser.runtime
       .sendMessage({ type: 'export-all' })
+      // ignore: no answer: tried again below, then the caller says so.
       .catch(() => undefined)) as SettingsAnswer<BackupData> | undefined;
     if (reply?.ok) return reply.value;
     await new Promise((resolve) => setTimeout(resolve, 600));

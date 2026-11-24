@@ -19,6 +19,7 @@ async function readBuildId(): Promise<string | undefined> {
     const data = (await response.json()) as { builtAt?: string };
     return data.builtAt;
   } catch {
+    // ignore: no build file: not a local build.
     return undefined;
   }
 }

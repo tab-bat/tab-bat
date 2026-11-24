@@ -1,0 +1,20 @@
+/**
+ * Tab-Bat's own lint rules (CONTRIBUTING.md, "Rules that follow"), used by `eslint.config.js`
+ * and `server/eslint.config.js`.
+ */
+import noSilentCatch from './no-silent-catch.js';
+
+export default {
+  meta: { name: 'tab-bat' },
+  rules: { 'no-silent-catch': noSilentCatch },
+};
+
+/**
+ * For `no-restricted-syntax`: `JSON.parse(...) as T` takes outside data on trust (rule 4).
+ * `const value: unknown = JSON.parse(...)` with a guard, or `parseAs`, check it instead.
+ */
+export const JSON_PARSE_CAST = {
+  selector:
+    ':matches(TSAsExpression, TSTypeAssertion) > CallExpression.expression[callee.object.name="JSON"][callee.property.name="parse"]',
+  message: 'Use parseAs(text, guard) from src/lib/guards.ts instead of JSON.parse(...) as T.',
+};

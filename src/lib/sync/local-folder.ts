@@ -101,6 +101,7 @@ export class LocalFolder implements SyncStore {
       if (handle.kind === 'directory') {
         entries.push({ name: handle.name, folder: true });
       } else {
+        // ignore: not readable now: listed without date, read again later.
         const file = await (handle as FileSystemFileHandle).getFile().catch(() => undefined);
         entries.push({
           name: handle.name,

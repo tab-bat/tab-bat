@@ -113,6 +113,7 @@ export function createTabBatServer(
     try {
       path = decodeURIComponent(url.pathname);
     } catch {
+      // ignore: not an address: refused with 400 right here.
       return send(response, 400, { error: 'path' });
     }
     if (path === '/v1/health') {
@@ -256,7 +257,7 @@ export function createTabBatServer(
         const parsed: unknown = binary ? undefined : JSON.parse(String(data));
         if (parsed && typeof parsed === 'object') message = parsed;
       } catch {
-        // Not a message of Tab-Bat.
+        // ignore: not a message of Tab-Bat: treated as none below.
       }
       if (!authorized) {
         if (!allowed(message?.token)) return void ws.close(4401, 'token');
@@ -340,6 +341,7 @@ function parse(address: string | undefined): URL | undefined {
   try {
     return new URL(address ?? '/', 'http://server');
   } catch {
+    // ignore: not an address: the caller refuses it.
     return undefined;
   }
 }

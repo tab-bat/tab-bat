@@ -327,6 +327,19 @@ describe('the Tab-Bat server as a place', () => {
     await lastDeps().serverPlace();
     expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
   });
+
+  it('the key check does not go there when the server could not be read', async () => {
+    start();
+    await settle();
+    await withServer();
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    // Unknown is not "none": the check there may be another key's.
+    vi.mocked(TabBatServer.prototype.get).mockRejectedValue(new Error('offline'));
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+  });
 });
 
 describe('live with the server', () => {

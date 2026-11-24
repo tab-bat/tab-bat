@@ -65,7 +65,8 @@ import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
 import { isListId, MAIN_LIST, PRIVATE_LIST, type ListId } from '../tree/types';
-import { isListMeta, isPresence, isRemovedNote, parseAs, roomEvents } from '../guards';
+import { isListMeta, isPresence, isRecord, isRemovedNote, parseAs, roomEvents } from '../guards';
+import { UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
 /** A place as the lists use it: its files (descriptions) and its events. */
 export interface ListPlace extends Place {
@@ -225,8 +226,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const made = newListRecord(id, member);
       // Back on a device that wrote to this list before: going on with its numbers. What
       // those packs hold is not in this new record's state: they are read like any others.
+      // Not read in a place: the record is not made now (the list waits for the next round),
+      // as with 0 the next pack would take a number this device used there before.
       for (const place of places) {
-        made.seq = Math.max(made.seq, await place.log.lastSeq(id, member).catch(() => 0));
+        made.seq = Math.max(made.seq, await place.log.lastSeq(id, member));
       }
       if (made.seq > 0) made.ownBefore = made.seq;
       return made;
@@ -264,31 +267,56 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
     let opener = false;
+    /**
+     * Places not read this time, as a whole or for one list's description: what is there is
+     * unknown, so nothing is written over it and nothing concluded from its absence.
+     */
+    const placesUnread = new Set<string>();
+    const unreadFor = new Map<ListId, Set<string>>();
+    const notRead = (id: ListId, place: ListPlace) => {
+      if (!unreadFor.has(id)) unreadFor.set(id, new Set());
+      unreadFor.get(id)!.add(place.id);
+    };
     for (const place of places) {
-      for (const entry of await place.store.list('lists').catch(() => [])) {
+      const entries = await unknownOnError(place.store.list('lists'));
+      if (entries === UNKNOWN) {
+        placesUnread.add(place.id);
+        continue;
+      }
+      for (const entry of entries) {
         // A folder whose name is no list id (the private windows', say) is no list.
         if (!entry.folder || !isListId(entry.name)) continue;
-        const text = await place.store.get(metaPath(entry.name)).catch(() => undefined);
+        const text = await unknownOnError(place.store.get(metaPath(entry.name)));
+        if (text === UNKNOWN) {
+          notRead(entry.name, place);
+          continue;
+        }
         if (!text) continue;
         let meta: ListMeta | undefined;
         try {
           meta = parseAs(await openText(key, text, { context: `meta|${entry.name}` }), isListMeta);
         } catch {
-          // Another key or damaged: the list stays unknown here.
+          // ignore: another key or damaged: the list stays unknown here.
           continue;
         }
         // Not a list's description, or one for another folder.
         if (!meta || meta.id !== entry.name) continue;
         if (!seenIn.has(meta.id)) seenIn.set(meta.id, new Map());
         seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
-        if (!meta.private && privateHere.has(meta.id) && (await madePublic(place, meta.id))) {
-          proven.add(meta.id);
+        if (!meta.private && privateHere.has(meta.id)) {
+          const mark = await madePublic(place, meta.id);
+          if (mark === UNKNOWN) {
+            // Not read: neither proven nor disproven here; unsure unless another place says.
+            notRead(meta.id, place);
+            unsure.add(meta.id);
+            continue;
+          }
+          if (mark) proven.add(meta.id);
         }
         if (meta.private) {
-          let sealed: string | undefined;
-          try {
-            sealed = await place.store.get(secretPath(meta.id));
-          } catch {
+          const sealed = await unknownOnError(place.store.get(secretPath(meta.id)));
+          if (sealed === UNKNOWN) {
+            notRead(meta.id, place);
             unsure.add(meta.id);
             continue;
           }
@@ -354,17 +382,19 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       await listKeyWrongSetting.setValue(Date.now());
       deps.log('list-key-wrong', {});
     }
-    return { metas, invisible, unsure, seenIn, proven };
+    const unread = (id: ListId) => new Set([...placesUnread, ...(unreadFor.get(id) ?? [])]);
+    return { metas, invisible, unsure, seenIn, proven, unread };
   }
 
   /**
    * Whether the place holds the mark that a list was made public, sealed with the list's
    * key here: only someone holding the key can have written it.
    */
-  async function madePublic(place: ListPlace, id: ListId): Promise<boolean> {
+  async function madePublic(place: ListPlace, id: ListId): Promise<boolean | Unknown> {
     const own = await vault.loadListKey(id);
     if (!own) return false;
-    const sealed = await place.store.get(secretPath(id)).catch(() => undefined);
+    const sealed = await unknownOnError(place.store.get(secretPath(id)));
+    if (sealed === UNKNOWN) return UNKNOWN;
     return (await openMeta(own, sealed, id))?.madePublicAt !== undefined;
   }
 
@@ -430,7 +460,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         current.clearPending = current.clearPending?.filter((id) => id !== place.id);
         deps.log('list-place-cleared', { list: list.id });
       } catch {
-        // Not now: the next round tries again.
+        // ignore: not now: the place stays due and the next round tries again.
       }
     }
     await store(current);
@@ -439,13 +469,17 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   /** Whether a text has the form of a sealed file (as opposed to a damaged one). */
   function looksSealed(text: string): boolean {
     try {
-      const box = JSON.parse(text) as { v?: unknown; iv?: unknown; d?: unknown };
+      const box: unknown = JSON.parse(text);
       // Both formats (v2 since 0.41.0): else a list sealed with another key would
       // count as damaged instead of locked.
       return (
-        (box.v === 1 || box.v === 2) && typeof box.iv === 'string' && typeof box.d === 'string'
+        isRecord(box) &&
+        (box.v === 1 || box.v === 2) &&
+        typeof box.iv === 'string' &&
+        typeof box.d === 'string'
       );
     } catch {
+      // ignore: not JSON: damaged, not sealed.
       return false;
     }
   }
@@ -455,6 +489,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     try {
       return parseAs(await openText(key, sealed, { context: `secret|${listId}` }), isListMeta);
     } catch {
+      // ignore: another key or damaged: not opened; the caller takes it as locked or unsure.
       return undefined;
     }
   }
@@ -513,7 +548,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
 
     // Which lists there are.
-    const { metas, invisible, unsure, seenIn, proven } = await readMetas(places, key);
+    const { metas, invisible, unsure, seenIn, proven, unread } = await readMetas(places, key);
     const synced = new Set(await records.ids());
     const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
     // In use here: changed here lately, or with open windows. Deleted elsewhere, such
@@ -639,11 +674,17 @@ export function createListSync(deps: ListSyncDeps): ListSync {
      * the record, its description still alive in a place would make it arrive again, and the
      * deletion would never go out. Kept, the next round writes the mark again.
      */
-    const markedEverywhere = (wrote: string[] | null, targets: readonly ListPlace[]) =>
-      wrote === null || (allPlacesHere && wrote.length === targets.length);
+    const markedEverywhere = (id: ListId, wrote: string[] | null, targets: readonly ListPlace[]) =>
+      wrote === null || (allPlacesHere && unread(id).size === 0 && wrote.length === targets.length);
+    /** The places whose description of a list was read: only there is one written. */
+    const readFor = (id: ListId, targets: readonly ListPlace[]) =>
+      targets.filter((place) => !unread(id).has(place.id));
     for (const meta of merged.write) {
-      const wrote = await writeMeta(meta, places);
-      if (meta.deletedAt !== undefined && markedEverywhere(wrote, places)) await forget(meta.id);
+      const targets = readFor(meta.id, places);
+      const wrote = await writeMeta(meta, targets);
+      if (meta.deletedAt !== undefined && markedEverywhere(meta.id, wrote, targets)) {
+        await forget(meta.id);
+      }
     }
     // A place that missed a description (away then, or set up later) gets the newest one,
     // as it gets the events: else a device using only that place never sees the list.
@@ -651,14 +692,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const meta of metas.values()) {
       if (written.has(meta.id)) continue;
       const there = seenIn.get(meta.id);
-      const missing = places.filter((place) => (there?.get(place.id) ?? -1) < meta.updatedAt);
+      const missing = readFor(meta.id, places).filter(
+        (place) => (there?.get(place.id) ?? -1) < meta.updatedAt,
+      );
       const wrote = missing.length > 0 ? await writeMeta(meta, missing) : [];
       // Deleted here, its mark not everywhere then: its record goes once the mark is.
       const deletedHere =
         meta.deletedAt !== undefined &&
         synced.has(meta.id) &&
         !deps.lists().some((list) => list.id === meta.id);
-      if (deletedHere && markedEverywhere(wrote, missing)) await forget(meta.id);
+      if (deletedHere && markedEverywhere(meta.id, wrote, missing)) await forget(meta.id);
     }
 
     // Only lists whose id is a list id go out: never the private windows, never a path,
@@ -673,16 +716,26 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (!rekeyed.has(list.id) && !there) continue;
       const listKey = await keyOf(list, key);
       if (list.private && !listKey) continue;
-      const current = await record(list.id, member, places);
-      if (rekeyed.has(list.id)) {
-        // Every place set up is emptied, also one not in this round.
-        current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];
-        await clearWhatIsDue(current, places, list, key);
+      try {
+        const current = await record(list.id, member, places);
+        if (rekeyed.has(list.id)) {
+          // Every place set up is emptied, also one not in this round.
+          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];
+          await clearWhatIsDue(current, places, list, key);
+        }
+        await restart(current, sealWith(listKey));
+        await store(current);
+        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);
+        deps.log('list-rekeyed', { here: rekeyed.has(list.id) });
+      } catch (error) {
+        // Not done (a place not read, say): still to do, tried again next round; the other
+        // lists go on.
+        records.drop(list.id);
+        deps.log('list-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
       }
-      await restart(current, sealWith(listKey));
-      await store(current);
-      if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);
-      deps.log('list-rekeyed', { here: rekeyed.has(list.id) });
     }
 
     // Each list's events.
@@ -710,11 +763,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (current.member !== member) {
           current.member = member;
           current.seq = 0;
+          // Not read in a place: the list waits for the next round (see `record`).
           for (const place of places) {
-            current.seq = Math.max(
-              current.seq,
-              await place.log.lastSeq(list.id, member).catch(() => 0),
-            );
+            current.seq = Math.max(current.seq, await place.log.lastSeq(list.id, member));
           }
           const before = current.seq;
           await restart(current, seal);
@@ -890,6 +941,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       // The key is kept only if it opens the list's description.
       const fits = async (key: CryptoKey) => {
         for (const place of places) {
+          // ignore: not read there: the key is not kept on its word; the join waits a round.
           const sealed = await place.store.get(secretPath(join.listId)).catch(() => undefined);
           if (await openMeta(key, sealed, join.listId)) return true;
         }
@@ -899,6 +951,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const remember = async (noted: OutgoingJoin) => {
         await editValue(listJoinsSetting, (all) => all.map((j) => (j.id === noted.id ? noted : j)));
       };
+      // ignore: the join stays as it is and is followed again next round.
       const next = await followJoin(stores, join, { fits, remember, vault }).catch(() => join);
       if (next === 'done') {
         deps.log('list-joined', {});
@@ -925,7 +978,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     });
     joinIds = kept.map((join) => join.listId);
     const own = lists.filter((list) => list.private).map((list) => list.id);
-    const found = await findRequests(stores, own, vault);
+    const { found, unread } = await findRequests(stores, own, vault);
     const before = await listRequestsSetting.getValue();
     /** Codes shown by the devices this one offered to, read this round. */
     const revealed = new Map<string, Partial<IncomingJoin>>();
@@ -934,6 +987,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (!known) deps.onJoinRequest(`${join.name} · ${join.browser}`, join.listId);
       const now: IncomingJoin = known ? { ...join, ...known } : join;
       if (now.offered && !now.code) {
+        // ignore: no code yet: read again next round.
         const shown = await revealOf(stores, now, vault).catch(() => undefined);
         if (shown) revealed.set(join.id, shown);
       }
@@ -941,7 +995,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Applied to the requests as they are now: one offered to, approved or rejected while
     // this round read stays as the user left it.
     await editValue(listRequestsSetting, (current) => {
-      const next = found.flatMap((join) => {
+      // Of a list whose requests were not all read now, those not found stay as they are:
+      // unknown is not gone, and what this device noted of them first must not be lost.
+      const kept = current.filter(
+        (join) => unread.has(join.listId) && !found.some((f) => f.id === join.id),
+      );
+      const next = [...kept, ...found].flatMap((join) => {
+        if (kept.includes(join)) return [join];
         const known = current.find((b) => b.id === join.id);
         // Answered meanwhile: not taken in again from the place.
         if (!known && before.some((b) => b.id === join.id)) return [];
@@ -994,10 +1054,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const lastOwn = await lastWriteSetting.getValue();
     if (lastOwn !== null) {
       for (const place of places) {
+        // ignore: not read there: no other installation is concluded from it.
         const text = await place.store.get(devicePath(self.id)).catch(() => undefined);
         if (!text) continue;
         const note = await openText(key, text, { context: `presence|${self.id}` })
           .then((plain) => parseAs(plain, isPresence))
+          // ignore: not opened: no other installation is concluded from it.
           .catch(() => undefined);
         if (note && note.seenAt > lastOwn) {
           await lastWriteSetting.setValue(null);
@@ -1039,20 +1101,28 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       try {
         entries = await place.store.list('devices');
       } catch {
-        // Not reachable now: what it showed last time stays.
+        // ignore: not reachable now: what it showed last time stays.
         continue;
       }
       const notes = new Map<string, Presence>();
+      const before = notesByPlace.get(place.id);
       for (const entry of entries) {
         if (entry.folder || !entry.name.endsWith('.json')) continue;
         const id = entry.name.slice(0, -'.json'.length);
-        const text = await place.store.get(devicePath(id)).catch(() => undefined);
+        const text = await unknownOnError(place.store.get(devicePath(id)));
+        if (text === UNKNOWN) {
+          // Not read now: the note read before stays (a device left out would not be waited
+          // for when tidying up).
+          const known = before?.get(id);
+          if (known) notes.set(id, known);
+          continue;
+        }
         if (!text) continue;
         let plain: string;
         try {
           plain = await openText(key, text, { context: `presence|${id}` });
         } catch {
-          // Another key: a device that has not got this one yet.
+          // ignore: another key: a device that has not got this one yet.
           continue;
         }
         const note = parseAs(plain, isPresence);

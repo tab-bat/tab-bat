@@ -15,9 +15,10 @@ import {
 } from '../sync/format';
 import type { ListInfo } from '../tree/lists';
 import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
+import { isSealedContent, parseAs } from '../guards';
 
 /** What a sealed list holds. */
-interface SealedContent {
+export interface SealedContent {
   list: ListInfo;
   nodes: TreeNode[];
 }
@@ -82,23 +83,12 @@ export async function openSealedList(
 ): Promise<BackupData> {
   const entry = backup.sealed?.find((s) => s.listId === listId);
   if (!entry) return backup;
-  const content = JSON.parse(
-    await openText(key, entry.data, { context: `backup|${listId}` }),
-  ) as SealedContent;
   // Its shape checked; the nodes themselves are made sound below.
-  const isNode = (node: unknown) =>
-    typeof node === 'object' &&
-    node !== null &&
-    typeof (node as { id?: unknown }).id === 'string' &&
-    Array.isArray((node as { children?: unknown }).children);
-  if (
-    !Array.isArray(content?.nodes) ||
-    !content.nodes.every(isNode) ||
-    typeof content.list?.id !== 'string' ||
-    typeof content.list.name !== 'string'
-  ) {
-    throw new Error(t.background.damaged);
-  }
+  const content = parseAs(
+    await openText(key, entry.data, { context: `backup|${listId}` }),
+    isSealedContent,
+  );
+  if (!content) throw new Error(t.background.damaged);
   // Made sound on its own, so that an entry whose parent is missing stays in this list (in
   // a "found again" window of it) and never falls into another one; every entry on its top
   // level is in the list it was sealed for.

@@ -82,6 +82,7 @@
   void browser.runtime
     .getPlatformInfo()
     .then((info) => (defaultName = defaultMachineName(info.os, '')))
+    // ignore: unknown system: the default name stays empty.
     .catch(() => undefined);
 
   let hasKey = $state(false);
@@ -309,6 +310,7 @@
   async function loadJoins() {
     const stores: SyncStore[] = [];
     for (const target of connectedTargets(settings)) {
+      // ignore: not reachable now: its requests are kept as known (see `findStorageJoins`).
       const store = await storeOf(target).catch(() => undefined);
       if (store) stores.push(store);
     }
@@ -445,6 +447,7 @@
     try {
       origin = WebDav.originOf(settings.url);
     } catch {
+      // ignore: not an address: said to the user right here.
       message = { text: t.options.syncBadUrl, error: true };
       return;
     }
@@ -461,6 +464,7 @@
       return;
     }
     // Asked right in the click, as browsers want it.
+    // ignore: refused counts as not granted: said to the user right below.
     const granted = await browser.permissions.request({ origins: [origin] }).catch(() => false);
     if (!granted) {
       message = { text: t.options.syncNoAccess, error: true };
@@ -491,6 +495,7 @@
         }
       ).showDirectoryPicker({ id: 'tab-bat-sync', mode: 'readwrite', startIn: 'documents' });
     } catch {
+      // ignore: no folder chosen (cancelled): nothing changes.
       return;
     }
     busy = true;
@@ -509,6 +514,7 @@
   async function allowFolder() {
     messagePlace = 'local';
     const handle = await loadSyncFolder();
+    // ignore: not allowed: the hint to allow it stays.
     if (handle && (await requestFolderAccess(handle).catch(() => false))) syncNow();
   }
 
@@ -565,6 +571,7 @@
           : 'WebDAV';
 
   function syncNow() {
+    // ignore: the background syncs on its own schedule anyway.
     void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
   }
 

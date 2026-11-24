@@ -134,6 +134,7 @@ export function createBrowserActions(bg: Background) {
       if (node?.type !== 'tab' || node.chromeTabId === null) continue;
       const tabId = node.chromeTabId;
       if (Date.now() - (navigatedAt.get(tabId) ?? 0) < NAVIGATE_AGAIN_MS) continue;
+      // ignore: the tab is gone: nothing to follow.
       const tab = await browser.tabs.get(tabId).catch(() => undefined);
       const shown = tab && toBrowserTab(tab)?.url;
       if (!tab || shown === node.url) continue;
@@ -142,6 +143,7 @@ export function createBrowserActions(bg: Background) {
       // Sent somewhere by itself only to a web page.
       if (!followableUrl(node.url)) continue;
       navigatedAt.set(tabId, Date.now());
+      // ignore: the tab is gone: nothing to follow.
       await browser.tabs.update(tabId, { url: node.url }).catch(() => undefined);
       navigated++;
     }
@@ -166,6 +168,7 @@ export function createBrowserActions(bg: Background) {
       for (const move of moves) {
         state.following.add(move.id);
         setTimeout(() => state.following.delete(move.id), 2000);
+        // ignore: the tab is gone: nothing to move.
         await browser.tabs.move(move.id, { index: move.index }).catch(() => undefined);
         moved++;
       }
@@ -177,6 +180,7 @@ export function createBrowserActions(bg: Background) {
         if (windowNode?.type !== 'window' || !windowNode.activeTab) continue;
         const tab = state.sync.tree.get(windowNode.activeTab);
         if (tab?.type !== 'tab' || tab.chromeTabId === null || tab.active) continue;
+        // ignore: the tab is gone: nothing to show.
         await browser.tabs.update(tab.chromeTabId, { active: true }).catch(() => undefined);
       }
     }
@@ -185,6 +189,7 @@ export function createBrowserActions(bg: Background) {
 
   /** A new tab right after a tab and below it in the tree. */
   async function openTabBelow(tabId: number): Promise<void> {
+    // ignore: the tab is gone: no new tab below it.
     const parent = await browser.tabs.get(tabId).catch(() => undefined);
     // Private windows too: they are in the tree.
     if (parent?.id === undefined) return;
@@ -216,11 +221,13 @@ export function createBrowserActions(bg: Background) {
     if (state.focusedWindowId !== undefined && state.focusedWindowId !== treeWindowId) {
       const [tab] = await browser.tabs
         .query({ active: true, windowId: state.focusedWindowId })
+        // ignore: the window is gone: the last focused one is asked next.
         .catch(() => []);
       if (tab) return tab;
     }
     const window = await browser.windows
       .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: nothing to act on.
       .catch(() => undefined);
     return window?.tabs?.find((tab) => tab.active);
   }
@@ -249,8 +256,10 @@ export function createBrowserActions(bg: Background) {
     // Firefox starts its new tab as about:blank; one no page opened is one, too.
     const blank = url === 'about:blank' && tab.openerTabId === undefined;
     if (!isNewTabPage(url) && !blank) return false;
+    // ignore: the tab is gone: the new tab stays where it is.
     const opener = await browser.tabs.get(from).catch(() => undefined);
     if (!opener || opener.windowId !== tab.windowId) return false;
+    // ignore: the tab is gone: nothing to arrange.
     const now = await browser.tabs.get(tab.id).catch(() => undefined);
     if (!now) return false;
     const index = opener.index + (now.index > opener.index ? 1 : 0);
@@ -273,6 +282,7 @@ export function createBrowserActions(bg: Background) {
     // While the tab is still being dragged, Chrome refuses every move: wait for the drop.
     // The queue waits along, so the tree keeps its nesting until then.
     if (!(await dropped(tabId))) return;
+    // ignore: the tab is gone: nothing to pull along.
     const moved = await browser.tabs.get(tabId).catch(() => undefined);
     if (!moved) return;
     const tabs = await browser.tabs.query({ windowId: moved.windowId });
@@ -294,6 +304,7 @@ export function createBrowserActions(bg: Background) {
   async function dropped(tabId: number): Promise<boolean> {
     const until = Date.now() + 60_000;
     while (Date.now() < until) {
+      // ignore: the tab is gone: answered right below.
       const tab = await browser.tabs.get(tabId).catch(() => undefined);
       if (!tab) return false;
       // Moving it to where it is changes nothing, but fails during a drag.
@@ -312,6 +323,7 @@ export function createBrowserActions(bg: Background) {
   async function saveCloseCurrent(what: 'window' | 'tab'): Promise<Undoable | void> {
     const window = await browser.windows
       .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: nothing is saved or closed.
       .catch(() => undefined);
     if (window?.id === undefined || window.incognito) return;
     const node =
@@ -338,6 +350,7 @@ export function createBrowserActions(bg: Background) {
   async function activeTab(): Promise<{ nodeId?: string }> {
     const window = await browser.windows
       .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: no tab is shown as active.
       .catch(() => undefined);
     if (window?.id === undefined) return {};
     const windowNode = state.sync.tree
@@ -569,6 +582,7 @@ export function createBrowserActions(bg: Background) {
         }
         if (ended.has(tab.splitViewId) || !browser.tabs.unsplit) continue;
         ended.add(tab.splitViewId);
+        // ignore: the split view is gone already.
         await browser.tabs.unsplit(tab.splitViewId).catch(() => undefined);
       }
     }
@@ -585,6 +599,7 @@ export function createBrowserActions(bg: Background) {
       const tabs = await Promise.all(
         pair.map((id) => {
           const node = state.sync.tree.get(id);
+          // ignore: the tab is gone: its split view ends.
           return node?.type === 'tab' && node.chromeTabId !== null
             ? browser.tabs.get(node.chromeTabId).catch(() => undefined)
             : Promise.resolve(undefined);
@@ -596,6 +611,7 @@ export function createBrowserActions(bg: Background) {
       if (Math.abs(one.index - other.index) !== 1) continue;
       if ((one.splitViewId ?? -1) >= 0 && one.splitViewId === other.splitViewId) continue;
       const [first, second] = one.index < other.index ? [one, other] : [other, one];
+      // ignore: a tab is gone: the split view stays ended.
       await browser.tabs.createSplit?.([first.id!, second.id!]).catch(() => undefined);
     }
   }
@@ -705,6 +721,7 @@ export function createBrowserActions(bg: Background) {
     if (windowNode?.type !== 'window' || first === undefined) return;
     const areas = await workAreas();
     const place = areas ? placeForOpening(windowNode, areas) : windowNode.bounds;
+    // ignore: refused: said below, and the tree reads the windows again.
     const created = await createWindowAt(place, { tabId: first }).catch(() => undefined);
     if (created?.id === undefined) {
       notify(t.background.movingRefused);
@@ -746,6 +763,7 @@ export function createBrowserActions(bg: Background) {
    * Within one window, the moved tabs that stand before that spot shift it to the left.
    */
   async function moveIndex(result: Extract<MoveResult, { kind: 'move-tabs' }>): Promise<number> {
+    // ignore: the tab is gone: the next neighbour counts.
     const indexOf = async (tabId: number | undefined) =>
       tabId === undefined
         ? undefined
@@ -905,6 +923,7 @@ export function createBrowserActions(bg: Background) {
         Math.abs(n.closingSince - closingSince) < 1500,
     );
     if (closingTogether) return log('next-tab-skip', { reason: 'closing-together' });
+    // ignore: windows unknown: no next tab opens; the tree is not changed.
     if ((await browser.windows.getAll().catch(() => [])).length === 0) {
       return log('next-tab-skip', { reason: 'no-window' });
     }
@@ -958,6 +977,7 @@ export function createBrowserActions(bg: Background) {
     log('save-close-quit', { windows: reopen.length });
     // Next in the queue: after this step's changes are written.
     enqueue(async () => {
+      // ignore: windows unknown: none closed, the browser stays open; the windows are saved.
       const left = await browser.windows.getAll().catch(() => []);
       await Promise.all(left.map((w) => ignoreGone(browser.windows.remove(w.id!))));
     });
@@ -1011,11 +1031,13 @@ export function createBrowserActions(bg: Background) {
 
   /** Keeps the window being opened in the session. */
   async function rememberOpening(opening: OpeningWindow): Promise<void> {
+    // ignore: not kept over a stop: a window opening then may come back twice, nothing is lost.
     await browser.storage.session?.set({ [OPENING_SESSION_KEY]: opening }).catch(() => undefined);
   }
 
   /** The window being opened, as kept in the session. */
   async function keptOpening(): Promise<OpeningWindow | undefined> {
+    // ignore: unknown counts as no window being opened; the tree keeps both, nothing is lost.
     const items = await browser.storage.session?.get(OPENING_SESSION_KEY).catch(() => undefined);
     return items?.[OPENING_SESSION_KEY] as OpeningWindow | undefined;
   }
@@ -1031,6 +1053,7 @@ export function createBrowserActions(bg: Background) {
     enqueue(() =>
       commit.whenSaved(async () => {
         if ((await keptOpening())?.windowNodeId !== windowNodeId) return;
+        // ignore: kept: the next start finds the window it names already linked.
         await browser.storage.session?.remove(OPENING_SESSION_KEY).catch(() => undefined);
       }),
     );
@@ -1126,6 +1149,7 @@ export function createBrowserActions(bg: Background) {
     const place = areas ? placeForOpening(windowNode, areas) : windowNode.bounds;
     // A list that opens privately opens its windows as private windows.
     const incognito = privately(listOf(state.sync.tree.map, plan.windowNodeId));
+    // ignore: refused: said to the user right below; the window stays saved.
     const created = await createWindowAt(place, incognito ? { incognito } : {}).catch(
       () => undefined,
     );
@@ -1142,10 +1166,12 @@ export function createBrowserActions(bg: Background) {
       // (a Space of its own); elsewhere it is F11, which would hide the browser's controls.
       const fullscreen =
         windowNode.state === 'fullscreen' &&
+        // ignore: unknown system: maximized instead of full screen.
         (await browser.runtime.getPlatformInfo().catch(() => undefined))?.os === 'mac';
       await browser.windows.update(created.id, { state: fullscreen ? 'fullscreen' : 'maximized' });
     }
     // Screen coordinates only, so that wrong positions can be traced (no titles).
+    // ignore: the window is gone: logged without its place.
     const result = await browser.windows.get(created.id).catch(() => undefined);
     log('window-placed', {
       node: plan.windowNodeId,
@@ -1199,6 +1225,7 @@ export function createBrowserActions(bg: Background) {
     // Only with other tabs: the last tab would take the window along.
     if (
       emptyTabId !== undefined &&
+      // ignore: tabs unknown: the empty tab stays open.
       (await browser.tabs.query({ windowId }).catch(() => [])).some((tab) => tab.id !== emptyTabId)
     ) {
       await ignoreGone(browser.tabs.remove(emptyTabId));
@@ -1250,6 +1277,7 @@ export function createBrowserActions(bg: Background) {
         primary: d.isPrimary,
       }));
     } catch {
+      // ignore: screens unknown: the log entry goes without them.
       return undefined;
     }
   }
@@ -1262,7 +1290,7 @@ export function createBrowserActions(bg: Background) {
         return (await browser.tabs.get(plan.previousTabId)).index + 1;
       }
     } catch {
-      // The neighbour closed in the meantime; append instead.
+      // ignore: the neighbour closed meanwhile: appended instead.
     }
     return undefined;
   }
@@ -1294,6 +1322,7 @@ export function createBrowserActions(bg: Background) {
       }
       created ??= await browser.windows.create({ focused: true, ...extra });
       if (maximized && created?.id !== undefined) {
+        // ignore: the window is gone: nothing to maximize.
         await browser.windows.update(created.id, { state: 'maximized' }).catch(() => undefined);
       }
       return created;
@@ -1307,6 +1336,7 @@ export function createBrowserActions(bg: Background) {
    */
   async function intoPrivateWindow(tabNode: TabNode, windowId: number): Promise<boolean> {
     if (privately(listOf(state.sync.tree.map, tabNode.id))) return true;
+    // ignore: unknown counts as private (below), which at most keeps a tab saved.
     const window = await browser.windows.get(windowId).catch(() => undefined);
     return window === undefined || window.incognito;
   }
@@ -1357,6 +1387,7 @@ export function createBrowserActions(bg: Background) {
         );
         placeholder = true;
       } catch {
+        // ignore: refused: the caller leaves the tab saved.
         return undefined;
       }
     } else {
@@ -1376,6 +1407,7 @@ export function createBrowserActions(bg: Background) {
           );
           placeholder = true;
         } catch {
+          // ignore: refused: the caller leaves the tab saved.
           return undefined;
         }
       }
@@ -1463,10 +1495,12 @@ export function createBrowserActions(bg: Background) {
     if (asWindow) {
       await browser.windows
         .create({ url: tabs.map((tab) => safe(tab.url)), focused: true })
+        // ignore: refused: nothing opens; the tree is not changed.
         .catch(() => undefined);
       return;
     }
     for (const tab of tabs) {
+      // ignore: refused: this one does not open; the tree is not changed.
       await browser.tabs.create({ url: safe(tab.url) }).catch(() => undefined);
     }
   }
@@ -1565,7 +1599,7 @@ export function createBrowserActions(bg: Background) {
             opened = true;
             break;
           } catch {
-            // Not this passphrase.
+            // ignore: not this passphrase; a list none opens counts as locked below.
           }
         }
         if (!opened) locked++;
@@ -1580,7 +1614,7 @@ export function createBrowserActions(bg: Background) {
           opened = true;
           break;
         } catch {
-          // Not this key.
+          // ignore: not this key; a list none opens counts as locked below.
         }
       }
       if (!opened) locked++;

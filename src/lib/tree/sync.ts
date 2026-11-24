@@ -435,9 +435,13 @@ export class TreeSync {
       if (!stillHasOwnTab) this.unlinkWindow(nodeId);
     }
 
-    const browserGroups = new Set(windows.flatMap((w) => (w.groups ?? []).map((g) => g.id)));
-    for (const [groupId, nodeId] of [...this.groupNodes]) {
-      if (!browserGroups.has(groupId)) this.unlinkGroup(nodeId);
+    // Groups not read (the browser refused, or has none) are unknown, not gone: their links
+    // stay as they are.
+    if (windows.every((w) => w.groups !== undefined)) {
+      const browserGroups = new Set(windows.flatMap((w) => w.groups!.map((g) => g.id)));
+      for (const [groupId, nodeId] of [...this.groupNodes]) {
+        if (!browserGroups.has(groupId)) this.unlinkGroup(nodeId);
+      }
     }
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);

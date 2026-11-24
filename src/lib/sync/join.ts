@@ -196,7 +196,7 @@ export async function secretOf(
   try {
     return await openSecret(own, offerPub, answer);
   } catch {
-    // Not for these keys, or not a secret: not the answer this device waits for.
+    // ignore: not for these keys, or not a secret: not the answer this device waits for.
     return undefined;
   }
 }

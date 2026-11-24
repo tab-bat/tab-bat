@@ -113,6 +113,7 @@
   void browser.extension
     .isAllowedIncognitoAccess()
     .then((allowed) => (privateAllowed = allowed))
+    // ignore: unknown: no hint about private windows is shown.
     .catch(() => undefined);
   let motion = $state<MotionChoice>(motionSetting.fallback);
   void motionSetting.getValue().then((value) => (motion = value));
@@ -130,6 +131,7 @@
   const refreshPageTextUse = () =>
     void pageTextSize()
       .then((use) => (pageTextUse = use))
+      // ignore: unknown: no size is shown.
       .catch(() => undefined);
   refreshPageTextUse();
 
@@ -162,6 +164,7 @@
     if (input.checked) {
       const granted = await browser.permissions
         .request({ origins: PAGE_TEXT_ORIGINS })
+        // ignore: refused counts as not granted: the switch stays off.
         .catch(() => false);
       if (!granted) {
         input.checked = false;
@@ -172,9 +175,11 @@
       // The storage and the server keep their own access: asked for in this click
       // (granted at once), so that taking back all pages does not take theirs along.
       if (syncOrigins.length > 0) {
+        // ignore: not asked: the storage's access is checked again by the sync.
         await browser.permissions.request({ origins: syncOrigins }).catch(() => false);
       }
       void save(searchPageTextSetting.setValue((searchPageText = false)));
+      // ignore: not removed: the access stays until it is switched off again.
       await browser.permissions.remove({ origins: PAGE_TEXT_ORIGINS }).catch(() => false);
       setTimeout(refreshPageTextUse, 500);
     }
@@ -205,6 +210,7 @@
     if (value !== 'off') {
       const granted = await browser.permissions
         .request({ permissions: ['downloads'] })
+        // ignore: refused counts as not granted: the choice goes back.
         .catch(() => false);
       if (!granted) {
         select.value = downloadBackup;
@@ -214,6 +220,7 @@
     void save(downloadBackupSetting.setValue((downloadBackup = value)));
     // Off: the right to downloads goes back.
     if (value === 'off') {
+      // ignore: not removed: the access stays, no download is made while off.
       await browser.permissions.remove({ permissions: ['downloads'] }).catch(() => false);
     }
   }

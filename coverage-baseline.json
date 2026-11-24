@@ -1,4 +1,12 @@
 {
+  "server/src/cli.ts": {
+    "lines": 34.86,
+    "branches": 18.18
+  },
+  "server/src/main.ts": {
+    "lines": 90.38,
+    "branches": 25
+  },
   "src/entrypoints/options/time.ts": {
     "lines": 0,
     "branches": 0
@@ -24,7 +32,7 @@
     "branches": 58.06
   },
   "src/lib/background/browser-io.ts": {
-    "lines": 33.33,
+    "lines": 37.93,
     "branches": 46.66
   },
   "src/lib/background/browser-read.ts": {
@@ -48,8 +56,8 @@
     "branches": 38.38
   },
   "src/lib/background/sync-engine.ts": {
-    "lines": 87.83,
-    "branches": 84.31
+    "lines": 87.91,
+    "branches": 84.76
   },
   "src/lib/background/view-messages.ts": {
     "lines": 30.37,
@@ -76,8 +84,8 @@
     "branches": 0
   },
   "src/lib/lists/sealed-backup.ts": {
-    "lines": 98.63,
-    "branches": 73.13
+    "lines": 100,
+    "branches": 76.27
   },
   "src/lib/local-build.ts": {
     "lines": 0,
@@ -98,10 +106,6 @@
   "src/lib/side-panel.ts": {
     "lines": 28.57,
     "branches": 0
-  },
-  "src/lib/storage/read.ts": {
-    "lines": 87.5,
-    "branches": 100
   },
   "src/lib/sync/badge.ts": {
     "lines": 53.33,
@@ -137,7 +141,7 @@
   },
   "src/lib/tree/share-code.ts": {
     "lines": 100,
-    "branches": 78.37
+    "branches": 78.66
   },
   "src/lib/ui/ask.svelte.ts": {
     "lines": 0,

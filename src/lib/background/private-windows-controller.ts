@@ -52,6 +52,7 @@ export function createPrivateWindowsController(
   // (a private window closing, say) comes before anything else is known, and must still be
   // recognized as private, for the diagnostic log and for "keep its tabs?".
   const keepPrivateIds = () =>
+    // ignore: in memory only: after a sleep, private windows are known again by their events.
     void session?.set({ privateWindowIds: [...privateWindowIds] }).catch(() => undefined);
   let idsKnown = false;
   const idsLoaded: Promise<void> = (
@@ -62,7 +63,7 @@ export function createPrivateWindowsController(
       if (!Array.isArray(ids)) return;
       for (const id of ids) if (Number.isSafeInteger(id)) privateWindowIds.add(id as number);
     })
-    // Not readable: only what is seen from now on is known.
+    // ignore: not readable: only what is seen from now on is known.
     .catch(() => undefined)
     .finally(() => (idsKnown = true));
 
@@ -88,6 +89,7 @@ export function createPrivateWindowsController(
   const privateSources = new Map<number, NodeId>();
   // Kept in the session's memory, so that waking up does not lose it.
   const keepPrivateSources = () =>
+    // ignore: in memory only: after a sleep, closing the window adds a new entry instead.
     void session?.set({ privateSources: [...privateSources] }).catch(() => undefined);
   void session
     ?.get('privateSources')
@@ -97,6 +99,7 @@ export function createPrivateWindowsController(
         if (!privateSources.has(windowId)) privateSources.set(windowId, nodeId);
       }
     })
+    // ignore: not readable: closing a window opened before adds a new entry instead of updating it.
     .catch(() => undefined);
 
   /** A window opened: private ones are noted. */
@@ -147,6 +150,7 @@ export function createPrivateWindowsController(
   }
 
   async function refreshPrivate(): Promise<void> {
+    // ignore: windows unknown: those already noted stay private.
     const all = await browser.windows.getAll().catch(() => []);
     for (const window of all) {
       if (window.incognito && window.id !== undefined) notePrivate(window.id);

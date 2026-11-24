@@ -10,7 +10,7 @@ export function uiLanguage(): string {
     const language = browser.i18n?.getUILanguage?.();
     if (language) return language;
   } catch {
-    // Not available, for example in unit tests.
+    // ignore: not available, for example in unit tests.
   }
   return globalThis.navigator?.language ?? 'en';
 }

@@ -79,6 +79,7 @@ export class TabBatServer implements SyncStore {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }).then(async (health) => {
         if (!health.ok) throw new ServerError(health.status, 'health');
+        // ignore: no list of features: an older server, none assumed.
         const body = (await health.json().catch(() => ({}))) as { features?: unknown };
         return Array.isArray(body.features)
           ? body.features.filter((item): item is string => typeof item === 'string')

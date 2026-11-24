@@ -163,6 +163,26 @@ describe('a list shared through a folder', () => {
   });
 });
 
+describe('a pack is written once', () => {
+  it('not known whether a pack is there: it is not written, and the push fails', async () => {
+    const store = new MemoryStore();
+    const log = new FileLog(store);
+    const list = '11111111-2222-3333-4444-555555555555';
+    await log.append(list, 'a', [{ seq: 1, data: 'first' }]);
+    const path = `lists/${list}/events/a/0000000001.json`;
+    const offline = Object.assign(Object.create(store) as MemoryStore, {
+      stat: () => Promise.reject(new Error('offline')),
+    });
+    await expect(
+      new FileLog(offline).append(list, 'a', [{ seq: 1, data: 'other' }]),
+    ).rejects.toThrow('offline');
+    expect(store.files.get(path)).toBe('first');
+    // Known to be there: left as it is.
+    await log.append(list, 'a', [{ seq: 1, data: 'other' }]);
+    expect(store.files.get(path)).toBe('first');
+  });
+});
+
 describe('a device that stopped before noting its pack', () => {
   it('takes a new number next time; the change still reaches the other device', async () => {
     const folder = new MemoryStore();

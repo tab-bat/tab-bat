@@ -83,6 +83,7 @@ export function omniboxHandlers(
 
 export function startOmnibox(bg: Background, actions: ReturnType<typeof createBrowserActions>) {
   // A request an older version left on disk, perhaps typed in a private window.
+  // ignore: tried again at the next start.
   void browser.storage.local.remove(OLD_SEARCH_REQUEST_KEY).catch(() => undefined);
   const omnibox = browser.omnibox;
   if (!omnibox) return;

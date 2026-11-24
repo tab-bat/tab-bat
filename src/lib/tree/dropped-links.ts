@@ -28,6 +28,7 @@ export function droppableUrl(url: string): boolean {
   try {
     return ['http:', 'https:', 'file:'].includes(new URL(url).protocol);
   } catch {
+    // ignore: not an address: not dropped.
     return false;
   }
 }

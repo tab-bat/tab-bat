@@ -32,6 +32,7 @@ export function sameAddressKey(url: string, { withQuery }: DuplicateOptions): st
   try {
     parsed = new URL(url);
   } catch {
+    // ignore: not an address: compared as it is, without the anchor.
     return url.split('#')[0]!;
   }
   parsed.hash = '';

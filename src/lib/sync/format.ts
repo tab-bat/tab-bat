@@ -9,6 +9,7 @@
  * instead of guessing. The backup inside is checked the same way (`parseBackup`).
  */
 import { parseBackup, type BackupData } from '../backup';
+import { isRecord, isSealedBox } from '../guards';
 
 /** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -89,6 +90,7 @@ async function gunzip(bytes: Bytes, limit = DATA_LIMIT): Promise<string> {
     if (done) break;
     size += value.length;
     if (size > limit) {
+      // ignore: the read is given up anyway; the error below says why.
       await reader.cancel().catch(() => undefined);
       throw new SyncError('damaged');
     }
@@ -157,12 +159,14 @@ export async function decodeEnvelope(
   text: string,
   key?: CryptoKey,
 ): Promise<{ machine: MachineInfo; writtenAt: number; kind: string; backup: BackupData }> {
-  let raw: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    raw = JSON.parse(text) as Record<string, unknown>;
+    parsed = JSON.parse(text);
   } catch {
     throw new SyncError('damaged');
   }
+  if (!isRecord(parsed)) throw new SyncError('damaged');
+  let raw = parsed;
   if (raw.format !== SYNC_FORMAT || typeof raw.version !== 'number') {
     throw new SyncError('damaged');
   }
@@ -336,6 +340,7 @@ export async function keyMatches(key: CryptoKey, keyCheck: KeyCheck): Promise<bo
     );
     return new TextDecoder().decode(plain) === CHECK_TEXT;
   } catch {
+    // ignore: not this key, or a damaged check: the caller says the key does not fit.
     return false;
   }
 }
@@ -363,6 +368,13 @@ function aesParams(iv: Bytes, context: string | undefined): AesGcmParams {
     : { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`tab-bat|${context}`) };
 }
 
+/** What `sealText` makes: its format, the data, and the nonce when it is encrypted. */
+export interface SealedBox {
+  v: number;
+  iv?: string;
+  d: string;
+}
+
 /**
  * The text of `sealText`; throws if it cannot be opened (another key, damaged). With a key,
  * a file that is not sealed is refused: whoever can write to a place could otherwise
@@ -373,7 +385,8 @@ export async function openText(
   sealed: string,
   { context }: { context?: string } = {},
 ): Promise<string> {
-  const box = JSON.parse(sealed) as { v: number; iv?: string; d: string };
+  const box: unknown = JSON.parse(sealed);
+  if (!isSealedBox(box)) throw new SyncError('damaged');
   if (box.v !== 1 && box.v !== 2) throw new SyncError('newer');
   // Format 2 opens only for what it was made for; format 1 has no such binding.
   if (box.v === 2 && context === undefined) throw new SyncError('wrong-key');

@@ -19,8 +19,10 @@ type PanelApi = {
 export function openSidePanel(windowId: number | undefined, { toggle = true } = {}): void {
   const api = browser as unknown as PanelApi;
   if (api.sidePanel) {
+    // ignore: refused (not from a click): nothing opens.
     if (windowId !== undefined) void api.sidePanel.open({ windowId }).catch(() => undefined);
   } else if (api.sidebarAction) {
+    // ignore: refused (not from a click): nothing opens.
     void (toggle ? api.sidebarAction.toggle() : api.sidebarAction.open()).catch(() => undefined);
   }
 }

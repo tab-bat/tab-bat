@@ -88,7 +88,9 @@
   let activity = $state<ListActivity[]>([]);
   let now = $state(Date.now());
   async function loadDevices() {
+    // ignore: the background does not answer: no devices are shown; shown again on the next change.
     devices = await ask<RoomMember[]>({ type: 'devices' }).catch(() => []);
+    // ignore: the background does not answer: no activity is shown.
     activity = await ask<ListActivity[]>({ type: 'list-activity' }).catch(() => []);
     now = Date.now();
   }
@@ -149,9 +151,15 @@
         message = { text: t.options.listOneActive, error: true };
         return false;
       }
+      // Not known whether it has open windows: nothing changes, and the user is told, as
+      // they would otherwise leave the list without the question what becomes of them.
       const open = await ask<number>({ type: 'lists-open-windows', listId: list.id }).catch(
-        () => 0,
+        (error: unknown) => {
+          fail(error);
+          return undefined;
+        },
       );
+      if (open === undefined) return false;
       if (open > 0) {
         asking = { list, to, open };
         return true;
@@ -228,7 +236,12 @@
   /** Sets a list's archive size; deleting windows needs a yes first. False if declined. */
   async function setArchive(list: ListInfo, size: number): Promise<boolean> {
     if (size !== UNLIMITED_ARCHIVE) {
-      const archived = await archivedInList(list.id);
+      // Not known how many would go: nothing changes, and the user is told.
+      const archived = await archivedInList(list.id).catch((error: unknown) => {
+        fail(error);
+        return undefined;
+      });
+      if (archived === undefined) return false;
       const dropped = archived - size;
       if (
         dropped > 0 &&
@@ -339,6 +352,7 @@
   $effect(() => {
     if (outgoing.length === 0 && incoming.length === 0) return;
     const timer = setInterval(
+      // ignore: the next tick asks again.
       () => void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined),
       3000,
     );

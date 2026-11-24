@@ -27,6 +27,7 @@ import {
   revealIn,
 } from '../sync/join-steps';
 import { keyStore, type KeyStore } from '../sync/keystore';
+import { UNKNOWN, unknownOnError } from '../unknown';
 
 /** The keys of this device; a test passes each device's own. */
 const ownKeys = keyStore();
@@ -150,7 +151,11 @@ export async function followJoin(
   if (!join.offerPub) {
     // Noted for good first: if this throws, nothing was shown and the next round starts over.
     await remember({ ...join, offerPub, ...(from ? { from } : {}) });
-    // A storage location that does not take it now is no reason to stop.
+  }
+  // Shown again each round until the code is confirmed here: one that no location took
+  // (or that a location lost) would otherwise leave the other device without a code.
+  if (!join.confirmed) {
+    // ignore: a location that does not take it now gets it again in the next round.
     await putReveal(stores, path, ownPub).catch(() => undefined);
   }
   const code = await compareCode(ownPub, offerPub, codeContext(join.listId, join.id));
@@ -163,7 +168,7 @@ export async function followJoin(
     try {
       key = await importRaw(fromBase64(secret.key));
     } catch {
-      // Not a key: not from the device it compared with either.
+      // ignore: not a key: not from the device it compared with either.
       continue;
     }
     if (!(await fits(key))) continue;
@@ -181,30 +186,50 @@ export async function dropJoin(
   id: string,
   vault: KeyStore = ownKeys,
 ): Promise<void> {
-  for (const store of stores) await store.delete(joinPath(listId, id)).catch(() => undefined);
+  for (const store of stores) {
+    // ignore: a request left there runs out and is cleared away by the device with the key.
+    await store.delete(joinPath(listId, id)).catch(() => undefined);
+  }
+  // ignore: keys left over open nothing once the request is gone.
   await vault.clearJoinKeys(id).catch(() => undefined);
+  // ignore: as above.
   await vault.clearJoinKeys(`offer:${id}`).catch(() => undefined);
 }
 
-/** A device with the key: open requests for its private lists. */
+/**
+ * A device with the key: open requests for its private lists, and the lists whose requests
+ * could not all be read now (`unread`): what is known of those is kept, not dropped.
+ */
 export async function findRequests(
   stores: SyncStore[],
   listIds: ListId[],
   vault: KeyStore = ownKeys,
-): Promise<IncomingJoin[]> {
+): Promise<{ found: IncomingJoin[]; unread: Set<ListId> }> {
   const found = new Map<string, IncomingJoin>();
+  const unread = new Set<ListId>();
   const now = Date.now();
   for (const listId of listIds) {
     for (const store of stores) {
-      for (const entry of await store.list(joinFolder(listId)).catch(() => [])) {
+      const entries = await unknownOnError(store.list(joinFolder(listId)));
+      if (entries === UNKNOWN) {
+        unread.add(listId);
+        continue;
+      }
+      for (const entry of entries) {
         if (!entry.folder || found.has(entry.name)) continue;
         const path = joinPath(listId, entry.name);
         // Damaged ones, those of an older version (without the hash) and answered ones are
         // left alone.
         const request = await readRequest(store, path, now);
+        if (request === UNKNOWN) {
+          unread.add(listId);
+          continue;
+        }
         if (request === 'expired') {
+          // ignore: one left there is found as expired again next round.
           await store.delete(path).catch(() => undefined);
           // An offer this device made for it goes too.
+          // ignore: keys left over are of no use to anyone; cleared again next round.
           await vault.clearJoinKeys(`offer:${entry.name}`).catch(() => undefined);
           continue;
         }
@@ -220,7 +245,7 @@ export async function findRequests(
       }
     }
   }
-  return [...found.values()];
+  return { found: [...found.values()], unread };
 }
 
 /** A device with the key: puts its public key next to the request (the code follows). */
@@ -268,10 +293,13 @@ export async function approveJoin(
   const key = await vault.loadListKey(join.listId);
   const raw = key ? await exportRaw(key) : undefined;
   if (!keys || !raw || !join.revealPub || !join.code) throw new Error('no-key');
-  await putAnswer(stores, joinPath(join.listId, join.id), keys, join.revealPub, {
+  const sent = await putAnswer(stores, joinPath(join.listId, join.id), keys, join.revealPub, {
     key: toBase64(raw),
     keyCheck: '',
     encryption: 'key',
   });
+  // Nowhere to put it: the request is gone. Its keys and the request stay until then.
+  if (!sent) throw new Error('gone');
+  // ignore: keys left over are cleared with the request's expiry.
   await vault.clearJoinKeys(`offer:${join.id}`).catch(() => undefined);
 }

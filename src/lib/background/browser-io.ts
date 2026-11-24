@@ -43,6 +43,7 @@ export async function readGroups(windowId?: number): Promise<BrowserGroup[] | un
       collapsed: g.collapsed,
     }));
   } catch {
+    // ignore: unknown groups: the tree keeps its links to them as they are (`reconcile`).
     return undefined;
   }
 }
@@ -57,16 +58,28 @@ export async function readWindow(windowId: number): Promise<BrowserWindow | unde
     }
     return toBrowserWindow(window, await readGroups(windowId));
   } catch {
+    // ignore: gone (or not readable): the callers take it as a window no longer there.
     return undefined;
   }
 }
 
-/** Closing something that is already gone is not an error. */
+/** Closing something that is already gone is not an error (`gone`, without its value). */
 export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
+  await gone(promise);
+}
+
+/**
+ * A call on a tab or window that may be gone meanwhile (closed by the user, or by the browser
+ * as it quits): what it gives, or undefined if the browser refuses it. Closing, moving or
+ * changing something that is already gone is not an error; nothing is to be done for it, and
+ * nothing is concluded from it. The one reason a failed browser call needs no comment.
+ */
+export async function gone<T>(promise: Promise<T>): Promise<T | undefined> {
   try {
-    await promise;
+    return await promise;
   } catch {
-    // Already closed.
+    // ignore: the tab or window is gone; there is nothing left to do for it.
+    return undefined;
   }
 }
 

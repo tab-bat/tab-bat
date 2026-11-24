@@ -197,6 +197,7 @@ export function createBrowserEvents(
     state.focusedWindowId = windowId === noWindow ? undefined : windowId;
     bg.lists.noteFocusedList(state.focusedWindowId);
     if (!hasBoundsEvent && left !== undefined && left !== windowId) {
+      // ignore: the window is gone: its own events bring the tree up to date.
       enqueue(() => actions.syncWindowById(left).catch(() => undefined));
     }
     if (windowId === noWindow) return;

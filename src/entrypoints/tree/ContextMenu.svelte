@@ -15,6 +15,7 @@
   void browser.extension
     .isAllowedIncognitoAccess()
     .then((allowed) => (privateAllowed = allowed || !isFirefox))
+    // ignore: unknown: the entries for private windows stay offered.
     .catch(() => undefined);
 
   /** Chrome's split view; Firefox has none. */

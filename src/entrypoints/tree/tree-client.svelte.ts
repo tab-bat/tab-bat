@@ -249,6 +249,7 @@ export class TreeClient {
     if (this.searchPageText && !this.pageTexts) {
       void loadPageTexts()
         .then((texts) => (this.pageTexts = texts))
+        // ignore: not readable: the search goes by title and address only.
         .catch(() => undefined);
     }
   }
@@ -501,6 +502,7 @@ export class TreeClient {
     void browser.windows
       .getCurrent()
       .then((window) => (this.panelWindowId = window.id))
+      // ignore: unknown window: the side panel follows no window.
       .catch(() => undefined);
   }
   /** Until when a window opened for a saved one gets the side panel too (after a click). */
@@ -545,7 +547,7 @@ export class TreeClient {
     try {
       localStorage.setItem(ARCHIVE_OPEN_KEY, String(this.archiveOpen));
     } catch {
-      // Only a convenience; the archive still works without it.
+      // ignore: only a convenience; the archive still works without it.
     }
   }
 
@@ -781,7 +783,7 @@ export class TreeClient {
     try {
       localStorage.setItem(FOLLOW_ACTIVE_KEY, String(follow));
     } catch {
-      // Only a convenience.
+      // ignore: only a convenience.
     }
     if (follow) this.send({ type: 'reveal-active' });
   }
@@ -1321,6 +1323,7 @@ function readFlag(key: string): boolean {
   try {
     return localStorage.getItem(key) === 'true';
   } catch {
+    // ignore: no storage: the default.
     return false;
   }
 }

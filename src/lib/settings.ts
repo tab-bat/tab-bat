@@ -42,6 +42,7 @@ export function editValue<T>(item: StoredValue<T>, change: (now: T) => T): Promi
   // A failed edit fails its caller, not the next one.
   editing.set(
     item,
+    // ignore: a failed edit fails its caller, not the next one.
     step.catch(() => undefined),
   );
   return step;

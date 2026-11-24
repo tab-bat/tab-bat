@@ -3,6 +3,7 @@ import svelte from 'eslint-plugin-svelte';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 import autoImports from './.wxt/eslint-auto-imports.mjs';
+import tabBat, { JSON_PARSE_CAST } from './eslint-rules/index.js';
 
 export default ts.config(
   {
@@ -41,6 +42,7 @@ export default ts.config(
   },
   // With the types: promises not forgotten, switches complete. Only these rules,
   // not all of recommendedTypeChecked: the rest finds nothing here that is a real fault.
+  // And Tab-Bat's own: no silent catch, no `JSON.parse(...) as T` (CONTRIBUTING.md, rules 4, 6).
   {
     files: ['src/**/*.ts', 'src/**/*.svelte'],
     ignores: ['**/*.test.ts'],
@@ -51,7 +53,10 @@ export default ts.config(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+    plugins: { 'tab-bat': tabBat },
     rules: {
+      'tab-bat/no-silent-catch': 'error',
+      'no-restricted-syntax': ['error', JSON_PARSE_CAST],
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
       '@typescript-eslint/switch-exhaustiveness-check': [
