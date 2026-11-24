@@ -42,6 +42,25 @@ describe('what the server says is checked', () => {
     answer({ events: 'nope', last: 'x' });
     expect(await server.events('list', 4)).toEqual({ events: [], last: 4 });
   });
+
+  it('a listing that is none fails; entries that are not as they can be are left out', async () => {
+    const good = { name: 'a.json', folder: false, modified: 5, etag: 'e' };
+    answer({ entries: [good, { name: '', folder: true }, { name: 'x' }, { name: 3 }, null] });
+    expect(await server.list('lists')).toEqual([good]);
+    for (const body of [{}, null, { entries: 'x' }, []]) {
+      answer(body);
+      await expect(server.list('lists'), JSON.stringify(body)).rejects.toThrow(ServerError);
+    }
+  });
+
+  it('posting events without a position in the answer fails', async () => {
+    for (const body of [{}, null, { last: 'x' }, { last: 1.5 }]) {
+      answer(body);
+      await expect(server.postEvents('r', 'm', []), JSON.stringify(body)).rejects.toThrow(
+        ServerError,
+      );
+    }
+  });
 });
 
 describe('the server client: requests and failures', () => {

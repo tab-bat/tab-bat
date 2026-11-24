@@ -41,7 +41,7 @@ import {
   type TabNode,
   type WindowNode,
 } from '../tree/types';
-import { ownOrigin, placeholderUrl } from '../placeholder';
+import { notOpenedReason, ownOrigin, placeholderUrl } from '../placeholder';
 import { followableUrl, openableUrl } from '../tree/openable';
 import { placeForOpening, workAreas, type WindowBounds } from '../screen';
 import { getTreeWindowId } from '../tree-window';
@@ -1291,7 +1291,9 @@ export function createBrowserActions(bg: Background) {
     // placeholder page, where one click opens it anyway.
     if (!isNewTabPage(tabNode.url) && !openableUrl(tabNode.url, ownOrigin())) {
       try {
-        tab = await create(placeholderUrl(tabNode.url, tabNode.title, 'unsafe'));
+        tab = await create(
+          placeholderUrl(tabNode.url, tabNode.title, notOpenedReason(tabNode.url)),
+        );
       } catch {
         return undefined;
       }

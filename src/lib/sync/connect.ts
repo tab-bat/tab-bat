@@ -14,6 +14,7 @@
  *     <folder>/_join/…                    joining with a confirmation
  *     <folder>/<device>/…                 before 0.35.2: a device's own folder
  */
+import { parseAs } from '../guards';
 import { t } from '../i18n';
 import {
   generateKey,
@@ -49,17 +50,34 @@ export type Encryption = 'none' | 'key' | 'passphrase';
 export const kindOf = (encryption: Encryption): KeyCheck['kind'] =>
   encryption === 'key' ? 'code' : 'passphrase';
 
-/** A key check read from a place or this computer; undefined if it is none. */
+/**
+ * At most this many rounds for a passphrase: the key check lies in the storage location, where
+ * someone else may write a huge number that would hang the passphrase check.
+ */
+const MAX_PASSPHRASE_ROUNDS = 10_000_000;
+/** A salt is 16 bytes; anything far longer is no salt. */
+const MAX_SALT_LENGTH = 1024;
+
+const isKeyCheck = (value: unknown): value is KeyCheck => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const check = value as Record<string, unknown>;
+  const { rounds, salt } = check;
+  return (
+    typeof check.check === 'string' &&
+    typeof check.iv === 'string' &&
+    (check.kind === 'code' || check.kind === 'passphrase') &&
+    (salt === undefined || (typeof salt === 'string' && salt.length <= MAX_SALT_LENGTH)) &&
+    (rounds === undefined ||
+      (typeof rounds === 'number' &&
+        Number.isInteger(rounds) &&
+        rounds >= 1 &&
+        rounds <= MAX_PASSPHRASE_ROUNDS))
+  );
+};
+
+/** A key check read from a place or this computer; undefined if it is none or not sensible. */
 export function parseKeyCheck(text: string | undefined): KeyCheck | undefined {
-  if (!text) return undefined;
-  try {
-    const value = JSON.parse(text) as Partial<KeyCheck> | null;
-    return value && typeof value === 'object' && typeof value.check === 'string'
-      ? (value as KeyCheck)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return text ? parseAs(text, isKeyCheck) : undefined;
 }
 
 /** What the user typed for a key: a recovery code, or a passphrase (twice for a new one). */

@@ -22,19 +22,23 @@ element('title').textContent = title;
 element('url').textContent = url;
 // Chrome can be allowed to open local files; Firefox never lets extensions do that.
 const fileSteps = reason === 'file-access' && !isFirefox;
+// Pages Tab-Bat did not open by itself; one click opens them anyway.
+const notOpened = reason === 'unsafe' || reason === 'browser-page';
 element('reason').textContent =
   reason === 'unsafe'
     ? t.placeholder.unsafe
-    : reason !== 'file-access'
-      ? t.placeholder.refused
-      : fileSteps
-        ? t.placeholder.fileAccess
-        : t.placeholder.fileFirefox;
+    : reason === 'browser-page'
+      ? t.placeholder.browserPage
+      : reason !== 'file-access'
+        ? t.placeholder.refused
+        : fileSteps
+          ? t.placeholder.fileAccess
+          : t.placeholder.fileFirefox;
 element('file-steps').hidden = !fileSteps;
 element('open-settings').textContent = t.placeholder.openSettings;
 element('allow-file-access').textContent = t.placeholder.allowFileAccess;
 element('reopen').textContent = t.placeholder.reopen;
-element('retry').textContent = reason === 'unsafe' ? t.placeholder.openAnyway : t.placeholder.retry;
+element('retry').textContent = notOpened ? t.placeholder.openAnyway : t.placeholder.retry;
 element('copy').textContent = t.placeholder.copy;
 
 element('open-settings').addEventListener('click', () => {

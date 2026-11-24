@@ -113,7 +113,7 @@ export default defineMessages({
       ' (Settings → Docking) keeps the Tab-Bat window at the left edge of its screen, and browser windows next to it if you like.',
     ] as HelpPart[],
     placeholderItem:
-      'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions) do not open directly: a placeholder page says why and offers “Open anyway”.',
+      'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly: a placeholder page says why and offers “Open anyway”.',
     showActive: 'Show active tab',
     showActiveText:
       ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, the tree keeps up with every tab switch.',
@@ -336,7 +336,7 @@ export default defineMessages({
       ' (Einstellungen → Andocken) hält das Tab-Bat-Fenster am linken Rand seines Bildschirms, auf Wunsch die Browserfenster daneben.',
     ],
     placeholderItem:
-      'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an.',
+      'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an.',
     showActive: 'Aktiven Tab zeigen',
     showActiveText:
       ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ läuft der Baum bei jedem Tab-Wechsel mit.',

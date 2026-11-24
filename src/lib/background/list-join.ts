@@ -15,18 +15,18 @@ import { listFolder } from '../lists/event-log';
 import { fromBase64, importRaw, toBase64, exportRaw } from '../sync/format';
 import { parseAs } from '../guards';
 import {
-  isJoinAnswer,
   isJoinOffer,
   isJoinRequest,
   isJoinReveal,
   commitTo,
   compareCode,
   JOIN_MAX_AGE_MS,
+  joinExpired,
   newJoinKeys,
-  openSecret,
   publicKeyText,
   revealMatches,
   sealSecret,
+  secretOf,
   type JoinOffer,
   type JoinRequest,
   type JoinReveal,
@@ -114,16 +114,29 @@ export async function requestJoin(
   return { id, listId, createdAt: request.createdAt };
 }
 
+/** What `followJoin` needs besides the join; a test passes each device's own key store. */
+export interface FollowJoinOptions {
+  /** Whether a received key opens the list; only then is it kept. */
+  fits?: (key: CryptoKey) => Promise<boolean>;
+  /**
+   * Saves the join with the offer it noted, before this device shows its own key. Until it is
+   * saved, a stop would make the next round take "the first offer seen" anew, now with this
+   * device's key already in the storage location: the commitment would be worth nothing.
+   */
+  remember: (join: OutgoingJoin) => Promise<void>;
+  vault?: KeyStore;
+}
+
 /**
- * The new device, each round: once there is an offer, it notes the offering key, shows its
- * own key (reveal) and the code; once there is an answer, it opens it with the noted key and
- * keeps the list's key if it opens the list (`fits`). Gives the join as it stands, or `done`.
+ * The new device, each round: once there is an offer, it notes the offering key (and has it
+ * saved by `remember`), shows its own key (reveal) and the code; once there is an answer, it
+ * opens it with the noted key and keeps the list's key if it opens the list (`fits`). Gives
+ * the join as it stands, or `done`.
  */
 export async function followJoin(
   stores: SyncStore[],
   join: OutgoingJoin,
-  fits: (key: CryptoKey) => Promise<boolean> = () => Promise.resolve(true),
-  vault: KeyStore = ownKeys,
+  { fits = () => Promise.resolve(true), remember, vault = ownKeys }: FollowJoinOptions,
 ): Promise<OutgoingJoin | 'done' | 'expired'> {
   if (Date.now() - join.createdAt > JOIN_MAX_AGE_MS) {
     await dropJoin(stores, join.listId, join.id);
@@ -144,6 +157,8 @@ export async function followJoin(
   if (!offerPub) return join;
   const ownPub = await publicKeyText(keys);
   if (!join.offerPub) {
+    // Noted for good first: if this throws, nothing was shown and the next round starts over.
+    await remember({ ...join, offerPub, ...(from ? { from } : {}) });
     const reveal: JoinReveal = { pub: ownPub };
     for (const store of stores) {
       await store.put(`${path}/reveal.json`, JSON.stringify(reveal)).catch(() => undefined);
@@ -152,17 +167,18 @@ export async function followJoin(
   const code = await compareCode(ownPub, offerPub, codeContext(join.listId, join.id));
   const now: OutgoingJoin = { ...join, offerPub, ...(from ? { from } : {}), code };
   for (const store of stores) {
-    const answer = parse(
+    // One not made for this device's key is not from the device it compared with.
+    const secret = await secretOf(
       await store.get(`${path}/answer.json`).catch(() => undefined),
-      isJoinAnswer,
+      keys,
+      offerPub,
     );
-    if (!answer) continue;
+    if (!secret) continue;
     let key: CryptoKey;
     try {
-      const secret = await openSecret(keys, offerPub, answer);
       key = await importRaw(fromBase64(secret.key));
     } catch {
-      // Not made for this device's key: not from the device it compared with.
+      // Not a key: not from the device it compared with either.
       continue;
     }
     if (!(await fits(key))) continue;
@@ -204,7 +220,7 @@ export async function findRequests(
         );
         // Requests of an older version (without the hash) or damaged ones are left alone.
         if (typeof request?.commit !== 'string' || typeof request.createdAt !== 'number') continue;
-        if (now - request.createdAt > JOIN_MAX_AGE_MS || request.createdAt > now + 60_000) {
+        if (joinExpired(request, now)) {
           await store.delete(path).catch(() => undefined);
           // An offer this device made for it goes too.
           await vault.clearJoinKeys(`offer:${entry.name}`).catch(() => undefined);

@@ -14,7 +14,8 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { encodeEnvelope, keyMatches, type KeyCheck, type MachineInfo } from '../sync/format';
+import { parseKeyCheck } from '../sync/connect';
+import { encodeEnvelope, keyMatches, type MachineInfo } from '../sync/format';
 import { within, type SyncStore } from '../sync/store';
 import type { ListPlace, ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
@@ -39,9 +40,8 @@ export async function keyStillFits(
 ): Promise<boolean> {
   const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
   if (!text || text === (await checks.load())) return true;
-  const fits = await Promise.resolve()
-    .then(() => keyMatches(key, JSON.parse(text) as KeyCheck))
-    .catch(() => false);
+  const check = parseKeyCheck(text);
+  const fits = check !== undefined && (await keyMatches(key, check));
   // Set up before 0.28.1, the check was not kept here yet.
   if (fits) await checks.save(text);
   return fits;

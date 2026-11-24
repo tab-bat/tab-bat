@@ -4,7 +4,13 @@
  */
 import { browser } from 'wxt/browser';
 import { t } from '../i18n';
-import { omniboxHits, omniboxSuggestion, pickedNode, searchRequestSetting } from '../omnibox';
+import {
+  OLD_SEARCH_REQUEST_KEY,
+  omniboxHits,
+  omniboxSuggestion,
+  pickedNode,
+  searchRequestSetting,
+} from '../omnibox';
 import { isFirefox } from '../platform';
 import { listOf } from '../tree/lists';
 import { isOpen } from '../tree/types';
@@ -12,6 +18,8 @@ import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 
 export function startOmnibox(bg: Background, actions: ReturnType<typeof createBrowserActions>) {
+  // A request an older version left on disk, perhaps typed in a private window.
+  void browser.storage.local.remove(OLD_SEARCH_REQUEST_KEY).catch(() => undefined);
   const omnibox = browser.omnibox;
   if (!omnibox) return;
   const { state, lists } = bg;

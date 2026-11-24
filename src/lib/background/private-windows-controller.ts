@@ -48,6 +48,39 @@ export function createPrivateWindowsController(
   const isPrivate = (windowId: number | undefined) =>
     windowId !== undefined && privateWindowIds.has(windowId);
 
+  // Their ids are kept in the session's memory too: an event that wakes the background
+  // (a private window closing, say) comes before anything else is known, and must still be
+  // recognized as private, for the diagnostic log and for "keep its tabs?".
+  const keepPrivateIds = () =>
+    void session?.set({ privateWindowIds: [...privateWindowIds] }).catch(() => undefined);
+  let idsKnown = false;
+  const idsLoaded: Promise<void> = (
+    session?.get('privateWindowIds') ?? Promise.resolve<Record<string, unknown>>({})
+  )
+    .then((stored) => {
+      const ids = stored.privateWindowIds;
+      if (!Array.isArray(ids)) return;
+      for (const id of ids) if (Number.isSafeInteger(id)) privateWindowIds.add(id as number);
+    })
+    // Not readable: only what is seen from now on is known.
+    .catch(() => undefined)
+    .finally(() => (idsKnown = true));
+
+  /**
+   * Runs `step` once the private windows saved before the background slept are known: at once
+   * when they are, else right after loading them, in the order of the calls.
+   */
+  function whenKnown(step: () => void): void {
+    if (idsKnown) step();
+    else void idsLoaded.then(step);
+  }
+
+  function notePrivate(windowId: number): void {
+    if (privateWindowIds.has(windowId)) return;
+    privateWindowIds.add(windowId);
+    keepPrivateIds();
+  }
+
   /**
    * Saved windows opened privately, by their private window: kept in memory only,
    * so that closing it can offer to update the entry instead of adding a second one.
@@ -68,53 +101,55 @@ export function createPrivateWindowsController(
 
   /** A window opened: private ones are noted. */
   function windowCreated(window: { id?: number; incognito: boolean }): void {
-    if (window.incognito && window.id !== undefined) privateWindowIds.add(window.id);
+    if (window.incognito && window.id !== undefined) notePrivate(window.id);
   }
 
   /** A tab of a private window showed up. */
   function tabSeen(tab: { windowId: number; incognito: boolean }): void {
-    if (tab.incognito) privateWindowIds.add(tab.windowId);
+    if (tab.incognito) notePrivate(tab.windowId);
   }
 
   /**
    * A private window closed: gone for good; only if so set, the tree window offers to
-   * keep its tabs. False if it was no private window.
+   * keep its tabs. False if it was no private window. Asked inside `whenKnown`.
    */
   function windowRemoved(windowId: number): boolean {
     if (!isPrivate(windowId)) return false;
-    const closed = privateWindowOf(windowId);
     privateWindowIds.delete(windowId);
+    keepPrivateIds();
+    const sourceId = privateSources.get(windowId);
+    privateSources.delete(windowId);
+    keepPrivateSources();
+    // In the queue: an event that woke the background comes before the tree is there.
     bg.commit.enqueue(() => {
+      const closed = privateWindowOf(windowId);
       // A window of a list kept in memory only goes at once. One of a saved list that
       // opens privately is closed like any other window: kept, after the grace.
       if (state.sync.privateWindowClosed(windowId) === undefined) {
         state.sync.windowRemoved(windowId);
         actions.finishClosingLater();
       }
+      // Opened from a saved window: offer to update that one, whatever the setting.
+      const source = sourceId === undefined ? undefined : state.sync.tree.get(sourceId);
+      const fromSaved = source?.type === 'window' && source.chromeWindowId === null;
+      if (closed && closed.tabs.length > 0 && fromSaved) {
+        toTreeWindow({
+          type: 'private-closed',
+          window: closed,
+          sourceId: source.id,
+          sourceTitle: actions.titleOf(source.id),
+        });
+      } else if (state.privateClose === 'ask' && closed && closed.tabs.length > 0) {
+        toTreeWindow({ type: 'private-closed', window: closed });
+      }
     });
-    // Opened from a saved window: offer to update that one, whatever the setting.
-    const sourceId = privateSources.get(windowId);
-    privateSources.delete(windowId);
-    keepPrivateSources();
-    const source = sourceId === undefined ? undefined : state.sync.tree.get(sourceId);
-    const fromSaved = source?.type === 'window' && source.chromeWindowId === null;
-    if (closed && closed.tabs.length > 0 && fromSaved) {
-      toTreeWindow({
-        type: 'private-closed',
-        window: closed,
-        sourceId: source.id,
-        sourceTitle: actions.titleOf(source.id),
-      });
-    } else if (state.privateClose === 'ask' && closed && closed.tabs.length > 0) {
-      toTreeWindow({ type: 'private-closed', window: closed });
-    }
     return true;
   }
 
   async function refreshPrivate(): Promise<void> {
     const all = await browser.windows.getAll().catch(() => []);
     for (const window of all) {
-      if (window.incognito && window.id !== undefined) privateWindowIds.add(window.id);
+      if (window.incognito && window.id !== undefined) notePrivate(window.id);
     }
   }
 
@@ -246,6 +281,7 @@ export function createPrivateWindowsController(
 
   return {
     isPrivate,
+    whenKnown,
     windowCreated,
     tabSeen,
     windowRemoved,

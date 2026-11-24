@@ -16,11 +16,32 @@
  * key before it sees the offer (the hash in the request), so that nobody in between can try
  * keys until the six digits match.
  */
+import { parseAs } from '../guards';
 import { fromBase64, toBase64 } from './format';
 
 export const JOIN_FOLDER = '_join';
 /** Requests older than this are left alone (and cleared away). */
 export const JOIN_MAX_AGE_MS = 30 * 60 * 1000;
+/** How far ahead of this device's clock a request may be stamped: clocks differ a little. */
+const JOIN_AHEAD_MS = 60 * 1000;
+
+/**
+ * Whether a join's folder is past its time and may be cleared away, for both kinds of join.
+ * `createdAt` is the time in its request; a request stamped further ahead than clocks differ
+ * would otherwise never expire. Without a readable request, `modified` (of the folder or the
+ * request file, if the storage location says) is its age. Without either the age is unknown:
+ * the folder may only have half arrived (a sync program can deliver the folder before its
+ * files), so it stays.
+ */
+export function joinExpired(
+  { createdAt, modified }: { createdAt?: number; modified?: number },
+  now: number,
+): boolean {
+  if (createdAt !== undefined) {
+    return now - createdAt > JOIN_MAX_AGE_MS || createdAt > now + JOIN_AHEAD_MS;
+  }
+  return modified !== undefined && now - modified > JOIN_MAX_AGE_MS;
+}
 
 export interface JoinRequest {
   id: string;
@@ -151,5 +172,31 @@ export async function openSecret(
     key,
     fromBase64(answer.data),
   );
-  return JSON.parse(new TextDecoder().decode(plain)) as JoinSecret;
+  const secret = parseAs(new TextDecoder().decode(plain), isJoinSecret);
+  if (!secret) throw new Error('not a join secret');
+  return secret;
+}
+
+const isJoinSecret = (value: unknown): value is JoinSecret =>
+  strings(value, 'key', 'keyCheck') &&
+  ['key', 'passphrase'].includes((value as Record<string, unknown>).encryption as string);
+
+/**
+ * The secret in an answer file, if it is one and was made for these keys; undefined for a
+ * damaged file or one made for other keys (someone else's, or written in between), so that
+ * the join goes on waiting for the right answer until its time is up.
+ */
+export async function secretOf(
+  text: string | undefined,
+  own: CryptoKeyPair,
+  offerPub: string,
+): Promise<JoinSecret | undefined> {
+  const answer = text ? parseAs(text, isJoinAnswer) : undefined;
+  if (!answer) return undefined;
+  try {
+    return await openSecret(own, offerPub, answer);
+  } catch {
+    // Not for these keys, or not a secret: not the answer this device waits for.
+    return undefined;
+  }
 }

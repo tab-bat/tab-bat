@@ -31,6 +31,7 @@ import {
   requestJoin,
   revealOf,
   type IncomingJoin,
+  type OutgoingJoin,
 } from './list-join';
 import { keyStore } from '../sync/keystore';
 import {
@@ -49,7 +50,7 @@ import {
   type Seal,
 } from '../lists/replica';
 import type { ListStatus } from '../settings';
-import { presenceDue, type Presence, type RoomMember } from '../shared/presence';
+import { openForNote, presenceDue, type Presence, type RoomMember } from '../shared/presence';
 import { openText, sealText } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
@@ -781,7 +782,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
         return false;
       };
-      const next = await followJoin(stores, join, fits, vault).catch(() => join);
+      // The offer noted is saved before this device shows its key.
+      const remember = async (noted: OutgoingJoin) => {
+        const all = await listJoinsSetting.getValue();
+        await listJoinsSetting.setValue(all.map((j) => (j.id === noted.id ? noted : j)));
+      };
+      const next = await followJoin(stores, join, { fits, remember, vault }).catch(() => join);
       if (next === 'done') {
         deps.log('list-joined', {});
         changed = true;
@@ -831,14 +837,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     self: Device,
     lists: ListInfo[],
   ) {
+    // Private windows and windows of private lists never go out, not even as an id.
+    const kept = new Set(
+      deps
+        .lists()
+        .filter((list) => list.private)
+        .map((list) => list.id),
+    );
     const open = await deps.inQueue((tree) =>
-      tree.root.children.filter((id) => {
-        const node = tree.get(id);
-        // Private windows never go out, not even as an id.
-        return (
-          node?.type === 'window' && node.chromeWindowId !== null && node.listId !== PRIVATE_LIST
-        );
-      }),
+      openForNote(
+        tree.root.children.map((id) => tree.get(id)),
+        (listId) => listId === PRIVATE_LIST || kept.has(listId),
+      ),
     );
     const now = Date.now();
     // Its own note, newer than this device last wrote it: another installation with the same

@@ -81,7 +81,9 @@ class FakeWindows {
   }
 }
 
-async function setup() {
+async function setup({
+  stored = Promise.resolve({}),
+}: { stored?: Promise<Record<string, unknown>> } = {}) {
   run++;
   const store = await TreeStore.open(`private-sink-${run}`);
   const browserModel = new FakeWindows();
@@ -161,7 +163,7 @@ async function setup() {
   };
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions, {
-    get: () => Promise.resolve({}),
+    get: (key) => stored.then((all) => (key in all ? { [key]: all[key] } : {})),
     set: (items) => {
       session.push(items);
       return Promise.resolve();
@@ -276,6 +278,55 @@ describe('private windows reach no sink', () => {
       }
     }
     expect(t.logged.some((entry) => entry.kind === 'tab-created')).toBe(true);
+  });
+
+  it('a navigation is logged without anything derived from the address, also in normal windows', async () => {
+    const t = await setup();
+    t.browserModel.open(1, false);
+    const tab = t.browserModel.addTab(1, 10, 'https://example.com/a');
+    t.events.windowCreated({ id: 1, incognito: false });
+    t.events.tabCreated(tab);
+    t.events.tabUpdated(10, { status: 'loading', url: 'https://example.com/a' }, tab);
+    t.events.tabUpdated(10, { status: 'loading', url: 'https://example.com/b' }, tab);
+    await t.settle();
+    const updates = t.logged.filter((entry) => entry.kind === 'tab-updated');
+    expect(updates).toHaveLength(2);
+    // Two addresses, the same entry: whoever gets the log cannot test it for an address.
+    expect(updates[0]).toEqual(updates[1]);
+    expect(updates[0]!.data).toEqual({ tab: 10, window: 1, urlChanged: true });
+  });
+
+  it('a private window closing while the background sleeps is still private in the log', async () => {
+    // What the session kept from before the background slept, read only a moment later.
+    let wake!: () => void;
+    const stored = new Promise<Record<string, unknown>>((resolve) => {
+      wake = () => resolve({ privateWindowIds: [2] });
+    });
+    const t = await setup({ stored });
+    // The events that woke it come first.
+    t.events.tabMoved(20, { windowId: 2, fromIndex: 1, toIndex: 0 });
+    t.events.tabAttached(21, { newWindowId: 2, newPosition: 0 });
+    t.events.groupChanged('group-removed')({ id: 7, windowId: 2 });
+    t.events.tabRemoved(20, { windowId: 2, isWindowClosing: true });
+    t.events.windowRemoved(2);
+    // A normal window's event in between is still noted, in its order.
+    t.events.tabRemoved(10, { windowId: 1, isWindowClosing: false });
+    wake();
+    await t.settle();
+    expect(t.logged.map((entry) => entry.kind)).toEqual(['tab-removed']);
+    expect(t.logged[0]!.data).toMatchObject({ tab: 10, window: 1 });
+    // Closed: it is no longer noted as private.
+    expect(t.privateWindows.isPrivate(2)).toBe(false);
+    expect(t.session.filter((items) => 'privateWindowIds' in items).at(-1)).toEqual({
+      privateWindowIds: [],
+    });
+  });
+
+  it('the ids of private windows are kept in the session, for when it wakes', async () => {
+    const t = await setup();
+    t.events.windowCreated({ id: 2, incognito: true });
+    t.events.windowCreated({ id: 3, incognito: false });
+    expect(t.session.at(-1)).toEqual({ privateWindowIds: [2] });
   });
 
   it('undo after the private window closed keeps its nested tabs out of every stored list', async () => {

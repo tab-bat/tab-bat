@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DiagnosticLog, describeNode, urlHash } from '../diagnostics';
+import { DiagnosticLog, describeNode } from '../diagnostics';
 import { TreeSync, type BrowserGroup, type BrowserTab, type BrowserWindow } from './sync';
 import { Tree } from './tree';
 import { ROOT_ID, type GroupNode, type TabNode, type TreeNode, type WindowNode } from './types';
@@ -301,8 +301,6 @@ describe('diagnostic log', () => {
     const described = describeNode(tabNode);
     expect(JSON.stringify(described)).not.toContain('example.com');
     expect(JSON.stringify(described)).not.toContain('Tab 10');
-    expect(described.url).toBe(urlHash('https://example.com/10'));
-    expect(urlHash('a')).not.toBe(urlHash('b'));
-    expect(urlHash('https://example.com/10')).toMatch(/^[0-9a-f]{8}$/);
+    expect(JSON.stringify(described)).not.toContain('url');
   });
 });

@@ -436,14 +436,14 @@ describe('requests to join', () => {
   const request = (name: string, createdAt: number) =>
     JSON.stringify({ id: name, commit: 'c', name, browser: 'Firefox', createdAt });
 
-  it('a notice once for each new request; old and broken ones are cleared away', async () => {
+  it('a notice once for each new request; old ones and those from the future are cleared away', async () => {
     start();
     await settle();
     const store = new MemoryStore();
     const at = (id: string) => `${folder}/${JOIN_FOLDER}/${id}`;
     store.files.set(`${at('new')}/request.json`, request('Laptop', NOW - 1000));
     store.files.set(`${at('old')}/request.json`, request('Old', NOW - JOIN_MAX_AGE_MS - 1));
-    store.files.set(`${at('broken')}/request.json`, '{"id":1}');
+    store.files.set(`${at('future')}/request.json`, request('Future', NOW + 10 * 60 * 60 * 1000));
     store.files.set(`${at('answered')}/request.json`, request('Done', NOW - 1000));
     store.files.set(`${at('answered')}/answer.json`, '{}');
     await lastDeps().noticeJoinRequests(store, folder);
@@ -458,6 +458,34 @@ describe('requests to join', () => {
     await lastDeps().noticeJoinRequests(store, folder);
     expect(onNotice).toHaveBeenCalledTimes(1);
     expect((await fakeBrowser.storage.session.get('noticedJoins')).noticedJoins).toEqual(['new']);
+  });
+
+  it('one that cannot be read goes only once it is known to be old', async () => {
+    start();
+    await settle();
+    // A storage location that knows when its files changed, as a local folder does.
+    const modified = new Map<string, number>();
+    const store = new MemoryStore();
+    const stat = store.stat.bind(store);
+    store.stat = async (path: string) => {
+      const entry = await stat(path);
+      return entry && modified.has(path) ? { ...entry, modified: modified.get(path)! } : entry;
+    };
+    const at = (id: string) => `${folder}/${JOIN_FOLDER}/${id}`;
+    // Damaged, or not arrived in full yet: of unknown age, recent, or old.
+    store.files.set(`${at('half')}/offer.json`, '{}');
+    store.files.set(`${at('unknown')}/request.json`, '{"id":1}');
+    store.files.set(`${at('recent')}/request.json`, '{"id":1}');
+    modified.set(`${at('recent')}/request.json`, NOW - 1000);
+    store.files.set(`${at('broken')}/request.json`, '{"id":1}');
+    modified.set(`${at('broken')}/request.json`, NOW - JOIN_MAX_AGE_MS - 1);
+    await lastDeps().noticeJoinRequests(store, folder);
+    expect(onNotice).not.toHaveBeenCalled();
+    expect([...store.files.keys()].sort()).toEqual([
+      `${at('half')}/offer.json`,
+      `${at('recent')}/request.json`,
+      `${at('unknown')}/request.json`,
+    ]);
   });
 
   it('a request without a name is shown by its browser', async () => {

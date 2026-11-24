@@ -26,8 +26,11 @@ async function holderKey(): Promise<CryptoKey> {
   return key;
 }
 
+/** Saving the join: nothing to do in most tests. */
+const remember = () => Promise.resolve();
+
 async function step(store: MemoryStore, join: OutgoingJoin): Promise<OutgoingJoin> {
-  const next = await followJoin([store], join);
+  const next = await followJoin([store], join, { remember });
   if (typeof next === 'string') throw new Error(next);
   return next;
 }
@@ -44,7 +47,7 @@ describe('joining a private list', () => {
     expect(shown?.code).toMatch(/^\d{3} \d{3}$/);
     expect(mine.code).toBe(shown?.code);
     await approveJoin([store], { ...theirs!, ...shown });
-    expect(await followJoin([store], mine)).toBe('done');
+    expect(await followJoin([store], mine, { remember })).toBe('done');
     const got = await loadListKey(LIST);
     expect(await exportRaw(got!)).toEqual(await exportRaw(key));
   });
@@ -71,7 +74,7 @@ describe('joining a private list', () => {
     const answer = JSON.parse(store.files.get(path(mine.id, 'answer.json'))!);
     const offer = JSON.parse(store.files.get(path(mine.id, 'offer.json'))!);
     await expect(openSecret(intruder, offer.pub, answer)).rejects.toThrow();
-    expect(await followJoin([store], mine)).toBe('done');
+    expect(await followJoin([store], mine, { remember })).toBe('done');
   });
 
   it('a foreign request: the codes differ, or no code shows at all', async () => {
@@ -123,8 +126,48 @@ describe('joining a private list', () => {
     await offerJoin([store], theirs!, 'Alt');
     mine = await step(store, mine);
     await approveJoin([store], { ...theirs!, ...(await revealOf([store], theirs!)) });
-    const next = await followJoin([store], mine, () => Promise.resolve(false));
+    const next = await followJoin([store], mine, {
+      fits: () => Promise.resolve(false),
+      remember,
+    });
     expect(next).not.toBe('done');
+  });
+
+  it('the offer seen is saved before the new device shows its key', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    const mine = await requestJoin([store], LIST, self);
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    const offerPub = JSON.parse(store.files.get(path(mine.id, 'offer.json'))!).pub;
+    const order: string[] = [];
+    const put = store.put.bind(store);
+    store.put = (file: string, text: string) => {
+      order.push(file.split('/').pop()!);
+      return put(file, text);
+    };
+    const saved: OutgoingJoin[] = [];
+    await followJoin([store], mine, {
+      remember: (join) => {
+        order.push('saved');
+        saved.push(join);
+        return Promise.resolve();
+      },
+    });
+    expect(order).toEqual(['saved', 'reveal.json']);
+    expect(saved).toEqual([{ ...mine, offerPub, from: 'Alt' }]);
+  });
+
+  it('when saving fails, the key is not shown', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    const mine = await requestJoin([store], LIST, self);
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    await expect(
+      followJoin([store], mine, { remember: () => Promise.reject(new Error('full')) }),
+    ).rejects.toThrow('full');
+    expect(store.files.has(path(mine.id, 'reveal.json'))).toBe(false);
   });
 });
 

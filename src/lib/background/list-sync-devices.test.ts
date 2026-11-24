@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { ListStatus } from '../settings';
-import { generateKey } from '../sync/format';
+import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID } from '../tree/types';
+import { ROOT_ID, type WindowNode } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
 
 const LIST = 'list-shared';
@@ -83,7 +83,7 @@ function setup({ secret = false } = {}) {
     },
     'w',
   );
-  return { a, b };
+  return { a, b, store };
 }
 
 describe('several devices in one test, each with its own databases', () => {
@@ -116,5 +116,21 @@ describe('several devices in one test, each with its own databases', () => {
     b.status.set(LIST, 'active');
     await b.round();
     expect([...b.tree.all()].some((n) => n.type === 'tab' && n.title === 'Hotel')).toBe(true);
+  });
+
+  it("the device's note does not name the open windows of a private list", async () => {
+    for (const secret of [false, true]) {
+      const { a, store } = setup({ secret });
+      if (secret) await a.keys.saveListKey(LIST, (await generateKey()).key);
+      a.tree.update<WindowNode>('w', { chromeWindowId: 5 });
+      await a.round();
+      // What anyone with the storage key reads (here there is none).
+      const note = JSON.parse(
+        await openText(undefined, store.files.get('devices/dev-A.json')!, {
+          context: 'presence|dev-A',
+        }),
+      );
+      expect(note.open, String(secret)).toEqual(secret ? [] : ['w']);
+    }
   });
 });

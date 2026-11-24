@@ -7,7 +7,7 @@
  * Everything here is pure: no browser, no server.
  */
 import { machineLabel } from '../sync/machine-label';
-import type { NodeId, TreeNode } from '../tree/types';
+import { MAIN_LIST, type NodeId, type TreeNode } from '../tree/types';
 import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
 
 /** What a member writes of itself. */
@@ -29,6 +29,26 @@ export interface RoomMember extends Presence {
   self: boolean;
   /** The places its note is in: which storages it uses. */
   places?: string[];
+}
+
+/**
+ * The windows a device's note names as open: open windows on the top level of `nodes`
+ * (the root's children, in order), except those of lists that are kept private (`keptPrivate`:
+ * the private windows and private lists). The note is sealed with the storage key only, which
+ * the devices without a private list's key have too, so its windows do not go out, not even as
+ * an id.
+ */
+export function openForNote(
+  topLevel: readonly (TreeNode | undefined)[],
+  keptPrivate: (listId: string) => boolean,
+): NodeId[] {
+  return topLevel.flatMap((node) =>
+    node?.type === 'window' &&
+    node.chromeWindowId !== null &&
+    !keptPrivate(node.listId ?? MAIN_LIST)
+      ? [node.id]
+      : [],
+  );
 }
 
 /**

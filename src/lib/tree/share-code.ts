@@ -7,7 +7,7 @@
 import { fromBase64, gunzipText, gzipText, toBase64 } from '../sync/format';
 import type { PastedItem } from './markdown';
 import { ROOT_ID, SECTION_COLORS, type NodeId, type TreeNode } from './types';
-import { openableUrl } from './openable';
+import { browserPageUrl, openableUrl } from './openable';
 
 const PREFIX = 'TBW1-';
 
@@ -88,9 +88,10 @@ function clean(raw: unknown): PastedItem | undefined {
   if (!kind || !KINDS.has(kind)) return undefined;
   const url = text(item.url);
   if (kind === 'tab' && !url) return undefined;
-  // Only addresses Tab-Bat would open by itself: by the scheme the browser reads,
-  // so that `java	script:` is found too.
-  if (url && !openableUrl(url)) return undefined;
+  // Only addresses Tab-Bat would open by itself, or the browser's own pages (which open
+  // through the placeholder page): by the scheme the browser reads, so that `java	script:`
+  // is found too.
+  if (url && !openableUrl(url) && !browserPageUrl(url)) return undefined;
   const color = text(item.color);
   const children = Array.isArray(item.children)
     ? item.children.flatMap((child) => clean(child) ?? [])

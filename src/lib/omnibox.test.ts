@@ -58,4 +58,15 @@ describe('the search from the address bar', () => {
     expect(freshSearch({ query: ' ', at: 0 }, 0)).toBe(false);
     expect(freshSearch(null, 0)).toBe(false);
   });
+
+  it('the request is kept in memory only, never on disk', async () => {
+    const { fakeBrowser } = await import('wxt/testing/fake-browser');
+    const { searchRequestSetting } = await import('./omnibox');
+    fakeBrowser.reset();
+    await searchRequestSetting.setValue({ query: 'typed in a private window', at: 1 });
+    expect(await fakeBrowser.storage.local.get(null)).toEqual({});
+    expect(await fakeBrowser.storage.session.get('searchRequest')).toEqual({
+      searchRequest: { query: 'typed in a private window', at: 1 },
+    });
+  });
 });

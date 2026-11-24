@@ -21,7 +21,9 @@
   import { connectedTargets, effectivePortableSettings, syncSetting } from '@/lib/settings';
   import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+  import { insecureUrl } from '@/lib/sync/insecure';
   import { WebDav } from '@/lib/sync/webdav';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
   import Section from './Section.svelte';
 
   /**
@@ -171,8 +173,21 @@
    * Takes over. The access to the WebDAV address is asked for first thing in the click:
    * browsers (Firefox strictly) allow it only right in it, not after a wait.
    */
-  function apply() {
+  async function apply() {
     const url = opened?.sync.url;
+    // As when connecting by hand: an address someone else may read along asks first. The
+    // click on the dialog's button lets the browser ask for access right after.
+    if (
+      url &&
+      insecureUrl(url) &&
+      !(await confirmAction({
+        title: t.options.insecureTitle,
+        text: t.options.insecureConfirm,
+        action: t.options.insecureAction,
+      }))
+    ) {
+      return;
+    }
     const permission = url
       ? browser.permissions.request({ origins: [WebDav.originOf(url)] }).catch(() => false)
       : Promise.resolve(true);
@@ -356,7 +371,7 @@
             class="btn"
             type="button"
             disabled={Boolean(incoming.access) && !opened}
-            onclick={apply}>{t.options.transferApply}</button
+            onclick={() => void apply()}>{t.options.transferApply}</button
           >
           <button class="btn" type="button" onclick={() => (incoming = undefined)}
             >{t.common.cancel}</button

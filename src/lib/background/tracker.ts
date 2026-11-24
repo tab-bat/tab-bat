@@ -6,7 +6,7 @@ import {
   scrubPrivate,
   cleanOldEntries,
   describeMessage,
-  describeNode,
+  describeTree,
   type DiagnosticEntry,
   type DiagnosticsFile,
 } from '../diagnostics';
@@ -59,7 +59,7 @@ import {
 } from '../settings';
 import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
 import { TreeStore } from '../storage/db';
-import { settleLists, topLevelIn } from '../tree/lists';
+import { listOf, settleLists, topLevelIn } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TreeNode } from '../tree/types';
 import {
@@ -77,6 +77,8 @@ import { browserWindows, ignoreGone } from './browser-io';
 import { Commit, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { startOmnibox } from './omnibox';
+import { fromOwnPage } from './own-sender';
+import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
 import type { ListActivity } from '../lists/usage';
 import { createListSync, type ListSync } from './list-sync';
@@ -679,9 +681,12 @@ export function startTracker(): void {
 
   // --- The settings page and the views ----------------------------------------------------
 
+  const ownPage = (sender: Browser.runtime.MessageSender | undefined) =>
+    fromOwnPage(sender, browser.runtime.id, ownOrigin());
+
   // The settings page sends single requests instead of keeping a connection.
   browser.runtime.onMessage.addListener((message: FromViewMessage, sender) => {
-    if (message?.type !== 'clear-all' || sender.id !== browser.runtime.id) return;
+    if (message?.type !== 'clear-all' || !ownPage(sender)) return;
     log('settings', { type: message.type });
     return new Promise<void>((resolve) => {
       enqueue(async () => {
@@ -697,7 +702,7 @@ export function startTracker(): void {
   // The settings page asks for a sync round right now, and manages the other
   // computers in the target: it gets an answer to each request.
   browser.runtime.onMessage.addListener((message: SettingsSyncMessage, sender) => {
-    if (sender.id !== browser.runtime.id) return;
+    if (!ownPage(sender)) return;
     // Needs the tree only, not the sync: after the start, in the queue.
     if (message?.type === 'export-all') {
       return answer(() => commit.inQueueAsync(() => sealedBackup()));
@@ -724,7 +729,7 @@ export function startTracker(): void {
   });
 
   browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== TREE_VIEW_PORT) return;
+    if (port.name !== TREE_VIEW_PORT || !ownPage(port.sender)) return;
     views.add(port);
     port.onDisconnect.addListener(() => views.delete(port));
     port.onMessage.addListener((message: FromViewMessage) => {
@@ -781,8 +786,11 @@ export function startTracker(): void {
       version: browser.runtime.getManifest().version,
       userAgent: navigator.userAgent,
       entries: diagnostics.all(),
-      // Nothing of private windows, not even their shape.
-      tree: commit.storableNodes(state.sync.tree.all()).map(describeNode),
+      // Nothing of private windows, not even their shape; private lists are left out too,
+      // since a bug report goes to people who do not have their key.
+      tree: describeTree(commit.storableNodes(state.sync.tree.all()), (node) =>
+        listsCtl.keptPrivate(listOf(state.sync.tree.map, node.id)),
+      ),
     };
   }
 }
