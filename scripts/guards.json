@@ -267,11 +267,7 @@
     "file": "src/lib/lists/event-log.ts",
     "pattern": "if (!isListId(listId)) throw new Error('not-a-list-id');",
     "mutation": "",
-    "tests": [
-      "src/lib/background/list-sync.test.ts",
-      "src/lib/guards.test.ts",
-      "src/lib/lists/replica.test.ts"
-    ]
+    "tests": ["src/lib/lists/event-log.test.ts", "src/lib/background/list-sync.test.ts"]
   },
   {
     "id": "path-parts-no-dots",
