@@ -1379,14 +1379,11 @@ export function createBrowserActions(bg: Background) {
         if (locked > 0) throw new Error(t.background.replaceLocked);
         const top = data.nodes.find((node) => node.id === ROOT_ID)?.children.length ?? 0;
         if (top === 0) throw new Error(t.background.replaceEmpty);
-        await clearAll();
       }
-      added = importBackup(
-        state.sync.tree,
-        data,
-        undefined,
-        await listsCtl.importTarget(data, target, sealed.keys),
-      );
+      // Before anything is deleted: this writes keys and lists and can fail.
+      const into = await listsCtl.importTarget(data, target, sealed.keys);
+      if (replace) await clearAll();
+      added = importBackup(state.sync.tree, data, undefined, into);
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error));
       return;

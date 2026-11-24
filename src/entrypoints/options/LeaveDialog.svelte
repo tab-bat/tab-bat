@@ -1,14 +1,11 @@
-<script module lang="ts">
+<script lang="ts">
   /**
    * Leaving a private list: asks whether to take a copy along as a file (sealed with a
    * passphrase, or in the clear when the user wants that) and shows the list's key, which
    * the automatic backups need.
    */
-  export type LeaveCopy = { mode: 'passphrase'; passphrase: string } | { mode: 'plain' | 'none' };
-</script>
-
-<script lang="ts">
   import { t } from '@/lib/i18n';
+  import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopy } from '@/lib/lists/leave';
 
   let { loadKey }: { loadKey: (listId: string) => Promise<string> } = $props();
 
@@ -24,7 +21,12 @@
   let resolve: ((copy: LeaveCopy | undefined) => void) | undefined;
 
   const mismatch = $derived(mode === 'passphrase' && again !== '' && passphrase !== again);
-  const ready = $derived(mode !== 'passphrase' || (passphrase !== '' && passphrase === again));
+  const tooShort = $derived(
+    mode === 'passphrase' && passphrase !== '' && !passphraseFits(passphrase),
+  );
+  const ready = $derived(
+    mode !== 'passphrase' || (passphraseFits(passphrase) && passphrase === again),
+  );
 
   /** Asks; undefined if cancelled. */
   export function open(list: { id: string; name: string }): Promise<LeaveCopy | undefined> {
@@ -94,8 +96,16 @@
         <div class="fields">
           <label>
             {t.options.leavePassphrase}
-            <input type="password" autocomplete="new-password" bind:value={passphrase} />
+            <input
+              type="password"
+              autocomplete="new-password"
+              minlength={LEAVE_PASSPHRASE_MIN}
+              bind:value={passphrase}
+            />
           </label>
+          <span class="hint" class:short={tooShort}
+            >{t.options.leavePassphraseMin(LEAVE_PASSPHRASE_MIN)}</span
+          >
           <label>
             {t.options.leavePassphraseAgain}
             <input type="password" autocomplete="new-password" bind:value={again} />
@@ -193,6 +203,10 @@
   .fields label {
     display: grid;
     gap: 0.15rem;
+  }
+
+  .hint.short {
+    color: var(--danger);
   }
 
   .warning {

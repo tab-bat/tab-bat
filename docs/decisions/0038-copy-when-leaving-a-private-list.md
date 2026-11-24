@@ -15,6 +15,7 @@ Status: accepted; supersedes the "Leave" part of [0020](0020-private-lists.md)
 - The copy holds only that list, under a new id. Imported, it becomes a new private list with a new key, so it never clashes with the list that goes on on the other devices.
 - The dialog shows the list's key to copy: the automatic backups (still sealed with it) need it.
 - The automatic backup before leaving stays as in 0020.
+- With a copy, the list goes only once the user confirms that the file is saved: a page cannot see whether the browser saved a download (cancelled "Save as", a full disk). The passphrase has at least 8 characters, and only an explicit "not encrypted" choice gives a copy in the clear. The file name does not name the list, since the download folder and history keep it in the clear.
 
 ## Rejected alternatives
 

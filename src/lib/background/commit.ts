@@ -8,7 +8,7 @@ import type { BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
-import type { TreeStore } from '../storage/db';
+import type { ParkedList, TreeStore } from '../storage/db';
 import { topLevelOf } from '../tree/lists';
 import { PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
@@ -120,6 +120,10 @@ export class Commit {
   /** The private list: never in the database, kept in the session's memory only. */
   readonly privateFilter: PrivateFilter;
   private sessionPrivate = '[]';
+  /** Waiting for the next successful save (`whenSaved`). */
+  private savedWaiters: (() => Promise<void> | void)[] = [];
+  /** What runs after backups (the download folder), one after another, outside the queue. */
+  private afterBackups: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: CommitDeps) {
     this.privateFilter = new PrivateFilter(deps.ephemeral ?? ((id) => id === PRIVATE_LIST));
@@ -131,8 +135,20 @@ export class Commit {
     return sync;
   }
 
+  /**
+   * Tells the views. A view that cannot be told (a port closing) never stops a save: the
+   * changes are taken from the tree by then and would be lost.
+   */
+  private tell(message: ToViewMessage): void {
+    try {
+      this.deps.broadcast(message);
+    } catch (error) {
+      this.deps.log('broadcast-error', { message: error instanceof Error ? error.name : 'error' });
+    }
+  }
+
   private notify(message: string, options?: { transient?: boolean }): void {
-    this.deps.broadcast(notice(message, options));
+    this.tell(notice(message, options));
   }
 
   private failed(error: unknown): void {
@@ -225,13 +241,64 @@ export class Commit {
     await this.deps.keepInSession?.(JSON.parse(text) as TreeNode[]);
   }
 
-  /** Takes the tree's changes and tells the views; for steps that save on their own. */
-  takeAndShow(): TreeChanges {
+  /**
+   * Saves the tree's changes together with a list going into (`park`) or out of (`unpark`)
+   * its own store, in one write. If that write fails, the changes are kept for the next
+   * write as with every save, `revert` puts the tree back as the database still has it (so
+   * that nothing is parked in memory only, or written without its parked list), and the
+   * error is said and thrown.
+   */
+  async saveWithParked(
+    park: ParkedList | undefined,
+    unpark: ListId | undefined,
+    revert: () => void = () => undefined,
+  ): Promise<void> {
     const sync = this.sync;
     sync.normalizeLists();
-    const changes = sync.tree.takeChanges();
-    this.deps.broadcast({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
-    return changes;
+    const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
+    try {
+      await this.deps.store().saveWithParked(this.storable(changes), park, unpark);
+    } catch (error) {
+      this.unsaved.keep(changes);
+      revert();
+      this.saveFailed(error);
+      this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
+      throw error;
+    }
+    this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
+    await this.savedOk();
+  }
+
+  /** A save went through: what waited for it runs, and a failure before is over. */
+  private async savedOk(): Promise<void> {
+    this.unsaved.clear();
+    if (this.saveFailing) {
+      this.saveFailing = false;
+      this.notify(t.background.saveRecovered, { transient: true });
+    }
+    const waiting = this.savedWaiters;
+    this.savedWaiters = [];
+    for (const work of waiting) {
+      await Promise.resolve()
+        .then(work)
+        .catch((error: unknown) => this.failed(error));
+    }
+  }
+
+  /** Kept, and written with the next change; said once, until it works again. */
+  private saveFailed(error: unknown): void {
+    this.deps.log('save-error', { message: error instanceof Error ? error.name : 'error' });
+    if (!this.saveFailing) this.notify(t.background.saveFailed(errorText(error)));
+    this.saveFailing = true;
+  }
+
+  /**
+   * Runs `work` once everything changed so far is in the database: now, or after the next
+   * write that succeeds. For markers that say something is saved.
+   */
+  async whenSaved(work: () => Promise<void> | void): Promise<void> {
+    if (this.saveFailing || this.unsaved.size > 0) this.savedWaiters.push(work);
+    else await work();
   }
 
   /** Saves what the last task changed, as a step if it is one, and makes a backup when due. */
@@ -247,24 +314,21 @@ export class Commit {
       steps.push({ ...rest, previous: changes.previous, lists: changes.lists });
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();
       if (kind === 'step') this.redoSteps.length = 0;
-      this.deps.broadcast(this.undoState());
     }
+    // Saved first, then the views are told: nothing between taking the changes and saving
+    // them may throw them away.
+    let ok = true;
     try {
       await this.saveChanges(changes);
-      this.unsaved.clear();
-      if (this.saveFailing) {
-        this.saveFailing = false;
-        this.notify(t.background.saveRecovered, { transient: true });
-      }
     } catch (error) {
-      // Kept, and written with the next change; said once, until it works again.
+      ok = false;
       this.unsaved.keep(changes);
-      this.deps.log('save-error', { message: error instanceof Error ? error.name : 'error' });
-      if (!this.saveFailing) this.notify(t.background.saveFailed(errorText(error)));
-      this.saveFailing = true;
+      this.saveFailed(error);
     }
-    this.deps.broadcast({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
-    if (this.saveFailing) return;
+    if (undoable) this.tell(this.undoState());
+    this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
+    if (!ok) return;
+    await this.savedOk();
     this.deps.saved?.();
     if (this.backupDue()) {
       try {
@@ -286,14 +350,48 @@ export class Commit {
     return due && now >= this.backupRetryAt;
   }
 
-  /** `pinned`: before something that deletes, kept for a month whatever comes. */
+  /**
+   * `pinned`: before something that deletes, kept for a month whatever comes. What follows
+   * a backup (the download folder, which may wait for the browser for minutes) runs outside
+   * the queue, so that browser events and actions do not wait for it.
+   */
   async backup({ pinned = false } = {}): Promise<void> {
-    // An empty tree is not worth keeping; the next change makes the first real backup.
-    if (this.sync.tree.root.children.length === 0) return;
     const data = await this.deps.backupData();
+    // An empty tree is not worth keeping; the next change makes the first real backup. Not
+    // empty if the backup has something: lists not loaded here are in it too.
+    const empty =
+      this.sync.tree.root.children.length === 0 &&
+      !data.nodes.some((node) => node.type !== 'root') &&
+      (data.sealed ?? []).length === 0;
+    if (empty) return;
     await this.deps.store().addBackup(data, this.deps.backupsKept(), { pinned });
     this.lastBackupAt = data.createdAt;
-    await this.deps.afterBackup?.(data);
+    const after = this.deps.afterBackup;
+    if (after) {
+      this.afterBackups = this.afterBackups
+        .then(() => after(data))
+        .catch((error: unknown) => this.failed(error));
+    }
+  }
+
+  /**
+   * Runs `work` (something that deletes) only once a pinned backup for it is stored: if the
+   * backup fails, nothing is deleted, and that is said.
+   */
+  async afterPinnedBackup<T>(work: () => Promise<T> | T): Promise<T | undefined> {
+    try {
+      await this.backup({ pinned: true });
+    } catch (error) {
+      this.deps.log('backup-error', { message: error instanceof Error ? error.name : 'error' });
+      this.notify(t.background.backupFailedNothingDeleted(errorText(error)));
+      return undefined;
+    }
+    return work();
+  }
+
+  /** Waits for what runs after the backups made so far (for tests). */
+  afterBackupsDone(): Promise<void> {
+    return this.afterBackups;
   }
 
   /** What `undo` would take back next and `redo` would do again. */
@@ -314,7 +412,7 @@ export class Commit {
   taken(kind: 'undo' | 'redo', step: UndoStep): void {
     const steps = kind === 'undo' ? this.undoSteps : this.redoSteps;
     if (steps.at(-1) === step) steps.pop();
-    this.deps.broadcast(this.undoState());
+    this.tell(this.undoState());
   }
 
   /**
@@ -325,6 +423,6 @@ export class Commit {
     if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;
     this.undoSteps.length = 0;
     this.redoSteps.length = 0;
-    this.deps.broadcast(this.undoState());
+    this.tell(this.undoState());
   }
 }

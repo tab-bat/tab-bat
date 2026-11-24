@@ -436,3 +436,122 @@ describe('lists controller: leaving a list during a sync round', () => {
     expect(t.ctl.lists.map((l) => l.id)).not.toContain(SECRET);
   });
 });
+
+describe('lists controller: making a private list public again', () => {
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: SECRET, name: 'Secret', private: true, openPrivately: true, archiveSize: 50 },
+  ];
+
+  it('closes its open private windows first, saved in it, so that nothing later goes public', async () => {
+    const t = await setup(lists);
+    await t.keys.saveListKey(SECRET, (await generateKey()).key);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'incognito', SECRET, 5);
+      addWindow(t.sync().tree, 'mine', MAIN_LIST, 6);
+    });
+    const answer = await t.ctl.handleMessage({
+      type: 'lists-private',
+      listId: SECRET,
+      private: false,
+    });
+    await t.settle();
+    expect(answer.ok).toBe(true);
+    expect(t.closed).toEqual([5]);
+    // Still in the list, saved: nothing lost, nothing open any more.
+    expect(t.sync().tree.get('incognito')).toMatchObject({ chromeWindowId: null, listId: SECRET });
+    expect(t.sync().tree.get('incognito-tab')).toMatchObject({ chromeTabId: null });
+    expect(t.ctl.privately(SECRET)).toBe(false);
+    expect(t.ctl.lists.find((l) => l.id === SECRET)?.openPrivately).toBeUndefined();
+  });
+});
+
+describe('lists controller: the copy taken along when leaving', () => {
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: SECRET, name: 'Secret', private: true, archiveSize: 50 },
+  ];
+
+  it('is in the clear only when asked for by name; a missing or short passphrase is refused', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'saved', SECRET, null));
+    await expect(
+      t.ctl.exportLeaving(SECRET, { mode: 'passphrase', passphrase: '' }),
+    ).rejects.toThrow();
+    await expect(
+      t.ctl.exportLeaving(SECRET, { mode: 'passphrase', passphrase: 'short' }),
+    ).rejects.toThrow();
+    const sealed = await t.ctl.exportLeaving(SECRET, {
+      mode: 'passphrase',
+      passphrase: 'long enough',
+    });
+    expect(JSON.stringify(sealed)).not.toContain('example.com/saved');
+    const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
+    expect(JSON.stringify(plain)).toContain('example.com/saved');
+  });
+});
+
+describe('lists controller: a failed write of a list going in or out of the tree', () => {
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: 'work', name: 'Work', archiveSize: 50 },
+  ];
+
+  it('unloading: the list stays in the tree and the database, said, and goes with the next try', async () => {
+    const t = await setup(lists);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'work-saved', 'work', null);
+      addWindow(t.sync().tree, 'mine', MAIN_LIST, null);
+    });
+    vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
+    t.values.status = { work: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    // Not parked in memory only: in the tree as in the database.
+    expect(t.ctl.parked.has('work')).toBe(false);
+    expect(t.sync().tree.get('work-saved')).toBeDefined();
+    expect(await t.store.loadParked()).toEqual([]);
+    expect((await t.stored()).has('work-saved')).toBe(true);
+    expect(t.messages.some((m) => m.type === 'notice')).toBe(true);
+    // Tried again: parked, out of the nodes, nothing lost.
+    t.ctl.statusChanged({ ...t.values.status });
+    await t.settle();
+    expect(t.ctl.parked.has('work')).toBe(true);
+    expect((await t.store.loadParked()).map((p) => p.listId)).toEqual(['work']);
+    expect((await t.stored()).has('work-saved')).toBe(false);
+  });
+
+  it('loading: the list stays parked here as in the database', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    t.values.status = { work: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
+    t.values.status = {};
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    expect(t.ctl.parked.has('work')).toBe(true);
+    expect(t.sync().tree.get('work-saved')).toBeUndefined();
+    expect((await t.store.loadParked()).map((p) => p.listId)).toEqual(['work']);
+    t.ctl.statusChanged({});
+    await t.settle();
+    expect(t.sync().tree.get('work-saved')).toBeDefined();
+    expect((await t.stored()).has('work-saved')).toBe(true);
+    expect(await t.store.loadParked()).toEqual([]);
+  });
+
+  it('deleting a list that is not loaded takes a backup, also when the tree here is empty', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    t.values.status = { work: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    expect(t.sync().tree.root.children).toEqual([]);
+    const before = (await t.store.listBackups()).length;
+    await t.step(() => t.ctl.deleteList('work'));
+    const backups = await t.store.listBackups();
+    expect(backups.length).toBe(before + 1);
+    expect(JSON.stringify(await t.store.getBackup(backups[0]!.id))).toContain('work-saved');
+  });
+});

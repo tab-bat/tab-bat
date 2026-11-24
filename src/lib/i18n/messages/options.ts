@@ -397,6 +397,11 @@ export default defineMessages({
     listLeaveConfirm: (name: string) =>
       `Leave “${name}” on this device? It goes from here with its key; your other devices that have it keep it. Back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
     listLeft: (name: string) => `You left “${name}” on this device.`,
+    listLeaveKept: (name: string) => `“${name}” stays on this device.`,
+    leaveSavedTitle: 'Is the copy saved?',
+    leaveSavedText: (name: string) =>
+      `Check that the file is in your download folder or where you saved it. Leave “${name}” only then: without the file, its key or another device that has it, the list cannot come back.`,
+    leaveSavedAction: 'File saved, leave now',
     listUnhide: 'Show again',
     listsHidden: (count: number) => `Hidden on this device (${count})`,
     listCopyKey: 'Copy',
@@ -405,9 +410,9 @@ export default defineMessages({
     listPrivateConfirm: (name: string) =>
       `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there. Older backups (here and in the storage locations) still hold it as it was until now.`,
     listNewKeyConfirm: (name: string) =>
-      `Give “${name}” a new key? On devices without the new key it is locked: their copy stays there, but nothing new reaches them. Older backups still hold it with the old key.`,
-    listPublicConfirm: (name: string) =>
-      `Make “${name}” public again? Every device with access to your storage location sees it then.`,
+      `Give “${name}” a new key? On devices without the new key it is locked: their copy stays there, but nothing new reaches them. Older backups still hold it with the old key, and this device forgets that key: write it down first (“Show key”) to open them later.`,
+    listPublicConfirm: (name: string, openPrivately: boolean) =>
+      `Make “${name}” public again? Every device with access to your storage location sees it then.${openPrivately ? ' Its open private windows close and stay in it, saved.' : ''}`,
     listEnterKey: 'Join a private list: invitation code or key',
     listEnterKeyHint:
       'With an invitation code (TBL-…) a device that has the list confirms; with the key (TBK-…) it works right away. The list appears after the next sync, read only at first.',
@@ -440,6 +445,7 @@ export default defineMessages({
     leavePassphrase: 'Passphrase',
     leavePassphraseAgain: 'Passphrase again',
     leavePassphraseMismatch: 'The two do not match.',
+    leavePassphraseMin: (min: number) => `At least ${min} characters.`,
     leaveCopyPlain: 'As a file, not encrypted',
     leaveCopyPlainWarning:
       'Not recommended: the entries of this private list then lie in the clear on the disk, readable for anyone who gets the file.',
@@ -953,6 +959,11 @@ export default defineMessages({
     listLeaveConfirm: (name: string) =>
       `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel; deine anderen Geräte, die sie haben, behalten sie. Zurück nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Ihre offenen Fenster bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listLeft: (name: string) => `Du hast „${name}“ auf diesem Gerät verlassen.`,
+    listLeaveKept: (name: string) => `„${name}“ bleibt auf diesem Gerät.`,
+    leaveSavedTitle: 'Ist die Kopie gespeichert?',
+    leaveSavedText: (name: string) =>
+      `Prüf, ob die Datei in deinem Download-Ordner liegt oder dort, wo du sie gespeichert hast. Verlass „${name}“ erst dann: Ohne die Datei, ihren Schlüssel oder ein anderes Gerät, das sie hat, kommt die Liste nicht zurück.`,
+    leaveSavedAction: 'Datei gespeichert, jetzt verlassen',
     listUnhide: 'Wieder einblenden',
     listsHidden: (count: number) => `Auf diesem Gerät ausgeblendet (${count})`,
     listCopyKey: 'Kopieren',
@@ -961,9 +972,9 @@ export default defineMessages({
     listPrivateConfirm: (name: string) =>
       `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.`,
     listNewKeyConfirm: (name: string) =>
-      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Ihre Kopie bleibt dort, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel.`,
-    listPublicConfirm: (name: string) =>
-      `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.`,
+      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Ihre Kopie bleibt dort, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
+    listPublicConfirm: (name: string, openPrivately: boolean) =>
+      `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Ihre offenen privaten Fenster werden geschlossen und bleiben gespeichert in ihr.' : ''}`,
     listEnterKey: 'Einer privaten Liste beitreten: Einladungscode oder Schlüssel',
     listEnterKeyHint:
       'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich, zunächst lesend.',
@@ -996,6 +1007,7 @@ export default defineMessages({
     leavePassphrase: 'Passphrase',
     leavePassphraseAgain: 'Passphrase wiederholen',
     leavePassphraseMismatch: 'Die beiden stimmen nicht überein.',
+    leavePassphraseMin: (min: number) => `Mindestens ${min} Zeichen.`,
     leaveCopyPlain: 'Als Datei, unverschlüsselt',
     leaveCopyPlainWarning:
       'Nicht empfohlen: Die Einträge dieser privaten Liste liegen dann im Klartext auf der Platte, lesbar für jeden, der an die Datei kommt.',

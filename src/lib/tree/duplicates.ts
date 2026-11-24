@@ -3,7 +3,16 @@
  * count as the same, which entry of a group to keep, and what goes.
  */
 import { windowLabel } from './labels';
-import { ROOT_ID, type NodeId, type TabNode, type TreeNode, type WindowNode } from './types';
+import {
+  isKeptWindow,
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+} from './types';
 import { lastUsedOf } from './cleanup';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
@@ -38,6 +47,11 @@ export interface DuplicateTab {
   windowId: NodeId;
   windowLabel: string;
   open: boolean;
+  /**
+   * In a window that stays: a saved one, or a kept (named or favourite) one. An open
+   * unnamed window goes to the archive when it closes, and the archive empties itself.
+   */
+  stays: boolean;
   /** A note or a favourite mark: something the user put there on purpose. */
   marked: boolean;
   lastUsed?: number;
@@ -52,11 +66,17 @@ export interface DuplicateGroup {
 }
 
 /**
- * The entry to keep: open before saved, marked (note, favourite) before not, then the one
+ * The entry to keep: one that stays when its window closes before one that does not (keep
+ * when in doubt), then open before saved, marked (note, favourite) before not, then the one
  * used last, then the first in the tree.
  */
 export function suggestKeep(tabs: readonly DuplicateTab[]): NodeId {
-  const rank = (tab: DuplicateTab) => [tab.open ? 1 : 0, tab.marked ? 1 : 0, tab.lastUsed ?? -1];
+  const rank = (tab: DuplicateTab) => [
+    tab.stays ? 1 : 0,
+    tab.open ? 1 : 0,
+    tab.marked ? 1 : 0,
+    tab.lastUsed ?? -1,
+  ];
   let best = tabs[0]!;
   for (const tab of tabs.slice(1)) {
     const [a, b] = [rank(tab), rank(best)];
@@ -67,15 +87,23 @@ export function suggestKeep(tabs: readonly DuplicateTab[]): NodeId {
 }
 
 /**
- * The groups of tabs with the same address, in the order of their first entry in the tree.
- * Archived windows do not count: the archive empties itself.
+ * The groups of tabs with the same address within one list, in the order of their first
+ * entry in the tree. Archived windows do not count: the archive empties itself. Neither do
+ * the private windows: kept nowhere, they would be suggested to keep over a saved entry.
+ * Lists are compared each on its own, so that clean-up never removes an entry of one list
+ * (a shared or private one) because another list has the address.
  */
 export function findDuplicates(nodes: Nodes, options: DuplicateOptions): DuplicateGroup[] {
   const byKey = new Map<string, DuplicateTab[]>();
   for (const windowId of nodes.get(ROOT_ID)?.children ?? []) {
     const window = nodes.get(windowId);
     if (window?.type !== 'window' || window.archivedAt !== undefined) continue;
+    const listId = window.listId ?? MAIN_LIST;
+    if (listId === PRIVATE_LIST) continue;
     const label = windowLabel(nodes, window as WindowNode);
+    // A saved window stays as it is; an open one only if it is kept when closed.
+    const stays =
+      (window as WindowNode).chromeWindowId === null || isKeptWindow(window as WindowNode);
     // One step after another (no recursion), in tree order.
     const stack = [...window.children].reverse();
     while (stack.length > 0) {
@@ -84,14 +112,16 @@ export function findDuplicates(nodes: Nodes, options: DuplicateOptions): Duplica
       stack.push(...[...node.children].reverse());
       if (node.type !== 'tab' || node.url === '') continue;
       const tab = node as TabNode;
-      const key = sameAddressKey(tab.url, options);
+      const key = `${listId}|${sameAddressKey(tab.url, options)}`;
+      const open = tab.chromeTabId !== null;
       const entry: DuplicateTab = {
         id: tab.id,
         title: tab.title,
         url: tab.url,
         windowId: window.id,
         windowLabel: label,
-        open: tab.chromeTabId !== null,
+        open,
+        stays,
         marked: Boolean(tab.note) || tab.favoriteAt !== undefined,
         lastUsed: lastUsedOf(tab),
       };

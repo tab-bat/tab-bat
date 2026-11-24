@@ -26,10 +26,22 @@ const window = (id: number, tabs: number[], incognito = false): BrowserWindow =>
 });
 
 /** A commit around a real tree and a real database (fake-indexeddb). */
-async function setup({ failSaves = 0, failBackups = 0 } = {}) {
+async function setup({
+  failSaves = 0,
+  failBackups = 0,
+  failBroadcasts = 0,
+  afterBackup,
+}: {
+  failSaves?: number;
+  failBackups?: number;
+  /** Telling the views throws this many times (a port closing). */
+  failBroadcasts?: number;
+  afterBackup?: (data: BackupData) => Promise<void>;
+} = {}) {
   const real = await TreeStore.open(`commit-test-${++dbCount}`);
   let savesToFail = failSaves;
   let backupsToFail = failBackups;
+  let broadcastsToFail = failBroadcasts;
   const store = {
     save: (changes: Parameters<TreeStore['save']>[0]) => {
       if (savesToFail > 0) {
@@ -56,11 +68,18 @@ async function setup({ failSaves = 0, failBackups = 0 } = {}) {
   const commit: Commit = new Commit({
     store: () => store,
     sync: () => sync,
-    broadcast: (message) => messages.push(message),
+    broadcast: (message) => {
+      if (broadcastsToFail > 0) {
+        broadcastsToFail--;
+        throw new Error('Attempting to use a disconnected port object');
+      }
+      messages.push(message);
+    },
     now: () => clock.now,
     log: (kind, data) => logged.push({ kind, data }),
     backupData: () =>
       Promise.resolve(createBackup(commit.storableNodes(sync.tree.all()), clock.now)),
+    ...(afterBackup ? { afterBackup } : {}),
     backupsKept: () => 20,
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
@@ -349,6 +368,37 @@ describe('Commit: saving fails', () => {
     expect(commit.latest('undo')?.label).toBe('step');
   });
 
+  it('a view that cannot be told loses no change: the step is saved all the same', async () => {
+    const { sync, run, stored, commit } = await setup({ failBroadcasts: 1 });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'step' };
+    });
+    // The database has what the tree has.
+    expect([...(await stored()).keys()].sort()).toEqual(
+      [...sync.tree.all()].map((node) => node.id).sort(),
+    );
+    expect(commit.latest('undo')?.label).toBe('step');
+  });
+
+  it('runs what waits for a save only once a save went through', async () => {
+    // The first write fails, and so does its retry after the waiting task.
+    const { commit, sync, run } = await setup({ failSaves: 2 });
+    const marked: string[] = [];
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => commit.whenSaved(() => void marked.push('seen')));
+    expect(marked).toEqual([]);
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(marked).toEqual(['seen']);
+    // With nothing failing, at once.
+    await run(() => commit.whenSaved(() => void marked.push('again')));
+    expect(marked).toEqual(['seen', 'again']);
+  });
+
   it('makes no backup while saving fails', async () => {
     const { sync, run, backups } = await setup({ failSaves: 1 });
     await run(() => {
@@ -401,6 +451,38 @@ describe('Commit: backups when due', () => {
       sync.syncWindow(window(1, [10, 11, 12]));
     });
     expect(await backups()).toHaveLength(1);
+  });
+
+  it('what follows a backup (the download folder) does not hold the queue', async () => {
+    let release: () => void = () => undefined;
+    const stalled = new Promise<void>((resolve) => (release = resolve));
+    const { sync, run, stored, commit } = await setup({ afterBackup: () => stalled });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    // The next task ran and was saved although the download has not finished.
+    await run(() => {
+      sync.syncWindow(window(2, [20]));
+    });
+    expect((await stored()).has(sync.tree.childrenOf(ROOT_ID)[1]!.id)).toBe(true);
+    release();
+    await commit.afterBackupsDone();
+  });
+
+  it('deletes after a pinned backup, and not at all if that backup fails', async () => {
+    // The automatic backup with the first change fails, and so does the one before deleting.
+    const { commit, sync, run, store, notices } = await setup({ failBackups: 2 });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    const deleted: string[] = [];
+    expect(await commit.afterPinnedBackup(() => deleted.push('first'))).toBeUndefined();
+    expect(deleted).toEqual([]);
+    expect(notices().at(-1)).toContain('Nothing was deleted');
+    expect(await commit.afterPinnedBackup(() => deleted.push('second'))).toBe(1);
+    expect(deleted).toEqual(['second']);
+    const [info] = await store.listBackups();
+    expect(info?.pinnedUntil).toBeDefined();
   });
 });
 
