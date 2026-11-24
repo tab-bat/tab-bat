@@ -337,6 +337,8 @@ export interface SyncStatus {
 export interface PlaceStatus {
   lastSync?: number;
   lastBackup?: number;
+  /** The server only: the live connection was refused several times in a row. */
+  liveRefused?: boolean;
 }
 
 export const syncStatusSetting = storage.defineItem<SyncStatus>('local:syncStatus', {
