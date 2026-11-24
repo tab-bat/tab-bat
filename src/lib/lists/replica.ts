@@ -20,6 +20,7 @@ import {
   type SharedNode,
 } from '../shared/crdt';
 import type { Tree } from '../tree/tree';
+import { topLevelIn } from '../tree/lists';
 import { isOpen, type ListId, type NodeId } from '../tree/types';
 import type { EventLog, LogCursor, Pack } from './event-log';
 import { listTree, listView, mergeList } from './list-tree';
@@ -366,9 +367,24 @@ export interface Exchanged {
 /**
  * Brings the shared state into the tree (when something came in) and takes what is
  * different here as events into the state; they still have to be `push`ed.
+ *
+ * `loadedNow`: the list was switched on here since the last round. If the tree then has
+ * nothing of it while the record knows entries, the list is not in the tree yet (a record
+ * from before it left this device): it is taken in whole, not sent as emptied here.
  */
-export function exchange(record: ListRecord, tree: Tree, clock: Clock, pulled: boolean): Exchanged {
+export function exchange(
+  record: ListRecord,
+  tree: Tree,
+  clock: Clock,
+  pulled: boolean,
+  loadedNow = false,
+): Exchanged {
   let applied: Applied | undefined;
+  if (loadedNow && record.known.size > 0 && topLevelIn(tree.map, record.listId).length === 0) {
+    record.known = new Map();
+    record.pending = [];
+    record.fresh = true;
+  }
   if (pulled || record.fresh) {
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     const sub = listTree(tree, record.listId);

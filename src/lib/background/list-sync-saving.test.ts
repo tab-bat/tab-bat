@@ -109,7 +109,10 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
     status,
     deleted,
     lists: () => known,
+    setLists: (next: ListInfo[]) => (known = next),
     records: recordStore(namespace),
+    /** Forgets a list's record as leaving the list does, through the list sync. */
+    forget: (id: string) => sync.forget(id),
     /** A change by the user, through the queue. */
     edit: (step: (tree: Tree) => void) => commit.inQueue(step),
     round: (places: ListPlace[]) =>
@@ -231,5 +234,83 @@ describe('the list record is stored only once the tree is', () => {
     expect(a.stored.has('w2')).toBe(true);
     expect((await a.records.load(LIST))!.known.has('w2')).toBe(true);
     expect((await sentBy(store, 'A')).filter((e) => e.deleted)).toEqual([]);
+  });
+});
+
+describe('a list that leaves this device and comes back while the background runs', () => {
+  const OTHER: ListInfo = { id: 'other', name: 'Other' };
+
+  /**
+   * A's list is out; it goes from A (`leave`, or during a round when `leave` sets
+   * `whileReading`), comes back read only (its description is still out there) and is
+   * switched on again: nothing goes out as deleted, and its entries are back.
+   */
+  async function leftAndBack(
+    leave: (a: Device, hook: { whileReading?: () => void }) => Promise<void>,
+  ) {
+    const store = new MemoryStore();
+    const log = new FileLog(store);
+    const hook: { whileReading?: () => void } = {};
+    const place: ListPlace = {
+      id: 'folder',
+      store,
+      log: {
+        ...log,
+        read: async (listId, cursor) => {
+          const read = await log.read(listId, cursor);
+          const step = hook.whileReading;
+          delete hook.whileReading;
+          step?.();
+          return read;
+        },
+        append: (...args) => log.append(...args),
+        lastSeq: (...args) => log.lastSeq(...args),
+        clear: (...args) => log.clear(...args),
+        writeSnapshot: (...args) => log.writeSnapshot(...args),
+        readSnapshots: (...args) => log.readSnapshots(...args),
+        prune: (...args) => log.prune(...args),
+      },
+    };
+    const a = device('A', [{ id: LIST, name: 'Holiday' }, OTHER]);
+    await a.edit((tree) => addWindow(tree, 'w', 'Hotel'));
+    await a.round([place]);
+    await leave(a, hook);
+    if (hook.whileReading) await a.round([place]);
+    expect(a.lists().map((l) => l.id)).toEqual(['other']);
+    expect(a.tree().get('w')).toBeUndefined();
+    await a.round([place]);
+    expect(a.lists().map((l) => l.id)).toContain(LIST);
+    expect(a.status.get(LIST)).toBe('passive');
+    a.status.set(LIST, 'active');
+    await a.round([place]);
+    expect((await sentBy(store, 'A')).filter((e) => e.deleted)).toEqual([]);
+    expect(title(a, 'w-tab')).toBe('Hotel');
+  }
+
+  it('left: its record goes from memory too', async () => {
+    await leftAndBack(async (a) => {
+      await a.edit((tree) => tree.remove('w'));
+      a.setLists([OTHER]);
+      // As leaving does, through the list sync.
+      await a.forget(LIST);
+    });
+  });
+
+  it('deleted while a round runs: its record goes from memory too', async () => {
+    await leftAndBack(async (a, hook) => {
+      hook.whileReading = () => {
+        a.setLists([OTHER]);
+        a.tree().remove('w');
+      };
+    });
+  });
+
+  it('a record forgotten only in the database: switched on again, the list is not taken as emptied', async () => {
+    await leftAndBack(async (a) => {
+      await a.edit((tree) => tree.remove('w'));
+      a.setLists([OTHER]);
+      // Not through the list sync: its memory still has the record.
+      await a.records.forget(LIST);
+    });
   });
 });

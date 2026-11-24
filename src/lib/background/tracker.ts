@@ -80,6 +80,7 @@ import { fromOwnPage } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
 import type { ListActivity } from '../lists/usage';
+import { recordStore } from '../lists/record-store';
 import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -317,6 +318,8 @@ export function startTracker(): void {
     closeWindow: (windowId) => ignoreGone(browser.windows.remove(windowId)),
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     joins: () => listJoins,
+    // The list sync keeps records in memory too: both forgotten, once it is there.
+    records: { forget: (id) => (listJoins ?? recordStore()).forget(id) },
     syncNow: () => void state.syncEngine?.now(),
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));

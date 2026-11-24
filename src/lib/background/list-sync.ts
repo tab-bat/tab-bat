@@ -145,6 +145,8 @@ export interface ListSync {
   activity(): Promise<ListActivity[]>;
   /** Takes a device's note out of the places (an old device). */
   removeDevice(id: string): Promise<void>;
+  /** Forgets a list's record (the list left this device), in the database and in memory. */
+  forget(id: ListId): Promise<void>;
   /** The lists to listen to, also one this device asked to join. */
   ids(): ListId[];
   /** Joining a private list with an invitation code, and answering such requests. */
@@ -195,6 +197,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let lastSelf: Device | undefined;
   /** The storage key of the last round, for removing a device between rounds. */
   let lastKey: CryptoKey | undefined;
+
+  /**
+   * Forgets a list's record here, in the database and in memory: one kept in memory would
+   * come back with the list (joined again, or arrived again in the same lifetime of the
+   * background), and its `known` would send every entry as deleted here.
+   */
+  async function forget(id: ListId): Promise<void> {
+    records.delete(id);
+    await recordDb.forget(id);
+  }
 
   async function record(id: ListId, member: string, places: ListPlace[]): Promise<ListRecord> {
     let found = records.get(id) ?? (await recordDb.load(id));
@@ -530,8 +542,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         continue;
       }
       deps.onDeletedElsewhere?.(name, metas.get(id)?.deletedBy);
-      await recordDb.forget(id);
-      records.delete(id);
+      await forget(id);
       passive.delete(id);
     }
     // A list made while deleting (a new one in place of the last) is kept, too.
@@ -594,8 +605,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const meta of merged.write) {
       await writeMeta(meta, places);
       if (meta.deletedAt !== undefined) {
-        await recordDb.forget(meta.id);
-        records.delete(meta.id);
+        await forget(meta.id);
       }
     }
     // A place that missed a description (away then, or set up later) gets the newest one,
@@ -675,7 +685,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const ready = places.filter((place) => !current.clearPending?.includes(place.id));
       const active = status === 'active';
       // Loaded again: what came in meanwhile goes into the tree.
-      if (active && !current.active) current.fresh = true;
+      const loadedNow = active && !current.active;
+      if (loadedNow) current.fresh = true;
       current.active = active;
       const clock = clockFor(current);
       const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
@@ -716,11 +727,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // As read, before it meets the tree: kept if the tree cannot be saved.
         const unexchanged = structuredClone(current);
         const { value: result, saved } = await deps.inQueueSaved((tree) =>
-          stillHere() ? exchange(current, tree, clock, pulled) : undefined,
+          stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
         );
         if (!result) {
           deps.log('list-round-skipped', { list: list.id });
-          if (!deps.lists().some((l) => l.id === list.id)) await recordDb.forget(list.id);
+          if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
           continue;
         }
         const { applied, events } = result;
@@ -779,7 +790,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       }
       // Left or deleted meanwhile: its record goes, it is not written back.
       if (!deps.lists().some((l) => l.id === list.id)) {
-        await recordDb.forget(list.id);
+        await forget(list.id);
         continue;
       }
       await recordDb.save(current);
@@ -1079,6 +1090,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }),
       ),
     removeDevice,
+    forget,
     ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
     join: async (code) => {
       const listId = listOfInvite(code);

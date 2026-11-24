@@ -38,6 +38,7 @@ Mistakes that already happened in Tab-Bat, each with the rule that keeps it from
 - **A stamp from a clock that is ahead, capped only when read.** A setting from a device a day ahead counted as "now" in every round and undid each later change elsewhere; "keep (for all devices)" stamped with this device's now stayed older than a deletion from the future. Write a capped stamp back, and make a decision newer than what it answers, not just "now".
 - **Waiting for devices that never deliver.** Tidying up waited for a snapshot from every device with a note, also those that do not read the list (not loaded, no key): events grew for good. Wait only for those that can deliver.
 - **Two writers of one setting.** The settings page wrote the whole lists array from its own copy; a list that had just arrived was missing from it and would read as deleted here. One writer (the background, by message) for shared state.
+- **A record forgotten in the database, kept in memory.** Leaving a list forgot its record only in the database; the round's copy in memory came back with the list and sent every entry as deleted. Forget through one function that clears every copy.
 - **Forgetting a list whose deletion failed.** A deletion from elsewhere that failed here (the backup before it) was swallowed; the round still dropped the list and its record, and its entries went into another list, a private list's into a normal one. Drop a list's record and description only after the local deletion succeeded; otherwise keep it as it is and try again.
 
 ## Private data
