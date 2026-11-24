@@ -23,8 +23,8 @@ function device(name: string, place: ListPlace, lists: ListInfo[], namespace: st
     inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
     lists: () => known,
-    setLists: (next) => {
-      known = next;
+    editLists: (change) => {
+      known = change(known);
       return Promise.resolve();
     },
     statusOf: (id) => status.get(id) ?? 'active',

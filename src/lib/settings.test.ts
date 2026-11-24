@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  editValue,
   MAX_ARCHIVE_SIZE,
   MAX_BACKUPS_KEPT,
   parseArchiveSize,
@@ -8,6 +9,7 @@ import {
   syncSetting,
   syncTargets,
   UNLIMITED_ARCHIVE,
+  type StoredValue,
 } from './settings';
 
 describe('parseArchiveSize', () => {
@@ -70,5 +72,50 @@ describe('syncActive', () => {
     expect(syncActive(local)).toBe(true);
     expect(syncActive({ ...local, webdav: false })).toBe(true);
     expect(syncActive({ ...local, local: false })).toBe(false);
+  });
+});
+
+describe('editValue', () => {
+  /** A stored value whose reads take a moment, as the browser's storage does. */
+  function slowValue<T>(start: T) {
+    let value = start;
+    let writes = 0;
+    const item: StoredValue<T> = {
+      getValue: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return value;
+      },
+      setValue: async (next) => {
+        writes++;
+        value = next;
+      },
+    };
+    return { item, value: () => value, writes: () => writes };
+  }
+
+  it('edits started together each see what the one before wrote: none is lost', async () => {
+    const stored = slowValue<string[]>([]);
+    await Promise.all([
+      editValue(stored.item, (now) => [...now, 'a']),
+      editValue(stored.item, (now) => [...now, 'b']),
+      editValue(stored.item, (now) => [...now, 'c']),
+    ]);
+    expect(stored.value()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a change that gives the value back unchanged writes nothing', async () => {
+    const stored = slowValue<string[]>(['a']);
+    expect(await editValue(stored.item, (now) => now)).toEqual(['a']);
+    expect(stored.writes()).toBe(0);
+  });
+
+  it('a change that throws fails its caller only; the next edit runs', async () => {
+    const stored = slowValue<string[]>([]);
+    const failing = editValue(stored.item, () => {
+      throw new Error('not-ready');
+    });
+    const next = editValue(stored.item, (now) => [...now, 'b']);
+    await expect(failing).rejects.toThrow('not-ready');
+    await expect(next).resolves.toEqual(['b']);
   });
 });

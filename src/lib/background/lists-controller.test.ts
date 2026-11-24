@@ -68,13 +68,18 @@ async function setup(lists: ListInfo[]) {
   const later = (step: () => void) => void Promise.resolve().then(step);
   const settings: ListSettings = {
     lists: () => Promise.resolve(values.lists),
-    setLists: (next) => {
+    editLists: (change) => {
+      const next = change(values.lists);
+      // As the storage: a value given back unchanged is not written, and not reported.
+      if (next === values.lists) return Promise.resolve();
       values.lists = next;
       if (values.reportLists) later(() => ctl.listsChanged(next));
       return Promise.resolve();
     },
     status: () => Promise.resolve(values.status),
-    setStatus: (next) => {
+    editStatus: (change) => {
+      const next = change(values.status);
+      if (next === values.status) return Promise.resolve();
       values.status = next;
       later(() => ctl.statusChanged(next));
       return Promise.resolve();
@@ -328,7 +333,7 @@ describe('lists controller: the lists written only by the background', () => {
     const t = await setup(two);
     // A list arrives from elsewhere; the page still shows only the two before.
     const arrived: ListInfo = { id: 'arrived', name: 'From elsewhere', updatedAt: 5 };
-    await t.ctl.setLists([...t.ctl.lists, arrived]);
+    await t.ctl.editLists((now) => [...now, arrived]);
     await t.settle();
     const reply = await t.ctl.handleMessage({
       type: 'lists-edit',
@@ -352,6 +357,75 @@ describe('lists controller: the lists written only by the background', () => {
     const kept = t.ctl.lists.find((l) => l.id === 'other')!;
     expect(kept.updatedAt).toBeGreaterThan(deletedAt);
     expect(await listDeletionAsksSetting.getValue()).toEqual([]);
+  });
+});
+
+describe('lists controller: changes made on the lists as they are, not as read before an await', () => {
+  const two: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50, updatedAt: 1 },
+    { id: 'other', name: 'Other', archiveSize: 50, updatedAt: 1 },
+  ];
+  const arrived: ListInfo = {
+    id: 'arrived',
+    name: 'From elsewhere',
+    archiveSize: 50,
+    updatedAt: 5,
+  };
+
+  /** Runs `meanwhile` once, while the next backup is taken, then takes it. */
+  function duringBackup(t: Awaited<ReturnType<typeof setup>>, meanwhile: () => Promise<void>) {
+    const backup = t.commit.backup.bind(t.commit);
+    vi.spyOn(t.commit, 'backup').mockImplementationOnce(async (options) => {
+      await meanwhile();
+      return backup(options);
+    });
+  }
+
+  it('a list that arrives while a deletion takes its backup stays', async () => {
+    const t = await setup(two);
+    duringBackup(t, () => t.ctl.editLists((now) => [...now, arrived]));
+    await t.step(() => t.ctl.deleteList('other'));
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'arrived']);
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'arrived']);
+  });
+
+  it('the last list deleted while another arrives: no empty list in its place', async () => {
+    const t = await setup([two[0]!]);
+    duringBackup(t, () => t.ctl.editLists((now) => [...now, arrived]));
+    await t.step(() => t.ctl.deleteList(MAIN_LIST, { replaceLast: true }));
+    expect(t.values.lists.map((l) => l.id)).toEqual(['arrived']);
+  });
+
+  it('a list renamed while it is made private keeps its new name', async () => {
+    const t = await setup(two);
+    const save = t.keys.saveListKey.bind(t.keys);
+    vi.spyOn(t.keys, 'saveListKey').mockImplementationOnce(async (id, key) => {
+      await t.ctl.editLists((now) =>
+        now.map((l) => (l.id === 'other' ? { ...l, name: 'Renamed', updatedAt: 2 } : l)),
+      );
+      return save(id, key);
+    });
+    await t.step(() => t.ctl.makePrivate('other', true));
+    expect(t.values.lists.find((l) => l.id === 'other')).toMatchObject({
+      name: 'Renamed',
+      private: true,
+    });
+  });
+
+  it('a list that arrives while a smaller archive from the settings page takes its backup stays', async () => {
+    const t = await setup(two);
+    duringBackup(t, () => t.ctl.editLists((now) => [...now, arrived]));
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-edit',
+      edit: { kind: 'archive', listId: 'other', size: 10 },
+    });
+    expect(reply.ok).toBe(true);
+    await t.settle();
+    expect(t.values.lists.map((l) => [l.id, l.archiveSize])).toEqual([
+      [MAIN_LIST, 50],
+      ['other', 10],
+      ['arrived', 50],
+    ]);
   });
 });
 
@@ -445,7 +519,7 @@ describe('lists controller: leaving a list during a sync round', () => {
       inQueueSaved: (step) => t.commit.inQueueSaved(step),
       follow: () => undefined,
       lists: () => t.ctl.lists,
-      setLists: (value) => t.ctl.setLists(value),
+      editLists: (change) => t.ctl.editLists(change),
       statusOf: (id) => t.ctl.statusOf(id),
       setStatus: (id, value) => t.ctl.setStatus(id, value),
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
@@ -557,7 +631,7 @@ describe('lists controller: making a private list public again', () => {
         addWindow(t.sync().tree, 'mine', MAIN_LIST, 6);
       });
       // As the sync hands the lists over after a round.
-      await t.ctl.setLists(t.ctl.lists.map((l) => (l.id === SECRET ? change(l) : l)));
+      await t.ctl.editLists((now) => now.map((l) => (l.id === SECRET ? change(l) : l)));
       await t.settle();
       expectClosedSaved(t);
     });
@@ -566,8 +640,8 @@ describe('lists controller: making a private list public again', () => {
   it('a list that keeps opening privately keeps its windows open', async () => {
     const t = await setup(lists);
     await t.step(async () => addWindow(t.sync().tree, 'incognito', SECRET, 5));
-    await t.ctl.setLists(
-      t.ctl.lists.map((l) => (l.id === SECRET ? { ...l, name: 'Renamed', updatedAt: 5 } : l)),
+    await t.ctl.editLists((now) =>
+      now.map((l) => (l.id === SECRET ? { ...l, name: 'Renamed', updatedAt: 5 } : l)),
     );
     await t.ctl.handleMessage({
       type: 'lists-edit',
@@ -666,7 +740,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
       inQueueSaved: (step) => t.commit.inQueueSaved(step),
       follow: () => undefined,
       lists: () => t.ctl.lists,
-      setLists: (value) => t.ctl.setLists(value),
+      editLists: (change) => t.ctl.editLists(change),
       statusOf: (id) => t.ctl.statusOf(id),
       setStatus: (id, value) => t.ctl.setStatus(id, value),
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
@@ -737,7 +811,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
       { id: PRIVATE_LIST, name: 'Reading list', archiveSize: 50 },
     ]);
     expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
-    await t.ctl.setLists([
+    await t.ctl.editLists(() => [
       { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
       { id: PRIVATE_LIST, name: 'Reading list', archiveSize: 50 },
     ]);
@@ -794,7 +868,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
       inQueueSaved: (step) => t.commit.inQueueSaved(step),
       follow: () => undefined,
       lists,
-      setLists: (value) => t.ctl.setLists(value),
+      editLists: (change) => t.ctl.editLists(change),
       statusOf: (id) => t.ctl.statusOf(id),
       setStatus: (id, value) => t.ctl.setStatus(id, value),
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
@@ -935,7 +1009,7 @@ describe('lists controller: a smaller archive', () => {
   it('from another device: a pinned backup first, then the oldest go, as one step to undo', async () => {
     const t = await setup(one);
     await withArchive(t, 5);
-    await t.ctl.setLists([{ ...one[0]!, archiveSize: 2, updatedAt: 2 }]);
+    await t.ctl.editLists(() => [{ ...one[0]!, archiveSize: 2, updatedAt: 2 }]);
     await t.settle();
     expect(archived(t)).toEqual(['w4', 'w5']);
     expect(await pinnedBackups(t)).toHaveLength(1);
@@ -946,7 +1020,7 @@ describe('lists controller: a smaller archive', () => {
     const t = await setup(one);
     await withArchive(t, 5);
     vi.spyOn(t.store, 'addBackup').mockRejectedValue(new Error('quota'));
-    await t.ctl.setLists([{ ...one[0]!, archiveSize: 2, updatedAt: 2 }]);
+    await t.ctl.editLists(() => [{ ...one[0]!, archiveSize: 2, updatedAt: 2 }]);
     await t.settle();
     expect(archived(t)).toHaveLength(5);
     // Back to the size before, newer than the change from elsewhere, so that it goes out.
@@ -960,7 +1034,7 @@ describe('lists controller: a smaller archive', () => {
     const t = await setup([{ ...one[0]!, archiveSize: 2 }]);
     // More than the size, as after undoing a smaller archive.
     await withArchive(t, 5);
-    await t.ctl.setLists([{ ...one[0]!, archiveSize: 2, name: 'Renamed', updatedAt: 2 }]);
+    await t.ctl.editLists(() => [{ ...one[0]!, archiveSize: 2, name: 'Renamed', updatedAt: 2 }]);
     await t.settle();
     expect(archived(t)).toHaveLength(5);
   });

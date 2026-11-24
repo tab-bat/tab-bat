@@ -54,3 +54,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0048 | [Changes made here go into the state before what came from elsewhere](0048-changes-here-before-changes-from-elsewhere.md)              |
 | 0049 | [Sync stays inside a list and inside a time bound](0049-sync-stays-inside-a-list-and-a-time-bound.md)                                  |
 | 0050 | [The archive never deletes what the user kept; a smaller archive needs a backup here](0050-the-archive-never-deletes-what-was-kept.md) |
+| 0051 | [Shared state changes by edits, never by writing back a copy](0051-shared-state-changes-by-edits.md)                                   |

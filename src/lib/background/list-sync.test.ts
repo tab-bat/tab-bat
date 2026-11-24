@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore } from '../lists/event-log';
-import { loadRecord } from '../lists/record-store';
+import { recordDb } from '../lists/record-store';
 import type { RoomEvent } from '../shared/crdt';
 import type { ListStatus } from '../settings';
 import { generateKey, openText, sealText } from '../sync/format';
@@ -74,8 +74,8 @@ function setup({ secret = false } = {}) {
     },
     follow: () => undefined,
     lists: () => lists,
-    setLists: (next) => {
-      lists = next;
+    editLists: (change) => {
+      lists = change(lists);
       return Promise.resolve();
     },
     statusOf: (id) => status.get(id) ?? 'active',
@@ -144,14 +144,25 @@ describe('a list parked or left during a round', () => {
   it('a list left during a round leaves no record behind', async () => {
     const a = setup();
     await a.sync.round([a.place], undefined, device);
-    expect(await loadRecord(LIST)).toBeDefined();
+    expect(await recordDb().load(LIST)).toBeDefined();
     a.whileReading(() => {
       a.setLists([{ id: 'other', name: 'Other' }]);
       a.tree.remove('w');
     });
     await a.sync.round([a.place], undefined, device);
     expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
-    expect(await loadRecord(LIST)).toBeUndefined();
+    expect(await recordDb().load(LIST)).toBeUndefined();
+  });
+
+  it('a record forgotten while the round works on it is not stored again by the round', async () => {
+    const a = setup();
+    await a.sync.round([a.place], undefined, device);
+    expect(await recordDb().load(LIST)).toBeDefined();
+    // Forgotten (as when the list leaves this device) while the round reads; the round
+    // goes on with its copy, and stores nothing of it.
+    a.whileReading(() => void a.sync.forget(LIST));
+    await a.sync.round([a.place], undefined, device);
+    expect(await recordDb().load(LIST)).toBeUndefined();
   });
 });
 

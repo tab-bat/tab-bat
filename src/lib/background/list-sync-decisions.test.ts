@@ -57,8 +57,8 @@ function device(name: string, lists: ListInfo[] = []) {
     inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
     lists: () => known,
-    setLists: (next) => {
-      known = next;
+    editLists: (change) => {
+      known = change(known);
       return Promise.resolve();
     },
     statusOf: (id) => status.get(id) ?? 'active',
@@ -156,8 +156,7 @@ const hasTab = (d: ReturnType<typeof device>, title: string) =>
   [...d.tree.all()].some((n) => n.type === 'tab' && n.title === title);
 
 /** A private list of device A, out in the place, and device B on the same place. */
-async function privateOnA() {
-  const store = new MemoryStore();
+async function privateOnA(store = new MemoryStore()) {
   const place = placeOn(store);
   const a = device('A', [{ id: LIST, name: 'Secret', private: true }]);
   withTab(a);
@@ -847,6 +846,75 @@ describe('joining a private list through the list sync', () => {
     await b.as(() => b.sync.cancelJoin(outgoing!.id));
     expect(await b.as(() => listJoinsSetting.getValue())).toEqual([]);
     expect([...store.files.keys()].some((p) => p.includes('/join/'))).toBe(false);
+  });
+
+  /**
+   * A place that runs a step once, right after a round read a join's files (`file`: one of
+   * them): the round goes on with what it read.
+   */
+  class JoinHooked extends MemoryStore {
+    onJoin: (() => Promise<void>) | undefined;
+    file = '';
+    private async hook(path: string) {
+      const step = this.onJoin;
+      if (!step || !path.includes('/join/') || !path.endsWith(this.file)) return;
+      this.onJoin = undefined;
+      await step();
+    }
+    override async get(path: string) {
+      const read = await super.get(path);
+      await this.hook(path);
+      return read;
+    }
+    override async list(path: string) {
+      const read = await super.list(path);
+      await this.hook(path);
+      return read;
+    }
+  }
+
+  it('a join cancelled while a round follows it stays cancelled', async () => {
+    const store = new JoinHooked();
+    const { place, b } = await privateOnA(store);
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    const [outgoing] = await b.as(() => listJoinsSetting.getValue());
+    // The round reads the join's files; the user cancels it right then.
+    store.onJoin = () => b.sync.cancelJoin(outgoing!.id);
+    await b.round([place]);
+    expect(store.onJoin).toBeUndefined();
+    expect(await b.as(() => listJoinsSetting.getValue())).toEqual([]);
+  });
+
+  it('a join asked for while a round follows the others is kept', async () => {
+    const store = new JoinHooked();
+    const { place, b } = await privateOnA(store);
+    const OTHER_LIST = '66666666-7777-8888-9999-000000000000';
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    store.onJoin = () => b.sync.join(inviteCode(OTHER_LIST));
+    await b.round([place]);
+    expect(store.onJoin).toBeUndefined();
+    const joins = await b.as(() => listJoinsSetting.getValue());
+    expect(joins.map((j) => j.listId).sort()).toEqual([LIST, OTHER_LIST].sort());
+  });
+
+  it('a request rejected while a round reads it does not come back', async () => {
+    const store = new JoinHooked();
+    const { place, a, b } = await privateOnA(store);
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    await a.round([place]);
+    const [request] = await a.as(() => listRequestsSetting.getValue());
+    // Offered, and the new device showed its key: the next round reads it, and the user
+    // rejects the request right then.
+    await a.as(() => a.sync.checkJoin(request!.id));
+    await b.round([place]);
+    store.file = '/reveal.json';
+    store.onJoin = () => a.sync.rejectJoin(request!.id);
+    await a.round([place]);
+    expect(store.onJoin).toBeUndefined();
+    expect(await a.as(() => listRequestsSetting.getValue())).toEqual([]);
   });
 
   it('refuses what is no invitation, and joining before any place is known', async () => {

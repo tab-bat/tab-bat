@@ -14,6 +14,7 @@ import { recordStore } from '../lists/record-store';
 import { listsAfterRound, mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
 import type { ListActivity } from '../lists/usage';
 import {
+  editValue,
   lastWriteSetting,
   listJoinsSetting,
   listKeyWrongSetting,
@@ -82,7 +83,11 @@ export interface ListSyncDeps {
   /** What came in for open windows and what to close (deleted elsewhere). */
   follow: (applied: Applied) => void;
   lists: () => ListInfo[];
-  setLists: (lists: ListInfo[]) => Promise<void>;
+  /**
+   * Changes the lists as they are at that moment (never writes back a copy read earlier):
+   * what changed here while a round awaited stays.
+   */
+  editLists: (change: (now: ListInfo[]) => ListInfo[]) => Promise<void>;
   statusOf: (id: ListId) => ListStatus;
   setStatus: (id: ListId, status: ListStatus) => Promise<void>;
   /**
@@ -171,9 +176,10 @@ const secretPath = (id: ListId) => `${listFolder(id)}/secret.json`;
 const devicePath = (id: string) => `devices/${id}.json`;
 
 export function createListSync(deps: ListSyncDeps): ListSync {
-  const recordDb = recordStore(deps.namespace);
+  // The lists' records, in memory and in the database: changed only by edits, forgotten in
+  // one step for both.
+  const records = recordStore(deps.namespace);
   const vault = keyStore(deps.namespace);
-  const records = new Map<ListId, ListRecord>();
   /** Places that failed in the last round, with why: the others went on. */
   let placeErrors = new Map<string, string>();
   /** Lists that failed in the last round, with why. */
@@ -210,24 +216,29 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * come back with the list (joined again, or arrived again in the same lifetime of the
    * background), and its `known` would send every entry as deleted here.
    */
-  async function forget(id: ListId): Promise<void> {
-    records.delete(id);
-    await recordDb.forget(id);
+  function forget(id: ListId): Promise<void> {
+    return records.forget(id);
   }
 
-  async function record(id: ListId, member: string, places: ListPlace[]): Promise<ListRecord> {
-    let found = records.get(id) ?? (await recordDb.load(id));
-    if (!found) {
-      found = newListRecord(id, member);
+  function record(id: ListId, member: string, places: ListPlace[]): Promise<ListRecord> {
+    return records.take(id, async () => {
+      const made = newListRecord(id, member);
       // Back on a device that wrote to this list before: going on with its numbers. What
       // those packs hold is not in this new record's state: they are read like any others.
       for (const place of places) {
-        found.seq = Math.max(found.seq, await place.log.lastSeq(id, member).catch(() => 0));
+        made.seq = Math.max(made.seq, await place.log.lastSeq(id, member).catch(() => 0));
       }
-      if (found.seq > 0) found.ownBefore = found.seq;
-    }
-    records.set(id, found);
-    return found;
+      if (made.seq > 0) made.ownBefore = made.seq;
+      return made;
+    });
+  }
+
+  /**
+   * Stores what a round did to a list's record, as long as it is still the record held for
+   * the list: forgotten meanwhile (the list left), it stays forgotten.
+   */
+  function store(worked: ListRecord, as: ListRecord = worked): Promise<unknown> {
+    return records.edit(worked.listId, (now) => (now === worked ? as : undefined));
   }
 
   /**
@@ -422,7 +433,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // Not now: the next round tries again.
       }
     }
-    await recordDb.save(current);
+    await store(current);
   }
 
   /** Whether a text has the form of a sealed file (as opposed to a damaged one). */
@@ -492,7 +503,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
 
     // The first list has the same id on every device: before it goes out the first time, it
     // gets one of its own and the device's name, so that devices do not mix their lists.
-    if (deps.lists().some((l) => l.id === MAIN_LIST) && !(await recordDb.load(MAIN_LIST))) {
+    if (
+      deps.lists().some((l) => l.id === MAIN_LIST) &&
+      !(await records.ids()).includes(MAIN_LIST)
+    ) {
       const to = crypto.randomUUID();
       await deps.renameList(MAIN_LIST, to, device);
       deps.log('lists-first-renamed', {});
@@ -500,7 +514,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
 
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven } = await readMetas(places, key);
-    const synced = new Set(await recordDb.ids());
+    const synced = new Set(await records.ids());
     const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
     // In use here: changed here lately, or with open windows. Deleted elsewhere, such
     // a list is kept and the user asked. Only asked of lists with a deletion mark.
@@ -509,7 +523,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const list of deps.lists()) {
       if (deps.statusOf(list.id) !== 'active') continue;
       if (metas.get(list.id)?.deletedAt === undefined) continue;
-      const record = records.get(list.id) ?? (await recordDb.load(list.id));
+      const record = await records.load(list.id);
       const own = record ? lastChange(record.state, record.member) : undefined;
       // Changes made since the last round are not in the record yet: they count too.
       const pending = async () =>
@@ -559,11 +573,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // private, deleted or made here while the round awaited stays as the user left it (a
     // new one in place of the last, too).
     const deletedHere = new Set(merged.deleteHere.filter((id) => !notDeleted.has(id)));
-    const current = deps.lists();
-    const listsNow = listsAfterRound(current, local, merged.lists, deletedHere);
-    if (JSON.stringify(listsNow) !== JSON.stringify(current)) {
-      await deps.setLists(listsNow);
-    }
+    await deps.editLists((current) => listsAfterRound(current, local, merged.lists, deletedHere));
     // What the rest of the round works on: the lists it merged, as they are here now.
     const mergedIds = new Set(merged.lists.map((list) => list.id));
     const roundLists = deps.lists().filter((list) => mergedIds.has(list.id));
@@ -670,7 +680,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         await clearWhatIsDue(current, places, list, key);
       }
       await restart(current, sealWith(listKey));
-      await recordDb.save(current);
+      await store(current);
       if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);
       deps.log('list-rekeyed', { here: rekeyed.has(list.id) });
     }
@@ -790,17 +800,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             // `known`, a stop now would leave the old tree beside it, and the next round would
             // send what came from elsewhere as deleted here.
             unexchanged.fresh = true;
-            records.set(list.id, unexchanged);
-            await recordDb.save(unexchanged);
+            await store(current, unexchanged);
             deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
             continue;
           }
           // Noted before it goes out, and again after: a stop in between loses no number.
-          await recordDb.save(current);
+          await store(current);
           try {
             await push(current, ready, seal, events, configured, placeError);
           } finally {
-            await recordDb.save(current);
+            await store(current);
           }
           changed ||= pulled || events.length > 0;
         } else if (pulled || !passive.has(list.id)) {
@@ -841,12 +850,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           await forget(list.id);
           continue;
         }
-        await recordDb.save(current);
+        await store(current);
       } catch (error) {
         // One list that cannot be synced (something in its state or a step that throws) stops
         // only itself: the other lists, the device notes and the joins go on. Its record is
         // taken again as saved, so that the next round tries it from there.
-        records.delete(list.id);
+        records.drop(list.id);
         listErrors.set(list.id, error instanceof Error ? error.message : String(error));
         deps.log('list-error', {
           list: list.id.slice(0, 8),
@@ -875,7 +884,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   async function joins(places: ListPlace[], lists: ListInfo[]): Promise<boolean> {
     const stores = places.map((place) => place.store);
     let changed = false;
-    const outgoing = [];
+    /** What this round made of each join it followed: the join as it stands, or gone. */
+    const followed = new Map<string, OutgoingJoin | null>();
     for (const join of await listJoinsSetting.getValue()) {
       // The key is kept only if it opens the list's description.
       const fits = async (key: CryptoKey) => {
@@ -887,43 +897,62 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       };
       // The offer noted is saved before this device shows its key.
       const remember = async (noted: OutgoingJoin) => {
-        const all = await listJoinsSetting.getValue();
-        await listJoinsSetting.setValue(all.map((j) => (j.id === noted.id ? noted : j)));
+        await editValue(listJoinsSetting, (all) => all.map((j) => (j.id === noted.id ? noted : j)));
       };
       const next = await followJoin(stores, join, { fits, remember, vault }).catch(() => join);
       if (next === 'done') {
         deps.log('list-joined', {});
         changed = true;
+        followed.set(join.id, null);
         continue;
       }
-      if (next === 'expired') continue;
-      outgoing.push(next);
+      if (next === 'expired') {
+        followed.set(join.id, null);
+        continue;
+      }
+      followed.set(join.id, next);
     }
-    // Confirmed by the user while this round ran: kept, not written over.
-    const confirmedNow = new Set(
-      (await listJoinsSetting.getValue()).filter((j) => j.confirmed).map((j) => j.id),
-    );
-    const kept = outgoing.map((join) => (confirmedNow.has(join.id) ? confirmListJoin(join) : join));
+    // Applied to the joins as they are now: one asked for, cancelled or confirmed by the user
+    // while this round ran stays as the user left it.
+    const kept = await editValue(listJoinsSetting, (now) => {
+      const next = now.flatMap((join) => {
+        if (!followed.has(join.id)) return [join];
+        const done = followed.get(join.id);
+        if (!done) return [];
+        return [join.confirmed ? confirmListJoin(done) : done];
+      });
+      return JSON.stringify(next) === JSON.stringify(now) ? now : next;
+    });
     joinIds = kept.map((join) => join.listId);
-    await listJoinsSetting.setValue(kept);
     const own = lists.filter((list) => list.private).map((list) => list.id);
     const found = await findRequests(stores, own, vault);
     const before = await listRequestsSetting.getValue();
-    const incoming = [];
+    /** Codes shown by the devices this one offered to, read this round. */
+    const revealed = new Map<string, Partial<IncomingJoin>>();
     for (const join of found) {
       const known = before.find((b) => b.id === join.id);
       if (!known) deps.onJoinRequest(`${join.name} · ${join.browser}`, join.listId);
-      // What this device noted first counts, not what the place says now.
-      let now: IncomingJoin = known ? { ...join, ...known } : join;
+      const now: IncomingJoin = known ? { ...join, ...known } : join;
       if (now.offered && !now.code) {
         const shown = await revealOf(stores, now, vault).catch(() => undefined);
-        if (shown) now = { ...now, ...shown };
+        if (shown) revealed.set(join.id, shown);
       }
-      incoming.push(now);
     }
-    if (JSON.stringify(incoming) !== JSON.stringify(before)) {
-      await listRequestsSetting.setValue(incoming);
-    }
+    // Applied to the requests as they are now: one offered to, approved or rejected while
+    // this round read stays as the user left it.
+    await editValue(listRequestsSetting, (current) => {
+      const next = found.flatMap((join) => {
+        const known = current.find((b) => b.id === join.id);
+        // Answered meanwhile: not taken in again from the place.
+        if (!known && before.some((b) => b.id === join.id)) return [];
+        // What this device noted first counts, not what the place says now.
+        let value: IncomingJoin = known ? { ...join, ...known } : join;
+        const shown = revealed.get(join.id);
+        if (shown && value.offered && !value.code) value = { ...value, ...shown };
+        return [value];
+      });
+      return JSON.stringify(next) === JSON.stringify(current) ? current : next;
+    });
     return changed;
   }
 
@@ -1072,14 +1101,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (back.length > 0 || learned) {
       // Merged with the setting as it is now: a removal clicked while the notes were read
       // stays.
-      const current = { ...(await removedDevicesSetting.getValue()) };
-      for (const [id, upTo] of Object.entries(removed)) {
-        if (upTo > (current[id] ?? -Infinity)) current[id] = upTo;
-      }
-      for (const id of back) {
-        if (found.get(id)!.seenAt > (current[id] ?? -Infinity)) delete current[id];
-      }
-      await removedDevicesSetting.setValue(current);
+      await editValue(removedDevicesSetting, (now) => {
+        const current = { ...now };
+        for (const [id, upTo] of Object.entries(removed)) {
+          if (upTo > (current[id] ?? -Infinity)) current[id] = upTo;
+        }
+        for (const id of back) {
+          if (found.get(id)!.seenAt > (current[id] ?? -Infinity)) delete current[id];
+        }
+        return current;
+      });
     }
     devices = [...found.values()].sort(
       (a, b) => Number(b.self) - Number(a.self) || b.seenAt - a.seenAt,
@@ -1118,11 +1149,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // clock here says.
     const upTo = devices.find((device) => device.member === id)?.seenAt ?? Date.now();
     // Nothing more comes from it: its packs are no longer waited for.
-    const removed = await removedDevicesSetting.getValue();
-    await removedDevicesSetting.setValue({
+    await editValue(removedDevicesSetting, (removed) => ({
       ...removed,
       [id]: Math.max(removed[id] ?? -Infinity, upTo),
-    });
+    }));
     // Each place on its own: one that fails does not keep the others from it.
     for (const place of lastPlaces) await finishRemoval(place, id, upTo, lastKey);
     for (const notes of notesByPlace.values()) notes.delete(id);
@@ -1141,7 +1171,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     activity: async () =>
       Promise.all(
         deps.lists().map(async (list) => {
-          const record = records.get(list.id) ?? (await recordDb.load(list.id));
+          const record = await records.load(list.id);
           const last = record ? lastChange(record.state) : undefined;
           return {
             listId: list.id,
@@ -1160,40 +1190,37 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (lastPlaces.length === 0 || !self) throw new Error('no-place');
       const join = await requestJoin(stores(), listId, self, vault);
       joinIds = [...joinIds, listId];
-      await listJoinsSetting.setValue([...(await listJoinsSetting.getValue()), join]);
+      await editValue(listJoinsSetting, (joins) => [...joins, join]);
     },
     cancelJoin: async (id) => {
-      const joins = await listJoinsSetting.getValue();
-      const join = joins.find((j) => j.id === id);
+      const join = (await listJoinsSetting.getValue()).find((j) => j.id === id);
       if (join) await dropJoin(stores(), join.listId, id, vault);
-      await listJoinsSetting.setValue(joins.filter((j) => j.id !== id));
+      // The joins as they are after dropping it: a round may have changed them meanwhile.
+      await editValue(listJoinsSetting, (joins) => joins.filter((j) => j.id !== id));
     },
     confirmJoin: async (id) => {
-      const joins = await listJoinsSetting.getValue();
-      const join = joins.find((j) => j.id === id);
-      if (!join?.code) throw new Error('not-ready');
-      await listJoinsSetting.setValue(joins.map((j) => (j.id === id ? confirmListJoin(j) : j)));
+      await editValue(listJoinsSetting, (joins) => {
+        if (!joins.find((j) => j.id === id)?.code) throw new Error('not-ready');
+        return joins.map((j) => (j.id === id ? confirmListJoin(j) : j));
+      });
     },
     checkJoin: async (id) => {
       const join = await incoming(id);
       await offerJoin(stores(), join, lastSelf?.name ?? '', vault);
       // The code follows once the new device showed its key (next rounds).
-      const all = await listRequestsSetting.getValue();
-      await listRequestsSetting.setValue(
+      await editValue(listRequestsSetting, (all) =>
         all.map((j) => (j.id === id ? { ...j, offered: true } : j)),
       );
     },
     approveJoin: async (id) => {
       await approveJoin(stores(), await incoming(id), vault);
-      const all = await listRequestsSetting.getValue();
-      await listRequestsSetting.setValue(all.filter((j) => j.id !== id));
+      await editValue(listRequestsSetting, (all) => all.filter((j) => j.id !== id));
       deps.log('list-join-approved', {});
     },
     rejectJoin: async (id) => {
       const join = await incoming(id);
       await dropJoin(stores(), join.listId, id, vault);
-      const all = await listRequestsSetting.getValue();
-      await listRequestsSetting.setValue(all.filter((j) => j.id !== id));
+      await editValue(listRequestsSetting, (all) => all.filter((j) => j.id !== id));
     },
   };
 }

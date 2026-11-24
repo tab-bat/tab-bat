@@ -67,8 +67,8 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
       inQueueSaved: (step) => commit.inQueueSaved(step),
       follow: () => undefined,
       lists: () => known,
-      setLists: (next) => {
-        known = next;
+      editLists: (change) => {
+        known = change(known);
         return Promise.resolve();
       },
       statusOf: (id) => status.get(id) ?? 'active',

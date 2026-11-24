@@ -13,6 +13,7 @@ import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lis
 import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
 import {
+  editValue,
   listDeletionAsksSetting,
   collapsedListsSetting,
   defaultListSetting,
@@ -26,7 +27,7 @@ import type { ParkedList, TreeStore } from '../storage/db';
 import { codeFromBytes, exportRaw, generateKey, keyFromCode } from '../sync/format';
 import { keyStore, type KeyStore } from '../sync/keystore';
 import {
-  editLists,
+  editLists as editedLists,
   groupLists,
   listOf,
   opensPrivately,
@@ -53,12 +54,23 @@ import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
 
-/** The settings the lists live in; in a test, plain values. */
+/** A change of the lists as they are at that moment. */
+export type ListsChange = (now: ListInfo[]) => ListInfo[];
+
+/** A change of the lists' status as it is at that moment. */
+export type StatusChange = (now: Record<ListId, ListStatus>) => Record<ListId, ListStatus>;
+
+/**
+ * The settings the lists live in; in a test, plain values. The lists and their status are
+ * changed by edits of the value as it is when the edit runs, never written back whole: a
+ * copy read before an await would undo what changed meanwhile (a list arrived, renamed,
+ * deleted).
+ */
 export interface ListSettings {
   lists(): Promise<ListInfo[]>;
-  setLists(lists: ListInfo[]): Promise<void>;
+  editLists(change: ListsChange): Promise<void>;
   status(): Promise<Record<ListId, ListStatus>>;
-  setStatus(status: Record<ListId, ListStatus>): Promise<void>;
+  editStatus(change: StatusChange): Promise<void>;
   defaultList(): Promise<ListId>;
   setDefaultList(id: ListId): Promise<void>;
   collapsed(): Promise<ListId[]>;
@@ -73,9 +85,13 @@ export interface ListSettings {
 /** The lists in the extension's settings. */
 export const listSettings: ListSettings = {
   lists: () => listsSetting.getValue(),
-  setLists: (lists) => listsSetting.setValue(lists),
+  editLists: async (change) => {
+    await editValue(listsSetting, change);
+  },
   status: () => listStatusSetting.getValue(),
-  setStatus: (status) => listStatusSetting.setValue(status),
+  editStatus: async (change) => {
+    await editValue(listStatusSetting, change);
+  },
   defaultList: () => defaultListSetting.getValue(),
   setDefaultList: (id) => defaultListSetting.setValue(id),
   collapsed: () => collapsedListsSetting.getValue(),
@@ -166,10 +182,8 @@ export class ListsController {
     // The first list gets a real name once, in the language of now; from then on it is a
     // list like any other and keeps its name in exports and on other computers.
     if (this.lists.some((list) => !list.name)) {
-      this.lists = this.lists.map((list) =>
-        list.name ? list : { ...list, name: t.background.mainList },
-      );
-      await this.settings.setLists(this.lists);
+      const name = t.background.mainList;
+      await this.changeLists((now) => now.map((list) => (list.name ? list : { ...list, name })));
     }
     await this.fillArchiveSizes();
     this.status = await this.settings.status();
@@ -238,10 +252,11 @@ export class ListsController {
 
   /** A list deleted elsewhere was decided on: the question goes. */
   private async dropDeletionAsk(listId: ListId): Promise<void> {
-    const asks = await listDeletionAsksSetting.getValue();
-    if (asks.some((ask) => ask.listId === listId)) {
-      await listDeletionAsksSetting.setValue(asks.filter((ask) => ask.listId !== listId));
-    }
+    await editValue(listDeletionAsksSetting, (asks) =>
+      asks.some((ask) => ask.listId === listId)
+        ? asks.filter((ask) => ask.listId !== listId)
+        : asks,
+    );
   }
 
   listName(id: ListId): string {
@@ -466,26 +481,28 @@ export class ListsController {
   async deleteList(listId: ListId, { replaceLast = false } = {}): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
-    let rest = this.lists.filter((list) => list.id !== listId);
-    if (rest.length === 0 && !replaceLast) throw new Error(t.background.lastList);
+    const others = () => this.lists.filter((list) => list.id !== listId);
+    if (others().length === 0 && !replaceLast) throw new Error(t.background.lastList);
     await commit.backup({ pinned: true });
     if (this.parked.has(listId)) {
       // Thrown if this fails: the list stays parked here, as in the database.
       await commit.saveWithParked(undefined, listId);
       this.parked.delete(listId);
     }
-    if (rest.length === 0) {
+    // Asked again after the awaits: a list may have arrived (or gone) meanwhile.
+    if (others().length === 0) {
+      const archiveSize = await this.settings.archiveSize();
       const fresh: ListInfo = {
         id: crypto.randomUUID(),
         name: '',
-        archiveSize: await this.settings.archiveSize(),
+        archiveSize,
         updatedAt: this.now(),
       };
-      rest = [fresh];
       // Known at once, so that what moves into it is not taken for a stray.
-      this.lists = [...this.lists, fresh];
+      await this.changeLists((now) => [...now, fresh]);
       this.log('list-replaced', { list: listId });
     }
+    const rest = others();
     const target =
       rest.find((l) => l.id === this.defaultList && this.statusOf(l.id) === 'active')?.id ??
       rest.find((l) => this.statusOf(l.id) === 'active')?.id ??
@@ -503,11 +520,13 @@ export class ListsController {
     }
     // Known at once, not only when the storage reports it: a sync step waiting in the queue
     // checks whether the list is still here, and must not find it.
-    this.lists = rest;
-    await this.settings.setLists(rest);
-    const status = { ...this.status };
-    delete status[listId];
-    await this.settings.setStatus(status);
+    await this.changeLists((now) => now.filter((list) => list.id !== listId));
+    await this.changeStatus((now) => {
+      if (!(listId in now)) return now;
+      const status = { ...now };
+      delete status[listId];
+      return status;
+    });
     if (this.defaultList === listId) await this.settings.setDefaultList(target);
     this.log('list-deleted', { list: listId });
   }
@@ -538,21 +557,21 @@ export class ListsController {
         if (key) await this.keys.saveListKey(id, key);
       }
       // Known here at once, so that their entries are not taken for strays.
-      this.lists = [
-        ...this.lists,
-        ...plan.create.map(({ id, from }) => ({
-          id,
-          name: named.get(from)?.name || t.background.importedList,
-          // Its archive size along: with this device's, the next closed window could delete
-          // most of its archived windows.
-          ...(validArchiveSize(named.get(from)?.archiveSize) !== undefined
-            ? { archiveSize: named.get(from)!.archiveSize }
-            : {}),
-          ...(keys.has(from) ? { private: true } : {}),
-          ...(keys.has(from) && named.get(from)?.openPrivately ? { openPrivately: true } : {}),
-        })),
-      ];
-      await this.settings.setLists(this.lists);
+      const made: ListInfo[] = plan.create.map(({ id, from }) => ({
+        id,
+        name: named.get(from)?.name || t.background.importedList,
+        // Its archive size along: with this device's, the next closed window could delete
+        // most of its archived windows.
+        ...(validArchiveSize(named.get(from)?.archiveSize) !== undefined
+          ? { archiveSize: named.get(from)!.archiveSize }
+          : {}),
+        ...(keys.has(from) ? { private: true } : {}),
+        ...(keys.has(from) && named.get(from)?.openPrivately ? { openPrivately: true } : {}),
+      }));
+      await this.changeLists((now) => [
+        ...now,
+        ...made.filter((l) => !now.some((n) => n.id === l.id)),
+      ]);
     }
     return (sourceList) => {
       const into = plan.into.get(sourceList);
@@ -581,21 +600,24 @@ export class ListsController {
     }
     for (const id of topLevelIn(sync.tree.map, from)) sync.tree.update(id, { listId: to });
     const plain = (current: string) => !current || current === t.background.mainList;
-    this.lists = this.lists.map((list) =>
-      list.id === from
-        ? { id: to, name: plain(list.name) ? name : list.name, updatedAt: this.now() }
-        : list,
-    );
-    if (from in this.status) {
-      this.status = { ...this.status, [to]: this.status[from]! };
-      delete this.status[from];
-      await this.settings.setStatus(this.status);
-    }
+    const at = this.now();
+    await this.changeStatus((now) => {
+      if (!(from in now)) return now;
+      const status = { ...now, [to]: now[from]! };
+      delete status[from];
+      return status;
+    });
     if (this.defaultList === from) {
       this.defaultList = to;
       await this.settings.setDefaultList(to);
     }
-    await this.settings.setLists(this.lists);
+    await this.changeLists((now) =>
+      now.map((list) =>
+        list.id === from
+          ? { id: to, name: plain(list.name) ? name : list.name, updatedAt: at }
+          : list,
+      ),
+    );
     const collapsed = await this.settings.collapsed();
     if (collapsed.includes(from)) {
       await this.settings.setCollapsed(collapsed.map((id) => (id === from ? to : id)));
@@ -611,28 +633,63 @@ export class ListsController {
   async fillArchiveSizes(): Promise<void> {
     if (this.lists.every((list) => list.archiveSize !== undefined)) return;
     const size = await this.settings.archiveSize();
-    const now = this.now();
-    this.lists = this.lists.map((list) =>
-      list.archiveSize !== undefined ? list : { ...list, archiveSize: size, updatedAt: now },
+    const at = this.now();
+    await this.changeLists((now) =>
+      now.map((list) =>
+        list.archiveSize !== undefined ? list : { ...list, archiveSize: size, updatedAt: at },
+      ),
     );
-    await this.settings.setLists(this.lists);
     this.deps.changed?.();
     this.log('archive-sizes-filled', {});
   }
 
-  /** The lists as the sync found them. */
-  async setLists(value: ListInfo[]): Promise<void> {
+  /**
+   * Changes the lists as they are at that moment, here (at once, before any await) and in
+   * the settings. Gives them before and after the change; unchanged, nothing is written.
+   * The one way the lists change here: there is no setter that could write back a copy
+   * read before an await.
+   */
+  private async changeLists(
+    change: ListsChange,
+  ): Promise<{ before: ListInfo[]; after: ListInfo[] }> {
+    // Unchanged gives `now` itself back: nothing is written. What is stored is edited too
+    // when the lists here stay as they are: it may hold what never belongs there (a
+    // reserved id written by another tool).
+    const edit = (now: ListInfo[]) => {
+      const next = withoutReserved(change(now));
+      return JSON.stringify(next) === JSON.stringify(now) ? now : next;
+    };
     const before = this.lists;
-    this.lists = withoutReserved(value);
-    await this.settings.setLists(this.lists);
+    const after = edit(before);
+    this.lists = after;
+    await this.settings.editLists(edit);
+    return { before, after };
+  }
+
+  /** Changes the lists' status as it is at that moment, here and in the settings. */
+  private async changeStatus(change: StatusChange): Promise<void> {
+    const next = change(this.status);
+    if (next === this.status) return;
+    this.status = next;
+    await this.settings.editStatus(change);
+  }
+
+  /**
+   * Changes the lists as they are at that moment (the sync's result, a list kept): what
+   * changed here while the caller awaited stays. What the change does is worked out against
+   * the lists right before it.
+   */
+  async editLists(change: ListsChange): Promise<void> {
+    const { before, after } = await this.changeLists(change);
+    if (after === before) return;
     // Made public or set to open in normal windows on another device.
-    const stopped = stoppedOpeningPrivately(before, this.lists, PRIVATE_LIST);
+    const stopped = stoppedOpeningPrivately(before, after, PRIVATE_LIST);
     if (stopped.length > 0) {
       this.deps.commit.enqueue(() => this.closeStoppedPrivately(stopped));
     }
     // A smaller archive from another device goes the same way as one made here. Compared
     // here: once the storage reports the lists, they are these already.
-    const shrunk = shrunkArchives(before, this.lists);
+    const shrunk = shrunkArchives(before, after);
     if (shrunk.length > 0) {
       this.deps.commit.enqueue(() => this.shrinkArchives(shrunk, before));
     }
@@ -656,9 +713,12 @@ export class ListsController {
 
   /** A list's status as the sync wants it; active is the default and not kept. */
   async setStatus(id: ListId, value: ListStatus): Promise<void> {
-    this.status = { ...this.status, [id]: value };
-    if (value === 'active') delete this.status[id];
-    await this.settings.setStatus(this.status);
+    await this.changeStatus((now) => {
+      if (value === 'active' ? !(id in now) : now[id] === value) return now;
+      const status = { ...now, [id]: value };
+      if (value === 'active') delete status[id];
+      return status;
+    });
   }
 
   /** The key change of a list went out. */
@@ -683,11 +743,11 @@ export class ListsController {
    * has: the page's copy may be older (a list that just arrived missing from it), and
    * writing it back whole would delete that list here and so everywhere.
    */
-  async editLists(edit: ListEdit): Promise<void> {
-    const before = this.lists;
-    const next = editLists(before, edit, this.now());
-    if (JSON.stringify(next) === JSON.stringify(before)) return;
-    const shrinks = shrunkArchives(before, next).length > 0;
+  async applyEdit(edit: ListEdit): Promise<void> {
+    const at = this.now();
+    const preview = editedLists(this.lists, edit, at);
+    if (JSON.stringify(preview) === JSON.stringify(this.lists)) return;
+    const shrinks = shrunkArchives(this.lists, preview).length > 0;
     if (shrinks) {
       // A smaller archive deletes: the backup first. If it fails, nothing changes, and the
       // settings page says why.
@@ -699,9 +759,10 @@ export class ListsController {
         });
       }
     }
-    this.lists = next;
-    await this.settings.setLists(next);
-    this.followListChange(before, next, true, shrinks);
+    // Made on the lists as they are after the backup: one that arrived meanwhile stays.
+    const { before, after } = await this.changeLists((now) => editedLists(now, edit, at));
+    if (after === before) return;
+    this.followListChange(before, after, true, shrinks);
   }
 
   /**
@@ -750,20 +811,21 @@ export class ListsController {
 
   /** Puts back the archive sizes of before, where they are still smaller now. */
   private async keepArchiveSizes(ids: ListId[], before: ListInfo[]): Promise<void> {
-    const now = this.now();
+    const at = this.now();
     const still = new Set(shrunkArchives(before, this.lists).filter((id) => ids.includes(id)));
     if (still.size === 0) return;
-    this.lists = this.lists.map((list) => {
-      if (!still.has(list.id)) return list;
-      const old = before.find((l) => l.id === list.id);
-      return {
-        ...list,
-        archiveSize: old?.archiveSize ?? UNLIMITED_ARCHIVE,
-        // Newer than the change it answers, also when that came from a clock ahead.
-        updatedAt: Math.max(now, (list.updatedAt ?? 0) + 1),
-      };
-    });
-    await this.settings.setLists(this.lists);
+    await this.changeLists((now) =>
+      now.map((list) => {
+        if (!still.has(list.id)) return list;
+        const old = before.find((l) => l.id === list.id);
+        return {
+          ...list,
+          archiveSize: old?.archiveSize ?? UNLIMITED_ARCHIVE,
+          // Newer than the change it answers, also when that came from a clock ahead.
+          updatedAt: Math.max(at, (list.updatedAt ?? 0) + 1),
+        };
+      }),
+    );
     this.deps.changed?.();
     this.log('archive-size-kept', { lists: still.size });
   }
@@ -793,15 +855,21 @@ export class ListsController {
     if (!on && this.privately(listId)) this.closePrivateWindowsSaved(listId);
     // Made public: the key stays here. The places get a mark sealed with it, the proof that
     // a device holding the key made the list public; devices with the key accept nothing less.
-    const next: ListInfo = { ...list, updatedAt: this.now() };
-    if (on) next.private = true;
-    else {
-      delete next.private;
-      // Only a private list opens privately.
-      delete next.openPrivately;
-    }
-    this.lists = this.lists.map((l) => (l.id === listId ? next : l));
-    await this.settings.setLists(this.lists);
+    // Made on the list as it is after the awaits: renamed meanwhile, it keeps its new name.
+    const at = this.now();
+    await this.changeLists((now) =>
+      now.map((l) => {
+        if (l.id !== listId) return l;
+        const next: ListInfo = { ...l, updatedAt: at };
+        if (on) next.private = true;
+        else {
+          delete next.private;
+          // Only a private list opens privately.
+          delete next.openPrivately;
+        }
+        return next;
+      }),
+    );
     const rekeyed = await this.settings.rekeyed();
     if (!rekeyed.includes(listId)) await this.settings.setRekeyed([...rekeyed, listId]);
     this.log('list-private', { on });
@@ -858,7 +926,7 @@ export class ListsController {
       case 'lists-export-leaving':
         return answer(() => this.exportLeaving(message.listId, message.copy));
       case 'lists-edit':
-        return answer(() => commit.inQueueAsync(() => this.editLists(message.edit)));
+        return answer(() => commit.inQueueAsync(() => this.applyEdit(message.edit)));
       case 'lists-keep-deleted':
         // Newer than the deletion: the next round brings it back everywhere.
         return answer(async () => {
@@ -866,10 +934,8 @@ export class ListsController {
             (a) => a.listId === message.listId,
           );
           const at = keptAfter(this.now(), ask?.deletedAt);
-          await this.setLists(
-            this.lists.map((list) =>
-              list.id === message.listId ? { ...list, updatedAt: at } : list,
-            ),
+          await this.editLists((now) =>
+            now.map((list) => (list.id === message.listId ? { ...list, updatedAt: at } : list)),
           );
           await this.dropDeletionAsk(message.listId);
           this.deps.syncNow?.();

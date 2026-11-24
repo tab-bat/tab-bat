@@ -603,7 +603,7 @@ export function startTracker(): void {
         }
       },
       lists: () => listsCtl.lists,
-      setLists: (value) => listsCtl.setLists(value),
+      editLists: (change) => listsCtl.editLists(change),
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
