@@ -4,6 +4,19 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.6 – 2026-11-24
+
+- Leaving a private list waits until you confirm the copy is saved; the passphrase needs at least 8 characters and the file name no longer shows the list's name.
+- Making a list public closes its private windows (saved first).
+- Duplicate tabs are compared within each list; private windows are left out, and saved entries are kept over open copies.
+- Clean-up deletes nothing if its backup fails; saving and backups before deleting have fewer gaps.
+- Import keeps the structure of damaged files, shows again which windows were open, and no longer takes an export with bookmark HTML in a note for a bookmark file; odd characters in dragged links no longer break the drop.
+- The address-bar search works right after the browser wakes Tab-Bat, and no longer writes the search to disk.
+- Most of the browser's own pages (except new tab, settings, extensions, history, downloads, bookmarks) from other devices or files now open through the placeholder page.
+- The diagnostic log no longer contains address hashes or private lists; joining, settings transfer and the server connection check what they receive more strictly.
+- Sync: a device whose clock is ahead no longer wins setting changes for good or undoes "keep for all devices"; events are tidied up even when some devices don't read a list; removing a device applies to all devices.
+- Server: the size limit frees up again after deleting, there is a `compact` command, and it stops with a message when a setting does not fit.
+
 ## 0.48.5 – 2026-11-24
 
 - A list deleted on another device that is the only list here is replaced by a new, empty list instead of staying behind.

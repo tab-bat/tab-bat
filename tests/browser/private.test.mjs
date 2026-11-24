@@ -336,10 +336,14 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       const sealed = await s.ask({
         type: 'lists-export-leaving',
         listId: 'diary',
-        passphrase: 'correct horse',
+        copy: { mode: 'passphrase', passphrase: 'correct horse' },
       });
       assert.ok(!JSON.stringify(sealed).includes('diary-1'), 'nothing in the clear');
-      const plain = await s.ask({ type: 'lists-export-leaving', listId: 'diary' });
+      const plain = await s.ask({
+        type: 'lists-export-leaving',
+        listId: 'diary',
+        copy: { mode: 'plain' },
+      });
       assert.ok(JSON.stringify(plain).includes('diary-1'), 'in the clear, as chosen');
       await s.ask({ type: 'lists-leave', listId: 'diary' });
       assert.ok(
