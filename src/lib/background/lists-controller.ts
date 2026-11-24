@@ -1,0 +1,715 @@
+/**
+ * The lists of this device, as the background keeps them: which there
+ * are, which are loaded here, where new windows go, and what the settings page asks of them
+ * (the `lists-*` requests). Split out of the tracker; the settings and the keys are
+ * passed in, so that it runs in a test without a browser.
+ */
+import { createBackup, type BackupData } from '../backup';
+import { t } from '../i18n';
+import { planImportLists } from '../lists/import-lists';
+import { recordStore, type RecordStore } from '../lists/record-store';
+import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
+import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
+import {
+  listDeletionAsksSetting,
+  collapsedListsSetting,
+  defaultListSetting,
+  lastArchiveSizeSetting,
+  listsRekeyedSetting,
+  listsSetting,
+  listStatusSetting,
+  type ListStatus,
+} from '../settings';
+import type { ParkedList, TreeStore } from '../storage/db';
+import { codeFromBytes, exportRaw, generateKey, keyFromCode } from '../sync/format';
+import { keyStore, type KeyStore } from '../sync/keystore';
+import {
+  groupLists,
+  listOf,
+  opensPrivately,
+  parkList,
+  topLevelIn,
+  unparkList,
+  type ListInfo,
+} from '../tree/lists';
+import { DEFAULT_ARCHIVE_SIZE, type TreeSync } from '../tree/sync';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+} from '../tree/types';
+import type { Commit } from './commit';
+import type { ListSync } from './list-sync';
+import type { RemoteTree } from './sync-engine';
+
+/** The settings the lists live in; in a test, plain values. */
+export interface ListSettings {
+  lists(): Promise<ListInfo[]>;
+  setLists(lists: ListInfo[]): Promise<void>;
+  status(): Promise<Record<ListId, ListStatus>>;
+  setStatus(status: Record<ListId, ListStatus>): Promise<void>;
+  defaultList(): Promise<ListId>;
+  setDefaultList(id: ListId): Promise<void>;
+  collapsed(): Promise<ListId[]>;
+  setCollapsed(ids: ListId[]): Promise<void>;
+  /** Lists whose key changed here, not yet out. */
+  rekeyed(): Promise<ListId[]>;
+  setRekeyed(ids: ListId[]): Promise<void>;
+  /** The archive size a list without one gets: the device's of before. */
+  archiveSize(): Promise<number>;
+}
+
+/** The lists in the extension's settings. */
+export const listSettings: ListSettings = {
+  lists: () => listsSetting.getValue(),
+  setLists: (lists) => listsSetting.setValue(lists),
+  status: () => listStatusSetting.getValue(),
+  setStatus: (status) => listStatusSetting.setValue(status),
+  defaultList: () => defaultListSetting.getValue(),
+  setDefaultList: (id) => defaultListSetting.setValue(id),
+  collapsed: () => collapsedListsSetting.getValue(),
+  setCollapsed: (ids) => collapsedListsSetting.setValue(ids),
+  rekeyed: () => listsRekeyedSetting.getValue(),
+  setRekeyed: (ids) => listsRekeyedSetting.setValue(ids),
+  archiveSize: async () => (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE,
+};
+
+export interface ListsDeps {
+  commit: Commit;
+  /** The tree with its sync; there once the start loaded it. */
+  sync: () => TreeSync;
+  store: () => TreeStore;
+  settings?: ListSettings;
+  keys?: Pick<KeyStore, 'loadListKey' | 'saveListKey' | 'clearListKey' | 'addPendingListKey'>;
+  records?: Pick<RecordStore, 'forget'>;
+  log: (kind: string, data?: Record<string, unknown>) => void;
+  now?: () => number;
+  /** Something for the other devices: the sync takes it soon. */
+  changed?: () => void;
+  /** The read-only lists changed: the views get them anew. */
+  remotesChanged?: () => void;
+  /** Closes a browser window (gone already is fine). */
+  closeWindow?: (windowId: number) => Promise<void>;
+  /** Saves and closes an open window or tab. */
+  saveAndClose?: (nodeId: NodeId) => Promise<void>;
+  /** Joining private lists, once the sync runs. */
+  joins?: () => ListSync | undefined;
+  /** A sync round right now. */
+  syncNow?: () => void;
+}
+
+/** The requests of the settings page about lists. */
+export type ListsMessage = Extract<SettingsSyncMessage, { type: `lists-${string}` }>;
+
+export function isListsMessage(message: SettingsSyncMessage): message is ListsMessage {
+  return message.type.startsWith('lists-');
+}
+
+/** An answer to the settings page: the result, or the error as text. */
+export function answer<T>(work: () => Promise<T>): Promise<SettingsAnswer<T>> {
+  return work().then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({
+      ok: false as const,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
+}
+
+export class ListsController {
+  lists: ListInfo[] = [{ id: MAIN_LIST, name: '' }];
+  status: Record<ListId, ListStatus> = {};
+  defaultList: ListId = MAIN_LIST;
+  /** Lists not in the tree here (passive or not loaded), as stored. */
+  parked = new Map<ListId, ParkedList>();
+  /** The list of the window that was in front last: where its new windows go. */
+  focusedList: ListId | undefined;
+  /** Where new private windows go: the chosen list if it is still one. */
+  defaultPrivateList: ListId = PRIVATE_LIST;
+
+  private readonly settings: ListSettings;
+  private readonly keys: NonNullable<ListsDeps['keys']>;
+  private readonly records: NonNullable<ListsDeps['records']>;
+  private readonly now: () => number;
+
+  constructor(private readonly deps: ListsDeps) {
+    this.settings = deps.settings ?? listSettings;
+    this.keys = deps.keys ?? keyStore();
+    this.records = deps.records ?? recordStore();
+    this.now = deps.now ?? Date.now;
+  }
+
+  private get sync(): TreeSync {
+    return this.deps.sync();
+  }
+
+  private log(kind: string, data?: Record<string, unknown>): void {
+    this.deps.log(kind, data);
+  }
+
+  /** Reads the lists at the start; the first list gets a name, every list an archive size. */
+  async load(): Promise<void> {
+    this.lists = await this.settings.lists();
+    // The first list gets a real name once, in the language of now; from then on it is a
+    // list like any other and keeps its name in exports and on other computers.
+    if (this.lists.some((list) => !list.name)) {
+      this.lists = this.lists.map((list) =>
+        list.name ? list : { ...list, name: t.background.mainList },
+      );
+      await this.settings.setLists(this.lists);
+    }
+    await this.fillArchiveSizes();
+    this.status = await this.settings.status();
+    this.defaultList = await this.settings.defaultList();
+    this.parked = new Map(
+      (await this.deps.store().loadParked()).map((list) => [list.listId, list]),
+    );
+  }
+
+  /** What the tree's sync asks of the lists. */
+  treeOptions() {
+    return {
+      listForNewWindow: (windowId?: number) => this.listForNewWindow(windowId),
+      listOrder: () => [...this.lists.map((list) => list.id), PRIVATE_LIST],
+      openPrivately: (id: ListId) => this.privately(id),
+      listForPrivateWindow: () => this.listForPrivateWindow(),
+      archiveSizeOf: (id: ListId) => this.lists.find((list) => list.id === id)?.archiveSize,
+      // What is in the tree, not what is wanted: a list on its way out is still here.
+      activeLists: () => [
+        ...this.lists.filter((l) => !this.parked.has(l.id)).map((l) => l.id),
+        PRIVATE_LIST,
+      ],
+    };
+  }
+
+  statusOf(id: ListId): ListStatus {
+    return this.status[id] ?? 'active';
+  }
+
+  /** Whether a list's windows are private windows. */
+  privately(id: ListId): boolean {
+    return opensPrivately(this.lists, id, PRIVATE_LIST);
+  }
+
+  /**
+   * Whether what is in a list must never go into a normal one: private windows, and
+   * private lists (sealed with their own key).
+   */
+  keptPrivate(id: ListId): boolean {
+    return this.privately(id) || Boolean(this.lists.find((list) => list.id === id)?.private);
+  }
+
+  /** Where new private windows go: the chosen list if it is still one, else the private windows. */
+  listForPrivateWindow(): ListId {
+    const id = this.defaultPrivateList;
+    return id !== PRIVATE_LIST &&
+      this.privately(id) &&
+      this.statusOf(id) === 'active' &&
+      !this.parked.has(id)
+      ? id
+      : PRIVATE_LIST;
+  }
+
+  /** A list deleted elsewhere was decided on: the question goes. */
+  private async dropDeletionAsk(listId: ListId): Promise<void> {
+    const asks = await listDeletionAsksSetting.getValue();
+    if (asks.some((ask) => ask.listId === listId)) {
+      await listDeletionAsksSetting.setValue(asks.filter((ask) => ask.listId !== listId));
+    }
+  }
+
+  listName(id: ListId): string {
+    return this.lists.find((list) => list.id === id)?.name || t.background.mainList;
+  }
+
+  /** The window in front changed: its list is where new windows go. */
+  noteFocusedList(windowId: number | undefined): void {
+    if (windowId === undefined) return;
+    const sync = this.deps.sync() as TreeSync | undefined;
+    const node = sync?.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+    if (node && sync) this.focusedList = listOf(sync.tree.map, node.id);
+  }
+
+  /**
+   * The list for a window the browser opened: of the window that was in front last (Tab-Bat's
+   * own window does not count), else the default. Taken from the tree (`lastFocusedAt`), as
+   * the background may have slept since and forgotten what it saw.
+   */
+  listForNewWindow(windowId?: number): ListId {
+    let latest: TreeNode | undefined;
+    const sync = this.deps.sync() as TreeSync | undefined;
+    for (const node of sync?.tree.childrenOf(ROOT_ID) ?? []) {
+      if (node.type !== 'window' || node.chromeWindowId === null) continue;
+      if (node.chromeWindowId === windowId || node.lastFocusedAt === undefined) continue;
+      // A private window's list is not where normal windows go.
+      if (node.listId !== undefined && this.privately(node.listId)) continue;
+      if (latest?.type !== 'window' || node.lastFocusedAt > (latest.lastFocusedAt ?? 0)) {
+        latest = node;
+      }
+    }
+    const candidate = (latest && latest.listId) ?? this.focusedList ?? this.defaultList;
+    return this.statusOf(candidate) === 'active' && this.lists.some((l) => l.id === candidate)
+      ? candidate
+      : this.activeDefault();
+  }
+
+  /** The default list if it is active here, else the first active one. */
+  activeDefault(): ListId {
+    if (
+      this.statusOf(this.defaultList) === 'active' &&
+      this.lists.some((l) => l.id === this.defaultList)
+    ) {
+      return this.defaultList;
+    }
+    return this.lists.find((l) => this.statusOf(l.id) === 'active')?.id ?? MAIN_LIST;
+  }
+
+  /** The tree with the lists parked here, as backups and the sync see it: nothing missing. */
+  nodesWithParked(): TreeNode[] {
+    // Never the private list.
+    const here = this.deps.commit.storableNodes(this.sync.tree.all());
+    if (this.parked.size === 0) return here;
+    const all = here.filter((node) => node.type !== 'root');
+    const root = here.find((node) => node.type === 'root')!;
+    const parked = [...this.parked.values()];
+    const top = [...root.children, ...parked.flatMap((list) => list.top)];
+    return [{ ...root, children: top }, ...all, ...parked.flatMap((l) => l.nodes)];
+  }
+
+  /** Everything as a backup, private lists sealed with their keys. */
+  backupData(): Promise<BackupData> {
+    return sealPrivateLists(
+      createBackup(this.nodesWithParked(), this.now(), this.lists),
+      this.lists.filter((l) => l.private).map((l) => l.id),
+      (id) => this.keys.loadListKey(id),
+    );
+  }
+
+  /** Passive lists, read only, as the other computers are shown. */
+  passiveRemotes(): RemoteTree[] {
+    return [...this.parked.values()]
+      .filter((list) => this.statusOf(list.listId) === 'passive')
+      .map((list) => ({
+        folder: `list:${list.listId}`,
+        machine: {
+          id: `list:${list.listId}`,
+          name: this.listName(list.listId),
+          browser: t.background.list,
+          app: '',
+        },
+        writtenAt: this.now(),
+        nodes: [
+          { id: ROOT_ID, type: 'root', parentId: null, children: list.top } as TreeNode,
+          ...list.nodes,
+        ],
+      }));
+  }
+
+  /**
+   * Loads and unloads lists as this computer wants them: active ones into the tree, the
+   * others out of it into their own store. Open windows of a list that goes are first moved
+   * to the default list, so that nothing open is ever parked (the settings page asks before).
+   */
+  async applyListStatus(): Promise<void> {
+    const { commit } = this.deps;
+    const sync = this.sync;
+    const order = this.lists.map((list) => list.id);
+    let changed = false;
+    for (const list of this.lists) {
+      const wanted = this.statusOf(list.id);
+      const isParked = this.parked.has(list.id);
+      if (wanted === 'active' && isParked) {
+        unparkList(sync.tree, this.parked.get(list.id)!, order);
+        this.parked.delete(list.id);
+        await this.deps
+          .store()
+          .saveWithParked(commit.storable(commit.takeAndShow()), undefined, list.id);
+        changed = true;
+        this.log('list-loaded', { list: list.id });
+      } else if (wanted !== 'active' && !isParked) {
+        const target = this.activeDefault();
+        if (target === list.id) continue;
+        const closing: number[] = [];
+        for (const id of topLevelIn(sync.tree.map, list.id)) {
+          if (!sync.tree.hasOpen(id)) continue;
+          const node = sync.tree.require(id);
+          // A private list's open windows close and go along, saved: never into a normal
+          // list.
+          if (this.keptPrivate(list.id) && node.type === 'window' && node.chromeWindowId !== null) {
+            closing.push(node.chromeWindowId);
+            sync.saveWindow(id);
+          } else if (!this.keptPrivate(list.id)) {
+            sync.tree.update(id, { listId: target });
+          }
+        }
+        for (const windowId of closing) void this.deps.closeWindow?.(windowId);
+        groupLists(sync.tree, order);
+        commit.forgetSteps();
+        const out = parkList(sync.tree, list.id);
+        this.parked.set(list.id, out);
+        await this.deps
+          .store()
+          .saveWithParked(commit.storable(commit.takeAndShow()), out, undefined);
+        changed = true;
+        this.log('list-parked', { list: list.id, entries: out.top.length });
+      }
+    }
+    if (changed) {
+      this.deps.remotesChanged?.();
+      this.deps.changed?.();
+    }
+  }
+
+  /** The open windows of a list in the tree. */
+  openWindowsOf(listId: ListId): string[] {
+    return topLevelIn(this.sync.tree.map, listId).filter((id) => {
+      const node = this.sync.tree.get(id);
+      return node?.type === 'window' && node.chromeWindowId !== null;
+    });
+  }
+
+  /**
+   * Leaves a private list: this device forgets its key first, so that the sync takes
+   * it for a list it cannot read (not for one deleted here), then it goes from here. The
+   * other devices keep it; back only with a new invitation or the key.
+   */
+  async leaveList(listId: ListId): Promise<void> {
+    if (!this.lists.find((list) => list.id === listId)?.private) return;
+    if (this.lists.length <= 1) throw new Error(t.background.lastList);
+    // Kept sealed in the backup, for whoever has the key.
+    await this.deps.commit.backup({ pinned: true });
+    await this.keys.clearListKey(listId);
+    await this.deleteList(listId);
+    await this.records.forget(listId);
+    this.log('list-left', { list: listId });
+  }
+
+  /**
+   * The copy of a private list a device takes along when it leaves it: only that list,
+   * under a new id, sealed with the passphrase, or in the clear when the user chose that.
+   * Importing it makes a new private list with a key of its own.
+   */
+  async exportLeaving(listId: ListId, passphrase?: string): Promise<BackupData> {
+    if (!this.lists.find((list) => list.id === listId)?.private) {
+      throw new Error(t.background.damaged);
+    }
+    const newId = crypto.randomUUID();
+    const copy = onlyList(
+      createBackup(this.nodesWithParked(), this.now(), this.lists),
+      listId,
+      newId,
+    );
+    this.log('list-export-leaving', { list: listId, sealed: passphrase !== undefined });
+    return passphrase ? sealWithPassphrase(copy, newId, passphrase) : copy;
+  }
+
+  /**
+   * Deletes a list with all its entries, after a backup (no data loss without a way back).
+   * Its open windows stay open and go to the default list. The last list stays.
+   */
+  async deleteList(listId: ListId): Promise<void> {
+    const { commit } = this.deps;
+    const sync = this.sync;
+    const rest = this.lists.filter((list) => list.id !== listId);
+    if (rest.length === 0) throw new Error(t.background.lastList);
+    await commit.backup({ pinned: true });
+    if (this.parked.has(listId)) {
+      this.parked.delete(listId);
+      await this.deps
+        .store()
+        .saveWithParked(commit.storable(commit.takeAndShow()), undefined, listId);
+    }
+    const target =
+      rest.find((l) => l.id === this.defaultList && this.statusOf(l.id) === 'active')?.id ??
+      rest.find((l) => this.statusOf(l.id) === 'active')?.id ??
+      rest[0]!.id;
+    commit.forgetSteps();
+    // What is open of a private list goes to the private windows, never into a normal list:
+    // shown as long as it is open, saved nowhere.
+    const openInto = this.keptPrivate(listId) ? PRIVATE_LIST : target;
+    for (const id of topLevelIn(sync.tree.map, listId)) {
+      if (sync.tree.hasOpen(id)) {
+        sync.tree.update(id, { listId: openInto });
+      } else {
+        sync.tree.remove(id);
+      }
+    }
+    await this.settings.setLists(rest);
+    const status = { ...this.status };
+    delete status[listId];
+    await this.settings.setStatus(status);
+    if (this.defaultList === listId) await this.settings.setDefaultList(target);
+    this.log('list-deleted', { list: listId });
+  }
+
+  /**
+   * Where imported entries go: into one list, or each into its list from the backup
+   * (`keep`), with lists made that are not here yet. Without a target, where new windows go.
+   */
+  async importTarget(
+    data: BackupData,
+    target: string | undefined,
+    keys: ReadonlyMap<ListId, CryptoKey> = new Map(),
+  ): Promise<(sourceList: ListId) => ListId | null> {
+    const plan = planImportLists({
+      used: data.nodes.flatMap((n) => (n.parentId === ROOT_ID ? [n.listId ?? MAIN_LIST] : [])),
+      // Opened from the sealed part: private lists, only ever into themselves.
+      sealed: new Set(keys.keys()),
+      known: new Set(this.lists.map((l) => l.id)),
+      parked: new Set(this.parked.keys()),
+      target,
+      fallback: this.activeDefault(),
+    });
+    if (plan.create.length > 0) {
+      const named = new Map((data.lists ?? []).map((l) => [l.id, l]));
+      // A private list comes in as private, with its key.
+      for (const id of plan.create) {
+        const key = keys.get(id);
+        if (key) await this.keys.saveListKey(id, key);
+      }
+      // Known here at once, so that their entries are not taken for strays.
+      this.lists = [
+        ...this.lists,
+        ...plan.create.map((id) => ({
+          id,
+          name: named.get(id)?.name || t.background.importedList,
+          ...(keys.has(id) ? { private: true } : {}),
+          ...(keys.has(id) && named.get(id)?.openPrivately ? { openPrivately: true } : {}),
+        })),
+      ];
+      await this.settings.setLists(this.lists);
+    }
+    return (sourceList) => {
+      const into = plan.into.get(sourceList);
+      return into === undefined ? this.activeDefault() : into;
+    };
+  }
+
+  /**
+   * Gives a list another id: the first list, before it goes into the places the first
+   * time, so that devices do not mix their first lists. A list still called by its default
+   * name takes the given one (the device's).
+   */
+  async renameList(from: ListId, to: ListId, name: string): Promise<void> {
+    const { commit } = this.deps;
+    const sync = this.sync;
+    for (const id of topLevelIn(sync.tree.map, from)) sync.tree.update(id, { listId: to });
+    const away = this.parked.get(from);
+    if (away) {
+      this.parked.delete(from);
+      const moved = { ...away, listId: to };
+      this.parked.set(to, moved);
+      await this.deps.store().saveWithParked(commit.storable(commit.takeAndShow()), moved, from);
+    }
+    const plain = (current: string) => !current || current === t.background.mainList;
+    this.lists = this.lists.map((list) =>
+      list.id === from
+        ? { id: to, name: plain(list.name) ? name : list.name, updatedAt: this.now() }
+        : list,
+    );
+    if (from in this.status) {
+      this.status = { ...this.status, [to]: this.status[from]! };
+      delete this.status[from];
+      await this.settings.setStatus(this.status);
+    }
+    if (this.defaultList === from) {
+      this.defaultList = to;
+      await this.settings.setDefaultList(to);
+    }
+    await this.settings.setLists(this.lists);
+    const collapsed = await this.settings.collapsed();
+    if (collapsed.includes(from)) {
+      await this.settings.setCollapsed(collapsed.map((id) => (id === from ? to : id)));
+    }
+    this.log('list-renamed', {});
+  }
+
+  /**
+   * Every list carries its archive size: a list without one (older, from
+   * elsewhere) gets the size set here, once, and it goes along to the other devices. So
+   * every device trims a list's archive by the same number, and its deletions agree.
+   */
+  async fillArchiveSizes(): Promise<void> {
+    if (this.lists.every((list) => list.archiveSize !== undefined)) return;
+    const size = await this.settings.archiveSize();
+    const now = this.now();
+    this.lists = this.lists.map((list) =>
+      list.archiveSize !== undefined ? list : { ...list, archiveSize: size, updatedAt: now },
+    );
+    await this.settings.setLists(this.lists);
+    this.deps.changed?.();
+    this.log('archive-sizes-filled', {});
+  }
+
+  /** The lists as the sync found them. */
+  async setLists(value: ListInfo[]): Promise<void> {
+    this.lists = value;
+    await this.settings.setLists(value);
+  }
+
+  /** A list's status as the sync wants it; active is the default and not kept. */
+  async setStatus(id: ListId, value: ListStatus): Promise<void> {
+    this.status = { ...this.status, [id]: value };
+    if (value === 'active') delete this.status[id];
+    await this.settings.setStatus(this.status);
+  }
+
+  /** The key change of a list went out. */
+  async rekeyDone(id: ListId): Promise<void> {
+    const rest = (await this.settings.rekeyed()).filter((l) => l !== id);
+    await this.settings.setRekeyed(rest);
+  }
+
+  /** The lists changed in the settings (renamed, archive size) or by the background. */
+  listsChanged(value: ListInfo[]): void {
+    // Changed in the options (renamed, archive size): out to the other devices soon, not
+    // only at the next full round. What the background wrote itself is already in `lists`.
+    const fromOptions = JSON.stringify(value) !== JSON.stringify(this.lists);
+    const before = this.lists;
+    this.lists = value;
+    if (fromOptions) this.deps.changed?.();
+    void this.fillArchiveSizes();
+    // A list's archive got smaller: a backup first, and a step to undo it.
+    const size = (n: number | undefined) => (n === undefined || n < 0 ? Infinity : n);
+    const shrinks = value.some((list) => {
+      const old = before.find((l) => l.id === list.id);
+      return old !== undefined && size(list.archiveSize) < size(old.archiveSize);
+    });
+    this.deps.commit.enqueue(async () => {
+      if (shrinks) await this.deps.commit.backup({ pinned: true }).catch(() => undefined);
+      await this.applyListStatus();
+      this.sync.pruneArchive();
+      if (shrinks) return { label: t.background.archiveShrunk };
+    });
+  }
+
+  /** Which lists are loaded here changed in the settings. */
+  statusChanged(value: Record<ListId, ListStatus>): void {
+    this.status = value;
+    this.deps.commit.enqueue(() => this.applyListStatus());
+  }
+
+  /**
+   * Makes a list private with a new key (also to change the key) or public again.
+   * Its old events leave the places with the next round; devices without the new key lose
+   * the list there. Gives the new key as a code, to write down.
+   */
+  async makePrivate(listId: ListId, on: boolean): Promise<string | undefined> {
+    const list = this.lists.find((l) => l.id === listId);
+    if (!list) throw new Error(t.background.listGone);
+    let code: string | undefined;
+    if (on) {
+      const generated = await generateKey();
+      await this.keys.saveListKey(listId, generated.key);
+      code = generated.code;
+    } else {
+      await this.keys.clearListKey(listId);
+    }
+    const next: ListInfo = { ...list, updatedAt: this.now() };
+    if (on) next.private = true;
+    else {
+      delete next.private;
+      // Only a private list opens privately.
+      delete next.openPrivately;
+    }
+    this.lists = this.lists.map((l) => (l.id === listId ? next : l));
+    await this.settings.setLists(this.lists);
+    const rekeyed = await this.settings.rekeyed();
+    if (!rekeyed.includes(listId)) await this.settings.setRekeyed([...rekeyed, listId]);
+    this.log('list-private', { on });
+    this.deps.changed?.();
+    return code;
+  }
+
+  /** Takes the open windows into a list (a new one); private ones stay. */
+  takeOpen(listId: ListId): void {
+    const sync = this.sync;
+    for (const node of sync.tree.childrenOf(ROOT_ID)) {
+      if (node.type !== 'window' || node.chromeWindowId === null) continue;
+      // Private windows and private lists stay where they are.
+      const from = node.listId ?? MAIN_LIST;
+      if (this.keptPrivate(from) && !this.keptPrivate(listId)) continue;
+      if (this.privately(from) !== this.privately(listId)) continue;
+      sync.tree.update(node.id, { listId });
+    }
+  }
+
+  /** A request of the settings page about lists, answered. */
+  handleMessage(message: ListsMessage): Promise<SettingsAnswer<unknown>> {
+    const { commit } = this.deps;
+    switch (message.type) {
+      case 'lists-open-windows':
+        return answer(async () => this.openWindowsOf(message.listId).length);
+      case 'lists-close-open':
+        return answer(() =>
+          commit.inQueueAsync(async () => {
+            for (const id of this.openWindowsOf(message.listId)) await this.deps.saveAndClose?.(id);
+          }),
+        );
+      case 'lists-take-open':
+        return answer(() => commit.inQueueAsync(async () => this.takeOpen(message.listId)));
+      case 'lists-delete':
+        return answer(async () => {
+          await commit.inQueueAsync(() => this.deleteList(message.listId));
+          await this.dropDeletionAsk(message.listId);
+        });
+      case 'lists-leave':
+        return answer(() => commit.inQueueAsync(() => this.leaveList(message.listId)));
+      case 'lists-export-leaving':
+        return answer(() => this.exportLeaving(message.listId, message.passphrase));
+      case 'lists-keep-deleted':
+        // Newer than the deletion: the next round brings it back everywhere.
+        return answer(async () => {
+          await this.setLists(
+            this.lists.map((list) =>
+              list.id === message.listId ? { ...list, updatedAt: this.now() } : list,
+            ),
+          );
+          await this.dropDeletionAsk(message.listId);
+          this.deps.syncNow?.();
+        });
+      case 'lists-private':
+        return answer(() => this.makePrivate(message.listId, message.private));
+      case 'lists-key':
+        return answer(async () => {
+          const raw = await this.keys
+            .loadListKey(message.listId)
+            .then((key) => key && exportRaw(key));
+          if (!raw) throw new Error(t.background.listNoKey);
+          return codeFromBytes(raw);
+        });
+      case 'lists-join':
+        return answer(async () => {
+          const joins = this.deps.joins?.();
+          if (!joins) throw new Error(t.background.listJoinNoPlace);
+          await joins.join(message.code).catch((error: unknown) => {
+            const why = error instanceof Error ? error.message : '';
+            throw new Error(
+              why === 'not-an-invite' ? t.background.listNotInvite : t.background.listJoinNoPlace,
+            );
+          });
+          this.deps.syncNow?.();
+        });
+      case 'lists-join-cancel':
+        return answer(async () => this.deps.joins?.()?.cancelJoin(message.id));
+      case 'lists-join-check':
+        return answer(async () => this.deps.joins?.()?.checkJoin(message.id));
+      case 'lists-join-approve':
+        return answer(async () => this.deps.joins?.()?.approveJoin(message.id));
+      case 'lists-join-reject':
+        return answer(async () => this.deps.joins?.()?.rejectJoin(message.id));
+      case 'lists-enter-key':
+        return answer(async () => {
+          const key = await keyFromCode(message.code);
+          if (!key) throw new Error(t.background.listBadKey);
+          await this.keys.addPendingListKey(key);
+          this.deps.syncNow?.();
+        });
+    }
+  }
+}

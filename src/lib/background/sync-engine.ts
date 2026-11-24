@@ -1,0 +1,347 @@
+/**
+ * The sync with the storage locations: when rounds run (a change, an alarm,
+ * the live connection to the server), and what a round does (`sync-round.ts`). The lists
+ * go through `list-sync.ts`; what lies in a place:
+ *
+ *     <folder>/keycheck.json              when encrypted (see format.ts)
+ *     <folder>/lists/<list id>/…          the lists: description, events, snapshots
+ *     <folder>/devices/<device id>.json   each device's note
+ *     <folder>/backups/<device id>/…      each device's daily backup
+ *     <folder>/_removed/<device>--<time>/ own files put aside after a new key
+ *
+ * The places are WebDAV, a local folder and the Tab-Bat server, side by side, with
+ * the same key.
+ */
+import { browser } from 'wxt/browser';
+import { settingsTimes, syncSettingsFile } from './settings-sync';
+import type { BackupData } from '../backup';
+import { t } from '../i18n';
+import {
+  machineIdSetting,
+  serverSetting,
+  syncSetting,
+  syncStatusSetting,
+  type SyncSettings,
+  type SyncStatus,
+  type SyncTarget,
+} from '../settings';
+import { type MachineInfo } from '../sync/format';
+import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
+import { isJoinRequest, JOIN_FOLDER, JOIN_MAX_AGE_MS } from '../sync/join';
+import { parseAs } from '../guards';
+import { folderAccess, LocalFolder } from '../sync/local-folder';
+import { browserName, defaultMachineName } from '../sync/machine-label';
+import { type SyncStore } from '../sync/store';
+import { ServerLog } from '../lists/event-log';
+import { TabBatServer } from '../shared/server-client';
+import type { ListPlace, ListSync } from './list-sync';
+import { syncRound, type RoundDeps } from './sync-round';
+import { WebDav } from '../sync/webdav';
+import type { TreeNode } from '../tree/types';
+
+const ALARM = 'tab-bat-sync';
+/** Shortly after a change: sooner than the next round, but not for every single change. */
+const SOON_ALARM = 'tab-bat-sync-soon';
+const SOON_MS = 30_000;
+/** With the server: a change goes out this soon, news from it is read this soon. */
+const QUICK_MS = 800;
+const LIVE_MS = 150;
+/** A message this often keeps the connection, and Chrome's background, awake. */
+const KEEP_ALIVE_MS = 20_000;
+const RECONNECT_MS = 5_000;
+/** How often it looks anyway: uploads a changed tree, reads the others. */
+const PERIOD_MINUTES = 2;
+/** Looking again when Tab-Bat comes to the front, at most this often. */
+const REFRESH_MS = 20_000;
+
+/** Another computer's tree, as shown in the tree window. */
+export interface RemoteTree {
+  /** Its folder in the target (its machine id, unless the file is damaged). */
+  folder?: string;
+  machine: MachineInfo;
+  writtenAt: number;
+  nodes: TreeNode[];
+  /** Why it could not be read (newer Tab-Bat, wrong key …); then `nodes` is empty. */
+  error?: string;
+}
+
+export interface SyncEngine {
+  /** The tree changed; it goes up at the next round. */
+  changed(): void;
+  /** An alarm went off (registered at the worker's start). */
+  alarm(name: string): void;
+  /** A round right now (the "sync now" button, a view that opened). */
+  now(): Promise<void>;
+  /** The other computers as last read. */
+  remotes(): RemoteTree[];
+  /** Tab-Bat came to the front: read the others again, unless that was just now. */
+  refresh(): void;
+}
+
+/** A target as set in the settings, or why it cannot be used right now. */
+async function openStore(
+  settings: SyncSettings,
+  target: SyncTarget,
+): Promise<{ store: SyncStore; folder: string } | { error: string }> {
+  const folder = settings.folder.replace(/^\/+|\/+$/g, '') || 'Tab-Bat';
+  if (target === 'local') {
+    const handle = await loadSyncFolder();
+    if (!handle) return { error: 'no-folder' };
+    if ((await folderAccess(handle).catch(() => 'denied')) !== 'granted') {
+      return { error: 'folder-access' };
+    }
+    return { store: new LocalFolder(handle), folder };
+  }
+  const origin = WebDav.originOf(settings.url);
+  if (!(await browser.permissions.contains({ origins: [origin] }).catch(() => false))) {
+    return { error: 'no-access' };
+  }
+  return { store: new WebDav(settings.url, settings.user, settings.password), folder };
+}
+
+export function startSyncEngine({
+  backup: makeBackup,
+  lists,
+  onRemotes,
+  onNotice,
+  log,
+}: {
+  /** A backup of everything, private lists sealed. */
+  backup: () => Promise<BackupData>;
+  /** The lists in the places: what each round brings together. */
+  lists: ListSync;
+  onRemotes: (remotes: RemoteTree[]) => void;
+  onNotice: (text: string) => void;
+  log: (kind: string, data?: Record<string, unknown>) => void;
+}): SyncEngine {
+  let lastRound = 0;
+  let soonPending = false;
+  let running: Promise<void> | undefined;
+  let remotes: RemoteTree[] = [];
+  /** What was read of each other computer, by target and folder, to read only what changed. */
+
+  async function status(change: Partial<SyncStatus>): Promise<void> {
+    await syncStatusSetting.setValue({ ...(await syncStatusSetting.getValue()), ...change });
+  }
+
+  async function machineId(): Promise<string> {
+    let id = await machineIdSetting.getValue();
+    if (!id) {
+      id = crypto.randomUUID();
+      await machineIdSetting.setValue(id);
+    }
+    return id;
+  }
+
+  /** Where the round is, so that a problem says which step and place it was (0.37.1). */
+  const progress = { stage: '' };
+
+  const roundDeps: RoundDeps = {
+    serverPlace,
+    live,
+    loadKey: loadSyncKey,
+    checks: { load: loadKeyCheck, save: saveKeyCheck },
+    openStore,
+    machine: async (settings) => {
+      const id = await machineId();
+      return {
+        id,
+        // Already written for the shared trees to come: one per computer for now.
+        session: id,
+        name:
+          settings.machineName ||
+          defaultMachineName(
+            (await browser.runtime.getPlatformInfo().catch(() => undefined))?.os,
+            browserName(),
+          ),
+        browser: browserName(),
+        app: browser.runtime.getManifest().version,
+      };
+    },
+    status: () => syncStatusSetting.getValue(),
+    setStatus: status,
+    backup: makeBackup,
+    noticeJoinRequests,
+    syncSettings: syncSettingsFile,
+    lists,
+    onRemotes: (found) => {
+      remotes = found;
+      onRemotes(remotes);
+    },
+    log,
+    now: Date.now,
+  };
+
+  async function round(settings: SyncSettings, quick = false): Promise<void> {
+    const result = await syncRound(roundDeps, settings, quick, progress);
+    // Switched off: the other computers are no longer shown.
+    if (result === 'off' && remotes.length > 0) {
+      remotes = [];
+      onRemotes(remotes);
+    }
+  }
+
+  /**
+   * The Tab-Bat server as a place for the lists, when one is connected: its files and
+   * its events. A key check is put there by the first device.
+   */
+  async function serverPlace(): Promise<ListPlace | undefined> {
+    const server = (await serverSetting.getValue()).server;
+    if (!server || server.enabled === false) return undefined;
+    const allowed = await browser.permissions
+      .contains({ origins: [TabBatServer.originOf(server.url)] })
+      .catch(() => false);
+    if (!allowed) return undefined;
+    const api = new TabBatServer(server.url, server.token);
+    const check = await loadKeyCheck();
+    if (check && !(await api.get('keycheck.json').catch(() => undefined))) {
+      await api.put('keycheck.json', check);
+    }
+    return { id: 'server', store: api, log: new ServerLog(api) };
+  }
+
+  /** Requests to join: a notice once each; old ones are cleared away. */
+  const noticedJoins = new Set<string>();
+  void browser.storage.session
+    ?.get('noticedJoins')
+    .then((stored) => {
+      for (const id of (stored.noticedJoins as string[] | undefined) ?? []) noticedJoins.add(id);
+    })
+    .catch(() => undefined);
+  async function noticeJoinRequests(store: SyncStore, folder: string): Promise<void> {
+    for (const entry of await store.list(`${folder}/${JOIN_FOLDER}`)) {
+      if (!entry.folder) continue;
+      const path = `${folder}/${JOIN_FOLDER}/${entry.name}`;
+      const text = await store.get(`${path}/request.json`);
+      // Only a request of its shape; anything else goes once it is old.
+      const request = text ? parseAs(text, isJoinRequest) : undefined;
+      if (!request || Date.now() - request.createdAt > JOIN_MAX_AGE_MS) {
+        if (Date.now() - (request?.createdAt ?? entry.modified ?? 0) > JOIN_MAX_AGE_MS) {
+          await store.delete(path);
+        }
+        continue;
+      }
+      if (noticedJoins.has(entry.name) || (await store.stat(`${path}/answer.json`))) continue;
+      noticedJoins.add(entry.name);
+      void browser.storage.session?.set({ noticedJoins: [...noticedJoins] }).catch(() => undefined);
+      onNotice(t.background.syncJoinRequest(request.name || request.browser));
+    }
+  }
+
+  // --- Live with the server -------------------------------------------------------
+
+  let socket: WebSocket | undefined;
+  let socketFor = '';
+  let quickTimer: ReturnType<typeof setTimeout> | undefined;
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
+
+  /** A quick round with the server only, shortly; several wishes make one round. */
+  function quickSoon(delay = QUICK_MS) {
+    clearTimeout(quickTimer);
+    quickTimer = setTimeout(() => void now(true), delay);
+  }
+
+  /**
+   * Keeps a WebSocket to the server open while it is a place: it says when another device
+   * wrote to a list, and its traffic keeps Chrome's background awake.
+   */
+  function live(place: ListPlace | undefined) {
+    const api = place?.store instanceof TabBatServer ? place.store : undefined;
+    const rooms = lists.ids();
+    const key = api ? `${api.liveKey()}|${rooms.join(',')}` : '';
+    if (socketFor === key && socket && socket.readyState <= WebSocket.OPEN) return;
+    closeSocket();
+    if (!api) return;
+    socketFor = key;
+    open(api, rooms);
+  }
+
+  /** The connection itself; the token goes as the first message. */
+  function open(api: TabBatServer, rooms: string[]) {
+    const ws = new WebSocket(api.liveUrl());
+    socket = ws;
+    ws.onopen = () => {
+      ws.send(api.liveHello(rooms));
+      clearInterval(keepAlive);
+      keepAlive = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send('{"alive":1}');
+      }, KEEP_ALIVE_MS);
+    };
+    ws.onmessage = (message) => {
+      try {
+        const { last, file } = JSON.parse(String(message.data)) as {
+          last?: number;
+          file?: boolean;
+        };
+        if (file || typeof last === 'number') quickSoon(LIVE_MS);
+      } catch {
+        // Not for Tab-Bat.
+      }
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = undefined;
+      clearInterval(keepAlive);
+      setTimeout(() => void now(true), RECONNECT_MS);
+    };
+  }
+
+  function closeSocket() {
+    const ws = socket;
+    socket = undefined;
+    socketFor = '';
+    clearInterval(keepAlive);
+    ws?.close();
+  }
+
+  async function now(quick = false): Promise<void> {
+    lastRound = Date.now();
+    while (running) await running;
+    running = (async () => {
+      try {
+        await round(await syncSetting.getValue(), quick);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const stage = progress.stage;
+        log('sync-error', { message, stage });
+        await status({ error: stage ? `${stage}: ${message}` : message });
+      }
+    })().finally(() => (running = undefined));
+    await running;
+  }
+
+  // Every few minutes, also while no view is open; and right away when switched on.
+  void browser.alarms?.create(ALARM, { periodInMinutes: PERIOD_MINUTES });
+  // The listener itself is registered when the worker starts (it may be what woke it):
+  // see `alarm` below.
+  // A setting changed here: it goes out with a round soon.
+  settingsTimes.watch(() => {
+    if (soonPending) return;
+    soonPending = true;
+    void browser.alarms?.create(SOON_ALARM, { when: Date.now() + 5000 });
+  });
+  syncSetting.watch(() => {
+    void now();
+  });
+  void now();
+
+  return {
+    alarm: (name) => {
+      if (name === SOON_ALARM) soonPending = false;
+      if (name === ALARM || name === SOON_ALARM) void now();
+    },
+    changed: () => {
+      // With the server: out within a second or so; the others at the next full round.
+      if (socket) quickSoon();
+      // An alarm rather than a timer: the background may sleep in between.
+      if (soonPending) return;
+      soonPending = true;
+      void browser.alarms?.create(SOON_ALARM, { when: Date.now() + SOON_MS });
+    },
+    now,
+    remotes: () => remotes,
+    refresh: () => {
+      if (Date.now() - lastRound >= REFRESH_MS) void now();
+    },
+  };
+}

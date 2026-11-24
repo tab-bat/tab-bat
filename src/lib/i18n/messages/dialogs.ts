@@ -1,0 +1,325 @@
+import { defineMessages } from '../define';
+
+const plural = (count: number, one: string, many: string) =>
+  count === 1 ? `1 ${one}` : `${count} ${many}`;
+
+/** The menu, the backups and import dialogs, and the archive. */
+export default defineMessages({
+  en: {
+    confirmOpenTitle: (count: number) => `Open ${plural(count, 'tab', 'tabs')} at once?`,
+    acrossTitle: (toPrivate: boolean): string =>
+      toPrivate ? 'Move into private windows?' : 'Move out of private windows?',
+    acrossText: (toPrivate: boolean, ephemeral: boolean) =>
+      (toPrivate
+        ? 'The browser cannot move tabs into private windows: open ones close and open again privately, so they load anew.'
+        : 'The browser cannot move tabs out of private windows: open ones close and open again in normal windows, so they load anew. From then on they are in the browser history, and the private session (logins, cookies) does not come along.') +
+      (ephemeral ? ' The private windows are never saved: closed, these entries are gone.' : ''),
+    acrossNoAsk: 'Understood, do not ask again',
+    acrossButton: 'Move and reload',
+    confirmOpenText:
+      'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
+    confirmOpenButton: 'Open',
+    cleanupMenu: 'Clean up …',
+    cleanupTitle: 'Clean up',
+    cleanupOldTab: 'Old tabs',
+    cleanupDuplicatesTab: 'Duplicate tabs',
+    duplicatesWithQuery: 'Addresses that differ after “?” are different',
+    duplicatesNothing: 'No address is in the tree twice. Nothing to clean up.',
+    duplicatesFound: (groups: number, remove: number) =>
+      `${groups === 1 ? '1 address' : `${groups} addresses`} more than once; ${remove === 1 ? '1 entry goes' : `${remove} entries go`}. Pick the one to keep.`,
+    duplicatesTimes: (count: number) => `${count}×`,
+    duplicatesOpen: 'open',
+    duplicatesSaved: 'saved',
+    duplicatesMarked: 'note or favourite: stays',
+    duplicatesKeep: 'Keep this one',
+    duplicatesKeepNone: 'Keep none: remove all (with a note or favourite mark they stay)',
+    duplicatesUndo: (count: number) =>
+      count === 1 ? 'Remove 1 duplicate tab' : `Remove ${count} duplicate tabs`,
+    duplicatesHint:
+      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favourite mark always stay.',
+    cleanupAgeBefore: 'Saved tabs not used for',
+    cleanupAgeAfter: '',
+    cleanupAge: (days: number): string =>
+      days < 365
+        ? `${Math.round(days / 30)} months`
+        : days === 365
+          ? '1 year'
+          : `${days / 365} years`,
+    cleanupNothing: 'No saved tab is that old. Nothing to clean up.',
+    cleanupFound: (tabs: number, windows: number) =>
+      `${tabs === 1 ? '1 tab' : `${tabs} tabs`} in ${windows === 1 ? '1 window' : `${windows} windows`}. Tabs in named windows are not selected at first.`,
+    cleanupWhole: 'whole window',
+    cleanupLastUsed: (date: string) => `last used ${date}`,
+    cleanupSelectAll: 'Select all',
+    cleanupSelectNone: 'Select none',
+    cleanupUndatedTitle: (tabs: number) =>
+      tabs === 1 ? 'Without a date (1 tab)' : `Without a date (${tabs} tabs)`,
+    cleanupUndatedExplain:
+      'Nobody knows when these were used last, for example after an import from an older export. Not selected at first; “Keep” starts counting from today.',
+    cleanupHint:
+      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open tabs are never suggested.',
+    cleanupKeep: (count: number) => `Keep (${count})`,
+    cleanupKeepTitle: 'Not suggested again until they are old once more, counted from today',
+    cleanupDelete: (count: number) => `Delete (${count})`,
+    cleanupUndo: (count: number) => (count === 1 ? 'Clean up 1 tab' : `Clean up ${count} tabs`),
+    cleanupSuggestion: (count: number) =>
+      count === 1
+        ? '1 saved tab has not been used for a long time.'
+        : `${count} saved tabs have not been used for a long time.`,
+    cleanupShow: 'Show …',
+    menu: 'Menu',
+    export: 'Export',
+    exportBookmarks: 'Export as bookmarks',
+    exportBookmarksTitle:
+      'A bookmark file (HTML) that browsers, OneTab and Session Buddy can import. Private lists are not in it.',
+    bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
+    bookmarksArchive: 'Archive',
+    import: 'Import (Tab-Bat or Tabs Outliner) …',
+    autoBackupsMenu: 'Automatic backups …',
+    backupNow: 'Back up now',
+    linkOpenWindowsTitle:
+      'Open windows whose tabs match a saved window become that window (for example after an import)',
+    linkOpenWindows: 'Link open windows to saved ones',
+    saveDiagnostics: 'Save diagnostic log …',
+    settingsMenu: 'Settings …',
+    autoBackups: 'Automatic backups',
+    backupsExplain: (minutes: number) =>
+      `Tab-Bat backs up all lists ${
+        minutes % 1440 === 0
+          ? minutes === 1440
+            ? 'once a day'
+            : `every ${minutes / 1440} days`
+          : minutes % 60 === 0
+            ? minutes === 60
+              ? 'every hour'
+              : `every ${minutes / 60} hours`
+            : `every ${minutes} minutes`
+      } and at every browser start. Restoring adds the windows of the backup as saved windows, each into the list it was in; nothing is overwritten. Private lists only go back into themselves.`,
+    exportFailed:
+      'Export failed: no answer from the background service. Nothing was saved; please try again in a moment.',
+    backupsNoAnswer:
+      'No answer from the background service. Is an older version of Tab-Bat running? Restarting the browser helps.',
+    loading: 'Loading …',
+    noBackups: 'No backups yet.',
+    restoreBackup: 'Add',
+    downloadBackup: 'Download',
+    downloadBackupTitle: 'Save this backup as a file',
+
+    archive: 'Archive',
+    archiveKeepsAll: 'keeps all closed windows',
+    archiveOff: 'is turned off',
+    archiveKeepsLast: (count: number) =>
+      count === 1 ? 'keeps the last closed window' : `keeps the last ${count} closed windows`,
+    settings: 'Settings',
+    archiveEmptyHint:
+      'Unnamed windows closed in the browser end up here. Named windows stay at the top of the list.',
+    clearArchive: 'Clear archive',
+    clearArchiveConfirm: (count: number) =>
+      count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
+    clearArchiveUndo: 'Undo (Ctrl+Z) brings them back.',
+    archivePerList: 'keeps as many closed windows as set at each list',
+
+    importTitle: 'Import',
+    importFromTabsOutliner: 'Import from Tabs Outliner',
+    importFromBookmarks: 'Import bookmarks',
+    importSkippedBookmarks: (count: number) =>
+      `${plural(count, 'bookmarklet or special address is', 'bookmarklets or special addresses are')} skipped.`,
+    importExplain: (fileName: string, windows: number) =>
+      `${fileName}: ${plural(windows, 'window', 'windows')}. Selected windows are added as saved windows; nothing is overwritten. Windows that already exist (same tabs) are not added twice: they only get what is missing, such as the position. A window that is open right now is linked to the open one.`,
+    importSkipped: (count: number) =>
+      `${plural(count, 'unknown entry without an address is', 'unknown entries without an address are')} skipped; what is inside is still imported.`,
+    filterWindows: 'Filter windows',
+    selectAll: 'All',
+    selectNone: 'None',
+    wasOpen: ', was open',
+    noWindowMatches: 'No window matches the filter.',
+    replaceAll: 'Delete everything in Tab-Bat first',
+    replaceHint:
+      'All windows, tabs, notes and sections are removed and replaced by the import. Open windows stay open and link to the imported ones.',
+    selectedCount: (windows: number, tabs: number) =>
+      `${plural(windows, 'window', 'windows')}, ${plural(tabs, 'tab', 'tabs')} selected`,
+    replaceAndImport: 'Replace and import',
+    importButton: 'Import',
+    importKeepLists: 'Each into its list (made if missing)',
+    importSealed: (count: number) =>
+      `${count === 1 ? '1 private list' : `${count} private lists`} in this file, encrypted. Their keys (TBK-…), one per line; empty: the keys on this device:`,
+    importPassphrase:
+      'A private list taken along when leaving it, sealed with a passphrase. The passphrase:',
+    importUnseal: 'Open',
+    importOnlySealed: (file: string) =>
+      `“${file}” holds only private lists. Open them below to choose their windows.`,
+    importUnsealHint: 'Opens them, to choose their windows like the others.',
+    importUnsealFailed: 'Tab-Bat did not answer. Try again.',
+    importStillLocked: (count: number) =>
+      count === 1
+        ? '1 private list could not be opened with what was entered.'
+        : `${count} private lists could not be opened with what was entered.`,
+    importInto: 'Import into',
+    replaceTitle: 'Replace everything with the import?',
+    replaceAction: 'Replace everything',
+    replaceConfirm:
+      'Everything in Tab-Bat is deleted and replaced with the import. An automatic backup is made first; Undo brings everything back.',
+  },
+  de: {
+    confirmOpenTitle: (count: number) => `${plural(count, 'Tab', 'Tabs')} auf einmal öffnen?`,
+    acrossTitle: (toPrivate: boolean) =>
+      toPrivate ? 'In private Fenster verschieben?' : 'Aus privaten Fenstern verschieben?',
+    acrossText: (toPrivate: boolean, ephemeral: boolean) =>
+      (toPrivate
+        ? 'Der Browser kann Tabs nicht in private Fenster verschieben: Offene schließen sich und gehen privat neu auf, sie laden also neu.'
+        : 'Der Browser kann Tabs nicht aus privaten Fenstern verschieben: Offene schließen sich und gehen in normalen Fenstern neu auf, sie laden also neu. Ab dann stehen sie im Verlauf, und die private Sitzung (Anmeldungen, Cookies) kommt nicht mit.') +
+      (ephemeral
+        ? ' Die privaten Fenster werden nie gespeichert: Geschlossen sind diese Einträge weg.'
+        : ''),
+    acrossNoAsk: 'Verstanden, nicht mehr fragen',
+    acrossButton: 'Verschieben und neu laden',
+    confirmOpenText:
+      'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
+    confirmOpenButton: 'Öffnen',
+    cleanupMenu: 'Aufräumen …',
+    cleanupTitle: 'Aufräumen',
+    cleanupOldTab: 'Alte Tabs',
+    cleanupDuplicatesTab: 'Doppelte Tabs',
+    duplicatesWithQuery: 'Adressen, die sich nach „?“ unterscheiden, sind verschieden',
+    duplicatesNothing: 'Keine Adresse steht doppelt im Baum. Nichts aufzuräumen.',
+    duplicatesFound: (groups: number, remove: number) =>
+      `${groups === 1 ? '1 Adresse' : `${groups} Adressen`} mehrfach; ${remove === 1 ? '1 Eintrag geht' : `${remove} Einträge gehen`}. Wähle, welcher bleibt.`,
+    duplicatesTimes: (count: number) => `${count}×`,
+    duplicatesOpen: 'offen',
+    duplicatesSaved: 'gespeichert',
+    duplicatesMarked: 'Notiz oder Favorit: bleibt',
+    duplicatesKeep: 'Diesen behalten',
+    duplicatesKeepNone:
+      'Keinen behalten: alle entfernen (mit Notiz oder Favoritenmarke bleiben sie)',
+    duplicatesUndo: (count: number) =>
+      count === 1 ? '1 doppelten Tab entfernt' : `${count} doppelte Tabs entfernt`,
+    duplicatesHint:
+      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Doppel werden geschlossen. Einträge mit Notiz oder Favoritenmarke bleiben immer.',
+    cleanupAgeBefore: 'Gespeicherte Tabs, seit',
+    cleanupAgeAfter: 'nicht benutzt',
+    cleanupAge: (days: number): string =>
+      days < 365
+        ? `${Math.round(days / 30)} Monaten`
+        : days === 365
+          ? '1 Jahr'
+          : `${days / 365} Jahren`,
+    cleanupNothing: 'Kein gespeicherter Tab ist so alt. Nichts aufzuräumen.',
+    cleanupFound: (tabs: number, windows: number) =>
+      `${tabs === 1 ? '1 Tab' : `${tabs} Tabs`} in ${windows} Fenster${windows === 1 ? '' : 'n'}. Tabs in benannten Fenstern sind zunächst nicht ausgewählt.`,
+    cleanupWhole: 'ganzes Fenster',
+    cleanupLastUsed: (date: string) => `zuletzt ${date}`,
+    cleanupSelectAll: 'Alle auswählen',
+    cleanupSelectNone: 'Keine auswählen',
+    cleanupUndatedTitle: (tabs: number) =>
+      tabs === 1 ? 'Ohne Datum (1 Tab)' : `Ohne Datum (${tabs} Tabs)`,
+    cleanupUndatedExplain:
+      'Bei diesen weiß niemand, wann sie zuletzt benutzt wurden, etwa nach einem Import aus einem älteren Export. Zunächst nicht ausgewählt; „Behalten“ lässt die Zeit ab heute laufen.',
+    cleanupHint:
+      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Tabs werden nie vorgeschlagen.',
+    cleanupKeep: (count: number) => `Behalten (${count})`,
+    cleanupKeepTitle: 'Erst wieder vorschlagen, wenn sie erneut so alt sind, gerechnet ab heute',
+    cleanupDelete: (count: number) => `Löschen (${count})`,
+    cleanupUndo: (count: number) => (count === 1 ? '1 Tab aufgeräumt' : `${count} Tabs aufgeräumt`),
+    cleanupSuggestion: (count: number) =>
+      count === 1
+        ? '1 gespeicherter Tab wurde lange nicht benutzt.'
+        : `${count} gespeicherte Tabs wurden lange nicht benutzt.`,
+    cleanupShow: 'Ansehen …',
+    menu: 'Menü',
+    export: 'Exportieren',
+    exportBookmarks: 'Als Lesezeichen exportieren',
+    exportBookmarksTitle:
+      'Eine Lesezeichen-Datei (HTML), die Browser, OneTab und Session Buddy importieren können. Private Listen sind nicht enthalten.',
+    bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
+    bookmarksArchive: 'Archiv',
+    import: 'Importieren (Tab-Bat oder Tabs Outliner) …',
+    autoBackupsMenu: 'Automatische Backups …',
+    backupNow: 'Jetzt sichern',
+    linkOpenWindowsTitle:
+      'Offene Fenster, deren Tabs zu einem gespeicherten Fenster passen, werden zu diesem (zum Beispiel nach einem Import)',
+    linkOpenWindows: 'Offene Fenster mit gespeicherten verknüpfen',
+    saveDiagnostics: 'Diagnose-Protokoll speichern …',
+    settingsMenu: 'Einstellungen …',
+    autoBackups: 'Automatische Backups',
+    backupsExplain: (minutes: number) =>
+      `Tab-Bat sichert alle Listen ${
+        minutes % 1440 === 0
+          ? minutes === 1440
+            ? 'einmal am Tag'
+            : `alle ${minutes / 1440} Tage`
+          : minutes % 60 === 0
+            ? minutes === 60
+              ? 'stündlich'
+              : `alle ${minutes / 60} Stunden`
+            : `alle ${minutes} Minuten`
+      } und bei jedem Browser-Start. Wiederherstellen fügt die Fenster des Backups als gespeicherte Fenster hinzu, jedes in die Liste, in der es war; es wird nichts überschrieben. Private Listen gehen nur in sich selbst zurück.`,
+    exportFailed:
+      'Export fehlgeschlagen: keine Antwort vom Hintergrunddienst. Es wurde nichts gespeichert; bitte gleich noch einmal versuchen.',
+    backupsNoAnswer:
+      'Keine Antwort vom Hintergrunddienst. Läuft eine ältere Version von Tab-Bat? Dann hilft ein Neustart des Browsers.',
+    loading: 'Lade …',
+    noBackups: 'Noch keine Backups.',
+    restoreBackup: 'Hinzufügen',
+    downloadBackup: 'Herunterladen',
+    downloadBackupTitle: 'Dieses Backup als Datei speichern',
+
+    archive: 'Archiv',
+    archiveKeepsAll: 'behält alle geschlossenen Fenster',
+    archiveOff: 'ist abgeschaltet',
+    archiveKeepsLast: (count: number) =>
+      count === 1
+        ? 'behält das letzte geschlossene Fenster'
+        : `behält die letzten ${count} geschlossenen Fenster`,
+    settings: 'Einstellungen',
+    archiveEmptyHint:
+      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier. Benannte Fenster bleiben oben in der Liste.',
+    clearArchive: 'Archiv leeren',
+    clearArchiveConfirm: (count: number) =>
+      count === 1
+        ? 'Das archivierte Fenster löschen?'
+        : `Alle ${count} archivierten Fenster löschen?`,
+    clearArchiveUndo: 'Rückgängig (Strg+Z) holt sie zurück.',
+    archivePerList: 'behält so viele geschlossene Fenster, wie bei jeder Liste eingestellt',
+
+    importTitle: 'Importieren',
+    importFromTabsOutliner: 'Aus Tabs Outliner importieren',
+    importFromBookmarks: 'Lesezeichen importieren',
+    importSkippedBookmarks: (count: number) =>
+      `${count} ${count === 1 ? 'Bookmarklet oder besondere Adresse wird' : 'Bookmarklets oder besondere Adressen werden'} übersprungen.`,
+    importExplain: (fileName: string, windows: number) =>
+      `${fileName}: ${windows} Fenster. Ausgewählte Fenster kommen als gespeicherte Fenster dazu, es wird nichts überschrieben. Fenster, die es schon gibt (gleiche Tabs), kommen nicht doppelt: Sie ergänzen nur, was fehlt, etwa die Position. Ist ein Fenster gerade offen, wird es mit dem offenen verknüpft.`,
+    importSkipped: (count: number) =>
+      `${count} ${count === 1 ? 'unbekannter Eintrag ohne Adresse wird' : 'unbekannte Einträge ohne Adresse werden'} übersprungen; was darin steckt, wird trotzdem übernommen.`,
+    filterWindows: 'Fenster filtern',
+    selectAll: 'Alle',
+    selectNone: 'Keine',
+    wasOpen: ', war offen',
+    noWindowMatches: 'Kein Fenster passt zum Filter.',
+    replaceAll: 'Vorher alles in Tab-Bat löschen',
+    replaceHint:
+      'Alle Fenster, Tabs, Notizen und Abschnitte gehen weg und werden durch den Import ersetzt. Offene Fenster bleiben offen und verknüpfen sich mit den importierten.',
+    selectedCount: (windows: number, tabs: number) =>
+      `${windows} Fenster, ${plural(tabs, 'Tab', 'Tabs')} ausgewählt`,
+    replaceAndImport: 'Ersetzen und importieren',
+    importButton: 'Importieren',
+    importKeepLists: 'Jedes in seine Liste (wird angelegt, falls sie fehlt)',
+    importSealed: (count: number) =>
+      `${count === 1 ? '1 private Liste' : `${count} private Listen`} in dieser Datei, verschlüsselt. Ihre Schlüssel (TBK-…), einer pro Zeile; leer: die Schlüssel auf diesem Gerät:`,
+    importPassphrase:
+      'Eine private Liste, beim Verlassen mitgenommen und mit einer Passphrase versiegelt. Die Passphrase:',
+    importUnseal: 'Öffnen',
+    importOnlySealed: (file: string) =>
+      `„${file}“ enthält nur private Listen. Öffne sie unten, um ihre Fenster auszuwählen.`,
+    importUnsealHint: 'Öffnet sie, damit sich ihre Fenster wie die anderen auswählen lassen.',
+    importUnsealFailed: 'Tab-Bat hat nicht geantwortet. Versuch es noch einmal.',
+    importStillLocked: (count: number) =>
+      count === 1
+        ? '1 private Liste ließ sich mit dem Eingegebenen nicht öffnen.'
+        : `${count} private Listen ließen sich mit dem Eingegebenen nicht öffnen.`,
+    importInto: 'Importieren in',
+    replaceTitle: 'Alles durch den Import ersetzen?',
+    replaceAction: 'Alles ersetzen',
+    replaceConfirm:
+      'Alles in Tab-Bat wird gelöscht und durch den Import ersetzt. Vorher entsteht ein automatisches Backup; Rückgängig holt alles zurück.',
+  },
+});

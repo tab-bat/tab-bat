@@ -1,0 +1,37 @@
+main {
+  max-width: 40rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+}
+
+h1 {
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+code {
+  display: block;
+  padding: 0.5rem;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+li {
+  margin: 0.4rem 0;
+}
+
+button {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--row-hover);
+}

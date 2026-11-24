@@ -1,0 +1,159 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { MemoryStore } from '../lists/event-log';
+import { commitTo, newJoinKeys, openSecret, publicKeyText } from '../sync/join';
+import { exportRaw, generateKey } from '../sync/format';
+import { loadListKey, saveListKey } from '../sync/keystore';
+import {
+  approveJoin,
+  findRequests,
+  followJoin,
+  offerJoin,
+  requestJoin,
+  revealOf,
+  type IncomingJoin,
+  type OutgoingJoin,
+} from './list-join';
+
+const LIST = '11111111-2222-3333-4444-555555555555';
+const self = { name: 'Neu', browser: 'Chrome' };
+const path = (id: string, file: string) => `lists/${LIST}/join/${id}/${file}`;
+
+/** A list's key on the device that has it (both devices share the test's key store). */
+async function holderKey(): Promise<CryptoKey> {
+  const { key } = await generateKey();
+  await saveListKey(LIST, key);
+  return key;
+}
+
+async function step(store: MemoryStore, join: OutgoingJoin): Promise<OutgoingJoin> {
+  const next = await followJoin([store], join);
+  if (typeof next === 'string') throw new Error(next);
+  return next;
+}
+
+describe('joining a private list', () => {
+  it('both show the same code, and the new device gets the key', async () => {
+    const key = await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    const shown = await revealOf([store], theirs!);
+    expect(shown?.code).toMatch(/^\d{3} \d{3}$/);
+    expect(mine.code).toBe(shown?.code);
+    await approveJoin([store], { ...theirs!, ...shown });
+    expect(await followJoin([store], mine)).toBe('done');
+    const got = await loadListKey(LIST);
+    expect(await exportRaw(got!)).toEqual(await exportRaw(key));
+  });
+
+  it('a request swapped after comparing gives the intruder nothing', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [first] = await findRequests([store], [LIST]);
+    await offerJoin([store], first!, 'Alt');
+    mine = await step(store, mine);
+    const shown = await revealOf([store], first!);
+    const noted: IncomingJoin = { ...first!, ...shown };
+    // Someone who can write to the place swaps in their own key after the comparing.
+    const intruder = await newJoinKeys();
+    const intruderPub = await publicKeyText(intruder);
+    const request = JSON.parse(store.files.get(path(mine.id, 'request.json'))!);
+    store.files.set(
+      path(mine.id, 'request.json'),
+      JSON.stringify({ ...request, commit: await commitTo(intruderPub) }),
+    );
+    store.files.set(path(mine.id, 'reveal.json'), JSON.stringify({ pub: intruderPub }));
+    await approveJoin([store], noted);
+    const answer = JSON.parse(store.files.get(path(mine.id, 'answer.json'))!);
+    const offer = JSON.parse(store.files.get(path(mine.id, 'offer.json'))!);
+    await expect(openSecret(intruder, offer.pub, answer)).rejects.toThrow();
+    expect(await followJoin([store], mine)).toBe('done');
+  });
+
+  it('a foreign request: the codes differ, or no code shows at all', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    // The request is swapped before the device with the key sees it.
+    const intruder = await newJoinKeys();
+    const intruderPub = await publicKeyText(intruder);
+    const request = JSON.parse(store.files.get(path(mine.id, 'request.json'))!);
+    store.files.set(
+      path(mine.id, 'request.json'),
+      JSON.stringify({ ...request, commit: await commitTo(intruderPub) }),
+    );
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    // The new device's own key does not fit the swapped hash: no code over there.
+    expect(await revealOf([store], theirs!)).toBeUndefined();
+    // The intruder shows its key instead: then the two codes differ.
+    store.files.set(path(mine.id, 'reveal.json'), JSON.stringify({ pub: intruderPub }));
+    const shown = await revealOf([store], theirs!);
+    expect(shown?.code).toBeDefined();
+    expect(shown?.code).not.toBe(mine.code);
+  });
+
+  it('an offer swapped later changes nothing on the new device', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    const code = mine.code;
+    const other = await newJoinKeys();
+    store.files.set(
+      path(mine.id, 'offer.json'),
+      JSON.stringify({ pub: await publicKeyText(other), name: 'X', createdAt: Date.now() }),
+    );
+    mine = await step(store, mine);
+    expect(mine.code).toBe(code);
+  });
+
+  it('a key that does not open the list is not kept', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = await findRequests([store], [LIST]);
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    await approveJoin([store], { ...theirs!, ...(await revealOf([store], theirs!)) });
+    const next = await followJoin([store], mine, () => Promise.resolve(false));
+    expect(next).not.toBe('done');
+  });
+});
+
+describe('requests are checked', () => {
+  it('one from the future is cleared away, not kept for ever', async () => {
+    const store = new MemoryStore();
+    const mine = await requestJoin([store], LIST, self);
+    const request = JSON.parse(store.files.get(path(mine.id, 'request.json'))!);
+    store.files.set(
+      path(mine.id, 'request.json'),
+      JSON.stringify({ ...request, createdAt: Date.now() + 10 * 60 * 60 * 1000 }),
+    );
+    expect(await findRequests([store], [LIST])).toEqual([]);
+    expect(store.files.has(path(mine.id, 'request.json'))).toBe(false);
+  });
+
+  it('a damaged one is left alone', async () => {
+    const store = new MemoryStore();
+    store.files.set(path('x', 'request.json'), '{"commit":');
+    expect(await findRequests([store], [LIST])).toEqual([]);
+  });
+});
+
+describe('entered keys wait a week', () => {
+  it('an older one is dropped', async () => {
+    const { addPendingListKey, pendingListKeys } = await import('../sync/keystore');
+    await addPendingListKey((await generateKey()).key);
+    expect((await pendingListKeys()).length).toBeGreaterThan(0);
+    expect(await pendingListKeys(Date.now() + 8 * 24 * 60 * 60 * 1000)).toEqual([]);
+    expect(await pendingListKeys()).toEqual([]);
+  });
+});

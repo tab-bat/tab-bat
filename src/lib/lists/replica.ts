@@ -1,0 +1,582 @@
+/**
+ * One list on this device as the sync sees it: the state of its events, what was last
+ * agreed with it, how far each place was read, and packs not yet sent everywhere. A round
+ * reads what is new, brings it into the tree (only this list), and writes what changed here.
+ *
+ * No browser in here: the tree, the places (`EventLog`) and sealing come from outside.
+ */
+import { applyShared, type Applied } from '../shared/apply';
+import {
+  applyEvents,
+  Clock,
+  diffEvents,
+  materialize,
+  project,
+  projections,
+  stateEvents,
+  type Projection,
+  type RoomEvent,
+  type RoomState,
+  type SharedNode,
+} from '../shared/crdt';
+import type { Tree } from '../tree/tree';
+import { isOpen, type ListId, type NodeId } from '../tree/types';
+import type { EventLog, LogCursor, Pack } from './event-log';
+import { listTree, listView, mergeList } from './list-tree';
+import { SyncError } from '../sync/format';
+
+export interface ListRecord {
+  listId: ListId;
+  /** This device, numbering its packs. */
+  member: string;
+  seq: number;
+  state: RoomState;
+  known: Map<NodeId, Projection>;
+  /** Per place: how far it was read. */
+  cursors: Record<string, LogCursor>;
+  /** Packs written here, kept until every place has them. */
+  packs: { seq: number; data: string }[];
+  /** Per place: the highest of this device's packs it has. */
+  sent: Record<string, number>;
+  /** Not yet taken into the tree (new here). */
+  fresh: boolean;
+  /** Deleted there, open here: kept until the browser closed them (0.30.1). */
+  pending: NodeId[];
+  /** Whether it was active here at the last round (loaded into the tree). */
+  active?: boolean;
+  /** When this device last wrote its snapshot, and how many packs came since. */
+  snapshotAt?: number;
+  packsSince?: number;
+  /**
+   * Places still to be emptied after a new key: a place not in the round of the
+   * change is emptied when it is back, and until then neither read nor written.
+   */
+  clearPending?: string[];
+  /**
+   * Which one-time snapshot this record has had (1: after 0.42.1, for the gaps whole-state
+   * packs of 0.41/0.42 left without one).
+   */
+  snapshotFix?: number;
+}
+
+export function newListRecord(listId: ListId, member: string): ListRecord {
+  return {
+    listId,
+    member,
+    seq: 0,
+    state: new Map(),
+    known: new Map(),
+    cursors: {},
+    packs: [],
+    sent: {},
+    fresh: true,
+    pending: [],
+  };
+}
+
+export interface Place {
+  id: string;
+  log: EventLog;
+}
+
+export interface Seal {
+  /** `context`: what it is (a pack, a snapshot), bound to it. */
+  seal(events: RoomEvent[], context?: string): Promise<string>;
+  /** Throws if the pack cannot be opened (another key, or made for something else). */
+  open(data: string, context?: string): Promise<RoomEvent[]>;
+}
+
+/** A clock that comes after every time in the state. */
+export function clockFor(record: ListRecord): Clock {
+  const clock = new Clock(record.member);
+  for (const node of record.state.values()) {
+    if (node.changed) clock.see(node.changed);
+    if (node.deleted) clock.see(node.deleted);
+  }
+  return clock;
+}
+
+/**
+ * Reads what is new in every place. Packs that cannot be opened are counted, not applied;
+ * the caller decides what that means (another key). Gives whether anything came in.
+ */
+export async function pull(
+  record: ListRecord,
+  places: readonly Place[],
+  seal: Seal,
+  clock: Clock,
+  /** A device's packs wait here (a gap, or one that cannot be opened), with why. */
+  onBlocked: (place: string, why: Blocked) => void = () => undefined,
+  /** A place failed: left out for this round, the others go on. */
+  onPlaceError: (place: string, error: unknown) => void = (_place, error) => {
+    throw error;
+  },
+  /**
+   * Devices removed here: they write nothing more, so nothing of theirs is waited
+   * for. A gap is read past, a pack that does not open is left out.
+   */
+  gone: ReadonlySet<string> = new Set(),
+): Promise<boolean> {
+  let pulled = false;
+  for (const place of places) {
+    try {
+      if (await pullPlace(record, place, seal, clock, onBlocked, gone)) pulled = true;
+    } catch (error) {
+      onPlaceError(place.id, error);
+    }
+  }
+  // Read, but not yet in the tree: taken in by the next `exchange`, also if this round
+  // stops before it.
+  if (pulled) record.fresh = true;
+  return pulled;
+}
+
+async function pullPlace(
+  record: ListRecord,
+  place: Place,
+  seal: Seal,
+  clock: Clock,
+  onBlocked: (place: string, why: Blocked) => void,
+  gone: ReadonlySet<string>,
+): Promise<boolean> {
+  let pulled = false;
+  {
+    // New to the list here: from the newest snapshot, then only what came after.
+    if (await startFromSnapshot(record, place, seal, clock)) pulled = true;
+    // The place lost what this device wrote there (emptied, a new server): it reads the
+    // place from the start, and the whole state goes there again as one pack.
+    const sent = record.sent[place.id] ?? 0;
+    const there = await place.log.lastSeq(record.listId, record.member);
+    // A number this device already used there (it stopped before noting it): the next pack
+    // takes a new one, so that nothing is written over or dropped.
+    if (there > record.seq) record.seq = there;
+    if (sent > 0) {
+      if (there < sent) {
+        record.cursors[place.id] = {};
+        record.sent[place.id] = there;
+        // With their own times: nothing deleted comes back, nothing newer is overwritten.
+        const events = stateEvents(record.state);
+        if (events.length > 0) {
+          record.seq = Math.max(record.seq, there) + 1;
+          record.packs.push({
+            seq: record.seq,
+            data: await seal.seal(events, packContext(record, record.member, record.seq)),
+          });
+          wholeStateWritten(record);
+        }
+      }
+    }
+    const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
+    // How far each device's packs are read without a gap: a number further on only
+    // once all before it are in. A gap (not there yet, or tidied away) or a pack that does
+    // not open waits for the next round, or for a snapshot that covers it.
+    const done: LogCursor = { ...(record.cursors[place.id] ?? {}) };
+    const blocked = new Map<string, number>();
+    let firstBlockedPos: number | undefined;
+    const block = (pack: Pack, at: number, why: Blocked['why'], reason?: string) => {
+      blocked.set(pack.member, at);
+      if (pack.pos !== undefined) firstBlockedPos = Math.min(firstBlockedPos ?? pack.pos, pack.pos);
+      onBlocked(place.id, {
+        why,
+        member: pack.member,
+        at,
+        found: pack.seq,
+        ...(reason ? { reason } : {}),
+      });
+    };
+    for (const pack of packs) {
+      const own = pack.member === record.member;
+      if (blocked.has(pack.member)) {
+        if (pack.pos !== undefined)
+          firstBlockedPos = Math.min(firstBlockedPos ?? pack.pos, pack.pos);
+        continue;
+      }
+      const expected = (done[pack.member] ?? 0) + 1;
+      if (pack.seq < expected) continue;
+      if (own && pack.seq <= record.seq) {
+        // Its own pack, already in the state.
+        done[pack.member] = pack.seq;
+        continue;
+      }
+      // A gap only after something read from that device here: a reader new to it starts
+      // where the place starts (emptied, a new key, a whole-state pack: on purpose).
+      if (
+        !own &&
+        pack.seq > expected &&
+        done[pack.member] !== undefined &&
+        !gone.has(pack.member)
+      ) {
+        block(pack, expected, 'gap');
+        continue;
+      }
+      try {
+        const events = await seal.open(pack.data, packContext(record, pack.member, pack.seq));
+        for (const event of events) clock.see(event.hlc);
+        applyEvents(record.state, events);
+        pulled = true;
+        record.packsSince = (record.packsSince ?? 0) + 1;
+        // Its own pack it had not noted: its number counts as used.
+        if (own) record.seq = Math.max(record.seq, pack.seq);
+      } catch (error) {
+        if (!own && !gone.has(pack.member)) {
+          // Why, for the diagnostic log: another key, a newer format, or damaged.
+          const reason =
+            error instanceof SyncError
+              ? error.reason
+              : error instanceof Error
+                ? error.name
+                : 'error';
+          block(pack, pack.seq, 'unreadable', reason);
+          continue;
+        }
+      }
+      done[pack.member] = pack.seq;
+    }
+    // A snapshot that reaches past where a device waits fills the gap.
+    if (blocked.size > 0 && (await fillFromSnapshot(record, place, seal, clock, done, blocked))) {
+      pulled = true;
+    }
+    const next: LogCursor = { ...done };
+    if (cursor['@pos'] !== undefined) {
+      // The server reads by its own count: from the first pack that waits, if one does.
+      next['@pos'] =
+        firstBlockedPos !== undefined && blocked.size > 0
+          ? Math.min(cursor['@pos'], firstBlockedPos - 1)
+          : cursor['@pos'];
+    }
+    record.cursors[place.id] = next;
+  }
+  return pulled;
+}
+
+/**
+ * Where a device's packs wait (a gap, one that does not open): a snapshot in the place that
+ * reaches past it covers them. Its state goes in (taking events twice changes nothing), and
+ * the device is read on from where the snapshot reaches.
+ */
+async function fillFromSnapshot(
+  record: ListRecord,
+  place: Place,
+  seal: Seal,
+  clock: Clock,
+  done: LogCursor,
+  blocked: Map<string, number>,
+): Promise<boolean> {
+  const files = (await place.log.readSnapshots(record.listId).catch(() => []))
+    .map(({ data }) => parseSnapshot(data))
+    .filter((file): file is SnapshotFile => file !== undefined)
+    .sort((a, b) => b.at - a.at);
+  let filled = false;
+  for (const file of files) {
+    const covers = [...blocked].filter(([member, at]) => (file.cursor[member] ?? 0) >= at);
+    if (covers.length === 0) continue;
+    let events: RoomEvent[];
+    try {
+      events = await seal.open(file.data, snapshotContext(record.listId, file));
+    } catch {
+      continue;
+    }
+    for (const event of events) clock.see(event.hlc);
+    applyEvents(record.state, events);
+    filled = true;
+    for (const [member] of covers) {
+      done[member] = Math.max(done[member] ?? 0, file.cursor[member] ?? 0);
+      blocked.delete(member);
+    }
+    if (blocked.size === 0) break;
+  }
+  return filled;
+}
+
+/** Where a device's packs wait in a place, and why, for the log. */
+export interface Blocked {
+  why: 'gap' | 'unreadable';
+  member: string;
+  /** The number it waits at, and the one found there instead (a gap) or that does not open. */
+  at: number;
+  found: number;
+  reason?: string;
+}
+
+/** What `exchange` found to do in the browser. */
+export interface Exchanged {
+  applied?: Applied;
+  events: RoomEvent[];
+}
+
+/**
+ * Brings the shared state into the tree (when something came in) and takes what is
+ * different here as events into the state; they still have to be `push`ed.
+ */
+export function exchange(record: ListRecord, tree: Tree, clock: Clock, pulled: boolean): Exchanged {
+  let applied: Applied | undefined;
+  if (pulled || record.fresh) {
+    const shared: Map<NodeId, SharedNode> = materialize(record.state);
+    const sub = listTree(tree, record.listId);
+    applied = applyShared(sub, shared, record.known);
+    mergeList(tree, record.listId, sub);
+    record.known = projections(shared);
+    record.fresh = false;
+    record.pending = [...new Set([...record.pending, ...applied.pending])];
+  }
+  // Deleted there and closed here by now: gone here too.
+  record.pending = record.pending.filter((id) => {
+    const node = tree.get(id);
+    if (node && isOpen(node)) return true;
+    if (node) tree.remove(id);
+    return false;
+  });
+  const view = listView(tree, record.listId);
+  // Waiting to be closed: taken as agreed, so that they are not sent back.
+  for (const id of record.pending) {
+    const node = view.get(id);
+    const parent = node?.parentId ? view.get(node.parentId) : undefined;
+    if (node) record.known.set(id, project(node, parent?.children ?? []));
+  }
+  const events = diffEvents(view, record.known, clock);
+  if (events.length > 0) applyEvents(record.state, events);
+  return { applied, events };
+}
+
+/**
+ * Seals new events as a pack and sends every place what it does not have yet. A pack is
+ * kept until every place set up (`configured`, also those not in this round) has it.
+ * A place behind a gap (packs it lacks are gone here) gets the whole state.
+ */
+export async function push(
+  record: ListRecord,
+  places: readonly Place[],
+  seal: Seal,
+  events: RoomEvent[],
+  configured: readonly string[] = places.map((place) => place.id),
+  /** A place failed: left out, its packs kept for the next round. */
+  onPlaceError: (place: string, error: unknown) => void = (_place, error) => {
+    throw error;
+  },
+): Promise<void> {
+  if (events.length > 0) {
+    record.seq += 1;
+    record.packs.push({
+      seq: record.seq,
+      data: await seal.seal(events, packContext(record, record.member, record.seq)),
+    });
+    record.packsSince = (record.packsSince ?? 0) + 1;
+  }
+  const behindGap = places.some((place) => {
+    const sent = record.sent[place.id] ?? 0;
+    const first = record.packs[0]?.seq ?? record.seq + 1;
+    return sent < record.seq && first > sent + 1;
+  });
+  if (behindGap) {
+    const all = stateEvents(record.state);
+    if (all.length > 0) {
+      record.seq += 1;
+      record.packs.push({
+        seq: record.seq,
+        data: await seal.seal(all, packContext(record, record.member, record.seq)),
+      });
+      wholeStateWritten(record);
+    }
+  }
+  for (const place of places) {
+    const sent = record.sent[place.id] ?? 0;
+    const missing = record.packs.filter((pack) => pack.seq > sent);
+    if (missing.length === 0) continue;
+    try {
+      await place.log.append(record.listId, record.member, missing);
+      record.sent[place.id] = missing.at(-1)!.seq;
+    } catch (error) {
+      onPlaceError(place.id, error);
+    }
+  }
+  // Every place set up has them: they need not be kept.
+  const ids = new Set([...configured, ...places.map((place) => place.id)]);
+  if (ids.size === 0) return;
+  const everywhere = Math.min(...[...ids].map((id) => record.sent[id] ?? 0));
+  record.packs = record.packs.filter((pack) => pack.seq > everywhere);
+}
+
+/**
+ * The list's key changed: the places were emptied of its events, and what went out
+ * with the old key is forgotten here. The whole state goes out again as one pack, sealed
+ * with the new key; the places are read from the start.
+ */
+export async function restart(record: ListRecord, seal: Seal): Promise<void> {
+  record.cursors = {};
+  record.sent = {};
+  record.packs = [];
+  const events = stateEvents(record.state);
+  if (events.length > 0) {
+    record.seq += 1;
+    record.packs.push({
+      seq: record.seq,
+      data: await seal.seal(events, packContext(record, record.member, record.seq)),
+    });
+    wholeStateWritten(record);
+  }
+}
+
+/**
+ * A pack with the whole state jumps over numbers a place never got: a device that read this
+ * one there before sees a gap and waits for a snapshot that covers it. So one comes
+ * in the same round, right after the pack went out.
+ */
+function wholeStateWritten(record: ListRecord): void {
+  record.packsSince = Math.max(record.packsSince ?? 0, SNAPSHOT_AFTER_PACKS);
+}
+
+/** What a pack is: of this list, of this device, with this number. */
+function packContext(record: ListRecord, member: string, seq: number): string {
+  return `pack|${record.listId}|${member}|${seq}`;
+}
+
+/**
+ * What a snapshot is: of this list, of this device, of this time and reach. Its cursor is
+ * bound to it, so that a place cannot change how far it claims to reach.
+ */
+function snapshotContext(listId: ListId, file: SnapshotFile): string {
+  const cursor = Object.keys(file.cursor)
+    .sort()
+    .map((member) => `${member}=${file.cursor[member]}`)
+    .join(',');
+  return `snapshot|${listId}|${file.member ?? ''}|${file.at}|${cursor}`;
+}
+
+// --- Snapshots --------------------------------------------------------------------
+//
+// Now and then each device puts its whole state of a list into each place, with how far it
+// read there (per device the last number). A device new to the list starts from the newest
+// one and reads only what came after. Events that the snapshots of all devices cover can
+// go then; a device's newest event always stays, as by it a device sees what a place still
+// has of it.
+
+/** A snapshot after this many packs, written or read; else once a day if anything came. */
+export const SNAPSHOT_AFTER_PACKS = 50;
+export const SNAPSHOT_EVERY_MS = 24 * 60 * 60 * 1000;
+
+interface SnapshotFile {
+  v: 1;
+  at: number;
+  /** Whose it is (written by newer versions, bound to it). */
+  member?: string;
+  /** How far it reaches in this place: per device the last number (and `@pos`, server). */
+  cursor: LogCursor;
+  /** The events of the whole state, sealed like packs. */
+  data: string;
+}
+
+function parseSnapshot(text: string): SnapshotFile | undefined {
+  try {
+    const file = JSON.parse(text) as SnapshotFile;
+    // Its shape checked: a cursor of numbers decides what counts as read.
+    const cursorFits =
+      typeof file.cursor === 'object' &&
+      file.cursor !== null &&
+      !Array.isArray(file.cursor) &&
+      Object.values(file.cursor).every((seq) => Number.isSafeInteger(seq) && seq >= 0);
+    return file.v === 1 &&
+      typeof file.data === 'string' &&
+      Number.isFinite(file.at) &&
+      (file.member === undefined || typeof file.member === 'string') &&
+      cursorFits
+      ? file
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function snapshotDue(record: ListRecord, now: number): boolean {
+  const since = record.packsSince ?? 0;
+  if (since >= SNAPSHOT_AFTER_PACKS) return true;
+  return since > 0 && now - (record.snapshotAt ?? 0) >= SNAPSHOT_EVERY_MS;
+}
+
+/** Writes this device's snapshot into every place. */
+export async function writeSnapshots(
+  record: ListRecord,
+  places: readonly Place[],
+  seal: Seal,
+  now: number,
+): Promise<void> {
+  const events = stateEvents(record.state);
+  for (const place of places) {
+    const cursor: LogCursor = {
+      ...(record.cursors[place.id] ?? {}),
+      [record.member]: record.sent[place.id] ?? 0,
+    };
+    const head = { v: 1 as const, at: now, member: record.member, cursor };
+    const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
+    const file: SnapshotFile = { ...head, data };
+    await place.log.writeSnapshot(record.listId, record.member, JSON.stringify(file));
+  }
+  record.snapshotAt = now;
+  record.packsSince = 0;
+}
+
+/**
+ * Removes the events the snapshots of all `devices` cover, in each place where every one
+ * of them has a snapshot. A device without one (an older Tab-Bat) keeps everything.
+ */
+export async function pruneCovered(
+  listId: ListId,
+  places: readonly Place[],
+  devices: readonly string[],
+  seal?: Seal,
+): Promise<void> {
+  if (devices.length === 0) return;
+  for (const place of places) {
+    const snapshots = new Map<string, SnapshotFile>();
+    for (const { member, data } of await place.log.readSnapshots(listId).catch(() => [])) {
+      const file = parseSnapshot(data);
+      if (!file) continue;
+      // Only a snapshot that opens as what it claims counts: a place cannot make tidying up
+      // delete events by changing a cursor. One from before (no device) counts as is.
+      if (seal && file.member !== undefined) {
+        if (file.member !== member) continue;
+        const opens = await seal
+          .open(file.data, snapshotContext(listId, file))
+          .then(() => true)
+          .catch(() => false);
+        if (!opens) continue;
+      }
+      snapshots.set(member, file);
+    }
+    if (devices.some((device) => !snapshots.has(device))) continue;
+    const cursors = devices.map((device) => snapshots.get(device)!.cursor);
+    const members = new Set(cursors.flatMap((cursor) => Object.keys(cursor)));
+    members.delete('@pos');
+    const upTo: Record<string, number> = {};
+    for (const member of members) {
+      const covered = Math.min(...cursors.map((cursor) => cursor[member] ?? 0));
+      if (covered > 0) upTo[member] = covered;
+    }
+    if (Object.keys(upTo).length > 0) await place.log.prune(listId, upTo).catch(() => undefined);
+  }
+}
+
+/** A device new to a list in a place starts from the newest snapshot there. */
+async function startFromSnapshot(
+  record: ListRecord,
+  place: Place,
+  seal: Seal,
+  clock: Clock,
+): Promise<boolean> {
+  if (record.cursors[place.id] !== undefined || record.state.size > 0) return false;
+  const files = (await place.log.readSnapshots(record.listId).catch(() => []))
+    .map(({ data }) => parseSnapshot(data))
+    .filter((file): file is SnapshotFile => file !== undefined)
+    .sort((a, b) => b.at - a.at);
+  for (const file of files) {
+    try {
+      const events = await seal.open(file.data, snapshotContext(record.listId, file));
+      for (const event of events) clock.see(event.hlc);
+      applyEvents(record.state, events);
+      record.cursors[place.id] = { ...file.cursor };
+      return true;
+    } catch {
+      // Another key: the next one, or all events after all.
+    }
+  }
+  return false;
+}

@@ -1,0 +1,165 @@
+/**
+ * Private lists in backups: their entries and name are taken out of the backup and
+ * put back in sealed with the list's own key. Importing one needs that key.
+ */
+import { t } from '../i18n';
+import type { BackupData, SealedList } from '../backup';
+import {
+  fromBase64,
+  keyFromPassphrase,
+  openText,
+  PASSPHRASE_ROUNDS,
+  sealText,
+  toBase64,
+} from '../sync/format';
+import type { ListInfo } from '../tree/lists';
+import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
+
+/** What a sealed list holds. */
+interface SealedContent {
+  list: ListInfo;
+  nodes: TreeNode[];
+}
+
+/**
+ * The backup with every private list sealed with its key. A private list whose key is not
+ * here is left out entirely: it never goes into a backup in the clear.
+ */
+export async function sealPrivateLists(
+  backup: BackupData,
+  privateIds: readonly ListId[],
+  keyOf: (id: ListId) => Promise<CryptoKey | undefined>,
+): Promise<BackupData> {
+  if (privateIds.length === 0) return backup;
+  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  const root = byId.get(ROOT_ID);
+  if (!root) return backup;
+  const taken = new Set<NodeId>();
+  const sealed: SealedList[] = [...(backup.sealed ?? [])];
+  for (const listId of privateIds) {
+    const tops = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
+    const nodes: TreeNode[] = [];
+    const take = (id: NodeId) => {
+      const node = byId.get(id);
+      if (!node) return;
+      taken.add(id);
+      nodes.push(node);
+      node.children.forEach(take);
+    };
+    tops.forEach(take);
+    const list = backup.lists?.find((l) => l.id === listId) ?? { id: listId, name: '' };
+    const key = await keyOf(listId);
+    if (!key) continue;
+    const content: SealedContent = { list: { ...list, private: true }, nodes };
+    sealed.push({
+      listId,
+      data: await sealText(key, JSON.stringify(content), `backup|${listId}`),
+    });
+  }
+  const privateSet = new Set(privateIds);
+  const nodes = backup.nodes
+    .filter((node) => !taken.has(node.id))
+    .map((node) =>
+      node.id === ROOT_ID
+        ? { ...node, children: node.children.filter((id) => !taken.has(id)) }
+        : node,
+    );
+  const result: BackupData = { ...backup, nodes };
+  if (backup.lists) result.lists = backup.lists.filter((l) => !privateSet.has(l.id));
+  if (sealed.length > 0) result.sealed = sealed;
+  return result;
+}
+
+/**
+ * The backup with one sealed list opened into it (its entries after the others, its list
+ * as private). Throws if the key does not fit.
+ */
+export async function openSealedList(
+  backup: BackupData,
+  listId: ListId,
+  key: CryptoKey,
+): Promise<BackupData> {
+  const entry = backup.sealed?.find((s) => s.listId === listId);
+  if (!entry) return backup;
+  const content = JSON.parse(
+    await openText(key, entry.data, { context: `backup|${listId}` }),
+  ) as SealedContent;
+  // Its shape checked; the nodes themselves are made sound with the rest.
+  const isNode = (node: unknown) =>
+    typeof node === 'object' &&
+    node !== null &&
+    typeof (node as { id?: unknown }).id === 'string' &&
+    Array.isArray((node as { children?: unknown }).children);
+  if (
+    !Array.isArray(content?.nodes) ||
+    !content.nodes.every(isNode) ||
+    typeof content.list?.id !== 'string' ||
+    typeof content.list.name !== 'string'
+  ) {
+    throw new Error(t.background.damaged);
+  }
+  const tops = content.nodes.filter((node) => node.parentId === ROOT_ID).map((node) => node.id);
+  const nodes = backup.nodes.map((node) =>
+    node.id === ROOT_ID ? { ...node, children: [...node.children, ...tops] } : node,
+  );
+  const rest = (backup.sealed ?? []).filter((s) => s.listId !== listId);
+  const result: BackupData = {
+    ...backup,
+    nodes: [...nodes, ...content.nodes],
+    lists: [...(backup.lists ?? []), { ...content.list, private: true }],
+  };
+  if (rest.length > 0) result.sealed = rest;
+  else delete result.sealed;
+  return result;
+}
+
+/**
+ * One list of a backup alone, under a new id and marked private: the copy a device takes
+ * along when it leaves the list. The new id keeps it apart from the list that goes on on
+ * the other devices, when it is imported again.
+ */
+export function onlyList(backup: BackupData, listId: ListId, newId: ListId): BackupData {
+  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  const root = byId.get(ROOT_ID);
+  if (!root) return { ...backup, nodes: [], lists: [] };
+  const tops = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
+  const nodes: TreeNode[] = [{ ...root, children: tops }];
+  const take = (id: NodeId) => {
+    const node = byId.get(id);
+    if (!node) return;
+    nodes.push(node.parentId === ROOT_ID ? { ...node, listId: newId } : node);
+    node.children.forEach(take);
+  };
+  tops.forEach(take);
+  const list = backup.lists?.find((l) => l.id === listId) ?? { id: listId, name: '' };
+  const result: BackupData = { ...backup, nodes, lists: [{ ...list, id: newId, private: true }] };
+  delete result.sealed;
+  return result;
+}
+
+/** A backup's private list sealed with a passphrase: opening it needs only that. */
+export async function sealWithPassphrase(
+  backup: BackupData,
+  listId: ListId,
+  passphrase: string,
+  rounds = PASSPHRASE_ROUNDS,
+): Promise<BackupData> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await keyFromPassphrase(passphrase, salt, rounds);
+  const sealed = await sealPrivateLists(backup, [listId], () => Promise.resolve(key));
+  return {
+    ...sealed,
+    sealed: (sealed.sealed ?? []).map((entry) =>
+      entry.listId === listId ? { ...entry, passphrase: { salt: toBase64(salt), rounds } } : entry,
+    ),
+  };
+}
+
+/** The key a passphrase makes for a list sealed with one; undefined for other lists. */
+export function keyForPassphrase(
+  entry: SealedList,
+  passphrase: string,
+): Promise<CryptoKey> | undefined {
+  if (!entry.passphrase) return undefined;
+  return keyFromPassphrase(passphrase, fromBase64(entry.passphrase.salt), entry.passphrase.rounds);
+}

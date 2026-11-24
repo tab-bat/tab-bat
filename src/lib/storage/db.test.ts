@@ -1,0 +1,174 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { createBackup } from '../backup';
+import { Tree } from '../tree/tree';
+import { parkList, unparkList } from '../tree/lists';
+import { ROOT_ID, type TreeNode } from '../tree/types';
+import { openDB } from 'idb';
+import { TreeStore } from './db';
+
+describe('TreeStore', () => {
+  it('stores changes and loads them back', async () => {
+    const store = await TreeStore.open('test-roundtrip');
+    const tree = Tree.empty();
+    tree.insert({ id: 'w1', type: 'window', chromeWindowId: 1, createdAt: 0 }, ROOT_ID);
+    tree.insert(
+      {
+        id: 't1',
+        type: 'tab',
+        chromeTabId: 1,
+        url: 'https://example.com',
+        title: 'Example',
+        pinned: false,
+        active: true,
+      },
+      'w1',
+    );
+    await store.save(tree.takeChanges());
+
+    tree.remove('t1');
+    await store.save(tree.takeChanges());
+
+    const restored = Tree.fromNodes(await store.loadNodes());
+    expect(restored.descendantsOf(ROOT_ID).map((n) => n.id)).toEqual(['w1']);
+    store.close();
+  });
+
+  it('keeps only the newest backups', async () => {
+    const store = await TreeStore.open('test-backups');
+    for (const time of [1, 2, 3, 4]) {
+      await store.addBackup(createBackup(Tree.empty().all(), time), 3);
+    }
+
+    const backups = await store.listBackups();
+    expect(backups.map((b) => b.createdAt)).toEqual([4, 3, 2]);
+    expect(await store.latestBackupTime()).toBe(4);
+    expect((await store.getBackup(backups[0]!.id))?.createdAt).toBe(4);
+    store.close();
+  });
+
+  it('backups of an older version are listed after the update, content not read', async () => {
+    const name = 'test-backups-v3';
+    const old = await openDB(name, 3, {
+      upgrade(db) {
+        db.createObjectStore('nodes', { keyPath: 'id' });
+        db.createObjectStore('backups', { keyPath: 'id', autoIncrement: true });
+        db.createObjectStore('parked', { keyPath: 'listId' });
+      },
+    });
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    await old.add('backups', { createdAt: 7, data: createBackup(tree.all(), 7) });
+    old.close();
+    const store = await TreeStore.open(name);
+    const [info] = await store.listBackups();
+    expect(info).toMatchObject({ createdAt: 7, windows: 1, tabs: 0, nodes: 2 });
+    await store.addBackup(createBackup(tree.all(), 8), 20, { pinned: true });
+    const both = await store.listBackups();
+    expect(both.map((b) => b.createdAt)).toEqual([8, 7]);
+    expect(both[0]!.pinnedUntil).toBeGreaterThan(8);
+    store.close();
+  });
+});
+
+describe('opening the database', () => {
+  it('nodes and backups of versions 1 and 2 are there after the update', async () => {
+    const name = 'test-v1';
+    const old = await openDB(name, 1, {
+      upgrade(db) {
+        db.createObjectStore('nodes', { keyPath: 'id' });
+      },
+    });
+    await old.put('nodes', { id: ROOT_ID, type: 'root', parentId: null, children: ['w'] });
+    await old.put('nodes', {
+      id: 'w',
+      type: 'window',
+      chromeWindowId: null,
+      createdAt: 0,
+      parentId: ROOT_ID,
+      children: [],
+    });
+    old.close();
+    const store = await TreeStore.open(name);
+    expect((await store.loadNodes()).map((n) => n.id).sort()).toEqual([ROOT_ID, 'w'].sort());
+    expect(await store.listBackups()).toEqual([]);
+    expect(await store.loadParked()).toEqual([]);
+    store.close();
+  });
+
+  it('data of a newer Tab-Bat is refused, recognizably', async () => {
+    const name = 'test-newer';
+    const newer = await openDB(name, 99);
+    newer.close();
+    const error = await TreeStore.open(name).catch((e: unknown) => e);
+    expect(TreeStore.isNewer(error)).toBe(true);
+  });
+
+  it('a parked list and the tree are saved together', async () => {
+    const store = await TreeStore.open('test-parked');
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    await store.saveWithParked(
+      tree.takeChanges(),
+      { listId: 'l', top: ['x'], nodes: [] },
+      undefined,
+    );
+    expect((await store.loadParked()).map((p) => p.listId)).toEqual(['l']);
+    await store.saveWithParked({ upserts: [], deletes: [], previous: new Map() }, undefined, 'l');
+    expect(await store.loadParked()).toEqual([]);
+    store.close();
+  });
+});
+
+describe('parking a list and loading it again', () => {
+  it('goes there and back with every entry, across restarts', async () => {
+    const name = 'test-park-roundtrip';
+    let store = await TreeStore.open(name);
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'main', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'main' },
+      ROOT_ID,
+    );
+    tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 1, listId: 'l', name: 'L' },
+      ROOT_ID,
+    );
+    tree.insert(
+      {
+        id: 't',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://example.com',
+        title: 'Example',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    tree.insert({ id: 'n', type: 'note', text: 'Note' }, 't');
+    await store.save(tree.takeChanges());
+    const before = [...tree.all()].map((node) => structuredClone(node));
+
+    // Parked: out of the tree, into its own store, in one go.
+    const out = parkList(tree, 'l');
+    await store.saveWithParked(tree.takeChanges(), out, undefined);
+    store.close();
+    store = await TreeStore.open(name);
+    expect((await store.loadNodes()).map((n) => n.id).sort()).toEqual([ROOT_ID, 'main'].sort());
+    const [parked] = await store.loadParked();
+    expect(parked?.listId).toBe('l');
+    expect(parked?.top).toEqual(['w']);
+    expect(parked?.nodes.map((n) => n.id).sort()).toEqual(['n', 't', 'w']);
+
+    // Loaded again: back in the tree, and no longer parked.
+    const loaded = Tree.fromNodes(await store.loadNodes());
+    unparkList(loaded, parked!, ['main', 'l']);
+    await store.saveWithParked(loaded.takeChanges(), undefined, 'l');
+    store.close();
+    store = await TreeStore.open(name);
+    expect(await store.loadParked()).toEqual([]);
+    const byId = (nodes: Iterable<TreeNode>) => [...nodes].sort((a, b) => a.id.localeCompare(b.id));
+    expect(byId(await store.loadNodes())).toEqual(byId(before));
+    store.close();
+  });
+});

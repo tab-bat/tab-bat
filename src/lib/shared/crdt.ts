@@ -1,0 +1,436 @@
+/**
+ * The shared tree of a room: every change is an event, and every installation turns
+ * the same events, in whatever order they arrive, into the same tree.
+ *
+ * - Time: a hybrid logical clock per event (`hlc`): wall time, a counter, the member; it
+ *   orders all events the same way everywhere, also when clocks are off.
+ * - Fields (title, name, note …): the newest value wins, field by field.
+ * - Place: a node's parent and the sibling it comes after, also newest wins. Siblings are
+ *   put in order from these "after" links (as in a replicated growable array): several
+ *   entries after the same one come newest first; an entry whose anchor is gone goes last.
+ * - Deleting only marks: a node is there while its newest change is newer than its newest
+ *   deletion. Nothing is ever removed from the state.
+ * - A node whose parents form a ring (two moves at once) or whose parent is gone is put on
+ *   the top level, so that nothing gets lost.
+ *
+ * Everything here is pure: no browser, no storage.
+ */
+import { fieldFits } from '../tree/field-checks';
+import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
+
+// --- Time ---------------------------------------------------------------------------------
+
+/** `wwwwwwwwwwwww:cccc:member`, comparable as text. */
+export type Hlc = string;
+
+export class Clock {
+  private last = 0;
+  private counter = 0;
+
+  constructor(
+    private readonly member: string,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** A new time, later than every time this clock made or saw. */
+  tick(): Hlc {
+    const wall = this.now();
+    if (wall > this.last) {
+      this.last = wall;
+      this.counter = 0;
+    } else {
+      this.counter++;
+      // Four digits, compared as text: at the end, a millisecond on, counting from 0.
+      if (this.counter > MAX_COUNTER) {
+        this.last++;
+        this.counter = 0;
+      }
+    }
+    return format(this.last, this.counter, this.member);
+  }
+
+  /** Takes note of a time from elsewhere, so that the next tick comes after it. */
+  see(hlc: Hlc): void {
+    const [wall, counter] = parse(hlc);
+    if (wall > this.last || (wall === this.last && counter > this.counter)) {
+      this.last = wall;
+      this.counter = counter;
+    }
+  }
+}
+
+const MAX_COUNTER = 9999;
+
+function format(wall: number, counter: number, member: string): Hlc {
+  return `${String(wall).padStart(13, '0')}:${String(counter).padStart(4, '0')}:${member}`;
+}
+
+function parse(hlc: Hlc): [number, number] {
+  const [wall = '0', counter = '0'] = hlc.split(':');
+  return [Number(wall), Number(counter)];
+}
+
+// --- Events and state ---------------------------------------------------------------------
+
+/** Where a node is: its parent and the sibling it comes after (null: first). */
+export interface Place {
+  parent: NodeId;
+  after: NodeId | null;
+}
+
+/** One change of one node. */
+export interface RoomEvent {
+  node: NodeId;
+  hlc: Hlc;
+  /** Changed fields, with their new values (null: the field was cleared). */
+  fields?: Record<string, unknown>;
+  place?: Place;
+  /** The node was deleted. */
+  deleted?: true;
+}
+
+interface Stamped<T> {
+  value: T;
+  hlc: Hlc;
+}
+
+interface NodeState {
+  fields: Record<string, Stamped<unknown>>;
+  place?: Stamped<Place>;
+  deleted?: Hlc;
+  /** The newest change that is not a deletion. */
+  changed?: Hlc;
+}
+
+/** Everything known about a room's tree. Grows only. */
+export type RoomState = Map<NodeId, NodeState>;
+
+export function emptyState(): RoomState {
+  return new Map();
+}
+
+const newer = (a: Hlc, b: Hlc | undefined) => b === undefined || a > b;
+
+/** A change of a list: when, and which device made it. */
+export interface LastChange {
+  at: number;
+  member: string;
+}
+
+/**
+ * The newest change in a room's state, from the times of its fields, places and deletions
+ * (an `Hlc` carries the time and the device). With `member`, the newest of that device.
+ */
+export function lastChange(state: RoomState, member?: string): LastChange | undefined {
+  let best: Hlc | undefined;
+  const consider = (hlc: Hlc | undefined) => {
+    if (hlc === undefined) return;
+    if (member !== undefined && hlc.slice(hlc.indexOf(':', 14) + 1) !== member) return;
+    if (best === undefined || hlc > best) best = hlc;
+  };
+  for (const node of state.values()) {
+    if (member === undefined) {
+      consider(node.changed);
+    } else {
+      for (const stamped of Object.values(node.fields)) consider(stamped.hlc);
+      consider(node.place?.hlc);
+    }
+    consider(node.deleted);
+  }
+  if (best === undefined) return undefined;
+  const [wall = '0'] = best.split(':');
+  return { at: Number(wall), member: best.slice(best.indexOf(':', 14) + 1) };
+}
+
+/**
+ * The whole state as events with their own times, deletions included: taken into an
+ * empty state they give exactly this one, and taken in anywhere they win only where they
+ * are newer. For snapshots and for sending everything again.
+ */
+export function stateEvents(state: RoomState): RoomEvent[] {
+  const events: RoomEvent[] = [];
+  for (const [node, entry] of state) {
+    const byTime = new Map<Hlc, RoomEvent>();
+    const at = (hlc: Hlc) => {
+      let event = byTime.get(hlc);
+      if (!event) {
+        event = { node, hlc };
+        byTime.set(hlc, event);
+      }
+      return event;
+    };
+    for (const [key, stamped] of Object.entries(entry.fields)) {
+      const event = at(stamped.hlc);
+      event.fields = { ...event.fields, [key]: stamped.value };
+    }
+    if (entry.place) at(entry.place.hlc).place = entry.place.value;
+    // A change newer than every field (keeps `changed` as it was).
+    if (entry.changed && !byTime.has(entry.changed)) at(entry.changed);
+    events.push(...byTime.values());
+    if (entry.deleted) events.push({ node, hlc: entry.deleted, deleted: true });
+  }
+  return events;
+}
+
+/** Takes events in; any order, any number of times, gives the same state. */
+export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): void {
+  for (const event of events) {
+    let node = state.get(event.node);
+    if (!node) {
+      node = { fields: {} };
+      state.set(event.node, node);
+    }
+    if (event.deleted) {
+      if (newer(event.hlc, node.deleted)) node.deleted = event.hlc;
+      continue;
+    }
+    if (newer(event.hlc, node.changed)) node.changed = event.hlc;
+    for (const [key, value] of Object.entries(event.fields ?? {})) {
+      if (newer(event.hlc, node.fields[key]?.hlc)) node.fields[key] = { value, hlc: event.hlc };
+    }
+    if (event.place && newer(event.hlc, node.place?.hlc)) {
+      node.place = { value: event.place, hlc: event.hlc };
+    }
+  }
+}
+
+function alive(node: NodeState): boolean {
+  return (
+    node.changed !== undefined &&
+    node.fields.type !== undefined &&
+    (node.deleted === undefined || node.changed > node.deleted)
+  );
+}
+
+// --- The tree -----------------------------------------------------------------------------
+
+/** A node of the shared tree: its shared fields, with parent and children. */
+export type SharedNode = Record<string, unknown> & {
+  id: NodeId;
+  type: TreeNode['type'];
+  parentId: NodeId | null;
+  children: NodeId[];
+};
+
+/** The tree the state stands for: the same for every installation with the same events. */
+export function materialize(state: RoomState): Map<NodeId, SharedNode> {
+  const nodes = new Map<NodeId, SharedNode>();
+  nodes.set(ROOT_ID, { id: ROOT_ID, type: 'root', parentId: null, children: [] });
+  const living = [...state.entries()].filter(([id, node]) => id !== ROOT_ID && alive(node));
+  for (const [id, node] of living) {
+    const fields: Record<string, unknown> = {};
+    const type = node.fields.type?.value;
+    for (const [key, stamped] of Object.entries(node.fields)) {
+      if (stamped.value === undefined || stamped.value === null) continue;
+      // A value of the wrong type (another device's bug, made up) counts as not set.
+      if (fieldFits(type, key, stamped.value)) fields[key] = stamped.value;
+    }
+    nodes.set(id, {
+      ...fields,
+      id,
+      type: fields.type as TreeNode['type'],
+      parentId: node.place?.value.parent ?? ROOT_ID,
+      children: [],
+    });
+  }
+  // A parent that is gone: the node goes to the top level.
+  for (const node of nodes.values()) {
+    if (node.id !== ROOT_ID && !nodes.has(node.parentId!)) node.parentId = ROOT_ID;
+  }
+  breakRings(nodes, state);
+  // Siblings in order.
+  const byParent = new Map<NodeId, NodeId[]>();
+  for (const node of nodes.values()) {
+    if (node.parentId === null) continue;
+    const list = byParent.get(node.parentId) ?? [];
+    list.push(node.id);
+    byParent.set(node.parentId, list);
+  }
+  for (const [parent, ids] of byParent) {
+    nodes.get(parent)!.children = order(ids, state);
+  }
+  return nodes;
+}
+
+/** Parent links that run in a ring: the node moved last goes to the top level. */
+function breakRings(nodes: Map<NodeId, SharedNode>, state: RoomState): void {
+  const reaches = (id: NodeId): boolean => {
+    const seen = new Set<NodeId>();
+    for (let at: NodeId | null = id; at !== null; at = nodes.get(at)?.parentId ?? null) {
+      if (at === ROOT_ID) return true;
+      if (seen.has(at)) return false;
+      seen.add(at);
+    }
+    return false;
+  };
+  for (const id of [...nodes.keys()].sort()) {
+    if (reaches(id)) continue;
+    // The ring through this node: lift the one moved last.
+    const ring: NodeId[] = [];
+    for (let at: NodeId | null = id; at !== null && !ring.includes(at);) {
+      ring.push(at);
+      at = nodes.get(at)?.parentId ?? null;
+    }
+    const placeOf = (n: NodeId) => state.get(n)?.place?.hlc ?? '';
+    const lifted = ring.reduce((a, b) => (placeOf(b) > placeOf(a) ? b : a));
+    nodes.get(lifted)!.parentId = ROOT_ID;
+  }
+}
+
+/** Siblings from their "after" links; newest first after the same anchor. */
+function order(ids: NodeId[], state: RoomState): NodeId[] {
+  const inList = new Set(ids);
+  const after = new Map<NodeId | null, NodeId[]>();
+  const orphans: NodeId[] = [];
+  for (const id of ids) {
+    const anchor = state.get(id)?.place?.value.after ?? null;
+    if (anchor !== null && !inList.has(anchor)) {
+      orphans.push(id);
+      continue;
+    }
+    const list = after.get(anchor) ?? [];
+    list.push(id);
+    after.set(anchor, list);
+  }
+  const placeOf = (n: NodeId) => state.get(n)?.place?.hlc ?? '';
+  const newestFirst = (a: NodeId, b: NodeId) =>
+    placeOf(b).localeCompare(placeOf(a)) || a.localeCompare(b);
+  const result: NodeId[] = [];
+  const done = new Set<NodeId>();
+  const visit = (anchor: NodeId | null) => {
+    for (const id of [...(after.get(anchor) ?? [])].sort(newestFirst)) {
+      if (done.has(id)) continue;
+      done.add(id);
+      result.push(id);
+      visit(id);
+    }
+  };
+  visit(null);
+  // Anchors that are gone, and links in a ring: last, oldest first.
+  const rest = [...orphans, ...ids.filter((id) => !done.has(id) && !orphans.includes(id))];
+  for (const id of rest.sort((a, b) => -newestFirst(a, b))) {
+    if (done.has(id)) continue;
+    done.add(id);
+    result.push(id);
+    visit(id);
+  }
+  return result;
+}
+
+// --- From the local tree ------------------------------------------------------------------
+
+/**
+ * The fields that are shared, per kind of node. Everything else belongs to one computer:
+ * whether it is open there, window places, collapsed or not, the active tab, last use.
+ */
+export const SHARED_FIELDS: Record<TreeNode['type'], readonly string[]> = {
+  root: [],
+  window: [
+    'type',
+    'name',
+    'favoriteAt',
+    'locked',
+    'nextOnClose',
+    'createdAt',
+    'archivedAt',
+    'activeTab',
+  ],
+  tab: ['type', 'url', 'title', 'favIconUrl', 'pinned', 'note', 'favoriteAt', 'keptAt'],
+  group: ['type', 'title', 'color'],
+  note: ['type', 'text'],
+  separator: ['type', 'text', 'color', 'favoriteAt'],
+};
+
+/** What of a node is shared: its fields and its place. */
+export interface Projection {
+  fields: Record<string, unknown>;
+  place: Place;
+}
+
+/** The shared part of a node of the local tree. */
+export function project(node: TreeNode, siblings: readonly NodeId[]): Projection {
+  const fields: Record<string, unknown> = {};
+  // Null for a field that is not set, so that clearing it travels too (JSON drops undefined).
+  for (const key of SHARED_FIELDS[node.type]) {
+    fields[key] = (node as unknown as Record<string, unknown>)[key] ?? null;
+  }
+  const index = siblings.indexOf(node.id);
+  return {
+    fields,
+    place: { parent: node.parentId ?? ROOT_ID, after: index > 0 ? siblings[index - 1]! : null },
+  };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The events that bring the shared tree from `known` (what was last agreed) to the local
+ * tree `nodes`: changed fields and places, new nodes, deleted ones. `known` is updated.
+ */
+export function diffEvents(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  known: Map<NodeId, Projection>,
+  clock: Clock,
+): RoomEvent[] {
+  const events: RoomEvent[] = [];
+  for (const node of nodes.values()) {
+    if (node.id === ROOT_ID) continue;
+    const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
+    const current = project(node, parent?.children ?? []);
+    const before = known.get(node.id);
+    const fields: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(current.fields)) {
+      if (!before || !same(before.fields[key], value)) fields[key] = value;
+    }
+    const moved = !before || !same(before.place, current.place);
+    if (Object.keys(fields).length === 0 && !moved) continue;
+    events.push({
+      node: node.id,
+      hlc: clock.tick(),
+      ...(Object.keys(fields).length > 0 ? { fields } : {}),
+      ...(moved ? { place: current.place } : {}),
+    });
+    known.set(node.id, current);
+  }
+  for (const id of [...known.keys()]) {
+    if (nodes.has(id)) continue;
+    events.push({ node: id, hlc: clock.tick(), deleted: true });
+    known.delete(id);
+  }
+  return events;
+}
+
+/** What `diffEvents` compares against, as the shared tree has it. */
+/** Whether this version knows a kind of node (a newer one may have more). */
+export function knownType(type: string): boolean {
+  return Object.hasOwn(SHARED_FIELDS, type);
+}
+
+/**
+ * Nodes of a kind this version does not know, and everything below them: they stay in the
+ * state and travel on, but this version leaves them alone.
+ */
+export function ofNewerVersion(shared: ReadonlyMap<NodeId, SharedNode>): Set<NodeId> {
+  const hidden = new Set<NodeId>();
+  const visit = (id: NodeId, inside: boolean) => {
+    const node = shared.get(id);
+    if (!node) return;
+    const hide = inside || !knownType(node.type);
+    if (hide) hidden.add(id);
+    for (const child of node.children) visit(child, hide);
+  };
+  visit(ROOT_ID, false);
+  for (const node of shared.values()) if (!knownType(node.type)) hidden.add(node.id);
+  return hidden;
+}
+
+export function projections(shared: ReadonlyMap<NodeId, SharedNode>): Map<NodeId, Projection> {
+  const result = new Map<NodeId, Projection>();
+  const newer = ofNewerVersion(shared);
+  for (const node of shared.values()) {
+    if (node.id === ROOT_ID || newer.has(node.id)) continue;
+    const parent = node.parentId === null ? undefined : shared.get(node.parentId);
+    result.set(node.id, project(node as unknown as TreeNode, parent?.children ?? []));
+  }
+  return result;
+}

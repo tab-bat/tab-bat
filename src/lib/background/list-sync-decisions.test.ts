@@ -1,0 +1,574 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { FileLog, MemoryStore } from '../lists/event-log';
+import { recordStore } from '../lists/record-store';
+import type { DeletionAsk } from '../lists/registry';
+import type { RoomEvent } from '../shared/crdt';
+import { listKeyWrongSetting, listJoinsSetting, listRequestsSetting } from '../settings';
+import type { ListStatus } from '../settings';
+import { exportRaw, generateKey, openText, sealText } from '../sync/format';
+import { keyStore } from '../sync/keystore';
+import type { ListInfo } from '../tree/lists';
+import { Tree } from '../tree/tree';
+import { ROOT_ID, type TabNode } from '../tree/types';
+import { inviteCode } from './list-join';
+import { createListSync, type ListPlace } from './list-sync';
+
+/** A list id as invitation codes have them. */
+const LIST = '11111111-2222-3333-4444-555555555555';
+let run = 0;
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  run++;
+});
+
+function placeOn(store: MemoryStore, id = 'folder'): ListPlace {
+  return { id, store, log: new FileLog(store) };
+}
+
+/**
+ * A device with its own tree, lists, databases and settings, on places shared with others.
+ * The settings (stored in the one fake browser) are swapped in for each of its steps.
+ */
+function device(name: string, lists: ListInfo[] = []) {
+  const tree = Tree.empty();
+  let known = lists;
+  const status = new Map<string, ListStatus>();
+  const deleted: string[] = [];
+  const rekeyed = new Set<string>();
+  const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
+  const joinRequests: [string, string][] = [];
+  /** Deleting safely: what each round asked, and what was deleted with a notice. */
+  const asks: DeletionAsk[][] = [];
+  const deletedNotices: [string, string | undefined][] = [];
+  const namespace = `${name}${run}`;
+  const sync = createListSync({
+    inQueue: (step) => Promise.resolve(step(tree)),
+    follow: () => undefined,
+    lists: () => known,
+    setLists: (next) => {
+      known = next;
+      return Promise.resolve();
+    },
+    statusOf: (id) => status.get(id) ?? 'active',
+    setStatus: (id, to) => {
+      status.set(id, to);
+      return Promise.resolve();
+    },
+    deleteHere: (id) => {
+      deleted.push(id);
+      known = known.filter((l) => l.id !== id);
+      return Promise.resolve();
+    },
+    rekeyed: () => Promise.resolve([...rekeyed]),
+    rekeyDone: (id) => {
+      rekeyed.delete(id);
+      return Promise.resolve();
+    },
+    renameList: () => Promise.resolve(),
+    log,
+    onDevices: () => undefined,
+    onJoinRequest: (who, listId) => joinRequests.push([who, listId]),
+    onSharedId: () => undefined,
+    onDeletionAsks: (now) => asks.push(now),
+    onDeletedElsewhere: (listName, by) => deletedNotices.push([listName, by]),
+    namespace,
+  });
+  const self = { id: `dev-${name}`, name, browser: 'Chrome', app: '' };
+  let settings: Record<string, unknown> = {};
+  /** Runs a step with this device's settings in the browser's storage. */
+  async function as<T>(step: () => Promise<T>): Promise<T> {
+    await fakeBrowser.storage.local.clear();
+    await fakeBrowser.storage.local.set(settings);
+    try {
+      return await step();
+    } finally {
+      settings = await fakeBrowser.storage.local.get();
+    }
+  }
+  return {
+    name,
+    tree,
+    sync,
+    self,
+    status,
+    deleted,
+    rekeyed,
+    log,
+    joinRequests,
+    asks,
+    deletedNotices,
+    lists: () => known,
+    setLists: (next: ListInfo[]) => (known = next),
+    records: recordStore(namespace),
+    keys: keyStore(namespace),
+    as,
+    round: (places: ListPlace[], key?: CryptoKey) =>
+      as(() =>
+        sync.round(
+          places,
+          key,
+          self,
+          places.map((p) => p.id),
+        ),
+      ),
+  };
+}
+
+function withTab(d: ReturnType<typeof device>, listId = LIST, title = 'Hotel') {
+  d.tree.insert(
+    { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId, name: 'Holiday' },
+    ROOT_ID,
+  );
+  d.tree.insert(
+    {
+      id: 't',
+      type: 'tab',
+      chromeTabId: null,
+      url: 'https://example.com',
+      title,
+      pinned: false,
+      active: false,
+    },
+    'w',
+  );
+}
+
+const meta = (id = LIST) => `lists/${id}/meta.json`;
+const secret = (id = LIST) => `lists/${id}/secret.json`;
+const hasTab = (d: ReturnType<typeof device>, title: string) =>
+  [...d.tree.all()].some((n) => n.type === 'tab' && n.title === title);
+
+/** A private list of device A, out in the place, and device B on the same place. */
+async function privateOnA() {
+  const store = new MemoryStore();
+  const place = placeOn(store);
+  const a = device('A', [{ id: LIST, name: 'Secret', private: true }]);
+  withTab(a);
+  const { key } = await generateKey();
+  await a.keys.saveListKey(LIST, key);
+  await a.round([place]);
+  expect(store.files.has(secret())).toBe(true);
+  const b = device('B');
+  return { store, place, a, b, key };
+}
+
+describe('a key entered for a private list', () => {
+  it('the key that opens the list becomes its key, and the list shows up', async () => {
+    const { place, b, key } = await privateOnA();
+    await b.round([place]);
+    expect(b.lists()).toEqual([]);
+    await b.keys.addPendingListKey(key);
+    await b.round([place]);
+    expect(b.lists().map((l) => [l.id, l.name, l.private])).toEqual([[LIST, 'Secret', true]]);
+    expect(await exportRaw((await b.keys.loadListKey(LIST))!)).toEqual(await exportRaw(key));
+    expect(await b.keys.pendingListKeys()).toEqual([]);
+    expect(b.log).toHaveBeenCalledWith('list-key-found', {});
+    expect(b.log).not.toHaveBeenCalledWith('list-key-wrong', expect.anything());
+  });
+
+  it('a key that opens none of them is dropped, and that is said once', async () => {
+    const { place, b } = await privateOnA();
+    await b.keys.addPendingListKey((await generateKey()).key);
+    await b.round([place]);
+    expect(b.lists()).toEqual([]);
+    expect(await b.keys.pendingListKeys()).toEqual([]);
+    expect(await b.as(() => listKeyWrongSetting.getValue())).toBeGreaterThan(0);
+    expect(b.log.mock.calls.filter(([kind]) => kind === 'list-key-wrong')).toHaveLength(1);
+    await b.round([place]);
+    expect(b.log.mock.calls.filter(([kind]) => kind === 'list-key-wrong')).toHaveLength(1);
+  });
+
+  it('a key is not given up while a private list could not be read', async () => {
+    const { store, place, b } = await privateOnA();
+    const unreadable: ListPlace = {
+      ...place,
+      store: Object.assign(Object.create(store) as MemoryStore, {
+        get: (path: string) =>
+          path === secret() ? Promise.reject(new Error('offline')) : store.get(path),
+      }),
+    };
+    const other = new MemoryStore();
+    // A second private list, sealed with another key, next to the one not read this time.
+    const otherId = '99999999-2222-3333-4444-555555555555';
+    other.files.set(
+      meta(otherId),
+      await sealText(
+        undefined,
+        JSON.stringify({ id: otherId, name: '', updatedAt: 1, private: true }),
+        `meta|${otherId}`,
+      ),
+    );
+    other.files.set(
+      secret(otherId),
+      await sealText(
+        (await generateKey()).key,
+        JSON.stringify({ id: otherId, name: 'X', updatedAt: 1 }),
+        `secret|${otherId}`,
+      ),
+    );
+    await b.keys.addPendingListKey((await generateKey()).key);
+    await b.round([unreadable, placeOn(other, 'other')]);
+    expect(await b.keys.pendingListKeys()).toHaveLength(1);
+    expect(b.log).not.toHaveBeenCalledWith('list-key-wrong', expect.anything());
+  });
+});
+
+describe('lists from and to other devices', () => {
+  it('deleted elsewhere: deleted here, its record forgotten', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    expect(await b.records.load(LIST)).toBeDefined();
+    // A deletes the list.
+    a.setLists([]);
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.deleted).toEqual([LIST]);
+    expect(b.lists()).toEqual([]);
+    expect(await b.records.load(LIST)).toBeUndefined();
+    expect(b.sync.passive()).toEqual([]);
+  });
+
+  it('deleted elsewhere, but changed here lately: kept and asked; kept, it comes back', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    // B works with the list: a tab of its own.
+    b.tree.insert(
+      {
+        id: 'b-tab',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://b.example',
+        title: 'From B',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    await b.round([place]);
+    // A deletes it.
+    a.setLists([]);
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.deleted).toEqual([]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+    expect(b.asks.at(-1)).toEqual([
+      { listId: LIST, deletedAt: expect.any(Number), deletedBy: 'A · Chrome' },
+    ]);
+    // B keeps it: newer than the deletion, it goes out again and A gets it back.
+    b.setLists(b.lists().map((l) => ({ ...l, updatedAt: Date.now() + 1000 })));
+    await b.round([place]);
+    expect(b.asks.at(-1)).toEqual([]);
+    await a.round([place]);
+    expect(a.lists().map((l) => l.id)).toEqual([LIST]);
+    await a.round([place]);
+    // Back on A as a list from elsewhere: read only, with B's entries.
+    const titles = a.sync
+      .passive()
+      .flatMap((remote) => remote.nodes.flatMap((n) => (n.type === 'tab' ? [n.title] : [])));
+    expect(titles).toEqual(expect.arrayContaining(['Hotel', 'From B']));
+  });
+
+  it('deleted elsewhere and not in use here: deleted, with a notice naming the device', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    a.setLists([]);
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.deleted).toEqual([LIST]);
+    expect(b.deletedNotices).toEqual([['Holiday', 'A · Chrome']]);
+  });
+
+  it('new from elsewhere: read only; renamed there, the picture shows the new name', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    expect(await b.round([place])).toBe(true);
+    expect(b.status.get(LIST)).toBe('passive');
+    expect(b.tree.get('t')).toBeUndefined();
+    expect(b.sync.passive().map((p) => p.machine.name)).toEqual(['Holiday']);
+    expect(await b.round([place])).toBe(false);
+    a.setLists([{ id: LIST, name: 'Vacation', updatedAt: 2 }]);
+    await a.round([place]);
+    expect(await b.round([place])).toBe(true);
+    expect(b.sync.passive().map((p) => p.machine.name)).toEqual(['Vacation']);
+    expect(b.sync.passive()[0]!.nodes.some((n) => n.type === 'tab' && n.title === 'Hotel')).toBe(
+      true,
+    );
+  });
+
+  it('not loaded here: neither read nor shown', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.sync.passive()).toHaveLength(1);
+    b.status.set(LIST, 'unloaded');
+    await b.round([place]);
+    expect(b.sync.passive()).toEqual([]);
+    expect(b.tree.get('t')).toBeUndefined();
+  });
+
+  it('a device with a new id goes on under it, after what it wrote before', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([place]);
+    const packs = (member: string) =>
+      [...store.files.keys()].filter((p) => p.startsWith(`lists/${LIST}/events/${member}/`));
+    expect(packs('dev-A').length).toBeGreaterThan(0);
+    // Another id (a copied profile); and a change after it.
+    const other = { ...a.self, id: 'dev-A2' };
+    expect(a.tree.update<TabNode>('t', { title: 'Guesthouse' })).toBe(true);
+    await a.as(() => a.sync.round([place], undefined, other));
+    expect(packs('dev-A2').length).toBeGreaterThan(0);
+    expect((await a.records.load(LIST))?.member).toBe('dev-A2');
+    // A second device reads the change.
+    const b = device('B');
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    expect(hasTab(b, 'Guesthouse')).toBe(true);
+    expect(hasTab(b, 'Hotel')).toBe(false);
+  });
+});
+
+describe('a place that fails', () => {
+  /** A store that refuses to write the files whose path passes `refused`. */
+  function refusing(refused: (path: string) => boolean) {
+    const store = new MemoryStore();
+    const put = store.put.bind(store);
+    store.put = (path, text) =>
+      refused(path) ? Promise.reject(new Error('507 Insufficient Storage')) : put(path, text);
+    return store;
+  }
+
+  it('the other places go on; the failing one is noted with why', async () => {
+    const good = new MemoryStore();
+    const bad = refusing((path) => path.startsWith('lists/'));
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    expect(good.files.has(meta())).toBe(true);
+    expect([...good.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
+    expect([...bad.files.keys()].some((p) => p.startsWith('lists/'))).toBe(false);
+    expect(a.sync.placeErrors().get('bad')).toBe('507 Insufficient Storage');
+    expect(a.sync.placeErrors().has('good')).toBe(false);
+    expect(a.log).toHaveBeenCalledWith('list-place-error', {
+      place: 'bad',
+      message: '507 Insufficient Storage',
+    });
+    // Writing again next round: noted no longer.
+    bad.put = MemoryStore.prototype.put.bind(bad);
+    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    expect(a.sync.placeErrors().size).toBe(0);
+    expect([...bad.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
+  });
+
+  // Was a bug, fixed in 0.46.0: a list's description (meta.json) is written only when the lists here and in the
+  // places differ (`mergeLists(...).write`), and the newest description over all places
+  // counts. A place that missed it (not reachable, or set up later) never gets it until the
+  // list itself changes: its events arrive, but a device that uses only that place
+  // never learns that the list exists.
+  it('a place that missed the description gets it once it writes again', async () => {
+    const good = new MemoryStore();
+    const bad = refusing((path) => path.startsWith('lists/'));
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    bad.put = MemoryStore.prototype.put.bind(bad);
+    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    expect([...bad.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
+    expect(bad.files.has(meta())).toBe(true);
+  });
+
+  it('a device on a place set up later sees the list (as for events)', async () => {
+    const one = new MemoryStore();
+    const two = new MemoryStore();
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([placeOn(one, 'one')]);
+    await a.round([placeOn(one, 'one'), placeOn(two, 'two')]);
+    expect([...two.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
+    const b = device('B');
+    await b.round([placeOn(two, 'two')]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+  });
+
+  // Was a bug, fixed in 0.46.0: a place that fails only while the lists' descriptions are written (meta.json,
+  // secret.json) is noted in `placeErrors`, but `round` starts the map anew before the
+  // events (`placeErrors = new Map()`), so the error is gone by the end of the round: the
+  // place looks fine in the status, and its error is logged again for the events if those
+  // fail too (twice per round).
+  it('a place failing only for the descriptions stays noted after the round', async () => {
+    const good = new MemoryStore();
+    const bad = refusing((path) => path.endsWith('/meta.json'));
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    expect(bad.files.has(meta())).toBe(false);
+    expect(a.log).toHaveBeenCalledWith('list-place-error', expect.anything());
+    expect(a.sync.placeErrors().get('bad')).toBe('507 Insufficient Storage');
+  });
+});
+
+describe('snapshots', () => {
+  it('a snapshot that cannot be written is said, and nothing is tidied away', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    place.log.writeSnapshot = () => Promise.reject(new TypeError('no room'));
+    const prune = vi.spyOn(place.log, 'prune');
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([place]);
+    expect(a.log).toHaveBeenCalledWith('list-snapshot-error', {
+      list: LIST.slice(0, 8),
+      message: 'TypeError',
+    });
+    expect(prune).not.toHaveBeenCalled();
+    // The events stay; another device still gets the list.
+    const b = device('B');
+    await b.round([place]);
+    b.status.set(LIST, 'active');
+    await b.round([place]);
+    expect(hasTab(b, 'Hotel')).toBe(true);
+  });
+
+  it('removing a device takes its snapshots too', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([place]);
+    store.files.set(`lists/${LIST}/snapshots/dev-old.json`, '{}');
+    store.files.set('devices/dev-old.json', '{}');
+    await a.as(() => a.sync.removeDevice('dev-old'));
+    expect(store.files.has(`lists/${LIST}/snapshots/dev-old.json`)).toBe(false);
+    expect(store.files.has('devices/dev-old.json')).toBe(false);
+    expect(store.files.has(`lists/${LIST}/snapshots/dev-A.json`)).toBe(true);
+  });
+});
+
+describe('a list made public again', () => {
+  it('its secret goes, and its description is in the clear with its name', async () => {
+    const { store, place, a } = await privateOnA();
+    a.setLists([{ id: LIST, name: 'Open', updatedAt: Date.now() + 1000 }]);
+    a.rekeyed.add(LIST);
+    await a.round([place]);
+    expect(store.files.has(secret())).toBe(false);
+    const opened = JSON.parse(
+      await openText(undefined, store.files.get(meta())!, { context: `meta|${LIST}` }),
+    ) as { name: string; private?: boolean };
+    expect(opened.name).toBe('Open');
+    expect(opened.private).toBeUndefined();
+    expect(a.rekeyed.size).toBe(0);
+    // Its events are readable without the list's key now.
+    const packs = [...store.files].filter(([p]) => p.includes('/events/'));
+    expect(packs.length).toBeGreaterThan(0);
+    for (const [path, text] of packs) {
+      const [member, file] = path.split('/').slice(-2);
+      const context = `pack|${LIST}|${member}|${Number(file!.slice(0, -5))}`;
+      const events = JSON.parse(await openText(undefined, text, { context })) as RoomEvent[];
+      expect(Array.isArray(events)).toBe(true);
+    }
+  });
+});
+
+describe('joining a private list through the list sync', () => {
+  it('with an invitation: request, check, compare, approve, and the list is there', async () => {
+    const { place, a, b, key } = await privateOnA();
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    expect(b.sync.ids()).toContain(LIST);
+    await a.round([place]);
+    expect(a.joinRequests).toEqual([['B · Chrome', LIST]]);
+    const [request] = await a.as(() => listRequestsSetting.getValue());
+    expect(request?.listId).toBe(LIST);
+    // Said once, not every round.
+    await a.round([place]);
+    expect(a.joinRequests).toHaveLength(1);
+
+    await a.as(() => a.sync.checkJoin(request!.id));
+    expect((await a.as(() => listRequestsSetting.getValue()))[0]?.offered).toBe(true);
+    await b.round([place]);
+    const [outgoing] = await b.as(() => listJoinsSetting.getValue());
+    expect(outgoing?.code).toMatch(/^\d{3} \d{3}$/);
+    await a.round([place]);
+    const [shown] = await a.as(() => listRequestsSetting.getValue());
+    expect(shown?.code).toBe(outgoing?.code);
+
+    await a.as(() => a.sync.approveJoin(request!.id));
+    expect(await a.as(() => listRequestsSetting.getValue())).toEqual([]);
+    expect(a.log).toHaveBeenCalledWith('list-join-approved', {});
+    expect(await b.round([place])).toBe(true);
+    expect(b.log).toHaveBeenCalledWith('list-joined', {});
+    expect(await b.as(() => listJoinsSetting.getValue())).toEqual([]);
+    expect(await exportRaw((await b.keys.loadListKey(LIST))!)).toEqual(await exportRaw(key));
+    await b.round([place]);
+    expect(b.lists().map((l) => l.name)).toEqual(['Secret']);
+  });
+
+  it('rejected: the request is gone there and here', async () => {
+    const { store, place, a, b } = await privateOnA();
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    await a.round([place]);
+    const [request] = await a.as(() => listRequestsSetting.getValue());
+    await a.as(() => a.sync.rejectJoin(request!.id));
+    expect(await a.as(() => listRequestsSetting.getValue())).toEqual([]);
+    expect([...store.files.keys()].some((p) => p.includes('/join/'))).toBe(false);
+    expect(await b.keys.loadListKey(LIST)).toBeUndefined();
+  });
+
+  it('cancelled by the new device: its request leaves the places', async () => {
+    const { store, place, b } = await privateOnA();
+    await b.round([place]);
+    await b.as(() => b.sync.join(inviteCode(LIST)));
+    expect([...store.files.keys()].some((p) => p.includes('/join/'))).toBe(true);
+    const [outgoing] = await b.as(() => listJoinsSetting.getValue());
+    await b.as(() => b.sync.cancelJoin(outgoing!.id));
+    expect(await b.as(() => listJoinsSetting.getValue())).toEqual([]);
+    expect([...store.files.keys()].some((p) => p.includes('/join/'))).toBe(false);
+  });
+
+  it('refuses what is no invitation, and joining before any place is known', async () => {
+    const { place, a, b } = await privateOnA();
+    await expect(b.as(() => b.sync.join('TBL-nonsense'))).rejects.toThrow('not-an-invite');
+    await expect(b.as(() => b.sync.join(inviteCode(LIST)))).rejects.toThrow('no-place');
+    await expect(a.as(() => a.sync.checkJoin('unknown'))).rejects.toThrow('gone');
+    await expect(a.as(() => a.sync.approveJoin('unknown'))).rejects.toThrow('gone');
+    await expect(a.as(() => a.sync.rejectJoin('unknown'))).rejects.toThrow('gone');
+    await b.round([place]);
+    await expect(b.as(() => b.sync.join(inviteCode(LIST)))).resolves.toBeUndefined();
+  });
+});

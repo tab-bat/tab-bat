@@ -1,0 +1,519 @@
+<script lang="ts">
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { intlLocale, t } from '@/lib/i18n';
+  import { CLEANUP_AGES, cleanupAgeSetting } from '@/lib/settings';
+  import { cleanupCandidates, cleanupPlan, tabCount, type CleanupWindow } from '@/lib/tree/cleanup';
+  import { duplicatesToRemove, findDuplicates, KEEP_NONE } from '@/lib/tree/duplicates';
+  import type { NodeId } from '@/lib/tree/types';
+  import type { TreeClient } from './tree-client.svelte';
+
+  let { client }: { client: TreeClient } = $props();
+
+  let dialog: HTMLDialogElement;
+  let isOpen = $state(false);
+  let age = $state(cleanupAgeSetting.fallback);
+  /** The moment the list was made, so that it does not shift while one looks at it. */
+  let now = $state(Date.now());
+  const selected = new SvelteSet<NodeId>();
+
+  const candidates = $derived(
+    isOpen ? cleanupCandidates(client.nodes, now, age) : { old: [], undated: [] },
+  );
+  const all = $derived([...candidates.old, ...candidates.undated]);
+  const selectedCount = $derived(
+    all.reduce((sum, w) => sum + w.tabs.filter((tab) => selected.has(tab.id)).length, 0),
+  );
+  /** Old tabs, or the same address more than once. */
+  let mode = $state<'old' | 'duplicates'>('old');
+  let withQuery = $state(true);
+  const duplicates = $derived(
+    isOpen && mode === 'duplicates' ? findDuplicates(client.nodes, { withQuery }) : [],
+  );
+  /** Per group (by address) the entry to keep; a group not in here stays as it is. */
+  const keepOf = new SvelteMap<string, NodeId>();
+  /** Groups the user took out; the others start with the suggestion. */
+  const skipped = new SvelteSet<string>();
+  $effect(() => {
+    for (const group of duplicates) {
+      const kept = keepOf.get(group.key);
+      if (skipped.has(group.key)) continue;
+      if (kept === KEEP_NONE) continue;
+      if (kept === undefined || !group.tabs.some((tab) => tab.id === kept)) {
+        keepOf.set(group.key, group.keep);
+      }
+    }
+  });
+  const duplicatesGone = $derived(duplicatesToRemove(duplicates, keepOf));
+
+  function toggleGroup(key: string, keep: NodeId, on: boolean) {
+    if (on) {
+      skipped.delete(key);
+      keepOf.set(key, keep);
+    } else {
+      skipped.add(key);
+      keepOf.delete(key);
+    }
+  }
+
+  function selectAllGroups(on: boolean) {
+    for (const group of duplicates) toggleGroup(group.key, group.keep, on);
+  }
+
+  /** Deletes all but the kept entry of each chosen group, after a backup; one step. */
+  function deleteDuplicates() {
+    const ids = duplicatesGone;
+    client.send({ type: 'backup-now' });
+    client.sendBatch(
+      t.dialogs.duplicatesUndo(ids.length),
+      ids.map((nodeId) => ({ type: 'delete' as const, nodeId })),
+    );
+    dialog.close();
+  }
+
+  const dateFormat = new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium' });
+
+  /** Opens the list: old tabs selected, except in named windows; undated ones not. */
+  export async function open(): Promise<void> {
+    age = await cleanupAgeSetting.getValue();
+    now = Date.now();
+    isOpen = true;
+    keepOf.clear();
+    skipped.clear();
+    selectDefaults();
+    dialog.showModal();
+  }
+
+  function selectDefaults() {
+    selected.clear();
+    for (const window of cleanupCandidates(client.nodes, now, age).old) {
+      if (!window.named) for (const tab of window.tabs) selected.add(tab.id);
+    }
+  }
+
+  async function changeAge(days: number) {
+    age = days;
+    await cleanupAgeSetting.setValue(days);
+    selectDefaults();
+  }
+
+  /** The latest use among a window's candidates. */
+  function lastOf(window: CleanupWindow): number | undefined {
+    const times = window.tabs.flatMap((tab) => (tab.lastUsed === undefined ? [] : [tab.lastUsed]));
+    return times.length > 0 ? Math.max(...times) : undefined;
+  }
+
+  function selectAll(on: boolean) {
+    if (!on) selected.clear();
+    else for (const window of all) for (const tab of window.tabs) selected.add(tab.id);
+  }
+
+  function windowState(window: CleanupWindow): 'all' | 'some' | 'none' {
+    const count = window.tabs.filter((tab) => selected.has(tab.id)).length;
+    return count === 0 ? 'none' : count === window.tabs.length ? 'all' : 'some';
+  }
+
+  function toggleWindow(window: CleanupWindow, on: boolean) {
+    for (const tab of window.tabs) {
+      if (on) selected.add(tab.id);
+      else selected.delete(tab.id);
+    }
+  }
+
+  function toggleTab(id: NodeId, on: boolean) {
+    if (on) selected.add(id);
+    else selected.delete(id);
+  }
+
+  /** Deletes the selected tabs after a backup; one step for Undo. */
+  function deleteSelected() {
+    const plan = cleanupPlan(all, selected);
+    const count = selectedCount;
+    client.send({ type: 'backup-now' });
+    client.sendBatch(t.dialogs.cleanupUndo(count), [
+      ...plan.windows.map((nodeId) => ({ type: 'delete' as const, nodeId, withChildren: true })),
+      ...plan.tabs.map((nodeId) => ({ type: 'delete' as const, nodeId })),
+    ]);
+    dialog.close();
+  }
+
+  /** Keeps the selected tabs: they are not suggested again until they are old once more. */
+  function keepSelected() {
+    client.send({ type: 'keep-tabs', nodeIds: [...selected] });
+    dialog.close();
+  }
+</script>
+
+{#snippet windowList(windows: CleanupWindow[])}
+  {#each windows as window (window.id)}
+    {@const state = windowState(window)}
+    <details>
+      <summary>
+        <input
+          type="checkbox"
+          checked={state === 'all'}
+          indeterminate={state === 'some'}
+          aria-label={window.label}
+          onclick={(event) => event.stopPropagation()}
+          onchange={(event) => toggleWindow(window, event.currentTarget.checked)}
+        />
+        <span class="label" class:named={window.named}>{window.label}</span>
+        <span class="muted">
+          {t.common.tabs(window.tabs.length)}{lastOf(window)
+            ? ` · ${t.dialogs.cleanupLastUsed(dateFormat.format(lastOf(window)))}`
+            : ''}{window.whole ? ` · ${t.dialogs.cleanupWhole}` : ''}
+        </span>
+      </summary>
+      <ul>
+        {#each window.tabs as tab (tab.id)}
+          <li>
+            <label title={tab.url}>
+              <input
+                type="checkbox"
+                checked={selected.has(tab.id)}
+                onchange={(event) => toggleTab(tab.id, event.currentTarget.checked)}
+              />
+              <span class="title">{tab.title || tab.url}</span>
+              {#if tab.lastUsed}
+                <span class="muted date">{dateFormat.format(tab.lastUsed)}</span>
+              {/if}
+            </label>
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/each}
+{/snippet}
+
+<dialog aria-labelledby="cleanup-title" bind:this={dialog} onclose={() => (isOpen = false)}>
+  {#if isOpen}
+    <h2 id="cleanup-title">{t.dialogs.cleanupTitle}</h2>
+    <div class="modes" role="tablist">
+      <button type="button" role="tab" aria-selected={mode === 'old'} onclick={() => (mode = 'old')}
+        >{t.dialogs.cleanupOldTab}</button
+      >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={mode === 'duplicates'}
+        onclick={() => (mode = 'duplicates')}>{t.dialogs.cleanupDuplicatesTab}</button
+      >
+    </div>
+    {#if mode === 'duplicates'}
+      <p class="explain">
+        <label>
+          <input type="checkbox" bind:checked={withQuery} />
+          {t.dialogs.duplicatesWithQuery}
+        </label>
+      </p>
+      <div class="list">
+        {#if duplicates.length === 0}
+          <p class="muted">{t.dialogs.duplicatesNothing}</p>
+        {:else}
+          <p class="muted">{t.dialogs.duplicatesFound(duplicates.length, duplicatesGone.length)}</p>
+          <p class="select-buttons">
+            <button class="btn" type="button" onclick={() => selectAllGroups(true)}
+              >{t.dialogs.cleanupSelectAll}</button
+            >
+            <button class="btn" type="button" onclick={() => selectAllGroups(false)}
+              >{t.dialogs.cleanupSelectNone}</button
+            >
+          </p>
+          {#each duplicates as group (group.key)}
+            {@const first = group.tabs.find((tab) => tab.id === group.keep) ?? group.tabs[0]!}
+            <details>
+              <summary>
+                <input
+                  type="checkbox"
+                  checked={keepOf.has(group.key)}
+                  aria-label={first.title || first.url}
+                  onclick={(event) => event.stopPropagation()}
+                  onchange={(event) =>
+                    toggleGroup(group.key, group.keep, event.currentTarget.checked)}
+                />
+                <span class="label named" title={first.url}>{first.title || first.url}</span>
+                <span class="muted">{t.dialogs.duplicatesTimes(group.tabs.length)}</span>
+              </summary>
+              <ul>
+                {#each group.tabs as tab (tab.id)}
+                  <li>
+                    <label title={tab.url}>
+                      <input
+                        type="radio"
+                        name="keep-{group.key}"
+                        aria-label={t.dialogs.duplicatesKeep}
+                        checked={keepOf.get(group.key) === tab.id}
+                        disabled={!keepOf.has(group.key)}
+                        onchange={() => keepOf.set(group.key, tab.id)}
+                      />
+                      <span class="title">{tab.windowLabel}</span>
+                      <span class="muted date"
+                        >{tab.open
+                          ? t.dialogs.duplicatesOpen
+                          : t.dialogs.duplicatesSaved}{tab.marked
+                          ? ` · ${t.dialogs.duplicatesMarked}`
+                          : ''}</span
+                      >
+                    </label>
+                  </li>
+                {/each}
+                <li>
+                  <label>
+                    <input
+                      type="radio"
+                      name="keep-{group.key}"
+                      checked={keepOf.get(group.key) === KEEP_NONE}
+                      disabled={!keepOf.has(group.key)}
+                      onchange={() => keepOf.set(group.key, KEEP_NONE)}
+                    />
+                    <span class="wrap">{t.dialogs.duplicatesKeepNone}</span>
+                  </label>
+                </li>
+              </ul>
+            </details>
+          {/each}
+        {/if}
+      </div>
+      <p class="muted hint">{t.dialogs.duplicatesHint}</p>
+      <div class="actions">
+        <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.close}</button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          disabled={duplicatesGone.length === 0}
+          onclick={deleteDuplicates}>{t.dialogs.cleanupDelete(duplicatesGone.length)}</button
+        >
+      </div>
+    {:else}
+      <p class="explain">
+        <label>
+          {t.dialogs.cleanupAgeBefore}
+          <select value={age} onchange={(event) => changeAge(Number(event.currentTarget.value))}>
+            {#each CLEANUP_AGES as days (days)}
+              <option value={days}>{t.dialogs.cleanupAge(days)}</option>
+            {/each}
+          </select>
+          {t.dialogs.cleanupAgeAfter}
+        </label>
+      </p>
+
+      <div class="list">
+        {#if candidates.old.length === 0}
+          <p class="muted">{t.dialogs.cleanupNothing}</p>
+        {:else}
+          <p class="muted">
+            {t.dialogs.cleanupFound(tabCount(candidates.old), candidates.old.length)}
+          </p>
+          <p class="select-buttons">
+            <button class="btn" type="button" onclick={() => selectAll(true)}
+              >{t.dialogs.cleanupSelectAll}</button
+            >
+            <button class="btn" type="button" onclick={() => selectAll(false)}
+              >{t.dialogs.cleanupSelectNone}</button
+            >
+          </p>
+          {@render windowList(candidates.old)}
+        {/if}
+        {#if candidates.undated.length > 0}
+          <h3>{t.dialogs.cleanupUndatedTitle(tabCount(candidates.undated))}</h3>
+          <p class="muted">{t.dialogs.cleanupUndatedExplain}</p>
+          {@render windowList(candidates.undated)}
+        {/if}
+      </div>
+
+      <p class="muted hint">{t.dialogs.cleanupHint}</p>
+      <div class="actions">
+        <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.close}</button>
+        <button
+          class="btn"
+          type="button"
+          disabled={selectedCount === 0}
+          title={t.dialogs.cleanupKeepTitle}
+          onclick={keepSelected}>{t.dialogs.cleanupKeep(selectedCount)}</button
+        >
+        <button
+          type="button"
+          class="btn btn-danger"
+          disabled={selectedCount === 0}
+          onclick={deleteSelected}>{t.dialogs.cleanupDelete(selectedCount)}</button
+        >
+      </div>
+    {/if}
+  {/if}
+</dialog>
+
+<style>
+  dialog {
+    width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog[open] {
+    animation: tab-bat-appear var(--motion) ease-out;
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 40%);
+  }
+
+  h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+  }
+
+  h3 {
+    margin: 1rem 0 0.2rem;
+    font-size: 0.95rem;
+  }
+
+  .explain {
+    margin-top: 0;
+  }
+
+  .modes {
+    display: flex;
+    gap: 0.25rem;
+    margin-bottom: 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .modes button {
+    margin-bottom: -1px;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid transparent;
+    border-radius: 4px 4px 0 0;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .modes button[aria-selected='true'] {
+    border-color: var(--border);
+    border-bottom-color: var(--bg);
+    color: var(--text);
+  }
+
+  .muted {
+    color: var(--text-muted);
+  }
+
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .list > p {
+    margin: 0 0 0.4rem;
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.15rem 0;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::before {
+    content: '›';
+    width: 0.6rem;
+    color: var(--text-muted);
+    transition: transform var(--motion);
+  }
+
+  details[open] > summary::before {
+    transform: rotate(90deg);
+  }
+
+  .label {
+    overflow: hidden;
+    font-style: italic;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .label.named {
+    font-style: normal;
+    font-weight: 600;
+  }
+
+  summary .muted {
+    flex: none;
+    font-size: 0.85em;
+  }
+
+  ul {
+    margin: 0 0 0.3rem;
+    padding: 0 0 0 1.6rem;
+    list-style: none;
+  }
+
+  li label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A longer text on its own line: wraps instead of being cut off. */
+  .wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .date {
+    flex: none;
+    font-size: 0.85em;
+  }
+
+  .select-buttons {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .select-buttons button {
+    padding: 0.05rem 0.5rem;
+    font-size: 0.85em;
+  }
+
+  .hint {
+    margin: 0.6rem 0;
+    font-size: 0.85em;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  select {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+  }
+</style>

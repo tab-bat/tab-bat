@@ -1,0 +1,80 @@
+# Pitfalls
+
+Mistakes that already happened in Tab-Bat, each with the rule that keeps it from happening again. Read the sections that touch your change. When a bug teaches something general, add it here.
+
+## Data loss
+
+- **Treating `windows.onRemoved` as final.** Chrome reports every window as removed when it quits; the tree emptied. Mark first, decide after a grace period, and let the next start match what is still pending. A slow system shutdown can outlast the grace period, so matching after a restart also looks at saved and archived windows.
+- **Saved entries inside something open.** Saved sub-tabs under an open tab were lost when its window closed. Anything saved inside an open structure must survive the structure closing.
+- **Explicit field lists in copy code.** An import copied a fixed list of fields and dropped one (archived windows became ordinary ones). Earlier, notes, favourites and other fields got lost in restores. Copy `{ ...source }` minus device-only fields, and keep the round-trip test over all fields. Every new node field is decided explicitly: shared, backed up, or device-only.
+- **Destroy, then import.** "Replace" cleared the tree before the file was checked; a cycle overflowed the stack after thousands of inserted nodes; a child listed several times multiplied 18 nodes into 131,070 tabs. Check and normalize first, then change all or nothing, without recursion.
+- **Rotation by count.** Keeping the last 20 backups meant the last good state was gone within a day after a large deletion. Thin out by age, keep backups taken before deleting, and keep the largest while the newest is much smaller.
+- **Counting a download before it is complete.** Old download backups were removed before the new file existed. Wait for the browser to report completion.
+- **Swallowed write failures.** Changes taken before a save that then failed were gone; a catch-all only logged. Keep what was not saved and send it with the next write; save first, then tell the views; pop an undo step only after it succeeded.
+- **Silent failures followed by cleanup.** A snapshot write failed silently and pruning ran right after it. Log failures, and never clean up after a failed write.
+- **Repair that throws or deletes.** `repair()` threw during undo and left orphans; afterwards startup threw and sync never started. Repair never throws and never deletes; the tree heals itself on load.
+
+## Sync
+
+- **Saving state only at the end of a round.** A crash between writing pack N and saving the record gave the next change the number N again; stores that overwrite or ignore duplicates hid the loss. Save around every network step, and never overwrite a pack.
+- **A cursor at "highest seen" with skip on error.** Half-written files, login pages answered with 200, newer formats and out-of-order cloud sync lost packs for good. Move the cursor only over packs read without a gap; retry the rest.
+- **Fixing one wait creates another.** After that fix, packs that jump over numbers made readers wait up to a day for a snapshot, and removed devices were waited for forever. Whoever creates a jump writes a covering snapshot in the same round; removed devices are not waited for.
+- **"Arrived everywhere" computed over one round.** Fast rounds include only the server; packs were dropped before the other storage locations had them. Compare against all configured locations, never against "this round".
+- **State built from what this round read.** Device lists and waiting packs flickered because fast rounds read only the server. Keep state per storage location and replace only what was read.
+- **Reading state before an `await`, acting after it.** A list was parked during a running round; the round then saw a tree without the list and sent deletes for all its entries to every device. Check status again inside the queue step, after every await.
+- **Deleting a subtree on a remote delete.** A parent deleted elsewhere took new and moved-in children along; randomized tests checked only that devices agree, not that nothing was lost. Lift children out first; property tests assert that nothing is lost.
+- **Restamping events in snapshots.** Snapshots that gave events new times could bring deleted entries back. Keep the original times, also when uploading again and on a new key.
+- **Ping-pong between devices.** Mirrored changes came back as new ones; two devices kept redirecting each other's tabs. Events carry their origin; following a tab is rate-limited.
+- **Reusing a storage key with a new meaning.** The check for a copied profile read a key that held another time in older versions; every device took a new id after the update. A new meaning gets a new key; store the time before writing; test with the old value.
+- **Classifying files after the layout changed.** The check for "only this device's files" did not know new folders, so every location counted as foreign. When the storage layout changes, update and test every function that classifies files.
+- **A failing location aborts the round.** One location rejecting a device note stopped the round for all. Catch errors per location.
+- **Descriptions written only when they differ.** A storage location that was away (or added later) never got a list's description. Every location converges to the newest state, not only to changes.
+- **Mutating a value returned from storage.** Changing it in place altered the shared fallback object. Copy before changing.
+- **Concluding from absence.** "Active on no device" was shown as fact, though devices report only in the locations they use; deleting on that basis could take a list from someone. Use data that travels everywhere, phrase it as "seen from here", and keep when in doubt.
+
+## Private data
+
+- **Sealed data restored into a public list.** A restore without a target let a private list's entries fall back to the default list. Sealed content goes only into its own private list; private data never falls back to a default.
+- **Private windows into normal lists.** Several paths changed a list id without checking privacy (taking open windows, moving a mixed selection, deleting or unloading a list, a new window in a list). Only the confirmed move crosses between private and normal.
+- **A denylist for the diagnostic log.** It carried titles, addresses, notes and private nodes; an unsalted address hash is still private data. Allow fields one by one; replace private identifiers.
+- **A fallback that writes unsealed data.** The export fell back to the view's own nodes when the background did not answer. On privacy-critical paths, fail visibly instead of falling back.
+- **Undo after a list left.** Undo restored private entries into another list. Forget undo steps when a list leaves the device.
+- **Private ids in the log from a new event.** A newly handled browser event logged private tab ids. Every log entry goes through `scrubPrivate`.
+- **Deleting a private list left its open tabs in the database.** Everything under a node that became private is removed from what is stored.
+- **Local files in a release package.** The sources package for addons.mozilla.org contained a local database, tickets and notes, because WXT ignores `.gitignore`. The packaging step checks the sources zip against `git ls-files` and forbidden patterns.
+
+## Security
+
+- **A comparison code computed from files read again.** Someone who can write to the storage location could sit in the middle; six digits without commitment can be brute-forced. Compute only with values remembered yourself, commit to the key first, and include the context.
+- **Plain text accepted despite a key.** A file without encryption was read as plain text. With a key set, reject it; bind ciphertexts to their context.
+- **Deleting with only the storage key.** A deletion mark or an unreadable description deleted a private list everywhere. Proof of the list key is needed to delete; unsure means keep.
+- **A server that accepts any number.** A huge pack number made a list unreadable for everyone; `data: null` returned 200 and stored nothing. Validate strictly on both sides.
+- **Unhandled parse and socket errors.** A malformed request or frame killed the server process. Catch around parsing and on every socket, with process-level handlers as a safety net.
+- **Only one format version recognized.** A sniffer knew only version 1, so a locked private list showed as damaged. Update every format check when a version is added.
+
+## Browsers
+
+- **Reconciling before the waking event is handled.** When an event woke the service worker, the start-up reconcile treated a navigation as another page and a close as "save". Within a session, trust tab ids and let the pending event decide.
+- **Setting a "done" marker before the work is saved.** "Session seen" was set before the reconcile was saved; a failed start left stale ids that clashed with the small ids Chrome reuses. Set markers last.
+- **The service worker stops in the middle of a multi-step operation.** A half-opened window came back as a new one with all tabs twice. Record such operations in `storage.session` and resume them on waking.
+- **Opening a tab outside its group.** A single saved tab opened outside its tab group, and the tree followed the browser. An opening plan carries its window and group.
+- **Chrome refuses `tabs.move` during a mouse drag.** Wait for the release.
+- **Several tabs moved at once scramble the tab strip.** Chrome moves them one after another; move them one by one in the right order.
+- **Chrome does not always report that a window closes with its last tab.** Decide by "was it the last open tab".
+- **Shift held over a child element prevents dragging in Chrome.** While Shift is held, the row body ignores the pointer, its buttons stay usable.
+- **Firefox reports the tree window first as an empty tab**, and `tabs.group` without a window id groups in the current window. Forget the tab once identified; always pass the window id.
+- **Firefox rejects `chrome://newtab`.** Map new-tab pages to each browser's own.
+- **Setting a window's size and position separately** with mixed screen scaling stretched windows across screens. Set state and bounds in one call.
+- **Global shortcuts swallowing keys.** Tree shortcuts caught Enter on buttons and Tab never left the tree. Ignore shortcuts while a button, select, link or menu has focus.
+- **A startup race in the view.** The active tab was reported before the view had its node, which showed "no active tab known". Requests to show something remember the target and apply it after the next update; only explicit requests report "not found".
+
+## Tests and code
+
+- **Tests that stay green under deliberate bugs.** 15 of 34 hand-made mutations survived, among them data loss and private data in the network. Test decisions and failure paths, not only the happy path; a regression test must fail without its fix.
+- **Testing a path the real handler does not take.** A test passed while the tracker took a shortcut that returned early. Test the real flow.
+- **The same list in two places.** A message type list existed twice; one copy lacked a type and a confirmed action did nothing. Define such lists once.
+- **Dead code and stale comments.** Unused files, handlers without senders and comments that contradicted behaviour piled up; documentation relied on dead code. `knip` reports nothing; correct comments when behaviour changes.
+- **Headless blind spots.** `system.display` crashes headless Chrome (stub it, also after every worker wake); `runtime.onStartup` does not reach builds loaded with `--load-extension`; closing the worker's target restarts the extension (use `ServiceWorker.stopWorker`); permission dialogs hang. Name in the pull request what was not checked in a real browser.
+- **Measuring with small data.** Clearing a search took 0.3 s in the test browser and 2 s with 6000 real tabs. Measure with real sizes (about 450 windows and 6000 tabs); hide rows instead of rendering again.
+- **Checking what an API really returns.** The favicon store answers unknown pages with a generic globe, not an error.
+- **Scoped styles.** Svelte component styles do not reach child components.

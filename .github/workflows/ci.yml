@@ -1,0 +1,97 @@
+# Checks on every push and pull request; packages for tags (v*). See docs/RELEASING.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Nothing private published
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Personal terms come from a repository secret, never from the repository.
+      - name: check:publish
+        env:
+          TAB_BAT_PUBLISH_TERMS: ${{ secrets.TAB_BAT_PUBLISH_TERMS }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            node scripts/check-publish.mjs --range HEAD
+          else
+            node scripts/check-publish.mjs --range "$BEFORE..HEAD"
+          fi
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  checks:
+    name: Checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS minutes count several times in private repositories: only for tags there.
+        os: ${{ startsWith(github.ref, 'refs/tags/') && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run
+      - run: npx tsc --noEmit -p .
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run knip
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
+      - name: Server
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run browsers:install
+      - run: npm run test:browser
+
+  package:
+    name: Packages
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [publish, checks, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tab-bat-${{ github.ref_name }}
+          path: .output/*.zip

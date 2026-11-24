@@ -1,0 +1,410 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { setLocale } from './i18n';
+import { createBackup, importBackup, parseBackup, summarize } from './backup';
+import { TreeSync, type BrowserWindow } from './tree/sync';
+import { Tree } from './tree/tree';
+import { ROOT_ID, type TabNode, type WindowNode } from './tree/types';
+
+let counter = 0;
+const newId = () => `i${++counter}`;
+
+function win(id: number, urls: string[]): BrowserWindow {
+  return {
+    id,
+    tabs: urls.map((url, i) => ({
+      id: id * 100 + i,
+      windowId: id,
+      url,
+      title: url,
+      pinned: false,
+      active: i === 0,
+    })),
+  };
+}
+
+function sampleTree(): Tree {
+  const sync = new TreeSync(Tree.empty(), { newId, now: () => 0 });
+  sync.reconcile([
+    win(1, ['https://a.example', 'https://b.example']),
+    win(2, ['https://c.example']),
+  ]);
+  sync.syncWindow({
+    ...win(1, ['https://a.example', 'https://b.example']),
+    state: 'normal',
+    bounds: { left: 1, top: 2, width: 300, height: 400 },
+  });
+  const first = sync.tree.childrenOf(ROOT_ID)[0]!;
+  sync.rename(first.id, 'manga');
+  return sync.tree;
+}
+
+// The expected texts are the English ones, whatever language the machine has.
+beforeAll(() => setLocale('en'));
+
+describe('backups', () => {
+  it('round-trips through JSON', () => {
+    const backup = createBackup(sampleTree().all(), 42);
+    const parsed = parseBackup(JSON.stringify(backup));
+
+    expect(parsed.createdAt).toBe(42);
+    expect(summarize(parsed.nodes)).toEqual({ windows: 2, tabs: 3 });
+  });
+
+  it('writes the nodes in tree order', () => {
+    const tree = sampleTree();
+    // Move the second window to the top, so that storage order and tree order differ.
+    const [first, second] = tree.childrenOf(ROOT_ID);
+    tree.move(second!.id, ROOT_ID, 0);
+
+    const ids = createBackup(tree.all()).nodes.map((n) => n.id);
+
+    const expected = [ROOT_ID, second!.id, ...second!.children, first!.id, ...first!.children];
+    expect(ids).toEqual(expected);
+  });
+
+  it('imports windows as saved copies after the existing ones', () => {
+    const backup = createBackup(sampleTree().all());
+    const target = Tree.empty();
+    target.insert(
+      { id: 'own', type: 'window', chromeWindowId: 1, createdAt: 0, name: 'mine' },
+      ROOT_ID,
+    );
+    target.insert(
+      {
+        id: 'own-tab',
+        type: 'tab',
+        chromeTabId: 1,
+        url: 'https://own.example',
+        title: 'own',
+        pinned: false,
+        active: true,
+      },
+      'own',
+    );
+    const before = target.childrenOf(ROOT_ID).map((n) => n.id);
+
+    const added = importBackup(target, backup, newId);
+
+    expect(added).toMatchObject({ windows: 2, tabs: 3 });
+    expect(added.windowIds).toHaveLength(2);
+    const windows = target.childrenOf(ROOT_ID);
+    expect(windows.slice(0, 1).map((n) => n.id)).toEqual(before);
+    const imported = windows.slice(1) as WindowNode[];
+    expect(imported.map((w) => w.name)).toEqual(['manga', undefined]);
+    expect(imported[0]!.bounds).toEqual({ left: 1, top: 2, width: 300, height: 400 });
+    expect(imported.every((w) => w.chromeWindowId === null)).toBe(true);
+    const tabs = imported.flatMap((w) => target.childrenOf(w.id)) as TabNode[];
+    expect(tabs.map((t) => t.url)).toEqual([
+      'https://a.example',
+      'https://b.example',
+      'https://c.example',
+    ]);
+    expect(tabs.every((t) => t.chromeTabId === null)).toBe(true);
+    // The tab that was in front stays marked, so that it comes to the front on opening.
+    expect(tabs.filter((t) => t.active).length).toBeLessThanOrEqual(imported.length);
+  });
+
+  it('fills in windows it has already instead of copying them again', () => {
+    const backup = createBackup(sampleTree().all());
+    const target = Tree.empty();
+    importBackup(target, backup, newId);
+    // Changed in the tree since: a name, and no position any more.
+    const [first, second] = target.childrenOf(ROOT_ID) as WindowNode[];
+    target.update<WindowNode>(first!.id, { name: 'renamed', bounds: undefined });
+    target.update<WindowNode>(second!.id, { name: undefined });
+    target.insert({ id: 'extra', type: 'note', text: 'new' }, second!.id);
+    const before = target.childrenOf(ROOT_ID).map((n) => n.id);
+
+    const added = importBackup(target, backup, newId);
+
+    // The first window is the same: it got its position back and kept its new name. The
+    // second has a note the file lacks, so it counts as different and comes again.
+    expect(added).toMatchObject({ windows: 1, merged: 1 });
+    const windows = target.childrenOf(ROOT_ID) as WindowNode[];
+    expect(windows.map((w) => w.id).slice(0, 2)).toEqual(before);
+    expect(windows[0]).toMatchObject({
+      name: 'renamed',
+      bounds: { left: 1, top: 2, width: 300, height: 400 },
+    });
+    expect(windows).toHaveLength(3);
+  });
+
+  it('keeps notes, favourites and the last open tabs of tabs, and favourite sections', () => {
+    const source = sampleTree();
+    const tab = [...source.all()].find((n) => n.type === 'tab')!;
+    source.update<TabNode>(tab.id, { note: 'important', favoriteAt: 5, openAtClose: true });
+    source.insert({ id: 'sec', type: 'separator', text: 'S', favoriteAt: 7 }, ROOT_ID, 0);
+    const target = Tree.empty();
+
+    importBackup(target, createBackup(source.all()), newId);
+
+    const tabs = [...target.all()].filter((n): n is TabNode => n.type === 'tab');
+    expect(tabs.find((n) => n.note === 'important')).toMatchObject({
+      favoriteAt: 5,
+      openAtClose: true,
+    });
+    expect([...target.all()].find((n) => n.type === 'separator')).toMatchObject({ favoriteAt: 7 });
+  });
+
+  it('rejects files that are not Tab-Bat exports', () => {
+    expect(() => parseBackup('not json')).toThrow('not valid JSON');
+    expect(() => parseBackup('{"foo": 1}')).toThrow('neither a Tab-Bat nor a Tabs Outliner export');
+    expect(() =>
+      parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 99, nodes: [] })),
+    ).toThrow('newer version');
+    expect(() =>
+      parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 1, nodes: [{ id: 1 }] })),
+    ).toThrow('damaged');
+  });
+});
+
+describe('backups with lists', () => {
+  it('keeps the lists and their names, and imports into the lists asked for', () => {
+    const source = Tree.empty();
+    source.insert(
+      { id: 'w1', type: 'window', chromeWindowId: null, createdAt: 0, name: 'A', listId: 'main' },
+      ROOT_ID,
+    );
+    source.insert(
+      { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, name: 'B', listId: 'work' },
+      ROOT_ID,
+    );
+    const backup = createBackup(source.all(), 1, [
+      { id: 'main', name: '' },
+      { id: 'work', name: 'Work' },
+    ]);
+    expect(parseBackup(JSON.stringify(backup)).lists).toEqual(backup.lists);
+
+    const tree = Tree.empty();
+    importBackup(tree, backup, undefined, (list) => (list === 'work' ? 'job' : 'home'));
+    const lists = Object.fromEntries(
+      tree.childrenOf(ROOT_ID).map((n) => [(n as WindowNode).name, n.listId]),
+    );
+    expect(lists).toEqual({ A: 'home', B: 'job' });
+  });
+});
+
+describe('every field comes through export and import', () => {
+  /** A tree with every field of every kind of node. */
+  function fullTree(): Tree {
+    const tree = Tree.empty();
+    const bounds = { left: 1, top: 2, width: 300, height: 200 };
+    tree.insert(
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 5,
+        name: 'Everything',
+        favoriteAt: 6,
+        lastFocusedAt: 7,
+        locked: true,
+        nextOnClose: 'random',
+        bounds,
+        maximizedBounds: bounds,
+        state: 'maximized',
+        collapsed: true,
+      },
+      ROOT_ID,
+    );
+    tree.insert(
+      {
+        id: 'g',
+        type: 'group',
+        chromeGroupId: null,
+        title: 'Group',
+        color: 'cyan',
+        collapsed: true,
+      },
+      'w',
+    );
+    tree.insert(
+      {
+        id: 't',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://example.com/t',
+        title: 'T',
+        favIconUrl: 'https://example.com/icon.png',
+        pinned: true,
+        active: true,
+        lastAccessed: 8,
+        keptAt: 9,
+        openAtClose: true,
+        note: 'Note on the tab',
+        favoriteAt: 10,
+        collapsed: true,
+      },
+      'g',
+    );
+    tree.insert({ id: 'n', type: 'note', text: 'Note', collapsed: true }, 'w');
+    tree.insert(
+      { id: 's', type: 'separator', text: 'Section', color: 'red', favoriteAt: 11 },
+      ROOT_ID,
+    );
+    tree.insert(
+      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 1, archivedAt: 12 },
+      ROOT_ID,
+    );
+    tree.insert(
+      {
+        id: 'at',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://a',
+        title: 'A',
+        pinned: false,
+        active: false,
+      },
+      'a',
+    );
+    return tree;
+  }
+  /** A node's fields without id, place and list. */
+  const fieldsOf = (node: Record<string, unknown>) => {
+    const rest = { ...node };
+    for (const field of ['id', 'parentId', 'children', 'listId']) delete rest[field];
+    return rest;
+  };
+
+  it('a tree with every field arrives with every field', () => {
+    const source = fullTree();
+    const file = parseBackup(JSON.stringify(createBackup(source.all(), 1)));
+    const target = Tree.empty();
+    importBackup(target, file, newId);
+    const sourceNodes = [...source.all()].filter((n) => n.id !== ROOT_ID);
+    const imported = [...target.all()].filter((n) => n.id !== ROOT_ID);
+    const key = (n: Record<string, unknown>) =>
+      `${n.type}:${n.title ?? n.text ?? n.name ?? n.url ?? n.createdAt}`;
+    const byKey = new Map(imported.map((n) => [key(n as never), n]));
+    for (const node of sourceNodes) {
+      expect(fieldsOf(byKey.get(key(node as never)) as never)).toEqual(fieldsOf(node as never));
+    }
+  });
+
+  it('sound and muting of an open tab stay on this device', () => {
+    const source = fullTree();
+    source.update<TabNode>('t', { audible: true, muted: true });
+    const target = Tree.empty();
+    importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
+    const tab = [...target.all()].find((n) => n.type === 'tab' && n.title === 'T') as TabNode;
+    expect(tab.audible).toBeUndefined();
+    expect(tab.muted).toBeUndefined();
+  });
+
+  it('archived windows stay archived', () => {
+    const target = Tree.empty();
+    importBackup(target, parseBackup(JSON.stringify(createBackup(fullTree().all(), 1))), newId);
+    const archived = [...target.all()].filter(
+      (n) => n.type === 'window' && n.archivedAt !== undefined,
+    );
+    expect(archived).toHaveLength(1);
+  });
+
+  it('a file of version 1, without lists, is read as ever; a newer one says so', () => {
+    const old = {
+      format: 'tab-bat-backup',
+      version: 1,
+      createdAt: 1,
+      nodes: [
+        { id: ROOT_ID, type: 'root', parentId: null, children: ['w'] },
+        {
+          id: 'w',
+          type: 'window',
+          parentId: ROOT_ID,
+          children: ['t'],
+          chromeWindowId: 3,
+          createdAt: 0,
+        },
+        {
+          id: 't',
+          type: 'tab',
+          parentId: 'w',
+          children: [],
+          chromeTabId: 4,
+          url: 'https://x',
+          title: 'X',
+          pinned: false,
+          active: false,
+        },
+      ],
+    };
+    const tree = Tree.empty();
+    expect(importBackup(tree, parseBackup(JSON.stringify(old)), newId).tabs).toBe(1);
+    expect(() => parseBackup(JSON.stringify({ ...old, version: 99 }))).toThrow(/newer/i);
+    expect(() => parseBackup(JSON.stringify({ ...old, version: undefined }))).toThrow();
+  });
+
+  it('a failure in the middle leaves nothing half imported', () => {
+    const tree = Tree.empty();
+    let calls = 0;
+    const failing = () => {
+      if (++calls === 3) throw new Error('broken');
+      return `f${calls}`;
+    };
+    expect(() => importBackup(tree, createBackup(fullTree().all(), 1), failing)).toThrow();
+    expect(tree.root.children).toEqual([]);
+  });
+});
+
+describe('a window that is there already', () => {
+  const window = (note?: string) => {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, name: 'Reading' },
+      ROOT_ID,
+    );
+    tree.insert(
+      {
+        id: 't',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://a',
+        title: 'A',
+        pinned: false,
+        active: false,
+        ...(note ? { note } : {}),
+      },
+      'w',
+    );
+    return tree;
+  };
+
+  it('gets back a note its tab lost, and says so', () => {
+    const here = window();
+    const result = importBackup(here, createBackup(window('important').all(), 1), newId);
+    expect(result.merged).toBe(1);
+    expect(result.filled).toBe(1);
+    expect((here.get('t') as TabNode).note).toBe('important');
+  });
+
+  it('gets back the favourite and the lock of the window from the file', () => {
+    const here = window();
+    const file = window();
+    file.update<WindowNode>('w', { favoriteAt: 3, locked: true });
+    const result = importBackup(here, createBackup(file.all(), 1), newId);
+    expect(result.merged).toBe(1);
+    expect(here.get('w')).toMatchObject({ favoriteAt: 3, locked: true });
+    // What the window here has counts more than the file.
+    here.update<WindowNode>('w', { favoriteAt: 9 });
+    importBackup(here, createBackup(file.all(), 1), newId);
+    expect(here.get('w')).toMatchObject({ favoriteAt: 9, locked: true });
+  });
+
+  it('a window copied in keeps its favourite and its lock', () => {
+    const file = window();
+    file.update<WindowNode>('w', { favoriteAt: 3, locked: true });
+    const here = Tree.empty();
+    importBackup(here, parseBackup(JSON.stringify(createBackup(file.all(), 1))), newId);
+    const [copied] = here.childrenOf(ROOT_ID) as WindowNode[];
+    expect(copied).toMatchObject({ name: 'Reading', favoriteAt: 3, locked: true });
+  });
+
+  it('a private window is never "there already": taking it over saves it', () => {
+    const here = window();
+    here.update<WindowNode>('w', { listId: 'private' });
+    const result = importBackup(here, createBackup(window().all(), 1), newId);
+    expect(result.windows).toBe(1);
+    expect(result.merged).toBe(0);
+  });
+});

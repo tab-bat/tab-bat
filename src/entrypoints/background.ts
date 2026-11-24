@@ -1,0 +1,63 @@
+import { startAttach } from '@/lib/background/attach';
+import { startSettingsSync } from '@/lib/background/settings-sync';
+import { startTracker } from '@/lib/background/tracker';
+import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
+import { reopenAfterLocalUpdate, watchLocalBuild } from '@/lib/local-build';
+import { autostartSetting, setupPendingSetting } from '@/lib/settings';
+import {
+  closeRestoredTreeWindows,
+  handleBoundsChanged,
+  handleWindowRemoved,
+  showTreeWindow,
+} from '@/lib/tree-window';
+
+/** Set once the service worker has handled the start of this browser session. */
+const browserStartHandled = storage.defineItem<boolean>('session:browserStartHandled', {
+  fallback: false,
+});
+
+export default defineBackground(() => {
+  // Notices and labels read the language when they are made, so applying it is enough.
+  void loadLanguageSetting();
+  followLanguageSetting({ reload: false });
+  startTracker();
+  startAttach();
+  startSettingsSync(() => undefined);
+
+  // After installing (not after an update): the setup in a few steps.
+  browser.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === 'install') void setupPendingSetting.setValue(true);
+  });
+
+  browser.action.onClicked.addListener(() => {
+    void showTreeWindow();
+  });
+
+  // Opens the tree window when the browser starts, and after installing or updating (an
+  // update closes the extension's pages). Without autostart, a tree window the browser
+  // brought back with the last session is closed again. Session storage is empty in all
+  // these cases. runtime.onStartup is not used: Chrome does not send it to extensions
+  // loaded with --load-extension, like the test browser's.
+  void (async () => {
+    if (await browserStartHandled.getValue()) return;
+    await browserStartHandled.setValue(true);
+    if (await autostartSetting.getValue()) await showTreeWindow();
+    else await closeRestoredTreeWindows();
+  })();
+
+  // The local build for the everyday Chrome updates itself (npm run install:chrome) and
+  // brings the tree window back afterwards.
+  if (import.meta.env.MODE === 'everyday') {
+    void reopenAfterLocalUpdate();
+    watchLocalBuild();
+  }
+
+  browser.windows.onRemoved.addListener((windowId) => {
+    void handleWindowRemoved(windowId);
+  });
+
+  // Firefox has no onBoundsChanged; there the tree page reports its own size and place.
+  browser.windows.onBoundsChanged?.addListener((window) => {
+    if (window.id !== undefined) void handleBoundsChanged(window.id);
+  });
+});

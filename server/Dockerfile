@@ -1,0 +1,17 @@
+# Tab-Bat-Server: docker build -t tab-bat-server . && docker run … (see README.md)
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && mkdir /data && chown node:node /data
+# Looking after it: `docker exec … tab-bat-server stats`
+RUN printf '#!/bin/sh\nexec node /app/src/cli.ts "$@"\n' > /usr/local/bin/tab-bat-server \
+  && chmod +x /usr/local/bin/tab-bat-server
+COPY src ./src
+ENV PORT=8787 DATA=/data/tab-bat.sqlite NODE_ENV=production
+VOLUME /data
+EXPOSE 8787
+USER node
+# Whether it answers; no token needed for /v1/health.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+CMD ["node", "src/main.ts"]

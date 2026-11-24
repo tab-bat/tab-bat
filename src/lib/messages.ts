@@ -1,0 +1,283 @@
+import type { RemoteTree } from './background/sync-engine';
+import type { BackupData } from './backup';
+import type { DiagnosticsFile } from './diagnostics';
+import type { PrivateWindow } from './private-windows';
+import type { BackupInfo } from './storage/db';
+import type { DropPosition } from './tree/sync';
+import type { PastedItem } from './tree/markdown';
+import type { CollapseScope } from './tree/navigation';
+import type { NodeId, SectionColor, TreeNode } from './tree/types';
+
+/** Name of the port that tree views open to the background script. */
+export const TREE_VIEW_PORT = 'tree-view';
+
+/** Messages from the background script to a tree view. */
+export type ToViewMessage =
+  | { type: 'snapshot'; nodes: TreeNode[] }
+  | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[] }
+  /** A message for the user; a `transient` one only confirms something and may close itself. */
+  | { type: 'notice'; message: string; transient?: boolean }
+  | { type: 'backups'; backups: BackupInfo[] }
+  /** What `undo` would take back next and `redo` would do again; no label if nothing. */
+  | { type: 'undo-state'; label?: string; redoLabel?: string }
+  /** The active tab of the browser window used last (not the tree window), if known. */
+  /** The other computers' trees, read-only. */
+  | { type: 'remotes'; remotes: RemoteTree[] }
+  /** Windows open on other members of the room: node → their names. */
+  | { type: 'presence'; open: Record<NodeId, string[]> }
+  /** A window was opened for a saved one (a side panel may follow it there). */
+  | { type: 'window-opened'; windowId: number }
+  | {
+      type: 'active-tab';
+      nodeId?: NodeId;
+      reveal?: boolean;
+    }
+  /** The diagnostic log, as asked for with `get-diagnostics`. */
+  | { type: 'diagnostics'; data: DiagnosticsFile }
+  /** Selects an entry and scrolls to it (from the quick list in the popup). Tree window only. */
+  | { type: 'reveal'; nodeId: NodeId }
+  /**
+   * Opens the quick list (the keyboard shortcut), or with `toggle` closes it if it is open.
+   * Tree window only.
+   */
+  | { type: 'quick-list'; toggle?: boolean }
+  /** Closes the quick list popup (the keyboard shortcut while it is open). */
+  | { type: 'close-quick-list' }
+  /**
+   * Opening would open many tabs at once: the view asks, and sends the request again
+   * with `confirmed` if the user agrees.
+   */
+  | { type: 'confirm-open'; count: number; request: ConfirmableMessage }
+  /** A private window closed, and the settings say to offer keeping it. Tree window only. */
+  /** `sourceId`: the saved window it was opened from, to update that instead. */
+  | { type: 'private-closed'; window: PrivateWindow; sourceId?: NodeId; sourceTitle?: string };
+
+/** Messages from a tree view to the background script. */
+export type FromViewMessage =
+  /** Keeps the service worker running while a view is open. Needs no answer. */
+  | { type: 'ping' }
+  /** Brings an open tab or window to the front. */
+  | { type: 'activate'; nodeId: NodeId }
+  /** Closes an open tab or window in the browser but keeps it in the tree. */
+  | { type: 'save-close'; nodeId: NodeId }
+  /** Closes all open windows in the browser but keeps them in the tree. */
+  | { type: 'save-close-all' }
+  /** All windows closed, saved, then Tab-Bat's own: the browser quits. */
+  | { type: 'save-close-quit' }
+  /**
+   * Opens the saved tabs of an open window too, and brings the window to the front.
+   * `confirmed`: the user agreed to open many tabs at once (see `confirm-open`).
+   */
+  | { type: 'open-all-tabs'; nodeId: NodeId; confirmed?: boolean }
+  /** Opens a saved tab or window again. */
+  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean }
+  /**
+   * Removes a tab or window from the tree, and closes it in the browser if it is open.
+   * A tab's nested tabs move up into its place unless `withChildren` is set.
+   */
+  | {
+      type: 'delete';
+      nodeId: NodeId;
+      withChildren?: boolean;
+      /** In a window that works through its tabs: no next one opens. */
+      skipNext?: boolean;
+    }
+  /**
+   * Names a window or separator, or changes the text of a note. An empty name removes the
+   * name.
+   */
+  | { type: 'rename'; nodeId: NodeId; name: string }
+  /**
+   * Adds a note or separator at an index of a parent's children. The view chooses the id,
+   * so that it can start editing the new entry right away.
+   */
+  | {
+      type: 'insert';
+      node: { id: NodeId; type: 'note' | 'separator'; text?: string };
+      parentId: NodeId;
+      index?: number;
+    }
+  /** Gives a separator (a section) or a tab group a colour, or takes it away. */
+  | { type: 'set-color'; nodeId: NodeId; color?: SectionColor }
+  /**
+   * Puts tabs (of the window of the first) into a new tab group. The view chooses the id,
+   * so that it can start naming the group right away.
+   */
+  | { type: 'group-tabs'; nodeIds: NodeId[]; groupId?: NodeId }
+  /**
+   * Lets saved windows take over open windows with the same tabs, for example after an
+   * import while those windows were open.
+   */
+  | { type: 'link-open-windows' }
+  /** Asks for the active tab, to show it in the list (`active-tab` with `reveal`). */
+  | { type: 'reveal-active' }
+  /** Closes a private tab, a private window, or without either all private windows. */
+  | { type: 'private-close'; windowId?: number; tabId?: number }
+  /** Adds private windows to the tree as saved windows (addresses and titles only). */
+  | { type: 'private-adopt'; windows: PrivateWindow[] }
+  /** Opens windows and tabs in a new private window; the entries stay as they are. */
+  | { type: 'open-private'; nodeIds: NodeId[]; confirmed?: boolean }
+  /** Updates a saved window with the tabs of the private window opened from it. */
+  | { type: 'private-update'; nodeId: NodeId; window: PrivateWindow }
+  /** Sync with the other computers now. */
+  | { type: 'sync-now' }
+  /** Copies windows or tabs of another computer into this tree. */
+  | { type: 'remote-copy'; machineId: string; nodeIds: NodeId[] }
+  /** Locks windows, or unlocks them. */
+  | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
+  /** Working through a window tab by tab: the switch, and one saved tab at random. */
+  | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
+  | { type: 'open-random-tab'; nodeId: NodeId }
+  /** Two tabs side by side in Chrome's split view, or no longer. */
+  | { type: 'split'; nodeIds: [NodeId, NodeId] }
+  | { type: 'unsplit'; nodeId: NodeId }
+  /** Mutes an open tab, or lets it sound again. */
+  | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
+  /** Pins a tab or lets it go: in the browser if open, else for when it opens. */
+  | { type: 'set-pinned'; nodeId: NodeId; pinned: boolean }
+  /** Marks windows as favourites, or takes the mark away. */
+  | { type: 'set-favorite'; nodeIds: NodeId[]; favorite: boolean }
+  /** Brings the tree window to the front and shows an entry there, if given (from the popup). */
+  | { type: 'show-in-tree'; nodeId?: NodeId }
+  /** Asks for the diagnostic log, to save it for a bug report. */
+  | { type: 'get-diagnostics' }
+  /** Hides or shows the children of a node. */
+  | { type: 'set-collapsed'; nodeId: NodeId; collapsed: boolean }
+  /** Keeps tabs in a clean-up, so that they are not suggested again for a while. */
+  | { type: 'keep-tabs'; nodeIds: NodeId[] }
+  /** Collapses or expands all windows or all sections at once, as one undo step. */
+  | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
+  /** Adds the windows of an import file (already read and filtered) as saved windows. */
+  /** With `replace`, everything in the tree goes first (after a backup). */
+  | {
+      type: 'import';
+      data: BackupData;
+      replace?: boolean;
+      /** Into one list, or `keep`: each into its list from the backup, made if missing. */
+      target?: string;
+      /** Keys (codes) for private lists sealed in the backup. */
+      keys?: string[];
+      /** Private lists opened before choosing (`import-unseal`): their keys as codes. */
+      listKeys?: Record<string, string>;
+    }
+  /**
+   * Deletes all windows, tabs, notes and separators (after a backup). Windows open in the
+   * browser come back as new entries. Also sent by the settings page.
+   */
+  | { type: 'clear-all' }
+  /** Opens a new tab in an open window and brings it to the front. */
+  | { type: 'new-tab'; windowNodeId: NodeId }
+  /** Opens a new tab right after an open tab, below it in the tree. */
+  | { type: 'new-tab-below'; nodeId: NodeId }
+  /** Opens a new browser window whose entry goes right after a top-level entry. */
+  | { type: 'new-window-after'; afterId: NodeId }
+  /** Adds pasted entries (from Markdown) below a row, as saved entries. */
+  | {
+      type: 'paste';
+      items: PastedItem[];
+      rowId?: NodeId;
+      position?: DropPosition;
+      /** Dropped links: tabs that land in a window open in the browser open there. */
+      open?: boolean;
+    }
+  /** Saves an automatic backup right now. */
+  | { type: 'backup-now' }
+  /** Asks for the list of automatic backups. */
+  | { type: 'list-backups' }
+  /** Adds the windows of an automatic backup as saved windows. */
+  | { type: 'restore-backup'; id: number }
+  /** Takes back the latest step. */
+  | { type: 'undo' }
+  /** Does the latest step taken back again. */
+  | { type: 'redo' }
+  /**
+   * Runs several messages as one step, for actions on a selection. It can be undone as a
+   * whole if every part can be.
+   */
+  | { type: 'batch'; label: string; messages: FromViewMessage[]; confirmed?: boolean }
+  /** Moves tabs into a new window, which opens if any of the tabs are open. */
+  | { type: 'new-window'; nodeIds: NodeId[] }
+  /** Moves a node before, after or into another node (drag and drop). */
+  /**
+   * Moves a node before, after or into another node (drag and drop). A section heading takes
+   * its section along, unless it moves `alone`.
+   */
+  | {
+      type: 'move';
+      nodeId: NodeId;
+      targetId: NodeId;
+      position: DropPosition;
+      alone?: boolean;
+      /** Between private and normal windows: closed and opened again in the other kind. */
+      reopen?: boolean;
+    }
+  /** A new browser window whose entry goes into a list. */
+  | { type: 'new-window-in-list'; listId: string }
+  /** Entries on the top level go to the end of another list. */
+  | {
+      type: 'move-to-list';
+      nodeIds: NodeId[];
+      listId: string;
+      copy?: boolean;
+      /** Between private and normal windows: closed and opened again in the other kind. */
+      reopen?: boolean;
+    }
+  /** Copies a node with everything below it to a place, as saved entries. */
+  | { type: 'copy'; nodeId: NodeId; targetId: NodeId; position: DropPosition };
+
+/** What the settings page asks the background about sync. */
+export type SettingsSyncMessage =
+  | { type: 'sync-now' }
+  /** Lists: open windows of a list; closing them (saved); taking all open windows in; deleting a list. */
+  | { type: 'lists-open-windows'; listId: string }
+  | { type: 'lists-close-open'; listId: string }
+  | { type: 'lists-take-open'; listId: string }
+  | { type: 'lists-delete'; listId: string }
+  /** Keeps a list that another device deleted, for everyone. */
+  | { type: 'lists-keep-deleted'; listId: string }
+  /** When each list was changed last, and by which device. */
+  | { type: 'list-activity' }
+  /** A private list goes from this device only; the others keep it. */
+  | { type: 'lists-leave'; listId: string }
+  /**
+   * The copy of a private list taken along before leaving it, as a file: sealed with the
+   * passphrase, or in the clear without one (the user chose so).
+   */
+  | { type: 'lists-export-leaving'; listId: string; passphrase?: string }
+  /**
+   * Private lists: making one private (a new key, also to change it) or public again,
+   * its key as a code, and entering the key of a list from elsewhere.
+   */
+  | { type: 'lists-private'; listId: string; private: boolean }
+  | { type: 'lists-key'; listId: string }
+  | { type: 'lists-enter-key'; code: string }
+  /** Joining a private list with an invitation code, and answering such requests. */
+  | { type: 'lists-join'; code: string }
+  | { type: 'lists-join-cancel'; id: string }
+  | { type: 'lists-join-check'; id: string }
+  | { type: 'lists-join-approve'; id: string }
+  | { type: 'lists-join-reject'; id: string }
+  /** Everything as a backup file: all lists, also those not loaded here. */
+  | { type: 'export-all' }
+  /** The private lists of an import file opened, to choose their windows. */
+  | { type: 'import-unseal'; data: BackupData; keys: string[] }
+  /** The devices using the places, and taking an old one out. */
+  | { type: 'devices' }
+  | { type: 'devices-remove'; id: string };
+
+/** The answer to a `SettingsSyncMessage`. */
+export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/**
+ * The requests the background may ask about before opening many tabs; after "open"
+ * the view sends the same request again, confirmed. One list for both sides.
+ */
+export const CONFIRMABLE = ['restore', 'open-all-tabs', 'open-private', 'batch'] as const;
+export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
+export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
+  return (CONFIRMABLE as readonly string[]).includes(message.type);
+}
+/** The request again, after the user agreed. */
+export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
+  return { ...request, confirmed: true };
+}

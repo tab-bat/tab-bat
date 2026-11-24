@@ -1,0 +1,260 @@
+/*
+ * Colours follow the system, unless the theme setting puts data-theme="light" or "dark"
+ * on the root element (see lib/theme.ts). The dark values appear twice for that reason.
+ * Presets and the user's colours (lib/themes.ts) override the base colours as inline
+ * variables; the colours in the second block are mixed from them and follow along.
+ */
+:root {
+  --bg-raised: color-mix(in srgb, var(--text) 5%, var(--bg));
+  --row-hover: color-mix(in srgb, var(--text) 9%, var(--bg));
+  --action-hover: color-mix(in srgb, var(--text) 14%, var(--bg));
+  --border: color-mix(in srgb, var(--text) 16%, var(--bg));
+  --tree-line: color-mix(in srgb, var(--text) 24%, var(--bg));
+  --text-muted: color-mix(in srgb, var(--text) 80%, var(--bg));
+  --window-badge: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  --drop: var(--accent);
+  --focus-ring: var(--accent);
+  /* Selected rows and the keyboard focus. */
+  --selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);
+  /* The ground of the archive: a little grey, in every theme. */
+  --archive-bg: color-mix(in srgb, var(--text) 6%, var(--bg));
+  /* Tint behind an open window. */
+  --open-bg: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+:root {
+  color-scheme: light;
+  --bg: #fafafa;
+  --text: #1c1c1f;
+  /* Saved entries: readable, but clearly quieter than open ones. */
+  --text-saved: #5b5b63;
+  /* Selection, keyboard focus, drop marks. */
+  --accent: #2563eb;
+  /* The icon of named windows. */
+  --named-window: #3d5ae6;
+  --danger: #c62828;
+  --notice-bg: #fff4d6;
+  /* Marks entries that are open in the browser. */
+  --open: #16884a;
+  /* Notes. */
+  --note: #7a5b00;
+  /* The star of favourites. */
+  --favorite: #a87400;
+  /* Section colours, the same as Chrome's tab groups. */
+  --color-grey: #5f6368;
+  --color-blue: #1a73e8;
+  --color-red: #d93025;
+  --color-yellow: #e37400;
+  --color-green: #188038;
+  --color-pink: #d01884;
+  --color-purple: #a142f4;
+  --color-cyan: #007b83;
+  --color-orange: #fa903e;
+  /* Text on a chip in these colours: white, dark on the light ones. */
+  --on-color-grey: #ffffff;
+  --on-color-blue: #ffffff;
+  --on-color-red: #ffffff;
+  --on-color-yellow: #1c1c1f;
+  --on-color-green: #ffffff;
+  --on-color-pink: #ffffff;
+  --on-color-purple: #ffffff;
+  --on-color-cyan: #ffffff;
+  --on-color-orange: #1c1c1f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --text: #e6e6ea;
+    --text-saved: #b0b0b8;
+    --accent: #60a5fa;
+    --named-window: #8ab4f8;
+    --danger: #ef7070;
+    --notice-bg: #4a3f1f;
+    --open: #4cc38a;
+    --note: #e3c46b;
+    --favorite: #f0b429;
+    --color-grey: #bdc1c6;
+    --color-blue: #8ab4f8;
+    --color-red: #f28b82;
+    --color-yellow: #fdd663;
+    --color-green: #81c995;
+    --color-pink: #ff8bcb;
+    --color-purple: #d7aefb;
+    --color-cyan: #78d9ec;
+    --color-orange: #fcad70;
+    --on-color-grey: #111111;
+    --on-color-blue: #111111;
+    --on-color-red: #111111;
+    --on-color-yellow: #111111;
+    --on-color-green: #111111;
+    --on-color-pink: #111111;
+    --on-color-purple: #111111;
+    --on-color-cyan: #111111;
+    --on-color-orange: #111111;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --text: #e6e6ea;
+  --text-saved: #b0b0b8;
+  --accent: #60a5fa;
+  --named-window: #8ab4f8;
+  --danger: #ef7070;
+  --notice-bg: #4a3f1f;
+  --open: #4cc38a;
+  --note: #e3c46b;
+  --favorite: #f0b429;
+  --color-grey: #bdc1c6;
+  --color-blue: #8ab4f8;
+  --color-red: #f28b82;
+  --color-yellow: #fdd663;
+  --color-green: #81c995;
+  --color-pink: #ff8bcb;
+  --color-purple: #d7aefb;
+  --color-cyan: #78d9ec;
+  --color-orange: #fcad70;
+  --on-color-grey: #111111;
+  --on-color-blue: #111111;
+  --on-color-red: #111111;
+  --on-color-yellow: #111111;
+  --on-color-green: #111111;
+  --on-color-pink: #111111;
+  --on-color-purple: #111111;
+  --on-color-cyan: #111111;
+  --on-color-orange: #111111;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+}
+
+/*
+ * Movements: one duration for all of them, set by the motion setting through
+ * data-motion on the root element (see lib/theme.ts). "off" makes every change instant.
+ */
+:root {
+  --motion: 0.14s;
+}
+
+:root[data-motion='short'] {
+  --motion: 0.07s;
+}
+
+:root[data-motion='off'] {
+  --motion: 0s;
+}
+
+/* Menus, notices and dialogs appear with a short fade. */
+@keyframes tab-bat-appear {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+/*
+ * Shared sizes and buttons: one set of spaces and radii, and the button kinds every
+ * page uses. A component adds only what is its own (place, width).
+ */
+:root {
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 8px;
+  /* Text on the accent and danger colours: the background, readable in every theme. */
+  --on-accent: var(--bg);
+}
+
+.btn {
+  min-height: 1.75rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--action-hover);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+
+.btn-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 85%, var(--text));
+}
+
+/* A button that is only a symbol: at least 24 × 24 px. */
+.btn-icon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.btn-icon:hover:not(:disabled) {
+  background: var(--action-hover);
+}
+
+.btn-icon:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+/* Only for screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

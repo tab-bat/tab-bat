@@ -1,0 +1,465 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { createBackup, type BackupData } from '../backup';
+import type { ToViewMessage } from '../messages';
+import { TreeStore } from '../storage/db';
+import { TreeSync, type BrowserWindow } from '../tree/sync';
+import { Tree } from '../tree/tree';
+import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode } from '../tree/types';
+import { BACKUP_RETRY_MS, Commit, treeFromStore, UNDO_STEPS_KEPT } from './commit';
+
+const HOUR = 60 * 60 * 1000;
+let dbCount = 0;
+
+const window = (id: number, tabs: number[], incognito = false): BrowserWindow => ({
+  id,
+  incognito,
+  tabs: tabs.map((tabId, index) => ({
+    id: tabId,
+    windowId: id,
+    url: `https://example.com/${tabId}`,
+    title: `Tab ${tabId}`,
+    pinned: false,
+    active: index === 0,
+  })),
+});
+
+/** A commit around a real tree and a real database (fake-indexeddb). */
+async function setup({ failSaves = 0, failBackups = 0 } = {}) {
+  const real = await TreeStore.open(`commit-test-${++dbCount}`);
+  let savesToFail = failSaves;
+  let backupsToFail = failBackups;
+  const store = {
+    save: (changes: Parameters<TreeStore['save']>[0]) => {
+      if (savesToFail > 0) {
+        savesToFail--;
+        return Promise.reject(new DOMException('full', 'QuotaExceededError'));
+      }
+      return real.save(changes);
+    },
+    addBackup: (...args: Parameters<TreeStore['addBackup']>) => {
+      if (backupsToFail > 0) {
+        backupsToFail--;
+        return Promise.reject(new Error('no space'));
+      }
+      return real.addBackup(...args);
+    },
+  } as unknown as TreeStore;
+  let counter = 0;
+  const clock = { now: 1_000_000 };
+  const sync = new TreeSync(Tree.empty(), { newId: () => `n${++counter}`, now: () => clock.now });
+  const messages: ToViewMessage[] = [];
+  const logged: { kind: string; data?: Record<string, unknown> }[] = [];
+  const session: TreeNode[][] = [];
+  const saved: number[] = [];
+  const commit: Commit = new Commit({
+    store: () => store,
+    sync: () => sync,
+    broadcast: (message) => messages.push(message),
+    now: () => clock.now,
+    log: (kind, data) => logged.push({ kind, data }),
+    backupData: () =>
+      Promise.resolve(createBackup(commit.storableNodes(sync.tree.all()), clock.now)),
+    backupsKept: () => 20,
+    backupIntervalMs: () => HOUR,
+    saved: () => saved.push(clock.now),
+    keepInSession: (nodes) => {
+      session.push(nodes);
+      return Promise.resolve();
+    },
+    onError: () => undefined,
+  });
+  const run = async (task: Parameters<Commit['enqueue']>[0]) => {
+    commit.enqueue(task);
+    await commit.settled();
+  };
+  const stored = async () => new Map((await real.loadNodes()).map((node) => [node.id, node]));
+  const backups = async (): Promise<BackupData[]> => {
+    const all = await real.listBackups();
+    return Promise.all(all.map(async (info) => (await real.getBackup(info.id))!));
+  };
+  const notices = () =>
+    messages.flatMap((message) => (message.type === 'notice' ? [message.message] : []));
+  return {
+    commit,
+    sync,
+    store: real,
+    clock,
+    messages,
+    logged,
+    session,
+    saved,
+    run,
+    stored,
+    backups,
+    notices,
+  };
+}
+
+describe('Commit: every change in the database', () => {
+  it('saves what a task changed before the next task runs', async () => {
+    const { sync, run, stored, messages } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    const nodes = await stored();
+    const top = nodes.get(ROOT_ID)!.children;
+    expect(top).toHaveLength(1);
+    expect([...nodes.values()].filter((n) => n.type === 'tab')).toHaveLength(2);
+    // The views get the same changes.
+    expect(messages.some((m) => m.type === 'patch' && m.upserts.length > 0)).toBe(true);
+  });
+
+  it('removes from the database what left the tree', async () => {
+    const { sync, run, stored } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    await run(() => {
+      sync.tabRemoved(11);
+    });
+    const tabs = [...(await stored()).values()].filter((n) => n.type === 'tab');
+    expect(tabs.map((n) => n.type === 'tab' && n.chromeTabId)).toEqual([10]);
+  });
+
+  it('saves what a failing task changed before it threw, as no step', async () => {
+    const { commit, sync, run, stored, logged } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      throw new Error('boom');
+    });
+    expect([...(await stored()).values()].some((n) => n.type === 'tab')).toBe(true);
+    expect(commit.latest('undo')).toBeUndefined();
+    expect(logged.some((entry) => entry.kind === 'task-error')).toBe(true);
+  });
+
+  it('tells the sync after saving', async () => {
+    const { sync, run, saved } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(saved).toHaveLength(1);
+    // Nothing changed: nothing to save, nothing to tell.
+    await run(() => undefined);
+    expect(saved).toHaveLength(1);
+  });
+});
+
+describe('Commit: the private list never in the database', () => {
+  it('keeps private windows out of the database and its root, but in the session', async () => {
+    const { sync, run, stored, session } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      sync.syncWindow(window(2, [20, 21], true));
+    });
+    const nodes = await stored();
+    const privateTop = sync.tree
+      .childrenOf(ROOT_ID)
+      .filter((n) => n.listId === PRIVATE_LIST)
+      .map((n) => n.id);
+    expect(privateTop).toHaveLength(1);
+    for (const node of sync.tree.all()) {
+      if (node.type === 'tab' && node.chromeTabId! >= 20) expect(nodes.has(node.id)).toBe(false);
+    }
+    expect(nodes.has(privateTop[0]!)).toBe(false);
+    expect(nodes.get(ROOT_ID)!.children).not.toContain(privateTop[0]);
+    // In the session's memory, so that it outlives the background going to sleep.
+    expect(session.at(-1)!.some((n) => n.id === privateTop[0])).toBe(true);
+    const urls = JSON.stringify([...nodes.values()]);
+    expect(urls).not.toContain('example.com/20');
+  });
+
+  it('keeps changes of private tabs out, also later ones', async () => {
+    const { sync, run, stored } = await setup();
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    await run(() => {
+      sync.syncWindow(window(2, [20, 21], true));
+    });
+    expect(JSON.stringify([...(await stored()).values()])).not.toContain('example.com/2');
+  });
+
+  it('puts nothing private into a backup', async () => {
+    const { commit, sync, run, backups } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      sync.syncWindow(window(2, [20], true));
+    });
+    await commit.backup();
+    const all = await backups();
+    expect(all.length).toBeGreaterThan(0);
+    for (const backup of all) {
+      expect(JSON.stringify(backup)).not.toContain('example.com/20');
+      expect(backup.nodes.some((n) => n.listId === PRIVATE_LIST)).toBe(false);
+    }
+  });
+
+  it('takes the private list back from the session after a restart, still never stored', async () => {
+    const first = await setup();
+    await first.run(() => {
+      first.sync.syncWindow(window(2, [20], true));
+    });
+    const kept = first.session.at(-1)!;
+    const second = await setup();
+    second.commit.holdPrivate(kept);
+    // Loaded as the start does: the kept nodes go back under the root.
+    const restored = Tree.fromNodes([
+      {
+        id: ROOT_ID,
+        type: 'root',
+        parentId: null,
+        children: kept.filter((n) => n.parentId === ROOT_ID).map((n) => n.id),
+      } as TreeNode,
+      ...kept,
+    ]);
+    const sync = new TreeSync(restored);
+    const commit = new Commit({
+      store: () => second.store,
+      sync: () => sync,
+      broadcast: () => undefined,
+      now: () => 0,
+      log: () => undefined,
+      backupData: () => Promise.resolve(createBackup([])),
+      backupsKept: () => 1,
+      backupIntervalMs: () => HOUR,
+      onError: () => undefined,
+    });
+    commit.holdPrivate(kept);
+    commit.enqueue(() => {
+      sync.tree.update<TabNode>(kept.find((n) => n.type === 'tab')!.id, { title: 'changed' });
+    });
+    await commit.settled();
+    expect(JSON.stringify(await second.store.loadNodes())).not.toContain('example.com/20');
+  });
+});
+
+describe('Commit: undo and redo', () => {
+  it('puts a step with a label onto the undo list, with what it changed', async () => {
+    const { commit, sync, run, messages } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'opened' };
+    });
+    expect(commit.undoState()).toEqual({
+      type: 'undo-state',
+      label: 'opened',
+      redoLabel: undefined,
+    });
+    expect(commit.latest('undo')!.previous.size).toBeGreaterThan(0);
+    expect(messages).toContainEqual({ type: 'undo-state', label: 'opened', redoLabel: undefined });
+  });
+
+  it('does not make a step of a task that changed nothing', async () => {
+    const { commit, sync, run } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => ({ label: 'nothing' }));
+    expect(commit.latest('undo')).toBeUndefined();
+  });
+
+  it('moves an undo to the redo list, and a new step clears the redo list', async () => {
+    const { commit, sync, run } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'first' };
+    });
+    const step = commit.latest('undo')!;
+    await run(() => {
+      sync.undo(step.previous);
+      commit.taken('undo', step);
+      return { label: 'first', kind: 'undo' };
+    });
+    expect(commit.latest('undo')).toBeUndefined();
+    expect(commit.latest('redo')?.label).toBe('first');
+    await run(() => {
+      sync.syncWindow(window(3, [30]));
+      return { label: 'second' };
+    });
+    expect(commit.latest('redo')).toBeUndefined();
+    expect(commit.latest('undo')?.label).toBe('second');
+  });
+
+  it('keeps only the latest steps', async () => {
+    const { commit, sync, run } = await setup();
+    for (let i = 0; i < UNDO_STEPS_KEPT + 5; i++) {
+      await run(() => {
+        sync.syncWindow(window(100 + i, [1000 + i]));
+        return { label: `step ${i}` };
+      });
+    }
+    let count = 0;
+    while (commit.latest('undo')) {
+      commit.taken('undo', commit.latest('undo')!);
+      count++;
+    }
+    expect(count).toBe(UNDO_STEPS_KEPT);
+  });
+
+  it('forgets all steps when a list leaves', async () => {
+    const { commit, sync, run } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'step' };
+    });
+    commit.forgetSteps();
+    expect(commit.undoState()).toEqual({
+      type: 'undo-state',
+      label: undefined,
+      redoLabel: undefined,
+    });
+  });
+});
+
+describe('Commit: saving fails', () => {
+  it('keeps the changes, says so once, and writes them with the next change', async () => {
+    const { sync, run, stored, notices, logged, saved } = await setup({ failSaves: 2 });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(await stored()).toEqual(new Map());
+    expect(
+      notices().filter((n) => n.includes('QuotaExceededError') || n.includes('full')),
+    ).toHaveLength(1);
+    expect(logged.filter((entry) => entry.kind === 'save-error')).toHaveLength(2);
+    // The sync hears of nothing that is not saved.
+    expect(saved).toHaveLength(0);
+    await run(() => {
+      sync.syncWindow(window(2, [20]));
+    });
+    const nodes = await stored();
+    // Everything of the three tasks, in one write.
+    expect([...nodes.values()].filter((n) => n.type === 'tab')).toHaveLength(3);
+    expect(nodes.get(ROOT_ID)!.children).toHaveLength(2);
+    expect(notices()).toHaveLength(2);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('a step is still a step when its save fails', async () => {
+    const { commit, sync, run } = await setup({ failSaves: 1 });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'step' };
+    });
+    expect(commit.latest('undo')?.label).toBe('step');
+  });
+
+  it('makes no backup while saving fails', async () => {
+    const { sync, run, backups } = await setup({ failSaves: 1 });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(await backups()).toHaveLength(0);
+  });
+});
+
+describe('Commit: backups when due', () => {
+  it('makes the first backup with the first change, the next after the interval', async () => {
+    const { sync, run, backups, clock } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(await backups()).toHaveLength(1);
+    clock.now += HOUR / 2;
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(await backups()).toHaveLength(1);
+    clock.now += HOUR / 2;
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11, 12]));
+    });
+    expect(await backups()).toHaveLength(2);
+  });
+
+  it('makes no backup of an empty tree', async () => {
+    const { commit, backups } = await setup();
+    await commit.backup();
+    expect(await backups()).toHaveLength(0);
+  });
+
+  it('after a failed backup, says so and tries again only after a while', async () => {
+    const { sync, run, backups, clock, notices, logged } = await setup({ failBackups: 1 });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(await backups()).toHaveLength(0);
+    expect(notices()).toHaveLength(1);
+    expect(logged.some((entry) => entry.kind === 'backup-error')).toBe(true);
+    clock.now += BACKUP_RETRY_MS - 1;
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(await backups()).toHaveLength(0);
+    clock.now += 1;
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11, 12]));
+    });
+    expect(await backups()).toHaveLength(1);
+  });
+});
+
+describe('Commit: waiting for a step', () => {
+  it('inQueue gives the step its result once saved, and makes a step with a label', async () => {
+    const { commit, sync, stored } = await setup();
+    const result = await commit.inQueue((tree) => {
+      sync.syncWindow(window(1, [10]));
+      return tree.childrenOf(ROOT_ID).length;
+    }, 'joined');
+    expect(result).toBe(1);
+    await commit.settled();
+    expect((await stored()).get(ROOT_ID)!.children).toHaveLength(1);
+    expect(commit.latest('undo')?.label).toBe('joined');
+  });
+
+  it('inQueueAsync passes the error on', async () => {
+    const { commit } = await setup();
+    await expect(commit.inQueueAsync(() => Promise.reject(new Error('nope')))).rejects.toThrow(
+      'nope',
+    );
+  });
+});
+
+describe('treeFromStore: the tree at the start', () => {
+  const root = (children: string[]): TreeNode =>
+    ({ id: ROOT_ID, type: 'root', parentId: null, children }) as TreeNode;
+  const windowNode = (id: string, listId: string): TreeNode =>
+    ({
+      id,
+      type: 'window',
+      parentId: ROOT_ID,
+      children: [],
+      chromeWindowId: null,
+      createdAt: 0,
+      listId,
+    }) as TreeNode;
+
+  it('puts the private list from the session back under the root', () => {
+    const { tree, privateNodes, healed } = treeFromStore(
+      [root(['w']), windowNode('w', 'main')],
+      [windowNode('p', PRIVATE_LIST)],
+    );
+    expect(tree.root.children).toEqual(['w', 'p']);
+    expect(privateNodes.map((n) => n.id)).toEqual(['p']);
+    expect(healed).toBe(0);
+  });
+
+  it('takes the stored node where the session has one of the same id', () => {
+    const { tree, privateNodes } = treeFromStore(
+      [root(['w']), windowNode('w', 'main')],
+      [windowNode('w', PRIVATE_LIST)],
+    );
+    expect(privateNodes).toEqual([]);
+    expect(tree.get('w')?.listId).toBe('main');
+    expect(tree.root.children).toEqual(['w']);
+  });
+
+  it('keeps a node the root lost, reachable in the tree', () => {
+    const { tree } = treeFromStore([root([]), windowNode('lost', 'main')], undefined);
+    expect(tree.root.children).toContain('lost');
+  });
+});

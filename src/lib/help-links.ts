@@ -1,0 +1,48 @@
+/**
+ * Links from the settings to the help. The help is a dialog in the tree window; a
+ * link in the settings asks for it through storage (`helpRequestSetting`) and brings the
+ * tree window to the front, which opens the help at that part.
+ */
+
+/** The parts of the help, as their element ids (`help-<part>`) in Help.svelte. */
+export const HELP_PARTS = [
+  'states',
+  'controls',
+  'tab-by-tab',
+  'groups',
+  'notes',
+  'lists',
+  'copy',
+  'safety',
+  'bugs',
+  'shortcuts',
+] as const;
+export type HelpPart = (typeof HELP_PARTS)[number];
+
+/** The help part for a section of the settings, where there is one. */
+export const HELP_FOR_SECTION: Record<string, HelpPart> = {
+  usage: 'controls',
+  dock: 'controls',
+  lists: 'lists',
+  cleanup: 'states',
+  private: 'lists',
+  'backups-local': 'safety',
+  sync: 'lists',
+  device: 'lists',
+  shortcuts: 'shortcuts',
+};
+
+/** A request to show the help at a part; `at` tells a new request from an old one. */
+export interface HelpRequest {
+  part: HelpPart;
+  at: number;
+}
+
+export const helpRequestSetting = storage.defineItem<HelpRequest | null>('local:helpRequest', {
+  fallback: null,
+});
+
+/** Whether a request is fresh enough to act on (not one left from yesterday). */
+export function freshRequest(request: HelpRequest | null, now: number): request is HelpRequest {
+  return request !== null && HELP_PARTS.includes(request.part) && now - request.at < 30_000;
+}

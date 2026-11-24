@@ -1,0 +1,2409 @@
+import type { PastedItem } from './markdown';
+import { isNewTabPage } from './new-tab';
+import { fitToOrder } from './fit-order';
+import { collapseChanges, type CollapseScope } from './navigation';
+import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
+import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
+import { groupLists, listOf, listTop, settleLists } from './lists';
+import type { NewNode, Tree } from './tree';
+import { pairSplit } from './split';
+import {
+  canBeFavorite,
+  isKeptWindow,
+  isOpen,
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  SECTION_COLORS,
+  type GroupNode,
+  type ListId,
+  type NodeId,
+  type NoteNode,
+  type SectionColor,
+  type SeparatorNode,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+  type WindowState,
+} from './types';
+import type { WindowBounds } from '../screen';
+
+export type { DropPosition } from './rules';
+
+/** The parts of a browser tab that the tree cares about. */
+export interface BrowserTab {
+  id: number;
+  windowId: number;
+  url: string;
+  title: string;
+  favIconUrl?: string;
+  pinned: boolean;
+  active: boolean;
+  /** The tab this one was opened from, if the browser knows it. */
+  openerTabId?: number;
+  /** The tab group the tab is in; -1 or undefined for none. */
+  groupId?: number;
+  /** When the tab was last used, if the browser says. */
+  lastAccessed?: number;
+  /** Chrome's split view: tabs side by side share this; -1 or undefined for none. */
+  splitViewId?: number;
+  /** Plays sound, and is muted. */
+  audible?: boolean;
+  muted?: boolean;
+}
+
+/** A tab group of a browser window. */
+export interface BrowserGroup {
+  id: number;
+  title?: string;
+  color: SectionColor;
+  collapsed: boolean;
+}
+
+/** What the browser has to do so that its tab groups match the tree (see `groupPlan`). */
+export interface GroupPlan {
+  /** Tabs to take out of their group. */
+  ungroup: number[];
+  /** Tabs to put into an existing browser group. */
+  join: { groupId: number; tabIds: number[] }[];
+  /** Saved groups with open tabs, which need a new browser group; link it with `linkGroup`. */
+  create: {
+    groupNodeId: NodeId;
+    tabIds: number[];
+    title: string;
+    color: SectionColor;
+    collapsed: boolean;
+  }[];
+}
+
+/** A browser window with its tabs in tab strip order. */
+export interface BrowserWindow {
+  id: number;
+  tabs: BrowserTab[];
+  state?: WindowState | 'minimized';
+  bounds?: WindowBounds;
+  /** The window's tab groups; leave out where the browser has none. */
+  groups?: BrowserGroup[];
+  /** A private (incognito) window. */
+  incognito?: boolean;
+}
+
+export type RestorePlan =
+  | { kind: 'window'; windowNodeId: NodeId; tabs: TabNode[] }
+  | {
+      kind: 'tab';
+      chromeWindowId: number;
+      /** The open window's node. */
+      windowNodeId: NodeId;
+      /**
+       * The group the tab is in, if any: the browser opens the tab outside any group,
+       * so the caller then brings the window's groups in line (`groupPlan`), before the tree
+       * follows the browser.
+       */
+      groupNodeId?: NodeId;
+      tab: TabNode;
+      /**
+       * The open tabs right after and before this one in the tree, if any. The browser's
+       * tab order can differ from the tree (nested tabs), so the new tab goes next to these.
+       */
+      nextTabId?: number;
+      previousTabId?: number;
+    };
+
+/** What the browser has to close after nodes were deleted from the tree. */
+export interface DeleteResult {
+  windowIds: number[];
+  tabIds: number[];
+  /** The deleted nodes that were open, in tree order. */
+  reopen: NodeId[];
+}
+
+/** What the browser has to do after a node moved in the tree. */
+export type MoveResult =
+  | { kind: 'none' }
+  /** Move these tabs (in this order) into the window, next to the given neighbours. */
+  | {
+      kind: 'move-tabs';
+      tabIds: number[];
+      windowId: number;
+      sameWindow: boolean;
+      nextTabId?: number;
+      previousTabId?: number;
+    }
+  /** Close these tabs; they are saved in the tree already. */
+  | { kind: 'close-tabs'; tabIds: number[] }
+  /** Open this saved window with these tabs, which stay open (keepOpen). */
+  | { kind: 'open-window'; windowNodeId: NodeId; tabIds: number[] };
+
+export interface SyncOptions {
+  newId?: () => NodeId;
+  now?: () => number;
+  /** How many closed windows the archive keeps. 0 removes closed windows right away. */
+  archiveSize?: number;
+  /**
+   * The list a window goes into that the browser opened: the list of the window it
+   * came from, else the default list. Without a browser window: where pasted things go.
+   */
+  listForNewWindow?: (windowId?: number) => ListId;
+  /** The order of the lists, to keep their entries together on the top level. */
+  listOrder?: () => ListId[];
+  /** A list's own archive size; undefined: the archive size for all. */
+  archiveSizeOf?: (listId: ListId) => number | undefined;
+  /**
+   * The lists active here: an entry of another list never stays in the tree, where nothing
+   * would show it (an imported backup, a deleted list); it goes to the fallback list.
+   */
+  activeLists?: () => ListId[];
+  /**
+   * Private windows: the lists whose windows are private windows (the private list,
+   * later private lists set to open privately), where new private windows go, and the lists
+   * that are never stored (a closed window of one is gone).
+   */
+  openPrivately?: (listId: ListId) => boolean;
+  listForPrivateWindow?: () => ListId;
+  ephemeral?: (listId: ListId) => boolean;
+}
+
+/** Archive size that keeps every closed window. */
+export const UNLIMITED_ARCHIVE = -1;
+
+export const DEFAULT_ARCHIVE_SIZE = 20;
+
+/**
+ * Keeps the tree in line with the windows and tabs that are open in the browser.
+ *
+ * It only works on plain data and never calls browser APIs itself, so the background
+ * script decides what to query and this class decides what that means for the tree.
+ */
+export class TreeSync {
+  private readonly tabNodes = new Map<number, NodeId>();
+  private readonly windowNodes = new Map<number, NodeId>();
+  private readonly groupNodes = new Map<number, NodeId>();
+  /**
+   * Windows and tabs the browser opened recently that the tree did not know, with the time.
+   * Another program (Tabs Outliner, the browser's "reopen closed window") may be opening
+   * something the tree has saved; for a short while, such windows and tabs are matched to
+   * saved ones (see `syncWindow` and `tabUpdated`).
+   */
+  private readonly freshWindows = new Map<NodeId, number>();
+  private readonly freshTabs = new Map<NodeId, number>();
+  /** Saved windows that took over an open window since the last `takeAdopted`. */
+  private adopted: NodeId[] = [];
+  /**
+   * Browser windows Tab-Bat is closing itself (saved or deleted). Until the browser reports
+   * them gone, a late event for one of them must not bring it back as a new window, which
+   * would then take over the saved window again and end in the archive.
+   */
+  private closingByUs = new Set<number>();
+  private readonly newId: () => NodeId;
+  private readonly now: () => number;
+
+  constructor(
+    readonly tree: Tree,
+    options: SyncOptions = {},
+  ) {
+    this.newId = options.newId ?? (() => crypto.randomUUID());
+    this.now = options.now ?? Date.now;
+    this.archiveSize = options.archiveSize ?? DEFAULT_ARCHIVE_SIZE;
+    this.listForNewWindow = options.listForNewWindow ?? (() => MAIN_LIST);
+    this.listOrder = options.listOrder ?? (() => []);
+    this.activeLists = options.activeLists;
+    this.archiveSizeOf = options.archiveSizeOf ?? (() => undefined);
+    this.openPrivately = options.openPrivately ?? ((id) => id === PRIVATE_LIST);
+    this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
+    this.ephemeral = options.ephemeral ?? ((id) => id === PRIVATE_LIST);
+    this.rebuildIndexes();
+  }
+
+  private readonly openPrivately: (listId: ListId) => boolean;
+  private readonly listForPrivateWindow: () => ListId;
+  private readonly ephemeral: (listId: ListId) => boolean;
+
+  /** Whether a node's windows are private windows. */
+  private isPrivateNode(nodeId: NodeId): boolean {
+    return this.openPrivately(listOf(this.tree.map, nodeId));
+  }
+
+  private readonly activeLists: (() => ListId[]) | undefined;
+  private readonly archiveSizeOf: (listId: ListId) => number | undefined;
+
+  /** How many closed windows a list's archive keeps. */
+  private sizeOf(listId: ListId): number {
+    const own = this.archiveSizeOf(listId);
+    if (own === undefined) return this.archiveSize;
+    return own < 0 ? UNLIMITED_ARCHIVE : Math.floor(own);
+  }
+
+  private readonly listForNewWindow: (windowId?: number) => ListId;
+  private readonly listOrder: () => ListId[];
+
+  /**
+   * Keeps the lists in order: every entry on the top level has its list, and the
+   * entries of each list stand together. Run after every change.
+   */
+  normalizeLists(fallback: ListId = this.listForNewWindow()): void {
+    const active = this.activeLists?.();
+    settleLists(this.tree, fallback, active && active.length > 0 ? new Set(active) : undefined);
+    groupLists(this.tree, this.listOrder());
+    this.dropEmptyArchived();
+  }
+
+  /**
+   * An archived window that nothing is left in (its last tab dragged out or deleted) goes:
+   * it would only stand there empty. Undo brings it back with what was in it.
+   */
+  private dropEmptyArchived(): void {
+    for (const node of this.tree.childrenOf(ROOT_ID)) {
+      if (node.type === 'window' && node.archivedAt !== undefined && node.children.length === 0) {
+        this.tree.remove(node.id);
+      }
+    }
+  }
+
+  private archiveSize: number;
+
+  /** Changes how many closed windows the archive keeps and drops the ones beyond. */
+  setArchiveSize(size: number): void {
+    this.archiveSize = size < 0 ? UNLIMITED_ARCHIVE : Math.floor(size);
+    this.pruneArchive();
+  }
+
+  /**
+   * Undoes a step by putting back the nodes as they were before it (see
+   * `TreeChanges.previous`). Tabs and windows that are no longer open in the browser come
+   * back as saved nodes; the caller can open them again.
+   */
+  undo(previous: Map<NodeId, TreeNode | null>): void {
+    /** The browser id a node is linked to, as `tab:12`, or undefined. */
+    const browserKey = (node: TreeNode | null | undefined): string | undefined => {
+      if (node?.type === 'tab' && node.chromeTabId !== null) return `tab:${node.chromeTabId}`;
+      if (node?.type === 'window' && node.chromeWindowId !== null) {
+        return `window:${node.chromeWindowId}`;
+      }
+      if (node?.type === 'group' && node.chromeGroupId !== null) {
+        return `group:${node.chromeGroupId}`;
+      }
+      return undefined;
+    };
+    const holderOf = (key: string): NodeId | undefined => {
+      const [kind, value] = key.split(':') as [string, string];
+      const index =
+        kind === 'tab' ? this.tabNodes : kind === 'window' ? this.windowNodes : this.groupNodes;
+      return index.get(Number(value));
+    };
+    /**
+     * Whether a node may have its earlier browser id back: it still holds it, or the node
+     * holding it now gets an earlier version without it from this same undo (the step had
+     * handed the browser id over, for example from an open window to an imported one).
+     */
+    const mayKeep = (id: NodeId, key: string) => {
+      const holder = holderOf(key);
+      if (holder === id) return true;
+      return (
+        holder !== undefined && previous.has(holder) && browserKey(previous.get(holder)) !== key
+      );
+    };
+    /** Browser ids that nodes get back from this undo. */
+    const reclaimed = new Set(
+      [...previous].flatMap(([id, node]) => {
+        const key = browserKey(node);
+        return key !== undefined && mayKeep(id, key) ? [key] : [];
+      }),
+    );
+
+    const adjusted = new Map<NodeId, TreeNode | null>();
+    for (const [id, node] of previous) {
+      const key = browserKey(node);
+      if (key !== undefined && !mayKeep(id, key)) {
+        // Closed in the meantime: it comes back as a saved node.
+        if (node?.type === 'tab') {
+          adjusted.set(id, {
+            ...node,
+            chromeTabId: null,
+            active: false,
+            audible: undefined,
+            muted: undefined,
+          });
+        } else if (node?.type === 'window') {
+          adjusted.set(id, { ...node, chromeWindowId: null, closingSince: undefined });
+        } else if (node?.type === 'group') {
+          // `groupPlan` makes a new browser group for the open tabs.
+          adjusted.set(id, { ...node, chromeGroupId: null });
+        }
+      } else if (node === null && this.tree.get(id) && isOpen(this.tree.require(id))) {
+        // Never remove something that is open in the browser, unless the browser id goes
+        // back to another node.
+        const current = browserKey(this.tree.require(id));
+        if (current === undefined || !reclaimed.has(current)) continue;
+        adjusted.set(id, null);
+      } else {
+        adjusted.set(id, node);
+      }
+    }
+    this.tree.restore(adjusted);
+    this.rebuildIndexes();
+  }
+
+  private rebuildIndexes(): void {
+    this.tabNodes.clear();
+    this.windowNodes.clear();
+    this.groupNodes.clear();
+    for (const node of this.tree.all()) {
+      if (node.type === 'tab' && node.chromeTabId !== null) {
+        this.tabNodes.set(node.chromeTabId, node.id);
+      } else if (node.type === 'window' && node.chromeWindowId !== null) {
+        this.windowNodes.set(node.chromeWindowId, node.id);
+      } else if (node.type === 'group' && node.chromeGroupId !== null) {
+        this.groupNodes.set(node.chromeGroupId, node.id);
+      }
+    }
+  }
+
+  /**
+   * Aligns the whole tree with the browser when the background script starts.
+   *
+   * Within one browser session, browser ids stay valid. They are still only trusted if they
+   * point at the same page. Windows whose closing was pending are finished first.
+   *
+   * In a new browser session (`newSession`), old ids mean nothing. The windows that were
+   * open when the browser ended are matched to the restored windows by their tab URLs, so
+   * names and saved tabs carry over. Windows that find no match become saved windows.
+   */
+  /**
+   * `waking`: the background woke up in the same browser session. Tab ids are still
+   * the same tabs then: a tab keeps its node whatever its address is now (it navigated while
+   * the background slept), and what is gone now keeps its link for the event that says so
+   * (closed while asleep: the handler then deletes or archives it as usual). What has no
+   * such event left is dropped a moment later by `dropStaleLinks`.
+   */
+  reconcile(
+    windows: BrowserWindow[],
+    { newSession = false, waking = false }: { newSession?: boolean; waking?: boolean } = {},
+  ): void {
+    // What is open at this point was open before; it is not being opened by someone else.
+    this.reconciling = true;
+    try {
+      this.reconcileInner(windows, newSession, waking);
+    } finally {
+      this.reconciling = false;
+    }
+    this.freshWindows.clear();
+    this.freshTabs.clear();
+  }
+
+  private reconciling = false;
+
+  private reconcileInner(windows: BrowserWindow[], newSession: boolean, waking: boolean): void {
+    if (newSession) {
+      this.reconcileNewSession(windows);
+      return;
+    }
+
+    this.finishPendingClosings();
+    const browserTabs = new Map(windows.flatMap((w) => w.tabs.map((t) => [t.id, t])));
+
+    for (const [tabId, nodeId] of [...this.tabNodes]) {
+      const node = this.tree.require(nodeId) as TabNode;
+      const browserTab = browserTabs.get(tabId);
+      if (waking) {
+        if (!browserTab) continue;
+      } else if (!browserTab || browserTab.url !== node.url) this.unlinkTab(nodeId);
+    }
+
+    for (const [windowId, nodeId] of [...this.windowNodes]) {
+      const browserWindow = windows.find((w) => w.id === windowId);
+      if (waking && !browserWindow) continue;
+      const stillHasOwnTab = browserWindow?.tabs.some((tab) => {
+        const tabNodeId = this.tabNodes.get(tab.id);
+        return tabNodeId !== undefined && this.windowOf(tabNodeId) === nodeId;
+      });
+      if (!stillHasOwnTab) this.unlinkWindow(nodeId);
+    }
+
+    const browserGroups = new Set(windows.flatMap((w) => (w.groups ?? []).map((g) => g.id)));
+    for (const [groupId, nodeId] of [...this.groupNodes]) {
+      if (!browserGroups.has(groupId)) this.unlinkGroup(nodeId);
+    }
+
+    for (const browserWindow of windows) this.syncWindow(browserWindow);
+  }
+
+  /**
+   * Links to tabs and windows that are gone, kept on waking for their events: once
+   * those had their time, what is still linked to nothing is saved as after a restart.
+   */
+  dropStaleLinks(windows: BrowserWindow[]): void {
+    const tabs = new Set(windows.flatMap((w) => w.tabs.map((t) => t.id)));
+    for (const [tabId, nodeId] of [...this.tabNodes]) {
+      if (!tabs.has(tabId)) this.unlinkTab(nodeId);
+    }
+    for (const [windowId, nodeId] of [...this.windowNodes]) {
+      if (!windows.some((w) => w.id === windowId)) this.unlinkWindow(nodeId);
+    }
+  }
+
+  private reconcileNewSession(windows: BrowserWindow[]): void {
+    // Everything that was open when the browser ended, with the tabs it had open then.
+    const wereOpen = [...this.windowNodes.values()].map((windowNodeId) => ({
+      windowNodeId,
+      tabs: this.tree
+        .descendantsOf(windowNodeId)
+        .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null),
+    }));
+    for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
+    for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
+
+    const used = { windows: new Set<number>(), nodes: new Set<NodeId>() };
+    this.matchRestoredWindows(windows, wereOpen, used);
+
+    // A window can already count as closed although the browser restores it: when the
+    // browser (or the computer) shut down slowly enough for the grace period to end, the
+    // window became a saved or archived one. Such windows are matched by all their tabs.
+    const saved = this.tree
+      .childrenOf(ROOT_ID)
+      .filter((n): n is WindowNode => n.type === 'window' && !used.nodes.has(n.id))
+      .filter((n) => !wereOpen.some((c) => c.windowNodeId === n.id))
+      .map((n) => ({
+        windowNodeId: n.id,
+        tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
+      }));
+    this.matchRestoredWindows(windows, saved, used);
+
+    for (const browserWindow of windows) this.syncWindow(browserWindow);
+  }
+
+  /**
+   * Lets saved windows take over open windows with (mostly) the same tabs, for example after
+   * importing a Tabs Outliner export while those windows are open. A saved window that
+   * matches (see `matchRestoredWindows`) becomes the open window: it keeps its name, place
+   * and saved entries, its tabs get linked by URL, and open tabs it does not have move into
+   * it. The node that stood for the open window before goes away; a name it had stays if
+   * the saved window has none. `preferred` windows win ties. With `loose`, a single tab in
+   * common is enough (for the menu action the user starts): identical windows first, then
+   * the most tabs in common. Only unnamed open windows with nothing but open tabs take
+   * part; others belong to the tree already. Returns how many were linked.
+   */
+  adoptOpenWindows(
+    candidateIds: NodeId[],
+    preferred: ReadonlySet<NodeId> = new Set(),
+    { openIds, loose = false }: { openIds?: NodeId[]; loose?: boolean } = {},
+  ): number {
+    const open = [...this.windowNodes]
+      .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
+      // Only windows that are nothing but open tabs, as the browser or another program just
+      // opened them. A window with a name or saved entries is a tree window already, even if
+      // a saved window shares a tab with it.
+      .filter(([, nodeId]) => this.isPlainOpenWindow(nodeId))
+      .map(([chromeWindowId, nodeId]) => ({
+        chromeWindowId,
+        nodeId,
+        tabs: this.tree
+          .descendantsOf(nodeId)
+          .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null),
+      }));
+    const candidates = candidateIds
+      .map((id) => this.tree.get(id))
+      .filter((n): n is WindowNode => n?.type === 'window' && n.chromeWindowId === null)
+      .map((n) => ({
+        node: n,
+        tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
+      }));
+    // Pages like the new tab page say nothing about which window it is.
+    const telling = (tabs: TabNode[]) => tabs.map((t) => t.url).filter((url) => !isBlankPage(url));
+    const pairs = open
+      .flatMap((o) =>
+        candidates.map((c) => ({
+          o,
+          c,
+          score: matchingUrls(telling(o.tabs), telling(c.tabs)),
+          identical:
+            matchingUrls(
+              o.tabs.map((t) => t.url),
+              c.tabs.map((t) => t.url),
+            ) === Math.max(o.tabs.length, c.tabs.length),
+        })),
+      )
+      .filter(
+        ({ o, c, score }) =>
+          score > 0 &&
+          (loose || score * 2 >= Math.max(o.tabs.length, c.tabs.length)) &&
+          // A private window never takes a normal saved window, nor the other way.
+          this.isPrivateNode(o.nodeId) === this.isPrivateNode(c.node.id),
+      )
+      // Identical windows first, then the most tabs in common, then the larger share of the
+      // saved window (the more specific match).
+      .sort(
+        (a, b) =>
+          Number(b.identical) - Number(a.identical) ||
+          b.score - a.score ||
+          b.score / b.c.tabs.length - a.score / a.c.tabs.length ||
+          Number(preferred.has(b.c.node.id)) - Number(preferred.has(a.c.node.id)),
+      );
+
+    const usedOpen = new Set<NodeId>();
+    const usedCandidates = new Set<NodeId>();
+    for (const { o, c } of pairs) {
+      if (usedOpen.has(o.nodeId) || usedCandidates.has(c.node.id)) continue;
+      usedOpen.add(o.nodeId);
+      usedCandidates.add(c.node.id);
+      this.takeOverWindow(o.nodeId, c.node.id);
+      this.adopted.push(c.node.id);
+    }
+    return usedOpen.size;
+  }
+
+  /** An open window without a name that holds only open tabs. */
+  private isPlainOpenWindow(nodeId: NodeId): boolean {
+    const node = this.tree.require(nodeId) as WindowNode;
+    if (isKeptWindow(node)) return false;
+    return this.tree.descendantsOf(nodeId).every((n) => n.type === 'tab' && n.chromeTabId !== null);
+  }
+
+  /** Moves an open window's browser links and remaining entries to a saved window node. */
+  private takeOverWindow(openId: NodeId, savedId: NodeId): void {
+    const openNode = this.tree.require(openId) as WindowNode;
+    const chromeWindowId = openNode.chromeWindowId!;
+    const unused = this.tree
+      .descendantsOf(savedId)
+      .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
+    for (const tab of this.tree.descendantsOf(openId)) {
+      if (tab.type !== 'tab' || tab.chromeTabId === null) continue;
+      const index = unused.findIndex((n) => n.url === tab.url);
+      if (index === -1) continue;
+      const target = unused.splice(index, 1)[0]!;
+      const browserTab: BrowserTab = {
+        id: tab.chromeTabId,
+        windowId: chromeWindowId,
+        url: tab.url,
+        title: tab.title,
+        favIconUrl: tab.favIconUrl,
+        pinned: tab.pinned,
+        active: tab.active,
+      };
+      // The old node lets go of the tab; its nested entries take its place.
+      this.unlinkTab(tab.id);
+      this.liftChildren(tab.id);
+      this.tree.remove(tab.id);
+      this.linkTab(target.id, browserTab);
+    }
+    // Whatever is left (open tabs without a match, notes, groups) moves along.
+    for (const childId of [...this.tree.require(openId).children]) this.tree.move(childId, savedId);
+    const saved = this.tree.require(savedId) as WindowNode;
+    if (!saved.name && openNode.name)
+      this.tree.update<WindowNode>(savedId, { name: openNode.name });
+    if (openNode.locked) this.tree.update<WindowNode>(savedId, { locked: true });
+    if (saved.favoriteAt === undefined && openNode.favoriteAt !== undefined)
+      this.tree.update<WindowNode>(savedId, { favoriteAt: openNode.favoriteAt });
+    this.updateWindowGeometry(savedId, {
+      id: chromeWindowId,
+      tabs: [],
+      state: openNode.state,
+      bounds: openNode.bounds,
+    });
+    if (openNode.maximizedBounds) {
+      this.tree.update<WindowNode>(savedId, { maximizedBounds: openNode.maximizedBounds });
+    }
+    this.windowNodes.delete(chromeWindowId);
+    this.freshWindows.delete(openId);
+    this.tree.remove(openId);
+    this.linkWindow(savedId, chromeWindowId);
+  }
+
+  /**
+   * Links a saved window to the browser window it was being opened in when the background
+   * stopped. The tabs opened so far came back from `reconcile` as a new unnamed
+   * window; the saved window takes it over as `takeOverWindow` does: its saved tabs get
+   * linked by address, nothing is there twice, and what is still saved stays saved for the
+   * caller to open. `windowId` is the browser window if the background got to know it;
+   * otherwise exactly one of `newWindowIds` (browser windows the tree did not know before
+   * waking) has to fit: nothing but blank pages and addresses of the saved window.
+   *
+   * The empty tab the browser opens with a new window (`emptyTabId`; unknown, the window's
+   * first tab if it is a blank page) leaves the tree, so that it does not take a saved
+   * entry's place; the caller closes it once the window has other tabs. Returns the browser
+   * window and that tab, or undefined when nothing fits (then the tree stays as it is).
+   */
+  resumeOpening(
+    windowNodeId: NodeId,
+    {
+      windowId,
+      emptyTabId,
+      newWindowIds,
+    }: { windowId?: number; emptyTabId?: number; newWindowIds: readonly number[] },
+  ): { windowId: number; emptyTabId?: number } | undefined {
+    const saved = this.tree.get(windowNodeId);
+    if (saved?.type !== 'window' || saved.chromeWindowId !== null) return undefined;
+    const savedUrls = new Set(
+      this.tree
+        .descendantsOf(windowNodeId)
+        .flatMap((n) => (n.type === 'tab' && n.chromeTabId === null ? [n.url] : [])),
+    );
+    const fits = (chromeWindowId: number, strict: boolean): boolean => {
+      const openId = this.windowNodes.get(chromeWindowId);
+      if (openId === undefined || !this.isPlainOpenWindow(openId)) return false;
+      if (this.isPrivateNode(openId) !== this.isPrivateNode(windowNodeId)) return false;
+      if (!strict) return true;
+      return this.tree
+        .descendantsOf(openId)
+        .every((n) => n.type === 'tab' && (isBlankPage(n.url) || savedUrls.has(n.url)));
+    };
+    const candidates =
+      windowId !== undefined
+        ? [windowId].filter((id) => fits(id, false))
+        : newWindowIds.filter((id) => fits(id, true));
+    if (candidates.length !== 1) return undefined;
+    const chromeWindowId = candidates[0]!;
+    const openId = this.windowNodes.get(chromeWindowId)!;
+
+    const first = this.tree.childrenOf(openId)[0];
+    const empty =
+      emptyTabId !== undefined
+        ? this.tabNodes.get(emptyTabId)
+        : first?.type === 'tab' && isBlankPage(first.url)
+          ? first.id
+          : undefined;
+    const emptyNode = empty === undefined ? undefined : this.tree.get(empty);
+    let closeTabId: number | undefined;
+    if (
+      emptyNode?.type === 'tab' &&
+      emptyNode.parentId === openId &&
+      emptyNode.children.length === 0 &&
+      isBlankPage(emptyNode.url)
+    ) {
+      closeTabId = emptyNode.chromeTabId ?? undefined;
+      this.removeNode(emptyNode.id);
+    }
+    this.takeOverWindow(openId, windowNodeId);
+    return { windowId: chromeWindowId, emptyTabId: closeTabId };
+  }
+
+  /**
+   * Removes everything from the tree. Windows open in the browser come back as new nodes
+   * with the next `reconcile`.
+   */
+  clearAll(): void {
+    for (const id of [...this.tree.root.children]) this.removeNode(id);
+    this.freshWindows.clear();
+    this.freshTabs.clear();
+  }
+
+  /**
+   * Adds pasted items (see `parseMarkdown`) as saved entries below a row. Windows and
+   * sections go to the top level after the row's window (or entry); anything else goes
+   * directly below the row (see `placeBelow`). Tabs that would end up outside a window get a
+   * new window. Returns how many entries were added.
+   */
+  paste(items: PastedItem[], rowId: NodeId | undefined, position?: DropPosition): number {
+    const added = this.pasteInto(items, rowId, position);
+    // What landed on the top level belongs to the list of the row.
+    settleLists(
+      this.tree,
+      rowId !== undefined && this.tree.get(rowId)
+        ? listOf(this.tree.map, rowId)
+        : this.listForNewWindow(),
+    );
+    return added;
+  }
+
+  /** `position`: at a drop mark on the row, instead of below it. */
+  private pasteInto(
+    items: PastedItem[],
+    rowId: NodeId | undefined,
+    position?: DropPosition,
+  ): number {
+    let added = 0;
+    const topOf = (id: NodeId | undefined) => {
+      let current = id === undefined ? undefined : this.tree.get(id);
+      while (current && current.parentId !== ROOT_ID && current.parentId !== null) {
+        current = this.tree.get(current.parentId);
+      }
+      return current?.parentId === ROOT_ID ? current.id : undefined;
+    };
+    const topIndexAfter = (id: NodeId | undefined) => {
+      const topId = topOf(id);
+      if (topId === undefined) {
+        return newWindowIndex(this.tree.map, this.listForNewWindow(), this.listOrder());
+      }
+      return this.tree.root.children.indexOf(topId) + 1;
+    };
+    const newWindow = (index: number, name?: string) => {
+      const id = this.newId();
+      this.tree.insert(
+        {
+          id,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: this.now(),
+          ...(name ? { name } : {}),
+        },
+        ROOT_ID,
+        index,
+      );
+      added++;
+      return id;
+    };
+    /** Inserts an item with its children; what may not go there goes in its place. */
+    const insert = (item: PastedItem, parentId: NodeId, index?: number): number => {
+      const id = this.newId();
+      const node =
+        item.kind === 'tab'
+          ? {
+              id,
+              type: 'tab' as const,
+              chromeTabId: null,
+              url: item.url!,
+              title: item.text ?? item.url!,
+              pinned: item.pinned === true,
+              active: false,
+              ...(item.note ? { note: item.note } : {}),
+            }
+          : item.kind === 'separator'
+            ? {
+                id,
+                type: 'separator' as const,
+                ...(item.text ? { text: item.text } : {}),
+                ...(item.color ? { color: item.color } : {}),
+              }
+            : item.kind === 'group'
+              ? {
+                  id,
+                  type: 'group' as const,
+                  chromeGroupId: null,
+                  color: item.color ?? ('grey' as const),
+                  ...(item.text ? { title: item.text } : {}),
+                }
+              : { id, type: 'note' as const, text: item.text ?? '' };
+      const probe = { ...node, parentId, children: [] } as TreeNode;
+      if (item.kind === 'window' || !canContain(this.tree.map, parentId, probe)) {
+        // Not possible here (a group outside a window): its children take its place.
+        let at = index;
+        for (const child of item.children) {
+          const count = insert(child, parentId, at);
+          if (at !== undefined) at += count;
+        }
+        return item.children.length;
+      }
+      this.tree.insert(node, parentId, index);
+      added++;
+      for (const child of item.children) insert(child, id);
+      return 1;
+    };
+
+    const needsWindow = (item: PastedItem) =>
+      item.kind === 'tab' || item.kind === 'group' || item.children.some(needsWindow);
+    const hasTopLevel = items.some(
+      (item) => item.kind === 'window' || (item.kind === 'separator' && item.section),
+    );
+
+    if (hasTopLevel) {
+      let index = topIndexAfter(rowId);
+      let loose: number | undefined;
+      for (const item of items) {
+        if (item.kind === 'window') {
+          const windowId = newWindow(index++, item.text);
+          for (const child of item.children) insert(child, windowId);
+          loose = undefined;
+        } else if (needsWindow(item)) {
+          // Tabs between windows: into a new window, together with the next ones.
+          loose ??= index;
+          const windowId = loose === index ? newWindow(index++) : this.tree.root.children[loose]!;
+          insert(item, windowId);
+        } else {
+          index += insert(item, ROOT_ID, index);
+          loose = undefined;
+        }
+      }
+      return added;
+    }
+
+    const { parentId, index } =
+      (position && rowId !== undefined ? placeAt(this.tree.map, rowId, position) : undefined) ??
+      placeBelow(this.tree.map, rowId);
+    const fits = items.every((item) =>
+      canContain(this.tree.map, parentId, {
+        id: '',
+        type: needsWindow(item) ? 'tab' : 'note',
+        parentId,
+        children: [],
+      } as unknown as TreeNode),
+    );
+    if (fits) {
+      let at = index;
+      for (const item of items) at += insert(item, parentId, at);
+      return added;
+    }
+    const windowId = newWindow(topIndexAfter(rowId));
+    for (const item of items) insert(item, windowId);
+    return added;
+  }
+
+  /**
+   * Adds saved tabs next to or into a target (from the private windows); with
+   * `asWindow`, as a new saved window next to a top-level target, or into a window. Returns
+   * the new tabs, which the caller opens if their window is open.
+   */
+  placeSavedTabs(
+    tabs: { url: string; title: string }[],
+    targetId: NodeId,
+    position: DropPosition,
+    { asWindow = false }: { asWindow?: boolean } = {},
+  ): NodeId[] {
+    const target = this.tree.get(targetId);
+    if (!target || target.type === 'root' || target.parentId === null) return [];
+    let parentId: NodeId;
+    let index: number | undefined;
+    if (asWindow && position !== 'inside') {
+      const top = this.tree.root.children;
+      const windowId = this.newId();
+      this.tree.insert(
+        {
+          id: windowId,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: this.now(),
+          listId: listOf(this.tree.map, targetId),
+        },
+        ROOT_ID,
+        top.indexOf(targetId) + (position === 'after' ? 1 : 0),
+      );
+      parentId = windowId;
+    } else if (position === 'inside') {
+      parentId = targetId;
+    } else {
+      parentId = target.parentId;
+      index =
+        this.tree.require(parentId).children.indexOf(targetId) + (position === 'after' ? 1 : 0);
+    }
+    const added: NodeId[] = [];
+    for (const tab of tabs) {
+      const id = this.newId();
+      const node = {
+        id,
+        type: 'tab' as const,
+        chromeTabId: null,
+        url: tab.url,
+        title: tab.title || tab.url,
+        pinned: false,
+        active: false,
+      };
+      if (!canContain(this.tree.map, parentId, { ...node, parentId, children: [] })) break;
+      this.tree.insert(node, parentId, index);
+      if (index !== undefined) index++;
+      added.push(id);
+    }
+    return added;
+  }
+
+  /** Saved windows that took over open ones since the last call, for undo and notices. */
+  takeAdopted(): NodeId[] {
+    const adopted = this.adopted;
+    this.adopted = [];
+    return adopted;
+  }
+
+  /** How long new windows and tabs are matched to saved ones. */
+  private static readonly FRESH_MS = 15_000;
+
+  private isFresh(map: Map<NodeId, number>, nodeId: NodeId): boolean {
+    const since = map.get(nodeId);
+    if (since === undefined) return false;
+    if (this.now() - since <= TreeSync.FRESH_MS) return true;
+    map.delete(nodeId);
+    return false;
+  }
+
+  /**
+   * A window the browser opened recently takes on a saved window with the same tabs, as
+   * soon as enough of them are there (another program opens them one by one). Archived
+   * windows are left out: they are kept for a while only and should not catch new windows.
+   */
+  private adoptIfFresh(windowNodeId: NodeId): void {
+    if (!this.isFresh(this.freshWindows, windowNodeId)) return;
+    const candidates = this.tree
+      .childrenOf(ROOT_ID)
+      .flatMap((n) =>
+        n.type === 'window' && n.chromeWindowId === null && n.archivedAt === undefined
+          ? [n.id]
+          : [],
+      );
+    this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] });
+  }
+
+  /**
+   * The saved tab a new browser tab stands for: a saved tab with the same address in the
+   * same window. Another program may be opening it (Tabs Outliner, browser history).
+   */
+  private savedTwin(windowNodeId: NodeId, url: string): TabNode | undefined {
+    return this.tree
+      .descendantsOf(windowNodeId)
+      .find((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null && n.url === url);
+  }
+
+  /**
+   * Links restored browser windows to window nodes whose tabs share at least half of the
+   * URLs (of the larger of the two), best matches first. Tabs are linked by URL.
+   */
+  private matchRestoredWindows(
+    windows: BrowserWindow[],
+    candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
+    used: { windows: Set<number>; nodes: Set<NodeId> },
+  ): void {
+    const pairs = windows
+      .filter((browserWindow) => !used.windows.has(browserWindow.id))
+      .flatMap((browserWindow) =>
+        candidates.map((candidate) => ({
+          browserWindow,
+          candidate,
+          score: matchingUrls(
+            browserWindow.tabs.map((t) => t.url),
+            candidate.tabs.map((t) => t.url),
+          ),
+        })),
+      )
+      .filter(
+        ({ browserWindow, candidate, score }) =>
+          score > 0 &&
+          score * 2 >= Math.max(browserWindow.tabs.length, candidate.tabs.length) &&
+          Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
+      )
+      // Windows with the same tabs are told apart by where they were on the screen.
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          this.boundsDistance(a.candidate.windowNodeId, a.browserWindow) -
+            this.boundsDistance(b.candidate.windowNodeId, b.browserWindow),
+      );
+
+    for (const { browserWindow, candidate } of pairs) {
+      if (used.windows.has(browserWindow.id) || used.nodes.has(candidate.windowNodeId)) continue;
+      used.windows.add(browserWindow.id);
+      used.nodes.add(candidate.windowNodeId);
+      this.linkWindow(candidate.windowNodeId, browserWindow.id);
+      const unusedTabs = [...candidate.tabs];
+      for (const tab of browserWindow.tabs) {
+        const index = unusedTabs.findIndex((node) => node.url === tab.url);
+        if (index === -1) continue;
+        this.linkTab(unusedTabs[index]!.id, tab);
+        unusedTabs.splice(index, 1);
+      }
+    }
+  }
+
+  /** How far a window node's last known position is from a browser window's. */
+  private boundsDistance(windowNodeId: NodeId, browserWindow: BrowserWindow): number {
+    const a = (this.tree.get(windowNodeId) as WindowNode | undefined)?.bounds;
+    const b = browserWindow.bounds;
+    if (!a || !b) return Number.MAX_SAFE_INTEGER;
+    return (
+      Math.abs(a.left - b.left) +
+      Math.abs(a.top - b.top) +
+      Math.abs(a.width - b.width) +
+      Math.abs(a.height - b.height)
+    );
+  }
+
+  /**
+   * Brings one window in line with the browser: creates missing nodes, moves tabs that
+   * came from other windows or groups and restores the tab order.
+   */
+  syncWindow(browserWindow: BrowserWindow): void {
+    if (this.closingByUs.has(browserWindow.id)) return;
+    let windowNodeId = this.windowNodes.get(browserWindow.id);
+    if (windowNodeId === undefined) {
+      if (browserWindow.tabs.length === 0) return;
+      windowNodeId = this.newId();
+      // A tab torn off into a new window, or a link opened into one: the window goes into
+      // the list that tab came from.
+      const openerId = browserWindow.tabs
+        .flatMap((tab) => [tab.id, tab.openerTabId])
+        .map((id) => (id === undefined ? undefined : this.tabNodes.get(id)))
+        .find((id) => id !== undefined);
+      const incognito = Boolean(browserWindow.incognito);
+      const listId =
+        openerId !== undefined && this.isPrivateNode(openerId) === incognito
+          ? listOf(this.tree.map, openerId)
+          : incognito
+            ? this.listForPrivateWindow()
+            : this.listForNewWindow(browserWindow.id);
+      this.tree.insert(
+        {
+          id: windowNodeId,
+          type: 'window',
+          chromeWindowId: browserWindow.id,
+          createdAt: this.now(),
+          listId,
+        },
+        ROOT_ID,
+        newWindowIndex(this.tree.map, listId, this.listOrder()),
+      );
+      this.windowNodes.set(browserWindow.id, windowNodeId);
+      if (!this.reconciling) this.freshWindows.set(windowNodeId, this.now());
+    }
+
+    this.updateWindowGeometry(windowNodeId, browserWindow);
+    this.syncGroups(windowNodeId, browserWindow);
+
+    for (const [index, tab] of browserWindow.tabs.entries()) {
+      const nodeId = this.tabNodes.get(tab.id);
+      const groupNodeId =
+        tab.groupId !== undefined && tab.groupId >= 0
+          ? this.groupNodes.get(tab.groupId)
+          : undefined;
+      if (nodeId === undefined) {
+        const twin =
+          tab.openerTabId === undefined ? this.savedTwin(windowNodeId, tab.url) : undefined;
+        if (twin) {
+          this.linkTab(twin.id, tab);
+        } else {
+          const created = this.createTab(
+            tab,
+            this.parentForNewTab(tab, groupNodeId ?? windowNodeId, browserWindow.tabs[index - 1]),
+          );
+          this.freshTabs.set(created, this.now());
+        }
+        continue;
+      }
+      this.updateTabProps(nodeId, tab);
+      if (this.windowOf(nodeId) !== windowNodeId) {
+        // The browser moves only this tab; its nested tabs stay in the old window.
+        this.liftChildren(nodeId);
+        this.tree.move(nodeId, groupNodeId ?? windowNodeId);
+      } else if (this.groupOf(nodeId) !== groupNodeId) {
+        // Into or out of a group; nested tabs stay where they are.
+        const oldGroupId = this.groupOf(nodeId);
+        this.liftChildren(nodeId);
+        if (groupNodeId !== undefined) {
+          this.tree.move(nodeId, groupNodeId);
+        } else {
+          const index = this.tree.require(windowNodeId).children.indexOf(oldGroupId!);
+          this.tree.move(nodeId, windowNodeId, index + 1);
+        }
+      }
+    }
+
+    this.dropStaleGroups(windowNodeId, browserWindow);
+    this.restoreTabOrder(windowNodeId, browserWindow);
+    this.fitNesting(windowNodeId, browserWindow);
+    this.adoptIfFresh(windowNodeId);
+  }
+
+  /**
+   * Links the browser's groups of a window to group nodes and takes over title, colour and
+   * collapsed state. A group the tree does not know yet is matched to a saved group of the
+   * window whose tabs it holds (after a restart, or after its tabs were opened again);
+   * otherwise it gets a new node. A group moved from another window moves along.
+   */
+  private syncGroups(windowNodeId: NodeId, browserWindow: BrowserWindow): void {
+    for (const group of browserWindow.groups ?? []) {
+      let nodeId = this.groupNodes.get(group.id);
+      if (nodeId === undefined) {
+        const members = new Set(
+          browserWindow.tabs.filter((t) => t.groupId === group.id).map((t) => t.id),
+        );
+        const candidates = this.tree
+          .childrenOf(windowNodeId)
+          .filter((n): n is GroupNode => n.type === 'group' && n.chromeGroupId === null)
+          .map((n) => ({
+            node: n,
+            score: this.tree
+              .descendantsOf(n.id)
+              .filter(
+                (t) => t.type === 'tab' && t.chromeTabId !== null && members.has(t.chromeTabId),
+              ).length,
+          }))
+          .filter((c) => c.score > 0)
+          .sort((a, b) => b.score - a.score);
+        nodeId = candidates[0]?.node.id;
+        if (nodeId === undefined) {
+          nodeId = this.newId();
+          this.tree.insert(
+            { id: nodeId, type: 'group', chromeGroupId: group.id, color: group.color },
+            windowNodeId,
+          );
+        }
+        this.linkGroup(nodeId, group.id);
+      } else if (this.windowOf(nodeId) !== windowNodeId) {
+        this.tree.move(nodeId, windowNodeId);
+      }
+      this.tree.update<GroupNode>(nodeId, {
+        title: group.title || undefined,
+        color: group.color,
+        collapsed: group.collapsed || undefined,
+      });
+    }
+  }
+
+  /**
+   * Groups of the window the browser no longer has are kept as saved groups; empty groups
+   * go away.
+   */
+  private dropStaleGroups(windowNodeId: NodeId, browserWindow: BrowserWindow): void {
+    const current = new Set((browserWindow.groups ?? []).map((g) => g.id));
+    for (const node of this.tree.childrenOf(windowNodeId)) {
+      if (node.type !== 'group') continue;
+      if (node.chromeGroupId !== null && browserWindow.groups && !current.has(node.chromeGroupId)) {
+        this.unlinkGroup(node.id);
+      }
+      if (this.tree.require(node.id).children.length === 0) this.removeNode(node.id);
+    }
+  }
+
+  /**
+   * What the browser has to do so that its groups match the tree for one open window:
+   * every open tab belongs to the group node it is in, or to none. `actual` holds each open
+   * tab's current browser group (-1 for none).
+   */
+  groupPlan(windowNodeId: NodeId, actual: ReadonlyMap<number, number>): GroupPlan {
+    const plan: GroupPlan = { ungroup: [], join: [], create: [] };
+    const window = this.tree.get(windowNodeId);
+    if (window?.type !== 'window' || window.chromeWindowId === null) return plan;
+    for (const node of this.tree.descendantsOf(windowNodeId)) {
+      if (node.type !== 'tab' || node.chromeTabId === null) continue;
+      const tabId = node.chromeTabId;
+      const current = actual.get(tabId) ?? -1;
+      const groupNodeId = this.groupOf(node.id);
+      const group =
+        groupNodeId === undefined ? undefined : (this.tree.require(groupNodeId) as GroupNode);
+      if (!group) {
+        if (current !== -1) plan.ungroup.push(tabId);
+      } else if (group.chromeGroupId === null) {
+        let entry = plan.create.find((c) => c.groupNodeId === group.id);
+        if (!entry) {
+          entry = {
+            groupNodeId: group.id,
+            tabIds: [],
+            title: group.title ?? '',
+            color: group.color,
+            collapsed: group.collapsed ?? false,
+          };
+          plan.create.push(entry);
+        }
+        entry.tabIds.push(tabId);
+      } else if (current !== group.chromeGroupId) {
+        let entry = plan.join.find((j) => j.groupId === group.chromeGroupId);
+        if (!entry) {
+          entry = { groupId: group.chromeGroupId, tabIds: [] };
+          plan.join.push(entry);
+        }
+        entry.tabIds.push(tabId);
+      }
+    }
+    return plan;
+  }
+
+  /** Connects a group node to a browser group. */
+  linkGroup(nodeId: NodeId, groupId: number): void {
+    const node = this.tree.get(nodeId);
+    if (node?.type !== 'group') return;
+    if (node.chromeGroupId !== null) this.groupNodes.delete(node.chromeGroupId);
+    this.tree.update<GroupNode>(nodeId, { chromeGroupId: groupId });
+    this.groupNodes.set(groupId, nodeId);
+  }
+
+  /**
+   * Puts tabs of one window (the window of the first) into a new group node at the place of
+   * the first tab. The group starts out saved; the caller asks `groupPlan` what to do in the
+   * browser. Returns the group node, or undefined if none of the nodes is a tab.
+   */
+  groupTabs(nodeIds: NodeId[], color?: SectionColor, id = this.newId()): NodeId | undefined {
+    const windowNodeId = nodeIds
+      .filter((id) => this.tree.get(id)?.type === 'tab')
+      .map((id) => this.windowOf(id))[0];
+    if (windowNodeId === undefined) return undefined;
+    const tabs = nodeIds.filter(
+      (id) => this.tree.get(id)?.type === 'tab' && this.windowOf(id) === windowNodeId,
+    );
+    const used = new Set(
+      this.tree.childrenOf(windowNodeId).flatMap((n) => (n.type === 'group' ? [n.color] : [])),
+    );
+    if (this.tree.get(id)) return undefined;
+    // At the place of the first tab's entry directly in the window.
+    let anchor = tabs[0]!;
+    while (this.tree.require(anchor).parentId !== windowNodeId) {
+      anchor = this.tree.require(anchor).parentId!;
+    }
+    const anchorNode = this.tree.require(anchor);
+    if (anchorNode.type === 'group') {
+      // Tabs of a group go into a new group after it.
+      this.tree.insert(
+        { id, type: 'group', chromeGroupId: null, color: color ?? nextColor(used) },
+        windowNodeId,
+        this.tree.require(windowNodeId).children.indexOf(anchor) + 1,
+      );
+    } else {
+      this.tree.insert(
+        { id, type: 'group', chromeGroupId: null, color: color ?? nextColor(used) },
+        windowNodeId,
+        this.tree.require(windowNodeId).children.indexOf(anchor),
+      );
+    }
+    for (const tabId of tabs) {
+      if (!tabs.some((other) => other !== tabId && this.isAncestor(other, tabId))) {
+        this.tree.move(tabId, id);
+      }
+    }
+    return id;
+  }
+
+  private isAncestor(ancestorId: NodeId, nodeId: NodeId): boolean {
+    for (let n = this.tree.get(nodeId); n && n.parentId !== null; n = this.tree.get(n.parentId)) {
+      if (n.parentId === ancestorId) return true;
+    }
+    return false;
+  }
+
+  /** Turns an open group and its tabs into saved ones. The caller then closes the tabs. */
+  saveGroup(nodeId: NodeId): number[] {
+    const node = this.tree.get(nodeId);
+    if (node?.type !== 'group') return [];
+    const tabIds: number[] = [];
+    for (const n of this.tree.descendantsOf(nodeId)) {
+      if (n.type === 'tab' && n.chromeTabId !== null) {
+        tabIds.push(n.chromeTabId);
+        this.unlinkTab(n.id);
+      }
+    }
+    this.unlinkGroup(nodeId);
+    return tabIds;
+  }
+
+  /** The browser group a node is in, following parents up to its window. */
+  groupOf(nodeId: NodeId): NodeId | undefined {
+    for (let n = this.tree.get(nodeId); n && n.type !== 'window';) {
+      if (n.type === 'group' && n.id !== nodeId) return n.id;
+      n = n.parentId === null ? undefined : this.tree.get(n.parentId);
+    }
+    return undefined;
+  }
+
+  /**
+   * Updates a known tab. Returns false if the tab is unknown, in which case the caller
+   * should sync its whole window.
+   */
+  tabUpdated(tab: BrowserTab): boolean {
+    const nodeId = this.tabNodes.get(tab.id);
+    if (nodeId === undefined) return false;
+    const node = this.tree.require(nodeId) as TabNode;
+    if (
+      node.url !== tab.url &&
+      this.isFresh(this.freshTabs, nodeId) &&
+      node.children.length === 0
+    ) {
+      // A new tab got its address only now: it may stand for a saved tab after all.
+      const windowNodeId = this.windowOf(nodeId)!;
+      const twin = this.savedTwin(windowNodeId, tab.url);
+      if (twin) {
+        this.freshTabs.delete(nodeId);
+        this.unlinkTab(nodeId);
+        this.tree.remove(nodeId);
+        this.linkTab(twin.id, tab);
+        return true;
+      }
+      this.updateTabProps(nodeId, tab);
+      this.adoptIfFresh(windowNodeId);
+      return true;
+    }
+    this.updateTabProps(nodeId, tab);
+    return true;
+  }
+
+  tabActivated(windowId: number, tabId: number): void {
+    const windowNodeId = this.windowNodes.get(windowId);
+    if (windowNodeId === undefined) return;
+    // Saved tabs of the window lose the mark, too: the active one is open now.
+    for (const node of this.tree.descendantsOf(windowNodeId)) {
+      if (node.type === 'tab') {
+        this.tree.update<TabNode>(node.id, { active: node.chromeTabId === tabId });
+      }
+    }
+  }
+
+  /** The browser swapped a tab for another one (for example after prerendering). */
+  tabReplaced(addedTab: BrowserTab, removedTabId: number): void {
+    const nodeId = this.tabNodes.get(removedTabId);
+    if (nodeId === undefined) return;
+    this.tabNodes.delete(removedTabId);
+    this.tabNodes.set(addedTab.id, nodeId);
+    this.tree.update<TabNode>(nodeId, { chromeTabId: addedTab.id });
+    this.updateTabProps(nodeId, addedTab);
+  }
+
+  /**
+   * A tab was closed in the browser. Tabs that close because their window closes are left
+   * to `windowRemoved`, which decides whether they are kept.
+   */
+  tabRemoved(tabId: number, { isWindowClosing = false }: { isWindowClosing?: boolean } = {}): void {
+    if (isWindowClosing) return;
+    const nodeId = this.tabNodes.get(tabId);
+    if (nodeId === undefined) return;
+    if ((this.tree.get(nodeId) as TabNode | undefined)?.note) {
+      // A tab with a note is kept, as in TO.
+      this.unlinkTab(nodeId);
+      return;
+    }
+    // Nested tabs are still open in the browser: they take the closed tab's place.
+    this.liftChildren(nodeId);
+    this.removeNode(nodeId);
+  }
+
+  /**
+   * A window was closed in the browser. That can be the user closing one window or the
+   * browser shutting down, which closes every window. The two look the same at first, so
+   * the window is only marked as closing here. If the browser keeps running, the caller
+   * finishes the closing a moment later with `finishPendingClosings`. If the browser ends
+   * first, the next session's `reconcile` finds the window still marked and keeps it.
+   */
+  windowRemoved(windowId: number): void {
+    this.closingByUs.delete(windowId);
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId === undefined) return;
+    this.tree.update<WindowNode>(nodeId, { closingSince: this.now() });
+  }
+
+  /**
+   * A private window closed: nothing of it stays, at once (no grace period: a private
+   * window is not kept for the next session anyway). Gives its node as it was, or undefined.
+   */
+  privateWindowClosed(windowId: number): NodeId | undefined {
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId === undefined || !this.ephemeral(listOf(this.tree.map, nodeId))) return undefined;
+    this.removeNode(nodeId);
+    return nodeId;
+  }
+
+  /**
+   * A browser window turned out to be one Tab-Bat does not track (its own tree window:
+   * Firefox shows its page as a blank tab first). Its node goes away, unless it holds
+   * something saved, which then stays as a saved window.
+   */
+  forgetWindow(windowId: number): void {
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId === undefined) return;
+    const node = this.tree.require(nodeId) as WindowNode;
+    const keep = isKeptWindow(node) || this.tree.descendantsOf(nodeId).some((n) => !isOpen(n));
+    if (keep) this.unlinkWindow(nodeId);
+    else this.removeNode(nodeId);
+  }
+
+  /**
+   * Finishes the closing of windows that were marked at least `minAgeMs` ago. Returns the
+   * ids of those windows (some of which no longer exist afterwards).
+   */
+  finishPendingClosings(minAgeMs = 0): NodeId[] {
+    const cutoff = this.now() - minAgeMs;
+    const finished: NodeId[] = [];
+    for (const node of [...this.tree.all()]) {
+      if (
+        node.type === 'window' &&
+        node.closingSince !== undefined &&
+        node.closingSince <= cutoff
+      ) {
+        this.finishClosing(node.id);
+        finished.push(node.id);
+      }
+    }
+    return finished;
+  }
+
+  /** Finishes the closing of one window now, without waiting. */
+  finishClosingOf(nodeId: NodeId): void {
+    const node = this.tree.get(nodeId);
+    if (node?.type === 'window' && node.closingSince !== undefined) this.finishClosing(nodeId);
+  }
+
+  /**
+   * A window the user closed goes to the archive, unless it is named or holds saved tabs,
+   * notes or separators. A named window is kept with all its tabs. Any other window keeps
+   * only those saved entries, since the open tabs were closed along with the window.
+   */
+  private finishClosing(nodeId: NodeId): void {
+    // A window of a list kept in memory only: nothing of it stays.
+    if (this.ephemeral(listOf(this.tree.map, nodeId))) {
+      this.removeNode(nodeId);
+      return;
+    }
+    const node = this.tree.require(nodeId) as WindowNode;
+    this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
+    if (isKeptWindow(node)) {
+      this.unlinkWindow(nodeId);
+      return;
+    }
+    const descendants = this.tree.descendantsOf(nodeId);
+    // Tabs with a note count as saved entries: they stay.
+    const kept = (n: TreeNode) => !isOpen(n) || (n.type === 'tab' && Boolean(n.note));
+    if (!descendants.some(kept)) {
+      this.archive(nodeId);
+      return;
+    }
+    // The open tabs do not just go: into the archive, as a window of their own, like a
+    // window of open tabs only. Saved entries below them stay in the window, in their place.
+    const open: NodeId[] = [];
+    for (const n of descendants) {
+      if (n.type === 'tab' && n.note) continue;
+      if (n.type === 'tab' && n.chromeTabId !== null && this.tree.get(n.id)) {
+        this.liftChildren(n.id);
+        open.push(n.id);
+      }
+    }
+    if (open.length > 0) {
+      const rescueId = this.newId();
+      const index = this.tree.root.children.indexOf(nodeId) + 1;
+      this.tree.insert(
+        {
+          id: rescueId,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: this.now(),
+          ...(node.listId !== undefined ? { listId: node.listId } : {}),
+        },
+        ROOT_ID,
+        index,
+      );
+      for (const id of open) {
+        this.unlinkTab(id);
+        this.tree.move(id, rescueId);
+      }
+      this.archive(rescueId);
+    }
+    for (const n of descendants) {
+      if (n.type === 'group' && this.tree.get(n.id)?.children.length === 0) this.removeNode(n.id);
+    }
+    this.unlinkWindow(nodeId);
+  }
+
+  private archive(nodeId: NodeId): void {
+    // A window whose tabs were all moved elsewhere is not worth keeping.
+    const listId = this.tree.require(nodeId).listId ?? MAIN_LIST;
+    if (this.sizeOf(listId) === 0 || this.tree.require(nodeId).children.length === 0) {
+      this.removeNode(nodeId);
+      return;
+    }
+    this.unlinkWindow(nodeId);
+    this.tree.update<WindowNode>(nodeId, { archivedAt: this.now() });
+    this.pruneArchive();
+  }
+
+  /** Deletes the oldest archived windows beyond the archive size, in each list. */
+  pruneArchive(): void {
+    const archived = [...this.tree.all()]
+      .filter((n): n is WindowNode => n.type === 'window' && n.archivedAt !== undefined)
+      .sort((a, b) => b.archivedAt! - a.archivedAt!);
+    const kept = new Map<ListId, number>();
+    for (const node of archived) {
+      const listId = node.listId ?? MAIN_LIST;
+      const count = (kept.get(listId) ?? 0) + 1;
+      kept.set(listId, count);
+      const size = this.sizeOf(listId);
+      if (size !== UNLIMITED_ARCHIVE && count > size) this.tree.remove(node.id);
+    }
+  }
+
+  /**
+   * Moves a node in the tree, as with drag and drop, and says what the browser has to do
+   * to match. A window moved inside another one is merged into it (see `merge`). What may
+   * go where is decided by `canMove`; moves that are not allowed return undefined.
+   */
+  move(
+    nodeId: NodeId,
+    targetId: NodeId,
+    position: DropPosition,
+    { alone = false, keepOpen = false }: { alone?: boolean; keepOpen?: boolean } = {},
+  ): MoveResult | undefined {
+    const listId = this.tree.get(targetId) ? listOf(this.tree.map, targetId) : undefined;
+    const result = this.moveWithin(nodeId, targetId, position, { alone, keepOpen });
+    // On the top level, an entry belongs to the list it landed in.
+    const node = this.tree.get(nodeId);
+    if (result && node && listId !== undefined) {
+      if (node.parentId === ROOT_ID && node.listId !== listId) this.tree.update(nodeId, { listId });
+      if (node.parentId !== ROOT_ID && node.listId !== undefined) {
+        this.tree.update(nodeId, { listId: undefined });
+      }
+    }
+    return result;
+  }
+
+  private moveWithin(
+    nodeId: NodeId,
+    targetId: NodeId,
+    position: DropPosition,
+    { alone = false, keepOpen = false }: { alone?: boolean; keepOpen?: boolean } = {},
+  ): MoveResult | undefined {
+    if (!canMove(this.tree.map, nodeId, targetId, position, { alone })) return undefined;
+    const node = this.tree.require(nodeId);
+    if (node.type === 'window' && position === 'inside') {
+      return this.merge(nodeId, targetId, { keepOpen });
+    }
+    if (node.type === 'separator' && node.parentId === ROOT_ID && !alone) {
+      return this.moveSection(nodeId, targetId, position);
+    }
+
+    const sourceWindowId = this.windowOf(nodeId);
+    this.placeNode(nodeId, targetId, position);
+
+    // The moved node and everything below it, as far as it is open in the browser.
+    const moved = [node, ...this.tree.descendantsOf(nodeId)];
+    const openTabIds = moved.flatMap((n) =>
+      n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : [],
+    );
+    if (openTabIds.length === 0 || node.type === 'window') return { kind: 'none' };
+    const destination = this.tree.require(this.windowOf(nodeId)!) as WindowNode;
+
+    if (destination.chromeWindowId === null && keepOpen) {
+      // Into a saved window that opens with them: they stay open.
+      return { kind: 'open-window', windowNodeId: destination.id, tabIds: openTabIds };
+    }
+    if (destination.chromeWindowId === null) {
+      // Into a saved window: the tabs close in the browser and stay saved in the tree.
+      for (const n of moved) if (n.type === 'tab' && n.chromeTabId !== null) this.unlinkTab(n.id);
+      for (const n of moved) if (n.type === 'group') this.unlinkGroup(n.id);
+      return { kind: 'close-tabs', tabIds: openTabIds };
+    }
+
+    const inOrder = this.tree.descendantsOf(destination.id);
+    const first = inOrder.findIndex((n) => n.id === nodeId);
+    const openTabId = (n: TreeNode) =>
+      n.type === 'tab' ? (n.chromeTabId ?? undefined) : undefined;
+    return {
+      kind: 'move-tabs',
+      tabIds: openTabIds,
+      windowId: destination.chromeWindowId,
+      sameWindow: sourceWindowId === destination.id,
+      nextTabId: inOrder
+        .slice(first + moved.length)
+        .map(openTabId)
+        .find((id) => id !== undefined),
+      previousTabId: inOrder
+        .slice(0, first)
+        .map(openTabId)
+        .findLast((id) => id !== undefined),
+    };
+  }
+
+  /**
+   * Moves a section (its separator with the entries up to the next one) as a whole, see
+   * `sectionDropIndex`. Nothing changes in the browser.
+   */
+  private moveSection(
+    separatorId: NodeId,
+    targetId: NodeId,
+    position: DropPosition,
+  ): MoveResult | undefined {
+    const index = sectionDropIndex(this.tree.map, separatorId, targetId, position);
+    if (index === undefined) return undefined;
+    const block = sectionBlock(this.tree.map, separatorId);
+    // The index counts within the section's list: put the block before the entry
+    // of that list that stands there, or after the list's last entry.
+    const listRest = listTop(this.tree.map, separatorId).filter((id) => !block.includes(id));
+    const rest = this.tree.root.children.filter((id) => !block.includes(id));
+    const anchor = listRest[index];
+    const at =
+      anchor !== undefined
+        ? rest.indexOf(anchor)
+        : listRest.length > 0
+          ? rest.indexOf(listRest.at(-1)!) + 1
+          : this.tree.root.children.indexOf(block[0]!);
+    rest.splice(at, 0, ...block);
+    this.tree.reorderChildren(ROOT_ID, rest);
+    return { kind: 'none' };
+  }
+
+  /**
+   * Merges a window into another: its tabs, with their nested tabs, go to the end of the
+   * target window, and the source window goes away. The target keeps its name, or takes the
+   * source's name if it has none. Says what the browser has to do to match, like `move`.
+   *
+   * An open source window stays in the tree, empty, until the browser closes it after its
+   * last tab has left; as an empty window it is then dropped instead of archived.
+   */
+  merge(
+    sourceId: NodeId,
+    targetId: NodeId,
+    { keepOpen = false }: { keepOpen?: boolean } = {},
+  ): MoveResult | undefined {
+    const source = this.tree.get(sourceId);
+    const target = this.tree.get(targetId);
+    if (source?.type !== 'window' || target?.type !== 'window' || sourceId === targetId) {
+      return undefined;
+    }
+    const openTabId = (n: TreeNode) =>
+      n.type === 'tab' ? (n.chromeTabId ?? undefined) : undefined;
+    const previousTabId = this.tree
+      .descendantsOf(targetId)
+      .map(openTabId)
+      .findLast((id) => id !== undefined);
+    const moved = this.tree.descendantsOf(sourceId);
+
+    for (const childId of [...source.children]) this.tree.move(childId, targetId);
+    if (source.name) {
+      if (!target.name) this.tree.update<WindowNode>(targetId, { name: source.name });
+      this.tree.update<WindowNode>(sourceId, { name: undefined });
+    }
+    if (source.locked) this.tree.update<WindowNode>(targetId, { locked: true });
+    if (source.favoriteAt !== undefined) {
+      if (target.favoriteAt === undefined)
+        this.tree.update<WindowNode>(targetId, { favoriteAt: source.favoriteAt });
+      this.tree.update<WindowNode>(sourceId, { favoriteAt: undefined });
+    }
+    if (source.chromeWindowId === null) this.removeNode(sourceId);
+
+    const openTabIds = moved.map(openTabId).filter((id) => id !== undefined);
+    if (openTabIds.length === 0) return { kind: 'none' };
+    if (target.chromeWindowId === null && keepOpen) {
+      return { kind: 'open-window', windowNodeId: targetId, tabIds: openTabIds };
+    }
+    if (target.chromeWindowId === null) {
+      for (const n of moved) if (n.type === 'tab' && n.chromeTabId !== null) this.unlinkTab(n.id);
+      return { kind: 'close-tabs', tabIds: openTabIds };
+    }
+    return {
+      kind: 'move-tabs',
+      tabIds: openTabIds,
+      windowId: target.chromeWindowId,
+      sameWindow: false,
+      previousTabId,
+    };
+  }
+
+  /**
+   * Moves tabs (with their nested tabs) into a new window right after the window of the
+   * first one. The new window starts out saved; if any of the tabs are open, the caller
+   * opens a browser window for them and links it with `linkWindow`. Returns the new window
+   * and the open tabs in tree order, or undefined if none of the nodes is a tab.
+   */
+  newWindowWith(nodeIds: NodeId[]): { windowNodeId: NodeId; openTabIds: number[] } | undefined {
+    const tabs = nodeIds.filter((id) => {
+      const type = this.tree.get(id)?.type;
+      return type === 'tab' || type === 'group';
+    });
+    if (tabs.length === 0) return undefined;
+    const sourceWindowId = this.windowOf(tabs[0]!)!;
+    const index = this.tree.root.children.indexOf(sourceWindowId) + 1;
+    const windowNodeId = this.newId();
+    this.tree.insert(
+      {
+        id: windowNodeId,
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: this.now(),
+        listId: listOf(this.tree.map, sourceWindowId),
+      },
+      ROOT_ID,
+      index,
+    );
+    for (const id of tabs) this.tree.move(id, windowNodeId);
+    const openTabIds = this.tree
+      .descendantsOf(windowNodeId)
+      .flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : []));
+    return { windowNodeId, openTabIds };
+  }
+
+  private placeNode(nodeId: NodeId, targetId: NodeId, position: DropPosition): void {
+    if (position === 'inside') {
+      this.tree.move(nodeId, targetId);
+      return;
+    }
+    const target = this.tree.require(targetId);
+    const parentId = target.parentId!;
+    // Take the node out first, so that the target's index is the one after the move.
+    const siblings = this.tree.require(parentId).children.filter((id) => id !== nodeId);
+    const index = siblings.indexOf(targetId) + (position === 'after' ? 1 : 0);
+    this.tree.move(nodeId, parentId, index > siblings.length ? undefined : index);
+  }
+
+  /**
+   * Marks windows as favourites or takes the mark away. Returns how many changed; a window
+   * that is a favourite already keeps the time it was marked.
+   */
+  setFavorite(nodeIds: NodeId[], favorite: boolean): number {
+    let changed = 0;
+    for (const id of nodeIds) {
+      const node = this.tree.get(id);
+      if (!node || !canBeFavorite(node) || (node.favoriteAt !== undefined) === favorite) continue;
+      this.tree.update<WindowNode | TabNode | SeparatorNode>(id, {
+        favoriteAt: favorite ? this.now() : undefined,
+      });
+      changed++;
+    }
+    return changed;
+  }
+
+  /** Remembers when a browser window came to the front (for the quick list). */
+  windowFocused(windowId: number): void {
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId !== undefined) this.tree.update<WindowNode>(nodeId, { lastFocusedAt: this.now() });
+  }
+
+  /** Locks windows or unlocks them. Returns how many changed. */
+  setLocked(nodeIds: NodeId[], locked: boolean): number {
+    let changed = 0;
+    for (const id of nodeIds) {
+      const node = this.tree.get(id);
+      if (node?.type !== 'window' || Boolean(node.locked) === locked) continue;
+      this.tree.update<WindowNode>(id, { locked: locked || undefined });
+      changed++;
+    }
+    return changed;
+  }
+
+  /**
+   * Whether opening a node would open a locked window as a whole: the saved window itself,
+   * or with `all` the saved tabs of a partly open one. Its tabs and groups still open.
+   */
+  blockedByLock(nodeId: NodeId, { all = false }: { all?: boolean } = {}): boolean {
+    const node = this.tree.get(nodeId);
+    return node?.type === 'window' && Boolean(node.locked) && (all || node.chromeWindowId === null);
+  }
+
+  /**
+   * How many tabs opening a node would open: a saved window or group all its saved tabs, a
+   * saved tab one. With `all`, the saved tabs of a partly open window.
+   */
+  tabsToOpen(nodeId: NodeId, { all = false }: { all?: boolean } = {}): number {
+    const node = this.tree.get(nodeId);
+    if (!node) return 0;
+    const saved = () =>
+      this.tree.descendantsOf(nodeId).filter((n) => n.type === 'tab' && n.chromeTabId === null)
+        .length;
+    if (all) return node.type === 'window' && node.chromeWindowId !== null ? saved() : 0;
+    // A saved group in an open window opens its tabs there.
+    if (node.type === 'group') return saved();
+    const plan = this.restorePlan(nodeId);
+    if (!plan) return 0;
+    return plan.kind === 'tab' ? 1 : plan.tabs.length;
+  }
+
+  /**
+   * Sets the text of a node: the name of a window, the text of a note or separator. An
+   * empty name or separator text removes it; a note keeps its line breaks.
+   */
+  rename(nodeId: NodeId, text: string): void {
+    const node = this.tree.get(nodeId);
+    if (node?.type === 'window') {
+      this.tree.update<WindowNode>(nodeId, { name: text.trim() || undefined });
+    } else if (node?.type === 'separator') {
+      this.tree.update<SeparatorNode>(nodeId, { text: text.trim() || undefined });
+    } else if (node?.type === 'group') {
+      this.tree.update<GroupNode>(nodeId, { title: text.trim() || undefined });
+    } else if (node?.type === 'tab') {
+      this.tree.update<TabNode>(nodeId, { note: text.trim() || undefined });
+    } else if (node?.type === 'note') {
+      if (isSeparatorText(text) && node.children.length === 0) {
+        // A note of just "---", "===" or "..." becomes a separator, as in TO.
+        const separator: SeparatorNode = {
+          id: node.id,
+          type: 'separator',
+          parentId: node.parentId,
+          children: [],
+        };
+        this.tree.changeType(separator);
+      } else {
+        this.tree.update<NoteNode>(nodeId, { text: text.trim() });
+      }
+    }
+  }
+
+  /** Gives a separator (a section) a colour, or takes it away; a group always has one. */
+  setColor(nodeId: NodeId, color: SectionColor | undefined): void {
+    const type = this.tree.get(nodeId)?.type;
+    if (type === 'separator') this.tree.update<SeparatorNode>(nodeId, { color });
+    else if (type === 'group' && color) this.tree.update<GroupNode>(nodeId, { color });
+  }
+
+  /**
+   * Adds a note or separator as child of a node, at an index (appended without one).
+   * Returns false if it may not go there.
+   */
+  insertNode(
+    node: Extract<NewNode, { type: 'note' | 'separator' }>,
+    parentId: NodeId,
+    index?: number,
+  ): boolean {
+    const probe = { ...node, parentId, children: [] } as TreeNode;
+    if (this.tree.get(node.id) || !canContain(this.tree.map, parentId, probe)) return false;
+    this.tree.insert(node, parentId, index);
+    return true;
+  }
+
+  /** Keeps tabs in a clean-up: they count as used now and are not suggested for a while. */
+  keepTabs(nodeIds: readonly NodeId[], now: number): number {
+    let kept = 0;
+    for (const id of nodeIds) {
+      if (this.tree.get(id)?.type !== 'tab') continue;
+      this.tree.update<TabNode>(id, { keptAt: now });
+      kept++;
+    }
+    return kept;
+  }
+
+  /** Collapses or expands all windows or all sections; returns the changed entries. */
+  collapseAll(scope: CollapseScope, collapsed: boolean): NodeId[] {
+    const ids = collapseChanges(this.tree.map, scope, collapsed);
+    for (const id of ids) this.tree.update(id, { collapsed: collapsed || undefined });
+    return ids;
+  }
+
+  setCollapsed(nodeId: NodeId, collapsed: boolean): void {
+    const node = this.tree.get(nodeId);
+    if (!node || node.type === 'root') return;
+    this.tree.update(nodeId, { collapsed: collapsed || undefined });
+  }
+
+  /** Turns an open tab into a saved one. The caller then closes it in the browser. */
+  saveTab(nodeId: NodeId): void {
+    this.unlinkTab(nodeId);
+  }
+
+  /** Turns an open window and its tabs into saved ones. The caller then closes the window. */
+  saveWindow(nodeId: NodeId): void {
+    const windowId = (this.tree.get(nodeId) as WindowNode | undefined)?.chromeWindowId;
+    if (windowId !== null && windowId !== undefined) this.closingByUs.add(windowId);
+    this.unlinkWindow(nodeId);
+  }
+
+  /** Connects a saved window node to a browser window that was opened for it. */
+  linkWindow(nodeId: NodeId, windowId: number): void {
+    this.tree.update<WindowNode>(nodeId, {
+      chromeWindowId: windowId,
+      closingSince: undefined,
+      archivedAt: undefined,
+    });
+    this.windowNodes.set(windowId, nodeId);
+  }
+
+  /** Connects a saved tab node to a browser tab that was opened for it. */
+  linkTab(nodeId: NodeId, tab: BrowserTab): void {
+    this.tree.update<TabNode>(nodeId, { chromeTabId: tab.id });
+    this.tabNodes.set(tab.id, nodeId);
+    this.updateTabProps(nodeId, tab);
+  }
+
+  /**
+   * Deletes a node from the tree. The children of a tab or note move up into its place
+   * unless `withChildren` is set; a window always goes with everything in it. Returns what the
+   * browser has to close, and the deleted nodes that were open (for undo to reopen), or
+   * undefined if there is no such node.
+   */
+  deleteNode(
+    nodeId: NodeId,
+    { withChildren = false }: { withChildren?: boolean } = {},
+  ): DeleteResult | undefined {
+    const node = this.tree.get(nodeId);
+    if (!node || node.type === 'root') return undefined;
+    if (node.type !== 'window' && !withChildren) this.liftChildren(nodeId);
+
+    const removed = [node, ...this.tree.descendantsOf(nodeId)];
+    const result: DeleteResult = { windowIds: [], tabIds: [], reopen: [] };
+    if (node.type === 'window') {
+      if (node.chromeWindowId !== null) {
+        this.closingByUs.add(node.chromeWindowId);
+        result.windowIds.push(node.chromeWindowId);
+        result.reopen.push(nodeId);
+      }
+    } else {
+      for (const n of removed) {
+        if (n.type === 'tab' && n.chromeTabId !== null) {
+          result.tabIds.push(n.chromeTabId);
+          result.reopen.push(n.id);
+        }
+      }
+    }
+    this.removeNode(nodeId);
+    return result;
+  }
+
+  /**
+   * Brings a saved window up to date with the tabs a private window had when it closed
+   * (opened privately from this entry). Tabs with the same address stay, with their
+   * notes and place; new ones come after the tab before them; tabs no longer there go
+   * (their children move up). Returns false if the window is not a saved window (any more).
+   */
+  updateSavedWindow(
+    windowNodeId: NodeId,
+    tabs: readonly { url: string; title: string; favIconUrl?: string; active: boolean }[],
+  ): boolean {
+    const windowNode = this.tree.get(windowNodeId);
+    if (windowNode?.type !== 'window' || windowNode.chromeWindowId !== null) return false;
+    const existing = this.tree
+      .descendantsOf(windowNodeId)
+      .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
+    const unused = new Set(existing.map((n) => n.id));
+    let previous: NodeId | undefined;
+    for (const tab of tabs) {
+      const match = existing.find((n) => unused.has(n.id) && n.url === tab.url);
+      if (match) {
+        unused.delete(match.id);
+        this.tree.update<TabNode>(match.id, {
+          title: tab.title || tab.url,
+          active: tab.active,
+          ...(tab.favIconUrl ? { favIconUrl: tab.favIconUrl } : {}),
+        });
+        previous = match.id;
+        continue;
+      }
+      const parentId =
+        previous === undefined ? windowNodeId : this.tree.require(previous).parentId!;
+      const index =
+        previous === undefined ? 0 : this.tree.require(parentId).children.indexOf(previous) + 1;
+      const id = this.newId();
+      this.tree.insert(
+        {
+          id,
+          type: 'tab',
+          chromeTabId: null,
+          url: tab.url,
+          title: tab.title || tab.url,
+          ...(tab.favIconUrl ? { favIconUrl: tab.favIconUrl } : {}),
+          pinned: false,
+          active: tab.active,
+        },
+        parentId,
+        index,
+      );
+      previous = id;
+    }
+    for (const id of unused) {
+      if (!this.tree.get(id)) continue;
+      this.liftChildren(id);
+      this.removeNode(id);
+    }
+    return true;
+  }
+
+  /**
+   * Works out what restoring a saved node means:
+   * - a saved window opens with all its saved tabs,
+   * - a saved tab in a saved window opens that window with only this tab,
+   * - a saved tab in an open window opens in that window at its place in the tree.
+   */
+  restorePlan(nodeId: NodeId): RestorePlan | undefined {
+    const node = this.tree.get(nodeId);
+    if (!node || node.type === 'root' || isOpen(node)) return undefined;
+    if (node.type === 'note' || node.type === 'separator') return undefined;
+
+    if (node.type === 'group') {
+      // A saved group in a saved window opens that window with only the group's tabs.
+      const windowNodeId = this.windowOf(nodeId);
+      const windowNode = windowNodeId === undefined ? undefined : this.tree.get(windowNodeId);
+      if (windowNode?.type !== 'window' || windowNode.chromeWindowId !== null) return undefined;
+      const tabs = this.tree
+        .descendantsOf(nodeId)
+        .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
+      return { kind: 'window', windowNodeId: windowNode.id, tabs };
+    }
+
+    if (node.type === 'window') {
+      const tabs = this.tree
+        .descendantsOf(nodeId)
+        .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
+      return { kind: 'window', windowNodeId: nodeId, tabs };
+    }
+
+    const windowNodeId = this.windowOf(nodeId);
+    if (windowNodeId === undefined) return undefined;
+    const windowNode = this.tree.require(windowNodeId) as WindowNode;
+    if (windowNode.chromeWindowId === null) {
+      return { kind: 'window', windowNodeId, tabs: [node] };
+    }
+    const inOrder = this.tree.descendantsOf(windowNodeId);
+    const position = inOrder.findIndex((n) => n.id === nodeId);
+    const openTabId = (n: TreeNode) =>
+      n.type === 'tab' ? (n.chromeTabId ?? undefined) : undefined;
+    const nextTabId = inOrder
+      .slice(position + 1)
+      .map(openTabId)
+      .find((id) => id !== undefined);
+    const previousTabId = inOrder
+      .slice(0, position)
+      .map(openTabId)
+      .findLast((id) => id !== undefined);
+    return {
+      kind: 'tab',
+      chromeWindowId: windowNode.chromeWindowId,
+      windowNodeId,
+      groupNodeId: this.groupOf(nodeId),
+      tab: node,
+      nextTabId,
+      previousTabId,
+    };
+  }
+
+  /** Looks up the tree node of an open browser tab. */
+  nodeOfTab(tabId: number): TabNode | undefined {
+    const nodeId = this.tabNodes.get(tabId);
+    return nodeId === undefined ? undefined : (this.tree.require(nodeId) as TabNode);
+  }
+
+  /**
+   * Remembers state and position. Bounds are only taken from normal windows, so that a
+   * maximized window still knows where it was before. Minimized windows change nothing.
+   */
+  private updateWindowGeometry(nodeId: NodeId, browserWindow: BrowserWindow): void {
+    const { state, bounds } = browserWindow;
+    if (!state || state === 'minimized') return;
+    const node = this.tree.require(nodeId) as WindowNode;
+    const same = (a: WindowBounds | undefined) =>
+      !bounds ||
+      (a !== undefined &&
+        a.left === bounds.left &&
+        a.top === bounds.top &&
+        a.width === bounds.width &&
+        a.height === bounds.height);
+    this.tree.update<WindowNode>(nodeId, {
+      state,
+      ...(state === 'normal' && !same(node.bounds) ? { bounds } : {}),
+      ...(state !== 'normal' && !same(node.maximizedBounds) ? { maximizedBounds: bounds } : {}),
+    });
+  }
+
+  /**
+   * A new tab goes below the tab it was opened from, like in Tabs Outliner, as long as
+   * that tab is in the same window and group, and the browser put the new tab right after
+   * it or after the tabs below it. Otherwise (other tabs lie between) it goes next to the
+   * opener, or as far up as needed for the browser's order to fit the tree: into the
+   * closest entry around the opener that the tab before it belongs to; at most directly
+   * into the window or its group (`containerId`).
+   */
+  private parentForNewTab(
+    tab: BrowserTab,
+    containerId: NodeId,
+    before: BrowserTab | undefined,
+  ): NodeId {
+    // A blank new tab (Ctrl+T) goes flat into the window, whatever was in front.
+    if (tab.openerTabId === undefined || isNewTabPage(tab.url)) return containerId;
+    const openerId = this.tabNodes.get(tab.openerTabId);
+    if (openerId === undefined) return containerId;
+    const container = this.tree.require(containerId);
+    const windowNodeId = container.type === 'group' ? container.parentId! : containerId;
+    const groupNodeId = container.type === 'group' ? containerId : undefined;
+    if (this.windowOf(openerId) !== windowNodeId || this.groupOf(openerId) !== groupNodeId) {
+      return containerId;
+    }
+    const beforeId = before === undefined ? undefined : this.tabNodes.get(before.id);
+    if (beforeId === undefined) return containerId;
+    const parentOf = (id: NodeId) => this.tree.get(id)?.parentId ?? null;
+    const within = (id: NodeId, ancestor: NodeId) => {
+      for (let at: NodeId | null = id; at !== null && at !== containerId; at = parentOf(at)) {
+        if (at === ancestor) return true;
+      }
+      return false;
+    };
+    // Below the opener if it comes right after it; else next to it, or further up: the
+    // closest entry around the opener that the tab before the new one belongs to.
+    for (let at: NodeId | null = openerId; at !== null && at !== containerId; at = parentOf(at)) {
+      if (within(beforeId, at)) return at;
+    }
+    return containerId;
+  }
+
+  /** Moves the children of a node up into its parent, right after the node. */
+  private liftChildren(nodeId: NodeId): void {
+    const node = this.tree.require(nodeId);
+    const parentId = node.parentId!;
+    const index = this.tree.require(parentId).children.indexOf(nodeId);
+    node.children.forEach((childId, i) => this.tree.move(childId, parentId, index + 1 + i));
+  }
+
+  private createTab(tab: BrowserTab, parentId: NodeId): NodeId {
+    const id = this.newId();
+    this.tree.insert(
+      {
+        id,
+        type: 'tab',
+        chromeTabId: tab.id,
+        url: tab.url,
+        title: tab.title,
+        favIconUrl: tab.favIconUrl,
+        pinned: tab.pinned,
+        active: tab.active,
+        ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
+        ...splitOf(tab),
+      },
+      parentId,
+    );
+    this.tabNodes.set(tab.id, id);
+    this.pairWithSplitPartner(id);
+    return id;
+  }
+
+  private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
+    this.tree.update<TabNode>(nodeId, {
+      url: tab.url,
+      title: tab.title,
+      favIconUrl: tab.favIconUrl,
+      pinned: tab.pinned,
+      active: tab.active,
+      ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
+      splitViewId: splitOf(tab).splitViewId,
+      audible: tab.audible || undefined,
+      muted: tab.muted || undefined,
+    });
+    this.pairWithSplitPartner(nodeId);
+  }
+
+  /** A tab in a split view stands next to its partner, not below it. */
+  private pairWithSplitPartner(nodeId: NodeId): void {
+    const node = this.tree.get(nodeId);
+    if (node?.type !== 'tab' || node.splitViewId === undefined) return;
+    const windowId = this.windowOf(nodeId);
+    const partner = this.tree
+      .descendantsOf(windowId ?? nodeId)
+      .find((n) => n.type === 'tab' && n.id !== nodeId && n.splitViewId === node.splitViewId);
+    if (partner) pairSplit(this.tree, nodeId, partner.id);
+  }
+
+  /**
+   * Puts the open tabs of a window into browser order; an open group counts where its first
+   * tab is, and its own tabs are put in order, too. Saved entries keep their slots, so only
+   * the positions that hold open tabs and groups are refilled.
+   */
+  /**
+   * The nesting of the open tabs fits the browser's order: a tab dragged in the tab
+   * strip moves in the tree too, in the window and within each open group.
+   */
+  /**
+   * Puts a tab right below another one, as its first child (a new tab below the
+   * current one). Only within one window and group; false if that cannot be.
+   */
+  nestUnder(tabId: number, parentTabId: number): boolean {
+    const nodeId = this.tabNodes.get(tabId);
+    const parentId = this.tabNodes.get(parentTabId);
+    if (nodeId === undefined || parentId === undefined || nodeId === parentId) return false;
+    if (this.windowOf(nodeId) !== this.windowOf(parentId)) return false;
+    if (this.groupOf(nodeId) !== this.groupOf(parentId)) return false;
+    if (this.tree.descendantsOf(nodeId).some((d) => d.id === parentId)) return false;
+    this.tree.move(nodeId, parentId, 0);
+    return true;
+  }
+
+  /** The open tabs below a tab, in tree order (they follow it when it is dragged). */
+  openTabsBelow(tabId: number): number[] {
+    const nodeId = this.tabNodes.get(tabId);
+    if (nodeId === undefined) return [];
+    return this.tree
+      .descendantsOf(nodeId)
+      .flatMap((node) =>
+        node.type === 'tab' && node.chromeTabId !== null ? [node.chromeTabId] : [],
+      );
+  }
+
+  /**
+   * Copies a node with everything below it to a place, as saved entries (Ctrl+drag).
+   * The copy goes where a move would put it, by the same rules. Gives the copy's id.
+   */
+  copy(nodeId: NodeId, targetId: NodeId, position: DropPosition): NodeId | undefined {
+    const node = this.tree.get(nodeId);
+    if (!node || node.type === 'root' || node.parentId === null) return undefined;
+    // A section heading is copied without the windows below it.
+    const alone = node.type === 'separator' && node.parentId === ROOT_ID;
+    if (!canMove(this.tree.map, nodeId, targetId, position, { alone })) return undefined;
+    const clone = (id: NodeId, parentId: NodeId, index?: number): NodeId => {
+      const original = this.tree.require(id);
+      const fields: Record<string, unknown> = { ...original, id: this.newId() };
+      for (const key of ['parentId', 'children', 'favoriteAt', 'archivedAt', 'lastFocusedAt']) {
+        delete fields[key];
+      }
+      if (original.type === 'window') fields.chromeWindowId = null;
+      if (original.type === 'tab') {
+        Object.assign(fields, {
+          chromeTabId: null,
+          active: false,
+          audible: undefined,
+          muted: undefined,
+        });
+      }
+      if (original.type === 'group') fields.chromeGroupId = null;
+      const created = this.tree.insert(fields as unknown as NewNode, parentId, index);
+      for (const child of original.children) clone(child, created.id);
+      return created.id;
+    };
+    const siblings = this.tree.require(node.parentId).children;
+    const copyId = clone(nodeId, node.parentId, siblings.indexOf(nodeId) + 1);
+    if (!this.move(copyId, targetId, position, { alone })) {
+      this.tree.remove(copyId);
+      return undefined;
+    }
+    return copyId;
+  }
+
+  /** Tabs the browser reported as moved, for the next fitting. */
+  private readonly movedTabs = new Set<number>();
+
+  /** The browser moved a tab (dragged in the tab strip): it is the one to move in the tree. */
+  tabMoved(tabId: number): void {
+    this.movedTabs.add(tabId);
+  }
+
+  private fitNesting(windowNodeId: NodeId, browserWindow: BrowserWindow): void {
+    const isOpenTab = (node: TreeNode) => node.type === 'tab' && node.chromeTabId !== null;
+    const idsOf = (tabs: BrowserTab[]) =>
+      tabs.flatMap((tab) => {
+        const id = this.tabNodes.get(tab.id);
+        return id === undefined ? [] : [id];
+      });
+    const moved = new Set(idsOf(browserWindow.tabs.filter((tab) => this.movedTabs.has(tab.id))));
+    for (const tab of browserWindow.tabs) this.movedTabs.delete(tab.id);
+    const loose = browserWindow.tabs.filter((tab) => tab.groupId === undefined || tab.groupId < 0);
+    fitToOrder(
+      this.tree,
+      windowNodeId,
+      idsOf(loose),
+      isOpenTab,
+      (node) => node.type !== 'group',
+      moved,
+    );
+    for (const group of this.tree.childrenOf(windowNodeId)) {
+      if (group.type !== 'group' || group.chromeGroupId === null) continue;
+      const members = browserWindow.tabs.filter((tab) => tab.groupId === group.chromeGroupId);
+      fitToOrder(this.tree, group.id, idsOf(members), isOpenTab, () => true, moved);
+    }
+    // A split view dragged in the tab strip stays a pair of neighbours.
+    for (const node of this.tree.descendantsOf(windowNodeId)) {
+      if (node.type === 'tab' && node.splitViewId !== undefined) this.pairWithSplitPartner(node.id);
+    }
+  }
+
+  private restoreTabOrder(windowNodeId: NodeId, browserWindow: BrowserWindow): void {
+    this.reorderOpenChildren(windowNodeId, browserWindow);
+    for (const child of this.tree.childrenOf(windowNodeId)) {
+      if (child.type === 'group' && child.chromeGroupId !== null) {
+        this.reorderOpenChildren(child.id, browserWindow);
+      }
+    }
+  }
+
+  private reorderOpenChildren(parentId: NodeId, browserWindow: BrowserWindow): void {
+    const children = this.tree.require(parentId).children;
+    const isOpenItem = (id: NodeId) => {
+      const node = this.tree.require(id);
+      return (
+        (node.type === 'tab' && node.chromeTabId !== null) ||
+        (node.type === 'group' && node.chromeGroupId !== null)
+      );
+    };
+    const slots = children.flatMap((id, index) => (isOpenItem(id) ? [index] : []));
+    const browserOrder: NodeId[] = [];
+    for (const tab of browserWindow.tabs) {
+      const tabNodeId = this.tabNodes.get(tab.id);
+      const groupNodeId =
+        tab.groupId !== undefined && tab.groupId >= 0
+          ? this.groupNodes.get(tab.groupId)
+          : undefined;
+      const item =
+        tabNodeId !== undefined && children.includes(tabNodeId)
+          ? tabNodeId
+          : groupNodeId !== undefined && children.includes(groupNodeId)
+            ? groupNodeId
+            : undefined;
+      if (item !== undefined && !browserOrder.includes(item)) browserOrder.push(item);
+    }
+    // Open children the browser did not list keep their relative order at the end.
+    const rest = children.filter((id) => isOpenItem(id) && !browserOrder.includes(id));
+    const ordered = [...browserOrder, ...rest];
+
+    const reordered = [...children];
+    slots.forEach((slot, i) => (reordered[slot] = ordered[i]!));
+    this.tree.reorderChildren(parentId, reordered);
+  }
+
+  /** The window node that contains a node, following parents upwards. */
+  private windowOf(nodeId: NodeId): NodeId | undefined {
+    let node: TreeNode | undefined = this.tree.get(nodeId);
+    while (node && node.type !== 'window') {
+      node = node.parentId === null ? undefined : this.tree.get(node.parentId);
+    }
+    return node?.id;
+  }
+
+  private unlinkTab(nodeId: NodeId): void {
+    const node = this.tree.require(nodeId) as TabNode;
+    if (node.chromeTabId !== null) this.tabNodes.delete(node.chromeTabId);
+    // The active mark stays: a saved window remembers its front tab. A split view does not.
+    // Neither does sound.
+    this.tree.update<TabNode>(nodeId, {
+      chromeTabId: null,
+      splitViewId: undefined,
+      audible: undefined,
+      muted: undefined,
+    });
+  }
+
+  private unlinkWindow(nodeId: NodeId): void {
+    const node = this.tree.require(nodeId) as WindowNode;
+    if (node.chromeWindowId !== null) {
+      // Which tabs were open when the window closed, to open just those again.
+      for (const tab of this.tree.descendantsOf(nodeId)) {
+        if (tab.type !== 'tab') continue;
+        this.tree.update<TabNode>(tab.id, { openAtClose: tab.chromeTabId !== null || undefined });
+      }
+    }
+    if (node.chromeWindowId !== null) this.windowNodes.delete(node.chromeWindowId);
+    this.tree.update<WindowNode>(nodeId, { chromeWindowId: null, closingSince: undefined });
+    for (const descendant of this.tree.descendantsOf(nodeId)) {
+      if (descendant.type === 'tab' && descendant.chromeTabId !== null) {
+        this.unlinkTab(descendant.id);
+      } else if (descendant.type === 'group') {
+        this.unlinkGroup(descendant.id);
+      }
+    }
+  }
+
+  private unlinkGroup(nodeId: NodeId): void {
+    const node = this.tree.require(nodeId) as GroupNode;
+    if (node.chromeGroupId !== null) this.groupNodes.delete(node.chromeGroupId);
+    this.tree.update<GroupNode>(nodeId, { chromeGroupId: null });
+  }
+
+  private removeNode(nodeId: NodeId): void {
+    const node = this.tree.require(nodeId);
+    for (const n of [node, ...this.tree.descendantsOf(nodeId)]) {
+      if (n.type === 'tab' && n.chromeTabId !== null) this.tabNodes.delete(n.chromeTabId);
+      if (n.type === 'window' && n.chromeWindowId !== null) {
+        this.windowNodes.delete(n.chromeWindowId);
+      }
+      if (n.type === 'group' && n.chromeGroupId !== null) this.groupNodes.delete(n.chromeGroupId);
+    }
+    this.tree.remove(nodeId);
+  }
+}
+
+/** The first colour no other group of the window uses, as Chrome picks them. */
+function nextColor(used: Set<SectionColor>): SectionColor {
+  return SECTION_COLORS.find((color) => !used.has(color)) ?? 'grey';
+}
+
+/** Pages that every window may have and that say nothing about it. */
+function isBlankPage(url: string): boolean {
+  return (
+    url === '' ||
+    url === 'about:blank' ||
+    /^(chrome|edge|brave|vivaldi|about):\/*(newtab|new-tab-page|home)\/?$/.test(url) ||
+    url.startsWith('chrome-search://')
+  );
+}
+
+/** How many URLs both lists have in common, counting duplicates. */
+function matchingUrls(a: string[], b: string[]): number {
+  const remaining = new Map<string, number>();
+  for (const url of b) remaining.set(url, (remaining.get(url) ?? 0) + 1);
+  let matches = 0;
+  for (const url of a) {
+    const count = remaining.get(url) ?? 0;
+    if (count > 0) {
+      matches++;
+      remaining.set(url, count - 1);
+    }
+  }
+  return matches;
+}
+
+/** Whether a note's text is only a line of dashes, equals signs or dots. */
+export function isSeparatorText(text: string): boolean {
+  return /^\s*(-{3,}|={3,}|\.{3,})\s*$/.test(text);
+}
+
+/** A tab's split view, only while it is in one. */
+function splitOf(tab: BrowserTab): { splitViewId?: number } {
+  return tab.splitViewId !== undefined && tab.splitViewId >= 0
+    ? { splitViewId: tab.splitViewId }
+    : {};
+}

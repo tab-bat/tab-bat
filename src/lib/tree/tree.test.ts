@@ -1,0 +1,280 @@
+import { describe, expect, it } from 'vitest';
+import { Tree } from './tree';
+import { ROOT_ID, type TabNode, type WindowNode } from './types';
+
+function windowNode(id: string): Omit<WindowNode, 'parentId' | 'children'> {
+  return { id, type: 'window', chromeWindowId: 1, createdAt: 0 };
+}
+
+function tabNode(id: string): Omit<TabNode, 'parentId' | 'children'> {
+  return {
+    id,
+    type: 'tab',
+    chromeTabId: 1,
+    url: `https://example.com/${id}`,
+    title: id,
+    pinned: false,
+    active: false,
+  };
+}
+
+/** Builds root > w1 > [t1, t2, t3]. */
+function sampleTree(): Tree {
+  const tree = Tree.empty();
+  tree.insert(windowNode('w1'), ROOT_ID);
+  tree.insert(tabNode('t1'), 'w1');
+  tree.insert(tabNode('t2'), 'w1');
+  tree.insert(tabNode('t3'), 'w1');
+  tree.takeChanges();
+  return tree;
+}
+
+describe('Tree', () => {
+  it('inserts nodes in order and at an index', () => {
+    const tree = sampleTree();
+    tree.insert(tabNode('t0'), 'w1', 0);
+
+    expect(tree.require('w1').children).toEqual(['t0', 't1', 't2', 't3']);
+    expect(tree.require('t0').parentId).toBe('w1');
+  });
+
+  it('supports tabs as children of tabs', () => {
+    const tree = sampleTree();
+    tree.insert(tabNode('child'), 't1');
+
+    expect(tree.descendantsOf('w1').map((n) => n.id)).toEqual(['t1', 'child', 't2', 't3']);
+  });
+
+  it('removes a node with all descendants', () => {
+    const tree = sampleTree();
+    tree.insert(tabNode('child'), 't1');
+    tree.takeChanges();
+
+    tree.remove('t1');
+
+    expect(tree.require('w1').children).toEqual(['t2', 't3']);
+    expect(tree.get('child')).toBeUndefined();
+    const changes = tree.takeChanges();
+    expect(changes.deletes.sort()).toEqual(['child', 't1']);
+    expect(changes.upserts.map((n) => n.id)).toEqual(['w1']);
+  });
+
+  it('moves a node to another parent', () => {
+    const tree = sampleTree();
+    tree.insert(windowNode('w2'), ROOT_ID);
+
+    tree.move('t2', 'w2');
+
+    expect(tree.require('w1').children).toEqual(['t1', 't3']);
+    expect(tree.require('w2').children).toEqual(['t2']);
+    expect(tree.require('t2').parentId).toBe('w2');
+  });
+
+  it('refuses to move a node into its own subtree', () => {
+    const tree = sampleTree();
+    tree.insert(tabNode('child'), 't1');
+
+    expect(() => tree.move('t1', 'child')).toThrow();
+  });
+
+  it('reorders children but keeps the same set', () => {
+    const tree = sampleTree();
+    tree.reorderChildren('w1', ['t3', 't1', 't2']);
+
+    expect(tree.require('w1').children).toEqual(['t3', 't1', 't2']);
+    expect(() => tree.reorderChildren('w1', ['t1', 't2'])).toThrow();
+  });
+
+  it('records only real changes', () => {
+    const tree = sampleTree();
+
+    expect(tree.update<TabNode>('t1', { title: 't1' })).toBe(false);
+    expect(tree.takeChanges().upserts).toEqual([]);
+
+    expect(tree.update<TabNode>('t1', { title: 'New' })).toBe(true);
+    expect(tree.takeChanges().upserts.map((n) => n.id)).toEqual(['t1']);
+  });
+
+  it('keeps nodes immutable', () => {
+    const tree = sampleTree();
+    const before = tree.require('t1') as TabNode;
+
+    tree.update<TabNode>('t1', { title: 'New' });
+
+    expect(before.title).toBe('t1');
+    expect(tree.require('t1')).not.toBe(before);
+  });
+
+  it('restores from stored nodes', () => {
+    const tree = sampleTree();
+    const restored = Tree.fromNodes([...tree.all()]);
+
+    expect(restored.descendantsOf(ROOT_ID).map((n) => n.id)).toEqual(['w1', 't1', 't2', 't3']);
+  });
+
+  it('undoes changes by restoring the previous versions', () => {
+    const tree = sampleTree();
+    tree.insert(tabNode('child'), 't1');
+    tree.takeChanges();
+
+    tree.remove('t1');
+    tree.insert(tabNode('t4'), 'w1');
+    tree.update<TabNode>('t2', { title: 'New' });
+    const { previous } = tree.takeChanges();
+
+    tree.restore(previous);
+
+    expect(tree.descendantsOf(ROOT_ID).map((n) => n.id)).toEqual(['w1', 't1', 'child', 't2', 't3']);
+    expect((tree.require('t2') as TabNode).title).toBe('t2');
+  });
+
+  it('repairs links when later changes overlap with an undo', () => {
+    const tree = sampleTree();
+    tree.remove('t1');
+    const { previous } = tree.takeChanges();
+    // Something else happens before the undo: a new tab arrives in the same window.
+    tree.insert(tabNode('late'), 'w1');
+    tree.takeChanges();
+
+    tree.restore(previous);
+
+    expect(tree.require('w1').children).toEqual(['t1', 't2', 't3', 'late']);
+  });
+});
+
+describe('a damaged tree is healed, nothing thrown away', () => {
+  const tab = (id: string) => ({
+    id,
+    type: 'tab' as const,
+    chromeTabId: null,
+    url: `https://${id}`,
+    title: id,
+    pinned: false,
+    active: false,
+  });
+  const reachable = (tree: Tree) =>
+    new Set([ROOT_ID, ...tree.descendantsOf(ROOT_ID).map((n) => n.id)]);
+  const allReachable = (tree: Tree) => [...tree.all()].every((n) => reachable(tree).has(n.id));
+
+  it('undo of a note that got a tab below it meanwhile: the tab goes up, not away', () => {
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: 1, createdAt: 0 }, ROOT_ID);
+    tree.insert(tab('t1'), 'w');
+    tree.takeChanges();
+    tree.insert({ id: 'n', type: 'note', text: 'Note' }, 'w');
+    const step = tree.takeChanges().previous;
+    // Not part of the step: the tab is dragged below the note.
+    tree.move('t1', 'n');
+    tree.takeChanges();
+    expect(() => tree.restore(step)).not.toThrow();
+    expect(tree.get('n')).toBeUndefined();
+    expect(tree.get('t1')?.parentId).toBe('w');
+    expect(allReachable(tree)).toBe(true);
+  });
+
+  it('undo of a window that got tabs meanwhile: they go to "found again"', () => {
+    const tree = Tree.empty();
+    tree.takeChanges();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    const step = tree.takeChanges().previous;
+    tree.insert(tab('t1'), 'w');
+    tree.takeChanges();
+    tree.restore(step);
+    const holder = tree.get(tree.get('t1')!.parentId!);
+    expect(holder?.type).toBe('window');
+    expect(allReachable(tree)).toBe(true);
+  });
+
+  const node = (n: Record<string, unknown>) => n as never;
+
+  it('loading: no root, an orphan, a missing child, a cycle', () => {
+    const tree = Tree.fromNodes([
+      node({
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        parentId: ROOT_ID,
+        children: ['t1', 'gone'],
+      }),
+      node({ ...tab('t1'), parentId: 'w', children: [] }),
+      node({ ...tab('orphan'), parentId: 'nowhere', children: [] }),
+      node({ ...tab('c1'), parentId: 'c2', children: ['c2'] }),
+      node({ ...tab('c2'), parentId: 'c1', children: ['c1'] }),
+    ]);
+    const moved = tree.heal();
+    expect(moved).toBeGreaterThan(0);
+    for (const id of ['w', 't1', 'orphan', 'c1', 'c2']) expect(tree.get(id)).toBeDefined();
+    expect(tree.get('w')!.children).toEqual(['t1']);
+    expect(allReachable(tree)).toBe(true);
+    expect(tree.descendantsOf(ROOT_ID).length).toBe(tree.map.size - 1);
+  });
+
+  it('a sound tree is left as it is', () => {
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    tree.insert(tab('t1'), 'w');
+    expect(tree.heal()).toBe(0);
+  });
+});
+
+describe('undo keeps every node reachable', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    it(`after random steps (run ${seed})`, () => {
+      let x = seed;
+      const rand = () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const pick = <T>(list: T[]) => list[Math.floor(rand() * list.length)]!;
+      const tree = Tree.empty();
+      let n = 0;
+      const step = () => {
+        const nodes = [...tree.all()].filter((node) => node.id !== ROOT_ID);
+        const windows = nodes.filter((node) => node.type === 'window');
+        const op = rand();
+        if (op < 0.25 || windows.length === 0) {
+          tree.insert(
+            { id: `w${n++}`, type: 'window', chromeWindowId: null, createdAt: 0 },
+            ROOT_ID,
+          );
+        } else if (op < 0.55) {
+          const parent = pick(nodes.filter((node) => node.type !== 'separator'));
+          tree.insert(
+            parent.type === 'window' || rand() < 0.5
+              ? {
+                  id: `t${n++}`,
+                  type: 'tab',
+                  chromeTabId: null,
+                  url: 'u',
+                  title: 't',
+                  pinned: false,
+                  active: false,
+                }
+              : { id: `n${n++}`, type: 'note', text: 'x' },
+            parent.id,
+          );
+        } else if (op < 0.85) {
+          const child = pick(nodes.filter((node) => node.type !== 'window'));
+          const target = pick(windows);
+          if (child && !tree.descendantsOf(child.id).some((d) => d.id === target.id))
+            tree.move(child.id, target.id);
+        } else if (nodes.length > 0) {
+          tree.remove(pick(nodes).id);
+        }
+      };
+      for (let i = 0; i < 10; i++) step();
+      tree.takeChanges();
+      for (let i = 0; i < 5; i++) step();
+      const undo = tree.takeChanges().previous;
+      for (let i = 0; i < 10; i++) step();
+      tree.takeChanges();
+      const before = new Set([...tree.all()].map((node) => node.id));
+      tree.restore(undo);
+      const reachable = new Set([ROOT_ID, ...tree.descendantsOf(ROOT_ID).map((node) => node.id)]);
+      for (const node of tree.all()) expect(reachable.has(node.id)).toBe(true);
+      // Only what the step made goes; everything else is still there.
+      for (const id of before) {
+        if (undo.get(id) === null) continue;
+        expect(tree.get(id)).toBeDefined();
+      }
+    });
+  }
+});

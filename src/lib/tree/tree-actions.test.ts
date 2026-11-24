@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import { TestTree } from './test-tree';
+import {
+  closeOrDeleteMessages,
+  confirmOpenMessages,
+  copyMessages,
+  countsAsOpen,
+  deleteMessages,
+  favoriteMessages,
+  lockChange,
+  mergeMessages,
+  moveMessages,
+  movingIds,
+  openManyMessages,
+  openMessages,
+  saveAndCloseMessages,
+  savedTabCount,
+  worksThrough,
+} from './tree-actions';
+
+/**
+ * open (window 1, open): t1 (open), t2 (saved)
+ * saved (window): t3
+ * locked (window 1, open, locked): t4 (open), t5 (saved)
+ * group g (saved) in saved; note n in saved
+ */
+function sample() {
+  const tree = new TestTree();
+  tree.window('open', { chromeWindowId: 1 });
+  tree.tab('t1', 'open', { chromeTabId: 11 });
+  tree.tab('t2', 'open');
+  tree.window('saved');
+  tree.tab('t3', 'saved');
+  tree.group('g', 'saved');
+  tree.tab('t6', 'g');
+  tree.note('n', 'saved');
+  tree.window('locked', { chromeWindowId: 2, locked: true });
+  tree.tab('t4', 'locked', { chromeTabId: 14 });
+  tree.tab('t5', 'locked');
+  return tree.nodes;
+}
+
+describe('opening', () => {
+  it('opens the saved tabs of a partly open window, or only brings it to the front', () => {
+    const nodes = sample();
+    expect(savedTabCount(nodes, 'open')).toBe(1);
+    expect(openMessages(nodes, 'open', { partialWindow: 'open-all' })).toEqual([
+      { type: 'open-all-tabs', nodeId: 'open' },
+    ]);
+    expect(openMessages(nodes, 'open', { partialWindow: 'focus' })).toEqual([
+      { type: 'activate', nodeId: 'open' },
+    ]);
+  });
+
+  it('only brings a locked window to the front', () => {
+    expect(openMessages(sample(), 'locked', { partialWindow: 'open-all' })).toEqual([
+      { type: 'activate', nodeId: 'locked' },
+    ]);
+  });
+
+  it('restores saved entries, opens a group with saved tabs, sends nothing for a note', () => {
+    const nodes = sample();
+    const options = { partialWindow: 'open-all' as const };
+    expect(openMessages(nodes, 'saved', options)).toEqual([{ type: 'restore', nodeId: 'saved' }]);
+    expect(openMessages(nodes, 'g', options)).toEqual([{ type: 'restore', nodeId: 'g' }]);
+    expect(openMessages(nodes, 'n', options)).toEqual([]);
+  });
+
+  it('shows the first open tab of an open group', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.group('g', 'w', { chromeGroupId: 3 });
+    tree.tab('a', 'g', { chromeTabId: 1 });
+    expect(openMessages(tree.nodes, 'g', { partialWindow: 'open-all' })).toEqual([
+      { type: 'activate', nodeId: 'a' },
+    ]);
+  });
+
+  it('opens only the saved ones among several', () => {
+    expect(openManyMessages(sample(), ['open', 'saved', 't1', 't2', 'n'])).toEqual([
+      { type: 'restore', nodeId: 'saved' },
+      { type: 'restore', nodeId: 't2' },
+    ]);
+  });
+
+  it('does not count a window the browser is closing as open', () => {
+    const tree = new TestTree();
+    const w = tree.window('w', { chromeWindowId: 1, closingSince: 5 });
+    expect(countsAsOpen(w)).toBe(false);
+    expect(openManyMessages(tree.nodes, ['w', 'w'])).toHaveLength(2);
+  });
+});
+
+describe('closing and deleting', () => {
+  it('closes only the open ones', () => {
+    expect(saveAndCloseMessages(sample(), ['open', 'saved', 't1'])).toEqual([
+      { type: 'save-close', nodeId: 'open' },
+      { type: 'save-close', nodeId: 't1' },
+    ]);
+  });
+
+  it('closes open ones and deletes saved ones with the Delete key', () => {
+    expect(closeOrDeleteMessages(sample(), ['t1', 't2'])).toEqual([
+      { type: 'save-close', nodeId: 't1' },
+      { type: 'delete', nodeId: 't2' },
+    ]);
+  });
+
+  it('deletes with or without children, skipping the next tab only when asked', () => {
+    expect(deleteMessages(['a'])).toEqual([{ type: 'delete', nodeId: 'a', withChildren: false }]);
+    expect(deleteMessages(['a'], { withChildren: true, skipNext: true })).toEqual([
+      { type: 'delete', nodeId: 'a', withChildren: true, skipNext: true },
+    ]);
+  });
+
+  it('knows open tabs in a window that works through its tabs', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w');
+    expect(worksThrough(tree.nodes, 'a')).toBe(true);
+    expect(worksThrough(tree.nodes, 'b')).toBe(false);
+    expect(worksThrough(sample(), 't1')).toBe(false);
+  });
+});
+
+describe('arranging', () => {
+  it('merges the windows into the first one', () => {
+    expect(mergeMessages(sample(), ['t1', 'saved', 'open', 'locked'])).toEqual([
+      { type: 'move', nodeId: 'open', targetId: 'saved', position: 'inside' },
+      { type: 'move', nodeId: 'locked', targetId: 'saved', position: 'inside' },
+    ]);
+    expect(mergeMessages(sample(), ['t1'])).toEqual([]);
+  });
+
+  it('leaves out what may not go there and sends moves after the target backwards', () => {
+    const nodes = sample();
+    // A window may not go next to a tab.
+    expect(movingIds(nodes, ['t1', 'saved', 't2'], 't3', 'after')).toEqual(['t2', 't1']);
+    expect(movingIds(nodes, ['t1', 't2'], 't3', 'before')).toEqual(['t1', 't2']);
+    expect(moveMessages(['t2'], 't3', 'after', { reopen: true })).toEqual([
+      { type: 'move', nodeId: 't2', targetId: 't3', position: 'after', reopen: true },
+    ]);
+  });
+
+  it('copies in the same order as it moves', () => {
+    expect(copyMessages(sample(), ['t1', 't2'], 't3', 'after')).toEqual([
+      { type: 'copy', nodeId: 't2', targetId: 't3', position: 'after' },
+      { type: 'copy', nodeId: 't1', targetId: 't3', position: 'after' },
+    ]);
+  });
+});
+
+describe('marks', () => {
+  it('locks windows unless all are locked, and suggests tab by tab for a single one', () => {
+    const nodes = sample();
+    expect(lockChange(nodes, ['open'])).toEqual({
+      message: { type: 'set-locked', nodeIds: ['open'], locked: true },
+      suggestNext: 'open',
+    });
+    expect(lockChange(nodes, ['open', 'locked'])).toEqual({
+      message: { type: 'set-locked', nodeIds: ['open', 'locked'], locked: true },
+    });
+    expect(lockChange(nodes, ['locked'])).toEqual({
+      message: { type: 'set-locked', nodeIds: ['locked'], locked: false },
+    });
+    expect(lockChange(nodes, ['t1'])).toBeUndefined();
+  });
+
+  it('marks favourites unless all are, and ignores what cannot be one', () => {
+    const nodes = sample();
+    expect(favoriteMessages(nodes, ['open', 't1', 'n'])).toEqual([
+      { type: 'set-favorite', nodeIds: ['open', 't1'], favorite: true },
+    ]);
+    const tree = new TestTree();
+    tree.window('w', { favoriteAt: 1 });
+    expect(favoriteMessages(tree.nodes, ['w'])).toEqual([
+      { type: 'set-favorite', nodeIds: ['w'], favorite: false },
+    ]);
+    expect(favoriteMessages(nodes, ['n'])).toEqual([]);
+  });
+});
+
+describe('confirming many to open', () => {
+  it('sends the request again, confirmed, or nothing', () => {
+    const request = { type: 'restore' as const, nodeId: 'w' };
+    expect(confirmOpenMessages(request, true)).toEqual([{ ...request, confirmed: true }]);
+    expect(confirmOpenMessages(request, false)).toEqual([]);
+    expect(confirmOpenMessages(undefined, true)).toEqual([]);
+  });
+});

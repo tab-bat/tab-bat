@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { createBackup, parseBackup } from '../backup';
+import { generateKey } from '../sync/format';
+import { ROOT_ID, type TreeNode } from '../tree/types';
+import {
+  keyForPassphrase,
+  onlyList,
+  openSealedList,
+  sealPrivateLists,
+  sealWithPassphrase,
+} from './sealed-backup';
+
+const nodes: TreeNode[] = [
+  { id: ROOT_ID, type: 'root', children: ['w1', 'w2'] } as TreeNode,
+  {
+    id: 'w1',
+    type: 'window',
+    chromeWindowId: null,
+    createdAt: 0,
+    parentId: ROOT_ID,
+    children: ['t1'],
+    listId: 'a',
+  } as TreeNode,
+  {
+    id: 't1',
+    type: 'tab',
+    chromeTabId: null,
+    url: 'https://open',
+    title: 'Open',
+    parentId: 'w1',
+    children: [],
+  } as unknown as TreeNode,
+  {
+    id: 'w2',
+    type: 'window',
+    chromeWindowId: null,
+    createdAt: 0,
+    parentId: ROOT_ID,
+    children: ['t2'],
+    listId: 'secret',
+  } as TreeNode,
+  {
+    id: 't2',
+    type: 'tab',
+    chromeTabId: null,
+    url: 'https://secret.example',
+    title: 'Secret',
+    parentId: 'w2',
+    children: [],
+  } as unknown as TreeNode,
+];
+const lists = [
+  { id: 'a', name: 'Work' },
+  { id: 'secret', name: 'Diary', private: true },
+];
+
+describe('private lists in backups', () => {
+  it('nothing of a private list is in the clear; its key opens it again', async () => {
+    const { key } = await generateKey();
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, lists),
+      ['secret'],
+      async () => key,
+    );
+    const text = JSON.stringify(sealed);
+    expect(text).not.toContain('secret.example');
+    expect(text).not.toContain('Diary');
+    expect(sealed.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w1', 't1']);
+    expect(sealed.sealed).toHaveLength(1);
+
+    const { key: other } = await generateKey();
+    await expect(openSealedList(sealed, 'secret', other)).rejects.toThrow();
+
+    const opened = await openSealedList(sealed, 'secret', key);
+    expect(opened.sealed).toBeUndefined();
+    expect(opened.nodes.find((n) => n.id === ROOT_ID)?.children).toEqual(['w1', 'w2']);
+    expect(opened.lists).toContainEqual({ id: 'secret', name: 'Diary', private: true });
+  });
+
+  it('without its key a private list is left out, never in the clear', async () => {
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, lists),
+      ['secret'],
+      async () => undefined,
+    );
+    expect(JSON.stringify(sealed)).not.toContain('secret.example');
+    expect(sealed.sealed).toBeUndefined();
+  });
+});
+
+describe('the copy taken along when leaving a private list', () => {
+  it('holds only that list, under a new id, marked private', () => {
+    const copy = onlyList(createBackup(nodes, 1, lists), 'secret', 'new');
+    expect(copy.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    expect(copy.nodes.find((n) => n.id === 'w2')?.listId).toBe('new');
+    expect(copy.lists).toEqual([{ id: 'new', name: 'Diary', private: true }]);
+  });
+
+  it('sealed with a passphrase: nothing in the clear, the passphrase alone opens it', async () => {
+    const copy = onlyList(createBackup(nodes, 1, lists), 'secret', 'new');
+    const sealed = await sealWithPassphrase(copy, 'new', 'correct horse', 100_000);
+    const text = JSON.stringify(sealed);
+    expect(text).not.toContain('secret.example');
+    expect(text).not.toContain('Diary');
+    // As read from the file again.
+    const read = parseBackup(text);
+    const entry = read.sealed![0]!;
+    expect(entry.passphrase?.rounds).toBe(100_000);
+    await expect(
+      openSealedList(read, 'new', (await keyForPassphrase(entry, 'wrong'))!),
+    ).rejects.toThrow();
+    const opened = await openSealedList(
+      read,
+      'new',
+      (await keyForPassphrase(entry, 'correct horse'))!,
+    );
+    expect(opened.nodes.map((n) => n.id)).toContain('t2');
+    expect(opened.lists).toContainEqual({ id: 'new', name: 'Diary', private: true });
+  });
+
+  it('a file asking for too few or too many rounds is not taken for one with a passphrase', () => {
+    const file = (rounds: number) =>
+      JSON.stringify({
+        ...createBackup(nodes, 1, lists),
+        sealed: [{ listId: 'x', data: '{}', passphrase: { salt: 'AA==', rounds } }],
+      });
+    expect(parseBackup(file(1000)).sealed![0]!.passphrase).toBeUndefined();
+    expect(parseBackup(file(1e9)).sealed![0]!.passphrase).toBeUndefined();
+    expect(parseBackup(file(600_000)).sealed![0]!.passphrase).toEqual({
+      salt: 'AA==',
+      rounds: 600_000,
+    });
+  });
+});

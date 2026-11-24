@@ -1,0 +1,365 @@
+/**
+ * Setting up a place with the one key of this computer (0.28.1): which key counts,
+ * when the place gets this computer's key check, and when this computer's own old files
+ * go aside. Taken out of the settings page so that it can be tested; the page keeps the
+ * fields, the messages and saving the key on this computer.
+ *
+ * The layout of a place (0.35.2):
+ *
+ *     <folder>/keycheck.json              when encrypted
+ *     <folder>/settings.json              the shared settings
+ *     <folder>/lists/<list>/…             events/<device>/…, snapshots/<device>.json
+ *     <folder>/devices/<device>.json      a note per device
+ *     <folder>/backups/<device>/…         a backup a day per device
+ *     <folder>/_join/…                    joining with a confirmation
+ *     <folder>/<device>/…                 before 0.35.2: a device's own folder
+ */
+import { t } from '../i18n';
+import {
+  generateKey,
+  keyFromCode,
+  keyFromPassphrase,
+  keyMatches,
+  makeKeyCheck,
+  fromBase64,
+  type KeyCheck,
+} from './format';
+import type { SyncStore } from './store';
+
+export const KEY_CHECK = 'keycheck.json';
+/**
+ * Where this device's own files go that were written with another key. The background and
+ * the lists never look into `_` folders.
+ */
+export const ASIDE_FOLDER = '_removed';
+/** How long what was put aside stays: long enough to notice a mistake. */
+export const ASIDE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Of the folders put aside (`<device>--<time>`), those older than `ASIDE_KEEP_MS`. */
+export function staleAside(names: readonly string[], now: number): string[] {
+  return names.filter((name) => {
+    const at = Number(/--(\d+)$/.exec(name)?.[1]);
+    return Number.isFinite(at) && now - at > ASIDE_KEEP_MS;
+  });
+}
+
+export type Encryption = 'none' | 'key' | 'passphrase';
+
+/** How a key is made, for an encryption setting. */
+export const kindOf = (encryption: Encryption): KeyCheck['kind'] =>
+  encryption === 'key' ? 'code' : 'passphrase';
+
+/** A key check read from a place or this computer; undefined if it is none. */
+export function parseKeyCheck(text: string | undefined): KeyCheck | undefined {
+  if (!text) return undefined;
+  try {
+    const value = JSON.parse(text) as Partial<KeyCheck> | null;
+    return value && typeof value === 'object' && typeof value.check === 'string'
+      ? (value as KeyCheck)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the user typed for a key: a recovery code, or a passphrase (twice for a new one). */
+export interface EnteredKey {
+  code: string;
+  passphrase: string;
+  passphraseAgain: string;
+}
+
+export type EnteredResult =
+  | {
+      key: CryptoKey;
+      /** A new recovery code, shown once to be copied. */
+      newCode?: string;
+      /** The salt of a new passphrase, for its key check. */
+      salt?: Uint8Array<ArrayBuffer>;
+    }
+  | { error: string };
+
+/**
+ * The key from what was typed, for a place with or without a key check: a new place
+ * gets a new key (or the typed code, or a new passphrase); one with a check needs the key
+ * that fits it.
+ */
+export async function keyFromEntry(
+  check: KeyCheck | undefined,
+  encryption: 'key' | 'passphrase',
+  entered: EnteredKey,
+): Promise<EnteredResult> {
+  if (check && check.kind !== kindOf(encryption)) {
+    return { error: check.kind === 'code' ? t.options.syncUsesCode : t.options.syncUsesPassphrase };
+  }
+  if (encryption === 'key') {
+    if (!check && entered.code.trim()) {
+      const typed = await keyFromCode(entered.code);
+      return typed ? { key: typed } : { error: t.options.syncWrongKey };
+    }
+    if (!check) {
+      const generated = await generateKey();
+      return { key: generated.key, newCode: generated.code };
+    }
+    const key = await keyFromCode(entered.code);
+    if (!key || !(await keyMatches(key, check))) return { error: t.options.syncKeyNeeded };
+    return { key };
+  }
+  if (!check) {
+    if (entered.passphrase.length < 8) return { error: t.options.syncPassphraseShort };
+    if (entered.passphrase !== entered.passphraseAgain) {
+      return { error: t.options.syncPassphraseDiffers };
+    }
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    return { key: await keyFromPassphrase(entered.passphrase, salt), salt };
+  }
+  if (!entered.passphrase) return { error: t.options.syncKeyNeeded };
+  const key = await keyFromPassphrase(
+    entered.passphrase,
+    fromBase64(check.salt ?? ''),
+    check.rounds,
+  );
+  if (!(await keyMatches(key, check))) return { error: t.options.syncWrongKey };
+  return { key };
+}
+
+/**
+ * Whether a place holds nothing but this computer's own files, so that it may take this
+ * computer's key (its old files go aside). Shared files count as own: the key check and
+ * the settings. Folders starting with `_` (joining, files set aside) are left out, and so
+ * is this device's folder from before 0.35.2. `devices/` and `backups/` count only if they
+ * hold nothing but this device's; `lists/` only if no list is in it. An unknown folder is
+ * not own: better to ask for the key than to make another device's files unreadable.
+ */
+export async function onlyOwnFiles(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+): Promise<boolean> {
+  const own = machineId ?? '';
+  for (const entry of await store.list(folder)) {
+    if (!entry.folder || entry.name.startsWith('_')) continue;
+    if (own && entry.name === own) continue;
+    const path = `${folder}/${entry.name}`;
+    if (entry.name === 'devices') {
+      const notes = await store.list(path);
+      if (!notes.every((note) => !note.folder && own && note.name === `${own}.json`)) {
+        return false;
+      }
+    } else if (entry.name === 'backups') {
+      const devices = await store.list(path);
+      if (!devices.every((device) => own && device.name === own)) return false;
+    } else if (entry.name === 'lists') {
+      // Lists are shared: a list there, even one only this device wrote, is never taken
+      // over with another key. Its description would no longer open, and the lists here
+      // could take that for a deletion. The key is asked for instead.
+      if ((await store.list(path)).some((list) => list.folder)) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * This device's own files in a place, written with another key, go aside into
+ * `_removed/<device>--<time>/`: everything but the key check and the `_` folders (only
+ * called where `onlyOwnFiles` holds). What was put aside more than 30 days ago goes then,
+ * in both the new and the old folder. Returns where they went, or undefined if there was
+ * nothing to move.
+ */
+export async function moveOwnAside(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+  now: number,
+): Promise<string | undefined> {
+  const entries = (await store.list(folder)).filter(
+    (entry) => entry.name !== KEY_CHECK && !(entry.folder && entry.name.startsWith('_')),
+  );
+  if (entries.length === 0) return undefined;
+  const aside = `${folder}/${ASIDE_FOLDER}/${machineId || 'device'}--${now}`;
+  await store.makeFolders(aside);
+  for (const entry of entries) {
+    await store.move(`${folder}/${entry.name}`, `${aside}/${entry.name}`);
+  }
+  const kept = await store.list(`${folder}/${ASIDE_FOLDER}`).catch(() => []);
+  for (const old of staleAside(
+    kept.filter((entry) => entry.folder).map((entry) => entry.name),
+    now,
+  )) {
+    await store.delete(`${folder}/${ASIDE_FOLDER}/${old}`).catch(() => undefined);
+  }
+  return aside;
+}
+
+export interface ConnectOptions {
+  /** The folder in the place (`Tab-Bat` unless set otherwise). */
+  folder: string;
+  encryption: Encryption;
+  machineId: string | null | undefined;
+  /** The key on this computer, unless a new one is to be entered. */
+  stored?: CryptoKey;
+  /** Its key check (from this computer, or from another place it fits, see below). */
+  storedCheck?: string;
+  entered: EnteredKey;
+  now?: number;
+}
+
+export type ConnectResult =
+  /** Without encryption: no key is used. */
+  | { status: 'plain' }
+  | {
+      status: 'ready';
+      key: CryptoKey;
+      /** The key check that now counts, to keep on this computer. */
+      checkText: string | undefined;
+      /** Whether the key differs from the one on this computer (the other places follow). */
+      changed: boolean;
+      newCode?: string;
+      /** Where this computer's old files went, if they were moved aside. */
+      movedAside?: string;
+    }
+  | {
+      status: 'needs-key';
+      /** Why the typed key did not do (shown to the user). */
+      error?: string;
+      /** The place's key check: another computer can confirm this one instead. */
+      placeCheck?: string;
+    };
+
+/**
+ * Sets up a place with the one key of this computer (0.28.1): a new place gets it (and its
+ * key check); a place with a key check needs the key that fits it. A place that holds only
+ * this computer's own files takes this computer's key; those files move aside. Writes only
+ * into the place; saving the key here is up to the caller.
+ */
+export async function connectTarget(
+  store: SyncStore,
+  options: ConnectOptions,
+): Promise<ConnectResult> {
+  const { folder, encryption, stored, storedCheck: storedCheckText } = options;
+  await store.makeFolders(folder);
+  if (encryption === 'none') return { status: 'plain' };
+  const path = `${folder}/${KEY_CHECK}`;
+  const text = await store.get(path);
+  const check = parseKeyCheck(text);
+  const storedCheck = parseKeyCheck(storedCheckText);
+  const storedFits =
+    stored !== undefined &&
+    storedCheck !== undefined &&
+    storedCheck.kind === kindOf(encryption) &&
+    (await keyMatches(stored, storedCheck));
+  if (storedFits && (!check || (await keyMatches(stored, check)))) {
+    if (!check) await store.put(path, storedCheckText!);
+    return {
+      status: 'ready',
+      key: stored,
+      checkText: check ? text : storedCheckText,
+      changed: false,
+    };
+  }
+  if (storedFits && check && (await onlyOwnFiles(store, folder, options.machineId))) {
+    const movedAside = await moveOwnAside(
+      store,
+      folder,
+      options.machineId,
+      options.now ?? Date.now(),
+    );
+    await store.put(path, storedCheckText!);
+    return {
+      status: 'ready',
+      key: stored,
+      checkText: storedCheckText,
+      changed: false,
+      ...(movedAside ? { movedAside } : {}),
+    };
+  }
+  const entry = await keyFromEntry(check, encryption, options.entered);
+  if ('error' in entry) {
+    return {
+      status: 'needs-key',
+      error: entry.error,
+      ...(check && text ? { placeCheck: text } : {}),
+    };
+  }
+  let checkText = text;
+  if (!check) {
+    checkText = JSON.stringify(await makeKeyCheck(entry.key, kindOf(encryption), entry.salt));
+    await store.put(path, checkText);
+  }
+  return {
+    status: 'ready',
+    key: entry.key,
+    checkText,
+    changed: entry.key !== stored,
+    ...(entry.newCode ? { newCode: entry.newCode } : {}),
+  };
+}
+
+/** Another place set up before, opened when it is needed (it may not be reachable). */
+export interface OtherPlace<T extends string = string> {
+  target: T;
+  store: () => Promise<SyncStore | undefined>;
+}
+
+/**
+ * Set up before 0.28.1, the key check was not kept on this computer: it is taken from a
+ * place already connected, if it fits the key here.
+ */
+export async function checkFromPlaces(
+  key: CryptoKey,
+  places: readonly OtherPlace[],
+  folder: string,
+): Promise<string | undefined> {
+  for (const place of places) {
+    try {
+      const store = await place.store();
+      const text = await store?.get(`${folder}/${KEY_CHECK}`);
+      const check = parseKeyCheck(text);
+      if (text && check && (await keyMatches(key, check))) return text;
+    } catch {
+      // Not reachable right now: the key cannot be checked against it.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * After the key changed, the other connected places follow: one with only this
+ * computer's files gets the new key check (its old files move aside); one that holds
+ * other computers' files with another key is left as it is and returned, to be reported.
+ * A place without a key check gets it.
+ */
+export async function rekeyTargets<T extends string>(
+  key: CryptoKey,
+  checkText: string,
+  places: readonly OtherPlace<T>[],
+  {
+    folder,
+    machineId,
+    now,
+  }: { folder: string; machineId: string | null | undefined; now?: number },
+): Promise<T[]> {
+  const otherKey: T[] = [];
+  for (const place of places) {
+    try {
+      const store = await place.store();
+      if (!store) continue;
+      const path = `${folder}/${KEY_CHECK}`;
+      const text = await store.get(path);
+      const check = parseKeyCheck(text);
+      if (check && (await keyMatches(key, check))) continue;
+      const own = await onlyOwnFiles(store, folder, machineId);
+      if (text && !own) {
+        otherKey.push(place.target);
+        continue;
+      }
+      if (own) await moveOwnAside(store, folder, machineId, now ?? Date.now());
+      await store.put(path, checkText);
+    } catch {
+      // Not reachable right now; it shows its error in the next round.
+    }
+  }
+  return otherKey;
+}

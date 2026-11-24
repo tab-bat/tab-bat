@@ -1,0 +1,466 @@
+// Flow 4: two profiles (two devices) against the Tab-Bat server from `server/`, on
+// this computer with a test token and its database in a temp folder. Changes, deleting and
+// renaming arrive on the other device; a private list does not reach the device without its
+// key nor the server in the clear, and arrives after joining. B reaches the server through a
+// line that can be slowed down, to park or leave a list in the middle of a round; A
+// gets back an old sync record after sending, as if it had died before saving it.
+//
+// Not with a local folder: Chrome's folder picker cannot be answered headless.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import {
+  backupOf,
+  descendants,
+  extensionCopy,
+  launch,
+  pageServer,
+  readable,
+  removeTempDirs,
+  sleep,
+  slowProxy,
+  tabBatServer,
+  tempDir,
+  waitFor,
+} from './lib.mjs';
+
+let pages;
+let server;
+let line;
+let a;
+let b;
+const secret = `secret${randomBytes(6).toString('hex')}`;
+
+async function device(name, url) {
+  // Access to the server without the browser's question (the click in the settings).
+  const s = await launch({
+    profile: tempDir(`profile-${name}`),
+    extension: extensionCopy({ hosts: ['http://127.0.0.1/*'] }),
+  });
+  await s.setStorage({
+    sync: {
+      target: 'off',
+      url: '',
+      user: '',
+      password: '',
+      folder: 'Tab-Bat',
+      machineName: name,
+      encryption: 'none',
+    },
+    rooms: { server: { url, token: server.token, enabled: true } },
+  });
+  s.name = name;
+  return s;
+}
+
+before(async () => {
+  pages = await pageServer();
+  server = await tabBatServer();
+  line = await slowProxy(server.url);
+  a = await device('Device A', server.url);
+  b = await device('Device B', line.url);
+});
+after(async () => {
+  await a?.close();
+  await b?.close();
+  await line?.close();
+  await server?.stop();
+  await pages?.close();
+  removeTempDirs();
+});
+
+/** Sync rounds on both devices until `check` holds on the given one. */
+async function arrives(on, check, timeout = 20000) {
+  return waitFor(
+    async () => {
+      await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
+      await sleep(400);
+      return check(await on.nodes());
+    },
+    { timeout, every: 600 },
+  );
+}
+
+/**
+ * A list from elsewhere comes read only (passive); switched on here as in the settings.
+ * Waits until the device knows it.
+ */
+async function activate(s, listId) {
+  const known = await waitFor(
+    async () => {
+      await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
+      await sleep(400);
+      return ((await s.storage('lists')).lists ?? []).some((l) => l.id === listId);
+    },
+    { timeout: 20000, every: 600 },
+  );
+  assert.ok(known, `${s.name} knows the list ${listId}`);
+  const { listStatus = {} } = await s.storage('listStatus');
+  await s.setStorage({ listStatus: { ...listStatus, [listId]: 'active' } });
+}
+
+const windowNamed = (nodes, name) => nodes.find((n) => n.type === 'window' && n.name === name);
+const tabsBelow = (nodes, id) =>
+  descendants(nodes, id)
+    .filter((n) => n.type === 'tab')
+    .map((n) => n.url);
+/** What the server keeps (its SQLite file and the log beside it), unpacked. */
+const serverText = () =>
+  readable(
+    ['', '-wal']
+      .filter((end) => existsSync(server.data + end))
+      .map((end) => readFileSync(server.data + end).toString('latin1'))
+      .join(' '),
+  );
+
+test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) => {
+  const urls = [1, 2, 3].map((i) => pages.url(`shared-${i}`));
+  await a.send({
+    type: 'import',
+    data: backupOf([
+      { id: 'w', name: 'Shared', tabs: urls.map((url, i) => ({ id: `t${i}`, url })) },
+    ]),
+  });
+  await waitFor(async () => windowNamed(await a.nodes(), 'Shared'));
+
+  await t.test('a new window arrives on the other device', async () => {
+    // A's first list gets an id of its own at the first round.
+    const lists = await waitFor(async () => {
+      await a.send({ type: 'sync-now' });
+      await sleep(300);
+      const now = (await a.storage('lists')).lists;
+      return now && !now.some((l) => l.id === 'main') ? now : undefined;
+    });
+    assert.ok(lists, 'the first list of A has an id of its own');
+    await activate(b, lists[0].id);
+    const got = await arrives(b, (nodes) => windowNamed(nodes, 'Shared'));
+    assert.ok(
+      got,
+      `arrived (status B: ${JSON.stringify((await b.storage('syncStatus')).syncStatus)})`,
+    );
+    assert.deepEqual(tabsBelow(await b.nodes(), got.id), urls);
+  });
+
+  await t.test('a change arrives: note inserted, tab moved', async () => {
+    const nodes = await a.nodes();
+    const win = windowNamed(nodes, 'Shared');
+    await a.send({
+      type: 'insert',
+      node: { id: crypto.randomUUID(), type: 'note', text: 'Note from A' },
+      parentId: win.id,
+      index: 0,
+    });
+    const first = nodes.find((n) => n.type === 'tab' && n.url === urls[0]);
+    const last = nodes.find((n) => n.type === 'tab' && n.url === urls[2]);
+    await a.send({ type: 'move', nodeId: first.id, targetId: last.id, position: 'after' });
+    const got = await arrives(b, (nodes) => {
+      const w = windowNamed(nodes, 'Shared');
+      return w &&
+        descendants(nodes, w.id).some((n) => n.type === 'note' && n.text === 'Note from A') &&
+        tabsBelow(nodes, w.id).join() === [urls[1], urls[2], urls[0]].join()
+        ? w
+        : undefined;
+    });
+    assert.ok(got, 'note and new order on B');
+  });
+
+  await t.test('renaming arrives', async () => {
+    const win = windowNamed(await a.nodes(), 'Shared');
+    await a.send({ type: 'rename', nodeId: win.id, name: 'Renamed' });
+    assert.ok(
+      await arrives(b, (nodes) => windowNamed(nodes, 'Renamed') && !windowNamed(nodes, 'Shared')),
+    );
+  });
+
+  await t.test('deleting arrives (from B to A)', async () => {
+    const nodes = await b.nodes();
+    const tab = nodes.find((n) => n.type === 'tab' && n.url === urls[1]);
+    await b.send({ type: 'delete', nodeId: tab.id });
+    const got = await arrives(a, (nodes) => {
+      const w = windowNamed(nodes, 'Renamed');
+      return w && !tabsBelow(nodes, w.id).includes(urls[1]) ? w : undefined;
+    });
+    assert.ok(got, 'the tab is gone on A, too');
+    assert.deepEqual(tabsBelow(await a.nodes(), got.id), [urls[2], urls[0]]);
+  });
+
+  await t.test('renaming a list arrives', async () => {
+    const lists = (await a.storage('lists')).lists;
+    const own = lists[0];
+    await a.setStorage({
+      lists: lists.map((l) =>
+        l.id === own.id ? { ...l, name: 'List of A', updatedAt: Date.now() } : l,
+      ),
+    });
+    const got = await waitFor(
+      async () => {
+        await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
+        await sleep(400);
+        return ((await b.storage('lists')).lists ?? []).find(
+          (l) => l.id === own.id && l.name === 'List of A',
+        );
+      },
+      { timeout: 20000, every: 600 },
+    );
+    assert.ok(
+      got,
+      `on B the list has that name (B: ${JSON.stringify((await b.storage('lists')).lists)})`,
+    );
+  });
+
+  const listOfA = (await a.storage('lists')).lists[0].id;
+  /** A's window as it is now: its tabs and the note; it must stay so on A. */
+  const contentOnA = async () => {
+    const nodes = await a.nodes();
+    const w = windowNamed(nodes, 'Renamed');
+    return w ? descendants(nodes, w.id).map((n) => n.url ?? n.text) : [];
+  };
+
+  await t.test('list unloaded on B in the middle of a round deletes nothing on A', async () => {
+    const before = await contentOnA();
+    assert.ok(before.length >= 3, `A has the window with content (${before.join(', ')})`);
+    for (const offset of [300, 1500, 3500]) {
+      line.state.delay = 1200;
+      const start = line.state.requests;
+      await b.send({ type: 'sync-now' });
+      await sleep(offset);
+      const inRound = line.state.requests > start;
+      const { listStatus = {} } = await b.storage('listStatus');
+      await b.setStorage({ listStatus: { ...listStatus, [listOfA]: 'unloaded' } });
+      await sleep(9000);
+      line.state.delay = 0;
+      t.diagnostic(
+        `unloaded after ${offset} ms, round running: ${inRound}, requests: ${line.state.requests - start}`,
+      );
+      await arrives(a, async () => false, 3000);
+      assert.deepEqual(
+        await contentOnA(),
+        before,
+        `after unloading at ${offset} ms everything is there on A`,
+      );
+      assert.ok(!windowNamed(await b.nodes(), 'Renamed'), 'unloaded on B');
+      await activate(b, listOfA);
+      assert.ok(await arrives(b, (nodes) => windowNamed(nodes, 'Renamed')), 'loaded again on B');
+    }
+  });
+
+  await t.test('A dies after sending, before saving: the next change arrives', async () => {
+    const quiet = await a.quiet();
+    // The record of A's list as it is now: the state "before saving".
+    const kept = await quiet.evaluate(
+      (id) =>
+        new Promise((resolve, reject) => {
+          const r = indexedDB.open('tab-bat-lists');
+          r.onerror = () => reject(r.error);
+          r.onsuccess = () => {
+            const q = r.result.transaction('records').objectStore('records').get(id);
+            q.onsuccess = () => {
+              window.__old = q.result;
+              r.result.close();
+              resolve(Boolean(q.result));
+            };
+          };
+        }),
+      listOfA,
+    );
+    assert.ok(kept, 'A has a record of the list');
+    const win = windowNamed(await a.nodes(), 'Renamed');
+    await a.send({
+      type: 'insert',
+      node: { id: crypto.randomUUID(), type: 'note', text: 'note one' },
+      parentId: win.id,
+    });
+    const one = await arrives(b, (nodes) =>
+      nodes.some((n) => n.type === 'note' && n.text === 'note one'),
+    );
+    assert.ok(one, '"note one" is on B');
+    // The worker dies; on disk the record from before the pack it sent.
+    await a.closeViews();
+    assert.ok(await a.stopWorker(), 'background of A stopped');
+    const restored = await quiet.evaluate(
+      (id) =>
+        new Promise((resolve, reject) => {
+          const r = indexedDB.open('tab-bat-lists');
+          r.onerror = () => reject(r.error);
+          r.onsuccess = () => {
+            const tx = r.result.transaction('records', 'readwrite');
+            tx.objectStore('records').put(window.__old, id);
+            tx.oncomplete = () => {
+              r.result.close();
+              resolve(true);
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      listOfA,
+    );
+    assert.ok(restored);
+    await a.send({
+      type: 'insert',
+      node: { id: crypto.randomUUID(), type: 'note', text: 'note two' },
+      parentId: win.id,
+    });
+    const two = await arrives(
+      b,
+      (nodes) => nodes.some((n) => n.type === 'note' && n.text === 'note two'),
+      30000,
+    );
+    assert.ok(two, '"note two" arrives on B');
+    const onA = await a.nodes();
+    assert.ok(
+      ['note one', 'note two'].every((text) =>
+        onA.some((n) => n.type === 'note' && n.text === text),
+      ),
+      'A has both',
+    );
+    assert.ok(
+      (await b.nodes()).some((n) => n.type === 'note' && n.text === 'note one'),
+      'B still has "note one"',
+    );
+  });
+
+  const list = crypto.randomUUID();
+  const secretUrls = [1, 2].map((i) => pages.url(`${secret}-${i}`));
+
+  await t.test(
+    'private list: B does not see its content, the server does not have it in the clear',
+    async () => {
+      const lists = (await a.storage('lists')).lists;
+      await a.setStorage({ lists: [...lists, { id: list, name: 'Secret list' }] });
+      await sleep(500);
+      await a.ask({ type: 'lists-private', listId: list, private: true });
+      await a.send({
+        type: 'import',
+        target: list,
+        data: backupOf([
+          {
+            id: 'p',
+            name: 'Secret window',
+            tabs: secretUrls.map((url, i) => ({ id: `p${i}`, url })),
+          },
+        ]),
+      });
+      await waitFor(async () => windowNamed(await a.nodes(), 'Secret window'));
+      // Rounds until B knows the list (locked) and has nothing of it.
+      const known = await waitFor(
+        async () => {
+          await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
+          await sleep(400);
+          return ((await b.storage('lists')).lists ?? []).some((l) => l.id === list);
+        },
+        { timeout: 6000, every: 600 },
+      );
+      t.diagnostic(`B knows the private list: ${Boolean(known)}`);
+      assert.ok(!JSON.stringify(await b.nodes()).includes(secret), "not in B's tree");
+      assert.ok(
+        !Object.values(await b.allIndexedDb()).some((v) => readable(v).includes(secret)),
+        "nowhere in B's databases",
+      );
+      assert.ok(
+        serverText().includes('shared-1'),
+        'the server has the public list readable (without a key)',
+      );
+      assert.ok(!serverText().includes(secret), 'the private list not');
+    },
+  );
+
+  await t.test('joining: B asks, A checks and approves, then B has the list', async () => {
+    await b.ask({ type: 'lists-join', code: `TBL-${list}` });
+    const request = await waitFor(
+      async () => {
+        await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
+        await sleep(400);
+        return ((await a.storage('listRequests')).listRequests ?? []).find(
+          (r) => r.listId === list,
+        );
+      },
+      { timeout: 20000, every: 600 },
+    );
+    assert.ok(request, 'A sees the request');
+    await a.ask({ type: 'lists-join-check', id: request.id });
+    const codes = await waitFor(
+      async () => {
+        await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
+        await sleep(400);
+        const mine = ((await a.storage('listRequests')).listRequests ?? []).find(
+          (r) => r.id === request.id,
+        );
+        const theirs = ((await b.storage('listJoins')).listJoins ?? []).find(
+          (j) => j.listId === list,
+        );
+        return mine?.code && theirs?.code ? { mine: mine.code, theirs: theirs.code } : undefined;
+      },
+      { timeout: 20000, every: 600 },
+    );
+    assert.ok(codes, 'both show a code');
+    assert.equal(codes.mine, codes.theirs, 'the same code on both devices');
+    await a.ask({ type: 'lists-join-approve', id: request.id });
+    await activate(b, list);
+    const got = await arrives(b, (nodes) => windowNamed(nodes, 'Secret window'), 30000);
+    assert.ok(got, 'B has the window of the private list');
+    assert.deepEqual(tabsBelow(await b.nodes(), got.id), secretUrls);
+    assert.ok(!serverText().includes(secret), 'still not in the clear on the server');
+  });
+
+  await t.test('a change in the private list arrives after joining (from B to A)', async () => {
+    const win = windowNamed(await b.nodes(), 'Secret window');
+    await b.send({ type: 'rename', nodeId: win.id, name: 'Secret renamed' });
+    assert.ok(await arrives(a, (nodes) => windowNamed(nodes, 'Secret renamed')));
+  });
+
+  await t.test('private list left on B in the middle of a round deletes nothing on A', async () => {
+    const content = async (s) => {
+      const nodes = await s.nodes();
+      const w = windowNamed(nodes, 'Secret renamed');
+      return w ? descendants(nodes, w.id).map((n) => n.url) : [];
+    };
+    const before = await content(a);
+    assert.deepEqual(before, secretUrls);
+    line.state.delay = 1200;
+    await b.send({ type: 'sync-now' });
+    await sleep(1500);
+    await b.ask({ type: 'lists-leave', listId: list });
+    await sleep(9000);
+    line.state.delay = 0;
+    await arrives(a, async () => false, 3000);
+    assert.deepEqual(await content(a), before, 'everything is there on A');
+    assert.ok(
+      !((await b.storage('lists')).lists ?? []).some((l) => l.id === list),
+      'B has left the list',
+    );
+    const records = await b.run(
+      () =>
+        new Promise((resolve) => {
+          const r = indexedDB.open('tab-bat-lists');
+          r.onsuccess = () => {
+            const q = r.result.transaction('records').objectStore('records').getAllKeys();
+            q.onsuccess = () => {
+              r.result.close();
+              resolve(q.result);
+            };
+          };
+        }),
+    );
+    assert.ok(!records.includes(list), 'no record of the left list on B');
+    assert.ok(
+      !Object.values(await b.allIndexedDb()).some((v) => readable(v).includes(secret)),
+      "nothing of it in B's databases",
+    );
+  });
+
+  await t.test('deleting a whole window arrives', async () => {
+    const win = windowNamed(await a.nodes(), 'Renamed');
+    await a.send({ type: 'delete', nodeId: win.id });
+    assert.ok(
+      await arrives(
+        b,
+        (nodes) =>
+          !windowNamed(nodes, 'Renamed') &&
+          !nodes.some((n) => n.type === 'tab' && n.url === urls[0]),
+      ),
+    );
+  });
+
+  assert.deepEqual([...a.errors, ...b.errors], []);
+});

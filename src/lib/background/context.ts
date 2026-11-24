@@ -1,0 +1,109 @@
+/**
+ * What the parts of the background share: the tree and its database once loaded, what
+ * the settings say, and what Tab-Bat itself is doing to the browser right now (so that the
+ * events it causes are not taken for the user's). `startTracker` makes one and wires the
+ * browser's events to the parts; a test makes one with fakes.
+ */
+import type { ToViewMessage } from '../messages';
+import type { PrivateCloseMode } from '../private-windows';
+import type { MoveIntoSavedMode } from '../settings';
+import type { TreeStore } from '../storage/db';
+import type { BrowserWindow, TreeSync } from '../tree/sync';
+import type { NodeId } from '../tree/types';
+import type { Commit } from './commit';
+import type { ListsController } from './lists-controller';
+import type { RemoteTree, SyncEngine } from './sync-engine';
+
+export interface BackgroundState {
+  /** The tree with its sync, and its database: there once the start loaded them. */
+  sync: TreeSync;
+  store: TreeStore;
+  /** Sync with the other computers; set up once the tree is loaded. */
+  syncEngine?: SyncEngine;
+  /** Tabs Tab-Bat moved itself, so that they do not pull their own tabs along again. */
+  following: Set<number>;
+  /** The tab in front per window, as the browser said last: where Ctrl+T came from. */
+  inFront: Map<number, number>;
+  /** The tab Tab-Bat is opening a new tab below right now (Chrome leaves out the opener). */
+  openingBelow?: number;
+  /** Whether Tab-Bat is opening a tab at the end of a window right now: it stays there. */
+  openingAtEnd: boolean;
+  /** While the browser follows the room: new tabs are not placed as if opened here. */
+  mirroring: boolean;
+  /** Saved tabs Tab-Bat is opening right now: they are not placed as if opened here. */
+  openingSaved: number;
+  /** Tabs Tab-Bat closes itself (the sync, private windows): they open no next tab. */
+  quietTabs: Set<number>;
+  /** Windows that close because their tabs went into a saved window, with their nodes. */
+  movedAway: Map<number, NodeId>;
+  /** The browser window in front, as the browser said last. */
+  focusedWindowId?: number;
+  /** The active tab the views were told of last. */
+  reportedActiveTab?: string;
+  /** Members of a room: windows open on the others, as last read. */
+  openOnOthers: Map<NodeId, string[]>;
+  /** From the settings. */
+  moveIntoSaved: MoveIntoSavedMode;
+  arrangeTabStrip: boolean;
+  newTabBelow: boolean;
+  /** Open windows of a room follow the tab in front elsewhere. */
+  mirrorActive: boolean;
+  /** From how many tabs opening at once the view asks first. */
+  openWarning: number;
+  privateClose: PrivateCloseMode;
+}
+
+/** A fresh state, before the start: nothing loaded, the settings' defaults. */
+export function newState(
+  defaults: Pick<BackgroundState, 'moveIntoSaved' | 'openWarning'>,
+): BackgroundState {
+  return {
+    sync: undefined as unknown as TreeSync,
+    store: undefined as unknown as TreeStore,
+    following: new Set(),
+    inFront: new Map(),
+    openingAtEnd: false,
+    mirroring: false,
+    openingSaved: 0,
+    quietTabs: new Set(),
+    movedAway: new Map(),
+    openOnOthers: new Map(),
+    arrangeTabStrip: false,
+    newTabBelow: false,
+    mirrorActive: false,
+    privateClose: 'discard',
+    ...defaults,
+  };
+}
+
+/** How the parts read the browser's windows. */
+export interface WindowReader {
+  /** One window with its tabs, or undefined if it is gone or not tracked. */
+  window(windowId: number): Promise<BrowserWindow | undefined>;
+  /** All tracked windows. */
+  allWindows(): Promise<BrowserWindow[]>;
+}
+
+export interface Background {
+  state: BackgroundState;
+  commit: Commit;
+  lists: ListsController;
+  read: WindowReader;
+  log(kind: string, data?: Record<string, unknown>): void;
+  notify(message: string, options?: { transient?: boolean }): void;
+  broadcast(message: ToViewMessage): void;
+  /** For the tree window only; waits for it while it opens. */
+  toTreeWindow(message: ToViewMessage): void;
+  /** Brings the tree window up (opens it if needed). */
+  showTreeWindow(): Promise<unknown>;
+  /** The other computers, the read-only lists. */
+  allRemotes(): RemoteTree[];
+  /** Which browser window each open window node is linked to, for the log. */
+  windowLinks(): Record<string, number>;
+}
+
+/**
+ * How long a closed window waits before it is really treated as closed by the user.
+ * When the browser shuts down, it ends the extension well within this time.
+ */
+export const WINDOW_CLOSE_GRACE_MS = 2000;

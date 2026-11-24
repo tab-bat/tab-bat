@@ -1,0 +1,490 @@
+/**
+ * What the tree views ask of the background (out of the tracker): a table from each
+ * message's type to its handler. A handler that returns an `Undoable` makes a step that undo
+ * can take back. Requests that would open many tabs at once are asked about first.
+ */
+import { type Undoable } from './commit';
+import { nextTab } from '../tree/next-tab';
+import { droppedTabsToOpen } from '../tree/dropped-links';
+import { browser, type Browser } from 'wxt/browser';
+import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
+import { t } from '../i18n';
+import { type DiagnosticsFile } from '../diagnostics';
+import { windowOf } from '../tree/rules';
+import { listAt, topLevelIn } from '../tree/lists';
+import { PRIVATE_LIST, type ListId, ROOT_ID, type TabNode, type WindowNode } from '../tree/types';
+import { nextOnCloseKnownSetting } from '../settings';
+import { ignoreGone } from './browser-io';
+import type { createBrowserActions } from './browser-actions';
+import type { Background } from './context';
+import type { createPrivateWindowsController } from './private-windows-controller';
+
+type ViewHandler<M extends FromViewMessage> = (
+  message: M,
+  port: Browser.runtime.Port,
+) => Promise<Undoable | void> | Undoable | void;
+
+/** One handler for each type of message. */
+type ViewHandlers = {
+  [K in FromViewMessage['type']]: ViewHandler<Extract<FromViewMessage, { type: K }>>;
+};
+
+export interface ViewMessageDeps {
+  actions: ReturnType<typeof createBrowserActions>;
+  privateWindows: ReturnType<typeof createPrivateWindowsController>;
+  /** The diagnostic log with the tree as it is now. */
+  diagnosticsFile: () => DiagnosticsFile;
+}
+
+export function createViewMessages(
+  bg: Background,
+  { actions, privateWindows, diagnosticsFile }: ViewMessageDeps,
+) {
+  const { state, commit, log, notify, toTreeWindow } = bg;
+  const {
+    openTabBelow,
+    reportActiveTab,
+    newWindow,
+    groupTabs,
+    applyGroups,
+    updateBrowserGroup,
+    crossesPrivate,
+    moveAcross,
+    splitTabs,
+    move,
+    takeBack,
+    titleOf,
+    activate,
+    openTabIdsOf,
+    openNextFirst,
+    saveAndClose,
+    saveCloseQuit,
+    saveAndCloseAll,
+    openAllTabs,
+    restore,
+    createWindowAt,
+    clearAllStep,
+    copyFromRemote,
+    addFromBackup,
+    linkOpenWindows,
+  } = actions;
+  const { closePrivate, adoptPrivate, privateWindowsNow, openPrivate, privateTabsOf } =
+    privateWindows;
+  const privately = (id: ListId) => bg.lists.privately(id);
+  const backup = (options?: { pinned?: boolean }) => commit.backup(options);
+  const showTreeWindow = () => bg.showTreeWindow();
+  const readWindow = (windowId: number) => bg.read.window(windowId);
+
+  /** How many tabs a request from a view would open at once. */
+  function tabsOpenedBy(message: FromViewMessage): number {
+    if (message.type === 'restore') {
+      return state.sync.blockedByLock(message.nodeId) ? 0 : state.sync.tabsToOpen(message.nodeId);
+    }
+    if (message.type === 'open-all-tabs') {
+      return state.sync.blockedByLock(message.nodeId, { all: true })
+        ? 0
+        : state.sync.tabsToOpen(message.nodeId, { all: true });
+    }
+    if (message.type === 'open-private') return privateTabsOf(message.nodeIds).length;
+    if (message.type === 'batch') return message.messages.reduce((n, m) => n + tabsOpenedBy(m), 0);
+    return 0;
+  }
+
+  /**
+   * Whether a request would open more tabs at once than the setting allows without asking.
+   * Then the view asks the user and sends it again, confirmed.
+   */
+  function askBeforeOpening(message: FromViewMessage, port: Browser.runtime.Port): boolean {
+    if (!isConfirmable(message)) return false;
+    if (state.openWarning === 0 || message.confirmed) return false;
+    const count = tabsOpenedBy(message);
+    if (count <= state.openWarning) return false;
+    log('confirm-open', { count });
+    port.postMessage({ type: 'confirm-open', count, request: message } satisfies ToViewMessage);
+    return true;
+  }
+
+  const handlers: ViewHandlers = {
+    // Answered by its arrival alone, before the queue (see the port's listener).
+    ping: () => undefined,
+    activate: async (message) => activate(message.nodeId),
+    'save-close': async (message) => {
+      const title = titleOf(message.nodeId);
+      if (state.sync.tree.get(message.nodeId)?.type === 'group') {
+        const tabIds = state.sync.saveGroup(message.nodeId);
+        if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
+        return { label: t.background.closed(title), reopen: [message.nodeId] };
+      }
+      await saveAndClose(message.nodeId);
+      return { label: t.background.closed(title), reopen: [message.nodeId] };
+    },
+    'save-close-all': async () => ({
+      label: t.background.allWindowsClosed,
+      reopen: await saveAndCloseAll(),
+    }),
+    'save-close-quit': async () => saveCloseQuit(),
+    restore: async (message) => restore(message.nodeId),
+    'open-all-tabs': async (message) => openAllTabs(message.nodeId),
+    delete: async (message) => {
+      const title = titleOf(message.nodeId);
+      const withChildren = message.withChildren ?? false;
+      // Deleted from the tree first, so that the close events find nothing to change.
+      const windowNodeId = windowOf(state.sync.tree.map, message.nodeId)?.id;
+      // Before it is gone: the next tab opens first, so that its window stays.
+      if (state.sync.tree.get(message.nodeId)?.type !== 'window' && !message.skipNext) {
+        await openNextFirst(openTabIdsOf(message.nodeId, withChildren));
+      }
+      const result = state.sync.deleteNode(message.nodeId, { withChildren });
+      if (!result) return;
+      await Promise.all(result.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
+      if (result.tabIds.length > 0) await ignoreGone(browser.tabs.remove(result.tabIds));
+      // A dissolved group lets go of its tabs in the browser, too.
+      if (windowNodeId !== undefined) await applyGroups(windowNodeId);
+      return {
+        label: t.background.deleted(title, withChildren),
+        reopen: result.reopen,
+      };
+    },
+    rename: async (message) => {
+      const type = state.sync.tree.get(message.nodeId)?.type;
+      state.sync.rename(message.nodeId, message.name);
+      await updateBrowserGroup(message.nodeId);
+      return { label: type === 'note' ? t.background.editNote : t.background.rename };
+    },
+    insert: async (message) => {
+      const { id, type, text } = message.node;
+      const inserted = state.sync.insertNode(
+        type === 'note' ? { id, type, text: text ?? '' } : { id, type, text: text || undefined },
+        message.parentId,
+        message.index,
+      );
+      if (!inserted) return;
+      return {
+        label: type === 'note' ? t.background.insertNote : t.background.insertSeparator,
+      };
+    },
+    'set-color': async (message) => {
+      state.sync.setColor(message.nodeId, message.color);
+      await updateBrowserGroup(message.nodeId);
+      return { label: t.background.changeColor };
+    },
+    'set-collapsed': async (message) => {
+      state.sync.setCollapsed(message.nodeId, message.collapsed);
+      await updateBrowserGroup(message.nodeId);
+      return;
+    },
+    'keep-tabs': async (message) => {
+      if (state.sync.keepTabs(message.nodeIds, Date.now()) === 0) return;
+      return { label: t.background.keepTabs };
+    },
+    'collapse-all': async (message) => {
+      const changed = state.sync.collapseAll(message.scope, message.collapsed);
+      if (changed.length === 0) return;
+      for (const id of changed) await updateBrowserGroup(id);
+      return { label: message.collapsed ? t.background.collapseAll : t.background.expandAll };
+    },
+    'link-open-windows': async () => {
+      const saved = state.sync.tree
+        .childrenOf(ROOT_ID)
+        .flatMap((n) => (n.type === 'window' && n.chromeWindowId === null ? [n.id] : []));
+      // Started by the user on purpose: one tab in common is enough.
+      const linked = await linkOpenWindows(saved, new Set(), { loose: true });
+      notify(linked === 0 ? t.background.noWindowMatches : t.background.windowsLinked(linked), {
+        transient: linked > 0,
+      });
+      if (linked > 0) return { label: t.background.linkOpenWindows };
+      return;
+    },
+    'new-tab-below': async (message) => {
+      const node = state.sync.tree.get(message.nodeId);
+      if (node?.type !== 'tab' || node.chromeTabId === null) return;
+      await openTabBelow(node.chromeTabId);
+      return;
+    },
+    'new-tab': async (message) => {
+      const windowNode = state.sync.tree.get(message.windowNodeId);
+      if (windowNode?.type !== 'window' || windowNode.chromeWindowId === null) return;
+      await browser.tabs.create({ windowId: windowNode.chromeWindowId, active: true });
+      await browser.windows.update(windowNode.chromeWindowId, { focused: true });
+      return;
+    },
+    'new-window-after': async (message) => {
+      // In a list that opens privately, a private window.
+      const incognito = privately(listAt(state.sync.tree.map, message.afterId));
+      const created = await createWindowAt(undefined, incognito ? { incognito } : {}).catch(
+        () => undefined,
+      );
+      if (incognito && created === undefined) return notify(t.background.privateNotAllowed);
+      if (created?.id === undefined) return;
+      const window = await readWindow(created.id);
+      if (!window) return;
+      // Put the entry in place right away, before the browser's events add it at the end.
+      state.sync.syncWindow(window);
+      const nodeId = state.sync.tree
+        .childrenOf(ROOT_ID)
+        .find((n) => n.type === 'window' && n.chromeWindowId === created.id)?.id;
+      if (nodeId !== undefined) state.sync.move(nodeId, message.afterId, 'after', { alone: true });
+      return;
+    },
+    paste: async (message) => {
+      const before = new Set(state.sync.tree.map.keys());
+      const added = state.sync.paste(message.items, message.rowId, message.position);
+      if (added === 0) return;
+      // Links dropped on a window open in the browser open there.
+      const opened = message.open
+        ? await actions.openAddedTabs(
+            droppedTabsToOpen(
+              state.sync.tree.map,
+              [...state.sync.tree.map.keys()].filter((id) => !before.has(id)),
+              state.openWarning,
+            ),
+          )
+        : [];
+      notify(t.background.itemsPasted(added), { transient: true });
+      return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
+    },
+    'backup-now': async () => {
+      await backup();
+      const count = (await state.store.listBackups()).length;
+      notify(t.background.backupSaved(count), { transient: true });
+      return;
+    },
+    'reveal-active': async () => {
+      await reportActiveTab({ reveal: true });
+      return;
+    },
+    'private-close': async (message) => {
+      await closePrivate(message.windowId, message.tabId);
+      return;
+    },
+    'private-adopt': async (message) => {
+      // Without windows: all of the private list.
+      return adoptPrivate(message.windows.length > 0 ? message.windows : privateWindowsNow());
+    },
+    'open-private': async (message) => openPrivate(message.nodeIds),
+    'private-update': async (message) => {
+      const done = state.sync.updateSavedWindow(message.nodeId, message.window.tabs);
+      if (!done) return;
+      log('private-update', { node: message.nodeId, tabs: message.window.tabs.length });
+      return { label: t.background.privateUpdated(titleOf(message.nodeId)) };
+    },
+    'sync-now': async () => {
+      void state.syncEngine?.now();
+      return;
+    },
+    'remote-copy': async (message) => copyFromRemote(message.machineId, message.nodeIds),
+    'set-next-on-close': async (message) => {
+      const node = state.sync.tree.get(message.nodeId);
+      if (node?.type !== 'window') return;
+      state.sync.tree.update<WindowNode>(message.nodeId, {
+        nextOnClose: message.mode ?? undefined,
+      });
+      // Known now: the hint when locking is not needed any more.
+      if (message.mode) void nextOnCloseKnownSetting.setValue(true);
+      return { label: t.background.nextOnCloseStep };
+    },
+    split: async (message) => splitTabs(message.nodeIds),
+    unsplit: async (message) => {
+      const node = state.sync.tree.get(message.nodeId);
+      if (node?.type !== 'tab' || node.splitViewId === undefined || !browser.tabs.unsplit) {
+        return;
+      }
+      await browser.tabs.unsplit(node.splitViewId).catch(() => undefined);
+      return;
+    },
+    'set-muted': async (message) => {
+      const node = state.sync.tree.get(message.nodeId);
+      if (node?.type !== 'tab' || node.chromeTabId === null) return;
+      await browser.tabs.update(node.chromeTabId, { muted: message.muted }).catch(() => undefined);
+      return;
+    },
+    'set-pinned': async (message) => {
+      const node = state.sync.tree.get(message.nodeId);
+      if (node?.type !== 'tab') return;
+      if (node.chromeTabId !== null) {
+        // The browser moves it to the pinned ones; the tree follows its events.
+        await browser.tabs
+          .update(node.chromeTabId, { pinned: message.pinned })
+          .catch(() => undefined);
+        return;
+      }
+      state.sync.tree.update<TabNode>(message.nodeId, { pinned: message.pinned });
+      return { label: message.pinned ? t.contextMenu.pin : t.contextMenu.unpin };
+    },
+    'open-random-tab': async (message) => {
+      const id = nextTab(state.sync.tree.map, message.nodeId, 'random');
+      if (id === undefined) return notify(t.background.nextTabNone, { transient: true });
+      await restore(id);
+      return;
+    },
+    'set-locked': async (message) => {
+      if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;
+      return { label: message.locked ? t.background.lock : t.background.unlock };
+    },
+    'set-favorite': async (message) => {
+      if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;
+      return {
+        label: message.favorite ? t.background.markFavorite : t.background.unmarkFavorite,
+      };
+    },
+    'show-in-tree': async (message) => {
+      await showTreeWindow();
+      if (message.nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId: message.nodeId });
+      return;
+    },
+    'group-tabs': async (message) => groupTabs(message.nodeIds, message.groupId),
+    'get-diagnostics': async (message, port) => {
+      port.postMessage({ type: 'diagnostics', data: diagnosticsFile() } satisfies ToViewMessage);
+      return;
+    },
+    import: async (message) => {
+      // Replacing deletes only once the file is read, opened and sound.
+      await addFromBackup(() => message.data, message.target, message.keys, {
+        replace: message.replace === true,
+        ...(message.listKeys ? { listKeys: message.listKeys } : {}),
+      });
+      return {
+        label: message.replace ? t.background.importReplacing : t.background.importStep,
+      };
+    },
+    'clear-all': async () => clearAllStep(),
+    'list-backups': async (message, port) => listBackups(port),
+    'restore-backup': async (message) => {
+      // Each entry back into its list.
+      await addFromBackup(async () => {
+        const data = await state.store.getBackup(message.id);
+        if (!data) throw new Error(t.background.backupGone);
+        return data;
+      }, 'keep');
+      return { label: t.background.addBackup };
+    },
+    undo: async () => takeBack('undo'),
+    redo: async () => takeBack('redo'),
+    move: async (message) => {
+      if (crossesPrivate([message.nodeId], listAt(state.sync.tree.map, message.targetId))) {
+        if (!message.reopen) return;
+        return moveAcross(message.nodeId, () =>
+          move(message.nodeId, message.targetId, message.position, message.alone),
+        );
+      }
+      return move(message.nodeId, message.targetId, message.position, message.alone);
+    },
+    'new-window-in-list': async (message) => {
+      // A private window goes into the private list by itself.
+      if (message.listId === PRIVATE_LIST) {
+        await createWindowAt(undefined, { incognito: true }).catch(() =>
+          notify(t.background.privateNotAllowed),
+        );
+        return;
+      }
+      const incognito = privately(message.listId);
+      const created = await createWindowAt(undefined, incognito ? { incognito } : {}).catch(
+        () => void notify(t.background.privateNotAllowed),
+      );
+      if (created?.id === undefined) return;
+      const window = await readWindow(created.id);
+      if (!window) return;
+      // Put the entry into the list right away, before the browser's events place it.
+      state.sync.syncWindow(window);
+      const nodeId = state.sync.tree
+        .childrenOf(ROOT_ID)
+        .find((n) => n.type === 'window' && n.chromeWindowId === created.id)?.id;
+      if (nodeId !== undefined) state.sync.tree.update(nodeId, { listId: message.listId });
+      return;
+    },
+    'move-to-list': async (message) => {
+      if (message.copy) {
+        // Copies as saved entries at the end of that list; also out of the private
+        // windows into a normal list.
+        let copied = 0;
+        for (const id of message.nodeIds) {
+          if (state.sync.tree.get(id)?.parentId !== ROOT_ID) continue;
+          // After the list's last entry; for an empty list, next to any other entry first.
+          const anchor =
+            topLevelIn(state.sync.tree.map, message.listId).at(-1) ??
+            state.sync.tree.root.children.find((other) => other !== id);
+          const copyId = anchor === undefined ? undefined : state.sync.copy(id, anchor, 'after');
+          if (copyId === undefined) continue;
+          state.sync.tree.move(copyId, ROOT_ID);
+          state.sync.tree.update(copyId, { listId: message.listId });
+          copied++;
+        }
+        if (copied === 0) return;
+        return { label: t.background.copied };
+      }
+      if (crossesPrivate(message.nodeIds, message.listId)) {
+        if (!message.reopen) return;
+        for (const id of message.nodeIds) {
+          if (state.sync.tree.get(id)?.parentId !== ROOT_ID) continue;
+          await moveAcross(id, () => {
+            state.sync.tree.move(id, ROOT_ID);
+            state.sync.tree.update(id, { listId: message.listId });
+          });
+        }
+        return;
+      }
+      let moved = 0;
+      for (const id of message.nodeIds) {
+        const node = state.sync.tree.get(id);
+        if (node?.parentId !== ROOT_ID || node.listId === message.listId) continue;
+        // At the end of that list: last on the top level, then grouped in.
+        state.sync.tree.move(id, ROOT_ID);
+        state.sync.tree.update(id, { listId: message.listId });
+        moved++;
+      }
+      if (moved === 0) return;
+      return { label: t.background.move };
+    },
+    copy: async (message) => {
+      if (!state.sync.copy(message.nodeId, message.targetId, message.position)) return;
+      return { label: t.background.copied };
+    },
+    batch: async (message, port) => batch(message.label, message.messages, port),
+    'new-window': async (message) => newWindow(message.nodeIds),
+  };
+
+  async function handleViewMessage(
+    message: FromViewMessage,
+    port: Browser.runtime.Port,
+  ): Promise<Undoable | void> {
+    const handler = handlers[message.type] as ViewHandler<FromViewMessage>;
+    return handler(message, port);
+  }
+
+  /**
+   * Runs the messages of a batch one after another. The batch is one undo step if each
+   * part could be undone on its own; tabs to reopen or close again add up.
+   */
+  async function batch(
+    label: string,
+    messages: FromViewMessage[],
+    port: Browser.runtime.Port,
+  ): Promise<Undoable | void> {
+    const parts = messages.filter((message) => message.type !== 'batch');
+    const steps: (Undoable | void)[] = [];
+    for (const message of parts) steps.push(await handleViewMessage(message, port));
+    // A part that could not be undone keeps the batch from being a step; a delete of an
+    // entry that is gone by now (elsewhere, another view) does not.
+    const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');
+    if (blocking || steps.every((step) => !step)) return;
+    const done = steps.filter((step): step is Undoable => Boolean(step));
+    return {
+      label,
+      reopen: done.flatMap((step) => step.reopen ?? []),
+      close: done.flatMap((step) => step.close ?? []),
+    };
+  }
+
+  async function listBackups(port: Browser.runtime.Port): Promise<void> {
+    const message: ToViewMessage = { type: 'backups', backups: await state.store.listBackups() };
+    port.postMessage(message);
+  }
+
+  return {
+    tabsOpenedBy,
+    askBeforeOpening,
+    handleViewMessage,
+    batch,
+    listBackups,
+  };
+}

@@ -1,0 +1,122 @@
+# Tab-Bat server
+
+The server for rooms in Tab-Bat: several computers and browsers share one tree. It is a
+mailbox: it stores what the installations send it and tells them when there is something new.
+If a **key** is set in Tab-Bat, everything arrives end-to-end encrypted; the server can then
+read neither tabs nor names. Without a key (encryption "none") sync works too, but titles and
+addresses then sit **readable** in the SQLite file.
+
+## The token
+
+There is one token for everything: whoever has it can read (unless encrypted), overwrite and
+delete all lists, backups and device notes on the server, including those of other devices.
+Private lists protect reading, not deleting. Therefore:
+
+- Only enter the token on your own devices, do not pass it on
+- Use a random token, for example `openssl rand -base64 32` (the server does not start with
+  fewer than 16 characters or with too few different ones)
+- Limit the requests per address at the reverse proxy (rate limit), so that nobody can try
+  out the token
+
+## Starting
+
+With Docker:
+
+```sh
+docker build -t tab-bat-server .
+docker run -d --name tab-bat --restart unless-stopped \
+  -e TAB_BAT_TOKEN="a-long-random-token" \
+  -p 127.0.0.1:8787:8787 -v tab-bat-data:/data tab-bat-server
+```
+
+`127.0.0.1:` keeps the unencrypted port open on your own computer only; from outside, access
+goes through the reverse proxy with HTTPS (see below).
+
+With Docker Compose (`compose.yaml`):
+
+```yaml
+services:
+  tab-bat:
+    build: .
+    container_name: tab-bat
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - '127.0.0.1:8787:8787'
+    volumes:
+      - tab-bat-data:/data
+volumes:
+  tab-bat-data:
+```
+
+Without Docker (Node 24 or newer): copy `.env.example` to `.env`, fill in the token, then
+
+```sh
+npm ci --omit=dev
+npm start
+```
+
+`npm start` reads the `.env` by itself (it does not go into the repository). With Docker, the
+same file works like this: `docker run --env-file .env …`.
+
+| Variable        | Meaning                                                                 |
+| --------------- | ----------------------------------------------------------------------- |
+| `TAB_BAT_TOKEN` | Access token that you enter in Tab-Bat (at least 16 characters, random) |
+| `PORT`          | Port, default `8787`                                                    |
+| `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)        |
+| `MAX_DATA_MB`   | Optional: from this file size on, the server accepts nothing more (507) |
+
+Whether it is running: `curl http://localhost:8787/v1/health` shows version and capabilities,
+without a token. The Docker image checks this itself (`HEALTHCHECK`).
+
+## HTTPS
+
+Tab-Bat connects via `https://` and `wss://`. Put the server behind a reverse proxy with a
+certificate, such as Caddy:
+
+```
+tabbat.example.com {
+  reverse_proxy localhost:8787
+}
+```
+
+The token for the live connection goes as the first message, never in the address, so it
+does not end up in a proxy's access log.
+
+## Backing up
+
+Everything is in one SQLite file (`/data/tab-bat.sqlite`). For a backup while it is running:
+`sqlite3 tab-bat.sqlite ".backup backup.sqlite"`. If the file is damaged, the server does not
+start and says so; then copy the backup in its place. If the server is lost, nothing is lost:
+every installation has the complete tree and uploads it again.
+
+## Administration
+
+A small command-line tool, next to the running server (if the data from the devices is
+encrypted, the overview shows only ids and sizes anyway):
+
+```
+docker exec -it tab-bat tab-bat-server stats
+docker exec -it tab-bat tab-bat-server delete-list <id>
+docker exec -it tab-bat tab-bat-server delete-device <id>
+```
+
+- `stats`: lists with events and size, devices with their last write, backups per device
+- `delete-list`: a list with its events. Devices that still have it write it back at the next
+  sync; deleting it for good is done in Tab-Bat (Settings, Lists)
+- `delete-device`: a device's note and backups (its part of the lists stays, it is their
+  content)
+
+Deleting asks first; `--yes` skips the question. Without Docker: `npm run admin -- stats`
+(with `DATA` as for the server; if the file does not exist, the tool aborts).
+
+## API and development
+
+The API is described at the top of `src/server.ts`. For development `npm ci`, then
+
+```sh
+npm test               # tests
+npm run check          # type check
+npm run lint           # ESLint
+npm run format:check   # Prettier
+```

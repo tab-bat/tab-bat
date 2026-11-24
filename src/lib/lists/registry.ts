@@ -1,0 +1,163 @@
+/**
+ * Which lists there are, across devices: each list has a small description in the
+ * place (`lists/<list>/meta.json`); the newest wins, a deleted list leaves a tombstone.
+ *
+ * Pure: the caller reads and writes the descriptions.
+ */
+import type { ListInfo } from '../tree/lists';
+import type { ListId } from '../tree/types';
+
+export interface ListMeta {
+  id: ListId;
+  name: string;
+  updatedAt: number;
+  /** How many closed windows its archive keeps. */
+  archiveSize?: number;
+  /**
+   * Private: `meta.json` then says only that, with an empty name; the whole
+   * description lies next to it in `secret.json`, sealed with the list's own key.
+   */
+  private?: boolean;
+  /** Its windows open as private windows. */
+  openPrivately?: boolean;
+  /**
+   * Deleted on some device: everyone deletes it, unless a device still uses it; that one
+   * asks.
+   */
+  deletedAt?: number;
+  /** The device that deleted it, as its name shows. */
+  deletedBy?: string;
+}
+
+/** A list deleted elsewhere that this device still uses: kept until the user decides. */
+export interface DeletionAsk {
+  listId: ListId;
+  deletedAt: number;
+  deletedBy?: string;
+}
+
+export interface Merged {
+  /** The lists here afterwards. */
+  lists: ListInfo[];
+  /** Descriptions to write to the place. */
+  write: ListMeta[];
+  /** Lists deleted elsewhere, to delete here. */
+  deleteHere: ListId[];
+  /**
+   * Private lists whose key here no longer opens them (a new key elsewhere, or a damaged
+   * file): kept here, but locked until the right key is entered or the list is left.
+   */
+  locked: ListId[];
+  /** Lists that came from elsewhere, new here. */
+  arrived: ListId[];
+  /** Deleted elsewhere, but in use here: kept, and the user is asked. */
+  asked: DeletionAsk[];
+}
+
+/** Private lists in the places this device cannot open. */
+export interface Unopened {
+  /**
+   * Read, and none of the keys here opens them: not for this device (any more). With the
+   * time of the description: a list changed here after it (a new key here) is written anew.
+   */
+  invisible?: ReadonlyMap<ListId, number>;
+  /** Not read this time (the place did not answer): left as they are. */
+  unsure?: ReadonlySet<ListId>;
+  /**
+   * Lists in use here (changed here lately, or open): deleted elsewhere, they are kept and
+   * the user is asked.
+   */
+  inUse?: (id: ListId) => boolean;
+  /** This device's name, written with a deletion made here. */
+  device?: string;
+}
+
+/** The properties that travel with a list besides its name. */
+function extras(meta: { archiveSize?: number; private?: boolean; openPrivately?: boolean }) {
+  return {
+    ...(meta.archiveSize === undefined ? {} : { archiveSize: meta.archiveSize }),
+    ...(meta.private ? { private: true } : {}),
+    ...(meta.private && meta.openPrivately ? { openPrivately: true } : {}),
+  };
+}
+
+/**
+ * Brings the lists here and the descriptions in the place together. `synced` are the lists
+ * this device had in the place before: one of those missing here was deleted here.
+ */
+export function mergeLists(
+  local: readonly ListInfo[],
+  remote: ReadonlyMap<ListId, ListMeta>,
+  synced: ReadonlySet<ListId>,
+  now: number,
+  unopened: Unopened = {},
+): Merged {
+  const lists: ListInfo[] = [];
+  const write: ListMeta[] = [];
+  const deleteHere: ListId[] = [];
+  const locked: ListId[] = [];
+  const arrived: ListId[] = [];
+  const asked: DeletionAsk[] = [];
+  const localIds = new Set(local.map((list) => list.id));
+  for (const list of local) {
+    if (unopened.unsure?.has(list.id)) {
+      lists.push(list);
+      continue;
+    }
+    const there = remote.get(list.id);
+    const lockedAt = unopened.invisible?.get(list.id);
+    if (there?.deletedAt !== undefined) {
+      if ((list.updatedAt ?? 0) > there.deletedAt) {
+        // Kept here after the deletion: the list comes back, for everyone.
+        write.push({ id: list.id, name: list.name, updatedAt: list.updatedAt!, ...extras(list) });
+        lists.push(list);
+      } else if (unopened.inUse?.(list.id)) {
+        // In doubt, keep: still used here, so the user decides.
+        lists.push(list);
+        asked.push({
+          listId: list.id,
+          deletedAt: there.deletedAt,
+          ...(there.deletedBy ? { deletedBy: there.deletedBy } : {}),
+        });
+      } else deleteHere.push(list.id);
+      continue;
+    }
+    // In doubt, keep: a list the key here no longer opens is locked, not deleted.
+    if (lockedAt !== undefined && (list.updatedAt ?? 0) <= lockedAt) {
+      lists.push(list);
+      locked.push(list.id);
+      continue;
+    }
+    const here = list.updatedAt ?? 0;
+    if (!there || here > there.updatedAt) {
+      write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
+      lists.push(here ? list : { ...list, updatedAt: now });
+    } else if (
+      there.updatedAt > here ||
+      there.name !== list.name ||
+      there.archiveSize !== list.archiveSize ||
+      Boolean(there.private) !== Boolean(list.private) ||
+      Boolean(there.openPrivately) !== Boolean(list.openPrivately)
+    ) {
+      lists.push({ id: list.id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
+    } else {
+      lists.push(list);
+    }
+  }
+  for (const [id, there] of remote) {
+    if (localIds.has(id) || there.deletedAt !== undefined) continue;
+    if (synced.has(id)) {
+      // It was here and is gone: deleted here.
+      write.push({
+        ...there,
+        deletedAt: now,
+        updatedAt: now,
+        ...(unopened.device ? { deletedBy: unopened.device } : {}),
+      });
+      continue;
+    }
+    lists.push({ id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
+    arrived.push(id);
+  }
+  return { lists, write, deleteHere, locked, arrived, asked };
+}

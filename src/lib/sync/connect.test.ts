@@ -1,0 +1,320 @@
+import { describe, expect, it } from 'vitest';
+import { MemoryStore } from '../lists/event-log';
+import { generateKey, keyMatches, makeKeyCheck } from './format';
+import {
+  checkFromPlaces,
+  connectTarget,
+  keyFromEntry,
+  moveOwnAside,
+  onlyOwnFiles,
+  parseKeyCheck,
+  rekeyTargets,
+  type ConnectOptions,
+} from './connect';
+
+const ME = 'me-1';
+const OTHER = 'other-2';
+const F = 'Tab-Bat';
+const noEntry = { code: '', passphrase: '', passphraseAgain: '' };
+
+async function newKey() {
+  const { key, code } = await generateKey();
+  return { key, code, check: JSON.stringify(await makeKeyCheck(key, 'code')) };
+}
+
+const options = (more: Partial<ConnectOptions> = {}): ConnectOptions => ({
+  folder: F,
+  encryption: 'key',
+  machineId: ME,
+  entered: noEntry,
+  now: 1000,
+  ...more,
+});
+
+describe('onlyOwnFiles (the current folder layout)', () => {
+  it('counts an empty place, the key check, settings and `_` folders as own', async () => {
+    const store = new MemoryStore();
+    expect(await onlyOwnFiles(store, F, ME)).toBe(true);
+    await store.put(`${F}/keycheck.json`, '{}');
+    await store.put(`${F}/settings.json`, '{}');
+    await store.put(`${F}/_join/x/request.json`, '{}');
+    await store.put(`${F}/_removed/old/state.json`, '{}');
+    expect(await onlyOwnFiles(store, F, ME)).toBe(true);
+  });
+
+  it("counts this device's backups, note and old folder as own", async () => {
+    const store = new MemoryStore();
+    await store.put(`${F}/backups/${ME}/1.json`, 'x');
+    await store.put(`${F}/devices/${ME}.json`, 'x');
+    await store.put(`${F}/${ME}/state.json`, 'x');
+    expect(await onlyOwnFiles(store, F, ME)).toBe(true);
+  });
+
+  it("does not count another device's backups or note", async () => {
+    const backups = new MemoryStore();
+    await backups.put(`${F}/backups/${ME}/1.json`, 'x');
+    await backups.put(`${F}/backups/${OTHER}/1.json`, 'x');
+    expect(await onlyOwnFiles(backups, F, ME)).toBe(false);
+    const devices = new MemoryStore();
+    await devices.put(`${F}/devices/${OTHER}.json`, 'x');
+    expect(await onlyOwnFiles(devices, F, ME)).toBe(false);
+  });
+
+  it('never counts a place with lists as own, not even lists only this device wrote', async () => {
+    const store = new MemoryStore();
+    await store.put(`${F}/lists/L1/events/${ME}/0000000001.json`, 'x');
+    expect(await onlyOwnFiles(store, F, ME)).toBe(false);
+  });
+
+  it('does not count an unknown folder, or anything without a device id', async () => {
+    const store = new MemoryStore();
+    await store.put(`${F}/somewhere/file.json`, 'x');
+    expect(await onlyOwnFiles(store, F, ME)).toBe(false);
+    const backups = new MemoryStore();
+    await backups.put(`${F}/backups/${ME}/1.json`, 'x');
+    expect(await onlyOwnFiles(backups, F, undefined)).toBe(false);
+  });
+});
+
+describe('moveOwnAside', () => {
+  it('moves everything but the key check and `_` folders into _removed', async () => {
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, 'check');
+    await store.put(`${F}/settings.json`, 's');
+    await store.put(`${F}/backups/${ME}/1.json`, 'b');
+    await store.put(`${F}/devices/${ME}.json`, 'd');
+    await store.put(`${F}/_join/x/request.json`, 'j');
+    const aside = await moveOwnAside(store, F, ME, 42);
+    expect(aside).toBe(`${F}/_removed/${ME}--42`);
+    expect([...store.files.keys()].sort()).toEqual(
+      [
+        `${F}/_removed/${ME}--42/backups/${ME}/1.json`,
+        `${F}/_removed/${ME}--42/devices/${ME}.json`,
+        `${F}/_removed/${ME}--42/settings.json`,
+        `${F}/_join/x/request.json`,
+        `${F}/keycheck.json`,
+      ].sort(),
+    );
+  });
+
+  it('tidies up what was put aside more than 30 days ago', async () => {
+    const store = new MemoryStore();
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = 100 * DAY;
+    await store.put(`${F}/settings.json`, 's');
+    await store.put(`${F}/_removed/${ME}--${now - 40 * DAY}/old.json`, 'o');
+    await store.put(`${F}/_removed/${ME}--${now - 5 * DAY}/recent.json`, 'r');
+    await store.put(`${F}/_removed/no-time/state.json`, 'y');
+    await moveOwnAside(store, F, ME, now);
+    const left = [...store.files.keys()].sort();
+    expect(left).toEqual(
+      [
+        `${F}/_removed/${ME}--${now}/settings.json`,
+        `${F}/_removed/${ME}--${now - 5 * DAY}/recent.json`,
+        // Without a time it is not ours to judge: it stays.
+        `${F}/_removed/no-time/state.json`,
+      ].sort(),
+    );
+  });
+
+  it('does nothing in a place without files of its own', async () => {
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, 'check');
+    expect(await moveOwnAside(store, F, ME, 1)).toBeUndefined();
+    expect([...store.files.keys()]).toEqual([`${F}/keycheck.json`]);
+  });
+});
+
+describe('connectTarget', () => {
+  it('uses no key without encryption', async () => {
+    const store = new MemoryStore();
+    expect(await connectTarget(store, options({ encryption: 'none' }))).toEqual({
+      status: 'plain',
+    });
+    expect(store.files.size).toBe(0);
+  });
+
+  it('gives an empty place the key of this computer and its check', async () => {
+    const here = await newKey();
+    const store = new MemoryStore();
+    const result = await connectTarget(
+      store,
+      options({ stored: here.key, storedCheck: here.check }),
+    );
+    expect(result).toMatchObject({ status: 'ready', key: here.key, changed: false });
+    expect(store.files.get(`${F}/keycheck.json`)).toBe(here.check);
+  });
+
+  it('makes a new key for an empty place when there is none here', async () => {
+    const store = new MemoryStore();
+    const result = await connectTarget(store, options());
+    if (result.status !== 'ready') throw new Error(result.status);
+    expect(result.changed).toBe(true);
+    expect(result.newCode).toMatch(/^TBK-/);
+    const check = parseKeyCheck(store.files.get(`${F}/keycheck.json`));
+    expect(check && (await keyMatches(result.key, check))).toBe(true);
+    expect(result.checkText).toBe(store.files.get(`${F}/keycheck.json`));
+  });
+
+  it('keeps a place whose check fits the key here as it is', async () => {
+    const here = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, here.check);
+    await store.put(`${F}/lists/L1/meta.json`, 'x');
+    const result = await connectTarget(
+      store,
+      options({ stored: here.key, storedCheck: here.check }),
+    );
+    expect(result).toMatchObject({ status: 'ready', key: here.key, changed: false });
+    expect(store.files.get(`${F}/lists/L1/meta.json`)).toBe('x');
+  });
+
+  it('asks for the key of a place with another key and lists, and offers joining', async () => {
+    const here = await newKey();
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    await store.put(`${F}/lists/L1/events/${ME}/0000000001.json`, 'x');
+    const result = await connectTarget(
+      store,
+      options({ stored: here.key, storedCheck: here.check }),
+    );
+    expect(result).toMatchObject({ status: 'needs-key', placeCheck: there.check });
+    expect(store.files.get(`${F}/keycheck.json`)).toBe(there.check);
+    expect(store.files.get(`${F}/lists/L1/events/${ME}/0000000001.json`)).toBe('x');
+  });
+
+  it("takes the key of the place when it is typed in, the place's check stays", async () => {
+    const here = await newKey();
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    await store.put(`${F}/devices/${OTHER}.json`, 'x');
+    const result = await connectTarget(
+      store,
+      options({
+        stored: here.key,
+        storedCheck: here.check,
+        entered: { ...noEntry, code: there.code },
+      }),
+    );
+    if (result.status !== 'ready') throw new Error(result.status);
+    expect(result.changed).toBe(true);
+    expect(result.checkText).toBe(there.check);
+    expect(store.files.get(`${F}/keycheck.json`)).toBe(there.check);
+  });
+
+  it('takes over a place with another key that holds only own files, which go aside', async () => {
+    const here = await newKey();
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    await store.put(`${F}/backups/${ME}/1.json`, 'old');
+    const result = await connectTarget(
+      store,
+      options({ stored: here.key, storedCheck: here.check }),
+    );
+    expect(result).toMatchObject({
+      status: 'ready',
+      key: here.key,
+      changed: false,
+      movedAside: `${F}/_removed/${ME}--1000`,
+    });
+    expect(store.files.get(`${F}/keycheck.json`)).toBe(here.check);
+    expect(store.files.get(`${F}/_removed/${ME}--1000/backups/${ME}/1.json`)).toBe('old');
+  });
+
+  it('says what is wrong with a typed key', async () => {
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    const wrong = await newKey();
+    const result = await connectTarget(
+      store,
+      options({ entered: { ...noEntry, code: wrong.code } }),
+    );
+    expect(result.status).toBe('needs-key');
+    expect(result.status === 'needs-key' && result.error).toBeTruthy();
+  });
+});
+
+describe('keyFromEntry', () => {
+  it('refuses a passphrase for a place set up with a recovery code', async () => {
+    const there = await newKey();
+    const result = await keyFromEntry(parseKeyCheck(there.check), 'passphrase', noEntry);
+    expect('error' in result).toBe(true);
+  });
+
+  it('wants a new passphrase twice and long enough', async () => {
+    expect(
+      'error' in
+        (await keyFromEntry(undefined, 'passphrase', {
+          ...noEntry,
+          passphrase: 'short',
+          passphraseAgain: 'short',
+        })),
+    ).toBe(true);
+    expect(
+      'error' in
+        (await keyFromEntry(undefined, 'passphrase', {
+          ...noEntry,
+          passphrase: 'long enough',
+          passphraseAgain: 'long enougj',
+        })),
+    ).toBe(true);
+  });
+});
+
+describe('rekeyTargets and checkFromPlaces', () => {
+  it('gives own places the new check and reports one with other devices and another key', async () => {
+    const old = await newKey();
+    const next = await newKey();
+    const own = new MemoryStore();
+    await own.put(`${F}/keycheck.json`, old.check);
+    await own.put(`${F}/devices/${ME}.json`, 'old');
+    const shared = new MemoryStore();
+    await shared.put(`${F}/keycheck.json`, old.check);
+    await shared.put(`${F}/devices/${OTHER}.json`, 'theirs');
+    const empty = new MemoryStore();
+    const fitting = new MemoryStore();
+    await fitting.put(`${F}/keycheck.json`, next.check);
+    await fitting.put(`${F}/lists/L1/meta.json`, 'x');
+    const reported = await rekeyTargets(
+      next.key,
+      next.check,
+      [
+        { target: 'local', store: async () => own },
+        { target: 'webdav', store: async () => shared },
+        { target: 'empty', store: async () => empty },
+        { target: 'fitting', store: async () => fitting },
+        {
+          target: 'gone',
+          store: () => Promise.reject(new Error('not reachable')),
+        },
+      ],
+      { folder: F, machineId: ME, now: 7 },
+    );
+    expect(reported).toEqual(['webdav']);
+    expect(own.files.get(`${F}/keycheck.json`)).toBe(next.check);
+    expect(own.files.get(`${F}/_removed/${ME}--7/devices/${ME}.json`)).toBe('old');
+    expect(shared.files.get(`${F}/keycheck.json`)).toBe(old.check);
+    expect(shared.files.get(`${F}/devices/${OTHER}.json`)).toBe('theirs');
+    expect(empty.files.get(`${F}/keycheck.json`)).toBe(next.check);
+    expect(fitting.files.get(`${F}/lists/L1/meta.json`)).toBe('x');
+  });
+
+  it('finds the key check of this key in another place', async () => {
+    const here = await newKey();
+    const other = await newKey();
+    const a = new MemoryStore();
+    await a.put(`${F}/keycheck.json`, other.check);
+    const b = new MemoryStore();
+    await b.put(`${F}/keycheck.json`, here.check);
+    const places = [
+      { target: 'a', store: async () => a },
+      { target: 'b', store: async () => b },
+    ];
+    expect(await checkFromPlaces(here.key, places, F)).toBe(here.check);
+    expect(await checkFromPlaces((await newKey()).key, places, F)).toBeUndefined();
+  });
+});

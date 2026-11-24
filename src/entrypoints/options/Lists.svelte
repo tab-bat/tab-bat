@@ -1,0 +1,984 @@
+<script lang="ts">
+  import { explainError } from '@/lib/errors';
+  import { intlLocale, t } from '@/lib/i18n';
+  import { agoText } from '@/lib/relative-time';
+  import { devicesUsing, type RoomMember } from '@/lib/shared/presence';
+  import { changedBy, usedElsewhere, type ListActivity } from '@/lib/lists/usage';
+  import type { DeletionAsk } from '@/lib/lists/registry';
+  import type { SettingsAnswer } from '@/lib/messages';
+  import {
+    defaultListSetting,
+    lastArchiveSizeSetting,
+    MAX_ARCHIVE_SIZE,
+    defaultPrivateListSetting,
+    hiddenListsSetting,
+    listDeletionAsksSetting,
+    listKeyWrongSetting,
+    lockedListsSetting,
+    listJoinsSetting,
+    listRequestsSetting,
+    listsSetting,
+    listStatusSetting,
+    type ListStatus,
+  } from '@/lib/settings';
+  import type { ListInfo } from '@/lib/tree/lists';
+  import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from '@/lib/tree/sync';
+  import { askText, chooseAction, confirmAction } from '@/lib/ui/ask.svelte';
+  import { archivedInList } from '@/lib/storage/read';
+  import Section from './Section.svelte';
+  import LeaveDialog from './LeaveDialog.svelte';
+  import { downloadJson, fileTimestamp } from '@/lib/download';
+  import type { BackupData } from '@/lib/backup';
+  import { inviteCode, type IncomingJoin, type OutgoingJoin } from '@/lib/background/list-join';
+
+  /**
+   * The lists: name, how each is loaded on this computer (active, read only, not
+   * loaded), which one takes new windows, and making, renaming and deleting lists.
+   */
+  let lists = $state<ListInfo[]>(listsSetting.fallback);
+  let status = $state<Record<string, ListStatus>>({});
+  let defaultList = $state(defaultListSetting.fallback);
+  void listsSetting.getValue().then((value) => (lists = value));
+  void listStatusSetting.getValue().then((value) => (status = value));
+  void defaultListSetting.getValue().then((value) => (defaultList = value));
+  listsSetting.watch((value) => (lists = value));
+  /** Hidden on this computer: folded away below. */
+  let hidden = $state<string[]>([]);
+  // A key entered here that opened no private list: said once it is known.
+  listKeyWrongSetting.watch((at) => {
+    if (at) message = { text: t.options.listKeyWrong, error: true };
+  });
+  /** Private lists whose key here no longer fits. */
+  let locked = $state<string[]>([]);
+  void lockedListsSetting.getValue().then((value) => (locked = value));
+  lockedListsSetting.watch((value) => (locked = value));
+  void hiddenListsSetting.getValue().then((value) => (hidden = value));
+  hiddenListsSetting.watch((value) => (hidden = value));
+  const shown = $derived(lists.filter((list) => !hidden.includes(list.id)));
+  const tucked = $derived(lists.filter((list) => hidden.includes(list.id)));
+  listStatusSetting.watch((value) => (status = value));
+  defaultListSetting.watch((value) => (defaultList = value));
+
+  let newName = $state('');
+  let takeOpen = $state(false);
+  let message = $state<{ text: string; error?: boolean } | undefined>();
+  /** A list about to stop being active while windows of it are open: what should happen. */
+  let asking = $state<{ list: ListInfo; to: ListStatus; open: number } | undefined>();
+
+  const label = (list: ListInfo) => list.name || t.options.listMain;
+  const statusOf = (id: string): ListStatus => status[id] ?? 'active';
+  const activeCount = $derived(lists.filter((list) => statusOf(list.id) === 'active').length);
+
+  async function ask<T>(request: object): Promise<T> {
+    const reply = (await browser.runtime.sendMessage(request)) as SettingsAnswer<T> | undefined;
+    if (!reply) throw new Error(t.options.syncNotRunning);
+    if (!reply.ok) throw new Error(reply.error);
+    return reply.value;
+  }
+  // Which devices a list is active on, and when they were seen (after 0.47.0). Empty while
+  // there is no storage location: then no device reports anything.
+  let devices = $state<RoomMember[]>([]);
+  /** When each list was changed last and by whom, from its events. */
+  let activity = $state<ListActivity[]>([]);
+  let now = $state(Date.now());
+  async function loadDevices() {
+    devices = await ask<RoomMember[]>({ type: 'devices' }).catch(() => []);
+    activity = await ask<ListActivity[]>({ type: 'list-activity' }).catch(() => []);
+    now = Date.now();
+  }
+  const activityOf = (id: string) => activity.find((a) => a.listId === id);
+  /** "changed 2 hours ago on Laptop · Chrome". */
+  function lastChanged(listId: string): string | undefined {
+    const entry = activityOf(listId);
+    const by = changedBy(entry, devices);
+    if (!by || entry?.changedAt === undefined) return undefined;
+    const ago = agoText(entry.changedAt, now, intlLocale());
+    return t.options.listChanged(
+      ago,
+      by.kind === 'self'
+        ? t.options.deviceThisOne
+        : by.kind === 'device'
+          ? by.label
+          : t.options.listChangedElsewhere,
+    );
+  }
+  /** Lists another device deleted that are in use here: the user decides. */
+  let deletionAsks = $state<DeletionAsk[]>([]);
+  void listDeletionAsksSetting.getValue().then((value) => (deletionAsks = value));
+  listDeletionAsksSetting.watch((value) => (deletionAsks = value));
+  const askOf = (id: string) => deletionAsks.find((a) => a.listId === id);
+  async function keepDeleted(list: ListInfo) {
+    message = undefined;
+    try {
+      await ask({ type: 'lists-keep-deleted', listId: list.id });
+      message = { text: t.options.listKeptDeleted(label(list)) };
+    } catch (error) {
+      fail(error);
+    }
+  }
+  void loadDevices();
+  const devicesTimer = setInterval(() => void loadDevices(), 30_000);
+  $effect(() => () => clearInterval(devicesTimer));
+  function usedBy(listId: string): string {
+    const using = devicesUsing(devices, listId);
+    if (using.length === 0) return t.options.listUsedByNoneSeen;
+    return t.options.listUsedBy(
+      using
+        .map((device) =>
+          device.self
+            ? t.options.deviceThisOne
+            : `${device.name} · ${device.browser} (${t.options.deviceSeen(agoText(device.seenAt, now, intlLocale()))})`,
+        )
+        .join(', '),
+    );
+  }
+
+  const fail = (error: unknown) => (message = { text: explainError(error), error: true });
+
+  /** Gives whether it happened or waits for the question; false if it was refused. */
+  async function setStatus(list: ListInfo, to: ListStatus): Promise<boolean> {
+    message = undefined;
+    if (to !== 'active' && statusOf(list.id) === 'active') {
+      if (activeCount <= 1) {
+        message = { text: t.options.listOneActive, error: true };
+        return false;
+      }
+      const open = await ask<number>({ type: 'lists-open-windows', listId: list.id }).catch(
+        () => 0,
+      );
+      if (open > 0) {
+        asking = { list, to, open };
+        return true;
+      }
+    }
+    await apply(list, to);
+    return true;
+  }
+
+  async function apply(list: ListInfo, to: ListStatus) {
+    const next = { ...$state.snapshot(status), [list.id]: to };
+    if (to === 'active') delete next[list.id];
+    await listStatusSetting.setValue(next);
+    if (to !== 'active' && defaultList === list.id) {
+      const other = lists.find((l) => l.id !== list.id && statusOf(l.id) === 'active');
+      if (other) await defaultListSetting.setValue(other.id);
+    }
+  }
+
+  /** The answer to the question: close the open windows (saved), or keep them in the default list. */
+  async function answer(close: boolean) {
+    const question = asking;
+    asking = undefined;
+    if (!question) return;
+    try {
+      if (close) await ask({ type: 'lists-close-open', listId: question.list.id });
+      await apply(question.list, question.to);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function create() {
+    const name = newName.trim();
+    if (!name) return;
+    message = undefined;
+    const id = crypto.randomUUID();
+    // The size chosen last for a list, remembered without a setting of its own.
+    const archiveSize = (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE;
+    await listsSetting.setValue([
+      ...$state.snapshot(lists),
+      { id, name, archiveSize, updatedAt: Date.now() },
+    ]);
+    if (takeOpen) await ask({ type: 'lists-take-open', listId: id }).catch(fail);
+    newName = '';
+    takeOpen = false;
+    message = { text: t.options.listCreated(name) };
+  }
+
+  async function rename(list: ListInfo) {
+    const name = (
+      await askText({
+        title: t.options.listRenamePrompt,
+        value: label(list),
+        action: t.options.listRenameAction,
+      })
+    )?.trim();
+    if (!name || name === list.name) return;
+    await listsSetting.setValue(
+      // With the time of the change: the newest name wins across devices.
+      $state
+        .snapshot(lists)
+        .map((l) => (l.id === list.id ? { ...l, name, updatedAt: Date.now() } : l)),
+    );
+  }
+
+  /** How many closed windows a list keeps: its own choice, the only one. */
+  type ArchiveMode = 'limit' | 'all' | 'off';
+  const archiveModeOf = (size: number | undefined): ArchiveMode =>
+    size === UNLIMITED_ARCHIVE ? 'all' : size === 0 ? 'off' : 'limit';
+  /** The number typed for "keep the last", per list, also while another mode is chosen. */
+  let limits = $state<Record<string, number>>({});
+  const limitOf = (list: ListInfo) =>
+    limits[list.id] ??
+    (list.archiveSize && list.archiveSize > 0 ? list.archiveSize : DEFAULT_ARCHIVE_SIZE);
+
+  /** Sets a list's archive size; deleting windows needs a yes first. False if declined. */
+  async function setArchive(list: ListInfo, size: number): Promise<boolean> {
+    if (size !== UNLIMITED_ARCHIVE) {
+      const archived = await archivedInList(list.id);
+      const dropped = archived - size;
+      if (
+        dropped > 0 &&
+        !(await confirmAction({
+          title: t.options.listArchiveConfirmTitle(label(list)),
+          text:
+            size === 0
+              ? t.options.confirmArchiveOff(archived)
+              : t.options.confirmArchiveShrink(archived, dropped),
+          action: t.options.listArchiveConfirmAction,
+          danger: true,
+        }))
+      ) {
+        return false;
+      }
+    }
+    await lastArchiveSizeSetting.setValue(size);
+    await listsSetting.setValue(
+      $state
+        .snapshot(lists)
+        .map((l) => (l.id === list.id ? { ...l, archiveSize: size, updatedAt: Date.now() } : l)),
+    );
+    return true;
+  }
+
+  async function chooseArchive(list: ListInfo, mode: ArchiveMode, radios: HTMLElement) {
+    const size = mode === 'all' ? UNLIMITED_ARCHIVE : mode === 'off' ? 0 : limitOf(list);
+    if (await setArchive(list, size)) return;
+    // Declined: the mode that still applies.
+    for (const radio of radios.querySelectorAll<HTMLInputElement>('input[type=radio]')) {
+      radio.checked = radio.value === archiveModeOf(list.archiveSize);
+    }
+  }
+
+  async function changeLimit(list: ListInfo, input: HTMLInputElement) {
+    const size = Math.max(1, Math.min(MAX_ARCHIVE_SIZE, Math.floor(Number(input.value) || 1)));
+    limits[list.id] = size;
+    if (!(await setArchive(list, size))) input.value = String(list.archiveSize ?? size);
+  }
+
+  // --- Private lists ---------------------------------------------------------------
+
+  /** The list whose private settings are open, and a key shown to write down. */
+  let privateOpen = $state<string | undefined>();
+  let keyShown = $state<{ listId: string; code: string; fresh: boolean } | undefined>();
+  let enteredKey = $state('');
+
+  async function makePrivate(list: ListInfo, on: boolean) {
+    message = undefined;
+    const question = !on
+      ? t.options.listPublicConfirm(label(list))
+      : list.private
+        ? t.options.listNewKeyConfirm(label(list))
+        : t.options.listPrivateConfirm(label(list));
+    const action = !on
+      ? t.options.listMakePublic
+      : list.private
+        ? t.options.listNewKey
+        : t.options.listMakePrivate;
+    if (!(await confirmAction({ title: label(list), text: question, action }))) return;
+    try {
+      const code = await ask<string | undefined>({
+        type: 'lists-private',
+        listId: list.id,
+        private: on,
+      });
+      keyShown = code ? { listId: list.id, code, fresh: true } : undefined;
+      privateOpen = list.id;
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function showKey(list: ListInfo) {
+    message = undefined;
+    try {
+      const code = await ask<string>({ type: 'lists-key', listId: list.id });
+      keyShown = { listId: list.id, code, fresh: false };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  /** An invitation code (TBL-…) asks to join; a key (TBK-…) is tried on the private lists. */
+  async function enterKey() {
+    message = undefined;
+    const code = enteredKey.trim();
+    const invite = /^tbl-/i.test(code);
+    try {
+      await ask({ type: invite ? 'lists-join' : 'lists-enter-key', code });
+      enteredKey = '';
+      // A request to join shows below the field until it is answered.
+      if (!invite) message = { text: t.options.listKeyEntered };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  // Requests to join: this device's own, and those of other devices.
+  let outgoing = $state<OutgoingJoin[]>([]);
+  let incoming = $state<IncomingJoin[]>([]);
+  void listJoinsSetting.getValue().then((value) => (outgoing = value));
+  void listRequestsSetting.getValue().then((value) => (incoming = value));
+  listJoinsSetting.watch((value) => (outgoing = value));
+  listRequestsSetting.watch((value) => (incoming = value));
+  // While one is open: rounds more often, so that the answer arrives soon.
+  $effect(() => {
+    if (outgoing.length === 0 && incoming.length === 0) return;
+    const timer = setInterval(
+      () => void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined),
+      3000,
+    );
+    return () => clearInterval(timer);
+  });
+  const listLabel = (id: string) => {
+    const list = lists.find((l) => l.id === id);
+    return list ? label(list) : '';
+  };
+  async function joinStep(type: string, id: string) {
+    message = undefined;
+    await ask({ type, id }).catch(fail);
+  }
+
+  /** A private list's windows open as private windows. */
+  async function setOpenPrivately(list: ListInfo, on: boolean) {
+    await listsSetting.setValue(
+      $state.snapshot(lists).map((l) => {
+        if (l.id !== list.id) return l;
+        const next: ListInfo = { ...l, updatedAt: Date.now() };
+        if (on) next.openPrivately = true;
+        else delete next.openPrivately;
+        return next;
+      }),
+    );
+  }
+
+  /** Where new private windows go. */
+  let defaultPrivate = $state('private');
+  void defaultPrivateListSetting.getValue().then((value) => (defaultPrivate = value));
+  defaultPrivateListSetting.watch((value) => (defaultPrivate = value));
+  const privateTargets = $derived(lists.filter((l) => l.private && l.openPrivately));
+
+  async function hide(list: ListInfo, on: boolean) {
+    message = undefined;
+    if (on) {
+      // The setting comes back here only later: what `setStatus` says counts, not `status`.
+      if (statusOf(list.id) !== 'unloaded' && !(await setStatus(list, 'unloaded'))) return;
+    }
+    const next = $state.snapshot(hidden).filter((id) => id !== list.id);
+    await hiddenListsSetting.setValue(on ? [...next, list.id] : next);
+  }
+
+  let leaveDialog = $state<LeaveDialog>();
+
+  /** A list's name as part of a file name. */
+  const fileName = (name: string) =>
+    name
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'list';
+
+  /** A private list goes from this device only. */
+  async function leave(list: ListInfo) {
+    message = undefined;
+    if (lists.length <= 1 || !leaveDialog) return;
+    const copy = await leaveDialog.open({ id: list.id, name: label(list) });
+    if (!copy) return;
+    try {
+      if (copy.mode !== 'none') {
+        // The file first: without it, the list stays.
+        const backup = await ask<BackupData>({
+          type: 'lists-export-leaving',
+          listId: list.id,
+          ...(copy.mode === 'passphrase' ? { passphrase: copy.passphrase } : {}),
+        });
+        downloadJson(backup, `tab-bat-${fileName(label(list))}-${fileTimestamp(new Date())}.json`);
+      }
+      await ask({ type: 'lists-leave', listId: list.id });
+      message = { text: t.options.listLeft(label(list)) };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function remove(list: ListInfo) {
+    if (lists.length <= 1) return;
+    const question =
+      list.private || list.openPrivately
+        ? t.options.listDeletePrivateConfirm(label(list))
+        : t.options.listDeleteConfirm(label(list));
+    // Maybe in use elsewhere: said, and first the way that touches no other device.
+    if (!askOf(list.id) && usedElsewhere(list.id, activityOf(list.id), devices, Date.now())) {
+      const choice = await chooseAction({
+        title: t.options.listDeleteTitle(label(list)),
+        text: `${t.options.listDeleteInUse(lastChanged(list.id) ?? usedBy(list.id))} ${question}`,
+        action: t.options.listDeleteEverywhere,
+        alternative: list.private ? t.options.listLeave : t.options.listHide,
+        danger: true,
+      });
+      if (choice === 'alternative') {
+        if (list.private) await leave(list);
+        else await hide(list, true);
+        return;
+      }
+      if (choice !== 'action') return;
+    } else if (
+      !(await confirmAction({
+        title: t.options.listDeleteTitle(label(list)),
+        text: askOf(list.id) ? t.options.listDeleteAsked(label(list)) : question,
+        action: t.options.listDeleteAction,
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    try {
+      await ask({ type: 'lists-delete', listId: list.id });
+      message = { text: t.options.listDeleted(label(list)) };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function moveUp(index: number) {
+    if (index === 0) return;
+    const next = $state.snapshot(lists);
+    [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
+    await listsSetting.setValue(next);
+  }
+</script>
+
+<Section id="lists" title={t.options.lists}>
+  <p class="intro">{t.options.listsIntro}</p>
+  <ul class="lists">
+    {#each shown as list (list.id)}
+      {@const index = lists.indexOf(list)}
+      <li class="row" class:open={privateOpen === list.id}>
+        <label class="default" title={t.options.listDefault}>
+          <input
+            type="radio"
+            name="default-list"
+            checked={defaultList === list.id}
+            disabled={statusOf(list.id) !== 'active'}
+            onchange={() => void defaultListSetting.setValue(list.id)}
+          />
+          <span class="sr-only">{t.options.listDefault}</span>
+        </label>
+        <span class="name">
+          <strong
+            >{label(list)}{#if list.private}<span class="lock" aria-label={t.options.listPrivate}
+                >&nbsp;🔒</span
+              >{/if}</strong
+          >
+          {#if devices.length > 0}
+            <span class="used-by">{usedBy(list.id)}</span>
+          {/if}
+          {#if lastChanged(list.id)}
+            <span class="used-by">{lastChanged(list.id)}</span>
+          {/if}
+        </span>
+        <select
+          aria-label={t.options.listStatusLabel(label(list))}
+          value={statusOf(list.id)}
+          onchange={(event) => {
+            const select = event.currentTarget;
+            // The choice shows what is true, also while a question is not answered yet.
+            void setStatus(list, select.value as ListStatus).then(
+              () => (select.value = statusOf(list.id)),
+            );
+          }}
+        >
+          <option value="active">{t.options.listActive}</option>
+          <option value="passive">{t.options.listPassive}</option>
+          <option value="unloaded">{t.options.listUnloaded}</option>
+        </select>
+        <button
+          type="button"
+          class="btn"
+          aria-expanded={privateOpen === list.id}
+          onclick={() => {
+            privateOpen = privateOpen === list.id ? undefined : list.id;
+            keyShown = undefined;
+          }}>{t.options.listMore}</button
+        >
+      </li>
+      {#if askOf(list.id)}
+        {@const asked = askOf(list.id)!}
+        <!-- Deleted on another device, in use here: kept until decided. -->
+        <li class="panel">
+          <p class="message error">
+            {t.options.listDeletedThere(
+              label(list),
+              asked.deletedBy ?? t.options.listChangedElsewhere,
+              agoText(asked.deletedAt, now, intlLocale()),
+            )}
+          </p>
+          <div class="buttons">
+            <button type="button" class="btn btn-primary" onclick={() => void keepDeleted(list)}
+              >{t.options.listKeepDeleted}</button
+            >
+            <button type="button" class="btn btn-danger" onclick={() => void remove(list)}
+              >{t.options.listDeleteHereToo}</button
+            >
+          </div>
+        </li>
+      {/if}
+      {#if locked.includes(list.id)}
+        <!-- Its key no longer fits here: kept, but not synced; what to do next. -->
+        <li class="panel">
+          <p class="message error">{t.options.listLocked}</p>
+        </li>
+      {/if}
+      {#if privateOpen === list.id}
+        <li class="panel">
+          <div class="buttons">
+            <button type="button" class="btn" onclick={() => void rename(list)}
+              >{t.options.listRename}</button
+            >
+            <button
+              type="button"
+              class="btn"
+              disabled={index === 0}
+              onclick={() => void moveUp(index)}>{t.options.listMoveUp}</button
+            >
+          </div>
+          <fieldset class="archive">
+            <legend>{t.options.listArchiveLegend}</legend>
+            <!-- What the archive is: here, where its size is chosen. -->
+            <p class="hint">{t.options.archiveIntro}</p>
+            <label>
+              <input
+                type="radio"
+                name="archive-{list.id}"
+                value="limit"
+                checked={archiveModeOf(list.archiveSize) === 'limit'}
+                onchange={(event) =>
+                  void chooseArchive(list, 'limit', event.currentTarget.closest('fieldset')!)}
+              />
+              <span
+                >{t.options.keepLastBefore}
+                <input
+                  type="number"
+                  min="1"
+                  max={MAX_ARCHIVE_SIZE}
+                  value={limitOf(list)}
+                  disabled={archiveModeOf(list.archiveSize) !== 'limit'}
+                  onchange={(event) => void changeLimit(list, event.currentTarget)}
+                  aria-label={t.options.archiveCount}
+                />
+                {t.options.keepLastAfter}</span
+              >
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="archive-{list.id}"
+                value="all"
+                checked={archiveModeOf(list.archiveSize) === 'all'}
+                onchange={(event) =>
+                  void chooseArchive(list, 'all', event.currentTarget.closest('fieldset')!)}
+              />
+              {t.options.keepAll}
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="archive-{list.id}"
+                value="off"
+                checked={archiveModeOf(list.archiveSize) === 'off'}
+                onchange={(event) =>
+                  void chooseArchive(list, 'off', event.currentTarget.closest('fieldset')!)}
+              />
+              {t.options.noArchive}
+              <span class="hint">{t.options.noArchiveHint}</span>
+            </label>
+          </fieldset>
+          <p class="hint">{list.private ? t.options.listPrivateOn : t.options.listPrivateOff}</p>
+          {#if list.private}
+            <label class="open-privately">
+              <input
+                type="checkbox"
+                checked={list.openPrivately ?? false}
+                onchange={(event) => void setOpenPrivately(list, event.currentTarget.checked)}
+              />
+              <span
+                >{t.options.listOpenPrivately}<br /><span class="hint"
+                  >{t.options.listOpenPrivatelyHint}</span
+                ></span
+              >
+            </label>
+          {/if}
+          <div class="buttons">
+            {#if list.private}
+              <button class="btn" type="button" onclick={() => void showKey(list)}
+                >{t.options.listShowKey}</button
+              >
+              <button class="btn" type="button" onclick={() => void makePrivate(list, true)}
+                >{t.options.listNewKey}</button
+              >
+              <button class="btn" type="button" onclick={() => void makePrivate(list, false)}
+                >{t.options.listMakePublic}</button
+              >
+            {:else}
+              <button class="btn" type="button" onclick={() => void makePrivate(list, true)}
+                >{t.options.listMakePrivate}</button
+              >
+            {/if}
+            <button
+              class="btn"
+              type="button"
+              title={list.private ? t.options.listHidePrivateHint : undefined}
+              onclick={() => void hide(list, true)}>{t.options.listHide}</button
+            >
+            {#if list.private && lists.length > 1}
+              <button type="button" class="btn" onclick={() => void leave(list)}
+                >{t.options.listLeave}</button
+              >
+            {/if}
+          </div>
+          <!-- What destroys stands apart, at the end. -->
+          <div class="buttons destroy">
+            <button
+              type="button"
+              class="btn btn-danger"
+              disabled={lists.length <= 1}
+              onclick={() => void remove(list)}>{t.options.listDelete}</button
+            >
+          </div>
+          {#if list.private}
+            <div class="key">
+              <p>{t.options.listInviteHint}</p>
+              <code>{inviteCode(list.id)}</code>
+              <button
+                class="btn"
+                type="button"
+                onclick={() => void navigator.clipboard.writeText(inviteCode(list.id))}
+                >{t.options.listCopyKey}</button
+              >
+            </div>
+          {/if}
+          {#if keyShown?.listId === list.id}
+            <div class="key">
+              {#if keyShown.fresh}<p><strong>{t.options.listKeyWriteDown}</strong></p>{/if}
+              <code>{keyShown.code}</code>
+              <button
+                class="btn"
+                type="button"
+                onclick={() => void navigator.clipboard.writeText(keyShown?.code ?? '')}
+                >{t.options.listCopyKey}</button
+              >
+            </div>
+          {/if}
+        </li>
+      {/if}
+    {/each}
+  </ul>
+  {#each incoming as join (join.id)}
+    <div class="question" role="group" aria-live="polite">
+      <p>{t.options.listJoinAsks(`${join.name} · ${join.browser}`, listLabel(join.listId))}</p>
+      {#if join.code}
+        <p>{t.options.listJoinCompare} <code class="compare">{join.code}</code></p>
+      {:else if join.offered}
+        <p>{t.options.listJoinWaitCode}</p>
+      {/if}
+      <div class="buttons">
+        {#if join.code}
+          <button
+            class="btn"
+            type="button"
+            onclick={() => void joinStep('lists-join-approve', join.id)}
+            >{t.options.listJoinApprove}</button
+          >
+        {:else if !join.offered}
+          <button
+            class="btn"
+            type="button"
+            onclick={() => void joinStep('lists-join-check', join.id)}
+            >{t.options.listJoinCheck}</button
+          >
+        {/if}
+        <button
+          class="btn"
+          type="button"
+          onclick={() => void joinStep('lists-join-reject', join.id)}
+          >{t.options.listJoinReject}</button
+        >
+      </div>
+    </div>
+  {/each}
+  {#if privateTargets.length > 0}
+    <label class="field">
+      {t.options.listDefaultPrivate}
+      <select
+        value={privateTargets.some((l) => l.id === defaultPrivate) ? defaultPrivate : 'private'}
+        onchange={(event) => void defaultPrivateListSetting.setValue(event.currentTarget.value)}
+      >
+        <option value="private">{t.options.listDefaultPrivateNone}</option>
+        {#each privateTargets as list (list.id)}
+          <option value={list.id}>{label(list)}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
+  {#if tucked.length > 0}
+    <details class="tucked">
+      <summary>{t.options.listsHidden(tucked.length)}</summary>
+      <ul class="lists">
+        {#each tucked as list (list.id)}
+          <li>
+            <strong
+              >{label(list)}{#if list.private}<span class="lock">&nbsp;🔒</span>{/if}</strong
+            >
+            <button class="btn" type="button" onclick={() => void hide(list, false)}
+              >{t.options.listUnhide}</button
+            >
+            <button
+              type="button"
+              class="btn btn-danger"
+              disabled={lists.length <= 1}
+              onclick={() => void remove(list)}>{t.options.listDelete}</button
+            >
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
+  <p class="hint">{t.options.listsHint}</p>
+  {#if asking}
+    <div class="question" role="group" aria-live="polite">
+      <p>{t.options.listOpenQuestion(label(asking.list), asking.open)}</p>
+      <div class="buttons">
+        <button class="btn" type="button" onclick={() => void answer(true)}
+          >{t.options.listCloseOpen}</button
+        >
+        {#if asking.list.private || asking.list.openPrivately}
+          <!-- A private list's windows never go into a normal list. -->
+          <button class="btn" type="button" onclick={() => (asking = undefined)}
+            >{t.common.cancel}</button
+          >
+        {:else}
+          <button class="btn" type="button" onclick={() => void answer(false)}
+            >{t.options.listKeepOpen(
+              label(
+                lists.find((l) => l.id === defaultList && l.id !== asking?.list.id) ??
+                  lists.find((l) => l.id !== asking?.list.id && statusOf(l.id) === 'active') ??
+                  lists[0]!,
+              ),
+            )}</button
+          >
+        {/if}
+      </div>
+    </div>
+  {/if}
+  <label class="field">
+    {t.options.listNew}
+    <input type="text" placeholder={t.options.listNewPlaceholder} bind:value={newName} />
+  </label>
+  <label>
+    <input type="checkbox" class="pick" bind:checked={takeOpen} />
+    {t.options.listTakeOpen}
+  </label>
+  <div class="buttons">
+    <button class="btn" type="button" disabled={!newName.trim()} onclick={() => void create()}
+      >{t.options.listCreate}</button
+    >
+  </div>
+  <label class="field">
+    {t.options.listEnterKey}
+    <input type="text" placeholder="TBL-… / TBK-…" bind:value={enteredKey} />
+  </label>
+  <p class="hint">{t.options.listEnterKeyHint}</p>
+  <div class="buttons">
+    <button class="btn" type="button" disabled={!enteredKey.trim()} onclick={() => void enterKey()}
+      >{t.options.listEnterKeyButton}</button
+    >
+  </div>
+  <!-- This device's own request to join, right where it was made. -->
+  {#each outgoing as join (join.id)}
+    <div class="question">
+      <p>
+        {#if join.code}
+          {t.options.listJoinOwnCode(join.from ?? '')} <code class="compare">{join.code}</code>
+        {:else}
+          {t.options.listJoinWaiting}
+        {/if}
+      </p>
+      <div class="buttons">
+        <button
+          class="btn"
+          type="button"
+          onclick={() => void joinStep('lists-join-cancel', join.id)}
+          >{t.options.listJoinCancel}</button
+        >
+      </div>
+    </div>
+  {/each}
+  {#if message}
+    <p class="message" class:error={message.error}>{message.text}</p>
+  {/if}
+</Section>
+
+<LeaveDialog
+  bind:this={leaveDialog}
+  loadKey={(listId) => ask<string>({ type: 'lists-key', listId })}
+/>
+
+<style>
+  .intro {
+    margin: 0 0 0.6rem;
+  }
+
+  .lists {
+    margin: 0 0 0.4rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .lists li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .lists strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Name, how it is loaded, "More …": the name keeps its room also at 200 %. */
+  .lists li.row {
+    flex-wrap: wrap;
+  }
+
+  .lists li.row .name {
+    display: flex;
+    flex: 1 1 8rem;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .used-by {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 0.85em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .archive {
+    margin: var(--space-2) 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+  }
+
+  .archive label {
+    display: block;
+    margin: var(--space-1) 0;
+  }
+
+  .archive input[type='number'] {
+    width: 5rem;
+  }
+
+  .destroy {
+    margin-top: var(--space-3);
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--border);
+  }
+
+  .default {
+    display: contents;
+  }
+
+  .lists li.open {
+    border-bottom: 0;
+  }
+
+  .lists li.panel {
+    display: block;
+    padding: 0 0 0.6rem 1.6rem;
+  }
+
+  .panel .hint {
+    margin: 0;
+  }
+
+  .key {
+    margin-top: 0.5rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-raised);
+  }
+
+  .key p {
+    margin: 0 0 0.4rem;
+  }
+
+  .key code {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-size: 0.95em;
+    word-break: break-all;
+    user-select: all;
+  }
+
+  .compare {
+    font-size: 1.15em;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+
+  .open-privately {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-start;
+    margin: 0.4rem 0;
+  }
+
+  .tucked {
+    margin: 0.3rem 0 0.6rem;
+  }
+
+  .tucked summary {
+    cursor: pointer;
+  }
+
+  .question {
+    margin: 0.5rem 0;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-raised);
+  }
+
+  .question p {
+    margin: 0 0 0.5rem;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+
+  .message.error {
+    color: var(--danger, #c0392b);
+  }
+</style>

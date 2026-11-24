@@ -1,0 +1,187 @@
+import { Browser, computeExecutablePath } from '@puppeteer/browsers';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { defineConfig } from 'wxt';
+
+const BROWSERS_DIR = resolve('.browsers');
+const CHROME_PROFILE_DIR = resolve('.chrome-profile');
+const FIREFOX_PROFILE_DIR = resolve('.firefox-profile');
+const TEST_CHROME_DEBUG_PORT = 9229;
+
+/**
+ * Public key of the local build for the everyday Chrome (`npm run install:chrome`). It fixes
+ * the extension id (agfddpneefbpngbacdleacpfbhfhdkch), and with it the stored data, no matter which
+ * folder Chrome loads the extension from. Not a secret. Store builds leave it out; the
+ * stores assign their own id.
+ */
+const LOCAL_BUILD_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0IC1DyewrmN3AURd3moxSTrgyEppICs8vEbVaQ2b20MZMNEWt6bdB+9zFaNNqs18FUjndEgLMBCjqcOF4yBIVltkI/hwX0ghBHjyPlTgNOdmAecmkCzWT2rHVH+snsBsaCjm/U74jX4ntGvi2QHo9xIQVAiZWqEI9LLYDWm/MBbMSG2jj1NSn5ZZoSt44lN4ms4S9cafxK4fxUN/P7p5IuWB+j+nquUGdfXZdAG7ZUxnHtL/pcwkuw34u4ZsUVuGrTqF61OkD0LtoPch7KxCyIsEAuzsJCambwju0YKe/csQNjLE1BHax1IOtXDjhaCbM4N63zhlubBX+fe1fQp8QwIDAQAB';
+
+/**
+ * Firefox id of Tab-Bat. Firefox keeps the stored data per id, so it must never change.
+ */
+const GECKO_ID = 'tab-bat@tab-bat';
+
+/**
+ * Path of the newest test browser installed by `npm run browsers:install`,
+ * or undefined if none is installed.
+ */
+function findTestBrowser(browser: Browser.CHROME | Browser.FIREFOX): string | undefined {
+  const dir = resolve(BROWSERS_DIR, browser);
+  if (!existsSync(dir)) return undefined;
+
+  // Folders are named "<platform>-<buildId>", for example "win64-156.0.8078.80".
+  const buildIds = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name.slice(entry.name.indexOf('-') + 1))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const buildId = buildIds.at(-1);
+  if (!buildId) return undefined;
+
+  return computeExecutablePath({ cacheDir: BROWSERS_DIR, browser, buildId });
+}
+
+const testChrome = findTestBrowser(Browser.CHROME);
+const testFirefox = findTestBrowser(Browser.FIREFOX);
+if (testChrome) mkdirSync(CHROME_PROFILE_DIR, { recursive: true });
+if (testFirefox) mkdirSync(FIREFOX_PROFILE_DIR, { recursive: true });
+
+export default defineConfig({
+  srcDir: 'src',
+  modules: ['@wxt-dev/module-svelte'],
+  zip: {
+    // The sources zip (for addons.mozilla.org) must never carry local files: sample exports
+    // and diagnostic logs with real data, the build for the everyday Chrome, test packages,
+    // the local server's database. Only what builds the extension; checked after
+    // zipping by scripts/check-sources-zip.mjs.
+    excludeSources: [
+      'local/**',
+      '.browsers/**',
+      '.chrome-profile*/**',
+      '.firefox-profile/**',
+      '.claude/**',
+      'server/**',
+      'tickets/**',
+      'CLAUDE.md',
+      '**/*.sqlite*',
+      '**/.env*',
+    ],
+  },
+  imports: {
+    // Flat config for ESLint >= 9, so that auto-imported globals are known to the linter.
+    eslintrc: { enabled: 9 },
+  },
+  // Manifest V3 in Firefox too (WXT would build V2 for it).
+  manifestVersion: 3,
+  // Dev mode runs in the test browsers with persistent profiles, never in the everyday ones.
+  webExt:
+    testChrome || testFirefox
+      ? {
+          binaries: {
+            ...(testChrome ? { chrome: testChrome } : {}),
+            ...(testFirefox ? { firefox: testFirefox } : {}),
+          },
+          chromiumProfile: CHROME_PROFILE_DIR,
+          firefoxProfile: FIREFOX_PROFILE_DIR,
+          keepProfileChanges: true,
+          chromiumArgs: [
+            // Restore the previous session on start, like most people's everyday Chrome.
+            // (The matching preference is protected and Chrome resets it when set from outside.)
+            '--restore-last-session',
+            // Lets tools inspect the test browser. It only listens on localhost.
+            `--remote-debugging-port=${TEST_CHROME_DEBUG_PORT}`,
+          ],
+        }
+      : { disabled: true },
+  manifest: ({ mode, browser }) => ({
+    // The key fixes the id of the local Chrome build; Firefox takes its id from gecko.id.
+    ...(mode === 'everyday' && browser === 'chrome' ? { key: LOCAL_BUILD_KEY } : {}),
+    // Texts in public/_locales; the browser picks the language.
+    default_locale: 'en',
+    name: '__MSG_extName__',
+    description: '__MSG_extDescription__',
+    // system.display (Chrome): check that a remembered window position is still on a screen.
+    // tabGroups: show and keep the browser's tab groups (no warning on install).
+    // favicon (Chrome): page icons from the browser's store, when the page's own fails.
+    // scripting: read the text of pages for the search, only with the optional access to all
+    // pages, which the browser asks for when the user switches that on.
+    permissions: [
+      'tabs',
+      'tabGroups',
+      'storage',
+      // The list and its backups stay, even when the disk runs full.
+      'unlimitedStorage',
+      'scripting',
+      // A sync round every few minutes, also while the background sleeps.
+      'alarms',
+      ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel'] : []),
+      // The menu of the tab strip; Chrome does not let extensions in there.
+      ...(browser === 'firefox' ? ['menus'] : []),
+    ],
+    // The list of the current window in the browser's side panel / sidebar. It only
+    // opens on the user's request (shortcut, the browser's side panel menu).
+    ...(browser === 'chrome'
+      ? { side_panel: { default_path: 'tree.html?panel=1' } }
+      : {
+          sidebar_action: {
+            default_panel: 'tree.html?panel=1',
+            default_title: '__MSG_extName__',
+            open_at_install: false,
+          },
+        }),
+    // "tb" and a space in the address bar searches the tree; needs no permission.
+    omnibox: { keyword: 'tb' },
+    optional_host_permissions: ['<all_urls>'],
+    // A backup into the download folder now and then, only when switched on.
+    optional_permissions: ['downloads'],
+    ...(browser === 'firefox'
+      ? {
+          browser_specific_settings: {
+            gecko: {
+              id: GECKO_ID,
+              // Tab groups for extensions came with Firefox 139, the data consent setting with 140.
+              strict_min_version: '140.0',
+              // Tab-Bat sends nothing anywhere.
+              data_collection_permissions: { required: ['none'] },
+            },
+          },
+        }
+      : {}),
+    // An action without a popup, so that action.onClicked fires and opens the tree window.
+    // With the quick list as popup, the background sets one with action.setPopup.
+    action: {
+      default_title: '__MSG_actionTitle__',
+    },
+    // Private windows: one background for normal and private windows, which keeps
+    // the private ones out of the tree and in memory only.
+    incognito: 'spanning',
+    // The quick list; the name matches QUICK_LIST_COMMAND in lib/tree-window.ts.
+    commands: {
+      'quick-list': {
+        suggested_key: { default: 'Alt+Shift+F' },
+        description: '__MSG_quickListCommand__',
+      },
+      // The others; names as COMMANDS in lib/tree-window.ts. Chrome allows four
+      // suggested keys (all used); the closing ones stay free, as in Tabs Outliner.
+      'open-tree': {
+        suggested_key: { default: 'Alt+Shift+Q' },
+        description: '__MSG_openTreeCommand__',
+      },
+      'side-panel': {
+        suggested_key: { default: 'Alt+Shift+S' },
+        description: '__MSG_sidePanelCommand__',
+      },
+      'save-close-all': { description: '__MSG_saveCloseAllCommand__' },
+      'save-close-quit': { description: '__MSG_saveCloseQuitCommand__' },
+      'save-close-window': { description: '__MSG_saveCloseWindowCommand__' },
+      'save-close-tab': { description: '__MSG_saveCloseTabCommand__' },
+      'close-private': { description: '__MSG_closePrivateCommand__' },
+      'adopt-private': { description: '__MSG_adoptPrivateCommand__' },
+      // Ctrl+T cannot be taken over; this one does the other thing than Ctrl+T.
+      'new-tab-other': {
+        suggested_key: { default: 'Alt+Shift+T' },
+        description: '__MSG_newTabOtherCommand__',
+      },
+    },
+  }),
+});

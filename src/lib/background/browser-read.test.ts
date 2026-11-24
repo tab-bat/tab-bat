@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { Browser } from 'wxt/browser';
+import { placeholderUrl } from '../placeholder';
+import { toBrowserTab, toBrowserWindow } from './browser-read';
+
+const tab = (extra: Partial<Browser.tabs.Tab>): Browser.tabs.Tab =>
+  ({
+    id: 5,
+    windowId: 1,
+    index: 0,
+    url: 'https://example.com/a',
+    title: 'A',
+    pinned: false,
+    active: true,
+    highlighted: true,
+    incognito: false,
+    discarded: false,
+    autoDiscardable: true,
+    groupId: -1,
+    selected: true,
+    frozen: false,
+    ...extra,
+  }) as Browser.tabs.Tab;
+
+describe('the browser as the tree sees it', () => {
+  it('a tab with what the tree keeps of it', () => {
+    expect(toBrowserTab(tab({ splitViewId: 7 } as Partial<Browser.tabs.Tab>))).toMatchObject({
+      id: 5,
+      windowId: 1,
+      url: 'https://example.com/a',
+      title: 'A',
+      splitViewId: 7,
+    });
+  });
+
+  it('sound and muting', () => {
+    expect(toBrowserTab(tab({ audible: true, mutedInfo: { muted: true } }))).toMatchObject({
+      audible: true,
+      muted: true,
+    });
+  });
+
+  it('no id, or the address while loading', () => {
+    expect(toBrowserTab(tab({ id: -1 }))).toBeUndefined();
+    expect(toBrowserTab(tab({ url: '', pendingUrl: 'https://example.com/b' }))?.url).toBe(
+      'https://example.com/b',
+    );
+  });
+
+  it('a placeholder stands for the tab it replaces', () => {
+    const url = placeholderUrl('https://example.com/x', 'X', 'blocked');
+    expect(toBrowserTab(tab({ url, title: 'Platzhalter' }))).toMatchObject({
+      url: 'https://example.com/x',
+      title: 'X',
+    });
+  });
+
+  it('a window: its tabs, its bounds, private or not, its groups only', () => {
+    const window = {
+      id: 1,
+      focused: true,
+      alwaysOnTop: false,
+      incognito: true,
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+      state: 'normal',
+      tabs: [tab({})],
+    } as Browser.windows.Window;
+    const converted = toBrowserWindow(window, [
+      { id: 3, title: 'G', color: 'blue', collapsed: false, windowId: 1 },
+      { id: 4, title: 'H', color: 'red', collapsed: false, windowId: 2 },
+    ]);
+    expect(converted).toMatchObject({
+      id: 1,
+      incognito: true,
+      bounds: { left: 0, top: 0, width: 800, height: 600 },
+    });
+    expect(converted?.tabs).toHaveLength(1);
+    expect(converted?.groups?.map((g) => g.id)).toEqual([3]);
+  });
+});

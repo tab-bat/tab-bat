@@ -1,0 +1,260 @@
+/**
+ * Settings that travel to another computer or browser: in a file, as a setup code,
+ * or through the browser's own sync. Only what is the same everywhere: nothing about this
+ * computer (window places, dock widths, its sync id) and no secrets in plain text. The
+ * sync access (address, login, key) goes only into files and codes, and only encrypted
+ * with a password.
+ */
+import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
+import { checkPortable } from './portable-values';
+import type { SyncSettings } from './settings';
+
+/** The settings that may travel, by the section of the settings page they belong to. */
+export const PORTABLE_GROUPS = {
+  usage: [
+    'clickMode',
+    'quickListPopup',
+    'newTabBelow',
+    'arrangeTabStrip',
+    'openWarningTabs',
+    'partialWindow',
+    'quickSort',
+  ],
+  appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],
+  startup: ['autostart'],
+  search: ['searchMode', 'searchWords', 'searchPageText'],
+  backups: ['backupInterval', 'backupsKept'],
+  dock: ['dockMode'],
+  private: ['privateClose'],
+  cleanup: ['cleanupInterval', 'cleanupAge'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type PortableGroup = keyof typeof PORTABLE_GROUPS;
+export const PORTABLE_GROUP_IDS = Object.keys(PORTABLE_GROUPS) as PortableGroup[];
+
+/** The storage keys of some groups (all if none are given). */
+export function portableKeys(groups: readonly PortableGroup[] = PORTABLE_GROUP_IDS): string[] {
+  return groups.flatMap((group) => [...PORTABLE_GROUPS[group]]);
+}
+
+export function groupOf(key: string): PortableGroup | undefined {
+  return PORTABLE_GROUP_IDS.find((group) =>
+    (PORTABLE_GROUPS[group] as readonly string[]).includes(key),
+  );
+}
+
+/** Of everything stored, the settings that travel (and are set, with a value that fits). */
+export function pickPortable(
+  stored: Record<string, unknown>,
+  groups: readonly PortableGroup[] = PORTABLE_GROUP_IDS,
+): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const key of portableKeys(groups)) {
+    const value = stored[key] === undefined ? undefined : checkPortable(key, stored[key]);
+    if (value !== undefined) picked[key] = value;
+  }
+  return picked;
+}
+
+/**
+ * A setting from the browser's or Tab-Bat's sync, if it fits: a value that does not
+ * counts as not there (the one here wins and is written back); a time ahead of this clock
+ * counts as now, so that a device with its clock ahead does not win for good.
+ */
+function syncedValue(
+  key: string,
+  entry: SyncedSetting | undefined,
+  now: number,
+): SyncedSetting | undefined {
+  if (!entry || typeof entry !== 'object' || typeof entry.t !== 'number') return undefined;
+  if (!Number.isFinite(entry.t)) return undefined;
+  const value = checkPortable(key, entry.v);
+  return value === undefined ? undefined : { v: value, t: Math.min(entry.t, now) };
+}
+
+/** JSON with the keys of objects in order, so that `{a, b}` and `{b, a}` read the same. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : inner,
+  );
+}
+
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+
+/** What taking over `incoming` would change, setting by setting. */
+export function settingsChanges(
+  current: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): { key: string; group: PortableGroup; from: unknown; to: unknown }[] {
+  return Object.entries(incoming).flatMap(([key, to]) => {
+    const group = groupOf(key);
+    if (!group || same(current[key], to)) return [];
+    return [{ key, group, from: current[key], to }];
+  });
+}
+
+/**
+ * A change that throws something away once taken over: a smaller archive cuts it,
+ * fewer backups delete the oldest. Said in the preview before taking over.
+ */
+export function loses(key: string, from: unknown, to: unknown): boolean {
+  if (typeof from !== 'number' || typeof to !== 'number') return false;
+  // Unlimited (-1) counts as more than any number.
+  const size = (value: number) => (value < 0 ? Infinity : value);
+  if (key === 'archiveSize') return size(to) < size(from);
+  if (key === 'backupsKept') return to < from;
+  return false;
+}
+
+// --- Files and setup codes ----------------------------------------------------------------
+
+export const SETTINGS_FORMAT = 'tab-bat-settings';
+export const SETTINGS_VERSION = 1;
+const CODE_PREFIX = 'TBS1-';
+
+/** The sync access: the settings to reach the storage, and the key. */
+export interface SyncAccess {
+  sync: Omit<SyncSettings, 'machineName'>;
+  /** The key as raw bytes (base64), if it could be read here (made since 0.29.0). */
+  key?: string;
+  /** Its key check (JSON text), so that the other computer can check it. */
+  keyCheck?: string;
+}
+
+export interface SettingsFile {
+  format: typeof SETTINGS_FORMAT;
+  version: number;
+  createdAt: number;
+  settings: Record<string, unknown>;
+  /** The sync access, encrypted with a password (PBKDF2 and AES-GCM). */
+  access?: { salt: string; iv: string; data: string };
+}
+
+export async function makeSettingsFile(
+  settings: Record<string, unknown>,
+  access?: { value: SyncAccess; password: string },
+  now = Date.now(),
+): Promise<SettingsFile> {
+  const file: SettingsFile = {
+    format: SETTINGS_FORMAT,
+    version: SETTINGS_VERSION,
+    createdAt: now,
+    settings: pickPortable(settings),
+  };
+  if (access) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await keyFromPassphrase(access.password, salt);
+    const data = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        new TextEncoder().encode(JSON.stringify(access.value)),
+      ),
+    );
+    file.access = { salt: toBase64(salt), iv: toBase64(iv), data: toBase64(data) };
+  }
+  return file;
+}
+
+export class SettingsFileError extends Error {
+  constructor(readonly reason: 'not-settings' | 'newer' | 'wrong-password') {
+    super(reason);
+  }
+}
+
+/** Reads a settings file; unknown settings are left out. */
+export function parseSettingsFile(text: string): SettingsFile {
+  let raw: Partial<SettingsFile>;
+  try {
+    raw = JSON.parse(text) as Partial<SettingsFile>;
+  } catch {
+    throw new SettingsFileError('not-settings');
+  }
+  if (raw.format !== SETTINGS_FORMAT || typeof raw.version !== 'number') {
+    throw new SettingsFileError('not-settings');
+  }
+  if (raw.version > SETTINGS_VERSION) throw new SettingsFileError('newer');
+  return {
+    format: SETTINGS_FORMAT,
+    version: raw.version,
+    createdAt: Number(raw.createdAt) || 0,
+    settings: pickPortable((raw.settings ?? {}) as Record<string, unknown>),
+    ...(raw.access ? { access: raw.access } : {}),
+  };
+}
+
+export async function openAccess(file: SettingsFile, password: string): Promise<SyncAccess> {
+  if (!file.access) throw new SettingsFileError('not-settings');
+  const key = await keyFromPassphrase(password, fromBase64(file.access.salt));
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromBase64(file.access.iv) },
+      key,
+      fromBase64(file.access.data),
+    );
+    return JSON.parse(new TextDecoder().decode(plain)) as SyncAccess;
+  } catch {
+    throw new SettingsFileError('wrong-password');
+  }
+}
+
+/** A settings file as one line of text to copy (`TBS1-…`). */
+export async function toSetupCode(file: SettingsFile): Promise<string> {
+  return CODE_PREFIX + toBase64(await gzipText(JSON.stringify(file)));
+}
+
+export function isSetupCode(text: string): boolean {
+  return text.trim().startsWith(CODE_PREFIX);
+}
+
+export async function fromSetupCode(code: string): Promise<SettingsFile> {
+  const clean = code.trim().replace(/\s+/g, '');
+  if (!clean.startsWith(CODE_PREFIX)) throw new SettingsFileError('not-settings');
+  try {
+    return parseSettingsFile(await gunzipText(fromBase64(clean.slice(CODE_PREFIX.length))));
+  } catch (error) {
+    if (error instanceof SettingsFileError) throw error;
+    throw new SettingsFileError('not-settings');
+  }
+}
+
+// --- Through the browser's sync -----------------------------------------------------------
+
+/** A setting in the browser's sync: its value and when it was changed. */
+export interface SyncedSetting {
+  v: unknown;
+  t: number;
+}
+
+/** The browser-sync key of a setting (the sync area holds nothing else of Tab-Bat). */
+export const syncedKey = (key: string) => `tb:${key}`;
+
+/**
+ * What to do to bring this browser and the browser's sync together: per setting, the one
+ * changed last wins. A setting this browser never changed (`times` has no entry) takes the
+ * synced one; one only this browser has goes up.
+ */
+export function reconcileSettings(
+  keys: readonly string[],
+  local: Record<string, unknown>,
+  times: Record<string, number>,
+  synced: Record<string, SyncedSetting | undefined>,
+  now = Date.now(),
+): { toLocal: Record<string, SyncedSetting>; toSync: Record<string, SyncedSetting> } {
+  const toLocal: Record<string, SyncedSetting> = {};
+  const toSync: Record<string, SyncedSetting> = {};
+  for (const key of keys) {
+    const remote = syncedValue(key, synced[key], now);
+    const value = local[key];
+    const changedAt = times[key] ?? 0;
+    if (remote && same(remote.v, value)) continue;
+    if (remote && remote.t > changedAt) toLocal[key] = remote;
+    else if (value !== undefined) toSync[key] = { v: value, t: changedAt || now };
+  }
+  return { toLocal, toSync };
+}

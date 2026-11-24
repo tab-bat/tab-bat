@@ -1,0 +1,206 @@
+/**
+ * Several lists in one tree: every entry on the top level carries the id of its
+ * list; whatever is below it belongs to the same list. The order within a list is the
+ * order on the top level, taken for that list only.
+ *
+ * Everything here is pure.
+ */
+import type { NewNode, Tree } from './tree';
+import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+
+type Nodes = ReadonlyMap<NodeId, TreeNode>;
+
+/** A list: its id and name. What holds per computer (loaded or not) is kept elsewhere. */
+export interface ListInfo {
+  id: ListId;
+  name: string;
+  /** When its name (or other properties) last changed, to agree across devices. */
+  updatedAt?: number;
+  /** How many closed windows its archive keeps; missing: the setting for all. */
+  archiveSize?: number;
+  /**
+   * Private: its own key, kept on this device; only devices with it see the list. In
+   * the places its name and entries are sealed with that key.
+   */
+  private?: boolean;
+  /**
+   * A private list whose windows open as private windows: stored and synced like any
+   * list (encrypted), but its tabs live in private windows.
+   */
+  openPrivately?: boolean;
+}
+
+/** Whether a list's windows are private windows: the private windows, or such a list. */
+export function opensPrivately(
+  lists: readonly ListInfo[],
+  listId: ListId,
+  privateList: ListId = 'private',
+): boolean {
+  if (listId === privateList) return true;
+  const list = lists.find((l) => l.id === listId);
+  return Boolean(list?.private && list.openPrivately);
+}
+
+/** The entry on the top level that a node is in (or itself). */
+export function topLevelOf(nodes: Nodes, id: NodeId): TreeNode | undefined {
+  let node = nodes.get(id);
+  while (node && node.parentId !== ROOT_ID) {
+    if (node.parentId === null) return undefined;
+    node = nodes.get(node.parentId);
+  }
+  return node;
+}
+
+/** The list a node belongs to. */
+export function listOf(nodes: Nodes, id: NodeId): ListId {
+  return topLevelOf(nodes, id)?.listId ?? MAIN_LIST;
+}
+
+/** The entries on the top level of a list, in their order. */
+export function topLevelIn(nodes: Nodes, listId: ListId): NodeId[] {
+  return (nodes.get(ROOT_ID)?.children ?? []).filter(
+    (id) => (nodes.get(id)?.listId ?? MAIN_LIST) === listId,
+  );
+}
+
+/**
+ * Makes the list of every entry explicit: entries on the top level get their list (the
+ * first one if they had none), entries below drop theirs. Gives the number changed. Run on
+ * start and after moves, so that `listId` always tells the truth on the top level.
+ */
+export function settleLists(
+  tree: Tree,
+  fallback: ListId = MAIN_LIST,
+  /** The lists that may be in the tree; an entry of another one goes to the fallback. */
+  known?: ReadonlySet<ListId>,
+): number {
+  let changed = 0;
+  for (const node of tree.all()) {
+    if (node.type === 'root') continue;
+    if (node.parentId === ROOT_ID) {
+      if (node.listId === undefined || (known !== undefined && !known.has(node.listId))) {
+        tree.update(node.id, { listId: fallback });
+        changed++;
+      }
+    } else if (node.listId !== undefined) {
+      tree.update(node.id, { listId: undefined });
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/**
+ * The list a node lands in when it goes next to or into a target: next to an entry on the
+ * top level, that entry's list; else the list of what it lands in.
+ */
+export function listAt(nodes: Nodes, targetId: NodeId): ListId {
+  return listOf(nodes, targetId);
+}
+
+/**
+ * Where a list's entries stand among the top level: they stand together (see
+ * `groupLists`), from `start` up to (not including) `end`. An empty list sits where it
+ * would go by the order of the lists.
+ */
+export function segmentOf(
+  nodes: Nodes,
+  listId: ListId,
+  order: readonly ListId[] = [],
+): { start: number; end: number } {
+  const top = nodes.get(ROOT_ID)?.children ?? [];
+  const listOfTop = (id: NodeId) => nodes.get(id)?.listId ?? MAIN_LIST;
+  const first = top.findIndex((id) => listOfTop(id) === listId);
+  if (first !== -1) {
+    let end = first;
+    while (end < top.length && listOfTop(top[end]!) === listId) end++;
+    return { start: first, end };
+  }
+  // Empty: before the first entry of a list that comes later.
+  const rank = (id: ListId) => {
+    const at = order.indexOf(id);
+    return at === -1 ? order.length : at;
+  };
+  const after = top.findIndex((id) => rank(listOfTop(id)) > rank(listId));
+  const at = after === -1 ? top.length : after;
+  return { start: at, end: at };
+}
+
+/** The top level of the list a node is in: the entries of that list, in order. */
+export function listTop(nodes: Nodes, id: NodeId): NodeId[] {
+  return topLevelIn(nodes, listOf(nodes, id));
+}
+
+/**
+ * Keeps the entries of each list together on the top level, lists in the given order
+ * (unknown lists after them), the order within each list unchanged. Gives whether it changed.
+ */
+export function groupLists(tree: Tree, order: readonly ListId[] = []): boolean {
+  const top = tree.root.children;
+  const rank = (id: NodeId) => {
+    const listId = tree.get(id)?.listId ?? MAIN_LIST;
+    const at = order.indexOf(listId);
+    return at === -1 ? order.length : at;
+  };
+  // Lists not in the order keep the order of their first entry among themselves.
+  const firstSeen = new Map<ListId, number>();
+  top.forEach((id, i) => {
+    const listId = tree.get(id)?.listId ?? MAIN_LIST;
+    if (!firstSeen.has(listId)) firstSeen.set(listId, i);
+  });
+  const sorted = top
+    .map((id, i) => ({ id, i }))
+    .sort(
+      (a, b) =>
+        rank(a.id) - rank(b.id) ||
+        firstSeen.get(tree.get(a.id)?.listId ?? MAIN_LIST)! -
+          firstSeen.get(tree.get(b.id)?.listId ?? MAIN_LIST)! ||
+        a.i - b.i,
+    )
+    .map(({ id }) => id);
+  if (sorted.every((id, i) => id === top[i])) return false;
+  tree.reorderChildren(ROOT_ID, sorted);
+  return true;
+}
+
+/** A list taken out of the tree: its top level in order and all its nodes. */
+export interface Parked {
+  listId: ListId;
+  top: NodeId[];
+  nodes: TreeNode[];
+}
+
+/**
+ * Takes a list out of the tree (a list that is not loaded here). The caller makes
+ * sure nothing of it is open in the browser.
+ */
+export function parkList(tree: Tree, listId: ListId): Parked {
+  const top = topLevelIn(tree.map, listId);
+  const nodes: TreeNode[] = [];
+  for (const id of top) {
+    const node = tree.require(id);
+    nodes.push(structuredClone(node), ...tree.descendantsOf(id).map((n) => structuredClone(n)));
+  }
+  for (const id of top) tree.remove(id);
+  return { listId, top, nodes };
+}
+
+/** Puts a parked list back into the tree, where the list belongs on the top level. */
+export function unparkList(tree: Tree, parked: Parked, order: readonly ListId[] = []): void {
+  const byId = new Map(parked.nodes.map((node) => [node.id, node]));
+  const put = (id: NodeId, parentId: NodeId, index?: number) => {
+    const node = byId.get(id);
+    if (!node || tree.get(id)) return;
+    const fields: Record<string, unknown> = { ...node };
+    delete fields.parentId;
+    delete fields.children;
+    tree.insert(fields as unknown as NewNode, parentId, index);
+    for (const child of node.children) put(child, id);
+  };
+  let at = segmentOf(tree.map, parked.listId, order).end;
+  for (const id of parked.top) {
+    const before = tree.root.children.length;
+    put(id, ROOT_ID, at);
+    if (tree.root.children.length > before) at++;
+  }
+}

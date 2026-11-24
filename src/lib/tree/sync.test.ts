@@ -1,0 +1,1746 @@
+import { describe, expect, it } from 'vitest';
+import { TreeSync, UNLIMITED_ARCHIVE, type BrowserTab, type BrowserWindow } from './sync';
+import { Tree } from './tree';
+import { ROOT_ID, type TabNode, type WindowNode } from './types';
+
+function tab(id: number, windowId: number, extra: Partial<BrowserTab> = {}): BrowserTab {
+  return {
+    id,
+    windowId,
+    url: `https://example.com/${id}`,
+    title: `Tab ${id}`,
+    pinned: false,
+    active: false,
+    ...extra,
+  };
+}
+
+function win(id: number, tabIds: number[]): BrowserWindow {
+  return { id, tabs: tabIds.map((tabId) => tab(tabId, id)) };
+}
+
+let idCounter = 0;
+
+function newSync(tree = Tree.empty()): TreeSync {
+  return new TreeSync(tree, { newId: () => `n${++idCounter}`, now: () => 0 });
+}
+
+/** Shape of the tree as nested arrays of browser ids, `null` for saved nodes. Without the archive. */
+function shape(sync: TreeSync): [number | null, (number | null)[]][] {
+  return archivedOrNot(sync, false).map((w) => [
+    (w as WindowNode).chromeWindowId,
+    sync.tree.childrenOf(w.id).map((t) => (t as TabNode).chromeTabId),
+  ]);
+}
+
+function archivedOrNot(sync: TreeSync, archived: boolean) {
+  return sync.tree
+    .childrenOf(ROOT_ID)
+    .filter((w) => ((w as WindowNode).archivedAt !== undefined) === archived);
+}
+
+describe('TreeSync', () => {
+  it('builds the tree from the open windows', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+
+    expect(shape(sync)).toEqual([
+      [1, [10, 11]],
+      [2, [20]],
+    ]);
+  });
+
+  it('ignores windows without tabs', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, []));
+
+    expect(shape(sync)).toEqual([]);
+  });
+
+  it('forgets a window that turns out to be untracked', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(win(2, [20]));
+    sync.forgetWindow(1);
+    sync.forgetWindow(99);
+
+    expect(shape(sync)).toEqual([[2, [20]]]);
+    // A later sync of the window would add it again; the tracker skips it then.
+    sync.syncWindow(win(2, [20]));
+    expect(shape(sync)).toEqual([[2, [20]]]);
+  });
+
+  it('adds new tabs and follows reordering', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10, 11]));
+
+    sync.syncWindow(win(1, [12, 10, 11]));
+    expect(shape(sync)).toEqual([[1, [12, 10, 11]]]);
+
+    sync.syncWindow(win(1, [10, 11, 12]));
+    expect(shape(sync)).toEqual([[1, [10, 11, 12]]]);
+  });
+
+  it('moves tabs between windows', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+
+    sync.syncWindow(win(2, [20, 11]));
+
+    expect(shape(sync)).toEqual([
+      [1, [10]],
+      [2, [20, 11]],
+    ]);
+  });
+
+  it('updates titles of known tabs and reports unknown ones', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+
+    expect(sync.tabUpdated(tab(10, 1, { title: 'New' }))).toBe(true);
+    expect(sync.nodeOfTab(10)?.title).toBe('New');
+    expect(sync.tabUpdated(tab(99, 1))).toBe(false);
+  });
+
+  it('marks only the activated tab as active', () => {
+    const sync = newSync();
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, { active: true }), tab(11, 1)] });
+
+    sync.tabActivated(1, 11);
+
+    expect(sync.nodeOfTab(10)?.active).toBe(false);
+    expect(sync.nodeOfTab(11)?.active).toBe(true);
+  });
+
+  it('follows replaced tabs', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    const nodeId = sync.nodeOfTab(10)!.id;
+
+    sync.tabReplaced(tab(50, 1), 10);
+
+    expect(sync.nodeOfTab(50)?.id).toBe(nodeId);
+    expect(sync.nodeOfTab(10)).toBeUndefined();
+  });
+
+  it('puts new tabs below the tab they were opened from', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10, 11]));
+    sync.syncWindow({
+      id: 1,
+      tabs: [
+        tab(10, 1),
+        tab(12, 1, { openerTabId: 10 }),
+        tab(13, 1, { openerTabId: 12 }),
+        tab(11, 1),
+      ],
+    });
+
+    const opener = sync.nodeOfTab(10)!;
+    expect(sync.tree.childrenOf(opener.id).map((n) => (n as TabNode).chromeTabId)).toEqual([12]);
+    expect(
+      sync.tree.childrenOf(sync.nodeOfTab(12)!.id).map((n) => (n as TabNode).chromeTabId),
+    ).toEqual([13]);
+    expect(shape(sync)).toEqual([[1, [10, 11]]]);
+  });
+
+  it('does not nest a tab that the browser put behind another one (0.30.1)', () => {
+    // Twitch (10) with a stream (11) opened from it, YouTube (12) on its own; then a tab
+    // opened from the stream lands at the end, after YouTube.
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1), tab(11, 1, { openerTabId: 10 })] });
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1), tab(11, 1), tab(12, 1)] });
+    sync.syncWindow({
+      id: 1,
+      tabs: [tab(10, 1), tab(11, 1), tab(12, 1), tab(13, 1, { openerTabId: 11 })],
+    });
+    // And one opened from that new tab, right after it, does nest.
+    sync.syncWindow({
+      id: 1,
+      tabs: [tab(10, 1), tab(11, 1), tab(12, 1), tab(13, 1), tab(14, 1, { openerTabId: 13 })],
+    });
+    const children = (id: number) =>
+      sync.tree.childrenOf(sync.nodeOfTab(id)!.id).map((n) => (n as TabNode).chromeTabId);
+    expect(children(10)).toEqual([11]);
+    expect(children(11)).toEqual([]);
+    expect(children(13)).toEqual([14]);
+    expect(shape(sync)).toEqual([[1, [10, 12, 13]]]);
+  });
+
+  it('puts a new tab next to its opener when the browser puts it further behind (0.30.2)', () => {
+    // Stream (11) below Twitch (10); below the stream YouTube (12) and a note-holder tab (13)
+    // with a tab below it (14). A tab opened from YouTube lands at the very end.
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1), tab(11, 1, { openerTabId: 10 })] });
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1), tab(11, 1), tab(12, 1, { openerTabId: 11 })] });
+    sync.syncWindow({
+      id: 1,
+      tabs: [tab(10, 1), tab(11, 1), tab(12, 1), tab(13, 1, { openerTabId: 11 })],
+    });
+    sync.syncWindow({
+      id: 1,
+      tabs: [tab(10, 1), tab(11, 1), tab(12, 1), tab(13, 1), tab(14, 1, { openerTabId: 13 })],
+    });
+    expect(
+      sync.tree.childrenOf(sync.nodeOfTab(11)!.id).map((n) => (n as TabNode).chromeTabId),
+    ).toEqual([12, 13]);
+    sync.syncWindow({
+      id: 1,
+      tabs: [
+        tab(10, 1),
+        tab(11, 1),
+        tab(12, 1),
+        tab(13, 1),
+        tab(14, 1),
+        tab(15, 1, { openerTabId: 12 }),
+      ],
+    });
+    const children = (id: number) =>
+      sync.tree.childrenOf(sync.nodeOfTab(id)!.id).map((n) => (n as TabNode).chromeTabId);
+    expect(children(11)).toEqual([12, 13, 15]);
+    expect(children(12)).toEqual([]);
+    expect(shape(sync)).toEqual([[1, [10]]]);
+  });
+
+  it('ignores openers in other windows', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10]), win(2, [20])]);
+    sync.syncWindow({ id: 2, tabs: [tab(20, 2), tab(21, 2, { openerTabId: 10 })] });
+
+    expect(shape(sync)).toEqual([
+      [1, [10]],
+      [2, [20, 21]],
+    ]);
+  });
+
+  it('leaves nested tabs behind when their parent moves to another window', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10]), win(2, [20])]);
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1), tab(11, 1, { openerTabId: 10 })] });
+
+    sync.syncWindow({ id: 2, tabs: [tab(20, 2), tab(10, 2)] });
+    sync.syncWindow({ id: 1, tabs: [tab(11, 1)] });
+
+    expect(shape(sync)).toEqual([
+      [1, [11]],
+      [2, [20, 10]],
+    ]);
+  });
+
+  it('moves the children of a closed tab up into its place', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10, 11, 12, 13]));
+    const parent = sync.nodeOfTab(11)!;
+    sync.tree.move(sync.nodeOfTab(12)!.id, parent.id);
+    sync.tree.move(sync.nodeOfTab(13)!.id, parent.id);
+
+    sync.tabRemoved(11);
+
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    expect(sync.tree.childrenOf(windowNode.id).map((n) => (n as TabNode).chromeTabId)).toEqual([
+      10, 12, 13,
+    ]);
+  });
+
+  it('remembers window position and state', () => {
+    const sync = newSync();
+    const bounds = { left: 10, top: 20, width: 800, height: 600 };
+    sync.syncWindow({ ...win(1, [10]), state: 'normal', bounds });
+    sync.syncWindow({
+      ...win(1, [10]),
+      state: 'maximized',
+      bounds: { left: 0, top: 0, width: 1920, height: 1040 },
+    });
+    sync.syncWindow({
+      ...win(1, [10]),
+      state: 'minimized',
+      bounds: { left: 0, top: 0, width: 1, height: 1 },
+    });
+
+    const node = sync.tree.childrenOf(ROOT_ID)[0] as WindowNode;
+    expect(node.state).toBe('maximized');
+    expect(node.bounds).toEqual(bounds);
+  });
+
+  it('follows sound and muting of an open tab, and forgets both when it is saved', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.tabUpdated(tab(10, 1, { audible: true }));
+    expect(sync.nodeOfTab(10)).toMatchObject({ audible: true });
+    sync.tabUpdated(tab(10, 1, { muted: true }));
+    const node = sync.nodeOfTab(10)!;
+    expect(node.audible).toBeUndefined();
+    expect(node.muted).toBe(true);
+
+    const windowId = sync.tree.require(node.parentId!).id;
+    sync.tree.update<WindowNode>(windowId, { name: 'Music' });
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const saved = sync.tree.require(node.id) as TabNode;
+    expect(saved.chromeTabId).toBeNull();
+    expect(saved.muted).toBeUndefined();
+  });
+
+  it('removes closed tabs and windows', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+
+    sync.tabRemoved(11);
+    sync.windowRemoved(2);
+    sync.finishPendingClosings();
+
+    expect(shape(sync)).toEqual([[1, [10]]]);
+    expect(sync.nodeOfTab(20)).toBeUndefined();
+  });
+
+  describe('reconcile after a restart', () => {
+    it('keeps nodes whose browser ids still show the same page', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10, 11])]);
+
+      const second = newSync(first.tree);
+      second.reconcile([win(1, [10, 11])]);
+
+      expect(shape(second)).toEqual([[1, [10, 11]]]);
+    });
+
+    it('turns nodes into saved nodes when their ids now show other pages', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10])]);
+
+      // Same ids after a browser restart, but a different page.
+      const second = newSync(first.tree);
+      second.reconcile([{ id: 1, tabs: [tab(10, 1, { url: 'https://other.example' })] }]);
+
+      expect(shape(second)).toEqual([
+        [null, [null]],
+        [1, [10]],
+      ]);
+    });
+
+    it('saves windows that are gone instead of deleting them', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10]), win(2, [20])]);
+
+      const second = newSync(first.tree);
+      second.reconcile([win(1, [10])]);
+
+      expect(shape(second)).toEqual([
+        [1, [10]],
+        [null, [null]],
+      ]);
+    });
+
+    it('keeps saved tabs in their slots when reordering open ones', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10, 11, 12])]);
+
+      // Tab 11 is gone, the other two swapped places.
+      const second = newSync(first.tree);
+      second.reconcile([win(1, [12, 10])]);
+
+      expect(shape(second)).toEqual([[1, [12, null, 10]]]);
+    });
+  });
+
+  describe('saving and restoring', () => {
+    const windowNodeOf = (sync: TreeSync, windowId: number) =>
+      sync.tree.childrenOf(ROOT_ID).find((w) => (w as WindowNode).chromeWindowId === windowId)!;
+
+    it('keeps a saved tab when the browser reports it closed', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+
+      sync.saveTab(sync.nodeOfTab(11)!.id);
+      sync.tabRemoved(11);
+
+      expect(shape(sync)).toEqual([[1, [10, null]]]);
+    });
+
+    it('keeps a window with saved tabs when it is closed', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+
+      sync.saveTab(sync.nodeOfTab(11)!.id);
+      sync.tabRemoved(10);
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([[null, [null]]]);
+    });
+
+    it('removes a closed window without saved tabs', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+
+      sync.windowRemoved(1);
+
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([]);
+    });
+
+    it('saves a whole window', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+
+      sync.saveWindow(windowNodeOf(sync, 1).id);
+      sync.tabRemoved(10);
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([[null, [null, null]]]);
+    });
+
+    it('does not bring back a window it is closing on a late event', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      sync.saveWindow(windowNodeOf(sync, 1).id);
+
+      // The browser still reports a tab of the closing window, then the window is gone.
+      sync.syncWindow(win(1, [10, 11]));
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([[null, [null, null]]]);
+      expect(sync.takeAdopted()).toEqual([]);
+    });
+
+    it('places saved copies of private tabs next to a tab or as a new window', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      const windowNode = windowNodeOf(sync, 1);
+      const tabs = [
+        { url: 'https://p.example/1', title: 'P1' },
+        { url: 'https://p.example/2', title: 'P2' },
+      ];
+
+      sync.placeSavedTabs(tabs, sync.nodeOfTab(10)!.id, 'after');
+      sync.placeSavedTabs(tabs.slice(0, 1), windowNode.id, 'after', { asWindow: true });
+
+      expect(shape(sync)).toEqual([
+        [1, [10, null, null, 11]],
+        [null, [null]],
+      ]);
+    });
+
+    it('keeps tabs with a note when they or their window close', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      sync.rename(sync.nodeOfTab(10)!.id, 'important');
+      sync.rename(sync.nodeOfTab(11)!.id, 'too');
+      sync.tabRemoved(11);
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([[null, [null, null]]]);
+    });
+
+    it('remembers which tabs were open when the window was closed', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      sync.saveTab(sync.nodeOfTab(11)!.id);
+      const windowNode = windowNodeOf(sync, 1);
+      sync.saveWindow(windowNode.id);
+
+      const flags = sync.tree.childrenOf(windowNode.id).map((t) => (t as TabNode).openAtClose);
+      expect(flags).toEqual([true, undefined, true]);
+    });
+
+    it('turns a note of only dashes into a separator', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+      const windowNode = windowNodeOf(sync, 1);
+      sync.insertNode({ id: 'note', type: 'note', text: '' }, windowNode.id, 0);
+
+      sync.rename('note', ' ----- ');
+
+      expect(sync.tree.get('note')).toMatchObject({ type: 'separator', parentId: windowNode.id });
+      expect(sync.tree.childrenOf(windowNode.id)[0]?.id).toBe('note');
+    });
+
+    it('plans to restore a saved window with all its saved tabs', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      const windowNode = windowNodeOf(sync, 1);
+      sync.saveWindow(windowNode.id);
+
+      const plan = sync.restorePlan(windowNode.id);
+
+      expect(plan?.kind).toBe('window');
+      expect(plan?.kind === 'window' && plan.tabs.map((t) => t.url)).toEqual([
+        'https://example.com/10',
+        'https://example.com/11',
+      ]);
+    });
+
+    it('plans to restore a saved tab at its place in an open window', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      const saved = sync.nodeOfTab(11)!;
+      sync.saveTab(saved.id);
+      sync.tabRemoved(11);
+
+      expect(sync.restorePlan(saved.id)).toMatchObject({
+        kind: 'tab',
+        chromeWindowId: 1,
+        previousTabId: 10,
+        nextTabId: 12,
+      });
+    });
+
+    it('plans to restore a saved tab of a saved window in that window alone', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      const windowNode = windowNodeOf(sync, 1);
+      const tabNode = sync.nodeOfTab(11)!;
+      sync.saveWindow(windowNode.id);
+
+      const plan = sync.restorePlan(tabNode.id);
+
+      expect(plan).toMatchObject({ kind: 'window', windowNodeId: windowNode.id });
+      expect(plan?.kind === 'window' && plan.tabs.map((t) => t.id)).toEqual([tabNode.id]);
+    });
+
+    it('links restored nodes to the new browser ids without duplicates', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      const windowNode = windowNodeOf(sync, 1);
+      const [first, second] = sync.tree.childrenOf(windowNode.id);
+      sync.saveWindow(windowNode.id);
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      sync.linkWindow(windowNode.id, 5);
+      sync.linkTab(first!.id, tab(50, 5, { url: 'https://example.com/10' }));
+      sync.linkTab(second!.id, tab(51, 5, { url: 'https://example.com/11' }));
+      sync.syncWindow(win(5, [50, 51]));
+
+      expect(shape(sync)).toEqual([[5, [50, 51]]]);
+    });
+
+    it('deletes saved and open nodes and says what to close', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+      const saved = sync.nodeOfTab(11)!;
+      sync.saveTab(saved.id);
+
+      expect(sync.deleteNode(saved.id)).toEqual({ windowIds: [], tabIds: [], reopen: [] });
+      const open = sync.nodeOfTab(10)!;
+      expect(sync.deleteNode(open.id)).toEqual({ windowIds: [], tabIds: [10], reopen: [open.id] });
+      const window = windowNodeOf(sync, 2);
+      expect(sync.deleteNode(window.id)).toEqual({
+        windowIds: [2],
+        tabIds: [],
+        reopen: [window.id],
+      });
+      // The browser's close events that follow find nothing to change.
+      sync.tabRemoved(10);
+      sync.windowRemoved(2);
+      expect(shape(sync)).toEqual([[1, []]]);
+    });
+
+    it('lifts nested tabs when deleting a tab, unless asked to take them along', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12, 13]));
+      const [a, b, c, d] = [10, 11, 12, 13].map((id) => sync.nodeOfTab(id)!.id);
+      sync.move(b!, a!, 'inside');
+      sync.move(c!, a!, 'inside');
+      sync.saveTab(c!);
+
+      // A has the open B and the saved C below it: both move up into A's place.
+      expect(sync.deleteNode(a!)).toMatchObject({ tabIds: [10] });
+      expect(sync.tree.childrenOf(windowNodeOf(sync, 1).id).map((n) => n.id)).toEqual([b, c, d]);
+
+      // With its nested tabs, the open ones among them close as well.
+      sync.move(d!, c!, 'inside');
+      sync.move(c!, b!, 'inside');
+      expect(sync.deleteNode(b!, { withChildren: true })).toEqual({
+        windowIds: [],
+        tabIds: [11, 13],
+        reopen: [b, d],
+      });
+      expect(sync.tree.get(c!)).toBeUndefined();
+    });
+  });
+
+  describe('closing and restarting', () => {
+    const windowNodeOf = (sync: TreeSync, windowId: number) =>
+      sync.tree.childrenOf(ROOT_ID).find((w) => (w as WindowNode).chromeWindowId === windowId)!;
+
+    function clockedSync(tree = Tree.empty()) {
+      const clock = { now: 0 };
+      const sync = new TreeSync(tree, { newId: () => `n${++idCounter}`, now: () => clock.now });
+      return { sync, clock };
+    }
+
+    it('removes a closed window only after the grace period', () => {
+      const { sync, clock } = clockedSync();
+      sync.syncWindow(win(1, [10]));
+
+      sync.tabRemoved(10, { isWindowClosing: true });
+      sync.windowRemoved(1);
+      clock.now = 1000;
+      sync.finishPendingClosings(2000);
+      expect(shape(sync)).toEqual([[1, [10]]]);
+
+      clock.now = 2500;
+      sync.finishPendingClosings(2000);
+      expect(shape(sync)).toEqual([]);
+    });
+
+    it('keeps a named window with all its tabs when it is closed', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      sync.rename(windowNodeOf(sync, 1).id, '  manga ');
+      expect((windowNodeOf(sync, 1) as WindowNode).name).toBe('manga');
+
+      sync.tabRemoved(10, { isWindowClosing: true });
+      sync.tabRemoved(11, { isWindowClosing: true });
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([[null, [null, null]]]);
+    });
+
+    it('removes the name when it is cleared', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+      const id = windowNodeOf(sync, 1).id;
+      sync.rename(id, 'manga');
+      sync.rename(id, '   ');
+
+      expect((sync.tree.require(id) as WindowNode).name).toBeUndefined();
+    });
+
+    it('keeps a favourite without a name with all its tabs when it is closed', () => {
+      const clock = { now: 5000 };
+      const sync = new TreeSync(Tree.empty(), { now: () => clock.now });
+      sync.syncWindow(win(1, [10, 11]));
+      const id = windowNodeOf(sync, 1).id;
+      expect(sync.setFavorite([id], true)).toBe(1);
+      clock.now = 6000;
+      // Marking it again keeps the first time.
+      expect(sync.setFavorite([id], true)).toBe(0);
+      expect((sync.tree.require(id) as WindowNode).favoriteAt).toBe(5000);
+
+      sync.tabRemoved(10, { isWindowClosing: true });
+      sync.tabRemoved(11, { isWindowClosing: true });
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect(shape(sync)).toEqual([[null, [null, null]]]);
+      expect((sync.tree.require(id) as WindowNode).archivedAt).toBeUndefined();
+    });
+
+    it('archives a window again once it is no favourite any more', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+      const id = windowNodeOf(sync, 1).id;
+      sync.setFavorite([id], true);
+      sync.setFavorite([id], false);
+      expect((sync.tree.require(id) as WindowNode).favoriteAt).toBeUndefined();
+
+      sync.tabRemoved(10, { isWindowClosing: true });
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      expect((sync.tree.require(id) as WindowNode).archivedAt).toBeDefined();
+    });
+
+    it('locks a window: it no longer opens as a whole, its tabs still do', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      const id = windowNodeOf(sync, 1).id;
+      expect(sync.setLocked([id], true)).toBe(1);
+      expect(sync.setLocked([id], true)).toBe(0);
+      sync.saveWindow(id);
+      sync.windowRemoved(1);
+      const [tabId] = sync.tree.childrenOf(id).map((n) => n.id);
+
+      expect(sync.blockedByLock(id)).toBe(true);
+      expect(sync.blockedByLock(tabId!)).toBe(false);
+      expect(sync.tabsToOpen(id)).toBe(3);
+      expect(sync.tabsToOpen(tabId!)).toBe(1);
+
+      sync.setLocked([id], false);
+      expect(sync.blockedByLock(id)).toBe(false);
+      expect((sync.tree.require(id) as WindowNode).locked).toBeUndefined();
+    });
+
+    it('counts and blocks the saved tabs of a partly open locked window', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      const id = windowNodeOf(sync, 1).id;
+      sync.saveTab(sync.nodeOfTab(11)!.id);
+      sync.tabRemoved(11);
+      sync.saveTab(sync.nodeOfTab(12)!.id);
+      sync.tabRemoved(12);
+      sync.setLocked([id], true);
+
+      expect(sync.tabsToOpen(id, { all: true })).toBe(2);
+      expect(sync.blockedByLock(id)).toBe(false);
+      expect(sync.blockedByLock(id, { all: true })).toBe(true);
+    });
+
+    it('still removes single tabs closed in a named window', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      sync.rename(windowNodeOf(sync, 1).id, 'manga');
+
+      sync.tabRemoved(11);
+
+      expect(shape(sync)).toEqual([[1, [10]]]);
+    });
+
+    it('matches restored windows by their URLs after a browser restart', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10, 11]), win(2, [20, 21, 22])]);
+      first.rename(windowNodeOf(first, 2).id, 'music');
+      const savedTab = first.nodeOfTab(21)!;
+      first.saveTab(savedTab.id);
+      first.tabRemoved(21);
+      // The browser shuts down: windows are reported closed, but the grace period never ends.
+      first.windowRemoved(1);
+      first.windowRemoved(2);
+
+      // New session: the browser restores both windows with new ids and in another order.
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          {
+            id: 7,
+            tabs: [
+              tab(70, 7, { url: 'https://example.com/20' }),
+              tab(71, 7, { url: 'https://example.com/22' }),
+            ],
+          },
+          {
+            id: 8,
+            tabs: [
+              tab(80, 8, { url: 'https://example.com/10' }),
+              tab(81, 8, { url: 'https://example.com/11' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+
+      expect(shape(second)).toEqual([
+        [8, [80, 81]],
+        [7, [70, null, 71]],
+      ]);
+      expect((windowNodeOf(second, 7) as WindowNode).name).toBe('music');
+      expect((windowNodeOf(second, 7) as WindowNode).closingSince).toBeUndefined();
+    });
+
+    it('matches a restored window that already counted as closed', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10, 11]), win(2, [20]), win(3, [30, 31])]);
+      first.rename(windowNodeOf(first, 1).id, 'test');
+      // A slow shutdown: the grace period ends before the browser does. The named window
+      // becomes a saved one, the unnamed one goes to the archive.
+      first.windowRemoved(1);
+      first.windowRemoved(3);
+      first.finishPendingClosings();
+      first.windowRemoved(2);
+
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          {
+            id: 7,
+            tabs: [
+              tab(70, 7, { url: 'https://example.com/10' }),
+              tab(71, 7, { url: 'https://example.com/11' }),
+            ],
+          },
+          { id: 8, tabs: [tab(80, 8, { url: 'https://example.com/20' })] },
+          {
+            id: 9,
+            tabs: [
+              tab(90, 9, { url: 'https://example.com/30' }),
+              tab(91, 9, { url: 'https://example.com/31' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+
+      // No duplicates: each restored window found its node, the archived one is back.
+      expect(shape(second)).toEqual([
+        [7, [70, 71]],
+        [8, [80]],
+        [9, [90, 91]],
+      ]);
+      expect((windowNodeOf(second, 7) as WindowNode).name).toBe('test');
+      expect((windowNodeOf(second, 9) as WindowNode).archivedAt).toBeUndefined();
+    });
+
+    it('prefers the window that was open over a saved one with the same tabs', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10]), win(2, [20])]);
+      first.rename(windowNodeOf(first, 1).id, 'saved');
+      first.saveWindow(windowNodeOf(first, 1).id);
+      first.windowRemoved(1);
+      // Same URL as the saved window, and the one that was open at the end.
+      first.syncWindow({ id: 2, tabs: [tab(20, 2, { url: 'https://example.com/10' })] });
+      first.windowRemoved(2);
+
+      const second = newSync(first.tree);
+      second.reconcile([{ id: 5, tabs: [tab(50, 5, { url: 'https://example.com/10' })] }], {
+        newSession: true,
+      });
+
+      expect((windowNodeOf(second, 5) as WindowNode).name).toBeUndefined();
+      expect(shape(second)).toEqual([
+        [null, [null]],
+        [5, [50]],
+      ]);
+    });
+
+    it('keeps windows that were not restored as saved windows', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10]), win(2, [20])]);
+
+      const second = newSync(first.tree);
+      second.reconcile([{ id: 5, tabs: [tab(50, 5, { url: 'https://example.com/10' })] }], {
+        newSession: true,
+      });
+
+      expect(shape(second)).toEqual([
+        [5, [50]],
+        [null, [null]],
+      ]);
+    });
+
+    it('does not match a window that shares too few URLs', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10, 11, 12, 13])]);
+
+      const second = newSync(first.tree);
+      second.reconcile([{ id: 5, tabs: [tab(50, 5, { url: 'https://example.com/10' })] }], {
+        newSession: true,
+      });
+
+      expect(shape(second)).toEqual([
+        [null, [null, null, null, null]],
+        [5, [50]],
+      ]);
+    });
+
+    it('finishes pending closings when the service worker restarts in the same session', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10]), win(2, [20])]);
+      first.windowRemoved(2);
+
+      const second = newSync(first.tree);
+      second.reconcile([win(1, [10])]);
+
+      expect(shape(second)).toEqual([[1, [10]]]);
+    });
+
+    it('stores collapsed state', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+      const id = windowNodeOf(sync, 1).id;
+
+      sync.setCollapsed(id, true);
+      expect(sync.tree.require(id).collapsed).toBe(true);
+      sync.setCollapsed(id, false);
+      expect(sync.tree.require(id).collapsed).toBeUndefined();
+    });
+  });
+
+  describe('tabs in groups', () => {
+    /** Tabs 10, then 11 and 12 in the green group 7, then 13. */
+    function grouped(): { sync: TreeSync; windowId: string; groupId: string } {
+      const sync = newSync();
+      sync.syncWindow({
+        id: 1,
+        tabs: [tab(10, 1), tab(11, 1, { groupId: 7 }), tab(12, 1, { groupId: 7 }), tab(13, 1)],
+        groups: [{ id: 7, title: 'Group', color: 'green', collapsed: false }],
+      });
+      const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      const groupId = sync.tree.childrenOf(windowId)[1]!.id;
+      return { sync, windowId, groupId };
+    }
+
+    it('plans a saved tab of an open group to open in that group', () => {
+      const { sync, windowId, groupId } = grouped();
+      const saved = sync.nodeOfTab(11)!;
+      sync.saveTab(saved.id);
+      sync.tabRemoved(11);
+
+      const plan = sync.restorePlan(saved.id);
+      expect(plan).toMatchObject({
+        kind: 'tab',
+        windowNodeId: windowId,
+        groupNodeId: groupId,
+        previousTabId: 10,
+        nextTabId: 12,
+      });
+      // Opened (the browser puts it outside the group): the group takes it.
+      sync.linkTab(saved.id, tab(50, 1, { url: saved.url }));
+      const actual = new Map([
+        [10, -1],
+        [50, -1],
+        [12, 7],
+        [13, -1],
+      ]);
+      expect(sync.groupPlan(windowId, actual)).toEqual({
+        ungroup: [],
+        join: [{ groupId: 7, tabIds: [50] }],
+        create: [],
+      });
+    });
+
+    it('plans a saved tab outside groups without a group', () => {
+      const { sync } = grouped();
+      const saved = sync.nodeOfTab(13)!;
+      sync.saveTab(saved.id);
+      sync.tabRemoved(13);
+
+      const plan = sync.restorePlan(saved.id);
+      expect(plan).toMatchObject({ kind: 'tab', previousTabId: 12 });
+      expect(plan?.kind === 'tab' && plan.groupNodeId).toBeUndefined();
+    });
+
+    it('brings back a deleted open group with its tabs on undo', () => {
+      const { sync, windowId, groupId } = grouped();
+      sync.tree.takeChanges();
+
+      const result = sync.deleteNode(groupId, { withChildren: true })!;
+      expect(result.tabIds).toEqual([11, 12]);
+      // The browser closes the tabs; the group goes with them.
+      sync.syncWindow({ id: 1, tabs: [tab(10, 1), tab(13, 1)], groups: [] });
+      const { previous } = sync.tree.takeChanges();
+      sync.undo(previous);
+
+      expect(sync.tree.require(groupId)).toMatchObject({
+        type: 'group',
+        parentId: windowId,
+        chromeGroupId: null,
+        title: 'Group',
+        color: 'green',
+      });
+      expect(sync.tree.childrenOf(windowId).map((n) => n.id)[1]).toBe(groupId);
+      expect(sync.tree.childrenOf(groupId).map((n) => n.id)).toEqual(result.reopen);
+
+      // Reopened one after the other: the first makes a new browser group, the second joins.
+      const [first, second] = result.reopen as [string, string];
+      expect(sync.restorePlan(first)).toMatchObject({ kind: 'tab', groupNodeId: groupId });
+      sync.linkTab(first, tab(50, 1, { url: 'https://example.com/11' }));
+      expect(
+        sync.groupPlan(
+          windowId,
+          new Map([
+            [10, -1],
+            [50, -1],
+            [13, -1],
+          ]),
+        ),
+      ).toMatchObject({
+        join: [],
+        create: [{ groupNodeId: groupId, tabIds: [50], title: 'Group' }],
+      });
+      sync.linkGroup(groupId, 8);
+      expect(sync.restorePlan(second)).toMatchObject({
+        kind: 'tab',
+        groupNodeId: groupId,
+        previousTabId: 50,
+        nextTabId: 13,
+      });
+      sync.linkTab(second, tab(51, 1, { url: 'https://example.com/12' }));
+      expect(
+        sync.groupPlan(
+          windowId,
+          new Map([
+            [10, -1],
+            [50, 8],
+            [51, -1],
+            [13, -1],
+          ]),
+        ),
+      ).toMatchObject({ join: [{ groupId: 8, tabIds: [51] }], create: [] });
+    });
+  });
+
+  describe('a window half opened when the background stopped', () => {
+    const blank = (id: number, windowId: number) =>
+      tab(id, windowId, { url: 'chrome://newtab/', title: 'New Tab' });
+    const at = (id: number, windowId: number, savedId: number) =>
+      tab(id, windowId, { url: `https://example.com/${savedId}` });
+
+    /** A saved window with the tabs 10 to 13, named. */
+    function savedWindow() {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12, 13]));
+      const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+      sync.rename(windowNode.id, 'Middle');
+      sync.saveWindow(windowNode.id);
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+      return { sync, savedId: windowNode.id };
+    }
+    const tabUrls = (sync: TreeSync) =>
+      [...sync.tree.all()].flatMap((n) => (n.type === 'tab' ? [n.url] : []));
+
+    it('links the saved window to it, with the tabs opened so far, nothing twice', () => {
+      const { sync, savedId } = savedWindow();
+      const ids = sync.tree.childrenOf(savedId).map((n) => n.id);
+      // Woken: the browser has the window with its empty tab and two of the four tabs.
+      sync.reconcile([{ id: 9, tabs: [blank(90, 9), at(91, 9, 10), at(92, 9, 11)] }], {
+        waking: true,
+      });
+      expect(sync.tree.childrenOf(ROOT_ID)).toHaveLength(2);
+
+      expect(
+        sync.resumeOpening(savedId, { windowId: 9, emptyTabId: 90, newWindowIds: [9] }),
+      ).toEqual({ windowId: 9, emptyTabId: 90 });
+      expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual([savedId]);
+      expect(sync.tree.require(savedId)).toMatchObject({ chromeWindowId: 9, name: 'Middle' });
+      expect(sync.tree.childrenOf(savedId).map((n) => n.id)).toEqual(ids);
+      expect(shape(sync)).toEqual([[9, [91, 92, null, null]]]);
+      expect(tabUrls(sync)).toHaveLength(4);
+      expect(sync.nodeOfTab(90)).toBeUndefined();
+      // The empty tab's events after it closed change nothing.
+      sync.tabRemoved(90);
+      sync.syncWindow({ id: 9, tabs: [at(91, 9, 10), at(92, 9, 11)] });
+      expect(shape(sync)).toEqual([[9, [91, 92, null, null]]]);
+    });
+
+    it('finds the window without its id when it is the only one that fits', () => {
+      const { sync, savedId } = savedWindow();
+      sync.reconcile([win(5, [50]), { id: 9, tabs: [blank(90, 9), at(91, 9, 10)] }], {
+        waking: true,
+      });
+
+      expect(sync.resumeOpening(savedId, { newWindowIds: [5, 9] })).toEqual({
+        windowId: 9,
+        emptyTabId: 90,
+      });
+      // The saved window keeps its place.
+      expect(shape(sync)).toEqual([
+        [9, [91, null, null, null]],
+        [5, [50]],
+      ]);
+    });
+
+    it('takes a window with only its empty tab', () => {
+      const { sync, savedId } = savedWindow();
+      sync.reconcile([{ id: 9, tabs: [blank(90, 9)] }], { waking: true });
+
+      expect(sync.resumeOpening(savedId, { newWindowIds: [9] })).toEqual({
+        windowId: 9,
+        emptyTabId: 90,
+      });
+      expect(shape(sync)).toEqual([[9, [null, null, null, null]]]);
+    });
+
+    it('leaves everything as it is when it is unclear which window it was', () => {
+      const { sync, savedId } = savedWindow();
+      sync.reconcile(
+        [
+          { id: 8, tabs: [blank(80, 8)] },
+          { id: 9, tabs: [blank(90, 9)] },
+        ],
+        {
+          waking: true,
+        },
+      );
+      const before = shape(sync);
+
+      expect(sync.resumeOpening(savedId, { newWindowIds: [8, 9] })).toBeUndefined();
+      expect(shape(sync)).toEqual(before);
+    });
+
+    it('does not take a window with other pages, a named one, or a known saved node twice', () => {
+      const { sync, savedId } = savedWindow();
+      sync.reconcile([{ id: 9, tabs: [at(91, 9, 10), tab(95, 9)] }], { waking: true });
+      expect(sync.resumeOpening(savedId, { newWindowIds: [9] })).toBeUndefined();
+      const other = sync.tree.childrenOf(ROOT_ID)[1]!.id;
+      sync.rename(other, 'Own');
+      expect(sync.resumeOpening(savedId, { windowId: 9, newWindowIds: [] })).toBeUndefined();
+      expect(sync.resumeOpening('missing', { windowId: 9, newWindowIds: [] })).toBeUndefined();
+      expect(tabUrls(sync)).toHaveLength(6);
+    });
+  });
+
+  describe('undo', () => {
+    it('brings back a closed tab as a saved tab at its place', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      sync.tree.takeChanges();
+
+      sync.tabRemoved(11);
+      const { previous } = sync.tree.takeChanges();
+      sync.undo(previous);
+
+      expect(shape(sync)).toEqual([[1, [10, null, 12]]]);
+    });
+
+    it('brings back a closed window as a saved window', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10]), win(2, [20, 21])]);
+      sync.tree.takeChanges();
+
+      sync.windowRemoved(2);
+      sync.finishPendingClosings();
+      const { previous } = sync.tree.takeChanges();
+      sync.undo(previous);
+
+      expect(shape(sync)).toEqual([
+        [1, [10]],
+        [null, [null, null]],
+      ]);
+    });
+
+    it('leaves a tab the step added that is open in the browser now', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+      sync.tree.takeChanges();
+
+      // The step: a tab comes in; undone later, the tab is still open in the browser.
+      sync.syncWindow(win(1, [10, 11]));
+      const { previous } = sync.tree.takeChanges();
+      sync.undo(previous);
+
+      expect(shape(sync)).toEqual([[1, [10, 11]]]);
+      expect(sync.nodeOfTab(11)).toBeDefined();
+    });
+
+    it('keeps open nodes linked when undoing a rename', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10]));
+      const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+      sync.tree.takeChanges();
+
+      sync.rename(windowNode.id, 'manga');
+      const { previous } = sync.tree.takeChanges();
+      sync.undo(previous);
+
+      expect((sync.tree.require(windowNode.id) as WindowNode).name).toBeUndefined();
+      expect(shape(sync)).toEqual([[1, [10]]]);
+      expect(sync.nodeOfTab(10)).toBeDefined();
+    });
+  });
+
+  describe('archive', () => {
+    function clockedSync(archiveSize?: number) {
+      const clock = { now: 0 };
+      const sync = new TreeSync(Tree.empty(), {
+        newId: () => `n${++idCounter}`,
+        now: () => clock.now,
+        archiveSize,
+      });
+      return { sync, clock };
+    }
+
+    function closeWindow(sync: TreeSync, windowId: number) {
+      sync.windowRemoved(windowId);
+      sync.finishPendingClosings();
+    }
+
+    it('keeps closed unnamed windows in the archive', () => {
+      const { sync } = clockedSync();
+      sync.reconcile([win(1, [10]), win(2, [20, 21])]);
+
+      closeWindow(sync, 2);
+
+      expect(shape(sync)).toEqual([[1, [10]]]);
+      const [archived] = archivedOrNot(sync, true) as WindowNode[];
+      expect(archived?.chromeWindowId).toBeNull();
+      expect(sync.tree.childrenOf(archived!.id)).toHaveLength(2);
+    });
+
+    it('keeps only the newest archived windows', () => {
+      const { sync, clock } = clockedSync(2);
+      sync.reconcile([win(1, [10]), win(2, [20]), win(3, [30])]);
+
+      for (const id of [1, 2, 3]) {
+        clock.now += 10;
+        closeWindow(sync, id);
+      }
+
+      const urls = archivedOrNot(sync, true).map(
+        (w) => (sync.tree.childrenOf(w.id)[0] as TabNode).url,
+      );
+      expect(urls.sort()).toEqual(['https://example.com/20', 'https://example.com/30']);
+
+      sync.setArchiveSize(1);
+      expect(archivedOrNot(sync, true)).toHaveLength(1);
+    });
+
+    it('removes closed windows right away with an archive size of 0', () => {
+      const { sync } = clockedSync(0);
+      sync.reconcile([win(1, [10])]);
+
+      closeWindow(sync, 1);
+
+      expect(sync.tree.childrenOf(ROOT_ID)).toEqual([]);
+    });
+
+    it('takes a window out of the archive when it is opened again', () => {
+      const { sync } = clockedSync();
+      sync.reconcile([win(1, [10])]);
+      closeWindow(sync, 1);
+      const [archived] = archivedOrNot(sync, true);
+
+      sync.linkWindow(archived!.id, 5);
+
+      expect((sync.tree.require(archived!.id) as WindowNode).archivedAt).toBeUndefined();
+    });
+  });
+
+  describe('move', () => {
+    const windowNodeOf = (sync: TreeSync, windowId: number) =>
+      sync.tree.childrenOf(ROOT_ID).find((w) => (w as WindowNode).chromeWindowId === windowId)!;
+
+    it('reorders tabs and nests them', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      const [a, b, c] = [10, 11, 12].map((id) => sync.nodeOfTab(id)!.id);
+
+      expect(sync.move(c!, a!, 'before')).toMatchObject({
+        kind: 'move-tabs',
+        tabIds: [12],
+        sameWindow: true,
+        nextTabId: 10,
+      });
+      expect(shape(sync)).toEqual([[1, [12, 10, 11]]]);
+
+      expect(sync.move(b!, a!, 'inside')).toMatchObject({
+        previousTabId: 10,
+        nextTabId: undefined,
+      });
+      expect(sync.tree.childrenOf(a!).map((n) => n.id)).toEqual([b]);
+
+      expect(sync.move(a!, c!, 'after')).toMatchObject({ tabIds: [10, 11] });
+      expect(shape(sync)).toEqual([[1, [12, 10]]]);
+    });
+
+    it('moves open tabs with their nested tabs to another window', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+      sync.move(sync.nodeOfTab(11)!.id, sync.nodeOfTab(10)!.id, 'inside');
+
+      const result = sync.move(sync.nodeOfTab(10)!.id, windowNodeOf(sync, 2).id, 'inside');
+
+      expect(result).toEqual({
+        kind: 'move-tabs',
+        tabIds: [10, 11],
+        windowId: 2,
+        sameWindow: false,
+        nextTabId: undefined,
+        previousTabId: 20,
+      });
+    });
+
+    it('closes open tabs that move into a saved window', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+      sync.saveWindow(windowNodeOf(sync, 2).id);
+      sync.windowRemoved(2);
+      const saved = sync.tree.childrenOf(ROOT_ID)[1]!;
+
+      const result = sync.move(sync.nodeOfTab(11)!.id, saved.id, 'inside');
+
+      expect(result).toEqual({ kind: 'close-tabs', tabIds: [11] });
+      expect(sync.tree.childrenOf(saved.id).map((n) => (n as TabNode).url)).toEqual([
+        'https://example.com/20',
+        'https://example.com/11',
+      ]);
+    });
+
+    it('keeps them open when the saved window opens with them', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+      sync.saveWindow(windowNodeOf(sync, 2).id);
+      sync.windowRemoved(2);
+      const saved = sync.tree.childrenOf(ROOT_ID)[1]!;
+
+      const tab = sync.nodeOfTab(11)!.id;
+      const result = sync.move(tab, saved.id, 'inside', { keepOpen: true });
+
+      expect(result).toEqual({ kind: 'open-window', windowNodeId: saved.id, tabIds: [11] });
+      expect((sync.tree.get(tab) as TabNode).chromeTabId).toBe(11);
+      expect(sync.tree.get(tab)?.parentId).toBe(saved.id);
+    });
+
+    it('reorders windows but refuses nonsense', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10]), win(2, [20])]);
+      const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
+
+      expect(sync.move(w2!, w1!, 'before')).toEqual({ kind: 'none' });
+      expect(shape(sync)).toEqual([
+        [2, [20]],
+        [1, [10]],
+      ]);
+      expect(sync.move(w1!, sync.nodeOfTab(20)!.id, 'before')).toBeUndefined();
+      expect(sync.move(sync.nodeOfTab(10)!.id, w2!, 'before')).toBeUndefined();
+      expect(sync.move(w1!, w1!, 'after')).toBeUndefined();
+    });
+  });
+
+  describe('merge', () => {
+    const windows = (sync: TreeSync) => sync.tree.childrenOf(ROOT_ID) as WindowNode[];
+
+    it('moves the tabs of an open window into another open window', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11]), win(2, [20, 21])]);
+      sync.move(sync.nodeOfTab(21)!.id, sync.nodeOfTab(20)!.id, 'inside');
+      const [w1, w2] = windows(sync);
+      sync.rename(w2!.id, 'Source');
+
+      const result = sync.merge(w2!.id, w1!.id);
+
+      expect(result).toEqual({
+        kind: 'move-tabs',
+        tabIds: [20, 21],
+        windowId: 1,
+        sameWindow: false,
+        previousTabId: 11,
+      });
+      expect(sync.tree.descendantsOf(w1!.id).map((n) => (n as TabNode).chromeTabId)).toEqual([
+        10, 11, 20, 21,
+      ]);
+      expect(sync.nodeOfTab(21)!.parentId).toBe(sync.nodeOfTab(20)!.id);
+      expect(windows(sync)[0]!.name).toBe('Source');
+      // The emptied source window is dropped once the browser closes it.
+      expect(sync.tree.get(w2!.id)?.children).toEqual([]);
+      sync.windowRemoved(2);
+      sync.finishPendingClosings();
+      expect(windows(sync).map((w) => w.id)).toEqual([w1!.id]);
+    });
+
+    it('closes open tabs that are merged into a saved window', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10]), win(2, [20])]);
+      const [w1, w2] = windows(sync);
+      sync.rename(w1!.id, 'Target');
+      sync.rename(w2!.id, 'Source');
+      sync.saveWindow(w1!.id);
+      sync.windowRemoved(1);
+
+      expect(sync.merge(w2!.id, w1!.id)).toEqual({ kind: 'close-tabs', tabIds: [20] });
+      expect(sync.tree.require(w1!.id)).toMatchObject({ name: 'Target' });
+      expect(sync.tree.childrenOf(w1!.id)).toHaveLength(2);
+      expect(sync.tree.require(w2!.id)).toMatchObject({ name: undefined });
+    });
+
+    it('removes a saved source window right away', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10]), win(2, [20])]);
+      const [w1, w2] = windows(sync);
+      sync.saveWindow(w2!.id);
+      sync.windowRemoved(2);
+      sync.rename(w2!.id, 'Saved');
+      sync.finishPendingClosings();
+
+      expect(sync.move(w2!.id, w1!.id, 'inside')).toEqual({ kind: 'none' });
+      expect(windows(sync).map((w) => w.id)).toEqual([w1!.id]);
+      expect(sync.tree.childrenOf(w1!.id)).toHaveLength(2);
+    });
+
+    it('refuses to merge a window into itself or into a tab', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10])]);
+      const [w1] = windows(sync);
+      expect(sync.merge(w1!.id, w1!.id)).toBeUndefined();
+      expect(sync.merge(w1!.id, sync.nodeOfTab(10)!.id)).toBeUndefined();
+    });
+  });
+
+  it('keeps every archived window with an unlimited archive', () => {
+    const sync = newSync();
+    sync.setArchiveSize(UNLIMITED_ARCHIVE);
+    for (let i = 1; i <= 25; i++) {
+      sync.syncWindow(win(i, [i * 100]));
+      sync.windowRemoved(i);
+      sync.finishPendingClosings();
+    }
+    const archived = sync.tree
+      .childrenOf(ROOT_ID)
+      .filter((n) => (n as WindowNode).archivedAt !== undefined);
+    expect(archived).toHaveLength(25);
+  });
+
+  describe('newWindowWith', () => {
+    it('moves tabs into a new saved window after the first one’s window', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12]), win(2, [20])]);
+      const [a, , c] = [10, 11, 12].map((id) => sync.nodeOfTab(id)!.id);
+      sync.saveTab(c!);
+
+      const result = sync.newWindowWith([a!, c!]);
+
+      expect(result?.openTabIds).toEqual([10]);
+      expect(shape(sync)).toEqual([
+        [1, [11]],
+        [null, [10, null]],
+        [2, [20]],
+      ]);
+      sync.linkWindow(result!.windowNodeId, 3);
+      expect((sync.tree.require(result!.windowNodeId) as WindowNode).chromeWindowId).toBe(3);
+    });
+
+    it('ignores anything but tabs', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10])]);
+      expect(sync.newWindowWith([sync.tree.childrenOf(ROOT_ID)[0]!.id])).toBeUndefined();
+    });
+  });
+});
+
+describe('updateSavedWindow', () => {
+  function saved() {
+    const sync = newSync();
+    sync.reconcile([win(1, [11, 12, 13])]);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    const [first] = sync.tree.childrenOf(windowNode.id) as TabNode[];
+    sync.tree.update<TabNode>(first!.id, { note: 'important' });
+    return { sync, windowId: windowNode.id };
+  }
+  const urls = (sync: TreeSync, id: string) =>
+    sync.tree.descendantsOf(id).map((n) => (n as TabNode).url);
+
+  it('keeps tabs that are still there with their notes, adds new ones, drops the rest', () => {
+    const { sync, windowId } = saved();
+    const done = sync.updateSavedWindow(windowId, [
+      { url: 'https://example.com/11', title: 'One', active: false },
+      { url: 'https://new.example/', title: 'New', active: true },
+      { url: 'https://example.com/13', title: 'Three', active: false },
+    ]);
+    expect(done).toBe(true);
+    expect(urls(sync, windowId)).toEqual([
+      'https://example.com/11',
+      'https://new.example/',
+      'https://example.com/13',
+    ]);
+    const tabs = sync.tree.descendantsOf(windowId) as TabNode[];
+    expect(tabs[0]!.note).toBe('important');
+    expect(tabs[0]!.title).toBe('One');
+    expect(tabs.map((t) => t.active)).toEqual([false, true, false]);
+  });
+
+  it('puts new tabs first when nothing before them matched', () => {
+    const { sync, windowId } = saved();
+    sync.updateSavedWindow(windowId, [
+      { url: 'https://new.example/', title: 'New', active: true },
+      { url: 'https://example.com/12', title: 'Two', active: false },
+    ]);
+    expect(urls(sync, windowId)).toEqual(['https://new.example/', 'https://example.com/12']);
+  });
+
+  it('leaves a window alone that is open again', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [11])]);
+    const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    expect(sync.updateSavedWindow(windowId, [])).toBe(false);
+    expect(urls(sync, windowId)).toEqual(['https://example.com/11']);
+  });
+});
+
+describe('copy', () => {
+  it('copies an open window with its tabs as a saved window next to the target', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+    const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
+    sync.tree.update<WindowNode>(w1!, { favoriteAt: 5 });
+    const copyId = sync.copy(w1!, w2!, 'after');
+    expect(copyId).toBeDefined();
+    expect(shape(sync)).toEqual([
+      [1, [10, 11]],
+      [2, [20]],
+      [null, [null, null]],
+    ]);
+    const copy = sync.tree.require(copyId!) as WindowNode;
+    expect(copy.favoriteAt).toBeUndefined();
+    const titles = sync.tree.childrenOf(copyId!).map((t) => (t as TabNode).title);
+    expect(titles).toEqual(['Tab 10', 'Tab 11']);
+  });
+
+  it('copies a tab into another window as a saved tab; the original stays open', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+    const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
+    const tab10 = sync.tree.childrenOf(w1!)[0]!.id;
+    sync.copy(tab10, w2!, 'inside');
+    expect(shape(sync)).toEqual([
+      [1, [10, 11]],
+      [2, [20, null]],
+    ]);
+  });
+
+  it('does not copy into itself', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const w1 = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    const tab10 = sync.tree.childrenOf(w1)[0]!.id;
+    const before = sync.tree.map.size;
+    expect(sync.copy(tab10, tab10, 'inside')).toBeUndefined();
+    expect(sync.tree.map.size).toBe(before);
+  });
+});
+
+describe('lists', () => {
+  it('a new browser window goes into the list asked for, before its first section', () => {
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => 0,
+      listForNewWindow: () => 'work',
+      listOrder: () => ['main', 'work'],
+    });
+    sync.tree.insert(
+      { id: 'm', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'main' },
+      ROOT_ID,
+    );
+    sync.tree.insert({ id: 's', type: 'separator', text: 'X', listId: 'work' }, ROOT_ID);
+    sync.syncWindow(win(1, [10]));
+    const top = sync.tree.root.children.map((id) => [id, sync.tree.require(id).listId]);
+    expect(top[1]![1]).toBe('work');
+    expect(top[2]![0]).toBe('s');
+  });
+
+  it('moving next to an entry of another list takes that list; into a window drops it', () => {
+    const sync = newSync();
+    sync.tree.insert(
+      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'main' },
+      ROOT_ID,
+    );
+    sync.tree.insert(
+      { id: 'b', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'home' },
+      ROOT_ID,
+    );
+    sync.tree.insert({ id: 'n', type: 'note', text: 'x', listId: 'main' }, ROOT_ID);
+    sync.move('n', 'b', 'after');
+    expect(sync.tree.require('n').listId).toBe('home');
+    sync.move('n', 'a', 'inside');
+    expect(sync.tree.require('n').listId).toBeUndefined();
+  });
+
+  it('pasted windows land in the list of the row', () => {
+    const sync = newSync();
+    sync.tree.insert(
+      { id: 'h', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'home' },
+      ROOT_ID,
+    );
+    sync.paste([{ kind: 'window', text: 'New', children: [] }], 'h');
+    const added = sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.name === 'New');
+    expect(added?.listId).toBe('home');
+  });
+});
+
+describe('archive size per list', () => {
+  it('each list keeps as many closed windows as it says', () => {
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => idCounter,
+      archiveSize: 2,
+      archiveSizeOf: (list) => (list === 'small' ? 1 : undefined),
+    });
+    for (const [i, list] of ['small', 'small', 'small', 'main', 'main', 'main'].entries()) {
+      sync.tree.insert(
+        {
+          id: `w${i}`,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: 0,
+          listId: list,
+          archivedAt: i + 1,
+        },
+        ROOT_ID,
+      );
+      sync.tree.insert(
+        {
+          id: `t${i}`,
+          type: 'tab',
+          chromeTabId: null,
+          url: 'x',
+          title: 'x',
+          pinned: false,
+          active: false,
+        },
+        `w${i}`,
+      );
+    }
+    sync.pruneArchive();
+    const left = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
+    expect(left).toEqual(['w2', 'w4', 'w5']);
+  });
+});
+
+describe('private windows as a list in memory', () => {
+  const incognito = (id: number, tabIds: number[]): BrowserWindow => ({
+    ...win(id, tabIds),
+    incognito: true,
+  });
+
+  it('go into the private list, and nothing of them stays when closed', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(incognito(2, [20, 21]));
+    const top = sync.tree.childrenOf(ROOT_ID);
+    expect(top.map((n) => n.listId)).toEqual(['main', 'private']);
+    sync.windowRemoved(2);
+    sync.finishPendingClosings();
+    expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.listId)).toEqual(['main']);
+    expect(archivedOrNot(sync, true)).toEqual([]);
+  });
+
+  it('a private window never takes over a saved normal window with the same tabs', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10, 11]));
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const saved = sync.tree.childrenOf(ROOT_ID)[0]!;
+    // The same pages, opened privately.
+    sync.syncWindow({
+      ...incognito(2, [20, 21]),
+      tabs: [
+        tab(20, 2, { url: 'https://example.com/10' }),
+        tab(21, 2, { url: 'https://example.com/11' }),
+      ],
+    });
+    expect((sync.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+    expect(sync.tree.childrenOf(ROOT_ID).filter((n) => n.listId === 'private')).toHaveLength(1);
+  });
+
+  it('after a restart, a private window is not matched to a saved one', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    const tree = Tree.fromNodes([...sync.tree.all()]);
+    const again = newSync(tree);
+    again.reconcile(
+      [{ ...incognito(5, [50]), tabs: [tab(50, 5, { url: 'https://example.com/10' })] }],
+      { newSession: true },
+    );
+    const top = again.tree.childrenOf(ROOT_ID);
+    expect(
+      top.find((n) => n.listId === 'main')?.type === 'window' &&
+        (top.find((n) => n.listId === 'main') as WindowNode).chromeWindowId,
+    ).toBeNull();
+    expect(top.filter((n) => n.listId === 'private')).toHaveLength(1);
+  });
+});
+
+describe('a private list that opens privately', () => {
+  const opts = {
+    newId: () => `q${++idCounter}`,
+    now: () => 0,
+    openPrivately: (id: string) => id === 'private' || id === 'diary',
+    listForPrivateWindow: () => 'diary',
+  };
+
+  it('takes new private windows, keeps them when closed, and they open again privately', () => {
+    const sync = new TreeSync(Tree.empty(), opts);
+    sync.syncWindow({ ...win(1, [10]), incognito: true });
+    const node = sync.tree.childrenOf(ROOT_ID)[0]!;
+    expect(node.listId).toBe('diary');
+    // A named window is kept as it is (not archived).
+    sync.rename(node.id, 'Diary');
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    expect(sync.tree.get(node.id)).toBeDefined();
+    // Opened again as a private window, with the same page: it takes the saved one.
+    sync.syncWindow({
+      ...win(2, [20]),
+      incognito: true,
+      tabs: [tab(20, 2, { url: 'https://example.com/10' })],
+    });
+    expect((sync.tree.get(node.id) as WindowNode).chromeWindowId).toBe(2);
+  });
+});
+
+describe('the archive keeps no empty windows', () => {
+  it('an archived window goes when its last tab is taken out', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(win(2, [20]));
+    sync.windowRemoved(2);
+    sync.finishPendingClosings();
+    const archived = archivedOrNot(sync, true)[0]!;
+    const tabId = sync.tree.childrenOf(archived.id)[0]!.id;
+    const openWindow = sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => (n as WindowNode).chromeWindowId === 1)!;
+    sync.tree.move(tabId, openWindow.id);
+    sync.normalizeLists();
+    expect(sync.tree.get(archived.id)).toBeUndefined();
+  });
+});
+
+describe('closing a window with open and saved entries', () => {
+  const windowNodeOf = (sync: TreeSync, windowId: number) =>
+    sync.tree.childrenOf(ROOT_ID).find((w) => (w as WindowNode).chromeWindowId === windowId)!;
+
+  it('its open tabs go to the archive, not away; the saved ones stay in the window', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11, 12])]);
+    const window = windowNodeOf(sync, 1);
+    sync.saveTab(sync.nodeOfTab(12)!.id);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const windows = sync.tree.childrenOf(ROOT_ID) as WindowNode[];
+    const kept = windows.find((w) => w.id === window.id)!;
+    const archived = windows.find((w) => w.archivedAt !== undefined)!;
+    expect(kept.chromeWindowId).toBeNull();
+    expect(sync.tree.childrenOf(kept.id).map((n) => (n as TabNode).url)).toEqual([
+      'https://example.com/12',
+    ]);
+    expect(sync.tree.childrenOf(archived.id).map((n) => (n as TabNode).url)).toEqual([
+      'https://example.com/10',
+      'https://example.com/11',
+    ]);
+    expect(
+      sync.tree.childrenOf(archived.id).every((n) => (n as TabNode).chromeTabId === null),
+    ).toBe(true);
+  });
+});
+
+describe('waking up in the same session', () => {
+  it('a tab that went to another page keeps its node, its note and its window', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10])]);
+    const node = sync.nodeOfTab(10)!;
+    sync.tree.update<TabNode>(node.id, { note: 'important' });
+    const window = sync.tree.get(node.parentId!) as WindowNode;
+    sync.tree.update<WindowNode>(window.id, { name: 'Research' });
+    // While the background slept, the tab went to another page.
+    sync.reconcile([{ id: 1, tabs: [tab(10, 1, { url: 'https://example.com/new' })] }], {
+      waking: true,
+    });
+    const after = sync.nodeOfTab(10)!;
+    expect(after.id).toBe(node.id);
+    expect(after.url).toBe('https://example.com/new');
+    expect(after.note).toBe('important');
+    expect(sync.tree.childrenOf(ROOT_ID).filter((n) => n.type === 'window').length).toBe(1);
+  });
+
+  it('a tab closed while asleep waits for its event; then it goes as usual', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    sync.reconcile([win(1, [10])], { waking: true });
+    expect(sync.nodeOfTab(11)).toBeDefined();
+    sync.tabRemoved(11);
+    expect(sync.nodeOfTab(11)).toBeUndefined();
+    expect(sync.tree.descendantsOf(ROOT_ID).filter((n) => n.type === 'tab').length).toBe(1);
+  });
+
+  it('what no event settles is saved a moment later', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    sync.reconcile([win(1, [10])], { waking: true });
+    sync.dropStaleLinks([win(1, [10])]);
+    const tabs = sync.tree.descendantsOf(ROOT_ID).filter((n): n is TabNode => n.type === 'tab');
+    expect(tabs.map((t) => t.chromeTabId)).toEqual([10, null]);
+  });
+});

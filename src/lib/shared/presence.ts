@@ -1,0 +1,80 @@
+/**
+ * Who is in a room: each installation writes a small note of itself to the server,
+ * encrypted with the room's key: its name, browser, when it was last there, and which
+ * windows of the shared tree are open on it. From these notes come the list of members,
+ * "open on …" at windows, and the hint that a window will be mirrored.
+ *
+ * Everything here is pure: no browser, no server.
+ */
+import { machineLabel } from '../sync/machine-label';
+import type { NodeId, TreeNode } from '../tree/types';
+import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
+
+/** What a member writes of itself. */
+export interface Presence {
+  name: string;
+  browser: string;
+  /** The Tab-Bat version. */
+  app: string;
+  seenAt: number;
+  /** Windows of the shared tree open on it. */
+  open: NodeId[];
+  /** The lists active on it. */
+  lists?: string[];
+}
+
+export interface RoomMember extends Presence {
+  member: string;
+  /** This installation. */
+  self: boolean;
+  /** The places its note is in: which storages it uses. */
+  places?: string[];
+}
+
+/**
+ * The devices a list is active on (for the settings, after 0.47.0): this one first, then
+ * the one seen last first.
+ */
+export function devicesUsing(members: readonly RoomMember[], listId: string): RoomMember[] {
+  return members
+    .filter((member) => member.lists?.includes(listId))
+    .sort((a, b) => Number(b.self) - Number(a.self) || b.seenAt - a.seenAt);
+}
+
+/** A member that wrote nothing for this long is taken as gone (its browser was closed). */
+export const PRESENCE_FRESH_MS = 12 * 60_000;
+/** Without changes, a member writes its note again this often, to say it is still there. */
+export const PRESENCE_AGAIN_MS = 5 * 60_000;
+
+/** The windows open on other members right now, with the names to show. */
+export function openElsewhere(members: readonly RoomMember[], now: number): Map<NodeId, string[]> {
+  const result = new Map<NodeId, string[]>();
+  const labelled = members.map((m) => ({ ...m, id: m.member }));
+  for (const member of labelled) {
+    if (member.self || now - member.seenAt > PRESENCE_FRESH_MS) continue;
+    const label = machineLabel(member, labelled);
+    for (const id of member.open) result.set(id, [...(result.get(id) ?? []), label]);
+  }
+  return result;
+}
+
+/** Whether a member's note has to be written again. */
+export function presenceDue(
+  written: { open: readonly NodeId[]; seenAt: number; name: string } | undefined,
+  now: { open: readonly NodeId[]; name: string },
+  time: number,
+): boolean {
+  if (!written || written.name !== now.name) return true;
+  const same =
+    written.open.length === now.open.length && written.open.every((id) => now.open.includes(id));
+  return !same || time - written.seenAt >= PRESENCE_AGAIN_MS;
+}
+
+/**
+ * The whole shared tree as new events (a new key for the room). The room keeps its
+ * history, but whoever has only the new key reads the tree from these.
+ */
+export function snapshotEvents(state: RoomState, clock: Clock): RoomEvent[] {
+  const shared = materialize(state);
+  return diffEvents(shared as unknown as Map<NodeId, TreeNode>, new Map(), clock);
+}

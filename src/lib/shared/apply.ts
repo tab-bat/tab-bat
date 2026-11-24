@@ -1,0 +1,264 @@
+/**
+ * Brings what came in from the room into the local tree, without stepping on what
+ * this computer changed and did not send yet: only what changed in the shared tree since
+ * this computer last agreed with it (`known`) is taken over, field by field and place by
+ * place. Afterwards, `diffEvents` against the new shared tree sends what is still different
+ * here: the local changes, and nodes kept because they are open here.
+ *
+ * Deleted elsewhere means deleted here, also what is open here: it is closed in the browser
+ * (`close`), and its nodes stay until then (`pending`), so that they are not sent back.
+ */
+import { t } from '../i18n';
+import { listOf } from '../tree/lists';
+import { canContain } from '../tree/rules';
+import { Tree, type NewNode } from '../tree/tree';
+import { isOpen, ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
+import { ofNewerVersion, project, SHARED_FIELDS, type Projection, type SharedNode } from './crdt';
+import type { RoomMirror } from './mirror';
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A new local node for a node of the shared tree: closed, with the shared fields. */
+function newNode(shared: SharedNode): NewNode {
+  const fields: Record<string, unknown> = {};
+  for (const key of SHARED_FIELDS[shared.type]) {
+    if (shared[key] !== undefined) fields[key] = shared[key];
+  }
+  const base = { ...fields, id: shared.id, type: shared.type };
+  switch (shared.type) {
+    case 'window':
+      return { createdAt: Date.now(), ...base, chromeWindowId: null } as NewNode;
+    case 'tab':
+      return {
+        url: '',
+        title: '',
+        pinned: false,
+        ...base,
+        chromeTabId: null,
+        active: false,
+      } as NewNode;
+    case 'group':
+      return { color: 'grey', ...base, chromeGroupId: null } as NewNode;
+    case 'note':
+      return { text: '', ...base } as NewNode;
+    default:
+      return base as NewNode;
+  }
+}
+
+/** A node of the shared tree as a closed local node, with its place (other rooms). */
+export function localNode(shared: SharedNode): TreeNode {
+  if (shared.type === 'root')
+    return { id: ROOT_ID, type: 'root', parentId: null, children: shared.children } as TreeNode;
+  return {
+    ...(newNode(shared) as object),
+    parentId: shared.parentId,
+    children: shared.children,
+  } as TreeNode;
+}
+
+/** Whether a node, anything below it or the window it is in is open in this browser. */
+function holdsOpen(tree: Tree, id: NodeId): boolean {
+  const node = tree.get(id);
+  if (!node) return false;
+  if (tree.hasOpen(id)) return true;
+  for (let at = node.parentId; at && at !== ROOT_ID; at = tree.get(at)?.parentId ?? null) {
+    const above = tree.get(at);
+    if (above && isOpen(above)) return true;
+  }
+  return false;
+}
+
+export interface Applied {
+  /** What to close in the browser: deleted elsewhere, open here. */
+  close: { windows: number[]; tabs: number[] };
+  /** Nodes deleted elsewhere that stay until the browser closed them. */
+  pending: NodeId[];
+  /** What to do in windows open here. */
+  mirror: RoomMirror;
+}
+
+export function applyShared(
+  tree: Tree,
+  shared: ReadonlyMap<NodeId, SharedNode>,
+  known: ReadonlyMap<NodeId, Projection>,
+): Applied {
+  const applied: Applied = {
+    close: { windows: [], tabs: [] },
+    pending: [],
+    mirror: { added: [], navigated: [], activated: [] },
+  };
+  const projectShared = (node: SharedNode): Projection => {
+    const parent = node.parentId === null ? undefined : shared.get(node.parentId);
+    return project(node as unknown as TreeNode, parent?.children ?? []);
+  };
+  const changedThere = (id: NodeId, part: 'fields' | 'place', key?: string): boolean => {
+    const before = known.get(id);
+    const node = shared.get(id);
+    if (!before || !node) return true;
+    const now = projectShared(node);
+    if (part === 'place') return !same(before.place, now.place);
+    return !same(before.fields[key!], now.fields[key!]);
+  };
+
+  // Kinds of a newer version, and what is below them: left alone here.
+  const newer = ofNewerVersion(shared);
+  // New nodes, parents first.
+  const added: NodeId[] = [];
+  const visit = (id: NodeId) => {
+    for (const childId of shared.get(id)?.children ?? []) {
+      if (newer.has(childId)) continue;
+      const child = shared.get(childId)!;
+      if (!tree.get(childId) && !known.has(childId)) {
+        const parent = tree.get(child.parentId ?? ROOT_ID) ? child.parentId! : ROOT_ID;
+        tree.insert(newNode(child), parent);
+        added.push(childId);
+      }
+      visit(childId);
+    }
+  };
+  visit(ROOT_ID);
+
+  // Fields and places changed there.
+  const reorder = new Set<NodeId>();
+  for (const node of shared.values()) {
+    if (node.id === ROOT_ID || newer.has(node.id)) continue;
+    const local = tree.get(node.id);
+    if (!local) continue;
+    const patch: Record<string, unknown> = {};
+    const openHere = holdsOpen(tree, node.id);
+    for (const key of SHARED_FIELDS[node.type]) {
+      if (key === 'type' || !changedThere(node.id, 'fields', key)) continue;
+      // Open here is not in the archive: it goes back to the room as not archived.
+      if (key === 'archivedAt' && openHere) continue;
+      const value = node[key] ?? undefined;
+      if (!same((local as unknown as Record<string, unknown>)[key], value)) patch[key] = value;
+    }
+    if (node.type !== local.type && changedThere(node.id, 'fields', 'type')) {
+      tree.changeType({ ...(newNode(node) as TreeNode), parentId: null, children: [] });
+    } else if (Object.keys(patch).length > 0) {
+      tree.update(node.id, patch);
+      // Open here: the browser follows.
+      if ('url' in patch && isOpen(local)) applied.mirror.navigated.push(node.id);
+      if ('activeTab' in patch && isOpen(local)) applied.mirror.activated.push(node.id);
+    }
+    if (added.includes(node.id) || changedThere(node.id, 'place')) {
+      const parentId = tree.get(node.parentId ?? ROOT_ID) ? node.parentId! : ROOT_ID;
+      const inside =
+        parentId === node.id || tree.descendantsOf(node.id).some((d) => d.id === parentId);
+      if (local.parentId !== parentId && !inside) tree.move(node.id, parentId);
+      reorder.add(tree.get(node.id)!.parentId!);
+    }
+  }
+
+  // Deleted there: gone here too (unless changed here meanwhile); what is open closes.
+  const changedHere = (node: TreeNode): boolean => {
+    const before = known.get(node.id);
+    if (!before) return true;
+    const parent = node.parentId === null ? undefined : tree.get(node.parentId);
+    return !same(project(node, parent?.children ?? []).fields, before.fields);
+  };
+  /** Deleted there and not changed here: goes. Anything else below it stays. */
+  const goesToo = (node: TreeNode) =>
+    known.has(node.id) && !shared.has(node.id) && !changedHere(node);
+  /** Per list: a saved window for what stays but has no place left. */
+  const rescue = new Map<string, NodeId>();
+  const rescueWindow = (of: NodeId): NodeId => {
+    const listId = listOf(tree.map, of);
+    let id = rescue.get(listId);
+    if (id === undefined) {
+      id = crypto.randomUUID();
+      tree.insert(
+        {
+          id,
+          type: 'window',
+          chromeWindowId: null,
+          createdAt: Date.now(),
+          name: t.background.foundAgain,
+          ...(listId ? { listId } : {}),
+        },
+        ROOT_ID,
+      );
+      rescue.set(listId, id);
+    }
+    return id;
+  };
+  /**
+   * Lifts what is not deleted there itself out of a node that goes: new here, moved in here,
+   * still there elsewhere or changed here. It goes where the shared tree has it, else into
+   * a saved window "found again". What is open stays with the node (it closes with it).
+   */
+  const liftSurvivors = (doomed: NodeId) => {
+    const inside = new Set([doomed, ...tree.descendantsOf(doomed).map((d) => d.id)]);
+    const visit = (id: NodeId) => {
+      for (const childId of [...(tree.get(id)?.children ?? [])]) {
+        const child = tree.get(childId);
+        if (!child) continue;
+        if (goesToo(child) || holdsOpen(tree, childId)) {
+          visit(childId);
+          continue;
+        }
+        const there = shared.get(childId)?.parentId;
+        const target =
+          there && tree.get(there) && !inside.has(there) && canContain(tree.map, there, child)
+            ? there
+            : rescueWindow(doomed);
+        if (!canContain(tree.map, target, child)) {
+          visit(childId);
+          continue;
+        }
+        tree.move(childId, target);
+      }
+    };
+    visit(doomed);
+  };
+  for (const [id, before] of known) {
+    if (shared.has(id)) continue;
+    const local = tree.get(id);
+    if (!local || applied.pending.includes(id)) continue;
+    const parent = local.parentId === null ? undefined : tree.get(local.parentId);
+    const now = project(local, parent?.children ?? []);
+    if (!same(now.fields, before.fields)) continue;
+    liftSurvivors(id);
+    const subtree = [local, ...tree.descendantsOf(id)];
+    const open = subtree.filter((node) => isOpen(node));
+    if (open.length === 0) {
+      tree.remove(id);
+      continue;
+    }
+    if (local.type === 'window' && local.chromeWindowId !== null) {
+      applied.close.windows.push(local.chromeWindowId);
+    } else {
+      for (const node of open) {
+        if (node.type === 'tab' && node.chromeTabId !== null)
+          applied.close.tabs.push(node.chromeTabId);
+      }
+    }
+    applied.pending.push(...subtree.map((node) => node.id));
+  }
+
+  // Siblings in the shared order; nodes only here keep their place after them.
+  for (const parentId of reorder) {
+    const parent = tree.get(parentId);
+    if (!parent) continue;
+    const order = (shared.get(parentId)?.children ?? []).filter((id) =>
+      parent.children.includes(id),
+    );
+    // A node only here stays right after the shared node it follows now.
+    const inShared = new Set(order);
+    const following = new Map<NodeId | null, NodeId[]>();
+    let anchor: NodeId | null = null;
+    for (const id of parent.children) {
+      if (inShared.has(id)) {
+        anchor = id;
+        continue;
+      }
+      following.set(anchor, [...(following.get(anchor) ?? []), id]);
+    }
+    const next = [...(following.get(null) ?? [])];
+    for (const id of order) next.push(id, ...(following.get(id) ?? []));
+    if (!same(next, parent.children)) tree.reorderChildren(parentId, next);
+  }
+  applied.mirror.added = added;
+  return applied;
+}

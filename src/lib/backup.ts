@@ -1,0 +1,512 @@
+import { normalizeNodes } from './backup-check';
+import { t } from './i18n';
+import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
+import { convertBookmarks, isBookmarksHtml } from './import/bookmarks';
+import { newWindowIndex } from './tree/sections';
+import type { NewNode, Tree } from './tree/tree';
+import type { ListInfo } from './tree/lists';
+import {
+  isKeptWindow,
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+} from './tree/types';
+
+export const BACKUP_FORMAT = 'tab-bat-backup';
+/**
+ * 2 since 0.42.0: lists, sealed private lists, groups. A new kind of node or a new
+ * section raises it, so that an older Tab-Bat says "newer version" instead of leaving parts
+ * out without a word. Version 1 files are read as ever.
+ */
+export const BACKUP_VERSION = 2;
+
+/** A self-contained copy of the tree, as written to export files and stored backups. */
+export interface BackupData {
+  format: typeof BACKUP_FORMAT;
+  version: number;
+  createdAt: number;
+  nodes: TreeNode[];
+  /** The lists, with their names; older backups have none: one list. */
+  lists?: ListInfo[];
+  /** Private lists, each sealed with its own key: entries and name. */
+  sealed?: SealedList[];
+}
+
+export interface SealedList {
+  listId: ListId;
+  data: string;
+  /**
+   * Sealed with a passphrase instead of the list's key (a copy taken along when leaving
+   * it): how the key is made from it.
+   */
+  passphrase?: { salt: string; rounds: number };
+}
+
+export interface BackupSummary {
+  windows: number;
+  tabs: number;
+}
+
+/** What an import added. */
+export interface ImportResult extends BackupSummary {
+  /** The new top-level windows, and those of them that were open when the file was written. */
+  windowIds: NodeId[];
+  wasOpen: Set<NodeId>;
+  /** Imported windows that were there already: they only filled in what the tree lacked. */
+  merged: number;
+  /** Entries left out because their list may not take them here. */
+  left: number;
+  /** Notes and favourites the windows already there got from the file. */
+  filled: number;
+}
+
+/**
+ * The nodes are written in tree order (each node before its children, children in order),
+ * so that a file reads like the list. Only `children` defines the order, though.
+ */
+export function createBackup(
+  nodes: Iterable<TreeNode>,
+  now = Date.now(),
+  lists?: ListInfo[],
+): BackupData {
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    createdAt: now,
+    nodes: inTreeOrder([...nodes]),
+    ...(lists ? { lists } : {}),
+  };
+}
+
+/** Root first, then depth first; nodes no parent lists come last, as they were. */
+function inTreeOrder(nodes: TreeNode[]): TreeNode[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const ordered: TreeNode[] = [];
+  const seen = new Set<NodeId>();
+  const visit = (id: NodeId) => {
+    const node = byId.get(id);
+    if (!node || seen.has(id)) return;
+    seen.add(id);
+    ordered.push(node);
+    node.children.forEach(visit);
+  };
+  visit(ROOT_ID);
+  return [...ordered, ...nodes.filter((node) => !seen.has(node.id))];
+}
+
+export function summarize(nodes: TreeNode[]): BackupSummary {
+  return {
+    windows: nodes.filter((n) => n.type === 'window').length,
+    tabs: nodes.filter((n) => n.type === 'tab').length,
+  };
+}
+
+export interface ImportFile {
+  backup: BackupData;
+  source: 'tab-bat' | 'tabs-outliner' | 'bookmarks';
+  /** Nodes that could not be imported, for example groups from Tabs Outliner. */
+  skipped: number;
+}
+
+/** A top-level window of a file to import, as offered for selection. */
+export interface ImportWindow {
+  id: NodeId;
+  /** The window's name, or the title of its active (or first) tab if it has none. */
+  label: string;
+  named: boolean;
+  tabs: number;
+  /** Whether the window was open when the file was written. */
+  wasOpen: boolean;
+  /** Its list in the backup. */
+  listId: ListId;
+}
+
+/**
+ * Reads a file to import: a Tab-Bat export or a Tabs Outliner export.
+ * Throws an error with a readable message if it is neither.
+ */
+export function readImportFile(text: string): ImportFile {
+  // The browsers' bookmark file.
+  if (isBookmarksHtml(text)) {
+    const { backup, skipped } = convertBookmarks(text);
+    return { backup, source: 'bookmarks', skipped };
+  }
+  const data = parseJson(text);
+  if (isTabsOutlinerExport(data)) {
+    const { backup, skipped } = convertTabsOutliner(data as unknown[]);
+    return { backup, source: 'tabs-outliner', skipped };
+  }
+  return { backup: parseBackupData(data), source: 'tab-bat', skipped: 0 };
+}
+
+/** The top-level windows of a backup with what the user needs to choose between them. */
+export function listWindows(backup: BackupData): ImportWindow[] {
+  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  const descendants = (id: NodeId): TreeNode[] =>
+    (byId.get(id)?.children ?? []).flatMap((childId) => {
+      const child = byId.get(childId);
+      return child ? [child, ...descendants(childId)] : [];
+    });
+  const root = byId.get(ROOT_ID);
+  return (root?.children ?? []).flatMap((id) => {
+    const window = byId.get(id);
+    if (window?.type !== 'window') return [];
+    const tabs = descendants(id).filter((n): n is TabNode => n.type === 'tab');
+    const active = tabs.find((tab) => tab.active) ?? tabs[0];
+    return [
+      {
+        id,
+        label: window.name ?? active?.title ?? t.background.window,
+        named: window.name !== undefined,
+        tabs: tabs.length,
+        wasOpen: window.chromeWindowId !== null,
+        listId: window.listId ?? MAIN_LIST,
+      },
+    ];
+  });
+}
+
+/**
+ * A copy of a backup that contains only the given top-level windows. Notes on the top level
+ * stay, since they are not offered for selection, and so do sections (separators) that keep
+ * at least one selected window or no windows at all.
+ */
+export function selectWindows(backup: BackupData, windowIds: Iterable<NodeId>): BackupData {
+  const selected = new Set(windowIds);
+  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  const root = byId.get(ROOT_ID);
+  if (root?.type !== 'root') return { ...backup, nodes: [] };
+  const top = root.children.filter((id) => byId.has(id));
+  const keepTop = top.filter((id, index) => {
+    const type = byId.get(id)!.type;
+    if (type === 'window') return selected.has(id);
+    if (type !== 'separator') return true;
+    const end = top.findIndex((other, i) => i > index && byId.get(other)!.type === 'separator');
+    const windows = top
+      .slice(index + 1, end === -1 ? undefined : end)
+      .filter((other) => byId.get(other)!.type === 'window');
+    return windows.length === 0 || windows.some((other) => selected.has(other));
+  });
+  const keep: TreeNode[] = [{ ...root, children: keepTop }];
+  const collect = (id: NodeId) => {
+    const node = byId.get(id);
+    if (!node) return;
+    keep.push(node);
+    node.children.forEach(collect);
+  };
+  keep[0]!.children.forEach(collect);
+  return { ...backup, nodes: keep };
+}
+
+/** Reads a Tab-Bat export file. Throws an error with a readable message if it is not one. */
+export function parseBackup(text: string): BackupData {
+  return parseBackupData(parseJson(text));
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(t.background.notJson);
+  }
+}
+
+function parseBackupData(data: unknown): BackupData {
+  if (!isRecord(data) || data.format !== BACKUP_FORMAT) {
+    throw new Error(t.background.notAnExport);
+  }
+  if (typeof data.version !== 'number') throw new Error(t.background.damaged);
+  if (data.version > BACKUP_VERSION) throw new Error(t.background.newerVersion);
+  // Made sound before anything is done with it.
+  const { nodes } = normalizeNodes(data.nodes);
+  const result: BackupData = {
+    format: BACKUP_FORMAT,
+    version: data.version,
+    createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
+    nodes,
+  };
+  if (Array.isArray(data.lists)) {
+    result.lists = data.lists.flatMap((list) =>
+      isRecord(list) && typeof list.id === 'string'
+        ? [
+            {
+              id: list.id,
+              name: typeof list.name === 'string' ? list.name : '',
+              ...(typeof list.updatedAt === 'number' ? { updatedAt: list.updatedAt } : {}),
+              ...(typeof list.archiveSize === 'number' ? { archiveSize: list.archiveSize } : {}),
+              ...(list.private === true ? { private: true } : {}),
+              ...(list.openPrivately === true ? { openPrivately: true } : {}),
+            },
+          ]
+        : [],
+    );
+  }
+  if (Array.isArray(data.sealed)) {
+    result.sealed = data.sealed.flatMap((entry) =>
+      isRecord(entry) && typeof entry.listId === 'string' && typeof entry.data === 'string'
+        ? [
+            {
+              listId: entry.listId,
+              data: entry.data,
+              ...(passphraseOf(entry.passphrase) ?? {}),
+            },
+          ]
+        : [],
+    );
+  }
+  return result;
+}
+
+/** How a sealed list's key comes from a passphrase, if it is one and sensible. */
+function passphraseOf(
+  value: unknown,
+): { passphrase: { salt: string; rounds: number } } | undefined {
+  if (!isRecord(value) || typeof value.salt !== 'string') return undefined;
+  const rounds = value.rounds;
+  // Not so few that it is easy to guess, not so many that opening the file hangs.
+  if (typeof rounds !== 'number' || !Number.isInteger(rounds)) return undefined;
+  if (rounds < 100_000 || rounds > 10_000_000) return undefined;
+  return { passphrase: { salt: value.salt, rounds } };
+}
+
+/** The nodes of a backup made sound, for backups not read from a file. */
+export function soundBackup(backup: BackupData): BackupData {
+  return { ...backup, nodes: normalizeNodes(backup.nodes).nodes };
+}
+
+/**
+ * Adds the windows (and top-level notes and separators) of a backup to the tree as saved
+ * entries, after the existing ones. Nothing in the tree is replaced: every imported node
+ * gets a new id. A window the tree has already (see `mergeDuplicates`) is not added again;
+ * it only fills in what the existing one lacks, so importing the same file twice gives no
+ * copies. Returns how much was added.
+ */
+export function importBackup(
+  tree: Tree,
+  backup: BackupData,
+  newId: () => NodeId = () => crypto.randomUUID(),
+  /**
+   * The list an entry on the top level goes into, by its list in the backup; null
+   * leaves it out (a private list that may not go anywhere here).
+   */
+  listFor?: (sourceList: ListId) => ListId | null,
+): ImportResult {
+  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  const root = byId.get(ROOT_ID);
+  if (root?.type !== 'root') throw new Error(t.background.damaged);
+
+  let windows = 0;
+  const windowIds: NodeId[] = [];
+  const wasOpen = new Set<NodeId>();
+  let tabs = 0;
+  const existingIds = [...tree.root.children];
+  const topIds: NodeId[] = [];
+  /** What a backup does not carry over: links to this browser, ids of the file. */
+  const DEVICE_FIELDS = [
+    'id',
+    'parentId',
+    'children',
+    'listId',
+    'chromeWindowId',
+    'chromeTabId',
+    'chromeGroupId',
+    'closingSince',
+    'splitViewId',
+    'audible',
+    'muted',
+    'activeTab',
+  ];
+  /**
+   * Copies a node with everything below it. All its fields come along (a new field is
+   * never left out), only those of this browser not; one step after another (no recursion,
+   * so that a deep file does not overflow the stack).
+   */
+  const copy = (startId: NodeId, startParent: NodeId, startIndex?: number) => {
+    const stack: { sourceId: NodeId; parentId: NodeId; index?: number }[] = [
+      { sourceId: startId, parentId: startParent, index: startIndex },
+    ];
+    while (stack.length > 0) {
+      const { sourceId, parentId, index } = stack.pop()!;
+      const source = byId.get(sourceId);
+      if (!source || source.type === 'root') continue;
+      const id = newId();
+      if (parentId === ROOT_ID) topIds.push(id);
+      const listId =
+        parentId === ROOT_ID && listFor
+          ? (listFor(source.listId ?? MAIN_LIST) ?? undefined)
+          : undefined;
+      const fields: Record<string, unknown> = { ...source };
+      for (const field of DEVICE_FIELDS) delete fields[field];
+      fields.id = id;
+      if (listId) fields.listId = listId;
+      if (source.type === 'window') {
+        fields.chromeWindowId = null;
+        windows++;
+        windowIds.push(id);
+        if (source.chromeWindowId !== null) wasOpen.add(id);
+      } else if (source.type === 'tab') {
+        fields.chromeTabId = null;
+        tabs++;
+      } else if (source.type === 'group') {
+        fields.chromeGroupId = null;
+      }
+      tree.insert(fields as unknown as NewNode, parentId, index);
+      // A separator heads a section: what follows it on the top level is not below it.
+      if (source.type === 'separator') continue;
+      for (let i = source.children.length - 1; i >= 0; i--) {
+        stack.push({ sourceId: source.children[i]!, parentId: id });
+      }
+    }
+  };
+
+  // Entries before the first imported section join those before the first existing section,
+  // so that they do not end up in it; sections come at the end.
+  let left = 0;
+  const firstSection = root.children.findIndex((id) => byId.get(id)?.type === 'separator');
+  try {
+    for (const [i, id] of root.children.entries()) {
+      const type = byId.get(id)?.type;
+      if (type !== 'window' && type !== 'note' && type !== 'separator') continue;
+      if (listFor && listFor(byId.get(id)!.listId ?? MAIN_LIST) === null) {
+        left++;
+        continue;
+      }
+      const before = firstSection === -1 || i < firstSection;
+      copy(id, ROOT_ID, before ? newWindowIndex(tree.map) : undefined);
+    }
+  } catch (error) {
+    // Nothing half imported stays in the tree.
+    for (const id of topIds) if (tree.get(id)) tree.remove(id);
+    throw error;
+  }
+  const merged = mergeDuplicates(tree, existingIds, topIds);
+  const kept = windowIds.filter((id) => !merged.windows.has(id));
+  return {
+    windows: windows - merged.windows.size,
+    tabs: tabs - merged.tabs,
+    windowIds: kept,
+    wasOpen: new Set([...wasOpen].filter((id) => !merged.windows.has(id))),
+    merged: merged.windows.size,
+    left,
+    filled: merged.filled,
+  };
+}
+
+/** An open window without a name that holds nothing but open tabs. */
+function isPlainOpenWindow(tree: Tree, id: NodeId): boolean {
+  const node = tree.get(id);
+  if (node?.type !== 'window' || node.chromeWindowId === null || isKeptWindow(node)) return false;
+  return tree.descendantsOf(id).every((n) => n.type === 'tab' && n.chromeTabId !== null);
+}
+
+/**
+ * What makes two windows the same: their tab addresses and note texts, in any order. Windows
+ * without tabs have little else to go by, so for them the name counts, too.
+ */
+function windowSignature(tree: Tree, windowId: NodeId): string {
+  const inside = tree.descendantsOf(windowId);
+  const urls = inside.flatMap((n) => (n.type === 'tab' ? [n.url] : [])).sort();
+  const notes = inside.flatMap((n) => (n.type === 'note' ? [n.text] : [])).sort();
+  if (urls.length > 0) return JSON.stringify([urls, notes]);
+  return JSON.stringify(['without tabs', (tree.get(windowId) as WindowNode).name ?? '', notes]);
+}
+
+/**
+ * Removes imported top-level entries the tree has already. An imported window with the
+ * same tabs and notes as an existing one (open, saved or archived) goes away and fills in
+ * what the existing window lacks: position, state, name. The existing window keeps its
+ * name, place and everything else, since changes made in the tree count more than the file.
+ * Imported top-level notes with the text of an existing one go, and so do imported
+ * separators left without any imported entries. Returns the windows that went away and how
+ * many tabs they had.
+ */
+function mergeDuplicates(
+  tree: Tree,
+  existingIds: NodeId[],
+  importedIds: NodeId[],
+): { windows: Set<NodeId>; tabs: number; filled: number } {
+  const pool = new Map<string, NodeId[]>();
+  for (const id of existingIds) {
+    if (tree.get(id)?.type !== 'window') continue;
+    // The private windows are kept nowhere: never the one an import is "already there" in
+    // (taking them over must give a saved window).
+    if (tree.get(id)?.listId === PRIVATE_LIST) continue;
+    // A window that is only open tabs, without a name, has no place of its own yet; the
+    // imported window takes it over instead and keeps its place (`adoptOpenWindows`).
+    if (isPlainOpenWindow(tree, id)) continue;
+    const signature = windowSignature(tree, id);
+    pool.set(signature, [...(pool.get(signature) ?? []), id]);
+  }
+  const removed = new Set<NodeId>();
+  let tabs = 0;
+  let filled = 0;
+  for (const id of importedIds) {
+    const imported = tree.get(id);
+    if (imported?.type !== 'window') continue;
+    const existingId = pool.get(windowSignature(tree, id))?.shift();
+    if (existingId === undefined) continue;
+    const existing = tree.require(existingId) as WindowNode;
+    tree.update<WindowNode>(existingId, {
+      name: existing.name ?? imported.name,
+      favoriteAt: existing.favoriteAt ?? imported.favoriteAt,
+      locked: existing.locked || imported.locked || undefined,
+      bounds: existing.bounds ?? imported.bounds,
+      maximizedBounds: existing.maximizedBounds ?? imported.maximizedBounds,
+      state: existing.state ?? imported.state,
+    });
+    // Tab by tab, by address: what the tab here lacks comes from the file, such as a
+    // note deleted by mistake.
+    const here = tree.descendantsOf(existingId).filter((n): n is TabNode => n.type === 'tab');
+    for (const source of tree.descendantsOf(id)) {
+      if (source.type !== 'tab') continue;
+      const index = here.findIndex((tab) => tab.url === source.url);
+      if (index === -1) continue;
+      const tab = here.splice(index, 1)[0]!;
+      const patch: Partial<TabNode> = {};
+      if (!tab.note && source.note) patch.note = source.note;
+      if (tab.favoriteAt === undefined && source.favoriteAt !== undefined) {
+        patch.favoriteAt = source.favoriteAt;
+      }
+      if (Object.keys(patch).length > 0) {
+        tree.update<TabNode>(tab.id, patch);
+        filled++;
+      }
+    }
+    tabs += tree.descendantsOf(id).filter((n) => n.type === 'tab').length;
+    tree.remove(id);
+    removed.add(id);
+  }
+
+  const existingNotes = new Set(
+    existingIds.flatMap((id) => {
+      const node = tree.get(id);
+      return node?.type === 'note' ? [node.text] : [];
+    }),
+  );
+  for (const id of importedIds) {
+    const node = tree.get(id);
+    if (node?.type === 'note' && node.children.length === 0 && existingNotes.has(node.text)) {
+      tree.remove(id);
+    }
+  }
+  // Imported separators whose section kept nothing imported.
+  const imported = new Set(importedIds);
+  const top = tree.root.children;
+  for (const id of importedIds) {
+    if (tree.get(id)?.type !== 'separator') continue;
+    const start = top.indexOf(id);
+    const end = top.findIndex((other, i) => i > start && tree.get(other)?.type === 'separator');
+    const members = top.slice(start + 1, end === -1 ? undefined : end);
+    if (!members.some((member) => imported.has(member))) tree.remove(id);
+  }
+  return { windows: removed, tabs, filled };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}

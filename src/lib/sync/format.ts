@@ -1,0 +1,393 @@
+/**
+ * What Tab-Bat puts into a sync target: one file per computer for its current tree,
+ * and its backups. Each file is an envelope with its own format version around an ordinary
+ * backup (the format of exports, with its own version), packed and, if wanted, encrypted.
+ *
+ * Compatibility: additions that older versions can ignore keep the version; anything an
+ * older version would read wrongly raises it. A reader takes envelopes up to its own
+ * version (older ones through `migrations`) and says "newer Tab-Bat" for anything above,
+ * instead of guessing. The backup inside is checked the same way (`parseBackup`).
+ */
+import { parseBackup, type BackupData } from '../backup';
+
+/** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
+type Bytes = Uint8Array<ArrayBuffer>;
+
+export const SYNC_FORMAT = 'tab-bat-sync';
+export const SYNC_VERSION = 1;
+export const KEY_CHECK_FORMAT = 'tab-bat-key';
+
+export interface MachineInfo {
+  /** Stays the same when the computer is renamed. */
+  id: string;
+  /**
+   * The shared tree it belongs to (to come). For now each computer has its own, the
+   * same as its id; older versions leave it out.
+   */
+  session?: string;
+  name: string;
+  browser: string;
+  /** The Tab-Bat version that wrote it. */
+  app: string;
+}
+
+export interface SyncEnvelope {
+  format: typeof SYNC_FORMAT;
+  version: number;
+  kind: 'state' | 'backup';
+  machine: MachineInfo;
+  writtenAt: number;
+  /** `none`: gzip, base64. `aes-gcm`: gzip, then AES-GCM with `iv`, base64. */
+  encryption: 'none' | 'aes-gcm';
+  iv?: string;
+  data: string;
+}
+
+/** Steps from an older envelope version to the next, by the version they start from. */
+const migrations: Record<number, (envelope: Record<string, unknown>) => Record<string, unknown>> =
+  {};
+
+export class SyncError extends Error {
+  constructor(
+    readonly reason: 'newer' | 'needs-key' | 'wrong-key' | 'damaged',
+    message = reason,
+  ) {
+    super(message);
+  }
+}
+
+// --- Packing ------------------------------------------------------------------------------
+
+/** Packs text (also for setup codes). */
+export function gzipText(text: string): Promise<Bytes> {
+  return gzip(text);
+}
+
+/** Unpacks text packed with `gzipText`; `limit` in bytes unpacked (codes are small). */
+export function gunzipText(bytes: Bytes, limit = CODE_LIMIT): Promise<string> {
+  return gunzip(bytes, limit);
+}
+
+/** Unpacked at most: a few kilobytes can unpack to gigabytes. */
+export const CODE_LIMIT = 20 * 1024 * 1024;
+const DATA_LIMIT = 512 * 1024 * 1024;
+
+async function gzip(text: string): Promise<Bytes> {
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function gunzip(bytes: Bytes, limit = DATA_LIMIT): Promise<string> {
+  const reader = new Blob([bytes])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'))
+    .getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new SyncError('damaged');
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+export function toBase64(bytes: Bytes): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+export function fromBase64(text: string): Bytes {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export async function encodeEnvelope(
+  backup: BackupData,
+  {
+    kind,
+    machine,
+    key,
+    now = Date.now(),
+  }: {
+    kind: SyncEnvelope['kind'];
+    machine: MachineInfo;
+    key?: CryptoKey;
+    now?: number;
+  },
+): Promise<string> {
+  const packed = await gzip(JSON.stringify(backup));
+  let data: Bytes = packed;
+  let iv: Bytes | undefined;
+  if (key) {
+    iv = crypto.getRandomValues(new Uint8Array(12));
+    data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, packed));
+  }
+  const envelope: SyncEnvelope = {
+    format: SYNC_FORMAT,
+    version: SYNC_VERSION,
+    kind,
+    machine,
+    writtenAt: now,
+    encryption: key ? 'aes-gcm' : 'none',
+    ...(iv ? { iv: toBase64(iv) } : {}),
+    data: toBase64(data),
+  };
+  return JSON.stringify(envelope);
+}
+
+/** Reads an envelope: who wrote it, when, and the tree. Throws a `SyncError` if it cannot. */
+export async function decodeEnvelope(
+  text: string,
+  key?: CryptoKey,
+): Promise<{ machine: MachineInfo; writtenAt: number; kind: string; backup: BackupData }> {
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new SyncError('damaged');
+  }
+  if (raw.format !== SYNC_FORMAT || typeof raw.version !== 'number') {
+    throw new SyncError('damaged');
+  }
+  if (raw.version > SYNC_VERSION) throw new SyncError('newer');
+  for (let version = raw.version; version < SYNC_VERSION; version++) {
+    raw = migrations[version]?.(raw) ?? raw;
+  }
+  const envelope = raw as unknown as SyncEnvelope;
+  let bytes = fromBase64(envelope.data);
+  if (envelope.encryption === 'aes-gcm') {
+    if (!key) throw new SyncError('needs-key');
+    try {
+      bytes = new Uint8Array(
+        await crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: fromBase64(envelope.iv ?? '') },
+          key,
+          bytes,
+        ),
+      );
+    } catch {
+      throw new SyncError('wrong-key');
+    }
+  }
+  let backup: BackupData;
+  try {
+    backup = parseBackup(await gunzip(bytes));
+  } catch (error) {
+    // A newer backup inside an envelope this version still reads.
+    if (error instanceof Error && /newer/i.test(error.message)) throw new SyncError('newer');
+    throw new SyncError('damaged');
+  }
+  return { machine: envelope.machine, writtenAt: envelope.writtenAt, kind: envelope.kind, backup };
+}
+
+// --- Keys ---------------------------------------------------------------------------------
+
+/** Crockford's base 32: no I, L, O, U, so that a written-down key reads unambiguously. */
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** A new random key and the recovery code it is shown as (`TBK-XXXX-…`, 52 characters). */
+export async function generateKey(): Promise<{ code: string; key: CryptoKey }> {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return { code: codeFromBytes(bytes), key: await importRaw(bytes) };
+}
+
+/** The recovery code of a key's bytes (`TBK-XXXX-…`), as shown to write down. */
+export function codeFromBytes(bytes: Bytes): string {
+  let bits = 0;
+  let value = 0;
+  let code = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      code += ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) code += ALPHABET[(value << (5 - bits)) & 31];
+  const grouped = `TBK-${code.match(/.{1,4}/g)!.join('-')}`;
+  return grouped;
+}
+
+/** The key behind a recovery code; undefined if it is not one (typos in it). */
+export async function keyFromCode(code: string): Promise<CryptoKey | undefined> {
+  const clean = code
+    .toUpperCase()
+    .replace(/^TBK/, '')
+    .replace(/[\s-]/g, '')
+    .replace(/[IL]/g, '1')
+    .replace(/O/g, '0');
+  if (clean.length !== 52 || [...clean].some((c) => !ALPHABET.includes(c))) return undefined;
+  const bytes = new Uint8Array(32);
+  let bits = 0;
+  let value = 0;
+  let index = 0;
+  for (const char of clean) {
+    value = (value << 5) | ALPHABET.indexOf(char);
+    bits += 5;
+    if (bits >= 8 && index < 32) {
+      bytes[index++] = (value >>> (bits - 8)) & 255;
+      bits -= 8;
+    }
+  }
+  return importRaw(bytes);
+}
+
+/**
+ * Keys can be read back as bytes since 0.29.0, so that this computer can hand its key to
+ * another one (setup code, joining with a confirmation). They never leave the
+ * computer otherwise; older keys stay unreadable until entered again.
+ */
+export function importRaw(bytes: Bytes): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', true, ['encrypt', 'decrypt']);
+}
+
+/** A key's bytes, or undefined for a key that cannot be read (made before 0.29.0). */
+export async function exportRaw(key: CryptoKey): Promise<Bytes | undefined> {
+  if (!key.extractable) return undefined;
+  return new Uint8Array(await crypto.subtle.exportKey('raw', key));
+}
+
+/** How hard a passphrase is made to guess: rounds of PBKDF2-SHA-256. */
+export const PASSPHRASE_ROUNDS = 600_000;
+
+export async function keyFromPassphrase(
+  passphrase: string,
+  salt: Bytes,
+  rounds = PASSPHRASE_ROUNDS,
+): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveKey'],
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256' },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+/**
+ * Lies next to the computers' folders when the files are encrypted: how the key is made
+ * (a recovery code, or a passphrase with this salt) and a known text encrypted with it, so
+ * that a wrong key shows at once. Nothing in it reveals the key.
+ */
+export interface KeyCheck {
+  format: typeof KEY_CHECK_FORMAT;
+  version: 1;
+  kind: 'code' | 'passphrase';
+  salt?: string;
+  rounds?: number;
+  iv: string;
+  check: string;
+}
+
+const CHECK_TEXT = 'tab-bat';
+
+export async function makeKeyCheck(
+  key: CryptoKey,
+  kind: KeyCheck['kind'],
+  salt?: Bytes,
+): Promise<KeyCheck> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const check = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(CHECK_TEXT),
+  );
+  return {
+    format: KEY_CHECK_FORMAT,
+    version: 1,
+    kind,
+    ...(salt ? { salt: toBase64(salt), rounds: PASSPHRASE_ROUNDS } : {}),
+    iv: toBase64(iv),
+    check: toBase64(new Uint8Array(check)),
+  };
+}
+
+export async function keyMatches(key: CryptoKey, keyCheck: KeyCheck): Promise<boolean> {
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromBase64(keyCheck.iv) },
+      key,
+      fromBase64(keyCheck.check),
+    );
+    return new TextDecoder().decode(plain) === CHECK_TEXT;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A small text for the sync storage: packed, and encrypted if there is a key. With
+ * `context` (what it is: kind, list, device, number), format 2 binds the text to it, so
+ * that a place cannot swap or copy sealed files unnoticed.
+ */
+export async function sealText(
+  key: CryptoKey | undefined,
+  text: string,
+  context?: string,
+): Promise<string> {
+  const packed = await gzip(text);
+  if (!key) return JSON.stringify({ v: 1, d: toBase64(packed) });
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt(aesParams(iv, context), key, packed));
+  return JSON.stringify({ v: context === undefined ? 1 : 2, iv: toBase64(iv), d: toBase64(data) });
+}
+
+function aesParams(iv: Bytes, context: string | undefined): AesGcmParams {
+  return context === undefined
+    ? { name: 'AES-GCM', iv }
+    : { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`tab-bat|${context}`) };
+}
+
+/**
+ * The text of `sealText`; throws if it cannot be opened (another key, damaged). With a key,
+ * a file that is not sealed is refused: whoever can write to a place could otherwise
+ * slip in settings, descriptions or events in the clear.
+ */
+export async function openText(
+  key: CryptoKey | undefined,
+  sealed: string,
+  { context }: { context?: string } = {},
+): Promise<string> {
+  const box = JSON.parse(sealed) as { v: number; iv?: string; d: string };
+  if (box.v !== 1 && box.v !== 2) throw new SyncError('newer');
+  // Format 2 opens only for what it was made for; format 1 has no such binding.
+  if (box.v === 2 && context === undefined) throw new SyncError('wrong-key');
+  if (key && !box.iv) throw new SyncError('wrong-key');
+  let bytes = fromBase64(box.d);
+  if (box.iv) {
+    if (!key) throw new SyncError('needs-key');
+    bytes = new Uint8Array(
+      await crypto.subtle.decrypt(
+        aesParams(fromBase64(box.iv), box.v === 2 ? context : undefined),
+        key,
+        bytes,
+      ),
+    );
+  }
+  return gunzip(bytes);
+}

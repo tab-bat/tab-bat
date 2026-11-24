@@ -1,0 +1,432 @@
+<script lang="ts">
+  import { explainError } from '@/lib/errors';
+  import { SvelteSet } from 'svelte/reactivity';
+  import {
+    listWindows,
+    readImportFile,
+    selectWindows,
+    type BackupData,
+    type ImportFile,
+  } from '@/lib/backup';
+  import type { SettingsAnswer } from '@/lib/messages';
+  import { t } from '@/lib/i18n';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
+  import type { TreeClient } from './tree-client.svelte';
+
+  let { client }: { client: TreeClient } = $props();
+
+  let dialog: HTMLDialogElement;
+  let file = $state<ImportFile | undefined>();
+  let fileName = $state('');
+  let filter = $state('');
+  /** Whether everything in the tree goes first. Off by default, every time. */
+  let replace = $state(false);
+  const selected = new SvelteSet<string>();
+  /** Keys for the private lists in the file; empty: the keys on this device. */
+  let keyText = $state('');
+  /** For a list taken along with a passphrase when leaving it. */
+  let passphrase = $state('');
+  const passphraseCount = $derived(
+    file?.backup.sealed?.filter((entry) => entry.passphrase).length ?? 0,
+  );
+  const sealedCount = $derived(file?.backup.sealed?.length ?? 0);
+  /** Keys of the private lists opened here, as codes, for the import to keep them. */
+  let listKeys = $state<Record<string, string>>({});
+  /** Opening the private lists: busy, or what it said. */
+  let unsealing = $state(false);
+  let unsealNote = $state<string | undefined>();
+
+  /** The codes and the passphrase typed in, one per entry. */
+  function enteredCodes(): string[] {
+    const keys = keyText
+      .split(/[\n,;]+|(?=TBK)/i)
+      .map((key) => key.trim())
+      .filter(Boolean);
+    if (passphrase) keys.push(passphrase);
+    return keys;
+  }
+
+  /** Opens the private lists so that their windows can be chosen like the others. */
+  async function unseal() {
+    if (!file || unsealing) return;
+    unsealing = true;
+    unsealNote = undefined;
+    try {
+      const reply = (await browser.runtime
+        .sendMessage({
+          type: 'import-unseal',
+          data: $state.snapshot(file.backup),
+          keys: enteredCodes(),
+        })
+        .catch(() => undefined)) as
+        | SettingsAnswer<{ data: BackupData; locked: number; listKeys: Record<string, string> }>
+        | undefined;
+      if (!reply?.ok) {
+        unsealNote = reply ? reply.error : t.dialogs.importUnsealFailed;
+        return;
+      }
+      const opened = reply.value;
+      listKeys = { ...listKeys, ...opened.listKeys };
+      file = { ...file, backup: opened.data };
+      // What was opened is selected, as the rest of a file usually is wanted.
+      for (const w of listWindows(opened.data)) {
+        if (opened.listKeys[w.listId]) selected.add(w.id);
+      }
+      unsealNote = opened.locked > 0 ? t.dialogs.importStillLocked(opened.locked) : undefined;
+      keyText = '';
+      passphrase = '';
+    } finally {
+      unsealing = false;
+    }
+  }
+
+  const windows = $derived(file ? listWindows(file.backup) : []);
+  /** Only private lists, none opened yet: nothing to filter or choose until they are. */
+  const onlySealed = $derived(sealedCount > 0 && windows.length === 0);
+  /** The lists in the file, by their order in it; names from the file if it has them. */
+  const fileLists = $derived.by(() => {
+    const ids = [...new Set(windows.map((w) => w.listId))];
+    const named = new Map((file?.backup.lists ?? []).map((l) => [l.id, l.name]));
+    return ids.map((id) => ({ id, name: named.get(id) || (id === 'main' ? t.tree.mainList : id) }));
+  });
+  /** Where the windows go: `keep` (each into its list), or one list here. */
+  let target = $state('keep');
+  const targets = $derived([
+    ...(fileLists.length > 1 || (fileLists.length === 1 && file?.backup.lists)
+      ? [{ id: 'keep', name: t.dialogs.importKeepLists }]
+      : []),
+    ...client.activeLists.map((l) => ({ id: l.id, name: client.listLabel(l) })),
+  ]);
+  const visible = $derived(
+    windows.filter((w) => w.label.toLowerCase().includes(filter.trim().toLowerCase())),
+  );
+  const selectedTabs = $derived(
+    windows.filter((w) => selected.has(w.id)).reduce((sum, w) => sum + w.tabs, 0),
+  );
+
+  /** Reads a file and shows its windows for selection. Errors appear as a notice. */
+  export async function open(chosen: File) {
+    try {
+      file = readImportFile(await chosen.text());
+    } catch (error) {
+      client.notice = explainError(error);
+      return;
+    }
+    fileName = chosen.name;
+    filter = '';
+    replace = false;
+    keyText = '';
+    passphrase = '';
+    listKeys = {};
+    unsealNote = undefined;
+    target = targets[0]?.id ?? 'keep';
+    selected.clear();
+    dialog.showModal();
+  }
+
+  function toggle(id: string) {
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+  }
+
+  function selectVisible(select: boolean) {
+    for (const w of visible) {
+      if (select) selected.add(w.id);
+      else selected.delete(w.id);
+    }
+  }
+
+  async function importSelected() {
+    if (!file || (selected.size === 0 && sealedCount === 0)) return;
+    const keys = enteredCodes();
+    if (
+      replace &&
+      !(await confirmAction({
+        title: t.dialogs.replaceTitle,
+        text: t.dialogs.replaceConfirm,
+        action: t.dialogs.replaceAction,
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    client.send({
+      type: 'import',
+      data: selectWindows(file.backup, selected),
+      ...(replace ? { replace } : {}),
+      ...(keys.length > 0 ? { keys } : {}),
+      ...(Object.keys(listKeys).length > 0 ? { listKeys: $state.snapshot(listKeys) } : {}),
+      // Only where there is a choice; else as before (where new windows go).
+      ...(targets.length > 1 ? { target } : {}),
+    });
+    dialog.close();
+    file = undefined;
+  }
+</script>
+
+<dialog aria-labelledby="importdialog-title" bind:this={dialog} onclose={() => (file = undefined)}>
+  {#if file}
+    <h2 id="importdialog-title">
+      {file.source === 'tabs-outliner'
+        ? t.dialogs.importFromTabsOutliner
+        : file.source === 'bookmarks'
+          ? t.dialogs.importFromBookmarks
+          : t.dialogs.importTitle}
+    </h2>
+    <p class="explain">
+      {onlySealed
+        ? t.dialogs.importOnlySealed(fileName)
+        : t.dialogs.importExplain(fileName, windows.length)}
+      {#if file.skipped > 0}
+        {file.source === 'bookmarks'
+          ? t.dialogs.importSkippedBookmarks(file.skipped)
+          : t.dialogs.importSkipped(file.skipped)}
+      {/if}
+    </p>
+
+    {#if !onlySealed}
+      <div class="controls">
+        <input
+          type="search"
+          placeholder={t.dialogs.filterWindows}
+          aria-label={t.dialogs.filterWindows}
+          bind:value={filter}
+        />
+        <button class="btn" type="button" onclick={() => selectVisible(true)}
+          >{t.dialogs.selectAll}</button
+        >
+        <button class="btn" type="button" onclick={() => selectVisible(false)}
+          >{t.dialogs.selectNone}</button
+        >
+      </div>
+
+      <ul>
+        {#each visible as w, index (w.id)}
+          {#if fileLists.length > 1 && (index === 0 || visible[index - 1]!.listId !== w.listId)}
+            <li class="list-name">{fileLists.find((l) => l.id === w.listId)?.name}</li>
+          {/if}
+          <li>
+            <label>
+              <input type="checkbox" checked={selected.has(w.id)} onchange={() => toggle(w.id)} />
+              <span class="label" class:unnamed={!w.named}>{w.label}</span>
+              <span class="muted">
+                {t.common.tabs(w.tabs)}{w.wasOpen ? t.dialogs.wasOpen : ''}
+              </span>
+            </label>
+          </li>
+        {:else}
+          <li class="muted">{t.dialogs.noWindowMatches}</li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if sealedCount > passphraseCount}
+      <label class="keys">
+        {t.dialogs.importSealed(sealedCount - passphraseCount)}
+        <textarea rows="2" placeholder="TBK-…" bind:value={keyText}></textarea>
+      </label>
+    {/if}
+    {#if passphraseCount > 0}
+      <label class="keys">
+        {t.dialogs.importPassphrase}
+        <input type="password" autocomplete="off" bind:value={passphrase} />
+      </label>
+    {/if}
+    {#if sealedCount > 0}
+      <div class="unseal">
+        <button type="button" class="btn" disabled={unsealing} onclick={() => void unseal()}
+          >{t.dialogs.importUnseal}</button
+        >
+        <span class="muted">{unsealNote ?? t.dialogs.importUnsealHint}</span>
+      </div>
+    {/if}
+
+    {#if targets.length > 1}
+      <label class="target">
+        {t.dialogs.importInto}
+        <select bind:value={target}>
+          {#each targets as option (option.id)}
+            <option value={option.id}>{option.name}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+
+    <label class="replace" class:on={replace}>
+      <input type="checkbox" bind:checked={replace} />
+      {t.dialogs.replaceAll}
+      <span class="replace-hint">{t.dialogs.replaceHint}</span>
+    </label>
+
+    <div class="footer">
+      <span class="muted">{t.dialogs.selectedCount(selected.size, selectedTabs)}</span>
+      <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.cancel}</button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        class:danger={replace}
+        disabled={selected.size === 0 && sealedCount === 0}
+        onclick={importSelected}
+      >
+        {replace ? t.dialogs.replaceAndImport : t.dialogs.importButton}
+      </button>
+    </div>
+  {/if}
+</dialog>
+
+<style>
+  dialog {
+    width: min(30rem, calc(100vw - 2rem));
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .unseal {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0 0 0.5rem;
+    font-size: 0.9em;
+  }
+
+  .keys {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.5rem 0;
+    font-size: 0.9em;
+  }
+
+  .keys textarea,
+  .keys input {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 40%);
+  }
+
+  h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+  }
+
+  .explain,
+  .muted {
+    color: var(--text-muted);
+  }
+
+  .explain {
+    margin-top: 0;
+    font-size: 0.9em;
+  }
+
+  input[type='search'] {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+  }
+
+  .replace {
+    display: block;
+    margin: 0.6rem 0 0;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--danger);
+    border-radius: 6px;
+    color: var(--danger);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .replace.on {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+  }
+
+  .replace-hint {
+    display: block;
+    margin: 0.2rem 0 0 1.5rem;
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-weight: 400;
+  }
+
+  .controls {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .controls input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  ul {
+    max-height: 50vh;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    border-top: 1px solid var(--border);
+  }
+
+  li {
+    padding: 0.25rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+  }
+
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .unnamed {
+    font-style: italic;
+  }
+
+  .footer {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .footer .muted {
+    flex: 1;
+    font-size: 0.9em;
+  }
+
+  /* The lists of the file. */
+  .list-name {
+    padding: 0.4rem 0.2rem 0.1rem;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .target {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.5rem 0;
+  }
+</style>

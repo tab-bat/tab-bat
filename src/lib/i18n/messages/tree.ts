@@ -1,0 +1,216 @@
+import { defineMessages } from '../define';
+
+/** The tree view: toolbar, search, notices and the undo labels of the tree's own actions. */
+export default defineMessages({
+  en: {
+    undoTitle: (label: string) => `Undo: ${label} (Ctrl+Z)`,
+    nothingToUndo: 'Nothing to undo',
+    undo: 'Undo',
+    syncOk: (ago: string) => `Synced ${ago}. Click: storage location settings`,
+    syncOkNever: 'Sync set up, not through yet. Click: storage location settings',
+    syncError: (what: string) => `Sync problem: ${what}. Click: storage location settings`,
+    redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
+    nothingToRedo: 'Nothing to redo',
+    redo: 'Redo',
+    showActiveTitle: 'Show the active tab in the tree',
+    showActive: 'Show active tab',
+    followTitle: 'The tree follows the active tab',
+    closeAllTitle: 'Close all windows, they stay saved',
+    closeAll: 'Close all windows',
+    closeAllQuit: 'Close all windows and quit',
+    closeAllQuitTitle:
+      'Closes all windows, they stay saved, then Tab-Bat too: the browser quits. It keeps running unseen if Chrome may run apps in the background; on a Mac, quit with ⌘Q.',
+    searchPlaceholder: 'Search (Ctrl+F)',
+    searchLabel: 'Search tabs and windows',
+    matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
+    closeNotice: 'Close notice',
+    connecting: 'Connecting …',
+    nothingFound: 'Nothing found.',
+    noWindowsBefore: 'No windows. Press ',
+    noWindowsAfter: ' to add a note.',
+    treeLabel: 'Windows and tabs',
+    undoOpen: 'Open',
+    undoClosed: (count: number) => (count === 1 ? '1 entry closed' : `${count} entries closed`),
+    undoDeleted: (count: number) => (count === 1 ? '1 entry deleted' : `${count} entries deleted`),
+    undoClosedOrDeleted: (count: number) =>
+      count === 1 ? '1 entry closed or deleted' : `${count} entries closed or deleted`,
+    undoMergeWindows: 'Merge windows',
+    undoMove: 'Move',
+    undoCopy: 'Copy',
+    mainList: 'My list',
+    privateList: 'Private windows',
+    lockSuggestNext:
+      'Opens one by one only. Work through it tab by tab: after closing a tab, open the next one?',
+    lockSuggestNextButton: 'Yes, tab by tab',
+    privateWindowsHint: 'Private windows: kept in memory only, never saved',
+    privateListHint: 'Private list: only devices with its key see it',
+    privateListOpensHint:
+      'Private list: only devices with its key see it; its windows open as private windows',
+    readOnlyMatches: (count: number) => `${count} read only`,
+    clearSearch: 'Clear the search (Esc)',
+    listCount: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
+    undoFlatten: 'Flatten hierarchy',
+    panelNoWindow: 'This window is not in Tab-Bat (a private window, or just opened).',
+    panelOpenTree: 'Open Tab-Bat (all windows)',
+    remoteOpenWindow: 'Open as a new window here',
+    remoteCopy: 'Copy into my list (as a saved window)',
+    remoteHint: (double: boolean): string =>
+      double
+        ? 'Other lists, read-only. A double-click opens a tab or window here; Ctrl- or Shift-click selects several, Enter opens them.'
+        : 'Other lists, read-only. A click opens a tab or window here; Ctrl- or Shift-click selects several, Enter opens them.',
+    remoteOpenSelected: (count: number) =>
+      `Open ${count === 1 ? 'the selected entry' : `the ${count} selected`} as a new window here`,
+    remoteCopySelected: (count: number) =>
+      `Copy ${count === 1 ? 'the selected entry' : `the ${count} selected`} into my list`,
+    remoteNewer: 'written by a newer Tab-Bat: update this one',
+    remoteNeedsKey: 'encrypted: set up the key in the settings',
+    remoteWrongKey: 'encrypted with another key',
+    remoteDamaged: 'cannot be read',
+    noJumpBack: 'No jump to go back from yet.',
+    noLastOpen: 'Which tabs were open last is not known for this window.',
+    moveModeNotice: (count: number) =>
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put it, or choose a row and press Enter. Esc cancels.`,
+    moveModeCancel: 'Cancel',
+    noActiveTab: 'No active tab known.',
+    noOpenWindows: 'No open windows.',
+    noWindowHere: 'Choose an entry in a window first.',
+    toActiveTab: 'To the active tab (A)',
+    toLastTab: (keys: string) => `To the last tab of the window (${keys})`,
+    toWindowRow: (keys: string) => `Back to the window row (${keys})`,
+    previousHit: 'Previous match (Shift+Enter)',
+    nextHit: 'Next match (Enter)',
+    searchMode: 'Show matches in the whole tree',
+    modeFilterTitle: 'Showing only the matches. Click to show them in the whole tree instead',
+    modeContextTitle: 'Showing the matches in the whole tree. Click to show only the matches',
+    overview: (open: number, windows: number, tabs: number) =>
+      `${open} open · ${windows === 1 ? '1 window' : `${windows} windows`} · ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
+    overviewTitle: (version: string) =>
+      `Open windows, all windows and tabs in the tree (without the archive). Tab-Bat ${version}`,
+    previousOpenWindow: 'Previous open window (Alt+Page Up)',
+    nextOpenWindow: 'Next open window (Alt+Page Down)',
+    collapseMenu: 'Collapse or expand all',
+    collapseWindows: 'Collapse all windows',
+    expandWindows: 'Expand all windows',
+    collapseSections: 'Collapse all sections',
+    expandSections: 'Expand all sections',
+    followMenu: 'Follow the active tab',
+    addressesCopied: (count: number) =>
+      count === 1 ? 'Address copied.' : `${count} addresses copied.`,
+    entriesCopied: (count: number) => (count === 1 ? 'Copied.' : `${count} entries copied.`),
+    codeCopied: (count: number) =>
+      `Copied with structure (${count === 1 ? '1 entry' : `${count} entries`}). Pasted into Tab-Bat, they come back with their windows, child tabs and notes. Whoever has the copied text sees the addresses.`,
+    codeDamaged: 'This copied text cannot be read: it is incomplete or from a newer Tab-Bat.',
+    dropNoLinks: 'Only web addresses (http, https) and files can be dropped here.',
+    diagnosticsSaved:
+      'Diagnostic log saved. It contains no page titles or addresses, only identifiers.',
+  },
+  de: {
+    undoTitle: (label: string) => `Rückgängig: ${label} (Strg+Z)`,
+    nothingToUndo: 'Nichts rückgängig zu machen',
+    undo: 'Rückgängig',
+    syncOk: (ago: string) => `Abgeglichen ${ago}. Klick: Speicherort-Einstellungen`,
+    syncOkNever:
+      'Abgleich eingerichtet, noch nicht durchgelaufen. Klick: Speicherort-Einstellungen',
+    syncError: (what: string) => `Problem beim Abgleich: ${what}. Klick: Speicherort-Einstellungen`,
+    redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
+    nothingToRedo: 'Nichts zu wiederholen',
+    redo: 'Wiederholen',
+    showActiveTitle: 'Aktiven Tab im Baum zeigen',
+    showActive: 'Aktiven Tab zeigen',
+    followTitle: 'Der Baum folgt dem aktiven Tab',
+    closeAllTitle: 'Alle Fenster schließen, sie bleiben gespeichert',
+    closeAll: 'Alle Fenster schließen',
+    closeAllQuit: 'Alle Fenster schließen und beenden',
+    closeAllQuitTitle:
+      'Schließt alle Fenster, sie bleiben gespeichert, dann auch Tab-Bat: Der Browser beendet sich. Er läuft unsichtbar weiter, wenn Chrome Apps im Hintergrund ausführen darf; auf dem Mac mit ⌘Q beenden.',
+    searchPlaceholder: 'Suchen (Strg+F)',
+    searchLabel: 'Tabs und Fenster durchsuchen',
+    matches: (count: number) => `${count} Treffer`,
+    closeNotice: 'Hinweis schließen',
+    connecting: 'Verbinde …',
+    nothingFound: 'Nichts gefunden.',
+    noWindowsBefore: 'Keine Fenster. Mit ',
+    noWindowsAfter: ' fügst du eine Notiz ein.',
+    treeLabel: 'Fenster und Tabs',
+    undoOpen: 'Öffnen',
+    undoClosed: (count: number) =>
+      count === 1 ? '1 Eintrag geschlossen' : `${count} Einträge geschlossen`,
+    undoDeleted: (count: number) =>
+      count === 1 ? '1 Eintrag gelöscht' : `${count} Einträge gelöscht`,
+    undoClosedOrDeleted: (count: number) =>
+      count === 1
+        ? '1 Eintrag geschlossen oder gelöscht'
+        : `${count} Einträge geschlossen oder gelöscht`,
+    undoMergeWindows: 'Fenster zusammenführen',
+    undoMove: 'Verschieben',
+    undoCopy: 'Kopieren',
+    mainList: 'Meine Liste',
+    privateList: 'Private Fenster',
+    lockSuggestNext:
+      'Öffnet sich nur einzeln. Tab für Tab durcharbeiten: nach dem Schließen eines Tabs den nächsten öffnen?',
+    lockSuggestNextButton: 'Ja, Tab für Tab',
+    privateWindowsHint: 'Private Fenster: nur im Arbeitsspeicher, werden nie gespeichert',
+    privateListHint: 'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie',
+    privateListOpensHint:
+      'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie; ihre Fenster gehen als private Fenster auf',
+    readOnlyMatches: (count: number) => `${count} lesend`,
+    clearSearch: 'Suche leeren (Esc)',
+    listCount: (count: number) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
+    undoFlatten: 'Hierarchie auflösen',
+    panelNoWindow:
+      'Dieses Fenster ist nicht in Tab-Bat (ein privates oder gerade erst geöffnetes).',
+    panelOpenTree: 'Tab-Bat öffnen (alle Fenster)',
+    remoteOpenWindow: 'Hier als neues Fenster öffnen',
+    remoteCopy: 'In meine Liste übernehmen (als gespeichertes Fenster)',
+    remoteHint: (double: boolean): string =>
+      double
+        ? 'Andere Listen, nur lesend. Ein Doppelklick öffnet einen Tab oder ein Fenster hier; Strg- oder Umschalt-Klick wählt mehrere aus, Enter öffnet sie.'
+        : 'Andere Listen, nur lesend. Ein Klick öffnet einen Tab oder ein Fenster hier; Strg- oder Umschalt-Klick wählt mehrere aus, Enter öffnet sie.',
+    remoteOpenSelected: (count: number) =>
+      `${count === 1 ? 'Den ausgewählten Eintrag' : `Die ${count} ausgewählten`} hier als neues Fenster öffnen`,
+    remoteCopySelected: (count: number) =>
+      `${count === 1 ? 'Den ausgewählten Eintrag' : `Die ${count} ausgewählten`} in meine Liste übernehmen`,
+    remoteNewer: 'von einem neueren Tab-Bat geschrieben: dieses aktualisieren',
+    remoteNeedsKey: 'verschlüsselt: Schlüssel in den Einstellungen einrichten',
+    remoteWrongKey: 'mit einem anderen Schlüssel verschlüsselt',
+    remoteDamaged: 'nicht lesbar',
+    noJumpBack: 'Noch kein Sprung, zu dem es zurückgeht.',
+    noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
+    moveModeNotice: (count: number) =>
+      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile wählen und Enter drücken. Esc bricht ab.`,
+    moveModeCancel: 'Abbrechen',
+    noActiveTab: 'Kein aktiver Tab bekannt.',
+    noOpenWindows: 'Keine offenen Fenster.',
+    noWindowHere: 'Erst einen Eintrag in einem Fenster wählen.',
+    toActiveTab: 'Zum aktiven Tab (A)',
+    toLastTab: (keys: string) => `Zum letzten Tab des Fensters (${keys})`,
+    toWindowRow: (keys: string) => `Zurück zur Fensterzeile (${keys})`,
+    previousHit: 'Voriger Treffer (Umschalt+Enter)',
+    nextHit: 'Nächster Treffer (Enter)',
+    searchMode: 'Treffer im ganzen Baum zeigen',
+    modeFilterTitle: 'Zeigt nur die Treffer. Klicken, um sie im ganzen Baum zu zeigen',
+    modeContextTitle: 'Zeigt die Treffer im ganzen Baum. Klicken, um nur die Treffer zu zeigen',
+    overview: (open: number, windows: number, tabs: number) =>
+      `${open} offen · ${windows} Fenster · ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
+    overviewTitle: (version: string) =>
+      `Offene Fenster, alle Fenster und Tabs im Baum (ohne Archiv). Tab-Bat ${version}`,
+    previousOpenWindow: 'Voriges offenes Fenster (Alt+Bild↑)',
+    nextOpenWindow: 'Nächstes offenes Fenster (Alt+Bild↓)',
+    collapseMenu: 'Alles auf- oder zuklappen',
+    collapseWindows: 'Alle Fenster zuklappen',
+    expandWindows: 'Alle Fenster aufklappen',
+    collapseSections: 'Alle Abschnitte zuklappen',
+    expandSections: 'Alle Abschnitte aufklappen',
+    followMenu: 'Dem aktiven Tab folgen',
+    addressesCopied: (count: number) =>
+      count === 1 ? 'Adresse kopiert.' : `${count} Adressen kopiert.`,
+    entriesCopied: (count: number) => (count === 1 ? 'Kopiert.' : `${count} Einträge kopiert.`),
+    codeCopied: (count: number) =>
+      `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). In Tab-Bat eingefügt, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
+    dropNoLinks: 'Hier lassen sich nur Webadressen (http, https) und Dateien ablegen.',
+    codeDamaged:
+      'Dieser kopierte Text lässt sich nicht lesen: Er ist unvollständig oder von einem neueren Tab-Bat.',
+    diagnosticsSaved:
+      'Diagnose-Protokoll gespeichert. Es enthält keine Seitentitel oder Adressen, nur Kennungen.',
+  },
+});

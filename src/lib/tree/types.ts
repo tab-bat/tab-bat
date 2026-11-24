@@ -1,0 +1,210 @@
+import type { WindowBounds } from '../screen';
+
+export type NodeId = string;
+
+export type WindowState = 'normal' | 'maximized' | 'fullscreen';
+
+export const ROOT_ID: NodeId = 'root';
+
+interface BaseNode {
+  id: NodeId;
+  /** Null only for the root node. */
+  parentId: NodeId | null;
+  /** Ordered child ids. */
+  children: NodeId[];
+  /** Whether the children are hidden in the tree view. */
+  collapsed?: boolean;
+  /**
+   * The list an entry on the top level belongs to; its children belong to the same
+   * list. Missing on older entries: they belong to the first list (`MAIN_LIST`).
+   */
+  listId?: ListId;
+}
+
+export type ListId = string;
+
+/** The list everything belonged to before there were several. */
+export const MAIN_LIST: ListId = 'main';
+
+/**
+ * The private windows: a list only in memory, never stored, synced or backed up;
+ * empty when the private session ends.
+ */
+export const PRIVATE_LIST: ListId = 'private';
+
+export interface RootNode extends BaseNode {
+  type: 'root';
+}
+
+/**
+ * A browser window. It is open while `chromeWindowId` is set and saved (closed in the
+ * browser, kept in the tree) while it is null.
+ */
+export interface WindowNode extends BaseNode {
+  type: 'window';
+  chromeWindowId: number | null;
+  /** A name the user gave the window. Named windows are kept when they are closed. */
+  name?: string;
+  /**
+   * When the user marked the window as a favourite. Favourites are listed in the
+   * quick list and, like named windows, kept when they are closed.
+   */
+  favoriteAt?: number;
+  /** When the window was last in front in the browser, for sorting the quick list. */
+  lastFocusedAt?: number;
+  /**
+   * The tab in front, shared in a room when its members want that; set only while
+   * that setting is on here.
+   */
+  activeTab?: NodeId;
+  /**
+   * "Open tabs one by one only" in the interface: the window never opens as a whole, only
+   * tab by tab, for windows with so many tabs that opening them all would bring the
+   * computer to its knees. The name is historical; it stays because it is in stored data,
+   * backups and the sync events in the storage locations. A feature that protects a window
+   * from changes would need a name of its own (for example `protected`).
+   */
+  locked?: boolean;
+  /**
+   * Working through it tab by tab: after a tab of it is closed, the next saved one
+   * opens, in the order of the list or at random. Travels with the window.
+   */
+  nextOnClose?: 'order' | 'random';
+  createdAt: number;
+  /** Last known position and size in normal state, used when the window is opened again. */
+  bounds?: WindowBounds;
+  /**
+   * Last known position while maximized (or full screen). It tells which screen the window
+   * was maximized on, which can differ from the screen of `bounds`.
+   */
+  maximizedBounds?: WindowBounds;
+  /** Last known state. A minimized window keeps the state it had before. */
+  state?: WindowState;
+  /**
+   * Set when an unnamed window was closed in the browser and moved to the archive.
+   * Archived windows are kept for a while and shown apart from the others.
+   */
+  archivedAt?: number;
+  /**
+   * Set when the browser reported the window as closed. Whether that was the user or the
+   * browser shutting down is only clear a moment later, see `TreeSync.windowRemoved`.
+   */
+  closingSince?: number;
+}
+
+/**
+ * A tab. It is open while `chromeTabId` is set and saved while it is null.
+ * Tabs may be children of windows or of other tabs.
+ */
+export interface TabNode extends BaseNode {
+  type: 'tab';
+  chromeTabId: number | null;
+  url: string;
+  title: string;
+  favIconUrl?: string;
+  pinned: boolean;
+  /**
+   * Whether this is the active tab of its window. A saved tab keeps it: in a saved window it
+   * marks the tab that was in front last, which comes to the front again on opening.
+   */
+  active: boolean;
+  /** When the tab was last used, as the browser reports it (milliseconds since 1970). */
+  lastAccessed?: number;
+  /** When the user chose to keep it in a clean-up; it counts as used then. */
+  keptAt?: number;
+  /**
+   * Whether the tab was open when its window was closed last, so that a saved window
+   * can open just those tabs again.
+   */
+  openAtClose?: boolean;
+  /**
+   * A short note on the tab itself, shown in its row ("inline note" in TO). A tab with
+   * a note stays saved when it or its window is closed in the browser.
+   */
+  note?: string;
+  /** When the tab was marked as a favourite for the quick list. */
+  favoriteAt?: number;
+  /**
+   * Chrome's split view: open tabs shown side by side share this id. Of this device
+   * only, like being open: it does not go to other devices.
+   */
+  splitViewId?: number;
+  /**
+   * Whether the open tab plays sound, and whether it is muted. Of this device only,
+   * like being open: cleared when the tab closes, never synced or backed up.
+   */
+  audible?: boolean;
+  muted?: boolean;
+}
+
+/**
+ * A free-text note. The browser never sees it; restoring a window skips it. Notes can hold
+ * other entries, like a heading for the tabs below it.
+ */
+export interface NoteNode extends BaseNode {
+  type: 'note';
+  text: string;
+}
+
+/** The colours of Chrome's tab groups, which sections use as well. */
+export const SECTION_COLORS = [
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+] as const;
+
+export type SectionColor = (typeof SECTION_COLORS)[number];
+
+/**
+ * A line between entries, optionally with a short text. On the top level, a separator
+ * starts a section: the windows below it, up to the next separator, belong to it and are
+ * hidden while it is collapsed. A separator never has children.
+ */
+export interface SeparatorNode extends BaseNode {
+  type: 'separator';
+  text?: string;
+  color?: SectionColor;
+  /** When the section (a separator on the top level) became a favourite. */
+  favoriteAt?: number;
+}
+
+/**
+ * A tab group of the browser inside a window, with the tabs in it. It is open while
+ * `chromeGroupId` is set; a saved group gets a new browser group when its tabs open again.
+ */
+export interface GroupNode extends BaseNode {
+  type: 'group';
+  chromeGroupId: number | null;
+  title?: string;
+  color: SectionColor;
+}
+
+export type TreeNode = RootNode | WindowNode | TabNode | GroupNode | NoteNode | SeparatorNode;
+
+/** Whether a window stays in the tree with all its tabs when it is closed: named or a favourite. */
+export function isKeptWindow(node: WindowNode): boolean {
+  return Boolean(node.name) || node.favoriteAt !== undefined;
+}
+
+/** Whether a node is open in the browser. Notes and separators never are. */
+export function isOpen(node: TreeNode): boolean {
+  if (node.type === 'window') return node.chromeWindowId !== null;
+  if (node.type === 'tab') return node.chromeTabId !== null;
+  if (node.type === 'group') return node.chromeGroupId !== null;
+  return node.type === 'root';
+}
+
+/** Windows, tabs and sections can be favourites in the quick list. */
+export function canBeFavorite(node: TreeNode): node is WindowNode | TabNode | SeparatorNode {
+  return (
+    node.type === 'window' ||
+    node.type === 'tab' ||
+    (node.type === 'separator' && node.parentId === ROOT_ID)
+  );
+}

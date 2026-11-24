@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import { createBackup, importBackup } from '../backup';
+import { TreeSync, type BrowserWindow } from './sync';
+import { Tree } from './tree';
+import { ROOT_ID, type TabNode, type WindowNode } from './types';
+
+let counter = 0;
+const newSync = () => new TreeSync(Tree.empty(), { newId: () => `n${++counter}`, now: () => 0 });
+
+/** A browser window whose tabs show the given pages (example.com/<page>). */
+function win(id: number, pages: string[]): BrowserWindow {
+  return {
+    id,
+    tabs: pages.map((page, i) => ({
+      id: id * 100 + i,
+      windowId: id,
+      url: `https://example.com/${page}`,
+      title: page,
+      pinned: false,
+      active: i === 0,
+    })),
+  };
+}
+
+/** Windows as `name[tabs]`, tabs as page names, open ones with their browser id. */
+function shape(sync: TreeSync): string[] {
+  return sync.tree.childrenOf(ROOT_ID).map((node) => {
+    const window = node as WindowNode;
+    const tabs = sync.tree
+      .descendantsOf(window.id)
+      .filter((n): n is TabNode => n.type === 'tab')
+      .map((t) => `${t.title}${t.chromeTabId === null ? '°' : `#${t.chromeTabId}`}`);
+    const label = window.name ?? '-';
+    return `${label}${window.chromeWindowId === null ? '°' : `@${window.chromeWindowId}`}[${tabs.join(',')}]`;
+  });
+}
+
+/** An export of saved windows: "Vacation" with a, b, d and "Rest" with x, y. */
+function exported() {
+  const source = newSync();
+  source.reconcile([win(1, ['a', 'b', 'd']), win(2, ['x', 'y'])]);
+  const [w1, w2] = source.tree.root.children;
+  source.rename(w1!, 'Vacation');
+  source.rename(w2!, 'Rest');
+  return createBackup(source.tree.all());
+}
+
+describe('saved windows taking over open ones', () => {
+  it('links an imported window to the open window with the same tabs', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['a', 'b', 'c']), win(6, ['q'])]);
+    sync.tree.takeChanges();
+
+    const added = importBackup(sync.tree, exported(), () => `i${++counter}`);
+    const linked = sync.adoptOpenWindows(added.windowIds, added.wasOpen);
+
+    expect(linked).toBe(1);
+    // "Vacation" took over window 5: a and b linked, d stays saved, c moved in; the old node
+    // for window 5 is gone. Window 6 and "Rest" have nothing in common.
+    expect(shape(sync)).toEqual(['-@6[q#600]', 'Vacation@5[a#500,b#501,d°,c#502]', 'Rest°[x°,y°]']);
+    expect(sync.nodeOfTab(500)?.title).toBe('a');
+  });
+
+  it('keeps the name of the open window if the saved one has none', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['x', 'y'])]);
+    sync.rename(sync.tree.root.children[0]!, 'My name');
+    const backup = exported();
+    for (const node of backup.nodes) if (node.type === 'window') delete node.name;
+
+    const added = importBackup(sync.tree, backup, () => `i${++counter}`);
+    sync.adoptOpenWindows(added.windowIds);
+
+    // The same tabs: the import only fills in, the open window keeps its name and place.
+    expect(shape(sync)).toEqual(['My name@5[x#500,y#501]', '-°[a°,b°,d°]']);
+  });
+
+  it('undoes the takeover: the open window gets its node back', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['a', 'b', 'c'])]);
+    sync.tree.takeChanges();
+    const before = shape(sync);
+
+    const added = importBackup(sync.tree, exported(), () => `i${++counter}`);
+    sync.adoptOpenWindows(added.windowIds);
+    sync.undo(sync.tree.takeChanges().previous);
+
+    expect(shape(sync)).toEqual(before);
+    expect(sync.nodeOfTab(502)?.title).toBe('c');
+    // Still linked: the browser can keep talking to the tree.
+    sync.syncWindow(win(5, ['a', 'b', 'c']));
+    expect(shape(sync)).toEqual(before);
+  });
+
+  it('does not take over windows that share too few tabs', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['a', 'p', 'q', 'r'])]);
+
+    const added = importBackup(sync.tree, exported(), () => `i${++counter}`);
+
+    expect(sync.adoptOpenWindows(added.windowIds)).toBe(0);
+  });
+
+  describe('loosely, as the menu action does', () => {
+    /** Saved windows: "Vacation" (a, b, c, d), "Work" (a, x), "Empty" (new tab page, y). */
+    function saved() {
+      const sync = newSync();
+      sync.reconcile([win(1, ['a', 'b', 'c', 'd']), win(2, ['a', 'x']), win(3, ['y'])]);
+      const [w1, w2, w3] = sync.tree.root.children;
+      sync.rename(w1!, 'Vacation');
+      sync.rename(w2!, 'Work');
+      sync.rename(w3!, 'Empty');
+      for (const id of [w1!, w2!, w3!]) sync.saveWindow(id);
+      for (const id of [1, 2, 3]) sync.windowRemoved(id);
+      sync.finishPendingClosings();
+      // "Empty" also had a new tab page.
+      sync.tree.insert(
+        {
+          id: 'newtab',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'chrome://newtab/',
+          title: 'New Tab',
+          pinned: false,
+          active: false,
+        },
+        w3!,
+      );
+      return sync;
+    }
+    const savedIds = (sync: TreeSync) =>
+      sync.tree
+        .childrenOf(ROOT_ID)
+        .flatMap((n) => (n.type === 'window' && n.chromeWindowId === null ? [n.id] : []));
+
+    it('links a single open tab to the saved window that has it', () => {
+      const sync = saved();
+      sync.syncWindow(win(7, ['c']));
+
+      expect(sync.adoptOpenWindows(savedIds(sync), new Set(), { loose: true })).toBe(1);
+      expect(shape(sync)).toEqual([
+        'Vacation@7[a°,b°,c#700,d°]',
+        'Work°[a°,x°]',
+        'Empty°[y°,New Tab°]',
+      ]);
+    });
+
+    it('prefers the window with the most tabs in common, then the more specific one', () => {
+      const sync = saved();
+      sync.syncWindow(win(7, ['a', 'b']));
+      sync.syncWindow(win(8, ['a']));
+
+      sync.adoptOpenWindows(savedIds(sync), new Set(), { loose: true });
+
+      // Window 7 has two tabs in common with "Vacation"; window 8 only "a", and "Work" is
+      // the more specific match for it (half of its tabs, not a quarter).
+      expect(shape(sync)).toEqual([
+        'Vacation@7[a#700,b#701,c°,d°]',
+        'Work@8[a#800,x°]',
+        'Empty°[y°,New Tab°]',
+      ]);
+    });
+
+    it('leaves open windows alone that belong to the tree already', () => {
+      const sync = saved();
+      // "Webcomics" is open and named; it shares one page with the saved "Work" (a).
+      sync.syncWindow(win(7, ['w1', 'w2', 'a']));
+      sync.rename(sync.tree.childrenOf(ROOT_ID).at(-1)!.id, 'Webcomics');
+      // An unnamed open window that holds a saved tab is a tree window, too.
+      sync.syncWindow(win(8, ['c', 'q']));
+      const eight = sync.tree.childrenOf(ROOT_ID).at(-1)!.id;
+      sync.saveTab(sync.nodeOfTab(801)!.id);
+
+      expect(sync.adoptOpenWindows(savedIds(sync), new Set(), { loose: true })).toBe(0);
+      expect(shape(sync).slice(-2)).toEqual(['Webcomics@7[w1#700,w2#701,a#702]', '-@8[c#800,q°]']);
+      expect(sync.tree.get(eight)).toBeDefined();
+    });
+
+    it('ignores new tab pages and windows that match nothing', () => {
+      const sync = saved();
+      sync.syncWindow({
+        ...win(7, ['z']),
+        tabs: [{ ...win(7, ['z']).tabs[0]!, url: 'chrome://newtab/' }],
+      });
+      sync.syncWindow(win(8, ['q']));
+
+      expect(sync.adoptOpenWindows(savedIds(sync), new Set(), { loose: true })).toBe(0);
+    });
+  });
+
+  describe('starting over', () => {
+    it('deletes everything; open windows come back as new entries, undo restores all', () => {
+      const sync = newSync();
+      sync.reconcile([win(5, ['a', 'b']), win(6, ['c'])]);
+      sync.rename(sync.tree.root.children[0]!, 'Named');
+      sync.saveWindow(sync.tree.root.children[1]!);
+      sync.windowRemoved(6);
+      sync.finishPendingClosings();
+      sync.tree.takeChanges();
+      const before = shape(sync);
+
+      sync.clearAll();
+      sync.reconcile([win(5, ['a', 'b'])]);
+      expect(shape(sync)).toEqual(['-@5[a#500,b#501]']);
+
+      sync.undo(sync.tree.takeChanges().previous);
+      sync.reconcile([win(5, ['a', 'b'])]);
+      expect(shape(sync)).toEqual(before);
+    });
+  });
+
+  it('lets an imported window take over an identical open window at its own place', () => {
+    const sync = newSync();
+    // Open, unnamed, all tabs open: exactly "Rest" from the export.
+    sync.reconcile([win(5, ['x', 'y'])]);
+
+    const added = importBackup(sync.tree, exported(), () => `i${++counter}`);
+    sync.adoptOpenWindows(added.windowIds, added.wasOpen);
+
+    // "Rest" keeps its place from the export (after "Vacation"), not the open window's.
+    expect(added.merged).toBe(0);
+    expect(shape(sync)).toEqual(['Vacation°[a°,b°,d°]', 'Rest@5[x#500,y#501]']);
+  });
+});

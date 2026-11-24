@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { cleanupCandidates, cleanupDue, cleanupPlan, lastUsedOf, tabCount } from './cleanup';
+import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from './types';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = 1000 * DAY;
+
+function tab(id: string, parentId: string, extra: Partial<TabNode> = {}): TabNode {
+  return {
+    id,
+    type: 'tab',
+    parentId,
+    children: [],
+    chromeTabId: null,
+    url: `https://${id}.example`,
+    title: id,
+    pinned: false,
+    active: false,
+    ...extra,
+  };
+}
+
+/**
+ * w1 (saved): old a, recent b. w2 (saved, named "Reise"): old c, old d. w3 (open): open e
+ * (old date), saved old f. w4: undated g. Archived x with old h.
+ */
+function sample(): Map<NodeId, TreeNode> {
+  const nodes: TreeNode[] = [
+    { id: ROOT_ID, type: 'root', parentId: null, children: ['w1', 'w2', 'w3', 'w4', 'x'] },
+    { id: 'w1', type: 'window', parentId: ROOT_ID, children: ['a', 'b'], chromeWindowId: null },
+    {
+      id: 'w2',
+      type: 'window',
+      parentId: ROOT_ID,
+      children: ['c', 'd'],
+      chromeWindowId: null,
+      name: 'Reise',
+    },
+    { id: 'w3', type: 'window', parentId: ROOT_ID, children: ['e', 'f'], chromeWindowId: 3 },
+    { id: 'w4', type: 'window', parentId: ROOT_ID, children: ['g'], chromeWindowId: null },
+    {
+      id: 'x',
+      type: 'window',
+      parentId: ROOT_ID,
+      children: ['h'],
+      chromeWindowId: null,
+      archivedAt: 1,
+    },
+    tab('a', 'w1', { lastAccessed: NOW - 400 * DAY }),
+    tab('b', 'w1', { lastAccessed: NOW - 10 * DAY }),
+    tab('c', 'w2', { lastAccessed: NOW - 500 * DAY }),
+    tab('d', 'w2', { lastAccessed: NOW - 800 * DAY }),
+    tab('e', 'w3', { chromeTabId: 5, lastAccessed: NOW - 900 * DAY }),
+    tab('f', 'w3', { lastAccessed: NOW - 900 * DAY }),
+    tab('g', 'w4'),
+    tab('h', 'x', { lastAccessed: NOW - 900 * DAY }),
+  ] as TreeNode[];
+  return new Map(nodes.map((node) => [node.id, node]));
+}
+
+describe('clean-up of old tabs', () => {
+  it('finds saved tabs not used for a year, by window, and undated ones apart', () => {
+    const { old, undated } = cleanupCandidates(sample(), NOW, 365);
+    expect(old.map((w) => [w.id, w.tabs.map((t) => t.id), w.whole, w.named])).toEqual([
+      ['w1', ['a'], false, false],
+      ['w2', ['c', 'd'], true, true],
+      ['w3', ['f'], false, false],
+    ]);
+    expect(undated.map((w) => [w.id, w.tabs.map((t) => t.id), w.whole])).toEqual([
+      ['w4', ['g'], true],
+    ]);
+    expect(tabCount(old)).toBe(4);
+  });
+
+  it('counts a kept tab as used when it was kept', () => {
+    expect(lastUsedOf(tab('k', 'w', { lastAccessed: 5, keptAt: 9 }))).toBe(9);
+    const nodes = sample();
+    nodes.set('a', { ...(nodes.get('a') as TabNode), keptAt: NOW - DAY });
+    expect(cleanupCandidates(nodes, NOW, 365).old.map((w) => w.id)).toEqual(['w2', 'w3']);
+  });
+
+  it('deletes a window that would be left empty as a whole, otherwise single tabs', () => {
+    const { old } = cleanupCandidates(sample(), NOW, 365);
+    expect(cleanupPlan(old, new Set(['a', 'c', 'd', 'f']))).toEqual({
+      windows: ['w2'],
+      tabs: ['a', 'f'],
+    });
+    expect(cleanupPlan(old, new Set(['c']))).toEqual({ windows: [], tabs: ['c'] });
+  });
+
+  it('suggests a clean-up again after the interval, never with 0', () => {
+    expect(cleanupDue(NOW - 31 * DAY, NOW, 30)).toBe(true);
+    expect(cleanupDue(NOW - 29 * DAY, NOW, 30)).toBe(false);
+    expect(cleanupDue(0, NOW, 0)).toBe(false);
+  });
+});

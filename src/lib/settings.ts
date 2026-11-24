@@ -1,0 +1,511 @@
+import type { DeletionAsk } from './lists/registry';
+import type { WindowLabelMode } from './tree/labels';
+import type { Locale } from './i18n/locale';
+import type { PrivateCloseMode } from './private-windows';
+import { DEFAULT_QUICK_SORT, type QuickSort } from './tree/quick-list';
+import type { CustomColors, Theme } from './themes';
+import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from './tree/sync';
+import type { ListInfo } from './tree/lists';
+import type { IncomingJoin, OutgoingJoin } from './background/list-join';
+import { MAIN_LIST, type ListId } from './tree/types';
+
+export { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE };
+
+/**
+ * User settings. They live in `storage.local`; the background script and every open
+ * page watch them, so a change applies right away.
+ */
+
+export const MAX_ARCHIVE_SIZE = 500;
+
+/**
+ * How many windows closed in the browser the archive keeps. 0 turns the archive off,
+ * `UNLIMITED_ARCHIVE` (-1) keeps all of them.
+ */
+/**
+ * The archive size chosen last for a list: a new list starts with it. No setting of
+ * its own; the size is set at each list.
+ */
+export const lastArchiveSizeSetting = storage.defineItem<number | null>(
+  'local:lastListArchiveSize',
+  { fallback: null },
+);
+
+/** Whether the tree window opens when the browser starts. */
+export const autostartSetting = storage.defineItem<boolean>('local:autostart', {
+  fallback: true,
+});
+
+/**
+ * How long movements in the interface take: as the system asks (no movement with
+ * "reduce motion"), none, short or normal.
+ */
+export type MotionChoice = 'system' | 'off' | 'short' | 'normal';
+
+export const motionSetting = storage.defineItem<MotionChoice>('local:motion', {
+  fallback: 'system',
+});
+
+/** How the quick list is sorted. */
+export const quickSortSetting = storage.defineItem<QuickSort>('local:quickSort', {
+  fallback: DEFAULT_QUICK_SORT,
+});
+
+/** What happens when a private window closes: it goes, or Tab-Bat offers to keep it. */
+export const privateCloseSetting = storage.defineItem<PrivateCloseMode>('local:privateClose', {
+  fallback: 'discard',
+});
+
+/** From how many tabs opening at once Tab-Bat asks first; 0 never asks. */
+export const OPEN_WARNING_DEFAULT = 50;
+export const MAX_OPEN_WARNING = 10_000;
+
+export const openWarningSetting = storage.defineItem<number>('local:openWarningTabs', {
+  fallback: OPEN_WARNING_DEFAULT,
+});
+
+/** A whole number between 0 and `MAX_OPEN_WARNING`, or undefined for anything else. */
+export function parseOpenWarning(value: unknown): number | undefined {
+  const count = Number(value);
+  if (value === '' || value === null || value === undefined || !Number.isFinite(count)) {
+    return undefined;
+  }
+  return Math.max(0, Math.min(MAX_OPEN_WARNING, Math.floor(count)));
+}
+
+/**
+ * Whether the quick list shows as a popup at the toolbar button: a click on the
+ * button and the keyboard shortcut open it there. Otherwise both open the tree window, and
+ * the shortcut opens the quick list in it.
+ */
+export const quickListPopupSetting = storage.defineItem<boolean>('local:quickListPopup', {
+  fallback: false,
+});
+
+/**
+ * Whether a blank new tab (Ctrl+T) goes below the current one and right next to it in the
+ * tab strip. Otherwise it goes to the end of the window, as the browser puts it. The
+ * shortcut "new tab, the other way" does the opposite. Ctrl+T itself cannot be taken over.
+ */
+export const newTabBelowSetting = storage.defineItem<boolean>('local:newTabBelow', {
+  fallback: false,
+});
+
+/**
+ * Whether the tabs below a tab dragged in the tab strip come along. Otherwise the
+ * browser decides and the tree follows: they take its old place.
+ */
+export const arrangeTabStripSetting = storage.defineItem<boolean>('local:arrangeTabStrip', {
+  fallback: false,
+});
+
+/** Whether a single or a double click opens an entry or brings it to the front. */
+export type ClickMode = 'single' | 'double';
+
+export const clickModeSetting = storage.defineItem<ClickMode>('local:clickMode', {
+  fallback: 'double',
+});
+
+/** How unnamed windows are labelled: their sites, their sites' icons, or the active tab. */
+export const windowLabelSetting = storage.defineItem<WindowLabelMode>('local:windowLabel', {
+  fallback: 'domains',
+});
+
+/**
+ * A whole number between 0 and `MAX_ARCHIVE_SIZE`, `UNLIMITED_ARCHIVE` for any negative
+ * number, or undefined for anything that is not a number.
+ */
+export function parseArchiveSize(value: unknown): number | undefined {
+  const size = Number(value);
+  if (value === '' || value === null || value === undefined || !Number.isFinite(size)) {
+    return undefined;
+  }
+  if (size < 0) return UNLIMITED_ARCHIVE;
+  return Math.min(MAX_ARCHIVE_SIZE, Math.floor(size));
+}
+
+/**
+ * What opening a window that is only partly open does: open its saved tabs as well
+ * (`open-all`), or only bring it to the front (`focus`).
+ */
+export type PartialWindowMode = 'open-all' | 'focus';
+
+export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local:partialWindow', {
+  fallback: 'open-all',
+});
+
+/**
+ * Open tabs moved into a saved window: the window opens with them (and, with `open-all`,
+ * its other tabs too), or they close and stay saved there (`close`).
+ */
+export type MoveIntoSavedMode = 'open-all' | 'open-moved' | 'close';
+
+export const moveIntoSavedSetting = storage.defineItem<MoveIntoSavedMode>('local:moveIntoSaved', {
+  fallback: 'open-moved',
+});
+
+/** How often (in minutes) Tab-Bat saves an automatic backup; also on every browser start. */
+export const BACKUP_INTERVALS = [15, 60, 360, 1440] as const;
+
+export const backupIntervalSetting = storage.defineItem<number>('local:backupInterval', {
+  fallback: 60,
+});
+
+/** How many automatic backups Tab-Bat keeps; older ones are deleted. */
+export const MAX_BACKUPS_KEPT = 200;
+
+/** A backup into the download folder: how often, how many stay, when the last one was. */
+export const downloadBackupSetting = storage.defineItem<'off' | 'daily' | 'weekly'>(
+  'local:downloadBackup',
+  { fallback: 'off' },
+);
+export const downloadBackupKeepSetting = storage.defineItem<number>('local:downloadBackupKeep', {
+  fallback: 10,
+});
+/** Why the last download backup did not complete, until one does. */
+export const downloadBackupErrorSetting = storage.defineItem<string | null>(
+  'local:downloadBackupError',
+  { fallback: null },
+);
+export const downloadBackupLastSetting = storage.defineItem<number | null>(
+  'local:downloadBackupLast',
+  { fallback: null },
+);
+
+export const backupsKeptSetting = storage.defineItem<number>('local:backupsKept', {
+  fallback: 20,
+});
+
+/** A whole number between 1 and `MAX_BACKUPS_KEPT`, or undefined for anything else. */
+export function parseBackupsKept(value: unknown): number | undefined {
+  const count = Number(value);
+  if (value === '' || value === null || value === undefined || !Number.isFinite(count)) {
+    return undefined;
+  }
+  return Math.max(1, Math.min(MAX_BACKUPS_KEPT, Math.floor(count)));
+}
+
+export type { Theme };
+
+/** A colour preset (see lib/themes.ts), or light and dark as the system says. */
+export const themeSetting = storage.defineItem<Theme>('local:theme', {
+  fallback: 'system',
+});
+
+/** Colours the user changed, per preset. */
+export const customColorsSetting = storage.defineItem<CustomColors>('local:themeColors', {
+  fallback: {},
+});
+
+/** The language of the interface: the browser's, or a fixed one. */
+export type LanguageChoice = 'browser' | Locale;
+
+export const languageSetting = storage.defineItem<LanguageChoice>('local:language', {
+  fallback: 'browser',
+});
+
+/** How often (in days) Tab-Bat suggests cleaning up old tabs; 0 never (see lib/tree/cleanup.ts). */
+export const CLEANUP_INTERVALS = [0, 7, 30, 90, 365] as const;
+
+export const cleanupIntervalSetting = storage.defineItem<number>('local:cleanupInterval', {
+  fallback: 30,
+});
+
+/** After how many days without use a saved tab counts as old. */
+export const CLEANUP_AGES = [90, 180, 365, 730, 1095] as const;
+
+export const cleanupAgeSetting = storage.defineItem<number>('local:cleanupAge', {
+  fallback: 365,
+});
+
+/** When the tree window last suggested a clean-up; set on the first start, so it waits. */
+export const cleanupLastPrompt = storage.defineItem<number | null>('local:cleanupLastPrompt', {
+  fallback: null,
+});
+
+/**
+ * How the search shows its matches: as a filter (only matches and their windows) or in
+ * context (the whole list, matches highlighted, Next/Previous jumps between them).
+ */
+export type SearchMode = 'filter' | 'context';
+
+export const searchModeSetting = storage.defineItem<SearchMode>('local:searchMode', {
+  fallback: 'filter',
+});
+
+/** Search in one's own words: filler words drop out, typos count, best matches first. */
+export const searchWordsSetting = storage.defineItem<boolean>('local:searchWords', {
+  fallback: false,
+});
+
+/** Search the text of pages; needs access to all pages, asked for when switched on. */
+export const searchPageTextSetting = storage.defineItem<boolean>('local:searchPageText', {
+  fallback: false,
+});
+
+/**
+ * Docking: the tree window at the left edge of its screen (`tree`), and with `all`
+ * the browser windows on that screen next to it as well.
+ */
+export type DockMode = 'off' | 'tree' | 'all';
+
+export const dockModeSetting = storage.defineItem<DockMode>('local:dockMode', {
+  fallback: 'off',
+});
+
+/** The docked tree window's width for each screen size ("1920x1040"), as the user set it. */
+export const dockWidthsSetting = storage.defineItem<Record<string, number>>('local:dockWidths', {
+  fallback: {},
+});
+
+/** Where sync files go. */
+export type SyncTarget = 'webdav' | 'local';
+
+/** Where the tree goes for backups and for the other computers to see. */
+export interface SyncSettings {
+  /** The WebDAV switch: shown to set up; it sends only once connected (`target`). */
+  webdav?: boolean;
+  /** The switch of the local folder, as for WebDAV. */
+  local?: boolean;
+  /** The target connected last (before 0.28.1 the only one). */
+  target: 'off' | SyncTarget;
+  /** The targets set up (0.28.1): all that are switched on are used side by side. */
+  connected?: SyncTarget[];
+  /** When the key was last changed here; a change makes everything go up again. */
+  keyChangedAt?: number;
+  /** WebDAV: the address of a folder the user may write to, and the login. */
+  url: string;
+  user: string;
+  password: string;
+  /** The folder for Tab-Bat inside it. */
+  folder: string;
+  /** How this computer is shown on the others. */
+  machineName: string;
+  /** End-to-end encryption: none, a generated key (recovery code) or a passphrase. */
+  encryption: 'none' | 'key' | 'passphrase';
+}
+
+export const syncSetting = storage.defineItem<SyncSettings>('local:sync', {
+  fallback: {
+    target: 'off',
+    url: '',
+    user: '',
+    password: '',
+    folder: 'Tab-Bat',
+    machineName: '',
+    // The recommended choice is the one already picked.
+    encryption: 'key',
+  },
+});
+
+/** The targets set up, whether switched on or not. */
+export function connectedTargets(settings: SyncSettings): SyncTarget[] {
+  return settings.connected ?? (settings.target === 'off' ? [] : [settings.target]);
+}
+
+/** The targets sync uses: each switched on and set up. */
+export function syncTargets(settings: SyncSettings): SyncTarget[] {
+  return connectedTargets(settings).filter((target) =>
+    target === 'webdav'
+      ? settings.webdav !== false && Boolean(settings.url)
+      : settings.local !== false,
+  );
+}
+
+/** Whether sync runs at all. */
+export function syncActive(settings: SyncSettings): boolean {
+  return syncTargets(settings).length > 0;
+}
+
+/** This computer's id in the sync target; stays when it is renamed. */
+export const machineIdSetting = storage.defineItem<string | null>('local:machineId', {
+  fallback: null,
+});
+
+/** How the last sync went, for the settings and the tree window. */
+export interface SyncStatus {
+  lastUpload?: number;
+  lastFetch?: number;
+  lastBackup?: number;
+  /** The first problem, for the heading; `errors` has them per target. */
+  error?: string;
+  errors?: Partial<Record<SyncTarget | 'server' | 'lists', string>>;
+  /** Per place (0.37.4): when it was last synced with, and when it last got a backup. */
+  places?: Partial<Record<SyncTarget | 'server', PlaceStatus>>;
+}
+
+export interface PlaceStatus {
+  lastSync?: number;
+  lastBackup?: number;
+}
+
+export const syncStatusSetting = storage.defineItem<SyncStatus>('local:syncStatus', {
+  fallback: {},
+});
+
+/** Devices removed on this one, with when: their packs are no longer waited for. */
+export const removedDevicesSetting = storage.defineItem<Record<string, number>>(
+  'local:removedDevices',
+  { fallback: {} },
+);
+
+/** When this installation last wrote its note into `devices/` (to notice a shared id). */
+export const lastWriteSetting = storage.defineItem<number | null>('local:presenceLastWrite', {
+  fallback: null,
+});
+
+/** The settings that travel, by their storage key; see `portable-settings.ts`. */
+const PORTABLE_ITEMS = {
+  clickMode: clickModeSetting,
+  quickListPopup: quickListPopupSetting,
+  newTabBelow: newTabBelowSetting,
+  arrangeTabStrip: arrangeTabStripSetting,
+  openWarningTabs: openWarningSetting,
+  partialWindow: partialWindowSetting,
+  quickSort: quickSortSetting,
+  theme: themeSetting,
+  themeColors: customColorsSetting,
+  language: languageSetting,
+  motion: motionSetting,
+  windowLabel: windowLabelSetting,
+  autostart: autostartSetting,
+  searchMode: searchModeSetting,
+  searchWords: searchWordsSetting,
+  searchPageText: searchPageTextSetting,
+  backupInterval: backupIntervalSetting,
+  backupsKept: backupsKeptSetting,
+  dockMode: dockModeSetting,
+  privateClose: privateCloseSetting,
+  cleanupInterval: cleanupIntervalSetting,
+  cleanupAge: cleanupAgeSetting,
+} as const;
+
+export const PORTABLE_ITEM_KEYS = Object.keys(PORTABLE_ITEMS);
+
+/**
+ * Sets portable settings back to their defaults by writing the default: only removing
+ * them would leave nothing for the sync to send, and the old value would stay elsewhere.
+ */
+export async function resetPortable(keys: readonly string[]): Promise<void> {
+  for (const key of keys) {
+    const item = PORTABLE_ITEMS[key as keyof typeof PORTABLE_ITEMS];
+    if (item) await (item.setValue as (value: unknown) => Promise<void>)(item.fallback);
+  }
+}
+
+/** The settings that travel as they are in effect here: as set, else their default. */
+export async function effectivePortableSettings(): Promise<Record<string, unknown>> {
+  const entries = await Promise.all(
+    Object.entries(PORTABLE_ITEMS).map(async ([key, item]) => [key, await item.getValue()]),
+  );
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Rooms: the Tab-Bat server, and the room this installation belongs to. Its tree is
+ * the room's tree then, shared with the other members.
+ */
+export interface ServerConfig {
+  /** The Tab-Bat server; `enabled: false` keeps it set up but unused (0.37.2). */
+  server?: { url: string; token: string; enabled?: boolean };
+}
+
+/**
+ * The lists: id and name, in their order. The first list holds everything that was
+ * there before lists existed; its empty name shows as "My list".
+ */
+export const listsSetting = storage.defineItem<ListInfo[]>('local:lists', {
+  fallback: [{ id: MAIN_LIST, name: '' }],
+});
+
+/** How a list is loaded on this computer; a list missing here is active. */
+export type ListStatus = 'active' | 'passive' | 'unloaded';
+
+/**
+ * Private lists whose key here no longer opens them: kept, but locked until the new
+ * key is entered or the list is left. Written by the sync, shown in the settings.
+ */
+/** When a key entered for a private list turned out to open none of them. */
+export const listKeyWrongSetting = storage.defineItem<number>('local:listKeyWrong', {
+  fallback: 0,
+});
+
+/**
+ * Lists deleted on another device that are in use here: kept until the user decides
+ * in the settings, to delete them here too or to keep them (for everyone).
+ */
+export const listDeletionAsksSetting = storage.defineItem<DeletionAsk[]>('local:listDeletionAsks', {
+  fallback: [],
+});
+
+export const lockedListsSetting = storage.defineItem<string[]>('local:lockedLists', {
+  fallback: [],
+});
+
+export const listStatusSetting = storage.defineItem<Record<ListId, ListStatus>>(
+  'local:listStatus',
+  { fallback: {} },
+);
+
+/** Where new windows go that no other window of a list opened (browser start, other programs). */
+export const defaultListSetting = storage.defineItem<ListId>('local:defaultList', {
+  fallback: MAIN_LIST,
+});
+
+/** Lists whose key changed here and whose old events still have to leave the places. */
+export const listsRekeyedSetting = storage.defineItem<ListId[]>('local:listsRekeyed', {
+  fallback: [],
+});
+
+/** Requests to join private lists: this device's own, and those of other devices. */
+export const listJoinsSetting = storage.defineItem<OutgoingJoin[]>('local:listJoins', {
+  fallback: [],
+});
+export const listRequestsSetting = storage.defineItem<IncomingJoin[]>('local:listRequests', {
+  fallback: [],
+});
+
+/** Where new private windows go: the private windows (never stored), or a private list set to open privately. */
+export const defaultPrivateListSetting = storage.defineItem<ListId>('local:defaultPrivateList', {
+  fallback: 'private',
+});
+
+/** Moving between private and normal windows reloads them; asked about each time unless this is set. */
+export const privateMoveNoAskSetting = storage.defineItem<boolean>('local:privateMoveNoAsk', {
+  fallback: false,
+});
+
+/**
+ * The setup in a few steps: asked for after installing (not after an update) and
+ * from the settings; it shows at the top of Tab-Bat until done or skipped.
+ */
+export const setupPendingSetting = storage.defineItem<boolean>('local:setupPending', {
+  fallback: false,
+});
+
+/** Tab by tab was switched on once: the hint when locking a window is not needed then. */
+export const nextOnCloseKnownSetting = storage.defineItem<boolean>('local:nextOnCloseKnown', {
+  fallback: false,
+});
+
+/** Lists hidden on this computer: not loaded, and folded away in the settings. */
+export const hiddenListsSetting = storage.defineItem<ListId[]>('local:hiddenLists', {
+  fallback: [],
+});
+
+/** Lists whose head is collapsed on this computer. */
+export const collapsedListsSetting = storage.defineItem<ListId[]>('local:collapsedLists', {
+  fallback: [],
+});
+
+/** The Tab-Bat server; stored under its old key from the rooms, so it stays. */
+export const serverSetting = storage.defineItem<ServerConfig>('local:rooms', { fallback: {} });
+
+/**
+ * Whether the tab in front of a window of a list open on several devices follows along:
+ * it goes out from here and is taken over here. Off by default. The storage key
+ * is still the one from the rooms, so that the choice stays.
+ */
+export const followActiveTabSetting = storage.defineItem<boolean>('local:roomsMirrorActive', {
+  fallback: false,
+});

@@ -1,0 +1,358 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { FileLog, MemoryStore } from '../lists/event-log';
+import { loadRecord } from '../lists/record-store';
+import type { RoomEvent } from '../shared/crdt';
+import type { ListStatus } from '../settings';
+import { generateKey, openText, sealText } from '../sync/format';
+import { saveListKey } from '../sync/keystore';
+import { lockedListsSetting } from '../settings';
+import type { ListInfo } from '../tree/lists';
+import { Tree } from '../tree/tree';
+import { ROOT_ID } from '../tree/types';
+import { createListSync, type ListPlace } from './list-sync';
+
+const LIST = 'list-sync';
+const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+
+/** A device's list sync around a tree, with a place whose reading can do something first. */
+function setup({ secret = false } = {}) {
+  const tree = Tree.empty();
+  tree.insert(
+    { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'Holiday' },
+    ROOT_ID,
+  );
+  tree.insert(
+    {
+      id: 't',
+      type: 'tab',
+      chromeTabId: null,
+      url: 'https://example.com',
+      title: 'Hotel',
+      pinned: false,
+      active: false,
+    },
+    'w',
+  );
+  let lists: ListInfo[] = [{ id: LIST, name: 'Holiday', ...(secret ? { private: true } : {}) }];
+  const deleted: string[] = [];
+  const rekeyed = new Set<string>();
+  let sharedIds = 0;
+  const status = new Map<string, ListStatus>();
+  const store = new MemoryStore();
+  const log = new FileLog(store);
+  let onRead: (() => void) | undefined;
+  const place: ListPlace = {
+    id: 'folder',
+    store,
+    log: {
+      ...log,
+      read: async (listId, cursor) => {
+        const read = await log.read(listId, cursor);
+        onRead?.();
+        onRead = undefined;
+        return read;
+      },
+      append: (...args) => log.append(...args),
+      lastSeq: (...args) => log.lastSeq(...args),
+      clear: (...args) => log.clear(...args),
+      writeSnapshot: (...args) => log.writeSnapshot(...args),
+      readSnapshots: (...args) => log.readSnapshots(...args),
+      prune: (...args) => log.prune(...args),
+    },
+  };
+  const sync = createListSync({
+    inQueue: (step) => Promise.resolve(step(tree)),
+    follow: () => undefined,
+    lists: () => lists,
+    setLists: (next) => {
+      lists = next;
+      return Promise.resolve();
+    },
+    statusOf: (id) => status.get(id) ?? 'active',
+    setStatus: (id, to) => {
+      status.set(id, to);
+      return Promise.resolve();
+    },
+    deleteHere: (id) => {
+      deleted.push(id);
+      lists = lists.filter((l) => l.id !== id);
+      return Promise.resolve();
+    },
+    rekeyed: () => Promise.resolve([...rekeyed]),
+    rekeyDone: (id) => {
+      rekeyed.delete(id);
+      return Promise.resolve();
+    },
+    renameList: () => Promise.resolve(),
+    log: () => undefined,
+    onDevices: () => undefined,
+    onJoinRequest: () => undefined,
+    onSharedId: () => (sharedIds += 1),
+  });
+  /** Every event this device sent into the place. */
+  const sent = async (): Promise<RoomEvent[]> => {
+    const events: RoomEvent[] = [];
+    for (const [path, text] of store.files) {
+      if (!path.includes('/events/')) continue;
+      events.push(...(JSON.parse(await openText(undefined, text)) as RoomEvent[]));
+    }
+    return events;
+  };
+  return {
+    tree,
+    store,
+    rekeyed,
+    log,
+    sharedIds: () => sharedIds,
+    deleted,
+    lists: () => lists,
+    status,
+    sync,
+    place,
+    sent,
+    setLists: (next: ListInfo[]) => (lists = next),
+    whileReading: (step: () => void) => (onRead = step),
+  };
+}
+
+describe('a list parked or left during a round', () => {
+  it('sends no deletions when it is unloaded while the round reads', async () => {
+    const a = setup();
+    await a.sync.round([a.place], undefined, device);
+    expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+    // While the next round reads, the list is unloaded here: its entries leave the tree.
+    a.whileReading(() => {
+      a.status.set(LIST, 'unloaded');
+      a.tree.remove('w');
+    });
+    await a.sync.round([a.place], undefined, device);
+    expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+  });
+
+  it('a list left during a round leaves no record behind', async () => {
+    const a = setup();
+    await a.sync.round([a.place], undefined, device);
+    expect(await loadRecord(LIST)).toBeDefined();
+    a.whileReading(() => {
+      a.setLists([{ id: 'other', name: 'Other' }]);
+      a.tree.remove('w');
+    });
+    await a.sync.round([a.place], undefined, device);
+    expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+    expect(await loadRecord(LIST)).toBeUndefined();
+  });
+});
+
+describe('a private list goes only by its own key', () => {
+  const meta = `lists/${LIST}/meta.json`;
+  const secret = `lists/${LIST}/secret.json`;
+
+  async function privateDevice() {
+    const a = setup({ secret: true });
+    await saveListKey(LIST, (await generateKey()).key);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.store.files.has(secret)).toBe(true);
+    return a;
+  }
+
+  it('a damaged secret.json deletes nothing', async () => {
+    const a = await privateDevice();
+    a.store.files.set(secret, a.store.files.get(secret)!.slice(0, 20));
+    await a.sync.round([a.place], undefined, device);
+    expect(a.deleted).toEqual([]);
+    expect(a.lists().map((l) => l.id)).toEqual([LIST]);
+  });
+
+  it('a deletion mark without the list key deletes nothing', async () => {
+    const a = await privateDevice();
+    const now = Date.now() + 1000;
+    a.store.files.set(
+      meta,
+      await sealText(
+        undefined,
+        JSON.stringify({ id: LIST, name: '', updatedAt: now, private: true, deletedAt: now }),
+      ),
+    );
+    a.store.files.delete(secret);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.deleted).toEqual([]);
+  });
+
+  it('another key elsewhere: kept here and locked, not deleted', async () => {
+    const a = await privateDevice();
+    const other = (await generateKey()).key;
+    const now = Date.now() + 1000;
+    a.store.files.set(
+      meta,
+      await sealText(
+        undefined,
+        JSON.stringify({ id: LIST, name: '', updatedAt: now, private: true }),
+      ),
+    );
+    a.store.files.set(
+      secret,
+      await sealText(other, JSON.stringify({ id: LIST, name: 'New', updatedAt: now })),
+    );
+    await a.sync.round([a.place], undefined, device);
+    expect(a.deleted).toEqual([]);
+    expect(a.lists().map((l) => l.id)).toEqual([LIST]);
+    expect(await lockedListsSetting.getValue()).toEqual([LIST]);
+  });
+
+  it('a deletion sealed with the list key deletes it', async () => {
+    const a = await privateDevice();
+    // Deleted here: the next round writes the sealed deletion; a second device would follow.
+    a.setLists([{ id: 'other', name: 'Other' }]);
+    await a.sync.round([a.place], undefined, device);
+    const opened = JSON.parse(await openText(undefined, a.store.files.get(meta)!));
+    expect(opened.deletedAt).toBeDefined();
+    expect(a.store.files.has(secret)).toBe(true);
+  });
+});
+
+describe('a new key empties every place, also one away at the time', () => {
+  it('the place back later is emptied and gets the state with the new key', async () => {
+    const a = setup({ secret: true });
+    await saveListKey(LIST, (await generateKey()).key);
+    const two = new MemoryStore();
+    const second: ListPlace = { id: 'two', store: two, log: new FileLog(two) };
+    await a.sync.round([a.place, second], undefined, device);
+    const oldFiles = [...two.files.keys()].filter((p) => p.includes('/events/'));
+    expect(oldFiles.length).toBeGreaterThan(0);
+    // A new key, and a round without the second place.
+    await saveListKey(LIST, (await generateKey()).key);
+    a.rekeyed.add(LIST);
+    await a.sync.round([a.place], undefined, device, ['folder', 'two']);
+    expect([...two.files.keys()].filter((p) => p.includes('/events/'))).toEqual(oldFiles);
+    // Back: emptied, and the new state is there.
+    await a.sync.round([a.place, second], undefined, device, ['folder', 'two']);
+    const now = [...two.files.keys()].filter((p) => p.includes('/events/'));
+    expect(now.some((p) => oldFiles.includes(p) && two.files.get(p) === undefined)).toBe(false);
+    expect(now.length).toBeGreaterThan(0);
+    for (const p of oldFiles) {
+      if (two.files.has(p)) expect(now).toContain(p);
+    }
+    const { key } = { key: await (await import('../sync/keystore')).loadListKey(LIST) };
+    for (const p of now) {
+      const [member, file] = p.split('/').slice(-2);
+      const context = `pack|${LIST}|${member}|${Number(file!.slice(0, -5))}`;
+      await expect(openText(key, two.files.get(p)!, { context })).resolves.toBeDefined();
+    }
+  });
+});
+
+describe('the same device id twice', () => {
+  it('its own note, written newer by another installation: this one asks for a new id', async () => {
+    const { lastWriteSetting } = await import('../settings');
+    await lastWriteSetting.setValue(null);
+    const a = setup();
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sharedIds()).toBe(0);
+    // A copied profile with the same id writes its note later.
+    const path = `devices/${device.id}.json`;
+    const later = {
+      name: 'Copy',
+      browser: 'Chrome',
+      app: '',
+      seenAt: Date.now() + 60_000,
+      open: [],
+      lists: [],
+    };
+    a.store.files.set(path, await sealText(undefined, JSON.stringify(later)));
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sharedIds()).toBe(1);
+  });
+});
+
+describe('device id and waiting packs after the 0.41 update', () => {
+  it('the time the tree file was last written (before 0.41) is no sign of a shared id', async () => {
+    const { lastWriteSetting } = await import('../settings');
+    await lastWriteSetting.setValue(null);
+    await storage.setItem('local:syncLastWrite', 1);
+    const a = setup();
+    // Its note from before the update: newer than the old time.
+    const note = { name: 'A', browser: 'Chrome', app: '', seenAt: Date.now(), open: [], lists: [] };
+    a.store.files.set(`devices/${device.id}.json`, await sealText(undefined, JSON.stringify(note)));
+    await a.sync.round([a.place], undefined, device);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sharedIds()).toBe(0);
+  });
+
+  it('a round without the place keeps its waiting packs; a removed device is not waited for', async () => {
+    const a = setup();
+    const pack = (seq: number) =>
+      sealText(undefined, '[]').then((text) =>
+        a.store.files.set(`lists/${LIST}/events/x/${String(seq).padStart(10, '0')}.json`, text),
+      );
+    await pack(1);
+    await a.sync.round([a.place], undefined, device);
+    await pack(3);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sync.waiting()).toEqual([LIST]);
+    // The quick round with the server only: the folder still waits.
+    await a.sync.round([], undefined, device);
+    expect(a.sync.waiting()).toEqual([LIST]);
+    await a.sync.removeDevice('x');
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sync.waiting()).toEqual([]);
+  });
+});
+
+describe('the device list over several places', () => {
+  it('a round with only one place keeps the devices of the other, with where each is', async () => {
+    const a = setup();
+    const server = new MemoryStore();
+    const serverPlace: ListPlace = { id: 'server', store: server, log: new FileLog(server) };
+    const note = (name: string) =>
+      sealText(
+        undefined,
+        JSON.stringify({ name, browser: 'Chrome', app: '', seenAt: 1, open: [], lists: [] }),
+      );
+    a.store.files.set('devices/only-folder.json', await note('Work'));
+    server.files.set('devices/on-both.json', await note('Laptop'));
+    a.store.files.set('devices/on-both.json', await note('Laptop'));
+    const configured = ['folder', 'server'];
+    await a.sync.round([a.place, serverPlace], undefined, device, configured);
+    const where = () =>
+      Object.fromEntries(a.sync.devices().map((d) => [d.member, [...(d.places ?? [])].sort()]));
+    expect(where()).toEqual({
+      'dev-a': ['folder', 'server'],
+      'only-folder': ['folder'],
+      'on-both': ['folder', 'server'],
+    });
+    // The quick round with the server only.
+    await a.sync.round([serverPlace], undefined, device, configured);
+    expect(where()).toEqual({
+      'dev-a': ['folder', 'server'],
+      'only-folder': ['folder'],
+      'on-both': ['folder', 'server'],
+    });
+    // Removed during such a round: gone from the folder too, and from the list.
+    await a.sync.removeDevice('only-folder');
+    expect(a.store.files.has('devices/only-folder.json')).toBe(false);
+    await a.sync.round([serverPlace], undefined, device, configured);
+    expect(Object.keys(where()).sort()).toEqual(['dev-a', 'on-both']);
+  });
+});
+
+describe('an event that does not fit is left out, the list goes on', () => {
+  it('a pack with a broken event next to a good one: the good one comes in', async () => {
+    const a = setup();
+    await a.sync.round([a.place], undefined, device);
+    const hlc = `${String(Date.now() + 60_000).padStart(13, '0')}:0000:x`;
+    const events = [
+      { node: 't', hlc, fields: { title: 'New' } },
+      { node: 't', hlc, place: { parent: 5, after: null } },
+      { kind: 'not an event' },
+    ];
+    a.store.files.set(
+      `lists/${LIST}/events/x/${String(1).padStart(10, '0')}.json`,
+      await sealText(undefined, JSON.stringify(events)),
+    );
+    await a.sync.round([a.place], undefined, device);
+    const tab = a.tree.get('t');
+    expect(tab?.type === 'tab' && tab.title).toBe('New');
+    expect(a.sync.waiting()).toEqual([]);
+  });
+});
