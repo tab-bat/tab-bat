@@ -486,11 +486,27 @@ export function exchange(
   // Deleted there and closed here by now: gone here too. Only from this list: one moved into
   // another list here meanwhile is no longer this list's to remove.
   const mine = listView(tree, record.listId);
+  const waiting = new Set(record.pending);
+  let living: Map<NodeId, SharedNode> | undefined;
+  /** Whether the shared state has it now: brought back elsewhere by a later change. */
+  const back = (id: NodeId) => (living ??= materialize(record.state)).has(id);
   record.pending = record.pending.filter((id) => {
     if (!mine.has(id)) return false;
     const node = tree.get(id);
-    if (node && isOpen(node)) return true;
-    if (node) tree.remove(id);
+    if (!node) return false;
+    if (isOpen(node)) return true;
+    // Brought back elsewhere while it waited: it stays, as the shared state has it.
+    if (back(id)) return false;
+    // Something put below it here while it waited (new, or moved in) is not removed with it:
+    // the entry stays, and goes out again as new here (it was taken as agreed while it waited).
+    if (tree.descendantsOf(id).some((below) => !waiting.has(below.id))) {
+      record.known.delete(id);
+      return false;
+    }
+    // Gone here too, as elsewhere. Nothing goes out for it: a deletion stamped now would win
+    // over a change made elsewhere after the deletion it follows.
+    for (const gone of [node, ...tree.descendantsOf(id)]) record.known.delete(gone.id);
+    tree.remove(id);
     return false;
   });
   // What is still different here: kept because open here, lifted out of what went, new here

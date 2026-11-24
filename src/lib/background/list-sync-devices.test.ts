@@ -1,13 +1,25 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
-import { recordStore } from '../lists/record-store';
+import { recordDb, recordStore } from '../lists/record-store';
+import type { ListRecord } from '../lists/replica';
+import type { RoomEvent } from '../shared/crdt';
+import {
+  closeInBrowser,
+  report,
+  runNothingLost,
+  seeds,
+  TIMEOUT,
+  SHARED_LIST,
+  type Layer,
+} from '../test/nothing-lost';
 import type { ListStatus } from '../settings';
 import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type WindowNode } from '../tree/types';
+import { ROOT_ID, type TreeNode, type WindowNode } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
 
 const LIST = 'list-shared';
@@ -134,4 +146,137 @@ describe('several devices in one test, each with its own databases', () => {
       expect(note.open, String(secret)).toEqual(secret ? [] : ['w']);
     }
   });
+});
+
+/** What a device of the list sync keeps, to come back to it old. */
+interface SavedDevice {
+  nodes: TreeNode[];
+  lists: ListInfo[];
+  status: [string, ListStatus][];
+  settings: Record<string, unknown>;
+  record: ListRecord | undefined;
+}
+
+/**
+ * The background's list sync on each device in the "nothing lost" harness: its own tree,
+ * lists, databases and settings; a folder copied by a sync program and a shared place that
+ * fails now and then. The shared list and a list of its own are active; the others' own lists
+ * arrive read only. What the sync says to close, the browser closes.
+ */
+const syncing: Layer = {
+  name: 'list sync',
+  list: SHARED_LIST,
+  ownLists: true,
+  open: true,
+  places: true,
+  create(name, world) {
+    run++;
+    const namespace = `nothing-lost-${name}${run}`;
+    let tree = Tree.empty();
+    let lists: ListInfo[] = [
+      { id: SHARED_LIST, name: 'Shared' },
+      { id: `own-${name}`, name: `Own ${name}` },
+    ];
+    let status = new Map<string, ListStatus>();
+    let settings: Record<string, unknown> = {};
+    const folder = world.folder.copy(name);
+    const places: ListPlace[] = [
+      { id: 'folder', store: folder, log: new FileLog(folder) },
+      { id: 'dav', store: world.dav, log: new FileLog(world.dav) },
+    ];
+    const make = () =>
+      createListSync({
+        inQueue: (step) => Promise.resolve(step(tree)),
+        inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
+        follow: (applied) => closeInBrowser(tree, applied.close),
+        lists: () => lists,
+        editLists: (change) => {
+          lists = change(lists);
+          return Promise.resolve();
+        },
+        statusOf: (id) => status.get(id) ?? 'active',
+        setStatus: (id, to) => {
+          status.set(id, to);
+          return Promise.resolve();
+        },
+        deleteHere: (id) => {
+          lists = lists.filter((l) => l.id !== id);
+          return Promise.resolve();
+        },
+        rekeyed: () => Promise.resolve([]),
+        rekeyDone: () => Promise.resolve(),
+        renameList: () => Promise.resolve(),
+        log: () => undefined,
+        onDevices: () => undefined,
+        onJoinRequest: () => undefined,
+        onSharedId: () => undefined,
+        namespace,
+      });
+    let sync = make();
+    const self = { id: name, name, browser: 'Chrome', app: '' };
+    /** Runs a step with this device's settings in the browser's storage. */
+    async function as<T>(step: () => Promise<T>): Promise<T> {
+      await fakeBrowser.storage.local.clear();
+      await fakeBrowser.storage.local.set(settings);
+      try {
+        return await step();
+      } finally {
+        settings = await fakeBrowser.storage.local.get();
+      }
+    }
+    const database = recordDb(namespace);
+    return Promise.resolve({
+      name,
+      get tree() {
+        return tree;
+      },
+      async round() {
+        await as(() => sync.round(places, undefined, self));
+      },
+      async record() {
+        const record = await database.load(SHARED_LIST);
+        return record && { cursors: record.cursors, state: record.state, ahead: record.ahead };
+      },
+      async save() {
+        const saved: SavedDevice = {
+          nodes: [...tree.all()],
+          lists,
+          status: [...status],
+          settings,
+          record: await database.load(SHARED_LIST),
+        };
+        return structuredClone(saved);
+      },
+      async restore(saved) {
+        // The device as it was: its tree, lists, settings and record; the background starts.
+        const old = structuredClone(saved as SavedDevice);
+        tree = Tree.fromNodes(old.nodes);
+        lists = old.lists;
+        status = new Map(old.status);
+        settings = old.settings;
+        if (old.record) await database.save(old.record);
+        else await database.forget(SHARED_LIST);
+        sync = make();
+      },
+      async removed(member) {
+        // Removed by the user on one device; the others learn it from the places.
+        if (name === 'a') await as(() => sync.removeDevice(member));
+      },
+    });
+  },
+  openPack: async (data) => JSON.parse(await openText(undefined, data)) as RoomEvent[],
+  dispose: () => fakeBrowser.storage.local.clear(),
+};
+
+describe('nothing lost', () => {
+  for (const seed of seeds([1, 42, 2026])) {
+    it(
+      `devices agree and lack nothing, whatever the places and users do (seed ${seed})`,
+      async () => {
+        const outcome = await runNothingLost(syncing, { seed });
+        expect(outcome.problems, report(outcome)).toEqual([]);
+      },
+      TIMEOUT,
+    );
+  }
 });

@@ -4,6 +4,10 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- A window deleted on another device while it is open here no longer takes along, once it closes, a tab you put or moved into it in the meantime: the window stays with the tab, on every device. When such a window was changed on a third device in the meantime, which brings it back, closing it here no longer deletes it again everywhere.
+
 ## 0.48.9 – 2026-11-24
 
 Rules from the reviews, enforced where possible.
