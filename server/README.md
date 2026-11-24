@@ -1,7 +1,8 @@
 # Tab-Bat server
 
-The server for rooms in Tab-Bat: several computers and browsers share one tree. It is a
-mailbox: it stores what the installations send it and tells them when there is something new.
+A storage location for Tab-Bat that you run yourself: several devices share their lists
+through it. It is a mailbox: it stores what the installations send it and tells them when
+there is something new.
 If a **key** is set in Tab-Bat, everything arrives end-to-end encrypted; the server can then
 read neither tabs nor names. Without a key (encryption "none") sync works too, but titles and
 addresses then sit **readable** in the SQLite file.

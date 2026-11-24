@@ -3,6 +3,7 @@
  * (out of the tracker).
  */
 import { browser, type Browser } from 'wxt/browser';
+import { isFirefox } from '../platform';
 import type { BrowserGroup, BrowserWindow } from '../tree/sync';
 import type { SectionColor } from '../tree/types';
 import { getTreeWindowId } from '../tree-window';
@@ -71,9 +72,9 @@ export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
  * Whether an address can open in a private window: web pages; local files only in
  * Chrome (Firefox refuses them from extensions).
  */
-export function canOpenPrivately(url: string): boolean {
+export function canOpenPrivately(url: string, firefox = isFirefox): boolean {
   if (/^https?:/i.test(url)) return true;
-  return /^file:/i.test(url) && !navigator.userAgent.includes('Firefox/');
+  return /^file:/i.test(url) && !firefox;
 }
 
 /** The browser's windows as the tree sees them. */

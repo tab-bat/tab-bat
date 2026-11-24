@@ -51,6 +51,26 @@ const KEEP_ALIVE_MS = 20_000;
 const RECONNECT_MS = 5_000;
 /** How often it looks anyway: uploads a changed tree, reads the others. */
 const PERIOD_MINUTES = 2;
+/** A live connection open at least this long held; a shorter one counts as refused. */
+const LIVE_HELD_MS = 30_000;
+/** After this many refused connections in a row, the diagnostic log says so (once). */
+const LIVE_FAILURES_LOGGED = 3;
+
+/**
+ * How long to wait before connecting live again: 5 seconds after a connection that held,
+ * then twice as long after each refused one, up to the period of the rounds (which look
+ * anyway). A proxy that never passes the connection on then costs a try every two minutes,
+ * not every five seconds.
+ */
+export function reconnectDelay(failures: number): number {
+  return Math.min(RECONNECT_MS * 2 ** Math.max(0, failures - 1), PERIOD_MINUTES * 60_000);
+}
+
+/** Whether a live connection held: it opened, and stayed open a while. */
+export function liveLasted(openedAt: number | undefined, closedAt: number): boolean {
+  return openedAt !== undefined && closedAt - openedAt >= LIVE_HELD_MS;
+}
+
 /** Looking again when Tab-Bat comes to the front, at most this often. */
 const REFRESH_MS = 20_000;
 
@@ -237,6 +257,8 @@ export function startSyncEngine({
   let socketFor = '';
   let quickTimer: ReturnType<typeof setTimeout> | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
+  /** Live connections in a row that did not hold. */
+  let liveFailures = 0;
 
   /** A quick round with the server only, shortly; several wishes make one round. */
   function quickSoon(delay = QUICK_MS) {
@@ -263,7 +285,9 @@ export function startSyncEngine({
   function open(api: TabBatServer, rooms: string[]) {
     const ws = new WebSocket(api.liveUrl());
     socket = ws;
+    let openedAt: number | undefined;
     ws.onopen = () => {
+      openedAt = Date.now();
       ws.send(api.liveHello(rooms));
       clearInterval(keepAlive);
       keepAlive = setInterval(() => {
@@ -285,7 +309,11 @@ export function startSyncEngine({
       if (socket !== ws) return;
       socket = undefined;
       clearInterval(keepAlive);
-      setTimeout(() => void now(true), RECONNECT_MS);
+      // A connection that held counts as working; one refused or closed at once (a proxy
+      // that does not pass it on, a server older than 0.43) as a failure in a row.
+      liveFailures = liveLasted(openedAt, Date.now()) ? 0 : liveFailures + 1;
+      if (liveFailures === LIVE_FAILURES_LOGGED) log('live-failing', { tries: liveFailures });
+      setTimeout(() => void now(true), reconnectDelay(liveFailures));
     };
   }
 

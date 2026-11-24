@@ -69,9 +69,20 @@ function inArchive(nodes: Nodes, id: NodeId): boolean {
   return false;
 }
 
-/** Text for Chrome's suggestion markup, which is XML. */
+/**
+ * Text for Chrome's suggestion markup, which is XML. Characters XML does not allow at all
+ * (control characters, also as references, and lone surrogates) would make Chrome refuse
+ * the whole list of suggestions: a title can carry them, so they become spaces.
+ */
 export function escapeXml(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  return (
+    text
+      // Control characters are what this is about.
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ' ')
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, ' ')
+      .replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+  );
 }
 
 /**

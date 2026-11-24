@@ -94,7 +94,7 @@
   async function saveFile() {
     const file = await currentFile();
     if (!file) return;
-    downloadJson(file, `tab-bat-einstellungen-${fileTimestamp(new Date(file.createdAt))}.json`);
+    downloadJson(file, `tab-bat-settings-${fileTimestamp(new Date(file.createdAt))}.json`);
     outMessage = { text: t.options.transferSaved };
   }
 

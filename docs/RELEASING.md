@@ -27,6 +27,8 @@ When the server changed:
 cd server && npm test
 ```
 
+and set `version` in `server/package.json` (and its lockfile) to the release that changes it, so that a server can be told from an older one.
+
 ## 2. Review the change against the checklist
 
 Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: help, info texts, feature description, store and website texts, tests, data loss, private data, security, Firefox. Decide which changes are worth a line in the "what's new" notes for users.

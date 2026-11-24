@@ -19,6 +19,8 @@ const FORBIDDEN_PATHS: { pattern: RegExp; why: string }[] = [
   { pattern: /^\.output\//, why: 'build output' },
   { pattern: /tab-bat-diagnose-[^/]*\.json$/, why: 'diagnostic log' },
   { pattern: /(^|\/)[^/]*tabs?-?outliner[^/]*\.(json|tree)$/i, why: 'Tabs Outliner export' },
+  // A file named like a piece of a command line (an empty `console.log(...)` once got in).
+  { pattern: /^[^/]*[\s()[\]{}<>"'`;|&$]/, why: 'stray file from a shell command' },
 ];
 
 /** Why a path must not be pushed, or undefined if it may. */
@@ -79,6 +81,57 @@ export function findSecrets(text: string): string[] {
       !PLACEHOLDER.test(match[0].replace(/^[^:=]*[:=]/, ''))
     );
   }).map(({ what }) => what);
+}
+
+/**
+ * What never goes into the sources zip for addons.mozilla.org, even if git tracks it: WXT
+ * packs what is in the folder, not what git has, and does not read `.gitignore`.
+ */
+const NEVER_IN_SOURCES = [
+  /(^|\/)\.env/,
+  /\.sqlite/,
+  /^server\//,
+  /^tickets\//,
+  /^local\//,
+  /^CLAUDE\.md$/,
+  /^\.claude\//,
+];
+
+/** The problems of a sources zip: files never to be in it, and files git does not track. */
+export function sourcesZipProblems(
+  names: readonly string[],
+  tracked: ReadonlySet<string>,
+): string[] {
+  return names.flatMap((name) => {
+    if (NEVER_IN_SOURCES.some((pattern) => pattern.test(name))) {
+      return [`${name}: never in the sources`];
+    }
+    if (!tracked.has(name)) return [`${name}: not in git`];
+    return [];
+  });
+}
+
+/** The file names in a zip, from its central directory (folders left out). */
+export function zipEntries(bytes: Uint8Array): string[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('Not a zip file');
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  const names: string[] = [];
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) {
+      throw new Error('Broken central directory');
+    }
+    const nameLength = view.getUint16(at + 28, true);
+    const extraLength = view.getUint16(at + 30, true);
+    const commentLength = view.getUint16(at + 32, true);
+    names.push(decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength)));
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  return names.filter((name) => !name.endsWith('/'));
 }
 
 /** Terms from a file or an environment variable: one per line or comma, `#` comments. */

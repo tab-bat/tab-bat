@@ -1,9 +1,9 @@
 {
   "name": "tab-bat-server",
-  "version": "0.43.0",
+  "version": "0.48.3",
   "private": true,
   "description": "Self-hosted server for Tab-Bat sync (lists, live)",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
     "node": ">=24"
