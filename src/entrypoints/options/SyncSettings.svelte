@@ -14,16 +14,7 @@
     type SyncStatus,
     type SyncTarget,
   } from '@/lib/settings';
-  import {
-    exportRaw,
-    fromBase64,
-    generateKey,
-    importRaw,
-    toBase64,
-    keyMatches,
-    makeKeyCheck,
-    type KeyCheck,
-  } from '@/lib/sync/format';
+  import { exportRaw, generateKey, toBase64, makeKeyCheck, type KeyCheck } from '@/lib/sync/format';
   import {
     clearSyncKey,
     loadKeyCheck,
@@ -36,24 +27,16 @@
   import { LocalFolder, localFoldersSupported, requestFolderAccess } from '@/lib/sync/local-folder';
   import { browserName, defaultMachineName } from '@/lib/sync/machine-label';
   import {
-    commitTo,
-    compareCode,
-    JOIN_FOLDER,
-    JOIN_MAX_AGE_MS,
-    joinExpired,
-    newJoinKeys,
-    isJoinOffer,
-    isJoinRequest,
-    isJoinReveal,
-    publicKeyText,
-    revealMatches,
-    sealSecret,
-    secretOf,
-    type JoinOffer,
-    type JoinRequest,
-    type JoinReveal,
-  } from '@/lib/sync/join';
-  import { parseAs } from '@/lib/guards';
+    approveStorageJoin,
+    cancelStorageJoin,
+    findStorageJoins,
+    followStorageJoin,
+    offerStorageJoin,
+    rejectStorageJoin,
+    requestStorageJoin,
+    type IncomingStorageJoin,
+    type OutgoingStorageJoin,
+  } from '@/lib/sync/storage-join';
   import {
     checkFromPlaces,
     connectTarget,
@@ -219,78 +202,61 @@
 
   /** A target this computer could join, as it has no fitting key. */
   let joinable = $state<{ store: SyncStore; target: SyncTarget; checkText: string } | undefined>();
-  /** This computer's request, while it waits; with the code once the other one answered. */
-  let joining = $state<{ path: string; code?: string; from?: string } | undefined>();
+  /**
+   * This computer's request, while it waits; with the code once the other one offered. The
+   * steps live in `lib/sync/storage-join.ts`; here they are timed and shown.
+   */
+  let joining = $state.raw<OutgoingStorageJoin | undefined>();
   let joinTimer: ReturnType<typeof setInterval> | undefined;
 
   async function startJoin() {
     messagePlace = 'key';
     if (!joinable) return;
     const { store, target, checkText } = joinable;
-    const keys = await newJoinKeys();
-    const ownPub = await publicKeyText(keys);
-    const id = crypto.randomUUID();
-    const path = `${folder()}/${JOIN_FOLDER}/${id}`;
-    const request: JoinRequest = {
-      id,
-      commit: await commitTo(ownPub),
+    let current = await requestStorageJoin(store, folder(), {
       name: settings.machineName || defaultName,
       browser: browserName(),
-      createdAt: Date.now(),
-    };
-    await store.makeFolders(path);
-    await store.put(`${path}/request.json`, JSON.stringify(request));
-    joining = { path };
+    });
+    joining = current;
     message = { text: t.options.joinWaiting };
     clearInterval(joinTimer);
-    joinTimer = setInterval(() => void step(), 2000);
-    /** The offering computer's key as first seen; a later one in its place counts not. */
-    let offer: JoinOffer | undefined;
+    /** A round still running is not started again: two at once could pin two offers. */
+    let running = false;
+    joinTimer = setInterval(() => {
+      if (running) return;
+      running = true;
+      void step().finally(() => (running = false));
+    }, 2000);
 
     async function step() {
+      // Cancelled, or another request started in the meantime.
+      if (joining !== current) return;
       try {
-        if (Date.now() - request.createdAt > JOIN_MAX_AGE_MS) {
+        const next = await followStorageJoin(store, current, checkText, async (key) => {
+          clearInterval(joinTimer);
+          await saveSyncKey(key);
+          await saveKeyCheck(checkText);
+        });
+        if (next.state === 'expired') {
           await cancelJoin();
           message = { text: t.options.joinTimeout, error: true };
           return;
         }
-        if (!offer) {
-          const offerText = await store.get(`${path}/offer.json`);
-          if (!offerText) return;
-          const seen = parseAs(offerText, isJoinOffer);
-          if (!seen) return;
-          offer = seen;
-          const reveal: JoinReveal = { pub: ownPub };
-          await store.put(`${path}/reveal.json`, JSON.stringify(reveal));
+        if (next.state === 'waiting') {
+          current = next.join;
+          joining = current;
+          return;
         }
-        joining = {
-          path,
-          code: await compareCode(ownPub, offer.pub, `tab-bat-storage-join:${path}`),
-          from: offer.name,
-        };
-        // A damaged answer, or one not made for this device's key, is not the one it waits
-        // for: it goes on waiting (until its time is up) instead of stopping without a word.
-        const secret = await secretOf(await store.get(`${path}/answer.json`), keys, offer.pub);
-        if (!secret) return;
-        clearInterval(joinTimer);
-        const key = await importRaw(fromBase64(secret.key));
-        const check = parseKeyCheck(checkText);
-        if (!check || !(await keyMatches(key, check))) {
-          throw new Error(t.options.syncWrongKey);
-        }
-        await saveSyncKey(key);
-        await saveKeyCheck(checkText);
-        await store.delete(path);
         hasKey = true;
-        settings.encryption = secret.encryption;
-        storedKind = kindOf(secret.encryption);
+        settings.encryption = next.encryption;
+        storedKind = kindOf(next.encryption);
         keyEntry = false;
         joining = undefined;
         joinable = undefined;
         settings.connected = [...new Set([...connectedTargets(settings), target])];
         settings.target = target;
         await syncSetting.setValue($state.snapshot(settings));
-        message = { text: t.options.joinDone(offer.name) };
+        message = { text: t.options.joinDone(next.from) };
       } catch (error) {
         clearInterval(joinTimer);
         joining = undefined;
@@ -301,50 +267,21 @@
 
   async function cancelJoin() {
     clearInterval(joinTimer);
-    if (joining && joinable) await joinable.store.delete(joining.path).catch(() => undefined);
+    if (joining && joinable) await cancelStorageJoin(joinable.store, joining);
     joining = undefined;
   }
 
   /** Requests of other computers to join, while this page is open. */
-  interface PendingJoin {
-    store: SyncStore;
-    path: string;
-    /** As first seen; the key goes out only for a key that fits its hash. */
-    request: JoinRequest;
-    keys?: Awaited<ReturnType<typeof newJoinKeys>>;
-    revealPub?: string;
-    code?: string;
-  }
-  let joins = $state<PendingJoin[]>([]);
+  let joins = $state<IncomingStorageJoin[]>([]);
   let joinMessage = $state<{ text: string; error?: boolean } | undefined>();
 
   async function loadJoins() {
-    const found: PendingJoin[] = [];
+    const stores: SyncStore[] = [];
     for (const target of connectedTargets(settings)) {
       const store = await storeOf(target).catch(() => undefined);
-      if (!store) continue;
-      const entries = await store.list(`${folder()}/${JOIN_FOLDER}`).catch(() => []);
-      for (const entry of entries) {
-        if (!entry.folder) continue;
-        const path = `${folder()}/${JOIN_FOLDER}/${entry.name}`;
-        const known = joins.find((join) => join.path === path);
-        if (known) {
-          if (known.keys && !known.code) await readReveal(known);
-          found.push(known);
-          continue;
-        }
-        const text = await store.get(`${path}/request.json`).catch(() => undefined);
-        if (!text) continue;
-        const request = parseAs(text, isJoinRequest);
-        if (!request) continue;
-        // Requests of an older version (without the hash) are left alone.
-        if (typeof request.commit !== 'string' || typeof request.createdAt !== 'number') continue;
-        if (joinExpired(request, Date.now())) continue;
-        if (await store.stat(`${path}/answer.json`).catch(() => undefined)) continue;
-        found.push({ store, path, request });
-      }
+      if (store) stores.push(store);
     }
-    joins = found;
+    joins = await findStorageJoins(stores, folder(), joins);
   }
   $effect(() => {
     if (!active || !hasKey) return;
@@ -353,57 +290,49 @@
     return () => clearInterval(timer);
   });
 
-  /** This computer puts its public key next to the request; the code follows with the reveal. */
-  async function checkJoin(join: PendingJoin) {
-    const keys = await newJoinKeys();
-    const offer: JoinOffer = {
-      pub: await publicKeyText(keys),
-      name: settings.machineName || defaultName,
-      createdAt: Date.now(),
-    };
-    await join.store.put(`${join.path}/offer.json`, JSON.stringify(offer));
-    join.keys = keys;
-    await readReveal(join);
+  /** "Check": this computer's key goes next to the request; the code follows with the reveal. */
+  async function checkJoin(join: IncomingStorageJoin) {
+    joinMessage = undefined;
+    try {
+      await offerStorageJoin(join, settings.machineName || defaultName);
+    } catch (error) {
+      joinMessage = { text: explainError(error), error: true };
+    }
     joins = [...joins];
   }
 
-  /** The new computer's key, if it fits the request's hash, and the code made from it. */
-  async function readReveal(join: PendingJoin) {
-    if (!join.keys) return;
-    const text = await join.store.get(`${join.path}/reveal.json`).catch(() => undefined);
-    if (!text) return;
-    const reveal = parseAs(text, isJoinReveal);
-    if (!reveal) return;
-    if (!(await revealMatches(join.request.commit, reveal.pub))) return;
-    join.revealPub = reveal.pub;
-    join.code = await compareCode(
-      reveal.pub,
-      await publicKeyText(join.keys),
-      `tab-bat-storage-join:${join.path}`,
-    );
-  }
-
-  async function approveJoin(join: PendingJoin) {
+  async function approveJoin(join: IncomingStorageJoin) {
     joinMessage = undefined;
-    const key = await loadSyncKey();
-    const raw = key ? await exportRaw(key) : undefined;
-    const keyCheck = await loadKeyCheck();
-    if (!raw || !keyCheck || !join.keys || !join.revealPub) {
-      joinMessage = { text: t.options.joinKeyOld, error: true };
-      return;
+    try {
+      const key = await loadSyncKey();
+      const raw = key ? await exportRaw(key) : undefined;
+      const keyCheck = await loadKeyCheck();
+      const result = await approveStorageJoin(
+        join,
+        raw && keyCheck
+          ? {
+              key: toBase64(raw),
+              keyCheck,
+              encryption: settings.encryption === 'passphrase' ? 'passphrase' : 'key',
+            }
+          : undefined,
+      );
+      if (result === 'not-ready') {
+        joinMessage = { text: t.options.joinKeyOld, error: true };
+        return;
+      }
+      joins = joins.filter((j) => j !== join);
+      joinMessage =
+        result === 'sent'
+          ? { text: t.options.joinApproved(join.request.name) }
+          : { text: explainError(new Error('gone')), error: true };
+    } catch (error) {
+      joinMessage = { text: explainError(error), error: true };
     }
-    const answer = await sealSecret(join.keys, join.revealPub, {
-      key: toBase64(raw),
-      keyCheck,
-      encryption: settings.encryption === 'passphrase' ? 'passphrase' : 'key',
-    });
-    await join.store.put(`${join.path}/answer.json`, JSON.stringify(answer));
-    joins = joins.filter((j) => j !== join);
-    joinMessage = { text: t.options.joinApproved(join.request.name) };
   }
 
-  async function rejectJoin(join: PendingJoin) {
-    await join.store.delete(join.path);
+  async function rejectJoin(join: IncomingStorageJoin) {
+    await rejectStorageJoin(join);
     joins = joins.filter((j) => j !== join);
   }
 
@@ -795,7 +724,7 @@
     {#if joining}
       <div class="code">
         {#if joining.code}
-          <p>{t.options.joinCompare(joining.from ?? '')}</p>
+          <p>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
           <code>{joining.code}</code>
         {:else}
           <p>{t.options.joinWaiting}</p>
