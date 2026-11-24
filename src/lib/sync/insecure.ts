@@ -8,6 +8,7 @@ export function insecureUrl(url: string): boolean {
   try {
     parsed = new URL(url);
   } catch {
+    // ignore: not an address: refused where it is used.
     return false;
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'ws:') return false;

@@ -130,7 +130,7 @@ export function extractPageText(max: number): string {
     try {
       visit(JSON.parse(script.textContent ?? ''));
     } catch {
-      // Broken structured data: skipped.
+      // ignore: broken structured data: skipped.
     }
   }
   const described = tidy([...new Set(parts.map(tidy).filter(Boolean))].join(' · '));

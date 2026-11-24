@@ -37,6 +37,7 @@ export function hostOf(url: string): string | undefined {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
     return parsed.hostname.replace(/^www\./, '') || undefined;
   } catch {
+    // ignore: not an address: no host.
     return undefined;
   }
 }

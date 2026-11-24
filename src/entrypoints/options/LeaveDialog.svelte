@@ -61,11 +61,13 @@
   }
 
   async function showKey() {
+    // ignore: not readable: no key is shown, the user can still leave with a passphrase.
     key = await loadKey(listId).catch(() => undefined);
   }
 
   async function copyKey() {
     if (!key) return;
+    // ignore: not copied: the key is still shown to copy by hand.
     await navigator.clipboard.writeText(key).catch(() => undefined);
     copied = true;
   }

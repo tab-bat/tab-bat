@@ -91,7 +91,7 @@ export function keptRecords(database: RecordDb): RecordStore {
   let writes: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const step = writes.then(work);
-    // A failed write fails its caller, not the next one.
+    // ignore: A failed write fails its caller, not the next one.
     writes = step.catch(() => undefined);
     return step;
   };

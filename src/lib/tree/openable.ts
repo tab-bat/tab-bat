@@ -32,6 +32,7 @@ function parse(url: string): URL | undefined {
     // The parser drops tabs and line breaks, as the browser does: `java\tscript:` is found.
     return new URL(url);
   } catch {
+    // ignore: not an address: the callers treat it as not openable.
     return undefined;
   }
 }
@@ -69,6 +70,7 @@ export function followableUrl(url: string): boolean {
   try {
     return ['http:', 'https:'].includes(new URL(url).protocol);
   } catch {
+    // ignore: not an address: not followed.
     return false;
   }
 }

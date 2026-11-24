@@ -189,7 +189,8 @@
       return;
     }
     const permission = url
-      ? browser.permissions.request({ origins: [WebDav.originOf(url)] }).catch(() => false)
+      ? // ignore: refused counts as not granted: applying says so.
+        browser.permissions.request({ origins: [WebDav.originOf(url)] }).catch(() => false)
       : Promise.resolve(true);
     void finishApply(permission);
   }

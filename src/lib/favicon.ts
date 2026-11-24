@@ -38,6 +38,7 @@ function selfOrigin(): string | undefined {
   try {
     return new URL(browser.runtime.getURL('/')).origin;
   } catch {
+    // ignore: no extension address (tests): no own pages to tell apart.
     return undefined;
   }
 }
@@ -59,6 +60,7 @@ function imageData(image: HTMLImageElement): Uint8ClampedArray | undefined {
   try {
     return context.getImageData(0, 0, width, height).data;
   } catch {
+    // ignore: a picture that may not be read: no colour is taken from it.
     return undefined;
   }
 }

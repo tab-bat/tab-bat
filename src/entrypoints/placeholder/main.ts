@@ -51,6 +51,7 @@ element('retry').addEventListener('click', async () => {
     if (tab?.id === undefined) throw new Error('no tab');
     await browser.tabs.update(tab.id, { url });
   } catch {
+    // ignore: refused or gone: said on the page.
     element('reason').textContent = t.placeholder.failedAgain;
   }
 });

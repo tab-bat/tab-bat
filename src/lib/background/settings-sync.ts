@@ -79,7 +79,7 @@ export async function syncSettingsFile(
       if (!isRecord(parsed)) return;
       remote = parsed as Record<string, SyncedSetting>;
     } catch {
-      // Another key or a newer Tab-Bat: leave the file alone.
+      // ignore: another key or a newer Tab-Bat: leave the file alone.
       return;
     }
   }

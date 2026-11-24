@@ -213,6 +213,7 @@ export function createViewMessages(
     'new-window-after': async (message) => {
       // In a list that opens privately, a private window.
       const incognito = privately(listAt(state.sync.tree.map, message.afterId));
+      // ignore: refused: a private window says so below; else nothing opens.
       const created = await createWindowAt(undefined, incognito ? { incognito } : {}).catch(
         () => undefined,
       );
@@ -293,12 +294,14 @@ export function createViewMessages(
       if (node?.type !== 'tab' || node.splitViewId === undefined || !browser.tabs.unsplit) {
         return;
       }
+      // ignore: the split view is gone already.
       await browser.tabs.unsplit(node.splitViewId).catch(() => undefined);
       return;
     },
     'set-muted': async (message) => {
       const node = state.sync.tree.get(message.nodeId);
       if (node?.type !== 'tab' || node.chromeTabId === null) return;
+      // ignore: the tab is gone: nothing to mute.
       await browser.tabs.update(node.chromeTabId, { muted: message.muted }).catch(() => undefined);
       return;
     },
@@ -309,6 +312,7 @@ export function createViewMessages(
         // The browser moves it to the pinned ones; the tree follows its events.
         await browser.tabs
           .update(node.chromeTabId, { pinned: message.pinned })
+          // ignore: the tab is gone: nothing to pin.
           .catch(() => undefined);
         return;
       }

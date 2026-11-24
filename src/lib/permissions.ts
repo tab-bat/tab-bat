@@ -15,6 +15,7 @@ export function neededOrigins(
     try {
       return [`${new URL(url).origin}/*`];
     } catch {
+      // ignore: not an address: no access asked for it.
       return [];
     }
   };

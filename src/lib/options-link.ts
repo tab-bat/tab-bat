@@ -11,6 +11,7 @@ export async function openOptions(section?: string): Promise<void> {
   }
   const base = browser.runtime.getURL('/options.html');
   const url = `${base}#${section}`;
+  // ignore: unknown tabs: a new settings page opens.
   const [open] = await browser.tabs.query({ url: `${base}*` }).catch(() => []);
   if (open?.id !== undefined) {
     await browser.tabs.update(open.id, { url, active: true });

@@ -60,6 +60,7 @@
     try {
       origin = TabBatServer.originOf(url);
     } catch {
+      // ignore: not an address: said to the user right here.
       message = { text: t.options.syncBadUrl, error: true };
       return;
     }
@@ -75,6 +76,7 @@
       ) {
         return;
       }
+      // ignore: refused counts as not granted: said to the user right below.
       const granted = browser.permissions.request({ origins: [origin] }).catch(() => false);
       if (!(await granted)) return void (message = { text: t.options.syncNoAccess, error: true });
       busy = true;
@@ -87,6 +89,7 @@
             ? t.options.serverConnected
             : `${t.options.serverConnected} ${t.options.serverOlder}`,
         };
+        // ignore: the background syncs on its own schedule anyway.
         void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
       } catch (error) {
         message = { text: t.options.serverFailed(explainError(error)), error: true };
@@ -126,6 +129,7 @@
     await saveKeyCheck(check);
     hasKey = true;
     newCode = made.code;
+    // ignore: the background syncs on its own schedule anyway.
     void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
   }
 
@@ -145,6 +149,7 @@
       if (check) await saveKeyCheck(check);
       hasKey = true;
       code = '';
+      // ignore: the background syncs on its own schedule anyway.
       void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
     } catch (error) {
       fail(error);

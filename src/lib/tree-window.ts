@@ -83,6 +83,7 @@ let stopClosingRestored: (() => void) | undefined;
 export async function closeRestoredTreeWindows(watchMs = RESTORE_WATCH_MS): Promise<void> {
   const closeIfTree = (tab: Browser.tabs.Tab) => {
     if (tab.id !== undefined && isTreePageUrl(tab.url || tab.pendingUrl)) {
+      // ignore: the tab is gone already.
       void browser.tabs.remove(tab.id).catch(() => undefined);
     }
   };
@@ -129,7 +130,7 @@ async function findTreeWindow(): Promise<number | undefined> {
       await browser.windows.get(storedId);
       return storedId;
     } catch {
-      // Closed in the meantime.
+      // ignore: closed in the meantime: looked for below.
     }
   }
   const tabs = await browser.tabs.query({});

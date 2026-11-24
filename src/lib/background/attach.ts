@@ -34,6 +34,7 @@ import {
 } from '../screen';
 import { dockModeSetting, dockWidthsSetting, type DockMode } from '../settings';
 import { getTreeWindowId, watchTreeWindowId } from '../tree-window';
+import { gone } from './browser-io';
 
 let mode: DockMode = 'off';
 /** Windows being placed by us, so that their bounds events do not start it again. */
@@ -65,8 +66,9 @@ async function treeArea(): Promise<
 > {
   const id = await getTreeWindowId();
   if (id === null) return undefined;
-  const window = await browser.windows.get(id).catch(() => undefined);
+  const window = await gone(browser.windows.get(id));
   const tree = window && boundsOf(window);
+  // ignore: screens unknown (Firefox, or refused): nothing is placed.
   const areas = await workAreas().catch(() => undefined);
   if (!tree || !areas) return undefined;
   const area = areaOf(tree, areas);
@@ -75,7 +77,7 @@ async function treeArea(): Promise<
 
 /** Puts a window at the given place in one step, unless it is there already. */
 async function place(windowId: number, bounds: WindowBounds): Promise<void> {
-  const window = await browser.windows.get(windowId).catch(() => undefined);
+  const window = await gone(browser.windows.get(windowId));
   if (!window || window.state === 'minimized' || window.state === 'fullscreen') return;
   const current = boundsOf(window);
   const same =
@@ -91,7 +93,7 @@ async function place(windowId: number, bounds: WindowBounds): Promise<void> {
     // would otherwise first jump to its old normal place, maybe on another screen).
     await browser.windows.update(windowId, { state: 'normal', ...bounds });
   } catch {
-    // Gone or refused: nothing to do.
+    // ignore: gone or refused: the window stays where it is.
   } finally {
     setTimeout(() => placing.delete(windowId), 800);
   }
@@ -102,7 +104,7 @@ async function fit(windowId: number, found?: Awaited<ReturnType<typeof treeArea>
   if (mode !== 'all') return;
   const where = found ?? (await treeArea());
   if (!where || windowId === where.id) return;
-  const window = await browser.windows.get(windowId).catch(() => undefined);
+  const window = await gone(browser.windows.get(windowId));
   if (window?.type !== 'normal') return;
   const bounds = boundsOf(window);
   if (!bounds || !contains(where.area, center(bounds))) return;
@@ -156,6 +158,7 @@ export async function placeForNewWindow(
   except?: number,
 ): Promise<(WindowBounds & { maximized: boolean }) | undefined> {
   if (!canAttach()) return undefined;
+  // ignore: unknown where Tab-Bat is: the browser places the window.
   const where = await treeArea().catch(() => undefined);
   if (!where) return undefined;
   const { area, tree } = where;
@@ -171,7 +174,7 @@ export async function placeForNewWindow(
   let last: Browser.windows.Window | undefined;
   for (const id of focusOrder) {
     if (id === except || id === where.id) continue;
-    last = await browser.windows.get(id).catch(() => undefined);
+    last = await gone(browser.windows.get(id));
     if (last) break;
   }
   const maximized = last?.state === 'maximized';
@@ -200,6 +203,7 @@ async function placeOpenedFromTree(window: Browser.windows.Window): Promise<void
   const place = await placeForNewWindow(window.id);
   if (!place) return;
   const { maximized, ...bounds } = place;
+  // ignore: screens unknown: placed without fitting it into one.
   const areas = await workAreas().catch(() => undefined);
   const target = areas && areaOf(bounds, areas);
   const now = boundsOf(window);
@@ -215,13 +219,13 @@ async function placeOpenedFromTree(window: Browser.windows.Window): Promise<void
     }
     await browser.windows.update(window.id, { state: 'normal', ...bounds });
     // Screens with another scale can make it come out larger than asked for.
-    const placed = await browser.windows.get(window.id).catch(() => undefined);
+    const placed = await gone(browser.windows.get(window.id));
     const placedBounds = placed && boundsOf(placed);
     const fitted = target && placedBounds ? fitInto(placedBounds, target) : undefined;
     if (fitted) await browser.windows.update(window.id, fitted);
     if (maximized) await browser.windows.update(window.id, { state: 'maximized' });
   } catch {
-    // Gone or refused.
+    // ignore: gone or refused: the window stays where the browser put it.
   } finally {
     setTimeout(() => placing.delete(window.id!), 800);
   }
@@ -263,12 +267,14 @@ export function startAttach(): void {
   void browser.windows
     .getLastFocused()
     .then((window) => (focused = window.id))
+    // ignore: no window in front: the next focus event says which one is.
     .catch(() => undefined);
   void browser.windows
     .getLastFocused({ windowTypes: ['normal'] })
     .then((window) => {
       if (window.id !== undefined && !focusOrder.includes(window.id)) focusOrder.push(window.id);
     })
+    // ignore: no normal window: the next focus event adds one.
     .catch(() => undefined);
   // Minimizing sends no event of its own: the focus moving on is the moment to look at all
   // windows again (quietly), and at the one now in front (which may come back from the

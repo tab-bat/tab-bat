@@ -58,6 +58,7 @@
           data: $state.snapshot(file.backup),
           keys: enteredCodes(),
         })
+        // ignore: no answer: handled right below like a refusal.
         .catch(() => undefined)) as
         | SettingsAnswer<{ data: BackupData; locked: number; listKeys: Record<string, string> }>
         | undefined;

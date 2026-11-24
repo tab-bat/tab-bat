@@ -23,6 +23,7 @@
   void browser.runtime
     .getPlatformInfo()
     .then((info) => (defaultName = defaultMachineName(info.os, '')))
+    // ignore: unknown system: the default name stays empty.
     .catch(() => undefined);
 
   async function rename(name: string) {
@@ -48,6 +49,7 @@
   /** The time the list is shown for, so that "last seen" moves on. */
   let now = $state(Date.now());
   async function loadDevices() {
+    // ignore: the background does not answer: no devices are shown; shown again on the next change.
     devices = await ask<RoomMember[]>({ type: 'devices' }).catch(() => []);
     now = Date.now();
   }

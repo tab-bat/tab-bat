@@ -71,7 +71,7 @@ import {
 } from '../tree-window';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
-import { browserWindows, ignoreGone } from './browser-io';
+import { browserWindows, gone } from './browser-io';
 import { Commit, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf } from './diagnostics-file';
@@ -213,6 +213,7 @@ export function startTracker(): void {
     saved: () => state.syncEngine?.changed(),
     keptPrivate: () => listsCtl.keptPrivateIds(),
     keepInSession: async (nodes) => {
+      // ignore: in memory only: until a save works, the private list does not outlast a sleep.
       await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes }).catch(() => undefined);
     },
   });
@@ -237,6 +238,7 @@ export function startTracker(): void {
       const urls = new Set(
         [...state.sync.tree.all()].flatMap((node) => (node.type === 'tab' ? [node.url] : [])),
       );
+      // ignore: nothing removed: tried again with the next backup.
       await prunePageTexts(urls).catch(() => 0);
     }
   }
@@ -248,6 +250,7 @@ export function startTracker(): void {
     if (!downloadBackupDue(interval, last, data.createdAt)) return;
     const allowed = await browser.permissions
       .contains({ permissions: ['downloads'] })
+      // ignore: unknown counts as not allowed: no download this time, tried with the next backup.
       .catch(() => false);
     if (!allowed || !browser.downloads) return;
     await writeDownloadBackup(data, await downloadBackupKeepSetting.getValue());
@@ -261,7 +264,7 @@ export function startTracker(): void {
       try {
         port.postMessage(message);
       } catch {
-        // A view closing right now: it gets everything anew when it connects again, and
+        // ignore: A view closing right now: it gets everything anew when it connects again, and
         // the other views must still be told.
       }
     }
@@ -316,7 +319,7 @@ export function startTracker(): void {
     log,
     changed: () => state.syncEngine?.changed(),
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
-    closeWindow: (windowId) => ignoreGone(browser.windows.remove(windowId)),
+    closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     notify: (message) => notify(message),
     joins: () => listJoins,
@@ -377,8 +380,7 @@ export function startTracker(): void {
     const inTree = async () => {
       const treeId = await getTreeWindowId();
       const inFront =
-        treeId !== null &&
-        (await browser.windows.get(treeId).catch(() => undefined))?.focused === true;
+        treeId !== null && (await gone(browser.windows.get(treeId)))?.focused === true;
       await showTreeWindow();
       toTreeWindow({ type: 'quick-list', toggle: inFront });
     };
@@ -447,6 +449,7 @@ export function startTracker(): void {
   function firefoxTabMenu() {
     const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
     if (!menus) return;
+    // ignore: not there yet.
     menus.remove('new-tab-below').catch(() => undefined);
     menus.create({ id: 'new-tab-below', title: t.contextMenu.newTabBelow, contexts: ['tab'] });
     menus.onClicked.addListener((info, tab) => {
@@ -464,12 +467,15 @@ export function startTracker(): void {
     if (!pageTextOn || !readablePage(url)) return;
     const allowed = await browser.permissions
       .contains({ origins: PAGE_TEXT_ORIGINS })
+      // ignore: unknown counts as not allowed: the page's text is not read.
       .catch(() => false);
     if (!allowed) return;
     const [result] = await browser.scripting
       .executeScript({ target: { tabId }, func: extractPageText, args: [PAGE_TEXT_MAX] })
+      // ignore: the page refuses scripts: its text is not read.
       .catch(() => []);
     const text = result?.result;
+    // ignore: not stored: the page is found by its title and address only.
     if (typeof text === 'string' && text) await savePageText(url!, text).catch(() => undefined);
   }
   async function readAllPageTexts(): Promise<void> {
@@ -483,6 +489,7 @@ export function startTracker(): void {
   searchPageTextSetting.watch((on) => {
     pageTextOn = on;
     // Switched on: the open pages right away; switched off: what was read goes.
+    // ignore: what was read stays, never searched while off; removed when switched off again.
     void (on ? readAllPageTexts() : clearPageTexts().catch(() => undefined));
   });
 
@@ -501,7 +508,9 @@ export function startTracker(): void {
       );
     },
     granted: async () =>
+      // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
       (await browser.permissions.getAll().catch(() => ({ origins: [] }))).origins ?? [],
+    // ignore: not removed: the access stays, and it is tried again with the next change.
     remove: (origin) => browser.permissions.remove({ origins: [origin] }).catch(() => false),
     fixed: browser.runtime.getManifest().host_permissions ?? [],
   });
@@ -531,11 +540,13 @@ export function startTracker(): void {
     }
     state.store = store;
     // The browser keeps the list even when space runs short (with unlimitedStorage).
+    // ignore: not granted: the browser may clear storage only under pressure, as without it.
     void navigator.storage?.persist?.().catch(() => false);
     await listsCtl.load();
     // The private list from the session's memory, after the background slept.
     const kept = ((await browser.storage.session
       ?.get(PRIVATE_SESSION_KEY)
+      // ignore: not readable: the private list starts from the open private windows.
       .catch(() => undefined)) ?? {})[PRIVATE_SESSION_KEY] as TreeNode[] | undefined;
     const { tree: loaded, privateNodes, healed } = treeFromStore(await store.loadNodes(), kept);
     if (healed > 0) {
@@ -596,11 +607,11 @@ export function startTracker(): void {
         actions.mirrorRoom(applied.mirror);
         // Deleted elsewhere: closed here as well.
         for (const id of applied.close.windows) {
-          void browser.windows.remove(id).catch(() => undefined);
+          void gone(browser.windows.remove(id));
         }
         if (applied.close.tabs.length > 0) {
           for (const id of applied.close.tabs) state.quietTabs.add(id);
-          void browser.tabs.remove(applied.close.tabs).catch(() => undefined);
+          void gone(browser.tabs.remove(applied.close.tabs));
         }
       },
       lists: () => listsCtl.lists,
