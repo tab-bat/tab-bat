@@ -350,10 +350,11 @@ export class Commit {
   }
 
   private async keepPrivateInSession(): Promise<void> {
-    const text = JSON.stringify(this.privateFilter.heldNodes(this.sync.tree));
+    const nodes = this.privateFilter.heldNodes(this.sync.tree);
+    const text = JSON.stringify(nodes);
     if (text === this.sessionPrivate) return;
     this.sessionPrivate = text;
-    await this.deps.keepInSession?.(JSON.parse(text) as TreeNode[]);
+    await this.deps.keepInSession?.(structuredClone(nodes));
   }
 
   /**

@@ -170,21 +170,22 @@ export class SettingsFileError extends Error {
 
 /** Reads a settings file; unknown settings are left out. */
 export function parseSettingsFile(text: string): SettingsFile {
-  let raw: Partial<SettingsFile>;
+  let raw: unknown;
   try {
-    raw = JSON.parse(text) as Partial<SettingsFile>;
+    raw = JSON.parse(text);
   } catch {
     throw new SettingsFileError('not-settings');
   }
-  if (raw.format !== SETTINGS_FORMAT || typeof raw.version !== 'number') {
+  if (!isRecord(raw) || raw.format !== SETTINGS_FORMAT || typeof raw.version !== 'number') {
     throw new SettingsFileError('not-settings');
   }
-  if (raw.version > SETTINGS_VERSION) throw new SettingsFileError('newer');
+  const version = raw.version;
+  if (version > SETTINGS_VERSION) throw new SettingsFileError('newer');
   return {
     format: SETTINGS_FORMAT,
-    version: raw.version,
+    version,
     createdAt: Number(raw.createdAt) || 0,
-    settings: pickPortable((raw.settings ?? {}) as Record<string, unknown>),
+    settings: pickPortable(isRecord(raw.settings) ? raw.settings : {}),
     // Only the three texts of an encrypted access; anything else is no access.
     ...(isRecord(raw.access) &&
     typeof raw.access.salt === 'string' &&

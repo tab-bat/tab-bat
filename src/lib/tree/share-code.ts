@@ -7,6 +7,7 @@
 import { fromBase64, gunzipText, gzipText, toBase64 } from '../sync/format';
 import type { PastedItem } from './markdown';
 import { ROOT_ID, SECTION_COLORS, type NodeId, type TreeNode } from './types';
+import { isRecord } from '../guards';
 import { browserPageUrl, openableUrl } from './openable';
 
 const PREFIX = 'TBW1-';
@@ -68,10 +69,11 @@ export async function decodeShareCode(text: string): Promise<PastedItem[] | unde
   if (!isShareCode(text)) return undefined;
   try {
     const json = await gunzipText(fromBase64(text.trim().slice(PREFIX.length).replace(/\s+/g, '')));
-    const data = JSON.parse(json) as { v?: number; items?: unknown };
-    if (data.v !== 1 || !Array.isArray(data.items)) return undefined;
+    const data: unknown = JSON.parse(json);
+    if (!isRecord(data) || data.v !== 1 || !Array.isArray(data.items)) return undefined;
     return data.items.flatMap((item) => clean(item) ?? []);
   } catch {
+    // ignore: not a code or damaged: nothing to paste.
     return undefined;
   }
 }

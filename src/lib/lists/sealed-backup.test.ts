@@ -78,6 +78,54 @@ describe('private lists in backups', () => {
     expect(opened.lists).toContainEqual({ id: 'secret', name: 'Diary', private: true });
   });
 
+  it('a list not sealed in the backup leaves it as it is', async () => {
+    const backup = createBackup(nodes, 1, lists);
+    expect(await openSealedList(backup, 'secret', (await generateKey()).key)).toBe(backup);
+  });
+
+  it('content of another shape is refused as damaged, not taken as it is', async () => {
+    const { key } = await generateKey();
+    const backup = {
+      ...createBackup([nodes[0]!], 1, []),
+      sealed: [
+        {
+          listId: 'secret',
+          data: await sealText(
+            key,
+            JSON.stringify({ list: { id: 'secret' }, nodes: [] }),
+            'backup|secret',
+          ),
+        },
+      ],
+    };
+    await expect(openSealedList(backup, 'secret', key)).rejects.toThrow();
+  });
+
+  it('opening one of two sealed lists keeps the other sealed', async () => {
+    const { key } = await generateKey();
+    const two = [...lists, { id: 'b', name: 'Notes', private: true }];
+    const withB = [
+      ...nodes.map((n) => (n.id === ROOT_ID ? { ...n, children: [...n.children, 'w3'] } : n)),
+      {
+        id: 'w3',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        parentId: ROOT_ID,
+        children: [],
+        listId: 'b',
+      } as TreeNode,
+    ];
+    const sealed = await sealPrivateLists(
+      createBackup(withB, 1, two),
+      ['secret', 'b'],
+      async () => key,
+    );
+    const opened = await openSealedList({ ...sealed, lists: undefined }, 'secret', key);
+    expect(opened.sealed?.map((s) => s.listId)).toEqual(['b']);
+    expect(opened.lists).toEqual([{ id: 'secret', name: 'Diary', private: true }]);
+  });
+
   it('a window of a sealed list that was open is still known as such once opened', async () => {
     const { key } = await generateKey();
     const open = nodes.map((n) => (n.id === 'w2' ? { ...n, chromeWindowId: 5 } : n));

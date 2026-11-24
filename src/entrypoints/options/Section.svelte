@@ -4,9 +4,10 @@
 
   function loadOpen(): Set<string> {
     try {
-      const stored = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]') as unknown;
+      const stored: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]');
       return new Set(Array.isArray(stored) ? stored.filter((v) => typeof v === 'string') : []);
     } catch {
+      // ignore: not stored or damaged: all sections start closed.
       return new Set();
     }
   }
@@ -16,9 +17,10 @@
 
   function shut(): Set<string> {
     try {
-      const stored = JSON.parse(localStorage.getItem(SHUT_KEY) ?? '[]') as unknown;
+      const stored: unknown = JSON.parse(localStorage.getItem(SHUT_KEY) ?? '[]');
       return new Set(Array.isArray(stored) ? stored.filter((v) => typeof v === 'string') : []);
     } catch {
+      // ignore: not stored or damaged: no section counts as shut.
       return new Set();
     }
   }
@@ -30,7 +32,7 @@
       else all.delete(id);
       localStorage.setItem(SHUT_KEY, JSON.stringify([...all]));
     } catch {
-      // Not stored: the page still works.
+      // ignore: not stored: the page still works.
     }
   }
 
@@ -42,7 +44,7 @@
       else all.delete(id);
       localStorage.setItem(OPEN_KEY, JSON.stringify([...all]));
     } catch {
-      // Not stored: the page still works.
+      // ignore: not stored: the page still works.
     }
   }
 

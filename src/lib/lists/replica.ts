@@ -25,6 +25,7 @@ import { isOpen, type ListId, type NodeId } from '../tree/types';
 import type { EventLog, LogCursor, Pack } from './event-log';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
+import { isSnapshotFile, parseAs } from '../guards';
 
 export interface ListRecord {
   listId: ListId;
@@ -276,7 +277,7 @@ async function pullPlace(
     try {
       if (takeIn(record, await open(pack), clock)) pulled = true;
     } catch {
-      // Does not open (yet): it stays held like the one waited at.
+      // ignore: does not open (yet): it stays held like the one waited at.
     }
   };
   const block = (pack: Pack, at: number, why: Blocked['why'], reason?: string) => {
@@ -386,6 +387,7 @@ async function fillFromSnapshot(
   done: LogCursor,
   blocked: Map<string, number>,
 ): Promise<boolean> {
+  // ignore: not read: nothing filled; the device keeps waiting at its gap.
   const files = (await place.log.readSnapshots(record.listId).catch(() => []))
     .map(({ data }) => parseSnapshot(data))
     .filter((file): file is SnapshotFile => file !== undefined)
@@ -398,6 +400,7 @@ async function fillFromSnapshot(
     try {
       events = await seal.open(file.data, snapshotContext(record.listId, file));
     } catch {
+      // ignore: another key or damaged: the next snapshot, or the device keeps waiting.
       continue;
     }
     takeIn(record, events, clock);
@@ -633,7 +636,7 @@ function snapshotContext(listId: ListId, file: SnapshotFile): string {
 export const SNAPSHOT_AFTER_PACKS = 50;
 export const SNAPSHOT_EVERY_MS = 24 * 60 * 60 * 1000;
 
-interface SnapshotFile {
+export interface SnapshotFile {
   v: 1;
   at: number;
   /** Whose it is (written by newer versions, bound to it). */
@@ -644,26 +647,8 @@ interface SnapshotFile {
   data: string;
 }
 
-function parseSnapshot(text: string): SnapshotFile | undefined {
-  try {
-    const file = JSON.parse(text) as SnapshotFile;
-    // Its shape checked: a cursor of numbers decides what counts as read.
-    const cursorFits =
-      typeof file.cursor === 'object' &&
-      file.cursor !== null &&
-      !Array.isArray(file.cursor) &&
-      Object.values(file.cursor).every((seq) => Number.isSafeInteger(seq) && seq >= 0);
-    return file.v === 1 &&
-      typeof file.data === 'string' &&
-      Number.isFinite(file.at) &&
-      (file.member === undefined || typeof file.member === 'string') &&
-      cursorFits
-      ? file
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** A snapshot file, its shape checked; undefined for anything else. */
+const parseSnapshot = (text: string) => parseAs(text, isSnapshotFile);
 
 export function snapshotDue(record: ListRecord, now: number): boolean {
   const since = record.packsSince ?? 0;
@@ -710,6 +695,7 @@ export async function pruneCovered(
   if (devices.length === 0) return;
   for (const place of places) {
     const snapshots = new Map<string, SnapshotFile>();
+    // ignore: not read: nothing is tidied away in this place.
     for (const { member, data } of await place.log.readSnapshots(listId).catch(() => [])) {
       const file = parseSnapshot(data);
       if (!file) continue;
@@ -720,6 +706,7 @@ export async function pruneCovered(
         const opens = await seal
           .open(file.data, snapshotContext(listId, file))
           .then(() => true)
+          // ignore: does not open as what it claims: not counted, so nothing is tidied by it.
           .catch(() => false);
         if (!opens) continue;
       }
@@ -734,6 +721,7 @@ export async function pruneCovered(
       const covered = Math.min(...cursors.map((cursor) => cursor[member] ?? 0));
       if (covered > 0) upTo[member] = covered;
     }
+    // ignore: not pruned now: tried again after the next snapshot.
     if (Object.keys(upTo).length > 0) await place.log.prune(listId, upTo).catch(() => undefined);
   }
 }
@@ -746,6 +734,7 @@ async function startFromSnapshot(
   clock: Clock,
 ): Promise<boolean> {
   if (record.cursors[place.id] !== undefined || record.state.size > 0) return false;
+  // ignore: not read: the device reads all events instead.
   const files = (await place.log.readSnapshots(record.listId).catch(() => []))
     .map(({ data }) => parseSnapshot(data))
     .filter((file): file is SnapshotFile => file !== undefined)
@@ -757,7 +746,7 @@ async function startFromSnapshot(
       record.cursors[place.id] = { ...file.cursor };
       return true;
     } catch {
-      // Another key: the next one, or all events after all.
+      // ignore: another key: the next one, or all events after all.
     }
   }
   return false;
