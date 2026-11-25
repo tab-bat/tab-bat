@@ -28,7 +28,7 @@ When the server changed:
 cd server && npm test   # with the server's coverage floors
 ```
 
-and set `version` in `server/package.json` (and its lockfile) to the release that changes it, so that a server can be told from an older one.
+and set `version` in `server/package.json` (and its lockfile: `npm install --package-lock-only --ignore-scripts` in `server/`) to the release that changes it, so that a server can be told from an older one. Its changelog line starts with "The Tab-Bat server:" (or "Server:"); the server's tests fail when `server/package.json` is older than the newest version with such a line.
 
 Last, the coverage of the files changed since the last release (it reads the reports of `npm run coverage` and of the server's tests):
 
@@ -74,11 +74,13 @@ npm run install:firefox
 ## 5. Packages
 
 ```bash
-git add -A
+git status --short     # look at what is not added yet ("??")
+git add -u             # the changed files git knows
+git add <new files>    # each new file that belongs to the release, by name
 npm run zip
 ```
 
-`git add -A` comes first: the Firefox step checks that the sources zip (for addons.mozilla.org) contains exactly the files git knows, and fails on files that are not added yet. Both steps check that the package carries `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES.txt` (written by the build from what it bundled). The packages are in `.output/`.
+Adding comes first: the Firefox step checks that the sources zip (for addons.mozilla.org) contains exactly the files git knows, and fails on files that are not added yet. New files are added by name, not with `git add -A`, so that a stray local file is not staged by accident. Both steps check that the package carries `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES.txt` (written by the build from what it bundled). The packages are in `.output/`.
 
 ## 6. Commit
 
@@ -87,3 +89,17 @@ One commit for the release, with the version in the message.
 ## 7. Stores
 
 The packages for the Chrome Web Store and Firefox Add-ons are in `.output/` (`tab-bat-<version>-chrome.zip`, `-firefox.zip`, and `-sources.zip` for Firefox). The maintainer decides when a version goes to the stores and uploads it.
+
+Notes for the reviewers of Firefox Add-ons, with the sources zip: "Build with Node 24 or newer: `npm ci`, then `npm run build:firefox`; the extension is in `.output/firefox-mv3`. No code is fetched or generated at run time." The sources zip holds only files git tracks; dotfiles like `.prettierrc.json` are left out, they are not needed to build.
+
+Before an upload, check that the store's forms (data declarations, permission justifications, privacy policy link to [PRIVACY.md](PRIVACY.md)) match the manifest (see step 2).
+
+## Before the repository goes public
+
+Once, before the repository is switched to public (decision [0037](decisions/0037-publishing.md)): check the whole history, not only what is not pushed yet, with gitleaks installed (`npm run check:publish` says when it is not):
+
+```bash
+node scripts/check-publish.mjs --range HEAD
+```
+
+Decide then about each finding: a path allowance in `src/lib/publish-check.ts`, or a new first commit while the repository is still private (0037 wants one clean first commit). Known now: an empty stray file named like a piece of a command line in the first commits, deleted later.

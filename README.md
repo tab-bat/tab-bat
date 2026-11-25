@@ -1,6 +1,12 @@
 # Tab-Bat
 
-An open-source browser extension that manages windows and tabs as a tree: open and saved windows, tab hierarchies, notes, sections, Chrome's tab groups, search, favorites with a quick list, undo and redo.
+An open-source browser extension for Chrome and Firefox that manages windows and tabs as a tree: open and saved windows, tab hierarchies, notes, sections, the browser's tab groups, search, favorites with a quick list, undo and redo.
+
+- **Close and keep:** closed windows stay in the tree, named ones as saved windows, unnamed ones in an archive for a while, and open again with a click.
+- **Lists:** windows belong to lists ("Work", "Home"); each device chooses which lists it loads.
+- **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own.
+- **Sync without an account:** a storage location you choose (a folder your cloud syncs, WebDAV, or a [Tab-Bat server](server/README.md) you run yourself) keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted.
+- **Safety net:** automatic backups, export and import, and an import from Tabs Outliner and bookmark files.
 
 Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics. Details: [Privacy](docs/PRIVACY.md).
 
@@ -84,7 +90,7 @@ The store version has another ID, so it starts empty: Chrome keeps each extensio
 3. Install the store version. In it, load the settings file (Settings → “Take settings along”), then import the export (⋯ → “Import …”, each list into its own list, with the keys of the private lists).
 4. Check that lists, private lists, archive and settings are there. The first list keeps the name the store version gave it; rename it if you like.
 5. Remove this build in `chrome://extensions` right away: as long as both run, both follow the same windows.
-6. With a storage location: the store version is a new device. Remove the old one under Settings → Device → “Remove …” once it no longer shows up.
+6. With a storage location: the store version is a new device. Remove the old one under Settings → Devices → “Remove …” once it no longer shows up.
 
 With a storage location, steps 2 and 3 can also be: connect the same storage location with its key in the store version. The lists then arrive from there, as read-only lists until you set them to active.
 
@@ -153,12 +159,15 @@ Under Wayland the window manager decides where new windows appear, and ignores t
 ## Structure
 
 - `src/entrypoints/background.ts`: service worker, reacts to browser events
-- `src/entrypoints/tree/`: the tree view, which opens with a click on the toolbar icon
-- `src/lib/`: logic, separate from the interface and covered by unit tests
+- `src/entrypoints/tree/`: the tree view, which opens with a click on the toolbar icon (also the list in the side panel)
+- `src/entrypoints/options/`, `quicklist/`, `placeholder/`: the settings, the quick list, the page for tabs that do not open by themselves
+- `src/lib/`: logic, separate from the interface and covered by unit tests: the tree (`tree/`), lists (`lists/`), sync and storage locations (`sync/`, `shared/`), the database (`storage/`), imports (`import/`)
+- `src/lib/background/`: the background's glue to the browser APIs, with the logic next to it
 - `src/lib/i18n/`: the interface texts in every language the app offers; `public/_locales/` holds the name and description for the manifest
 - `assets/icon.svg`: the icon; `npm run icons` renders `public/icon/*.png` from it
 - `server/`: the optional Tab-Bat server for sync (see [server/README.md](server/README.md))
 - `tests/browser/`: tests in the real browser
+- `scripts/`: checks and helpers behind the `npm run` commands; `eslint-rules/`: the project's own lint rules
 - `docs/`: features, decisions, pitfalls, releasing
 - `local/`: local things that never go into the repository (see [local/README.md](local/README.md))
 
