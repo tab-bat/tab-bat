@@ -102,3 +102,44 @@ describe('a code that unpacks to far more than it is', () => {
     expect(await decodeShareCode(code)).toBeUndefined();
   });
 });
+
+describe('entries without names, and codes of another shape', () => {
+  it('give items without texts, and nothing', async () => {
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 1 }, ROOT_ID);
+    tree.insert({ id: 'g', type: 'group', chromeGroupId: null, color: 'grey' }, 'w');
+    tree.insert(
+      {
+        id: 't',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://a.example/',
+        title: '',
+        pinned: false,
+        active: false,
+      },
+      'g',
+    );
+    tree.insert({ id: 's', type: 'separator' }, 'w');
+    expect(toItems(tree.map, [ROOT_ID, 'gone', 'w'])).toEqual([
+      {
+        kind: 'window',
+        children: [
+          {
+            kind: 'group',
+            color: 'grey',
+            children: [
+              { kind: 'tab', url: 'https://a.example/', text: 'https://a.example/', children: [] },
+            ],
+          },
+          { kind: 'separator', children: [] },
+        ],
+      },
+    ]);
+    const { gzipText, toBase64 } = await import('../sync/format');
+    for (const data of [{ v: 2, items: [] }, { v: 1, items: {} }, null]) {
+      const code = `TBW1-${toBase64(await gzipText(JSON.stringify(data)))}`;
+      expect(await decodeShareCode(code), JSON.stringify(data)).toBeUndefined();
+    }
+  });
+});

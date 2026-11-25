@@ -1,8 +1,8 @@
+import { JOIN_MAX_AGE_MS } from '../limits';
 import { describe, expect, it } from 'vitest';
 import {
   commitTo,
   compareCode,
-  JOIN_MAX_AGE_MS,
   joinExpired,
   newJoinKeys,
   openSecret,

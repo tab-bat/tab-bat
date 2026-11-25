@@ -24,11 +24,14 @@ import {
  * - `nodeId`: an entry's id: any text up to `MAX_NODE_ID_LENGTH`, looked up only in maps.
  * - `hlc`: an event's time stamp, `wwwwwwwwwwwww:cccc:device`.
  * - `stamp`: a time in milliseconds, a whole number from 0 to `MAX_STAMP`.
+ * - `time`: a time as the browser gives it, also with a fraction, from 0 to `MAX_STAMP`.
  * - `count`: a pack number or a count, a whole number from 0 to `MAX_PACK_NUMBER`.
  * - `flag`: true or false.
  * - `null`: the field may be null.
  * - `list`: an array (checked further by the guard).
  * - `record`: an object whose fields are not known here (a newer version's), kept as it is.
+ * - `data`: packed or sealed data: any text (its size is bounded where it is read).
+ * - `missing`: the field may be left out.
  */
 export type FieldKind =
   | 'text'
@@ -36,11 +39,14 @@ export type FieldKind =
   | 'nodeId'
   | 'hlc'
   | 'stamp'
+  | 'time'
   | 'count'
   | 'flag'
   | 'null'
   | 'list'
-  | 'record';
+  | 'record'
+  | 'data'
+  | 'missing';
 
 export interface Hostile {
   name: string;
@@ -126,12 +132,16 @@ export const HOSTILE: readonly Hostile[] = [
   { name: 'Infinity', value: Infinity, fair: [] },
   { name: '-Infinity', value: -Infinity, fair: [] },
   { name: 'negative', value: -1, fair: [] },
-  { name: 'fraction', value: 1.5, fair: [] },
-  { name: 'pack number one too high', value: MAX_PACK_NUMBER + 1, fair: ['stamp'] },
+  { name: 'fraction', value: 1.5, fair: ['time'] },
+  { name: 'pack number one too high', value: MAX_PACK_NUMBER + 1, fair: ['stamp', 'time'] },
   { name: 'stamp one too far ahead', value: MAX_STAMP + 1, fair: [] },
-  { name: 'number as text', value: '5', fair: TEXTUAL },
+  { name: 'number as text', value: '5', fair: [...TEXTUAL, 'id'] },
   // Time stamps of events: in the far future (held, not refused), and broken.
-  { name: 'event stamp far ahead', value: '9999999999999:0000:dev', fair: ['hlc', 'text', 'nodeId'] },
+  {
+    name: 'event stamp far ahead',
+    value: '9999999999999:0000:dev',
+    fair: ['hlc', 'text', 'nodeId'],
+  },
   {
     name: 'event stamp with a long device',
     value: `0000000000001:0000:${'d'.repeat(10_000)}`,
@@ -150,14 +160,19 @@ export const HOSTILE: readonly Hostile[] = [
     value: JSON.parse('{"__proto__": {"x": 1}, "constructor": 1}'),
     fair: [],
   },
-  { name: 'nesting 10,000 deep', value: nested(MAX_DEPTH * 50), fair: ['list'] },
+  // `JSON.stringify` gives up at some thousand levels: see `DEEP_JSON` for text.
+  { name: 'nesting 10,000 deep', value: nested(MAX_DEPTH * 50), fair: ['list'], notJson: true },
   { name: 'nodes in a ring', value: cycleByIdNodes(), fair: ['list'] },
   { name: 'object that contains itself', value: cycle(), fair: ['record'], notJson: true },
-  { name: 'undefined', value: undefined, fair: [], notJson: true },
+  { name: 'undefined', value: undefined, fair: ['missing'], notJson: true },
 ];
 
-/** Whether a hostile value is fair in a field of these kinds. */
+/** JSON nested 10,000 deep, as text: `JSON.parse` reads it, `JSON.stringify` could not write it. */
+export const DEEP_JSON = `${'['.repeat(MAX_DEPTH * 50)}${']'.repeat(MAX_DEPTH * 50)}`;
+
+/** Whether a hostile value is fair in a field of these kinds (any text is fair as `data`). */
 export function fairIn(hostile: Hostile, kinds: readonly FieldKind[]): boolean {
+  if (kinds.includes('data') && typeof hostile.value === 'string') return true;
   return hostile.fair.some((kind) => kinds.includes(kind));
 }
 

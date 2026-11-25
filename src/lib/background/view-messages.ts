@@ -6,6 +6,7 @@
 import { type Undoable } from './commit';
 import { nextTab } from '../tree/next-tab';
 import { droppedTabsToOpen } from '../tree/dropped-links';
+import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
 import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
 import { t } from '../i18n';
@@ -231,7 +232,8 @@ export function createViewMessages(
     },
     paste: async (message) => {
       const before = new Set(state.sync.tree.map.keys());
-      const added = state.sync.paste(message.items, message.rowId, message.position);
+      // Checked again here: the background does not take a view's word for the shape.
+      const added = state.sync.paste(cleanItems(message.items), message.rowId, message.position);
       if (added === 0) return;
       // Links dropped on a window open in the browser open there.
       const opened = message.open

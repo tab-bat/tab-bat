@@ -5,8 +5,8 @@
  * as saved ones, as pasting Markdown does.
  */
 import { fromBase64, gunzipText, gzipText, toBase64 } from '../sync/format';
-import type { PastedItem } from './markdown';
-import { ROOT_ID, SECTION_COLORS, type NodeId, type TreeNode } from './types';
+import { cleanItems, type PastedItem } from './markdown';
+import { ROOT_ID, type NodeId, type TreeNode } from './types';
 import { isRecord } from '../guards';
 import { browserPageUrl, openableUrl } from './openable';
 
@@ -71,41 +71,16 @@ export async function decodeShareCode(text: string): Promise<PastedItem[] | unde
     const json = await gunzipText(fromBase64(text.trim().slice(PREFIX.length).replace(/\s+/g, '')));
     const data: unknown = JSON.parse(json);
     if (!isRecord(data) || data.v !== 1 || !Array.isArray(data.items)) return undefined;
-    return data.items.flatMap((item) => clean(item) ?? []);
+    // Only what pasting knows, of the right kinds and within the bounds: a code may come
+    // from anywhere. Only addresses Tab-Bat would open by itself, or the browser's own pages
+    // (which open through the placeholder page): by the scheme the browser reads, so that
+    // `java	script:` is found too.
+    return cleanItems(
+      data.items,
+      (item) => !item.url || openableUrl(item.url) || browserPageUrl(item.url),
+    );
   } catch {
     // ignore: not a code or damaged: nothing to paste.
     return undefined;
   }
-}
-
-const KINDS = new Set(['window', 'tab', 'note', 'separator', 'group']);
-const COLORS = new Set<string>(SECTION_COLORS);
-const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
-
-/** Only what pasting knows, of the right kinds: a code may come from anywhere. */
-function clean(raw: unknown): PastedItem | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const item = raw as Record<string, unknown>;
-  const kind = text(item.kind);
-  if (!kind || !KINDS.has(kind)) return undefined;
-  const url = text(item.url);
-  if (kind === 'tab' && !url) return undefined;
-  // Only addresses Tab-Bat would open by itself, or the browser's own pages (which open
-  // through the placeholder page): by the scheme the browser reads, so that `java	script:`
-  // is found too.
-  if (url && !openableUrl(url) && !browserPageUrl(url)) return undefined;
-  const color = text(item.color);
-  const children = Array.isArray(item.children)
-    ? item.children.flatMap((child) => clean(child) ?? [])
-    : [];
-  return {
-    kind: kind as PastedItem['kind'],
-    ...(text(item.text) !== undefined ? { text: text(item.text) } : {}),
-    ...(url ? { url } : {}),
-    ...(text(item.note) ? { note: text(item.note) } : {}),
-    ...(item.section === true ? { section: true } : {}),
-    ...(item.pinned === true ? { pinned: true } : {}),
-    ...(color && COLORS.has(color) ? { color: color as PastedItem['color'] } : {}),
-    children,
-  };
 }

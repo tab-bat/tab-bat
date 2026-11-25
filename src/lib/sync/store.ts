@@ -3,6 +3,8 @@
  * (OneDrive, Dropbox, Nextcloud, Syncthing …) carries to the other computers. Both are
  * plain folders of files to the sync engine; paths are relative and use `/`.
  */
+import { MAX_DOWNLOAD_BYTES } from '../limits';
+
 export interface StoreEntry {
   /** The last part of the path, without a slash. */
   name: string;
@@ -65,4 +67,51 @@ export function within(store: SyncStore, folder: string): SyncStore {
     stat: (path) => store.stat(at(path)),
     move: (from, to) => store.move(at(from), at(to)),
   };
+}
+
+/**
+ * Whether a name from a place's listing can be a name in a folder: not empty, not `.` or
+ * `..`, without a path separator or a NUL. Names are used to build further paths; one like
+ * `..` (an `href` ending in `%2f..`) would point outside the folder listed.
+ */
+export function isEntryName(name: string): boolean {
+  return (
+    name !== '' &&
+    name !== '.' &&
+    name !== '..' &&
+    !name.includes('/') &&
+    !name.includes('\\') &&
+    !name.includes(String.fromCharCode(0))
+  );
+}
+
+/**
+ * The text of an answer from a place, at most `limit` bytes. A larger one is refused before
+ * it is read whole: a place, or whoever can write there, could otherwise make a device read
+ * gigabytes. Refused counts as "damaged", which the caller treats as not read (tried again).
+ */
+export async function boundedText(response: Response, limit = MAX_DOWNLOAD_BYTES): Promise<string> {
+  if (Number(response.headers.get('Content-Length')) > limit) throw new Error('damaged');
+  if (!response.body) return response.text();
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) {
+      // ignore: the read is given up anyway; the error below says why.
+      await reader.cancel().catch(() => undefined);
+      throw new Error('damaged');
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return new TextDecoder().decode(all);
 }

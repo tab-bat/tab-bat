@@ -4,6 +4,7 @@
   import {
     listWindows,
     readImportFile,
+    readPickedFile,
     selectWindows,
     type BackupData,
     type ImportFile,
@@ -108,7 +109,7 @@
   /** Reads a file and shows its windows for selection. Errors appear as a notice. */
   export async function open(chosen: File) {
     try {
-      file = readImportFile(await chosen.text());
+      file = readImportFile(await readPickedFile(chosen));
     } catch (error) {
       client.notice = explainError(error);
       return;

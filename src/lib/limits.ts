@@ -31,6 +31,13 @@ export const MAX_DEPTH = 200;
  */
 export const MAX_TEXT_LENGTH = 2 * MIB;
 
+/**
+ * Levels of a value in a field of an event (a window's bounds has one). A value nested some
+ * thousand levels deep is read by `JSON.parse` but cannot be written again by
+ * `JSON.stringify`: taken in, it would stop every later save of the list.
+ */
+export const MAX_VALUE_DEPTH = 32;
+
 /** Characters of a node id from outside (Tab-Bat makes UUIDs and short paths). */
 export const MAX_NODE_ID_LENGTH = 4 * KIB;
 

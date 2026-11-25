@@ -5,6 +5,7 @@
  *
  * No browser in here: the tree, the places (`EventLog`) and sealing come from outside.
  */
+import { MAX_HELD_AHEAD } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
   applyEvents,
@@ -104,13 +105,6 @@ export interface Seal {
   /** Throws if the pack cannot be opened (another key, or made for something else). */
   open(data: string, context?: string): Promise<RoomEvent[]>;
 }
-
-/**
- * How many events far ahead a record holds. A device whose clock is ahead by more than a day
- * is rare; more than this are left out (and said in the log) so that made-up ones cannot
- * make the record grow without end.
- */
-export const MAX_HELD_AHEAD = 1000;
 
 /**
  * Takes events read from a place into the state. One stamped further ahead than this

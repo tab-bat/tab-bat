@@ -5,6 +5,7 @@
  * computers, so files may be half written or come as conflict copies at any time: reading
  * them is allowed to fail (the engine treats that like a damaged file).
  */
+import { MAX_DOWNLOAD_BYTES } from '../limits';
 import { copyFolder, pathParts, type StoreEntry, type SyncStore } from './store';
 
 /** Whether this browser can sync through a local folder. */
@@ -57,6 +58,8 @@ export class LocalFolder implements SyncStore {
     const [dir, name] = this.split(path);
     try {
       const file = await (await (await this.folder(dir)).getFileHandle(name)).getFile();
+      // As from any place: a file far larger than Tab-Bat writes is not read whole.
+      if (file.size > MAX_DOWNLOAD_BYTES) throw new Error('damaged');
       return await file.text();
     } catch (error) {
       if (isMissing(error)) return undefined;

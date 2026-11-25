@@ -16,6 +16,7 @@
  *
  * The Tab-Bat server has the same layout at its root: its folder is ''.
  */
+import { MAX_PASSPHRASE_ROUNDS } from '../limits';
 import { parseAs } from '../guards';
 import { t } from '../i18n';
 import {
@@ -56,11 +57,6 @@ export type Encryption = 'none' | 'key' | 'passphrase';
 export const kindOf = (encryption: Encryption): KeyCheck['kind'] =>
   encryption === 'key' ? 'code' : 'passphrase';
 
-/**
- * At most this many rounds for a passphrase: the key check lies in the storage location, where
- * someone else may write a huge number that would hang the passphrase check.
- */
-const MAX_PASSPHRASE_ROUNDS = 10_000_000;
 /** A salt is 16 bytes; anything far longer is no salt. */
 const MAX_SALT_LENGTH = 1024;
 

@@ -81,6 +81,30 @@ describe('a batch from a view', () => {
   });
 });
 
+describe('a paste from a view', () => {
+  // The views clean what they paste; the background does not take their word for it.
+  it('is checked again: unknown kinds are left out, depth bounded', async () => {
+    const t = await testBackground();
+    let deep: unknown = { kind: 'note', text: 'deepest', children: [] };
+    for (let i = 0; i < 1000; i++) deep = { kind: 'note', text: `${i}`, children: [deep] };
+    await t.fromView({
+      type: 'paste',
+      items: [
+        { kind: 'note', text: 'kept', children: [] },
+        { kind: 'constructor', text: 'left out', children: [] },
+        deep,
+      ] as never,
+    });
+    const texts = [...t.state.sync.tree.all()].flatMap((node) =>
+      node.type === 'note' ? [node.text] : [],
+    );
+    expect(texts).toContain('kept');
+    expect(texts).toContain('deepest');
+    expect(texts).not.toContain('left out');
+    expect(texts).toHaveLength(1 + 1001);
+  });
+});
+
 describe('importing with "replace"', () => {
   it('a file that cannot take the place of everything deletes nothing', async () => {
     const t = await testBackground();

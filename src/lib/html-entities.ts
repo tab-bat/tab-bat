@@ -24,6 +24,49 @@ export function decodeEntities(text: string): string {
         ? String.fromCodePoint(value)
         : match;
     }
-    return NAMED[code.toLowerCase()] ?? match;
+    const name = code.toLowerCase();
+    // Own names only: `&constructor;` would find what every object inherits.
+    return Object.hasOwn(NAMED, name) ? NAMED[name]! : match;
   });
+}
+
+/**
+ * The text without its tags (`<…>`), in one pass. A pattern such as `<[^>]*>` takes time
+ * growing with the square of the length on a run of `<` without `>`, and the HTML comes
+ * from outside; a `<` without a `>` after it stays, as with that pattern.
+ */
+export function stripTags(html: string): string {
+  let text = '';
+  let at = 0;
+  for (;;) {
+    const open = html.indexOf('<', at);
+    if (open === -1) break;
+    const close = html.indexOf('>', open + 1);
+    if (close === -1) break;
+    text += html.slice(at, open);
+    at = close + 1;
+  }
+  return text + html.slice(at);
+}
+
+/**
+ * Finds a pattern (with the `g` flag) from a position on, remembering the last answer.
+ * Asked from growing positions, as a reader moving through a text does, the text is scanned
+ * about once in all; searching afresh for each opening tag would scan to the end each time
+ * when the closing ones are missing.
+ */
+export function forwardSearch(
+  text: string,
+  pattern: RegExp,
+): (from: number) => RegExpExecArray | undefined {
+  let last: { from: number; found: RegExpExecArray | null } | undefined;
+  return (from) => {
+    if (last && from >= last.from && (last.found === null || last.found.index >= from)) {
+      return last.found ?? undefined;
+    }
+    pattern.lastIndex = from;
+    const found = pattern.exec(text);
+    last = { from, found };
+    return found ?? undefined;
+  };
 }

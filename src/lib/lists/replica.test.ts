@@ -1,10 +1,10 @@
+import { MAX_AHEAD_MS, MAX_HELD_AHEAD } from '../limits';
 import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore, ServerLog, type LogCursor } from './event-log';
 import { listView, mergeList } from './list-tree';
 import {
   clockFor,
   exchange,
-  MAX_HELD_AHEAD,
   newListRecord,
   pull,
   pruneCovered,
@@ -17,7 +17,7 @@ import {
   type Place,
   type Seal,
 } from './replica';
-import { applyEvents, Clock, MAX_AHEAD_MS, type RoomEvent } from '../shared/crdt';
+import { applyEvents, Clock, type RoomEvent } from '../shared/crdt';
 import { Tree } from '../tree/tree';
 import {
   isOpen,

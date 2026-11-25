@@ -1,3 +1,4 @@
+import { JOIN_MAX_AGE_MS } from '../limits';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -6,7 +7,7 @@ import { serverSetting, syncSetting, syncStatusSetting, machineIdSetting } from 
 import type { SyncSettings } from '../settings';
 import { TabBatServer } from '../shared/server-client';
 import { saveKeyCheck } from '../sync/keystore';
-import { JOIN_FOLDER, JOIN_MAX_AGE_MS } from '../sync/join';
+import { JOIN_FOLDER } from '../sync/join';
 import type { ListSync } from './list-sync';
 import { settingsTimes } from './settings-sync';
 import type { RoundDeps, RoundResult } from './sync-round';

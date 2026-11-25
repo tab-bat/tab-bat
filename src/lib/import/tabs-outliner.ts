@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { MAX_BACKUP_NODES, MAX_DEPTH } from '../limits';
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
 import type { WindowBounds } from '../screen';
 import {
@@ -64,9 +65,10 @@ export function isTabsOutlinerExport(data: unknown): boolean {
  * every node into a saved one anyway.
  */
 export function convertTabsOutliner(data: unknown[], now = Date.now()): TabsOutlinerImport {
-  const entries = data
-    .filter((entry): entry is [number, ToNode, number[]] => isNodeEntry(entry))
-    .sort(([, , a], [, , b]) => comparePaths(a, b));
+  const entries = data.filter((entry): entry is [number, ToNode, number[]] => isNodeEntry(entry));
+  // More than a backup may hold: no export Tabs Outliner wrote (and it would freeze the page).
+  if (entries.length > MAX_BACKUP_NODES) throw new Error(t.background.damaged);
+  entries.sort(([, , a], [, , b]) => comparePaths(a, b));
 
   const root: RootNode = { id: ROOT_ID, type: 'root', parentId: null, children: [] };
   const nodes = new Map<NodeId, TreeNode>([[ROOT_ID, root]]);
@@ -78,11 +80,23 @@ export function convertTabsOutliner(data: unknown[], now = Date.now()): TabsOutl
   const groups = new Map<string, NodeId>();
   /** Top-level entries inside groups, in order; they go after the others. */
   const grouped: NodeId[] = [];
-  let path: number[] = [];
+  /** The paths of entries that are a group or below one. */
+  const underGroup = new Set<string>();
+  /** Whether the entry at this path is below a group: as the nearest entry above it is. */
+  const belowGroup = (parentPath: number[]): boolean => {
+    // Usually the parent; for a gap in the file the nearest entry further up (at most
+    // `MAX_DEPTH` steps, as paths are cut to that).
+    for (let length = parentPath.length; length > 0; length--) {
+      const key = parentPath.slice(0, length).join('.');
+      if (byPath.has(key)) return underGroup.has(key);
+    }
+    return false;
+  };
+  let inGroup = false;
+  let deep = 0;
 
   const append = (node: TreeNode, parentId: NodeId) => {
     nodes.set(node.id, node);
-    const inGroup = path.some((_, i) => groups.has(path.slice(0, i).join('.')));
     if (parentId === ROOT_ID && inGroup) grouped.push(node.id);
     else nodes.get(parentId)!.children.push(node.id);
   };
@@ -94,11 +108,16 @@ export function convertTabsOutliner(data: unknown[], now = Date.now()): TabsOutl
     return false;
   };
 
-  for (const [, toNode, entryPath] of entries) {
-    path = entryPath;
+  for (const [, toNode, path] of entries) {
     const key = path.join('.');
-    const parentId = byPath.get(path.slice(0, -1).join('.')) ?? ROOT_ID;
-    const id = `to-${key}`;
+    // Deeper than `MAX_DEPTH`: below the entry at that depth (lifted, not left out), so that
+    // walking the tree stays short.
+    const parentPath = path.slice(0, Math.min(path.length - 1, MAX_DEPTH));
+    const parentId = byPath.get(parentPath.join('.')) ?? ROOT_ID;
+    inGroup = belowGroup(parentPath);
+    if (inGroup) underGroup.add(key);
+    // A short id; the path of a very deep entry would make one longer than ids may be.
+    const id = key.length <= 1024 ? `to-${key}` : `to-deep-${++deep}`;
 
     // Windows by their kind; a kind TO had that is not known here, but looks like a window
     // (`…win`, or a window's rectangle), counts as a saved one.
@@ -203,6 +222,7 @@ export function convertTabsOutliner(data: unknown[], now = Date.now()): TabsOutl
       nodes.set(id, separator);
       grouped.push(id);
       groups.set(key, id);
+      underGroup.add(key);
       byPath.set(key, ROOT_ID);
       continue;
     }
@@ -213,7 +233,8 @@ export function convertTabsOutliner(data: unknown[], now = Date.now()): TabsOutl
     byPath.set(key, parentId);
   }
 
-  root.children.push(...grouped);
+  // A loop, not a spread: a spread of very many arguments overflows the stack.
+  for (const id of grouped) root.children.push(id);
   return {
     backup: {
       format: BACKUP_FORMAT,
@@ -242,7 +263,7 @@ function isNodeEntry(entry: unknown): boolean {
     entry[1] !== null &&
     Array.isArray(entry[2]) &&
     entry[2].length > 0 &&
-    entry[2].every((n: unknown) => typeof n === 'number')
+    entry[2].every((n: unknown) => Number.isSafeInteger(n))
   );
 }
 
