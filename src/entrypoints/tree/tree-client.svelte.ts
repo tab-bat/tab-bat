@@ -77,7 +77,14 @@ import {
   worksThrough,
 } from '@/lib/tree/tree-actions';
 import { eachSelected, inOrder, outermost, rangeBetween, visibleOrder } from '@/lib/tree/selection';
-import { PRIVATE_LIST, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '@/lib/tree/types';
+import {
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+} from '@/lib/tree/types';
 
 const RECONNECT_DELAY_MS = 500;
 
@@ -132,7 +139,7 @@ export class TreeClient {
   /** The lists, how they are loaded here, and which heads are collapsed here. */
   lists = $state<ListInfo[]>(listsSetting.fallback);
   listStatus = $state<Record<string, ListStatus>>({});
-  collapsedLists = $state<string[]>([]);
+  collapsedLists = $state<ListId[]>([]);
   readonly activeLists = $derived(
     this.lists.filter((list) => (this.listStatus[list.id] ?? 'active') === 'active'),
   );
@@ -153,7 +160,7 @@ export class TreeClient {
     if (list.id === PRIVATE_LIST) return t.tree.privateList;
     return list.name || t.tree.mainList;
   }
-  toggleList(listId: string): void {
+  toggleList(listId: ListId): void {
     const collapsed = this.collapsedLists.includes(listId)
       ? this.collapsedLists.filter((id) => id !== listId)
       : [...this.collapsedLists, listId];
@@ -161,7 +168,7 @@ export class TreeClient {
     void collapsedListsSetting.setValue(collapsed);
   }
   /** Entries dropped on a list's head go to the end of that list. */
-  moveToList(nodeIds: NodeId[], listId: string, copy = false): void {
+  moveToList(nodeIds: NodeId[], listId: ListId, copy = false): void {
     if (nodeIds.length === 0) return;
     if (copy) {
       this.send({ type: 'move-to-list', nodeIds, listId, copy });
@@ -348,7 +355,7 @@ export class TreeClient {
   dropTarget = $state<{ id: NodeId; position: DropPosition } | undefined>();
   /** The open context menu, if any. */
   /** The context menu: for a row, or for a list's head (`listId`). */
-  contextMenu = $state<{ nodeId: NodeId; listId?: string; x: number; y: number } | undefined>();
+  contextMenu = $state<{ nodeId: NodeId; listId?: ListId; x: number; y: number } | undefined>();
   /** Whether the quick list is shown over the tree. */
   quickListOpen = $state(false);
   /** A request that would open many tabs at once, waiting for the user's answer. */
@@ -363,14 +370,14 @@ export class TreeClient {
   /**
    * What makes a list private, as a hover text; undefined for a normal list.
    */
-  privacyOf(listId: string): string | undefined {
+  privacyOf(listId: ListId): string | undefined {
     if (listId === PRIVATE_LIST) return t.tree.privateWindowsHint;
     if (!keptPrivate(this.lists, listId)) return undefined;
     return this.opensPrivately(listId) ? t.tree.privateListOpensHint : t.tree.privateListHint;
   }
 
   /** Whether a list's windows are private windows. */
-  opensPrivately(listId: string): boolean {
+  opensPrivately(listId: ListId): boolean {
     return opensPrivately(this.lists, listId);
   }
 
@@ -378,7 +385,7 @@ export class TreeClient {
    * Runs a move, or first asks if it goes between private and normal windows; `run`
    * gets whether the entries have to close and open again.
    */
-  private acrossOrNot(ids: NodeId[], to: string, run: (reopen: boolean) => void): void {
+  private acrossOrNot(ids: NodeId[], to: ListId, run: (reopen: boolean) => void): void {
     const toPrivate = this.opensPrivately(to);
     const across = ids.some((id) => this.opensPrivately(listOf(this.nodes, id)) !== toPrivate);
     // From a saved list that opens privately into the private windows: nothing to reopen,

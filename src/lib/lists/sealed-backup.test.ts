@@ -10,6 +10,7 @@ import {
   sealPrivateLists,
   sealWithPassphrase,
 } from './sealed-backup';
+import { listId } from '../tree/test-tree';
 
 const nodes: TreeNode[] = [
   { id: ROOT_ID, type: 'root', children: ['w1', 'w2'] } as TreeNode,
@@ -51,8 +52,8 @@ const nodes: TreeNode[] = [
   } as unknown as TreeNode,
 ];
 const lists = [
-  { id: 'a', name: 'Work' },
-  { id: 'secret', name: 'Diary', private: true },
+  { id: listId('a'), name: 'Work' },
+  { id: listId('secret'), name: 'Diary', private: true },
 ];
 
 describe('private lists in backups', () => {
@@ -60,7 +61,7 @@ describe('private lists in backups', () => {
     const { key } = await generateKey();
     const sealed = await sealPrivateLists(
       createBackup(nodes, 1, lists),
-      ['secret'],
+      [listId('secret')],
       async () => key,
     );
     const text = JSON.stringify(sealed);
@@ -70,17 +71,17 @@ describe('private lists in backups', () => {
     expect(sealed.sealed).toHaveLength(1);
 
     const { key: other } = await generateKey();
-    await expect(openSealedList(sealed, 'secret', other)).rejects.toThrow();
+    await expect(openSealedList(sealed, listId('secret'), other)).rejects.toThrow();
 
-    const opened = await openSealedList(sealed, 'secret', key);
+    const opened = await openSealedList(sealed, listId('secret'), key);
     expect(opened.sealed).toBeUndefined();
     expect(opened.nodes.find((n) => n.id === ROOT_ID)?.children).toEqual(['w1', 'w2']);
-    expect(opened.lists).toContainEqual({ id: 'secret', name: 'Diary', private: true });
+    expect(opened.lists).toContainEqual({ id: listId('secret'), name: 'Diary', private: true });
   });
 
   it('a list not sealed in the backup leaves it as it is', async () => {
     const backup = createBackup(nodes, 1, lists);
-    expect(await openSealedList(backup, 'secret', (await generateKey()).key)).toBe(backup);
+    expect(await openSealedList(backup, listId('secret'), (await generateKey()).key)).toBe(backup);
   });
 
   it('content of another shape is refused as damaged, not taken as it is', async () => {
@@ -89,7 +90,7 @@ describe('private lists in backups', () => {
       ...createBackup([nodes[0]!], 1, []),
       sealed: [
         {
-          listId: 'secret',
+          listId: listId('secret'),
           data: await sealText(
             key,
             JSON.stringify({ list: { id: 'secret' }, nodes: [] }),
@@ -98,12 +99,12 @@ describe('private lists in backups', () => {
         },
       ],
     };
-    await expect(openSealedList(backup, 'secret', key)).rejects.toThrow();
+    await expect(openSealedList(backup, listId('secret'), key)).rejects.toThrow();
   });
 
   it('opening one of two sealed lists keeps the other sealed', async () => {
     const { key } = await generateKey();
-    const two = [...lists, { id: 'b', name: 'Notes', private: true }];
+    const two = [...lists, { id: listId('b'), name: 'Notes', private: true }];
     const withB = [
       ...nodes.map((n) => (n.id === ROOT_ID ? { ...n, children: [...n.children, 'w3'] } : n)),
       {
@@ -113,17 +114,17 @@ describe('private lists in backups', () => {
         createdAt: 0,
         parentId: ROOT_ID,
         children: [],
-        listId: 'b',
+        listId: listId('b'),
       } as TreeNode,
     ];
     const sealed = await sealPrivateLists(
       createBackup(withB, 1, two),
-      ['secret', 'b'],
+      [listId('secret'), listId('b')],
       async () => key,
     );
-    const opened = await openSealedList({ ...sealed, lists: undefined }, 'secret', key);
+    const opened = await openSealedList({ ...sealed, lists: undefined }, listId('secret'), key);
     expect(opened.sealed?.map((s) => s.listId)).toEqual(['b']);
-    expect(opened.lists).toEqual([{ id: 'secret', name: 'Diary', private: true }]);
+    expect(opened.lists).toEqual([{ id: listId('secret'), name: 'Diary', private: true }]);
   });
 
   it('a window of a sealed list that was open is still known as such once opened', async () => {
@@ -131,10 +132,10 @@ describe('private lists in backups', () => {
     const open = nodes.map((n) => (n.id === 'w2' ? { ...n, chromeWindowId: 5 } : n));
     const sealed = await sealPrivateLists(
       createBackup(open, 1, lists),
-      ['secret'],
+      [listId('secret')],
       async () => key,
     );
-    const opened = await openSealedList(sealed, 'secret', key);
+    const opened = await openSealedList(sealed, listId('secret'), key);
     expect(opened.nodes.find((n) => n.id === 'w2')).toMatchObject({ chromeWindowId: null });
     expect(opened.wasOpen).toEqual(['w2']);
   });
@@ -142,7 +143,7 @@ describe('private lists in backups', () => {
   it('an entry of a sealed list whose parent is missing stays in that list', async () => {
     const { key } = await generateKey();
     const content = {
-      list: { id: 'secret', name: 'Diary' },
+      list: { id: listId('secret'), name: 'Diary' },
       nodes: [
         nodes[3],
         nodes[4],
@@ -153,12 +154,12 @@ describe('private lists in backups', () => {
       ...createBackup(nodes.slice(0, 3), 1, [lists[0]!]),
       sealed: [
         {
-          listId: 'secret',
+          listId: listId('secret'),
           data: await sealText(key, JSON.stringify(content), 'backup|secret'),
         },
       ],
     };
-    const opened = soundBackup(await openSealedList(backup, 'secret', key));
+    const opened = soundBackup(await openSealedList(backup, listId('secret'), key));
     const byId = new Map(opened.nodes.map((n) => [n.id, n]));
     expect(listOf(byId, 't3')).toBe('secret');
     expect(listOf(byId, 't2')).toBe('secret');
@@ -168,7 +169,7 @@ describe('private lists in backups', () => {
   it('without its key a private list is left out, never in the clear', async () => {
     const sealed = await sealPrivateLists(
       createBackup(nodes, 1, lists),
-      ['secret'],
+      [listId('secret')],
       async () => undefined,
     );
     expect(JSON.stringify(sealed)).not.toContain('secret.example');
@@ -178,15 +179,15 @@ describe('private lists in backups', () => {
 
 describe('the copy taken along when leaving a private list', () => {
   it('holds only that list, under a new id, marked private', () => {
-    const copy = onlyList(createBackup(nodes, 1, lists), 'secret', 'new');
+    const copy = onlyList(createBackup(nodes, 1, lists), listId('secret'), listId('new'));
     expect(copy.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
     expect(copy.nodes.find((n) => n.id === 'w2')?.listId).toBe('new');
-    expect(copy.lists).toEqual([{ id: 'new', name: 'Diary', private: true }]);
+    expect(copy.lists).toEqual([{ id: listId('new'), name: 'Diary', private: true }]);
   });
 
   it('sealed with a passphrase: nothing in the clear, the passphrase alone opens it', async () => {
-    const copy = onlyList(createBackup(nodes, 1, lists), 'secret', 'new');
-    const sealed = await sealWithPassphrase(copy, 'new', 'correct horse', 100_000);
+    const copy = onlyList(createBackup(nodes, 1, lists), listId('secret'), listId('new'));
+    const sealed = await sealWithPassphrase(copy, listId('new'), 'correct horse', 100_000);
     const text = JSON.stringify(sealed);
     expect(text).not.toContain('secret.example');
     expect(text).not.toContain('Diary');
@@ -195,15 +196,15 @@ describe('the copy taken along when leaving a private list', () => {
     const entry = read.sealed![0]!;
     expect(entry.passphrase?.rounds).toBe(100_000);
     await expect(
-      openSealedList(read, 'new', (await keyForPassphrase(entry, 'wrong'))!),
+      openSealedList(read, listId('new'), (await keyForPassphrase(entry, 'wrong'))!),
     ).rejects.toThrow();
     const opened = await openSealedList(
       read,
-      'new',
+      listId('new'),
       (await keyForPassphrase(entry, 'correct horse'))!,
     );
     expect(opened.nodes.map((n) => n.id)).toContain('t2');
-    expect(opened.lists).toContainEqual({ id: 'new', name: 'Diary', private: true });
+    expect(opened.lists).toContainEqual({ id: listId('new'), name: 'Diary', private: true });
   });
 
   it('a file asking for too few or too many rounds is not taken for one with a passphrase', () => {

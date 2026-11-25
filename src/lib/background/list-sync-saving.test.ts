@@ -9,11 +9,12 @@ import type { TreeStore } from '../storage/db';
 import { openText } from '../sync/format';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type TabNode, type TreeNode } from '../tree/types';
+import { ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
 import { Commit } from './commit';
 import { createListSync, type ListPlace, type ListSync } from './list-sync';
+import { listId } from '../tree/test-tree';
 
-const LIST = 'list-saving';
+const LIST = listId('list-saving');
 let run = 0;
 
 beforeEach(() => {
@@ -122,7 +123,7 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
     setLists: (next: ListInfo[]) => (known = next),
     records: recordStore(namespace),
     /** Forgets a list's record as leaving the list does, through the list sync. */
-    forget: (id: string) => sync.forget(id),
+    forget: (id: ListId) => sync.forget(id),
     /** A change by the user, through the queue. */
     edit: (step: (tree: Tree) => void) => commit.inQueue(step),
     round: (places: ListPlace[]) =>
@@ -248,7 +249,7 @@ describe('the list record is stored only once the tree is', () => {
 });
 
 describe('a list that leaves this device and comes back while the background runs', () => {
-  const OTHER: ListInfo = { id: 'other', name: 'Other' };
+  const OTHER: ListInfo = { id: listId('other'), name: 'Other' };
 
   /**
    * A's list is out; it goes from A (`leave`, or during a round when `leave` sets
@@ -334,7 +335,7 @@ async function metaOf(store: MemoryStore, id: string): Promise<Record<string, un
 }
 
 /** Every event a device sent for one list. */
-async function sentFor(store: MemoryStore, listId: string, d: string): Promise<RoomEvent[]> {
+async function sentFor(store: MemoryStore, listId: ListId, d: string): Promise<RoomEvent[]> {
   const events: RoomEvent[] = [];
   for (const [path, text] of store.files) {
     if (!path.startsWith(`lists/${listId}/events/dev-${d}/`)) continue;
@@ -344,20 +345,20 @@ async function sentFor(store: MemoryStore, listId: string, d: string): Promise<R
 }
 
 describe('a round and the lists changed here meanwhile', () => {
-  const OTHER: ListInfo = { id: 'other', name: 'Other' };
+  const OTHER: ListInfo = { id: listId('other'), name: 'Other' };
 
   it('a list deleted or renamed here while the round deletes another stays as the user left it', async () => {
     const store = new MemoryStore();
     const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
-    const two: ListInfo = { id: 'two', name: 'Two', updatedAt: 1 };
-    const three: ListInfo = { id: 'three', name: 'Three', updatedAt: 1 };
+    const two: ListInfo = { id: listId('two'), name: 'Two', updatedAt: 1 };
+    const three: ListInfo = { id: listId('three'), name: 'Three', updatedAt: 1 };
     const a = device('A', [{ id: LIST, name: 'Holiday' }, OTHER]);
     await a.edit((tree) => addWindow(tree, 'w', 'Hotel'));
     await a.round([place]);
     const b = device('B', [two, three]);
     await b.edit((tree) => {
-      addWindow(tree, 'w2', 'Second', 'two');
-      addWindow(tree, 'w3', 'Third', 'three');
+      addWindow(tree, 'w2', 'Second', listId('two'));
+      addWindow(tree, 'w3', 'Third', listId('three'));
     });
     await b.round([place]);
     b.status.set(LIST, 'active');
@@ -377,7 +378,7 @@ describe('a round and the lists changed here meanwhile', () => {
     await b.round([place]);
     expect(b.lists()).toEqual([renamed]);
     // The list deleted by the user goes out as deleted, its entries are not sent as deleted.
-    expect((await sentFor(store, 'two', 'B')).filter((e) => e.deleted)).toEqual([]);
+    expect((await sentFor(store, listId('two'), 'B')).filter((e) => e.deleted)).toEqual([]);
     expect(await metaOf(store, 'two')).toMatchObject({ deletedAt: expect.any(Number) });
     expect(await metaOf(store, 'three')).toMatchObject({ name: 'Three renamed' });
   });

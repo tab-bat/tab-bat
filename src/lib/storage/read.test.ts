@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { Tree } from '../tree/tree';
 import { ROOT_ID } from '../tree/types';
-import { TestTree } from '../tree/test-tree';
+import { TestTree, listId } from '../tree/test-tree';
 import { TreeStore } from './db';
 import { archivedInList, countArchived, countWindowsAndTabs, readSavedNodes } from './read';
 
@@ -12,7 +12,7 @@ function sample() {
   tree.tab('a', 'w1');
   tree.tab('b', 'w1');
   tree.window('old', { archivedAt: 5 });
-  tree.window('older', { archivedAt: 4, listId: 'L1' });
+  tree.window('older', { archivedAt: 4, listId: listId('L1') });
   tree.tab('c', 'older');
   return [...tree.nodes.values()];
 }
@@ -23,9 +23,9 @@ describe('reading the database from a page', () => {
   });
 
   it('counts the archived windows per list, the main list for those without one', () => {
-    expect(countArchived(sample(), 'main')).toBe(1);
-    expect(countArchived(sample(), 'L1')).toBe(1);
-    expect(countArchived(sample(), 'L2')).toBe(0);
+    expect(countArchived(sample(), listId('main'))).toBe(1);
+    expect(countArchived(sample(), listId('L1'))).toBe(1);
+    expect(countArchived(sample(), listId('L2'))).toBe(0);
   });
 
   it('counts only archived windows a smaller archive would delete, not kept ones', () => {
@@ -36,7 +36,7 @@ describe('reading the database from a page', () => {
     tree.tab('n', 'named');
     tree.window('noted', { archivedAt: 3 });
     tree.tab('t', 'noted', { note: 'read later' });
-    expect(countArchived([...tree.nodes.values()], 'main')).toBe(1);
+    expect(countArchived([...tree.nodes.values()], listId('main'))).toBe(1);
   });
 
   it('reads what the background saved, and closes the database again', async () => {
@@ -49,7 +49,7 @@ describe('reading the database from a page', () => {
     await store.save(tree.takeChanges());
     store.close();
     expect((await readSavedNodes('test-read')).map((n) => n.id).sort()).toEqual(['root', 'w']);
-    expect(await archivedInList('main', 'test-read')).toBe(1);
+    expect(await archivedInList(listId('main'), 'test-read')).toBe(1);
   });
 
   it('a database it cannot read gives no count of archived windows, not none', async () => {
@@ -62,6 +62,6 @@ describe('reading the database from a page', () => {
       };
       request.onerror = () => reject(request.error);
     });
-    await expect(archivedInList('main', 'test-read-newer')).rejects.toThrow();
+    await expect(archivedInList(listId('main'), 'test-read-newer')).rejects.toThrow();
   });
 });

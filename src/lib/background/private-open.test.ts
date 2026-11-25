@@ -10,10 +10,11 @@ import { browser, type Browser } from 'wxt/browser';
 import { listOf, type ListInfo } from '../tree/lists';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
 import { testBackground } from './test-background';
+import { listId } from '../tree/test-tree';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
 
-const SECRET: ListId = 'secret';
+const SECRET: ListId = listId('secret');
 const MARKER = 'secretMARKER';
 const LISTS: ListInfo[] = [
   { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
@@ -277,7 +278,7 @@ describe('a private list read only on this device', () => {
       .nodes.filter((node): node is TabNode => node.type === 'tab')
       .map(({ url, title }) => ({ url, title }));
 
-  const normalList: ListInfo = { id: 'other', name: 'Other', archiveSize: 50 };
+  const normalList: ListInfo = { id: listId('other'), name: 'Other', archiveSize: 50 };
 
   for (const [name, list] of [
     ['that opens privately', LISTS[1]!],
@@ -317,7 +318,7 @@ describe('a private list read only on this device', () => {
   }
 
   it('a normal list read only opens as before: in normal windows, unsafe ones as placeholders', async () => {
-    const t = await readOnly([LISTS[0]!, normalList], 'other');
+    const t = await readOnly([LISTS[0]!, normalList], listId('other'));
     const fake = fakeChrome(t);
     const create = vi.mocked(browser.windows.create);
     const tabs = tabsOf(t);
@@ -336,7 +337,7 @@ describe('a private list read only on this device', () => {
   });
 
   it('copying a normal list read only still works', async () => {
-    const t = await readOnly([LISTS[0]!, normalList], 'other');
+    const t = await readOnly([LISTS[0]!, normalList], listId('other'));
     await t.fromView({ type: 'remote-copy', machineId: 'list:other', nodeIds: ['w'] });
     expect(JSON.stringify([...t.state.sync.tree.all()])).toContain(MARKER);
   });

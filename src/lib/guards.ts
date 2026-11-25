@@ -19,7 +19,7 @@ import type { ListMeta } from './lists/registry';
 import type { SnapshotFile } from './lists/replica';
 import type { SealedContent } from './lists/sealed-backup';
 import type { SealedBox } from './sync/format';
-import { isListId, type TreeNode } from './tree/types';
+import { isListId, type ListId, type TreeNode } from './tree/types';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -53,7 +53,7 @@ export function isDeviceId(value: unknown): value is string {
   return isListId(value);
 }
 
-const isListIds = (value: unknown): value is string[] =>
+const isListIds = (value: unknown): value is ListId[] =>
   Array.isArray(value) && value.length <= MAX_BACKUP_NODES && value.every(isListId);
 
 /**

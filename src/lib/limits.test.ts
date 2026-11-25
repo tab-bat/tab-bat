@@ -29,6 +29,7 @@ import { decodeShareCode } from './tree/share-code';
 import { deepChainNodes } from './test/hostile';
 import { gzipText, toBase64 } from './sync/format';
 import type { TreeNode } from './tree/types';
+import { listId } from './tree/test-tree';
 
 /** How long a call took, in milliseconds. */
 async function timed(run: () => unknown): Promise<number> {
@@ -275,19 +276,19 @@ describe('numbers and names from outside', () => {
         '..': ['0000000001.json'],
       }),
     );
-    const { packs, cursor } = await log.read('work', {});
+    const { packs, cursor } = await log.read(listId('work'), {});
     expect(packs.map((pack) => `${pack.member}/${pack.seq}`).sort()).toEqual([
       '__proto__x/1',
       'dev/1',
     ]);
     expect(Object.hasOwn(cursor, 'constructor')).toBe(false);
-    expect(await log.lastSeq('work', 'dev')).toBe(1);
+    expect(await log.lastSeq(listId('work'), 'dev')).toBe(1);
   });
 
   it('the highest of very many pack numbers, without a spread', async () => {
     const names = Array.from({ length: 200_000 }, (_, i) => `${i + 1}.json`);
     const log = new FileLog(place({ dev: names }));
-    expect(await log.lastSeq('work', 'dev')).toBe(200_000);
+    expect(await log.lastSeq(listId('work'), 'dev')).toBe(200_000);
   });
 
   it('a server whose pages do not move on ends the read', async () => {
@@ -298,7 +299,7 @@ describe('numbers and names from outside', () => {
         return { events: [{ pos: 3, member: 'dev', seq: 1, data: 'x' }], last: 1000 };
       },
     } as unknown as ServerEvents;
-    const { packs, cursor } = await new ServerLog(server).read('work', { '@pos': 2 });
+    const { packs, cursor } = await new ServerLog(server).read(listId('work'), { '@pos': 2 });
     expect(pages).toBeLessThan(5);
     expect(packs.length).toBeLessThan(5);
     expect(cursor['@pos']).toBe(3);

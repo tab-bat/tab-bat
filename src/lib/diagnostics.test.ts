@@ -6,7 +6,8 @@ import {
   describeTree,
   DiagnosticLog,
 } from './diagnostics';
-import type { TreeNode } from './tree/types';
+import type { TreeNode, ListId } from './tree/types';
+import { listId } from './tree/test-tree';
 
 /** Markers that must never reach the log: titles, addresses, notes, names. */
 const SECRET = 'GEHEIM-MARKE';
@@ -167,7 +168,7 @@ describe('the tree part of the diagnostics file', () => {
     pinned: false,
     active: false,
   });
-  const win = (id: string, children: string[], listId?: string): TreeNode => ({
+  const win = (id: string, children: string[], listId?: ListId): TreeNode => ({
     id,
     type: 'window',
     parentId: 'root',
@@ -188,7 +189,7 @@ describe('the tree part of the diagnostics file', () => {
     tab('a', 'w1', URL),
     tab('b', 'w1', `${URL}/other`),
     tab('c', 'w1', URL),
-    win('sealed', ['s1'], 'secret-list'),
+    win('sealed', ['s1'], listId('secret-list')),
     tab('s1', 'sealed', `https://sealed.example/${SECRET}`),
   ];
   const isSealed = (node: TreeNode) => node.id === 'sealed' || node.id === 's1';

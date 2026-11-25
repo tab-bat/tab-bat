@@ -30,6 +30,7 @@ import { MemoryStore } from '../lists/event-log';
 import { MAX_AHEAD_MS } from '../limits';
 import { applyEvents, type RoomEvent, type RoomState } from '../shared/crdt';
 import { listOf } from '../tree/lists';
+import { listId } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
 import { isOpen, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 
@@ -95,7 +96,7 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
 /** A list id as the sync takes it, for the list all devices share. */
-export const SHARED_LIST: ListId = '0a0b0c0d-1111-2222-3333-444455556666';
+export const SHARED_LIST = listId('0a0b0c0d-1111-2222-3333-444455556666');
 
 export interface Device {
   readonly name: string;
@@ -276,10 +277,10 @@ export class World {
     const id = `own-${device.name}`;
     if (!device.tree.get(id)) {
       device.tree.insert(
-        { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: id },
+        { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: listId(id) },
         ROOT_ID,
       );
-      this.ledger.made.set(id, { list: id, by: device.name });
+      this.ledger.made.set(id, { list: listId(id), by: device.name });
     }
     return id;
   }
@@ -378,7 +379,7 @@ export class World {
         },
         window,
       );
-      this.ledger.made.set(id, { list: window, by: device.name });
+      this.ledger.made.set(id, { list: listId(window), by: device.name });
       say(`own tab ${id}`);
     }
   }

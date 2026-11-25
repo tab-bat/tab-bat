@@ -3,7 +3,8 @@ import { createBackup, importBackup } from '../backup';
 import { TreeSync, type BrowserWindow } from './sync';
 import { listPrivacy } from './private-list';
 import { Tree } from './tree';
-import { ROOT_ID, type TabNode, type WindowNode } from './types';
+import { ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
+import { listId } from './test-tree';
 
 let counter = 0;
 const newSync = () => new TreeSync(Tree.empty(), { newId: () => `n${++counter}`, now: () => 0 });
@@ -212,14 +213,14 @@ describe('saved windows taking over open ones', () => {
 
   describe('never across a private list', () => {
     /** Lists: "main" and "work" normal, "secret" a private list that opens normally. */
-    const withLists = (newWindows: string) =>
+    const withLists = (newWindows: ListId) =>
       new TreeSync(Tree.empty(), {
         newId: () => `n${++counter}`,
         now: () => 0,
         listForNewWindow: () => newWindows,
-        privacy: listPrivacy(() => [{ id: 'secret', name: 'Secret', private: true }]),
+        privacy: listPrivacy(() => [{ id: listId('secret'), name: 'Secret', private: true }]),
       });
-    const importInto = (sync: TreeSync, list: string) =>
+    const importInto = (sync: TreeSync, list: ListId) =>
       importBackup(
         sync.tree,
         exported(),
@@ -228,10 +229,10 @@ describe('saved windows taking over open ones', () => {
       );
 
     it("a saved window in a normal list does not take a private list's open window", () => {
-      const sync = withLists('secret');
+      const sync = withLists(listId('secret'));
       sync.reconcile([win(5, ['a', 'b', 'c'])]);
 
-      const added = importInto(sync, 'main');
+      const added = importInto(sync, listId('main'));
 
       expect(sync.adoptOpenWindows(added.windowIds, added.wasOpen)).toBe(0);
       expect(sync.adoptOpenWindows(added.windowIds, new Set(), { loose: true })).toBe(0);
@@ -248,22 +249,22 @@ describe('saved windows taking over open ones', () => {
     });
 
     it("a private list's saved window does not take a normal list's open window", () => {
-      const sync = withLists('main');
+      const sync = withLists(listId('main'));
       sync.reconcile([win(5, ['a', 'b', 'c'])]);
 
-      const added = importInto(sync, 'secret');
+      const added = importInto(sync, listId('secret'));
 
       expect(sync.adoptOpenWindows(added.windowIds, added.wasOpen)).toBe(0);
     });
 
     it('still links within the same private list, and between normal lists', () => {
-      const own = withLists('secret');
+      const own = withLists(listId('secret'));
       own.reconcile([win(5, ['a', 'b', 'c'])]);
-      expect(own.adoptOpenWindows(importInto(own, 'secret').windowIds)).toBe(1);
+      expect(own.adoptOpenWindows(importInto(own, listId('secret')).windowIds)).toBe(1);
 
-      const normal = withLists('main');
+      const normal = withLists(listId('main'));
       normal.reconcile([win(5, ['a', 'b', 'c'])]);
-      expect(normal.adoptOpenWindows(importInto(normal, 'work').windowIds)).toBe(1);
+      expect(normal.adoptOpenWindows(importInto(normal, listId('work')).windowIds)).toBe(1);
     });
   });
 

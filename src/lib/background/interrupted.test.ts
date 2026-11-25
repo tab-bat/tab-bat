@@ -23,12 +23,13 @@ import {
   writes,
   type Persisted,
 } from './test-background';
+import { listId } from '../tree/test-tree';
 
 type Bg = Awaited<ReturnType<typeof testBackground>>;
 
-const HOME = 'home';
-const TRIP = 'trip';
-const SECRET = 'secret';
+const HOME = listId('home');
+const TRIP = listId('trip');
+const SECRET = listId('secret');
 
 /** Two devices sharing a storage location; A is the one interrupted. */
 interface World {
@@ -142,8 +143,8 @@ async function world(scenario: Scenario): Promise<World> {
   const place = countedPlace();
   const aKept = persisted('interrupted-a', scenario.lists);
   aKept.defaultList = scenario.lists[0]!.id;
-  const bKept = persisted('interrupted-b', [{ id: 'b-own', name: 'Own', archiveSize: 50 }]);
-  bKept.defaultList = 'b-own';
+  const bKept = persisted('interrupted-b', [{ id: listId('b-own'), name: 'Own', archiveSize: 50 }]);
+  bKept.defaultList = listId('b-own');
   const errors: unknown[] = [];
   const startA = () =>
     testBackground({

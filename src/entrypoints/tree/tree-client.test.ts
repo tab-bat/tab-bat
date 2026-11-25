@@ -11,6 +11,7 @@ import { t } from '@/lib/i18n';
 import { TestTree } from '@/lib/tree/test-tree';
 import { PRIVATE_LIST } from '@/lib/tree/types';
 import { TreeClient } from './tree-client.svelte';
+import { listId } from '../../lib/tree/test-tree';
 
 /** The background's end of the connection: what the view sent, and a way to answer. */
 function fakePort() {
@@ -116,15 +117,15 @@ describe('TreeClient', () => {
   it('names how private each kind of list is, and nothing for a normal list', () => {
     const { client } = connectedView();
     client.lists = [
-      { id: 'main', name: 'Main' },
-      { id: 'sealed', name: 'Sealed', private: true },
-      { id: 'opens', name: 'Opens', private: true, openPrivately: true },
+      { id: listId('main'), name: 'Main' },
+      { id: listId('sealed'), name: 'Sealed', private: true },
+      { id: listId('opens'), name: 'Opens', private: true, openPrivately: true },
     ];
     expect(client.privacyOf(PRIVATE_LIST)).toBe(t.tree.privateWindowsHint);
-    expect(client.privacyOf('sealed')).toBe(t.tree.privateListHint);
-    expect(client.privacyOf('opens')).toBe(t.tree.privateListOpensHint);
-    expect(client.privacyOf('main')).toBeUndefined();
-    expect(client.opensPrivately('opens')).toBe(true);
-    expect(client.opensPrivately('sealed')).toBe(false);
+    expect(client.privacyOf(listId('sealed'))).toBe(t.tree.privateListHint);
+    expect(client.privacyOf(listId('opens'))).toBe(t.tree.privateListOpensHint);
+    expect(client.privacyOf(listId('main'))).toBeUndefined();
+    expect(client.opensPrivately(listId('opens'))).toBe(true);
+    expect(client.opensPrivately(listId('sealed'))).toBe(false);
   });
 });

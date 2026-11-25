@@ -24,8 +24,9 @@ import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
+import { listId } from '../tree/test-tree';
 
-const SECRET = 'list-secret';
+const SECRET = listId('list-secret');
 let run = 0;
 
 /** A window in a list, open (with a browser window) or saved, with one tab. */
@@ -210,9 +211,9 @@ describe('lists controller: private windows never into a normal list', () => {
   });
 
   it('unloading a normal list moves its open windows to the default list', async () => {
-    const t = await setup([...lists, { id: 'work', name: 'Work', archiveSize: 50 }]);
-    await t.step(async () => addWindow(t.sync().tree, 'work-open', 'work', 7));
-    t.ctl.statusChanged({ work: 'unloaded' });
+    const t = await setup([...lists, { id: listId('work'), name: 'Work', archiveSize: 50 }]);
+    await t.step(async () => addWindow(t.sync().tree, 'work-open', listId('work'), 7));
+    t.ctl.statusChanged({ [listId('work')]: 'unloaded' });
     await t.settle();
     expect(t.closed).toEqual([]);
     expect(listOfNode(t.sync(), 'work-open')).toBe(MAIN_LIST);
@@ -249,12 +250,12 @@ describe('lists controller: private windows never into a normal list', () => {
   });
 
   it('deleting a normal list moves its open windows to the default list and drops the rest', async () => {
-    const t = await setup([...lists, { id: 'work', name: 'Work', archiveSize: 50 }]);
+    const t = await setup([...lists, { id: listId('work'), name: 'Work', archiveSize: 50 }]);
     await t.step(async () => {
-      addWindow(t.sync().tree, 'work-open', 'work', 7);
-      addWindow(t.sync().tree, 'work-saved', 'work', null);
+      addWindow(t.sync().tree, 'work-open', listId('work'), 7);
+      addWindow(t.sync().tree, 'work-saved', listId('work'), null);
     });
-    await t.step(() => t.ctl.deleteList('work'));
+    await t.step(() => t.ctl.deleteList(listId('work')));
     expect(listOfNode(t.sync(), 'work-open')).toBe(MAIN_LIST);
     expect(t.sync().tree.get('work-saved')).toBeUndefined();
     // A backup first, kept: no data loss without a way back.
@@ -264,17 +265,17 @@ describe('lists controller: private windows never into a normal list', () => {
   });
 
   it('deleting or unloading a normal list puts its open windows into the default list, also a private one', async () => {
-    const vault: ListInfo = { id: 'vault', name: 'Vault', private: true, archiveSize: 50 };
-    const work = (id: string): ListInfo => ({ id, name: id, archiveSize: 50 });
-    const t = await setup([...lists, vault, work('work'), work('play')]);
-    t.ctl.defaultList = 'vault';
+    const vault: ListInfo = { id: listId('vault'), name: 'Vault', private: true, archiveSize: 50 };
+    const work = (id: ListId): ListInfo => ({ id, name: id, archiveSize: 50 });
+    const t = await setup([...lists, vault, work(listId('work')), work(listId('play'))]);
+    t.ctl.defaultList = listId('vault');
     await t.step(async () => {
-      addWindow(t.sync().tree, 'work-open', 'work', 6);
-      addWindow(t.sync().tree, 'play-open', 'play', 7);
+      addWindow(t.sync().tree, 'work-open', listId('work'), 6);
+      addWindow(t.sync().tree, 'play-open', listId('play'), 7);
     });
-    await t.step(() => t.ctl.deleteList('work'));
+    await t.step(() => t.ctl.deleteList(listId('work')));
     expect(listOfNode(t.sync(), 'work-open')).toBe('vault');
-    await t.step(() => t.ctl.setStatus('play', 'unloaded'));
+    await t.step(() => t.ctl.setStatus(listId('play'), 'unloaded'));
     await t.step(() => t.ctl.applyListStatus());
     expect(listOfNode(t.sync(), 'play-open')).toBe('vault');
     expect((await t.stored()).get('play-open')?.listId).toBe('vault');
@@ -282,13 +283,13 @@ describe('lists controller: private windows never into a normal list', () => {
   });
 
   it('taking the open windows into a new list leaves private windows and private lists', async () => {
-    const t = await setup([...lists, { id: 'new', name: 'New', archiveSize: 50 }]);
+    const t = await setup([...lists, { id: listId('new'), name: 'New', archiveSize: 50 }]);
     await t.step(async () => {
       addWindow(t.sync().tree, 'incognito', PRIVATE_LIST, 4);
       addWindow(t.sync().tree, 'secret-open', SECRET, 5);
       addWindow(t.sync().tree, 'mine', MAIN_LIST, 6);
     });
-    await t.step(async () => t.ctl.takeOpen('new'));
+    await t.step(async () => t.ctl.takeOpen(listId('new')));
     expect(listOfNode(t.sync(), 'mine')).toBe('new');
     expect(listOfNode(t.sync(), 'incognito')).toBe(PRIVATE_LIST);
     expect(listOfNode(t.sync(), 'secret-open')).toBe(SECRET);
@@ -354,18 +355,18 @@ describe('lists controller: private windows never into a normal list', () => {
 describe('lists controller: the lists written only by the background', () => {
   const two: ListInfo[] = [
     { id: MAIN_LIST, name: 'Main', archiveSize: 50, updatedAt: 1 },
-    { id: 'other', name: 'Other', archiveSize: 50, updatedAt: 1 },
+    { id: listId('other'), name: 'Other', archiveSize: 50, updatedAt: 1 },
   ];
 
   it('an edit from the settings page keeps a list that arrived after the page read the lists', async () => {
     const t = await setup(two);
     // A list arrives from elsewhere; the page still shows only the two before.
-    const arrived: ListInfo = { id: 'arrived', name: 'From elsewhere', updatedAt: 5 };
+    const arrived: ListInfo = { id: listId('arrived'), name: 'From elsewhere', updatedAt: 5 };
     await t.ctl.editLists((now) => [...now, arrived]);
     await t.settle();
     const reply = await t.ctl.handleMessage({
       type: 'lists-edit',
-      edit: { kind: 'rename', listId: 'other', name: 'Renamed' },
+      edit: { kind: 'rename', listId: listId('other'), name: 'Renamed' },
     });
     expect(reply.ok).toBe(true);
     await t.settle();
@@ -379,8 +380,11 @@ describe('lists controller: the lists written only by the background', () => {
   it('"keep (for all devices)" is newer than the deletion, also from a clock that is ahead', async () => {
     const t = await setup(two);
     const deletedAt = Date.now() + 24 * 60 * 60 * 1000;
-    await listDeletionAsksSetting.setValue([{ listId: 'other', deletedAt }]);
-    const reply = await t.ctl.handleMessage({ type: 'lists-keep-deleted', listId: 'other' });
+    await listDeletionAsksSetting.setValue([{ listId: listId('other'), deletedAt }]);
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-keep-deleted',
+      listId: listId('other'),
+    });
     expect(reply.ok).toBe(true);
     const kept = t.ctl.lists.find((l) => l.id === 'other')!;
     expect(kept.updatedAt).toBeGreaterThan(deletedAt);
@@ -391,10 +395,10 @@ describe('lists controller: the lists written only by the background', () => {
 describe('lists controller: changes made on the lists as they are, not as read before an await', () => {
   const two: ListInfo[] = [
     { id: MAIN_LIST, name: 'Main', archiveSize: 50, updatedAt: 1 },
-    { id: 'other', name: 'Other', archiveSize: 50, updatedAt: 1 },
+    { id: listId('other'), name: 'Other', archiveSize: 50, updatedAt: 1 },
   ];
   const arrived: ListInfo = {
-    id: 'arrived',
+    id: listId('arrived'),
     name: 'From elsewhere',
     archiveSize: 50,
     updatedAt: 5,
@@ -412,7 +416,7 @@ describe('lists controller: changes made on the lists as they are, not as read b
   it('a list that arrives while a deletion takes its backup stays', async () => {
     const t = await setup(two);
     duringBackup(t, () => t.ctl.editLists((now) => [...now, arrived]));
-    await t.step(() => t.ctl.deleteList('other'));
+    await t.step(() => t.ctl.deleteList(listId('other')));
     expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'arrived']);
     expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'arrived']);
   });
@@ -433,7 +437,7 @@ describe('lists controller: changes made on the lists as they are, not as read b
       );
       return save(id, key);
     });
-    await t.step(() => t.ctl.makePrivate('other', true));
+    await t.step(() => t.ctl.makePrivate(listId('other'), true));
     expect(t.values.lists.find((l) => l.id === 'other')).toMatchObject({
       name: 'Renamed',
       private: true,
@@ -445,7 +449,7 @@ describe('lists controller: changes made on the lists as they are, not as read b
     duringBackup(t, () => t.ctl.editLists((now) => [...now, arrived]));
     const reply = await t.ctl.handleMessage({
       type: 'lists-edit',
-      edit: { kind: 'archive', listId: 'other', size: 10 },
+      edit: { kind: 'archive', listId: listId('other'), size: 10 },
     });
     expect(reply.ok).toBe(true);
     await t.settle();
@@ -709,7 +713,7 @@ describe('lists controller: the copy taken along when leaving', () => {
 describe('lists controller: a deletion that stops half way', () => {
   const lists: ListInfo[] = [
     { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
-    { id: 'work', name: 'Work', archiveSize: 50 },
+    { id: listId('work'), name: 'Work', archiveSize: 50 },
   ];
 
   /** A controller started anew on what `t` stored, with the settings as they are now. */
@@ -763,10 +767,10 @@ describe('lists controller: a deletion that stops half way', () => {
 
   it('the entries leave the tree marked, before the lists change', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     // The lists' write fails: the deletion is saved as begun, the list gone here.
     t.values.failLists = true;
-    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('quota');
+    await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('quota');
     expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
     expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'work']);
     expect(t.sync().tree.get('work-saved')).toBeUndefined();
@@ -788,9 +792,9 @@ describe('lists controller: a deletion that stops half way', () => {
   it('a later write of the lists leaves out a list being deleted', async () => {
     const t = await setup(lists);
     t.values.reportLists = false;
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
-    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('blocked');
+    await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('blocked');
     // Written back as stored before, the list in it: it stays out.
     t.values.lists = [...t.values.lists, lists[1]!];
     await t.ctl.editLists((now) => now.map((l) => (l.id === MAIN_LIST ? { ...l, name: 'M' } : l)));
@@ -802,9 +806,9 @@ describe('lists controller: a deletion that stops half way', () => {
 
   it('a start that cannot finish it keeps the list gone here and tries again', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
-    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('blocked');
+    await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('blocked');
     t.values.lists = [...t.values.lists, lists[1]!];
     vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
     const first = await restart(t);
@@ -817,9 +821,9 @@ describe('lists controller: a deletion that stops half way', () => {
 
   it('a start whose write of the lists fails holds the list gone all the same', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     t.values.failLists = true;
-    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('quota');
+    await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('quota');
     // The start cannot write the lists either: the list is not taken back for that.
     t.values.failLists = true;
     const { ctl, logged } = await restart(t);
@@ -830,31 +834,34 @@ describe('lists controller: a deletion that stops half way', () => {
 
   it('a deletion the start finishes is never among the lists, not even while it starts', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     t.values.failLists = true;
-    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('quota');
+    await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('quota');
     const seen: string[][] = [];
     await restart(t, (ctl) => seen.push(ctl.lists.map((l) => l.id)));
     expect(seen).toEqual([[MAIN_LIST]]);
   });
 
   it('a marked list that is the only one left stays, with its entries', async () => {
-    const t = await setup([{ id: 'work', name: 'Work', archiveSize: 50 }]);
-    await t.store.editParked({ listId: 'work', top: ['w'], nodes: [], deleting: true }, undefined);
+    const t = await setup([{ id: listId('work'), name: 'Work', archiveSize: 50 }]);
+    await t.store.editParked(
+      { listId: listId('work'), top: ['w'], nodes: [], deleting: true },
+      undefined,
+    );
     const { ctl } = await restart(t);
     expect(ctl.lists.map((l) => l.id)).toEqual(['work']);
-    expect(ctl.parked.get('work')).toEqual({ listId: 'work', top: ['w'], nodes: [] });
+    expect(ctl.parked.get(listId('work'))).toEqual({ listId: 'work', top: ['w'], nodes: [] });
     expect(await t.store.loadParked()).toEqual([{ listId: 'work', top: ['w'], nodes: [] }]);
   });
 
   it('a failed first write leaves the list as it was, its open windows in it', async () => {
     const t = await setup(lists);
     await t.step(async () => {
-      addWindow(t.sync().tree, 'work-open', 'work', 5);
-      addWindow(t.sync().tree, 'work-saved', 'work', null);
+      addWindow(t.sync().tree, 'work-open', listId('work'), 5);
+      addWindow(t.sync().tree, 'work-saved', listId('work'), null);
     });
     vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
-    await expect(t.step(() => t.ctl.deleteList('work'))).rejects.toThrow('blocked');
+    await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('blocked');
     await t.settle();
     expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'work']);
     expect(listOfNode(t.sync(), 'work-open')).toBe('work');
@@ -869,21 +876,21 @@ describe('lists controller: a deletion that stops half way', () => {
 describe('lists controller: a failed write of a list going in or out of the tree', () => {
   const lists: ListInfo[] = [
     { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
-    { id: 'work', name: 'Work', archiveSize: 50 },
+    { id: listId('work'), name: 'Work', archiveSize: 50 },
   ];
 
   it('unloading: the list stays in the tree and the database, said, and goes with the next try', async () => {
     const t = await setup(lists);
     await t.step(async () => {
-      addWindow(t.sync().tree, 'work-saved', 'work', null);
+      addWindow(t.sync().tree, 'work-saved', listId('work'), null);
       addWindow(t.sync().tree, 'mine', MAIN_LIST, null);
     });
     vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
-    t.values.status = { work: 'unloaded' };
+    t.values.status = { [listId('work')]: 'unloaded' };
     t.ctl.statusChanged(t.values.status);
     await t.settle();
     // Not parked in memory only: in the tree as in the database.
-    expect(t.ctl.parked.has('work')).toBe(false);
+    expect(t.ctl.parked.has(listId('work'))).toBe(false);
     expect(t.sync().tree.get('work-saved')).toBeDefined();
     expect(await t.store.loadParked()).toEqual([]);
     expect((await t.stored()).has('work-saved')).toBe(true);
@@ -891,22 +898,22 @@ describe('lists controller: a failed write of a list going in or out of the tree
     // Tried again: parked, out of the nodes, nothing lost.
     t.ctl.statusChanged({ ...t.values.status });
     await t.settle();
-    expect(t.ctl.parked.has('work')).toBe(true);
+    expect(t.ctl.parked.has(listId('work'))).toBe(true);
     expect((await t.store.loadParked()).map((p) => p.listId)).toEqual(['work']);
     expect((await t.stored()).has('work-saved')).toBe(false);
   });
 
   it('loading: the list stays parked here as in the database', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
-    t.values.status = { work: 'unloaded' };
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
+    t.values.status = { [listId('work')]: 'unloaded' };
     t.ctl.statusChanged(t.values.status);
     await t.settle();
     vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
     t.values.status = {};
     t.ctl.statusChanged(t.values.status);
     await t.settle();
-    expect(t.ctl.parked.has('work')).toBe(true);
+    expect(t.ctl.parked.has(listId('work'))).toBe(true);
     expect(t.sync().tree.get('work-saved')).toBeUndefined();
     expect((await t.store.loadParked()).map((p) => p.listId)).toEqual(['work']);
     t.ctl.statusChanged({});
@@ -918,7 +925,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
 
   it('loading that fails: the list counts as not loaded, and a round sends nothing as deleted', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     const files = new MemoryStore();
     const log = new FileLog(files);
     const place: ListPlace = { id: 'folder', store: files, log };
@@ -953,7 +960,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
     };
     expect((await sent()).map((e) => e.node)).toContain('work-saved');
     // Unloaded, and switched on again before the next round; loading it fails.
-    t.values.status = { work: 'unloaded' };
+    t.values.status = { [listId('work')]: 'unloaded' };
     t.ctl.statusChanged(t.values.status);
     await t.settle();
     vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
@@ -961,26 +968,26 @@ describe('lists controller: a failed write of a list going in or out of the tree
     t.ctl.statusChanged(t.values.status);
     await t.settle();
     expect(t.sync().tree.get('work-saved')).toBeUndefined();
-    expect(t.ctl.statusOf('work')).not.toBe('active');
+    expect(t.ctl.statusOf(listId('work'))).not.toBe('active');
     await listSync.round([place], undefined, device);
     expect((await sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
     // Loaded with the next try: synced as before, still nothing deleted.
     t.ctl.statusChanged({});
     await t.settle();
-    expect(t.ctl.statusOf('work')).toBe('active');
+    expect(t.ctl.statusOf(listId('work'))).toBe('active');
     await listSync.round([place], undefined, device);
     expect((await sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
   });
 
   it('deleting a list that is not loaded takes a backup, also when the tree here is empty', async () => {
     const t = await setup(lists);
-    await t.step(async () => addWindow(t.sync().tree, 'work-saved', 'work', null));
-    t.values.status = { work: 'unloaded' };
+    await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
+    t.values.status = { [listId('work')]: 'unloaded' };
     t.ctl.statusChanged(t.values.status);
     await t.settle();
     expect(t.sync().tree.root.children).toEqual([]);
     const before = (await t.store.listBackups()).length;
-    await t.step(() => t.ctl.deleteList('work'));
+    await t.step(() => t.ctl.deleteList(listId('work')));
     const backups = await t.store.listBackups();
     expect(backups.length).toBe(before + 1);
     expect(JSON.stringify(await t.store.getBackup(backups[0]!.id))).toContain('work-saved');
@@ -1025,17 +1032,17 @@ describe('lists controller: list ids from a file, the settings or a storage loca
         nodes: [
           { id: ROOT_ID, type: 'root', parentId: null, children: ['w1', 'w2'] },
           window('w1', PRIVATE_LIST),
-          window('w2', '..'),
+          window('w2', listId('..')),
         ],
         lists: [
           { id: PRIVATE_LIST, name: 'Reading list' },
-          { id: '..', name: 'Up' },
+          { id: listId('..'), name: 'Up' },
         ],
       },
       'keep',
     );
     const first = into(PRIVATE_LIST);
-    const second = into('..');
+    const second = into(listId('..'));
     expect(isListId(first)).toBe(true);
     expect(isListId(second)).toBe(true);
     expect(first).not.toBe(second);

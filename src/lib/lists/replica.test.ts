@@ -35,7 +35,9 @@ import {
   type TabNode,
   type TreeNode,
   type WindowNode,
+  type ListId,
 } from '../tree/types';
+import { listId } from '../tree/test-tree';
 
 const plain: Seal = {
   seal: async (events: RoomEvent[]) => JSON.stringify(events),
@@ -63,9 +65,15 @@ class Device {
     readonly places: Place[],
     public seal: Seal = plain,
   ) {
-    this.record = newListRecord('s', name);
+    this.record = newListRecord(listId('s'), name);
     this.tree.insert(
-      { id: `own-${name}`, type: 'window', chromeWindowId: null, createdAt: 0, listId: 'own' },
+      {
+        id: `own-${name}`,
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: listId('own'),
+      },
       ROOT_ID,
     );
   }
@@ -107,13 +115,20 @@ describe('a list shared through a folder', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's', name: 'Holiday' },
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: listId('s'),
+        name: 'Holiday',
+      },
       ROOT_ID,
     );
     a.tree.insert(tab('t1', 'Hotel'), 'w');
     await a.round();
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(b.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
     expect(b.tree.get('own-a')).toBeUndefined();
     expect(b.tree.require('w').listId).toBe('s');
     // Both change at once: both changes arrive on both.
@@ -122,8 +137,10 @@ describe('a list shared through a folder', () => {
     await a.round();
     await b.round();
     await a.round();
-    expect(shape(listView(a.tree, 's'))).toEqual([['w', ['t1:Hotel by the lake', 't2:Train']]]);
-    expect(shape(listView(b.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(a.tree, listId('s')))).toEqual([
+      ['w', ['t1:Hotel by the lake', 't2:Train']],
+    ]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
     // Nothing more to send once they agree.
     const files = folder.files.size;
     await a.round();
@@ -140,7 +157,7 @@ describe('a list shared through a folder', () => {
     ];
     const a = new Device('a', both);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     for (let i = 0; i < 5; i++) {
@@ -151,10 +168,14 @@ describe('a list shared through a folder', () => {
     await a.round();
     const late = new Device('c', [{ id: 'two', log: new FileLog(two) }]);
     await late.round();
-    expect(shape(listView(late.tree, 's'))).toEqual([['w', ['t0:t0', 't1:t1', 't3:t3', 't4:t4']]]);
+    expect(shape(listView(late.tree, listId('s')))).toEqual([
+      ['w', ['t0:t0', 't1:t1', 't3:t3', 't4:t4']],
+    ]);
     const mixed = new Device('d', both);
     await mixed.round();
-    expect(shape(listView(mixed.tree, 's'))).toEqual(shape(listView(late.tree, 's')));
+    expect(shape(listView(mixed.tree, listId('s')))).toEqual(
+      shape(listView(late.tree, listId('s'))),
+    );
     expect(a.record.packs).toEqual([]);
   });
 });
@@ -163,7 +184,7 @@ describe('a pack is written once', () => {
   it('not known whether a pack is there: it is not written, and the push fails', async () => {
     const store = new MemoryStore();
     const log = new FileLog(store);
-    const list = '11111111-2222-3333-4444-555555555555';
+    const list = listId('11111111-2222-3333-4444-555555555555');
     await log.append(list, 'a', [{ seq: 1, data: 'first' }]);
     const path = `lists/${list}/events/a/0000000001.json`;
     const offline = Object.assign(Object.create(store) as MemoryStore, {
@@ -186,7 +207,7 @@ describe('a device that stopped before noting its pack', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     await a.round();
@@ -200,7 +221,7 @@ describe('a device that stopped before noting its pack', () => {
     a.tree.insert(tab('t2'), 'w');
     await a.round();
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
     // Pack 2 is still the one B read: nothing written over.
     expect([...folder.files].find(([p]) => p.endsWith('/events/a/0000000002.json'))![1]).toBe(
       second,
@@ -216,7 +237,7 @@ describe('a place left out of a round', () => {
     const folderPlace = { id: 'folder', log: new FileLog(folder) };
     const a = new Device('a', [serverPlace, folderPlace]);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     await a.round();
@@ -231,7 +252,7 @@ describe('a place left out of a round', () => {
     await a.round();
     const c = new Device('c', [{ id: 'folder', log: new FileLog(folder) }]);
     await c.round();
-    expect(shape(listView(c.tree, 's'))).toEqual([['w', ['t1:New']]]);
+    expect(shape(listView(c.tree, listId('s')))).toEqual([['w', ['t1:New']]]);
     expect(a.record.packs).toEqual([]);
   });
 
@@ -240,7 +261,7 @@ describe('a place left out of a round', () => {
     const two = new MemoryStore();
     const a = new Device('a', [{ id: 'one', log: new FileLog(one) }]);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     a.tree.insert(tab('t1'), 'w');
@@ -253,7 +274,7 @@ describe('a place left out of a round', () => {
     await a.round();
     const c = new Device('c', [{ id: 'two', log: new FileLog(two) }]);
     await c.round();
-    expect(shape(listView(c.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(c.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
   });
 });
 
@@ -263,7 +284,14 @@ describe('a place that lost everything', () => {
     const places = [{ id: 'folder', log: new FileLog(folder) }];
     const a = new Device('a', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's', name: 'Holiday' },
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: listId('s'),
+        name: 'Holiday',
+      },
       ROOT_ID,
     );
     a.tree.insert(tab('t1', 'Hotel'), 'w');
@@ -274,7 +302,7 @@ describe('a place that lost everything', () => {
     await a.round();
     const late = new Device('c', places);
     await late.round();
-    expect(shape(listView(late.tree, 's'))).toEqual([['w', ['t1:Hotel', 't2:Train']]]);
+    expect(shape(listView(late.tree, listId('s')))).toEqual([['w', ['t1:Hotel', 't2:Train']]]);
   });
 
   it('a server that starts counting again is read from the start', async () => {
@@ -308,7 +336,7 @@ describe('a place that lost everything', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     for (let i = 0; i < 3; i++) {
@@ -323,10 +351,10 @@ describe('a place that lost everything', () => {
     a.tree.insert(tab('new'), 'w');
     await a.round();
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(b.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
     const fresh = new Device('c', places);
     await fresh.round();
-    expect(shape(listView(fresh.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(fresh.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
   });
 });
 
@@ -338,7 +366,14 @@ describe('the same field changed on both devices', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's', name: 'Trip' },
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: listId('s'),
+        name: 'Trip',
+      },
       ROOT_ID,
     );
     a.tree.insert(tab('t1', 'Hotel'), 'w');
@@ -381,7 +416,7 @@ describe('the same field changed on both devices', () => {
     await a.round();
     await b.round();
     for (const device of [a, b]) {
-      expect(shape(listView(device.tree, 's'), 'w')).toEqual([['t2:Train', ['t1:Hotel']]]);
+      expect(shape(listView(device.tree, listId('s')), 'w')).toEqual([['t2:Train', ['t1:Hotel']]]);
     }
   });
 });
@@ -403,15 +438,15 @@ describe('a new key for a list', () => {
     const a = new Device('a', places, keyed('old'));
     const old = new Device('old', places, keyed('old'));
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     a.tree.insert(tab('t1'), 'w');
     await a.round();
     await old.round();
-    expect(listView(old.tree, 's').has('t1')).toBe(true);
+    expect(listView(old.tree, listId('s')).has('t1')).toBe(true);
 
-    await places[0]!.log.clear('s');
+    await places[0]!.log.clear(listId('s'));
     a.seal = keyed('new');
     await restart(a.record, a.seal);
     a.tree.insert(tab('t2'), 'w');
@@ -419,11 +454,11 @@ describe('a new key for a list', () => {
     expect([...store.files.keys()].some((k) => k.includes('/old/'))).toBe(false);
 
     await old.round();
-    expect(listView(old.tree, 's').has('t2')).toBe(false);
+    expect(listView(old.tree, listId('s')).has('t2')).toBe(false);
     const fresh = new Device('b', places, keyed('new'));
     await fresh.round();
-    expect(listView(fresh.tree, 's').has('t1')).toBe(true);
-    expect(listView(fresh.tree, 's').has('t2')).toBe(true);
+    expect(listView(fresh.tree, listId('s')).has('t1')).toBe(true);
+    expect(listView(fresh.tree, listId('s')).has('t2')).toBe(true);
   });
 });
 
@@ -504,7 +539,7 @@ describe('snapshots', () => {
     const places = [{ id: 'dav', log: new FileLog(store) }];
     const a = new Device('a', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     for (let i = 0; i < 5; i++) {
@@ -514,9 +549,9 @@ describe('snapshots', () => {
     await writeSnapshots(a.record, places, a.seal, 1);
     const count = () => [...store.files.keys()].filter((k) => k.includes('/events/')).length;
     const before = count();
-    await pruneCovered('s', places, ['a', 'old-device']);
+    await pruneCovered(listId('s'), places, ['a', 'old-device']);
     expect(count()).toBe(before);
-    await pruneCovered('s', places, ['a']);
+    await pruneCovered(listId('s'), places, ['a']);
     expect(count()).toBe(1);
   });
 });
@@ -528,7 +563,7 @@ describe('packs are read without gaps', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     return { folder, places, a, b };
@@ -546,10 +581,10 @@ describe('packs are read without gaps', () => {
     const whole = folder.files.get(path)!;
     folder.files.set(path, whole.slice(0, whole.length / 2));
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual(['w']);
+    expect(shape(listView(b.tree, listId('s')))).toEqual(['w']);
     folder.files.set(path, whole);
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1']]]);
   });
 
   it('a pack that arrives after a later one is not skipped', async () => {
@@ -566,7 +601,7 @@ describe('packs are read without gaps', () => {
     await b.round();
     folder.files.set(path, late);
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
   });
 
   it('a device back after events were tidied away gets them from the snapshots', async () => {
@@ -583,9 +618,9 @@ describe('packs are read without gaps', () => {
     }
     await writeSnapshots(a.record, places, plain, 10);
     await writeSnapshots(b.record, places, plain, 11);
-    await pruneCovered('s', places, ['a', 'b']);
+    await pruneCovered(listId('s'), places, ['a', 'b']);
     await x.round();
-    expect(shape(listView(x.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(x.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
   });
 });
 
@@ -601,7 +636,7 @@ describe('snapshots bound to their reach', () => {
     const places = [{ id: 'folder', log: new FileLog(folder) }];
     const a = new Device('a', places, sealed);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     for (let i = 0; i < 3; i++) {
@@ -613,13 +648,13 @@ describe('snapshots bound to their reach', () => {
     const file = JSON.parse(folder.files.get(path)!);
     // A place claims the snapshot reaches further than it does.
     folder.files.set(path, JSON.stringify({ ...file, cursor: { ...file.cursor, a: 999 } }));
-    await pruneCovered('s', places, ['a'], sealed);
+    await pruneCovered(listId('s'), places, ['a'], sealed);
     const events = [...folder.files.keys()].filter((p) => p.includes('/events/a/'));
     expect(events.length).toBe(3);
     // A new device does not start from it either, but reads all events.
     const c = new Device('c', places, sealed);
     await c.round();
-    expect(shape(listView(c.tree, 's'))).toEqual([['w', ['t0:t0', 't1:t1', 't2:t2']]]);
+    expect(shape(listView(c.tree, listId('s')))).toEqual([['w', ['t0:t0', 't1:t1', 't2:t2']]]);
   });
 });
 
@@ -646,7 +681,7 @@ describe('a place that fails stops only itself', () => {
     ];
     const a = new Device('a', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     const errors: string[] = [];
@@ -661,7 +696,7 @@ describe('a place that fails stops only itself', () => {
     await a.round();
     const c = new Device('c', [{ id: 'bad', log: new FileLog(bad) }]);
     await c.round();
-    expect(shape(listView(c.tree, 's'))).toEqual(['w']);
+    expect(shape(listView(c.tree, listId('s')))).toEqual(['w']);
   });
 });
 
@@ -674,7 +709,7 @@ describe('a whole-state pack after a gap brings its snapshot along (0.42.1)', ()
     const a = new Device('a', [placeOne, placeTwo]);
     const b = new Device('b', [{ id: 'two', log: new FileLog(two) }]);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     await a.round();
@@ -697,7 +732,7 @@ describe('a whole-state pack after a gap brings its snapshot along (0.42.1)', ()
       waiting.push(why.why),
     );
     exchange(b.record, b.tree, bClock, bPulled);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1']]]);
     // The gap was there, and the snapshot covered it at once.
     expect(waiting).toEqual(['gap']);
     const again: string[] = [];
@@ -713,7 +748,7 @@ describe('a removed device is not waited for', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     return { folder, places, a, b };
@@ -747,9 +782,9 @@ describe('a removed device is not waited for', () => {
     // Pack 2 never arrives (the device dropped it), and the device writes no snapshot.
     folder.files.delete(packOf('a', 2));
     expect(await read(b, new Set())).toEqual(['gap']);
-    expect(shape(listView(b.tree, 's'))).toEqual(['w']);
+    expect(shape(listView(b.tree, listId('s')))).toEqual(['w']);
     expect(await read(b, new Set(['a']))).toEqual([]);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t2:t2']]]);
     // Taken in, not claimed as read: the cursor stays at the hole.
     expect(b.record.cursors.folder!.a).toBe(1);
   });
@@ -765,7 +800,7 @@ describe('a removed device is not waited for', () => {
     folder.files.set(packOf('a', 2), 'not a pack');
     expect(await read(b, new Set())).toEqual(['unreadable']);
     expect(await read(b, new Set(['a']))).toEqual([]);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t2:t2']]]);
   });
 
   it('a reader behind a removed device fills the gap from a snapshot first', async () => {
@@ -781,12 +816,14 @@ describe('a removed device is not waited for', () => {
     }
     // C has read everything and tidies up on its own snapshot; B is behind (pack 1 only).
     await writeSnapshots(c.record, places, plain, 1);
-    await pruneCovered('s', places, ['c']);
+    await pruneCovered(listId('s'), places, ['c']);
     expect(folder.files.has(packOf('a', 2))).toBe(false);
     expect(folder.files.has(packOf('a', 5))).toBe(true);
     // A is removed: B still takes what the snapshot covers, not only the newest pack.
     expect(await read(b, new Set(['a']))).toEqual([]);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3', 't4:t4']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([
+      ['w', ['t1:t1', 't2:t2', 't3:t3', 't4:t4']],
+    ]);
     expect(b.record.cursors.folder!.a).toBe(5);
   });
 
@@ -803,13 +840,13 @@ describe('a removed device is not waited for', () => {
     for (const [path] of late) folder.files.delete(path!);
     expect(await read(b, new Set(['a']))).toEqual([]);
     // What came after the hole is in; the cursor waits at it, and so does the snapshot.
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t3:t3']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t3:t3']]]);
     expect(b.record.cursors.folder!.a).toBe(1);
     await writeSnapshots(b.record, places, plain, 1);
     expect(JSON.parse(folder.files.get('lists/s/snapshots/b.json')!).cursor.a).toBe(1);
     for (const [path, data] of late) folder.files.set(path!, data!);
     expect(await read(b, new Set(['a']))).toEqual([]);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3']]]);
     expect(b.record.cursors.folder!.a).toBe(4);
   });
 });
@@ -855,7 +892,7 @@ describe('tidying up keeps what not every device has read', () => {
     const b = new Device('b', places);
     const c = new Device('c', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     await a.round();
@@ -874,7 +911,7 @@ describe('tidying up keeps what not every device has read', () => {
     for (const device of [a, b, c]) {
       await writeSnapshots(device.record, places, device.seal, 1);
     }
-    await pruneCovered('s', places, ['a', 'b', 'c']);
+    await pruneCovered(listId('s'), places, ['a', 'b', 'c']);
     const left = [...folder.files.keys()]
       .filter((p) => p.includes('/events/a/'))
       .map((p) => Number(p.slice(-15, -5)))
@@ -882,7 +919,7 @@ describe('tidying up keeps what not every device has read', () => {
     // Packs 1 to 3 every device has; from 4 on C has not read them yet.
     expect(left).toEqual([4, 5, 6]);
     await c.round();
-    expect(shape(listView(c.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(c.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
   });
 });
 
@@ -906,7 +943,7 @@ describe('a pack stays until every place has it', () => {
     ];
     const a = new Device('a', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     const errors: string[] = [];
@@ -934,7 +971,7 @@ describe('a pack that waits is read again next time', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     await a.round();
@@ -952,11 +989,11 @@ describe('a pack that waits is read again next time', () => {
     const pulled = await pull(b.record, b.places, plain, clock, (_p, why) => waits.push(why.why));
     exchange(b.record, b.tree, clock, pulled);
     expect(waits).toEqual(['unreadable']);
-    expect(shape(listView(b.tree, 's'))).toEqual(['w']);
+    expect(shape(listView(b.tree, listId('s')))).toEqual(['w']);
     expect(b.record.cursors.server?.['@pos']).toBe(second.pos - 1);
     second.data = whole;
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
   });
 
   it('in a folder: the device does not count as read past it', async () => {
@@ -965,7 +1002,7 @@ describe('a pack that waits is read again next time', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     await a.round();
@@ -979,7 +1016,7 @@ describe('a pack that waits is read again next time', () => {
     expect(b.record.cursors.folder?.a).toBe(1);
     folder.files.set(path, whole);
     await b.round();
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1']]]);
   });
 });
 
@@ -990,7 +1027,7 @@ describe('deleted there, still open here', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     a.tree.insert(tab('t1'), 'w');
@@ -1022,7 +1059,7 @@ describe('deleted there, still open here', () => {
     expect(b.tree.get('w')).toBeUndefined();
     expect(b.record.pending).toEqual([]);
     await a.round();
-    expect(shape(listView(a.tree, 's'))).toEqual([]);
+    expect(shape(listView(a.tree, listId('s')))).toEqual([]);
   });
 
   it('brought back elsewhere while it waited: it stays, and no deletion goes out', async () => {
@@ -1034,7 +1071,7 @@ describe('deleted there, still open here', () => {
       Device,
     ];
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     a.tree.insert(tab('t1'), 'w');
@@ -1063,11 +1100,11 @@ describe('deleted there, still open here', () => {
     const a = new Device('a', places);
     const b = new Device('b', places);
     a.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     a.tree.insert(
-      { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
     a.tree.insert(tab('t1'), 'w');
@@ -1091,7 +1128,7 @@ describe('deleted there, still open here', () => {
       expect(device.tree.get('new')?.parentId).toBe('w');
       expect(device.tree.get('kept')?.parentId).toBe('w');
     }
-    expect(shape(listView(a.tree, 's'))).toEqual(shape(listView(b.tree, 's')));
+    expect(shape(listView(a.tree, listId('s')))).toEqual(shape(listView(b.tree, listId('s'))));
   });
 });
 
@@ -1100,7 +1137,7 @@ describe('no pack is passed over', () => {
     `lists/s/events/${member}/${String(seq).padStart(10, '0')}.json`;
   const withWindow = (device: Device) =>
     device.tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' },
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
       ROOT_ID,
     );
   /** One reading step at a given time, with what waits as `why:device@number`. */
@@ -1138,13 +1175,13 @@ describe('no pack is passed over', () => {
     const first = folder.files.get(packOf('b', 1))!;
     folder.files.delete(packOf('b', 1));
     expect(await read(a)).toEqual(['gap:b@1']);
-    expect(shape(listView(a.tree, 's'))).toEqual([]);
+    expect(shape(listView(a.tree, listId('s')))).toEqual([]);
     // A snapshot of A meanwhile does not claim B's packs.
     await writeSnapshots(a.record, places, plain, 1);
     expect(snapshotCursor(folder, 'a').b ?? 0).toBe(0);
     folder.files.set(packOf('b', 1), first);
     expect(await read(a)).toEqual([]);
-    expect(shape(listView(a.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(a.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
     expect(a.record.cursors.folder?.b).toBe(2);
   });
 
@@ -1166,12 +1203,12 @@ describe('no pack is passed over', () => {
     await a.round();
     await writeSnapshots(a.record, places, plain, 10);
     await writeSnapshots(n.record, places, plain, 11);
-    await pruneCovered('s', places, ['a', 'n']);
+    await pruneCovered(listId('s'), places, ['a', 'n']);
     expect([...folder.files.keys()].filter((p) => p.includes('/events/n/'))).toEqual([
       packOf('n', 3),
     ]);
     await x.round();
-    expect(shape(listView(x.tree, 's'))).toEqual(shape(listView(a.tree, 's')));
+    expect(shape(listView(x.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
     expect(x.record.cursors.folder?.n).toBe(3);
   });
 
@@ -1191,17 +1228,17 @@ describe('no pack is passed over', () => {
     // The record is gone (the list deleted here and kept elsewhere): a new one goes on with
     // the numbers, as the sync makes it.
     const again = new Device('a', places);
-    again.record.seq = await places[0]!.log.lastSeq('s', 'a');
+    again.record.seq = await places[0]!.log.lastSeq(listId('s'), 'a');
     again.record.ownBefore = again.record.seq;
     // Pack 3 cannot be read for now: it waits, and is not claimed by a snapshot.
     const third = folder.files.get(packOf('a', 3))!;
     folder.files.set(packOf('a', 3), 'not yet');
     await again.round();
-    expect(shape(listView(again.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(again.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
     expect(snapshotCursor(folder, 'a').a).toBe(2);
     folder.files.set(packOf('a', 3), third);
     await again.round();
-    expect(shape(listView(again.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3']]]);
+    expect(shape(listView(again.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2', 't3:t3']]]);
     expect(again.record.ownBefore).toBeUndefined();
   });
 
@@ -1229,7 +1266,7 @@ describe('no pack is passed over', () => {
       1,
     );
     await r.round();
-    expect(shape(listView(r.tree, 's'))).toEqual(shape(listView(x.tree, 's')));
+    expect(shape(listView(r.tree, listId('s')))).toEqual(shape(listView(x.tree, listId('s'))));
     expect(r.record.cursors.server?.x).toBe(5);
   });
 
@@ -1249,17 +1286,17 @@ describe('no pack is passed over', () => {
     folder.files.delete(packOf('a', 2));
     expect(await read(b, 0)).toEqual(['gap:a@2']);
     expect(await read(b, WAIT_AT_MOST_MS - 1)).toEqual(['gap:a@2']);
-    expect(shape(listView(b.tree, 's'))).toEqual(['w']);
+    expect(shape(listView(b.tree, listId('s')))).toEqual(['w']);
     // Waited long enough: pack 3 is taken in, still reported, the cursor stays at the gap.
     expect(await read(b, WAIT_AT_MOST_MS)).toEqual(['gap:a@2']);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t2:t2']]]);
     expect(b.record.cursors.folder?.a).toBe(1);
     await writeSnapshots(b.record, places, plain, 5);
     expect(snapshotCursor(folder, 'b').a).toBe(1);
     // The pack shows up after all: read, and nothing waits any more.
     folder.files.set(packOf('a', 2), lost);
     expect(await read(b, WAIT_AT_MOST_MS + 1)).toEqual([]);
-    expect(shape(listView(b.tree, 's'))).toEqual([['w', ['t1:t1', 't2:t2']]]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
     expect(b.record.cursors.folder?.a).toBe(3);
     expect(b.record.waitingSince).toBeUndefined();
   });
@@ -1267,10 +1304,10 @@ describe('no pack is passed over', () => {
 
 describe('an event naming an entry of another list', () => {
   /** A tree with a window and a tab in `list`, and a record of list "A" with `events`. */
-  const setupForeign = (list: string, events: RoomEvent[]) => {
+  const setupForeign = (list: ListId, events: RoomEvent[]) => {
     const tree = Tree.empty();
     tree.insert(
-      { id: 'mine', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'A' },
+      { id: 'mine', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('A') },
       ROOT_ID,
     );
     tree.insert(
@@ -1285,7 +1322,7 @@ describe('an event naming an entry of another list', () => {
       ROOT_ID,
     );
     tree.insert(tab('secrettab', 'secret'), 'secretwin');
-    const record = newListRecord('A', 'me');
+    const record = newListRecord(listId('A'), 'me');
     const clock = clockFor(record);
     // What list A agreed on so far: its own window.
     exchange(record, tree, clock, false);
@@ -1298,7 +1335,7 @@ describe('an event naming an entry of another list', () => {
   };
   const hlc = `${Date.now()}:0000:x`;
 
-  for (const list of ['L', PRIVATE_LIST]) {
+  for (const list of [listId('L'), PRIVATE_LIST]) {
     it(`leaves an entry of ${list === PRIVATE_LIST ? 'the private windows' : 'another list'} where it is and sends nothing of it`, () => {
       const { tree, record, before, result } = setupForeign(list, [
         {
@@ -1330,7 +1367,7 @@ describe('an event naming an entry of another list', () => {
   it('merging a list touches nothing outside it', () => {
     const tree = Tree.empty();
     tree.insert(
-      { id: 'other', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'L' },
+      { id: 'other', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('L') },
       ROOT_ID,
     );
     tree.insert(tab('t'), 'other');
@@ -1338,7 +1375,7 @@ describe('an event naming an entry of another list', () => {
     sub.insert({ id: 'other', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
     sub.insert(tab('t', 'changed'), 'other');
     const before = structuredClone([...tree.map.values()]);
-    mergeList(tree, 'A', sub);
+    mergeList(tree, listId('A'), sub);
     expect([...tree.map.values()]).toEqual(before);
   });
 });
@@ -1357,7 +1394,7 @@ describe('a time stamp far ahead of this device', () => {
     const places = [{ id: 'folder', log }];
     const now = Date.now();
     const later = `${now + 2 * MAX_AHEAD_MS}:0000:x`;
-    await log.append('s', 'x', [
+    await log.append(listId('s'), 'x', [
       {
         seq: 1,
         data: JSON.stringify([
@@ -1375,7 +1412,7 @@ describe('a time stamp far ahead of this device', () => {
     expect(clockFor(b.record).tick() < `${now + MAX_AHEAD_MS}`).toBe(true);
     // Held, it is in this device's snapshot: a device starting from it holds it too.
     await writeSnapshots(b.record, places, plain, 1);
-    const snapshot = (await log.readSnapshots('s')).find((file) => file.member === 'b')!;
+    const snapshot = (await log.readSnapshots(listId('s'))).find((file) => file.member === 'b')!;
     const inSnapshot = JSON.parse((JSON.parse(snapshot.data) as { data: string }).data);
     expect((inSnapshot as RoomEvent[]).some((event) => event.hlc === later)).toBe(true);
     // Its time comes: in the tree.
@@ -1395,7 +1432,7 @@ describe('a time stamp far ahead of this device', () => {
     const events = Array.from({ length: MAX_HELD_AHEAD + 5 }, (_, i) =>
       windowAt(`w${i}`, `${far + i}:0000:x`, 'Later'),
     );
-    await log.append('s', 'x', [{ seq: 1, data: JSON.stringify(events) }]);
+    await log.append(listId('s'), 'x', [{ seq: 1, data: JSON.stringify(events) }]);
     const b = new Device('b', places);
     await b.round();
     expect(b.record.ahead).toHaveLength(MAX_HELD_AHEAD);
@@ -1403,13 +1440,18 @@ describe('a time stamp far ahead of this device', () => {
 });
 
 describe('the first exchange and a list loaded again', () => {
-  const window = (id: string) =>
-    ({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId: 's' }) as const;
+  const window = (id: string) => ({
+    id,
+    type: 'window' as const,
+    chromeWindowId: null,
+    createdAt: 0,
+    listId: listId('s'),
+  });
 
   it('ends the fresh state of a record, and what changes here afterwards is sent', () => {
     const tree = Tree.empty();
     tree.insert(window('w'), ROOT_ID);
-    const record = newListRecord('s', 'a');
+    const record = newListRecord(listId('s'), 'a');
     const clock = clockFor(record);
     expect(record.fresh).toBe(true);
     exchange(record, tree, clock, false);
@@ -1424,7 +1466,7 @@ describe('the first exchange and a list loaded again', () => {
   const emptiedTree = () => {
     const tree = Tree.empty();
     tree.insert(window('w'), ROOT_ID);
-    const record = newListRecord('s', 'a');
+    const record = newListRecord(listId('s'), 'a');
     const clock = clockFor(record);
     exchange(record, tree, clock, false);
     // The list left this device (its entries gone), the record stayed in memory.

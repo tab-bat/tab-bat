@@ -12,6 +12,7 @@ import {
 } from './private-list';
 import { Tree } from './tree';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TabNode, type WindowNode } from './types';
+import { listId } from './test-tree';
 
 const tab = (id: string, url = `https://${id}`) => ({
   id,
@@ -27,7 +28,7 @@ function setup() {
   const tree = Tree.empty();
   const filter = new PrivateFilter();
   tree.insert(
-    { id: 'n', type: 'window', chromeWindowId: 1, createdAt: 0, listId: 'main' },
+    { id: 'n', type: 'window', chromeWindowId: 1, createdAt: 0, listId: listId('main') },
     ROOT_ID,
   );
   tree.insert(tab('nt'), 'n');
@@ -90,12 +91,12 @@ describe('the private list is never stored', () => {
 describe('opensPrivately', () => {
   it('the private windows, and private lists set so', () => {
     const lists = [
-      { id: 'a', name: 'A' },
-      { id: 'b', name: 'B', private: true },
-      { id: 'c', name: 'C', private: true, openPrivately: true },
-      { id: 'd', name: 'D', openPrivately: true },
+      { id: listId('a'), name: 'A' },
+      { id: listId('b'), name: 'B', private: true },
+      { id: listId('c'), name: 'C', private: true, openPrivately: true },
+      { id: listId('d'), name: 'D', openPrivately: true },
     ];
-    expect(['private', 'a', 'b', 'c', 'd'].map((id) => opensPrivately(lists, id))).toEqual([
+    expect(['private', 'a', 'b', 'c', 'd'].map((id) => opensPrivately(lists, listId(id)))).toEqual([
       true,
       false,
       false,
@@ -106,17 +107,20 @@ describe('opensPrivately', () => {
 });
 
 describe('lists that stop opening privately', () => {
-  const vault = { id: 'vault', name: 'Vault', private: true, openPrivately: true };
+  const vault = { id: listId('vault'), name: 'Vault', private: true, openPrivately: true };
   const main = { id: MAIN_LIST, name: 'Main' };
   const before = [main, vault];
 
   it('made public, or set to open in normal windows', () => {
-    expect(stoppedOpeningPrivately(before, [main, { id: 'vault', name: 'Vault' }])).toEqual([
-      'vault',
-    ]);
+    expect(stoppedOpeningPrivately(before, [main, { id: listId('vault'), name: 'Vault' }])).toEqual(
+      [listId('vault')],
+    );
     expect(
-      stoppedOpeningPrivately(before, [main, { id: 'vault', name: 'Vault', private: true }]),
-    ).toEqual(['vault']);
+      stoppedOpeningPrivately(before, [
+        main,
+        { id: listId('vault'), name: 'Vault', private: true },
+      ]),
+    ).toEqual([listId('vault')]);
   });
 
   it('not when it keeps opening privately, starts to, is gone, or never did', () => {
@@ -126,18 +130,20 @@ describe('lists that stop opening privately', () => {
     expect(stoppedOpeningPrivately(before, [main])).toEqual([]);
     expect(stoppedOpeningPrivately([], [])).toEqual([]);
     // The private windows themselves always open privately.
-    expect(stoppedOpeningPrivately(before, [...before, { id: 'private', name: '' }])).toEqual([]);
+    expect(
+      stoppedOpeningPrivately(before, [...before, { id: listId('private'), name: '' }]),
+    ).toEqual([]);
   });
 });
 
 describe('the three senses of private', () => {
   const lists: ListInfo[] = [
-    { id: 'a', name: 'A' },
-    { id: 'b', name: 'B', private: true },
-    { id: 'c', name: 'C', private: true, openPrivately: true },
-    { id: 'd', name: 'D', openPrivately: true },
+    { id: listId('a'), name: 'A' },
+    { id: listId('b'), name: 'B', private: true },
+    { id: listId('c'), name: 'C', private: true, openPrivately: true },
+    { id: listId('d'), name: 'D', openPrivately: true },
   ];
-  const ids = ['private', 'a', 'b', 'c', 'd', 'gone'];
+  const ids = ['private', 'a', 'b', 'c', 'd', 'gone'].map(listId);
 
   it('kept private: the private windows and every private list, opening privately or not', () => {
     expect(ids.map((id) => keptPrivate(lists, id))).toEqual([
@@ -161,11 +167,11 @@ describe('the three senses of private', () => {
   });
 
   it('asks the lists anew every time', () => {
-    let now: ListInfo[] = [{ id: 'a', name: 'A' }];
+    let now: ListInfo[] = [{ id: listId('a'), name: 'A' }];
     const privacy = listPrivacy(() => now);
-    expect(privacy.keptPrivate('a')).toBe(false);
-    now = [{ id: 'a', name: 'A', private: true }];
-    expect(privacy.keptPrivate('a')).toBe(true);
+    expect(privacy.keptPrivate(listId('a'))).toBe(false);
+    now = [{ id: listId('a'), name: 'A', private: true }];
+    expect(privacy.keptPrivate(listId('a'))).toBe(true);
   });
 });
 
@@ -173,13 +179,16 @@ describe('crossings: entries that changed between private and normal', () => {
   /** Main and work (normal), vault (private), the private windows; a window with a tab in each. */
   function fourLists() {
     const tree = Tree.empty();
-    for (const [id, listId] of [
+    for (const [id, list] of [
       ['m', MAIN_LIST],
-      ['v', 'vault'],
+      ['v', listId('vault')],
       ['p', PRIVATE_LIST],
-      ['w', 'work'],
+      ['w', listId('work')],
     ] as const) {
-      tree.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId }, ROOT_ID);
+      tree.insert(
+        { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: list },
+        ROOT_ID,
+      );
       tree.insert(tab(`${id}t`), id);
     }
     tree.takeChanges();
@@ -206,7 +215,7 @@ describe('crossings: entries that changed between private and normal', () => {
 
   it('not between two normal lists, two private ones, or within one', () => {
     const tree = fourLists();
-    tree.update('m', { listId: 'work' });
+    tree.update('m', { listId: listId('work') });
     tree.move('pt', 'v');
     tree.update<TabNode>('vt', { title: 'renamed' });
     expect(found(tree)).toEqual([]);
@@ -238,7 +247,7 @@ describe('putBack: a refused crossing goes back into its list', () => {
   function twoLists() {
     const tree = Tree.empty();
     tree.insert(
-      { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'vault' },
+      { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('vault') },
       ROOT_ID,
     );
     tree.insert(tab('a'), 'v');
@@ -297,7 +306,7 @@ describe('putBack: a refused crossing goes back into its list', () => {
   it('a window that went below another window goes back to the top level', () => {
     const tree = twoLists();
     tree.insert(
-      { id: 'n', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'vault' },
+      { id: 'n', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('vault') },
       ROOT_ID,
     );
     tree.takeChanges();
@@ -312,7 +321,7 @@ describe('putBack: a refused crossing goes back into its list', () => {
     tree.move('a', 'm');
     const pending = tree.pendingChanges();
     tree.move('a', 'v');
-    putBack(tree, [{ id: 'a', from: 'vault', to: MAIN_LIST }], pending.previous, rescue);
+    putBack(tree, [{ id: 'a', from: listId('vault'), to: MAIN_LIST }], pending.previous, rescue);
     expect(tree.get('a')?.parentId).toBe('v');
     expect(tree.get('found')).toBeUndefined();
   });

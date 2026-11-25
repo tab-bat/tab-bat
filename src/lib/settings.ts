@@ -7,7 +7,7 @@ import type { CustomColors, Theme } from './themes';
 import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
 import type { IncomingJoin, OutgoingJoin } from './background/list-join';
-import { MAIN_LIST, type ListId } from './tree/types';
+import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 
 export { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE };
 
@@ -505,7 +505,7 @@ export const listRequestsSetting = storage.defineItem<IncomingJoin[]>('local:lis
 
 /** Where new private windows go: the private windows (never stored), or a private list set to open privately. */
 export const defaultPrivateListSetting = storage.defineItem<ListId>('local:defaultPrivateList', {
-  fallback: 'private',
+  fallback: PRIVATE_LIST,
 });
 
 /** Moving between private and normal windows reloads them; asked about each time unless this is set. */

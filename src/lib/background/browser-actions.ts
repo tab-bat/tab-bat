@@ -34,6 +34,7 @@ import {
   type RestorePlan,
 } from '../tree/sync';
 import {
+  isListId,
   PRIVATE_LIST,
   type ListId,
   ROOT_ID,
@@ -1468,7 +1469,7 @@ export function createBrowserActions(bg: Background) {
    */
   function privateRemote(machineId: string): boolean {
     const listId = /^list:(.+)$/.exec(machineId)?.[1];
-    return listId !== undefined && listsCtl.keptPrivate(listId);
+    return isListId(listId) && listsCtl.keptPrivate(listId);
   }
 
   /**
@@ -1530,7 +1531,7 @@ export function createBrowserActions(bg: Background) {
 
   async function addFromBackup(
     load: () => BackupData | Promise<BackupData>,
-    target?: string,
+    target?: ListId | 'keep',
     codes: string[] = [],
     {
       replace = false,

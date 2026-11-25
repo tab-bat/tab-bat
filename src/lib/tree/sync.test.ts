@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { TreeSync, UNLIMITED_ARCHIVE, type BrowserTab, type BrowserWindow } from './sync';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
-import { ROOT_ID, type TabNode, type WindowNode } from './types';
+import { ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
+import { listId } from './test-tree';
 
 function tab(id: number, windowId: number, extra: Partial<BrowserTab> = {}): BrowserTab {
   return {
@@ -1507,14 +1508,14 @@ describe('lists', () => {
     const sync = new TreeSync(Tree.empty(), {
       newId: () => `n${++idCounter}`,
       now: () => 0,
-      listForNewWindow: () => 'work',
-      listOrder: () => ['main', 'work'],
+      listForNewWindow: () => listId('work'),
+      listOrder: () => [listId('main'), listId('work')],
     });
     sync.tree.insert(
-      { id: 'm', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'main' },
+      { id: 'm', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
       ROOT_ID,
     );
-    sync.tree.insert({ id: 's', type: 'separator', text: 'X', listId: 'work' }, ROOT_ID);
+    sync.tree.insert({ id: 's', type: 'separator', text: 'X', listId: listId('work') }, ROOT_ID);
     sync.syncWindow(win(1, [10]));
     const top = sync.tree.root.children.map((id) => [id, sync.tree.require(id).listId]);
     expect(top[1]![1]).toBe('work');
@@ -1524,14 +1525,14 @@ describe('lists', () => {
   it('moving next to an entry of another list takes that list; into a window drops it', () => {
     const sync = newSync();
     sync.tree.insert(
-      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'main' },
+      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
       ROOT_ID,
     );
     sync.tree.insert(
-      { id: 'b', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'home' },
+      { id: 'b', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('home') },
       ROOT_ID,
     );
-    sync.tree.insert({ id: 'n', type: 'note', text: 'x', listId: 'main' }, ROOT_ID);
+    sync.tree.insert({ id: 'n', type: 'note', text: 'x', listId: listId('main') }, ROOT_ID);
     sync.move('n', 'b', 'after');
     expect(sync.tree.require('n').listId).toBe('home');
     sync.move('n', 'a', 'inside');
@@ -1541,7 +1542,7 @@ describe('lists', () => {
   it('pasted windows land in the list of the row', () => {
     const sync = newSync();
     sync.tree.insert(
-      { id: 'h', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'home' },
+      { id: 'h', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('home') },
       ROOT_ID,
     );
     sync.paste([{ kind: 'window', text: 'New', children: [] }], 'h');
@@ -1560,7 +1561,9 @@ describe('archive size per list', () => {
       archiveSize: 2,
       archiveSizeOf: (list) => (list === 'small' ? 1 : undefined),
     });
-    for (const [i, list] of ['small', 'small', 'small', 'main', 'main', 'main'].entries()) {
+    for (const [i, list] of ['small', 'small', 'small', 'main', 'main', 'main']
+      .map(listId)
+      .entries()) {
       sync.tree.insert(
         {
           id: `w${i}`,
@@ -1663,9 +1666,9 @@ describe('a private list that opens privately', () => {
     newId: () => `q${++idCounter}`,
     now: () => 0,
     privacy: listPrivacy(() => [
-      { id: 'diary', name: 'Diary', private: true, openPrivately: true },
+      { id: listId('diary'), name: 'Diary', private: true, openPrivately: true },
     ]),
-    listForPrivateWindow: () => 'diary',
+    listForPrivateWindow: () => listId('diary'),
   };
 
   it('takes new private windows, keeps them when closed, and they open again privately', () => {
@@ -1775,7 +1778,7 @@ describe('waking up in the same session', () => {
 
 describe('the archive never deletes what the user chose to keep', () => {
   /** A tree whose clock moves on with every call, with the archive size given. */
-  function clocked(archiveSizeOf: (list: string) => number | undefined = () => 1) {
+  function clocked(archiveSizeOf: (list: ListId) => number | undefined = () => 1) {
     let now = 0;
     return new TreeSync(Tree.empty(), {
       newId: () => `k${++idCounter}`,
@@ -1880,7 +1883,7 @@ describe('the archive never deletes what the user chose to keep', () => {
           type: 'window',
           chromeWindowId: null,
           createdAt: 0,
-          listId: 'other',
+          listId: listId('other'),
           archivedAt: i,
         },
         ROOT_ID,

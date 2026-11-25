@@ -22,6 +22,7 @@ import {
   type FieldKind,
   type Hostile,
 } from './test/hostile';
+import { listId } from './tree/test-tree';
 
 /** Longest a guard may take on one value (generous: the slow ones took seconds or hours). */
 const TIME_BOUND_MS = 1000;
@@ -283,7 +284,7 @@ const ROWS: Record<string, Record<string, Row>> = {
       sample: 'work',
       fields: { '': ['id'] },
       takes: (id) => {
-        eventLog.listFolder(id as string);
+        eventLog.listFolder(listId(id as string));
         return true;
       },
       allowed: (error) => error instanceof Error && error.message === 'not-a-list-id',

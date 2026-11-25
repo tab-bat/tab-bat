@@ -6,8 +6,9 @@ import { TreeStore } from '../storage/db';
 import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode } from '../tree/types';
+import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
 import { BACKUP_RETRY_MS, Commit, treeFromStore, UNDO_STEPS_KEPT } from './commit';
+import { listId } from '../tree/test-tree';
 
 const HOUR = 60 * 60 * 1000;
 let dbCount = 0;
@@ -33,7 +34,7 @@ async function setup({
   afterBackup,
   keptPrivate,
 }: {
-  keptPrivate?: () => ReadonlySet<string>;
+  keptPrivate?: () => ReadonlySet<ListId>;
   failSaves?: number;
   failBackups?: number;
   /** Telling the views throws this many times (a port closing). */
@@ -337,16 +338,16 @@ describe('Commit: undo and redo', () => {
 
 describe('Commit: entries cross between private and normal only with leave', () => {
   /** A saved window in the private list "vault" and one in "main", saved. */
-  async function twoLists(privateLists: Set<string> = new Set([PRIVATE_LIST, 'vault'])) {
+  async function twoLists(privateLists: Set<ListId> = new Set([PRIVATE_LIST, listId('vault')])) {
     const kept = { now: privateLists };
     const t = await setup({ keptPrivate: () => kept.now });
     await t.run(() => {
-      for (const [id, listId] of [
-        ['v', 'vault'],
-        ['m', 'main'],
+      for (const [id, list] of [
+        ['v', listId('vault')],
+        ['m', listId('main')],
       ] as const) {
         t.sync.tree.insert(
-          { id, type: 'window', chromeWindowId: null, createdAt: 0, listId, name: id },
+          { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: list, name: id },
           ROOT_ID,
         );
         t.sync.tree.insert(savedTab(`${id}t`), id);
@@ -360,7 +361,7 @@ describe('Commit: entries cross between private and normal only with leave', () 
   it('a change without the mark (the sync, a repair) is put back: the entry stays saved in its list', async () => {
     const { sync, run, stored, logged } = await twoLists();
     await run(() => {
-      sync.tree.update('v', { listId: 'main' });
+      sync.tree.update('v', { listId: listId('main') });
       sync.tree.move('mt', 'v');
     });
     expect(listOf(sync.tree.map, 'v')).toBe('vault');
@@ -382,7 +383,7 @@ describe('Commit: entries cross between private and normal only with leave', () 
     // Taken into the private list with leave, not as a step (as "take the open windows").
     await run(() => {
       commit.allowCrossing('take-open');
-      sync.tree.update('m', { listId: 'vault' });
+      sync.tree.update('m', { listId: listId('vault') });
     });
     expect(refusals(logged)).toEqual([]);
     const step = commit.latest('undo')!;
@@ -401,13 +402,13 @@ describe('Commit: entries cross between private and normal only with leave', () 
     const { commit, sync, run, stored, logged } = await twoLists();
     await run(() => {
       commit.allowCrossing('user-move');
-      sync.tree.update('v', { listId: 'main' });
+      sync.tree.update('v', { listId: listId('main') });
       return { label: 'move' };
     });
     expect((await stored()).get('v')?.listId).toBe('main');
     expect(commit.latest('undo')?.crossing).toBe('user-move');
     await run(() => {
-      sync.tree.update('v', { listId: 'vault' });
+      sync.tree.update('v', { listId: listId('vault') });
     });
     expect(sync.tree.get('v')?.listId).toBe('main');
     expect(refusals(logged)).toHaveLength(1);
@@ -428,13 +429,13 @@ describe('Commit: entries cross between private and normal only with leave', () 
     const { sync, run, kept, logged } = await twoLists();
     kept.now = new Set([PRIVATE_LIST]);
     await run(() => {
-      sync.tree.update('v', { listId: 'main' });
+      sync.tree.update('v', { listId: listId('main') });
     });
     expect(sync.tree.get('v')?.listId).toBe('vault');
     expect(refusals(logged)).toHaveLength(1);
     // Once saved as public, moves between it and a normal list are plain moves.
     await run(() => {
-      sync.tree.update('v', { listId: 'main' });
+      sync.tree.update('v', { listId: listId('main') });
     });
     expect(sync.tree.get('v')?.listId).toBe('main');
     expect(refusals(logged)).toHaveLength(1);
@@ -443,7 +444,7 @@ describe('Commit: entries cross between private and normal only with leave', () 
   it('between two normal lists and within one, nothing is refused', async () => {
     const { sync, run, logged } = await twoLists(new Set([PRIVATE_LIST]));
     await run(() => {
-      sync.tree.update('v', { listId: 'main' });
+      sync.tree.update('v', { listId: listId('main') });
       sync.tree.move('mt', 'v');
     });
     expect(sync.tree.get('v')?.listId).toBe('main');
@@ -651,7 +652,7 @@ describe('Commit: waiting for a step', () => {
 describe('treeFromStore: the tree at the start', () => {
   const root = (children: string[]): TreeNode =>
     ({ id: ROOT_ID, type: 'root', parentId: null, children }) as TreeNode;
-  const windowNode = (id: string, listId: string): TreeNode =>
+  const windowNode = (id: string, listId: ListId): TreeNode =>
     ({
       id,
       type: 'window',
@@ -664,7 +665,7 @@ describe('treeFromStore: the tree at the start', () => {
 
   it('puts the private list from the session back under the root', () => {
     const { tree, privateNodes, healed } = treeFromStore(
-      [root(['w']), windowNode('w', 'main')],
+      [root(['w']), windowNode('w', listId('main'))],
       [windowNode('p', PRIVATE_LIST)],
     );
     expect(tree.root.children).toEqual(['w', 'p']);
@@ -684,14 +685,14 @@ describe('treeFromStore: the tree at the start', () => {
       pinned: false,
       active: false,
     } as TreeNode;
-    const { tree, healed } = treeFromStore([root(['w']), windowNode('w', 'main')], [tab]);
+    const { tree, healed } = treeFromStore([root(['w']), windowNode('w', listId('main'))], [tab]);
     expect(healed).toBe(1);
     expect(listOf(tree.map, 't')).toBe(PRIVATE_LIST);
   });
 
   it('takes the stored node where the session has one of the same id', () => {
     const { tree, privateNodes } = treeFromStore(
-      [root(['w']), windowNode('w', 'main')],
+      [root(['w']), windowNode('w', listId('main'))],
       [windowNode('w', PRIVATE_LIST)],
     );
     expect(privateNodes).toEqual([]);
@@ -700,7 +701,7 @@ describe('treeFromStore: the tree at the start', () => {
   });
 
   it('keeps a node the root lost, reachable in the tree', () => {
-    const { tree } = treeFromStore([root([]), windowNode('lost', 'main')], undefined);
+    const { tree } = treeFromStore([root([]), windowNode('lost', listId('main'))], undefined);
     expect(tree.root.children).toContain('lost');
   });
 });

@@ -10,11 +10,12 @@ import { TreeStore } from '../storage/db';
 import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, ROOT_ID, type TreeNode, type WindowNode } from '../tree/types';
+import { MAIN_LIST, ROOT_ID, type TreeNode, type WindowNode, type ListId } from '../tree/types';
 import { createBrowserActions } from './browser-actions';
 import { Commit } from './commit';
 import { newState, type Background } from './context';
 import { ListsController, type ListSettings } from './lists-controller';
+import { listId } from '../tree/test-tree';
 
 let run = 0;
 
@@ -147,7 +148,7 @@ describe('replace on import', () => {
 
 describe('archived windows in an imported file', () => {
   /** A file with archived windows a1 (oldest) to aN in a list, each with a tab. */
-  function fileWithArchive(listId: string, count: number, archiveSize?: number) {
+  function fileWithArchive(listId: ListId, count: number, archiveSize?: number) {
     const nodes: TreeNode[] = [{ id: ROOT_ID, type: 'root', parentId: null, children: [] }];
     for (let i = 1; i <= count; i++) {
       nodes[0]!.children.push(`a${i}`);
@@ -223,7 +224,7 @@ describe('archived windows in an imported file', () => {
   it('a list made from the file takes its archive size from the file', async () => {
     const t = await setup();
     await t.commit.inQueueAsync(() =>
-      t.actions.addFromBackup(() => fileWithArchive('trip', 4, 10), 'keep'),
+      t.actions.addFromBackup(() => fileWithArchive(listId('trip'), 4, 10), 'keep'),
     );
     expect(t.listsCtl.lists.find((l) => l.id === 'trip')?.archiveSize).toBe(10);
     const byUrl = windowsByUrl(t);

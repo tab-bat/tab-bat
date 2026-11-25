@@ -12,7 +12,8 @@ import {
   openForNote,
 } from './presence';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type TreeNode } from '../tree/types';
+import { ROOT_ID, type TreeNode, type ListId } from '../tree/types';
+import { listId } from '../tree/test-tree';
 
 const member = (id: string, extra: Partial<RoomMember> = {}): RoomMember => ({
   member: id,
@@ -46,12 +47,12 @@ describe('presence', () => {
   it('tidying up a list waits for the devices that read it, older notes and this one', () => {
     const members = [
       member('me', { self: true, reads: [] }),
-      member('reader', { reads: ['l1', 'l2'] }),
-      member('other', { reads: ['l2'] }),
+      member('reader', { reads: [listId('l1'), listId('l2')] }),
+      member('other', { reads: [listId('l2')] }),
       member('older'),
     ];
-    expect(readersOf(members, 'l1', 'me')).toEqual(['me', 'reader', 'older']);
-    expect(readersOf(members, 'l3', 'me')).toEqual(['me', 'older']);
+    expect(readersOf(members, listId('l1'), 'me')).toEqual(['me', 'reader', 'older']);
+    expect(readersOf(members, listId('l3'), 'me')).toEqual(['me', 'older']);
   });
 
   it('writes again when the open windows or the name change, or after a while', () => {
@@ -102,20 +103,24 @@ describe('presence', () => {
 describe('the devices a list is active on', () => {
   it('this device first, then the one seen last; others not', () => {
     const members = [
-      member('old', { seenAt: 1, lists: ['main'] }),
-      member('new', { seenAt: 9, lists: ['main', 'work'] }),
-      member('here', { self: true, seenAt: 5, lists: ['main'] }),
+      member('old', { seenAt: 1, lists: [listId('main')] }),
+      member('new', { seenAt: 9, lists: [listId('main'), listId('work')] }),
+      member('here', { self: true, seenAt: 5, lists: [listId('main')] }),
       member('none', { seenAt: 7 }),
     ];
-    expect(devicesUsing(members, 'main').map((m) => m.member)).toEqual(['here', 'new', 'old']);
-    expect(devicesUsing(members, 'work').map((m) => m.member)).toEqual(['new']);
-    expect(devicesUsing(members, 'windows')).toEqual([]);
+    expect(devicesUsing(members, listId('main')).map((m) => m.member)).toEqual([
+      'here',
+      'new',
+      'old',
+    ]);
+    expect(devicesUsing(members, listId('work')).map((m) => m.member)).toEqual(['new']);
+    expect(devicesUsing(members, listId('windows'))).toEqual([]);
   });
 });
 
 describe('the windows a note names as open', () => {
   it('only open windows, none of a private list or of the private windows', () => {
-    const win = (id: string, chromeWindowId: number | null, listId?: string): TreeNode => ({
+    const win = (id: string, chromeWindowId: number | null, listId?: ListId): TreeNode => ({
       id,
       type: 'window',
       parentId: ROOT_ID,
@@ -127,9 +132,9 @@ describe('the windows a note names as open', () => {
     const top = [
       win('main-open', 1),
       win('main-saved', null),
-      win('work-open', 2, 'work'),
-      win('sealed-open', 3, 'sealed'),
-      win('private-open', 4, 'private'),
+      win('work-open', 2, listId('work')),
+      win('sealed-open', 3, listId('sealed')),
+      win('private-open', 4, listId('private')),
       undefined,
     ];
     const kept = new Set(['sealed', 'private']);

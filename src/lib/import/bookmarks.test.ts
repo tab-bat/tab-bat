@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBackup, readImportFile } from '../backup';
-import { TestTree } from '../tree/test-tree';
+import { TestTree, listId } from '../tree/test-tree';
 import { PRIVATE_LIST, type TabNode, type TreeNode } from '../tree/types';
 import { convertBookmarks, isBookmarksHtml, parseBookmarks, toBookmarksHtml } from './bookmarks';
 
@@ -62,11 +62,11 @@ describe('bookmarks out', () => {
     const t = sample();
     t.window('p', { listId: PRIVATE_LIST, chromeWindowId: 9 });
     t.tab('pt', 'p', { title: 'Private', url: 'https://private.example/' });
-    t.window('sec', { listId: 'secret' });
+    t.window('sec', { listId: listId('secret') });
     t.tab('st', 'sec', { title: 'Secret', url: 'https://secret.example/' });
     const backup = createBackup(t.nodes.values(), 1000, [
-      { id: 'main', name: 'Main' },
-      { id: 'secret', name: 'Secret', private: true },
+      { id: listId('main'), name: 'Main' },
+      { id: listId('secret'), name: 'Secret', private: true },
     ]);
     const html = toBookmarksHtml(backup, labels);
     expect(html).not.toContain('private.example');

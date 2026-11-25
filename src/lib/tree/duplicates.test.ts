@@ -6,7 +6,7 @@ import {
   sameAddressKey,
   suggestKeep,
 } from './duplicates';
-import { TestTree } from './test-tree';
+import { TestTree, listId } from './test-tree';
 import { MAIN_LIST, PRIVATE_LIST } from './types';
 
 const WITH = { withQuery: true };
@@ -127,7 +127,7 @@ describe('finding duplicates', () => {
     const t = new TestTree();
     t.window('mine', { listId: MAIN_LIST });
     t.tab('m1', 'mine', { url: 'https://x.example/a' });
-    t.window('shared', { listId: 'shared-list' });
+    t.window('shared', { listId: listId('shared-list') });
     t.tab('s1', 'shared', { url: 'https://x.example/a' });
     t.tab('s2', 'shared', { url: 'https://x.example/a' });
     const groups = findDuplicates(t.nodes, WITH);

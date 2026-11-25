@@ -6,6 +6,7 @@ import { parkList, unparkList } from '../tree/lists';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import { openDB } from 'idb';
 import { TreeStore } from './db';
+import { listId } from '../tree/test-tree';
 
 describe('TreeStore', () => {
   it('stores changes and loads them back', async () => {
@@ -110,14 +111,14 @@ describe('opening the database', () => {
     tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
     await store.saveWithParked(
       tree.takeChanges(),
-      { listId: 'l', top: ['x'], nodes: [] },
+      { listId: listId('l'), top: ['x'], nodes: [] },
       undefined,
     );
     expect((await store.loadParked()).map((p) => p.listId)).toEqual(['l']);
     await store.saveWithParked(
       { upserts: [], deletes: [], previous: new Map(), lists: new Map() },
       undefined,
-      'l',
+      listId('l'),
     );
     expect(await store.loadParked()).toEqual([]);
     store.close();
@@ -128,9 +129,9 @@ describe('opening the database', () => {
     const tree = Tree.empty();
     tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
     await store.save(tree.takeChanges());
-    await store.editParked({ listId: 'l', top: [], nodes: [], deleting: true }, undefined);
+    await store.editParked({ listId: listId('l'), top: [], nodes: [], deleting: true }, undefined);
     expect(await store.loadParked()).toEqual([{ listId: 'l', top: [], nodes: [], deleting: true }]);
-    await store.editParked({ listId: 'm', top: [], nodes: [] }, 'l');
+    await store.editParked({ listId: listId('m'), top: [], nodes: [] }, listId('l'));
     expect((await store.loadParked()).map((p) => p.listId)).toEqual(['m']);
     expect((await store.loadNodes()).map((n) => n.id).sort()).toEqual([ROOT_ID, 'w'].sort());
     store.close();
@@ -143,11 +144,18 @@ describe('parking a list and loading it again', () => {
     let store = await TreeStore.open(name);
     const tree = Tree.empty();
     tree.insert(
-      { id: 'main', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'main' },
+      { id: 'main', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
       ROOT_ID,
     );
     tree.insert(
-      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 1, listId: 'l', name: 'L' },
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 1,
+        listId: listId('l'),
+        name: 'L',
+      },
       ROOT_ID,
     );
     tree.insert(
@@ -167,7 +175,7 @@ describe('parking a list and loading it again', () => {
     const before = [...tree.all()].map((node) => structuredClone(node));
 
     // Parked: out of the tree, into its own store, in one go.
-    const out = parkList(tree, 'l');
+    const out = parkList(tree, listId('l'));
     await store.saveWithParked(tree.takeChanges(), out, undefined);
     store.close();
     store = await TreeStore.open(name);
@@ -179,8 +187,8 @@ describe('parking a list and loading it again', () => {
 
     // Loaded again: back in the tree, and no longer parked.
     const loaded = Tree.fromNodes(await store.loadNodes());
-    unparkList(loaded, parked!, ['main', 'l']);
-    await store.saveWithParked(loaded.takeChanges(), undefined, 'l');
+    unparkList(loaded, parked!, [listId('main'), listId('l')]);
+    await store.saveWithParked(loaded.takeChanges(), undefined, listId('l'));
     store.close();
     store = await TreeStore.open(name);
     expect(await store.loadParked()).toEqual([]);

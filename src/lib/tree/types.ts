@@ -21,16 +21,24 @@ interface BaseNode {
   listId?: ListId;
 }
 
-export type ListId = string;
+/**
+ * A list's id. Branded: only `isListId` (for ids from outside), `newListId` and the constants
+ * below make one, so that a string from a file, a storage location or a message cannot be
+ * used as a list id without its check.
+ */
+export type ListId = string & { readonly __brand: 'ListId' };
 
 /** The list everything belonged to before there were several. */
-export const MAIN_LIST: ListId = 'main';
+export const MAIN_LIST = 'main' as ListId;
 
 /**
  * The private windows: a list only in memory, never stored, synced or backed up;
  * empty when the private session ends.
  */
-export const PRIVATE_LIST: ListId = 'private';
+export const PRIVATE_LIST = 'private' as ListId;
+
+/** A new list's id, made here: always one `isListId` takes. */
+export const newListId = (): ListId => crypto.randomUUID() as string as ListId;
 
 /**
  * A name that is safe as one segment of a path in every storage location and on the

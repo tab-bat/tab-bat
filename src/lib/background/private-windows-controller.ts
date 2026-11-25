@@ -10,7 +10,7 @@ import { t } from '../i18n';
 import { privateWindowsAsBackup, type PrivateWindow } from '../private-windows';
 import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
-import { ROOT_ID, type NodeId, type TabNode } from '../tree/types';
+import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
 import { canOpenPrivately, ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
@@ -39,7 +39,7 @@ export function createPrivateWindowsController(
 ) {
   const { state, log, notify, toTreeWindow, lists: listsCtl } = bg;
   const { refuseLocked, createWindowAt, addFromBackup } = actions;
-  const listName = (id: string) => listsCtl.listName(id);
+  const listName = (id: ListId) => listsCtl.listName(id);
   const activeDefault = () => listsCtl.activeDefault();
 
   // Private windows. They never reach the database, backups or the diagnostic log; they

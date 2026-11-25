@@ -10,6 +10,7 @@
     type ImportFile,
   } from '@/lib/backup';
   import type { SettingsAnswer } from '@/lib/messages';
+  import type { ListId } from '@/lib/tree/types';
   import { t } from '@/lib/i18n';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -92,10 +93,10 @@
     return ids.map((id) => ({ id, name: named.get(id) || (id === 'main' ? t.tree.mainList : id) }));
   });
   /** Where the windows go: `keep` (each into its list), or one list here. */
-  let target = $state('keep');
-  const targets = $derived([
+  let target = $state<ListId | 'keep'>('keep');
+  const targets: { id: ListId | 'keep'; name: string }[] = $derived([
     ...(fileLists.length > 1 || (fileLists.length === 1 && file?.backup.lists)
-      ? [{ id: 'keep', name: t.dialogs.importKeepLists }]
+      ? [{ id: 'keep' as const, name: t.dialogs.importKeepLists }]
       : []),
     ...client.activeLists.map((l) => ({ id: l.id, name: client.listLabel(l) })),
   ]);

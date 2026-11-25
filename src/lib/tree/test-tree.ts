@@ -5,6 +5,7 @@
 import {
   ROOT_ID,
   type GroupNode,
+  type ListId,
   type NodeId,
   type NoteNode,
   type SeparatorNode,
@@ -12,6 +13,12 @@ import {
   type TreeNode,
   type WindowNode,
 } from './types';
+
+/**
+ * A list id for a test, as it is: fixtures need ids the code would refuse from outside too
+ * (the private windows', made-up ones), so this does not check.
+ */
+export const listId = (id: string): ListId => id as ListId;
 
 export class TestTree {
   readonly nodes = new Map<NodeId, TreeNode>([

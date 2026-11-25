@@ -15,7 +15,15 @@ import { SHARED_FIELDS } from './shared/crdt';
 import { COMMON, FIELDS } from './tree/field-checks';
 import { TreeSync, type BrowserWindow } from './tree/sync';
 import { Tree } from './tree/tree';
-import { DEVICE_FIELDS, ROOT_ID, type TabNode, type TreeNode, type WindowNode } from './tree/types';
+import {
+  DEVICE_FIELDS,
+  ROOT_ID,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+  type ListId,
+} from './tree/types';
+import { listId } from './tree/test-tree';
 
 let counter = 0;
 const newId = () => `i${++counter}`;
@@ -212,21 +220,37 @@ describe('backups with lists', () => {
   it('keeps the lists and their names, and imports into the lists asked for', () => {
     const source = Tree.empty();
     source.insert(
-      { id: 'w1', type: 'window', chromeWindowId: null, createdAt: 0, name: 'A', listId: 'main' },
+      {
+        id: 'w1',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        name: 'A',
+        listId: listId('main'),
+      },
       ROOT_ID,
     );
     source.insert(
-      { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, name: 'B', listId: 'work' },
+      {
+        id: 'w2',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        name: 'B',
+        listId: listId('work'),
+      },
       ROOT_ID,
     );
     const backup = createBackup(source.all(), 1, [
-      { id: 'main', name: '' },
-      { id: 'work', name: 'Work' },
+      { id: listId('main'), name: '' },
+      { id: listId('work'), name: 'Work' },
     ]);
     expect(parseBackup(JSON.stringify(backup)).lists).toEqual(backup.lists);
 
     const tree = Tree.empty();
-    importBackup(tree, backup, undefined, (list) => (list === 'work' ? 'job' : 'home'));
+    importBackup(tree, backup, undefined, (list) =>
+      list === listId('work') ? listId('job') : listId('home'),
+    );
     const lists = Object.fromEntries(
       tree.childrenOf(ROOT_ID).map((n) => [(n as WindowNode).name, n.listId]),
     );
@@ -477,7 +501,7 @@ describe('a window that is there already', () => {
 
   it('a private window is never "there already": taking it over saves it', () => {
     const here = window();
-    here.update<WindowNode>('w', { listId: 'private' });
+    here.update<WindowNode>('w', { listId: listId('private') });
     const result = importBackup(here, createBackup(window().all(), 1), newId);
     expect(result.windows).toBe(1);
     expect(result.merged).toBe(0);
@@ -486,7 +510,7 @@ describe('a window that is there already', () => {
 
 describe('a twin in another list is not "there already"', () => {
   /** A saved window with tabs A and B in a list; with a name, tab A gets a note, too. */
-  const twin = (tree: Tree, id: string, listId: string, extra: Partial<WindowNode> = {}) => {
+  const twin = (tree: Tree, id: string, listId: ListId, extra: Partial<WindowNode> = {}) => {
     tree.insert(
       { id, type: 'window', chromeWindowId: null, createdAt: 0, listId, ...extra },
       ROOT_ID,
@@ -508,13 +532,13 @@ describe('a twin in another list is not "there already"', () => {
     }
   };
   // As the import routes them: every list into itself (a private list always is).
-  const intoOwnList = (list: string) => list;
+  const intoOwnList = (list: ListId) => list;
 
   it('a private list window does not fill in its twin in a normal list', () => {
     const here = Tree.empty();
-    twin(here, 'normal', 'main');
+    twin(here, 'normal', listId('main'));
     const file = Tree.empty();
-    twin(file, 'w', 'secret', { name: 'Secret project', favoriteAt: 5 });
+    twin(file, 'w', listId('secret'), { name: 'Secret project', favoriteAt: 5 });
 
     const result = importBackup(here, createBackup(file.all(), 1), newId, intoOwnList);
 
@@ -531,10 +555,10 @@ describe('a twin in another list is not "there already"', () => {
 
   it('with the private list first in the tree, each import fills in only its own list', () => {
     const here = Tree.empty();
-    twin(here, 'private', 'secret');
-    twin(here, 'normal', 'main');
+    twin(here, 'private', listId('secret'));
+    twin(here, 'normal', listId('main'));
     const file = Tree.empty();
-    twin(file, 'w', 'main', { name: 'Public' });
+    twin(file, 'w', listId('main'), { name: 'Public' });
 
     const result = importBackup(here, createBackup(file.all(), 1), newId, intoOwnList);
 
@@ -543,7 +567,7 @@ describe('a twin in another list is not "there already"', () => {
     expect((here.get('private') as WindowNode).name).toBeUndefined();
 
     const sealed = Tree.empty();
-    twin(sealed, 'w', 'secret', { name: 'Secret project' });
+    twin(sealed, 'w', listId('secret'), { name: 'Secret project' });
     const again = importBackup(here, createBackup(sealed.all(), 1), newId, intoOwnList);
     expect(again).toMatchObject({ windows: 0, merged: 1 });
     expect(here.get('private')).toMatchObject({ name: 'Secret project' });
@@ -552,9 +576,9 @@ describe('a twin in another list is not "there already"', () => {
 
   it('a top-level note of a private list is kept beside the same note in a normal list', () => {
     const here = Tree.empty();
-    here.insert({ id: 'n', type: 'note', text: 'plans', listId: 'main' }, ROOT_ID);
+    here.insert({ id: 'n', type: 'note', text: 'plans', listId: listId('main') }, ROOT_ID);
     const file = Tree.empty();
-    file.insert({ id: 'n', type: 'note', text: 'plans', listId: 'secret' }, ROOT_ID);
+    file.insert({ id: 'n', type: 'note', text: 'plans', listId: listId('secret') }, ROOT_ID);
 
     importBackup(here, createBackup(file.all(), 1), newId, intoOwnList);
 

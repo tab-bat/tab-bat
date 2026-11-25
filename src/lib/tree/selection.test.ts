@@ -9,6 +9,7 @@ import {
   visibleOrder,
 } from './selection';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
+import { listId } from './test-tree';
 
 /**
  * w1: a (with a1, a2 below it), b
@@ -147,7 +148,7 @@ describe('edgeRow with lists', () => {
   it('stays in the list of the focus first, then goes on to the next one', () => {
     const nodes = sample();
     const w2 = nodes.get('w2')!;
-    nodes.set('w2', { ...w2, listId: 'b' });
+    nodes.set('w2', { ...w2, listId: listId('b') });
     const order = visibleOrder(nodes, { archiveOpen: true });
     expect(edgeRow(nodes, order, 'a', 'end')).toBe('b');
     expect(edgeRow(nodes, order, 'b', 'end')).toBe('w2');

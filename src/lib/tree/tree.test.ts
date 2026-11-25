@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Tree } from './tree';
 import { ROOT_ID, type TabNode, type WindowNode } from './types';
+import { listId } from './test-tree';
 
 function windowNode(id: string): Omit<WindowNode, 'parentId' | 'children'> {
   return { id, type: 'window', chromeWindowId: 1, createdAt: 0 };
@@ -212,8 +213,8 @@ describe('a damaged tree is healed, nothing thrown away', () => {
 
   it('undo never puts a node into another list: a private tab whose window is gone', () => {
     const tree = Tree.empty();
-    tree.insert({ ...windowNode('main'), listId: 'main' }, ROOT_ID);
-    tree.insert({ ...windowNode('w'), listId: 'private' }, ROOT_ID);
+    tree.insert({ ...windowNode('main'), listId: listId('main') }, ROOT_ID);
+    tree.insert({ ...windowNode('w'), listId: listId('private') }, ROOT_ID);
     tree.insert(tab('parent'), 'w');
     tree.insert(tab('child'), 'parent');
     tree.takeChanges();
@@ -240,7 +241,7 @@ describe('a damaged tree is healed, nothing thrown away', () => {
       node({ ...tab('y'), parentId: 'gone', children: [] }),
     ]);
     // Both hung below "gone", which hung below "a"; "x" was in another list.
-    tree.repair(new Map([['gone', 'a']]), new Map([['x', 'private']]));
+    tree.repair(new Map([['gone', 'a']]), new Map([['x', listId('private')]]));
     expect(tree.get('y')!.parentId).toBe('a');
     const holder = tree.get(tree.get('x')!.parentId!)!;
     expect(holder.listId).toBe('private');
@@ -255,8 +256,8 @@ describe('a damaged tree is healed, nothing thrown away', () => {
     ]);
     tree.heal(
       new Map([
-        ['w', 'private'],
-        ['s', 'private'],
+        ['w', listId('private')],
+        ['s', listId('private')],
       ]),
     );
     expect(tree.root.children).toEqual(['w', 's']);

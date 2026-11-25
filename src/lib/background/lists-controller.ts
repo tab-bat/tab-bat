@@ -51,6 +51,7 @@ import {
 import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE, type TreeSync } from '../tree/sync';
 import {
   MAIN_LIST,
+  newListId,
   PRIVATE_LIST,
   ROOT_ID,
   type ListId,
@@ -508,7 +509,7 @@ export class ListsController {
     if (sealed && (typeof passphrase !== 'string' || !passphraseFits(passphrase))) {
       throw new Error(t.background.passphraseTooShort(LEAVE_PASSPHRASE_MIN));
     }
-    const newId = crypto.randomUUID();
+    const newId = newListId();
     const data = onlyList(
       createBackup(this.nodesWithParked(), this.now(), this.lists),
       listId,
@@ -541,7 +542,7 @@ export class ListsController {
     if (others().length === 0) {
       const archiveSize = await this.settings.archiveSize();
       const fresh: ListInfo = {
-        id: crypto.randomUUID(),
+        id: newListId(),
         name: '',
         archiveSize,
         updatedAt: this.now(),
@@ -614,7 +615,7 @@ export class ListsController {
    */
   async importTarget(
     data: BackupData,
-    target: string | undefined,
+    target: ListId | 'keep' | undefined,
     keys: ReadonlyMap<ListId, CryptoKey> = new Map(),
   ): Promise<(sourceList: ListId) => ListId | null> {
     const plan = planImportLists({
@@ -681,7 +682,7 @@ export class ListsController {
     const at = this.now();
     await this.changeStatus((now) => {
       if (!(from in now)) return now;
-      const status = { ...now, [to]: now[from]! };
+      const status: Record<ListId, ListStatus> = { ...now, [to]: now[from]! };
       delete status[from];
       return status;
     });
@@ -794,7 +795,7 @@ export class ListsController {
   async setStatus(id: ListId, value: ListStatus): Promise<void> {
     await this.changeStatus((now) => {
       if (value === 'active' ? !(id in now) : now[id] === value) return now;
-      const status = { ...now, [id]: value };
+      const status: Record<ListId, ListStatus> = { ...now, [id]: value };
       if (value === 'active') delete status[id];
       return status;
     });

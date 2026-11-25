@@ -8,7 +8,7 @@ import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
-import type { NodeId, SectionColor, TreeNode } from './tree/types';
+import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 
 /** Name of the port that tree views open to the background script. */
 export const TREE_VIEW_PORT = 'tree-view';
@@ -166,7 +166,7 @@ export type FromViewMessage =
       data: BackupData;
       replace?: boolean;
       /** Into one list, or `keep`: each into its list from the backup, made if missing. */
-      target?: string;
+      target?: ListId | 'keep';
       /** Keys (codes) for private lists sealed in the backup. */
       keys?: string[];
       /** Private lists opened before choosing (`import-unseal`): their keys as codes. */
@@ -231,12 +231,12 @@ export type FromViewMessage =
       reopen?: boolean;
     }
   /** A new browser window whose entry goes into a list. */
-  | { type: 'new-window-in-list'; listId: string }
+  | { type: 'new-window-in-list'; listId: ListId }
   /** Entries on the top level go to the end of another list. */
   | {
       type: 'move-to-list';
       nodeIds: NodeId[];
-      listId: string;
+      listId: ListId;
       copy?: boolean;
       /** Between private and normal windows: closed and opened again in the other kind. */
       reopen?: boolean;
@@ -248,29 +248,29 @@ export type FromViewMessage =
 export type SettingsSyncMessage =
   | { type: 'sync-now' }
   /** Lists: open windows of a list; closing them (saved); taking all open windows in; deleting a list. */
-  | { type: 'lists-open-windows'; listId: string }
-  | { type: 'lists-close-open'; listId: string }
-  | { type: 'lists-take-open'; listId: string }
-  | { type: 'lists-delete'; listId: string }
+  | { type: 'lists-open-windows'; listId: ListId }
+  | { type: 'lists-close-open'; listId: ListId }
+  | { type: 'lists-take-open'; listId: ListId }
+  | { type: 'lists-delete'; listId: ListId }
   /** Keeps a list that another device deleted, for everyone. */
-  | { type: 'lists-keep-deleted'; listId: string }
+  | { type: 'lists-keep-deleted'; listId: ListId }
   /** Makes, renames, moves a list or changes its archive size or how it opens. */
   | { type: 'lists-edit'; edit: ListEdit }
   /** When each list was changed last, and by which device. */
   | { type: 'list-activity' }
   /** A private list goes from this device only; the others keep it. */
-  | { type: 'lists-leave'; listId: string }
+  | { type: 'lists-leave'; listId: ListId }
   /**
    * The copy of a private list taken along before leaving it, as a file: sealed with the
    * passphrase, or in the clear only when asked for by name (the user chose so).
    */
-  | { type: 'lists-export-leaving'; listId: string; copy: LeaveCopyMade }
+  | { type: 'lists-export-leaving'; listId: ListId; copy: LeaveCopyMade }
   /**
    * Private lists: making one private (a new key, also to change it) or public again,
    * its key as a code, and entering the key of a list from elsewhere.
    */
-  | { type: 'lists-private'; listId: string; private: boolean }
-  | { type: 'lists-key'; listId: string }
+  | { type: 'lists-private'; listId: ListId; private: boolean }
+  | { type: 'lists-key'; listId: ListId }
   | { type: 'lists-enter-key'; code: string }
   /** Joining a private list with an invitation code, and answering such requests. */
   | { type: 'lists-join'; code: string }

@@ -14,7 +14,7 @@ import {
 import { isFirefox } from '../platform';
 import { listOf } from '../tree/lists';
 import type { TreeSync } from '../tree/sync';
-import { isOpen } from '../tree/types';
+import { isOpen, type ListId } from '../tree/types';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 
@@ -33,7 +33,7 @@ export function omniboxHandlers(
   const { state, lists, commit } = bg;
   /** The tree, once the start loaded it; undefined before, or if it failed. */
   const loaded = () => state.sync as TreeSync | undefined;
-  const include = (listId: string) => !lists.keptPrivate(listId);
+  const include = (listId: ListId) => !lists.keptPrivate(listId);
   const labels = () => ({
     open: t.background.omniboxOpen,
     saved: t.background.omniboxSaved,

@@ -3,6 +3,7 @@ import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
 import { convertBookmarks, isBookmarksHtml } from './import/bookmarks';
+import { fileListId } from './lists/import-lists';
 import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
@@ -264,7 +265,7 @@ function parseBackupData(data: unknown): BackupData {
       isRecord(list) && typeof list.id === 'string'
         ? [
             {
-              id: list.id,
+              id: fileListId(list.id),
               name: typeof list.name === 'string' ? list.name : '',
               ...(typeof list.updatedAt === 'number' ? { updatedAt: list.updatedAt } : {}),
               ...(typeof list.archiveSize === 'number' ? { archiveSize: list.archiveSize } : {}),
@@ -280,7 +281,7 @@ function parseBackupData(data: unknown): BackupData {
       isRecord(entry) && typeof entry.listId === 'string' && typeof entry.data === 'string'
         ? [
             {
-              listId: entry.listId,
+              listId: fileListId(entry.listId),
               data: entry.data,
               ...(passphraseOf(entry.passphrase) ?? {}),
             },

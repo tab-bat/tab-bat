@@ -9,6 +9,7 @@ import { createBackup } from '../backup';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import { MAIN_LIST } from '../tree/types';
 import { testBackground } from './test-background';
+import { listId } from '../tree/test-tree';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
 
@@ -125,7 +126,7 @@ describe('importing with "replace"', () => {
     await savedWindow(other, 'x', ['y']);
     const data = {
       ...createBackup(other.state.sync.tree.all()),
-      sealed: [{ listId: 'locked', data: 'not to be opened' }],
+      sealed: [{ listId: listId('locked'), data: 'not to be opened' }],
     };
     await t.fromView({ type: 'import', data, replace: true });
     expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
@@ -196,7 +197,7 @@ describe('a private window of a saved list that opens privately', () => {
       const t = await testBackground({
         lists: [
           { id: MAIN_LIST, name: 'Main' },
-          { id: 'secret', name: 'Secret', private: true, openPrivately: true },
+          { id: listId('secret'), name: 'Secret', private: true, openPrivately: true },
         ],
       });
       t.browserModel.open(2, true);
@@ -205,7 +206,7 @@ describe('a private window of a saved list that opens privately', () => {
       t.events.tabCreated(tab);
       await settleWithTimers(t);
       const node = windowNode(t, 2)!;
-      t.commit.enqueue(() => void t.state.sync.tree.update(node.id, { listId: 'secret' }));
+      t.commit.enqueue(() => void t.state.sync.tree.update(node.id, { listId: listId('secret') }));
       await settleWithTimers(t);
 
       t.browserModel.windows.delete(2);

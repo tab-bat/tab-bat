@@ -34,6 +34,7 @@ import {
   type PrivateIds,
   type TestBackground,
 } from './test-background';
+import { listId } from '../tree/test-tree';
 
 const MAIN: ListInfo = { id: MAIN_LIST, name: 'Main', archiveSize: 50 };
 /** The private window's browser ids, and those of what the rows add to it. */
@@ -558,7 +559,7 @@ interface KindWorld {
   ids?: PrivateIds;
 }
 
-const LIST: ListId = 'kept';
+const LIST = listId('kept');
 const OPEN_WINDOW = 9904;
 
 /** A private list with its key here, a saved window in it, and a window of it open. */

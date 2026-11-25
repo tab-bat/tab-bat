@@ -9,10 +9,11 @@ import { saveListKey } from '../sync/keystore';
 import { lockedListsSetting } from '../settings';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID } from '../tree/types';
+import { ROOT_ID, type ListId } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
+import { listId } from '../tree/test-tree';
 
-const LIST = 'list-sync';
+const LIST = listId('list-sync');
 const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
 
 /** A device's list sync around a tree, with a place whose reading can do something first. */
@@ -36,7 +37,7 @@ function setup({ secret = false } = {}) {
   );
   let lists: ListInfo[] = [{ id: LIST, name: 'Holiday', ...(secret ? { private: true } : {}) }];
   const deleted: string[] = [];
-  const rekeyed = new Set<string>();
+  const rekeyed = new Set<ListId>();
   let sharedIds = 0;
   const status = new Map<string, ListStatus>();
   const store = new MemoryStore();
@@ -146,7 +147,7 @@ describe('a list parked or left during a round', () => {
     await a.sync.round([a.place], undefined, device);
     expect(await recordDb().load(LIST)).toBeDefined();
     a.whileReading(() => {
-      a.setLists([{ id: 'other', name: 'Other' }]);
+      a.setLists([{ id: listId('other'), name: 'Other' }]);
       a.tree.remove('w');
     });
     await a.sync.round([a.place], undefined, device);
@@ -170,10 +171,10 @@ describe('a list that fails', () => {
   it('stops only itself: the next list still syncs, and it is tried again next round', async () => {
     const a = setup();
     a.tree.insert(
-      { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, listId: 'second' },
+      { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('second') },
       ROOT_ID,
     );
-    a.setLists([...a.lists(), { id: 'second', name: 'Second' }]);
+    a.setLists([...a.lists(), { id: listId('second'), name: 'Second' }]);
     a.failNextExchange();
     await expect(a.sync.round([a.place], undefined, device)).resolves.toBeDefined();
     const nodes = (await a.sent()).map((event) => event.node);
@@ -272,7 +273,7 @@ describe('a private list goes only by its own key', () => {
   it('a deletion sealed with the list key deletes it', async () => {
     const a = await privateDevice();
     // Deleted here: the next round writes the sealed deletion; a second device would follow.
-    a.setLists([{ id: 'other', name: 'Other' }]);
+    a.setLists([{ id: listId('other'), name: 'Other' }]);
     await a.sync.round([a.place], undefined, device);
     const opened = JSON.parse(await openText(undefined, a.store.files.get(meta)!));
     expect(opened.deletedAt).toBeDefined();
@@ -435,8 +436,8 @@ describe('a list whose id is no list id', () => {
     const a = setup();
     a.setLists([
       ...a.lists(),
-      { id: 'private', name: 'Windows' },
-      { id: '../outside', name: 'Path' },
+      { id: listId('private'), name: 'Windows' },
+      { id: listId('../outside'), name: 'Path' },
     ]);
     await a.sync.round([a.place], undefined, device);
     expect(a.sync.listErrors().size).toBe(0);

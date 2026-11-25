@@ -22,6 +22,7 @@
     type ListStatus,
   } from '@/lib/settings';
   import type { ListEdit, ListInfo } from '@/lib/tree/lists';
+  import { newListId, PRIVATE_LIST, type ListId } from '@/lib/tree/types';
   import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from '@/lib/tree/sync';
   import { askText, chooseAction, confirmAction } from '@/lib/ui/ask.svelte';
   import { archivedInList } from '@/lib/storage/read';
@@ -44,7 +45,7 @@
   void defaultListSetting.getValue().then((value) => (defaultList = value));
   listsSetting.watch((value) => (lists = value));
   /** Hidden on this computer: folded away below. */
-  let hidden = $state<string[]>([]);
+  let hidden = $state<ListId[]>([]);
   // A key entered here that opened no private list: said once it is known.
   listKeyWrongSetting.watch((at) => {
     if (at) message = { text: t.options.listKeyWrong, error: true };
@@ -127,7 +128,7 @@
   void loadDevices();
   const devicesTimer = setInterval(() => void loadDevices(), 30_000);
   $effect(() => () => clearInterval(devicesTimer));
-  function usedBy(listId: string): string {
+  function usedBy(listId: ListId): string {
     const using = devicesUsing(devices, listId);
     if (using.length === 0) return t.options.listUsedByNoneSeen;
     return t.options.listUsedBy(
@@ -196,7 +197,7 @@
     const name = newName.trim();
     if (!name) return;
     message = undefined;
-    const id = crypto.randomUUID();
+    const id = newListId();
     // The size chosen last for a list, remembered without a setting of its own.
     const archiveSize = (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE;
     try {
@@ -731,7 +732,12 @@
       {t.options.listDefaultPrivate}
       <select
         value={privateTargets.some((l) => l.id === defaultPrivate) ? defaultPrivate : 'private'}
-        onchange={(event) => void defaultPrivateListSetting.setValue(event.currentTarget.value)}
+        onchange={(event) => {
+          const value = event.currentTarget.value;
+          // One of the lists offered, or the private windows.
+          const chosen = privateTargets.find((l) => l.id === value)?.id ?? PRIVATE_LIST;
+          void defaultPrivateListSetting.setValue(chosen);
+        }}
       >
         <option value="private">{t.options.listDefaultPrivateNone}</option>
         {#each privateTargets as list (list.id)}

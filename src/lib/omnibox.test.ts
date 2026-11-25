@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { escapeXml, freshSearch, omniboxHits, omniboxSuggestion, pickedNode } from './omnibox';
-import { TestTree } from './tree/test-tree';
+import { TestTree, listId } from './tree/test-tree';
 import { PRIVATE_LIST } from './tree/types';
 
 const labels = { open: 'open', saved: 'saved', window: 'window' };
@@ -11,7 +11,7 @@ function sample() {
   t.window('w1', { chromeWindowId: 1, name: 'Trip' });
   t.tab('a', 'w1', { title: 'Train to Rome', url: 'https://rail.example/rome', chromeTabId: 10 });
   t.tab('b', 'w1', { title: 'Hotel Rome', url: 'https://hotel.example/' });
-  t.window('w2', { listId: 'secret' });
+  t.window('w2', { listId: listId('secret') });
   t.tab('c', 'w2', { title: 'Rome secret', url: 'https://x.example/' });
   t.window('p', { listId: PRIVATE_LIST, chromeWindowId: 2 });
   t.tab('d', 'p', { title: 'Rome private', url: 'https://y.example/', chromeTabId: 20 });

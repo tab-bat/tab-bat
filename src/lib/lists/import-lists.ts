@@ -2,7 +2,15 @@
  * Where imported entries go, by the list they were in. Pure, so that the rule
  * "private never into a normal list" is tested apart from the background.
  */
-import { isListId, type ListId } from '../tree/types';
+import { isListId, newListId, type ListId } from '../tree/types';
+
+/**
+ * A list id as a backup file names it. In a file it is only a label for the entries that
+ * belong together; it becomes a list here only through `planImportLists`, which checks it
+ * (`isListId`) and gives one that fails a new id. Until then it is typed as a list id
+ * without having been checked: this is the one place that does so.
+ */
+export const fileListId = (id: string): ListId => id as ListId;
 
 export interface ImportListInput {
   /** The lists of the backup's top-level entries. */
@@ -18,7 +26,7 @@ export interface ImportListInput {
   known: ReadonlySet<ListId>;
   parked: ReadonlySet<ListId>;
   /** A list chosen in the dialog, `keep` for each into its own, or nothing. */
-  target: string | undefined;
+  target: ListId | 'keep' | undefined;
   /** Where new windows go here. */
   fallback: ListId;
   /** A new list id, for a list of the file whose id cannot be taken. */
@@ -37,7 +45,7 @@ export interface ImportListPlan {
 
 export function planImportLists(input: ImportListInput): ImportListPlan {
   const { sealed, privateHere, known, parked, target, fallback } = input;
-  const newId = input.newId ?? (() => crypto.randomUUID());
+  const newId = input.newId ?? newListId;
   const create: { id: ListId; from: ListId }[] = [];
   const into = new Map<ListId, ListId | null>();
   /**

@@ -8,7 +8,7 @@
   } from '@/lib/favicon';
   import { intlLocale, t } from '@/lib/i18n';
   import { autoWindowLabel, sitesList } from '@/lib/tree/labels';
-  import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from '@/lib/tree/types';
+  import { isListId, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '@/lib/tree/types';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
@@ -30,7 +30,7 @@
    */
   function ownIcon(remote: RemoteTree, tab: TabNode): string | undefined {
     const listId = remote.machine.id.replace(/^list:/, '');
-    return loadableFavicon(tab.favIconUrl, client.opensPrivately(listId))
+    return loadableFavicon(tab.favIconUrl, isListId(listId) && client.opensPrivately(listId))
       ? tab.favIconUrl
       : undefined;
   }
@@ -151,7 +151,7 @@
   /** A private list read only here: its entries are not copied into another list. */
   function privateList(machineId: string): boolean {
     const listId = /^list:(.+)$/.exec(machineId)?.[1];
-    return listId !== undefined && client.privacyOf(listId) !== undefined;
+    return isListId(listId) && client.privacyOf(listId) !== undefined;
   }
 
   /** A row of the section: a window or a tab of one computer. */

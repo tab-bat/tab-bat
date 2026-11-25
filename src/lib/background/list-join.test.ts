@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { commitTo, newJoinKeys, openSecret, publicKeyText } from '../sync/join';
 import { exportRaw, generateKey } from '../sync/format';
+import { listId } from '../tree/test-tree';
 import { loadListKey, saveListKey } from '../sync/keystore';
 import {
   approveJoin,
@@ -16,7 +17,7 @@ import {
   type OutgoingJoin,
 } from './list-join';
 
-const LIST = '11111111-2222-3333-4444-555555555555';
+const LIST = listId('11111111-2222-3333-4444-555555555555');
 const self = { name: 'Neu', browser: 'Chrome' };
 const path = (id: string, file: string) => `lists/${LIST}/join/${id}/${file}`;
 

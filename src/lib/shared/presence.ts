@@ -7,7 +7,7 @@
  * Everything here is pure: no browser, no server.
  */
 import { machineLabel } from '../sync/machine-label';
-import { MAIN_LIST, type NodeId, type TreeNode } from '../tree/types';
+import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
 
 /** What a member writes of itself. */
@@ -20,12 +20,12 @@ export interface Presence {
   /** Windows of the shared tree open on it. */
   open: NodeId[];
   /** The lists active on it. */
-  lists?: string[];
+  lists?: ListId[];
   /**
    * The lists it reads (active or read only, with their key): only these write snapshots
    * there. Missing in notes of older versions.
    */
-  reads?: string[];
+  reads?: ListId[];
 }
 
 /**
@@ -36,7 +36,7 @@ export interface Presence {
  * note that does not say what it reads (an older version) counts as reading everything;
  * this device always counts.
  */
-export function readersOf(members: readonly RoomMember[], listId: string, self: string): string[] {
+export function readersOf(members: readonly RoomMember[], listId: ListId, self: string): string[] {
   return members
     .filter((m) => m.member === self || m.reads === undefined || m.reads.includes(listId))
     .map((m) => m.member);
@@ -59,7 +59,7 @@ export interface RoomMember extends Presence {
  */
 export function openForNote(
   topLevel: readonly (TreeNode | undefined)[],
-  keptPrivate: (listId: string) => boolean,
+  keptPrivate: (listId: ListId) => boolean,
 ): NodeId[] {
   return topLevel.flatMap((node) =>
     node?.type === 'window' &&
@@ -74,7 +74,7 @@ export function openForNote(
  * The devices a list is active on (for the settings, after 0.47.0): this one first, then
  * the one seen last first.
  */
-export function devicesUsing(members: readonly RoomMember[], listId: string): RoomMember[] {
+export function devicesUsing(members: readonly RoomMember[], listId: ListId): RoomMember[] {
   return members
     .filter((member) => member.lists?.includes(listId))
     .sort((a, b) => Number(b.self) - Number(a.self) || b.seenAt - a.seenAt);

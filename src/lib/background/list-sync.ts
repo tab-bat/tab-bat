@@ -64,7 +64,7 @@ import { openText, sealText } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
-import { isListId, MAIN_LIST, PRIVATE_LIST, type ListId } from '../tree/types';
+import { isListId, MAIN_LIST, newListId, PRIVATE_LIST, type ListId } from '../tree/types';
 import { isListMeta, isPresence, isRecord, isRemovedNote, parseAs, roomEvents } from '../guards';
 import { UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
@@ -542,7 +542,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.lists().some((l) => l.id === MAIN_LIST) &&
       !(await records.ids()).includes(MAIN_LIST)
     ) {
-      const to = crypto.randomUUID();
+      const to = newListId();
       await deps.renameList(MAIN_LIST, to, device);
       deps.log('lists-first-renamed', {});
     }

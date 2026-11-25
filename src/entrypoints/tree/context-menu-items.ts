@@ -13,6 +13,7 @@ import {
   PRIVATE_LIST,
   ROOT_ID,
   SECTION_COLORS,
+  type ListId,
   type NodeId,
   type SectionColor,
   type TreeNode,
@@ -131,7 +132,7 @@ type Keys = ReturnType<typeof keysText>;
  */
 export function menuFor(
   client: MenuClient,
-  target: { nodeId: NodeId; listId?: string },
+  target: { nodeId: NodeId; listId?: ListId },
   options: MenuOptions,
 ): MenuGroups {
   if (target.listId !== undefined) return listGroups(client, target.listId);
@@ -637,7 +638,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
 }
 
 /** The menu of a list's head. */
-export function listGroups(client: MenuClient, listId: string): Groups {
+export function listGroups(client: MenuClient, listId: ListId): Groups {
   const text = t.contextMenu;
   const collapsed = client.collapsedLists.includes(listId);
   // The private windows: take them all into a list, or close them all.

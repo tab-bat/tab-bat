@@ -8,12 +8,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListInfo } from '../tree/lists';
 import { listOf } from '../tree/lists';
 import { MAIN_LIST, ROOT_ID, type ListId, type NodeId } from '../tree/types';
+import { listId } from '../tree/test-tree';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
 
-const VAULT: ListId = 'vault';
-const DIARY: ListId = 'diary';
+const VAULT = listId('vault');
+const DIARY = listId('diary');
 const LISTS: ListInfo[] = [
   { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
   // A private list whose windows are normal windows.

@@ -7,6 +7,7 @@ import { TestTree } from '@/lib/tree/test-tree';
 import { countsAsOpen, worksThrough } from '@/lib/tree/tree-actions';
 import { PRIVATE_LIST, type NodeId, type TreeNode } from '@/lib/tree/types';
 import { menuFor, type Choosing, type MenuClient, type MenuOptions } from './context-menu-items';
+import { listId } from '../../lib/tree/test-tree';
 
 /** A tree view with the queries the menu asks; its actions do nothing. */
 function stubClient(nodes: Map<NodeId, TreeNode>, selected: NodeId[] = []): MenuClient {
@@ -164,7 +165,11 @@ describe('menuFor', () => {
 
   it("a list's head: new window, folding and the list's settings", () => {
     const tree = new TestTree();
-    const groups = menuFor(stubClient(tree.nodes), { nodeId: 'x', listId: 'L1' }, options());
+    const groups = menuFor(
+      stubClient(tree.nodes),
+      { nodeId: 'x', listId: listId('L1') },
+      options(),
+    );
     expect(groups.flat().map((item) => item.label)).toEqual([
       text.newWindowInList,
       text.collapse,

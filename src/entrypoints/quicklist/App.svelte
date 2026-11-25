@@ -94,8 +94,11 @@
           title={t.quickList.inList}
           aria-label={t.quickList.inList}
           value={current.listId ?? client.activeLists[0]?.id}
-          onchange={(event) =>
-            current && client.moveToList([current.id], event.currentTarget.value)}
+          onchange={(event) => {
+            const value = event.currentTarget.value;
+            const list = client.activeLists.find((l) => l.id === value);
+            if (current && list) client.moveToList([current.id], list.id);
+          }}
         >
           {#each client.activeLists as list (list.id)}
             <option value={list.id}>{client.listLabel(list)}</option>

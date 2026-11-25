@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBackup } from '../backup';
 import { searchRequestSetting } from '../omnibox';
 import type { TreeStore } from '../storage/db';
-import { TestTree } from '../tree/test-tree';
+import { TestTree, listId } from '../tree/test-tree';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { Commit } from './commit';
@@ -16,7 +16,7 @@ function sampleSync() {
   t.window('w1', { chromeWindowId: 1, name: 'Trip' });
   t.tab('a', 'w1', { title: 'Train to Rome', url: 'https://rail.example/rome', chromeTabId: 10 });
   t.tab('b', 'w1', { title: 'Hotel Rome', url: 'https://hotel.example/' });
-  t.window('w2', { listId: 'secret' });
+  t.window('w2', { listId: listId('secret') });
   t.tab('c', 'w2', { title: 'Rome secret', url: 'https://x.example/' });
   return new TreeSync(Tree.fromNodes(t.nodes.values()));
 }

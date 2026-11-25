@@ -18,12 +18,13 @@ import { commitTo, newJoinKeys, publicKeyText, type JoinRequest } from '../sync/
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type TabNode } from '../tree/types';
+import { ROOT_ID, type TabNode, type ListId } from '../tree/types';
 import { inviteCode } from './list-join';
 import { createListSync, type ListPlace } from './list-sync';
+import { listId } from '../tree/test-tree';
 
 /** A list id as invitation codes have them. */
-const LIST = '11111111-2222-3333-4444-555555555555';
+const LIST = listId('11111111-2222-3333-4444-555555555555');
 let run = 0;
 
 beforeEach(() => {
@@ -45,7 +46,7 @@ function device(name: string, lists: ListInfo[] = []) {
   const status = new Map<string, ListStatus>();
   const deleted: string[] = [];
   const failing = { deletes: false };
-  const rekeyed = new Set<string>();
+  const rekeyed = new Set<ListId>();
   const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
   const joinRequests: [string, string][] = [];
   /** Deleting safely: what each round asked, and what was deleted with a notice. */
@@ -72,7 +73,7 @@ function device(name: string, lists: ListInfo[] = []) {
       deleted.push(id);
       known = known.filter((l) => l.id !== id);
       // The last list gets a new, empty one in its place, as the lists controller does.
-      if (known.length === 0) known = [{ id: 'fresh', name: '' }];
+      if (known.length === 0) known = [{ id: listId('fresh'), name: '' }];
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([...rekeyed]),
@@ -205,7 +206,7 @@ describe('a key entered for a private list', () => {
     };
     const other = new MemoryStore();
     // A second private list, sealed with another key, next to the one not read this time.
-    const otherId = '99999999-2222-3333-4444-555555555555';
+    const otherId = listId('99999999-2222-3333-4444-555555555555');
     other.files.set(
       meta(otherId),
       await sealText(
@@ -367,7 +368,7 @@ describe('lists from and to other devices', () => {
 
   it('deleted elsewhere, but deleting here fails: a private list stays as it is, tried again', async () => {
     const { place, a, b, key } = await privateOnA();
-    b.setLists([{ id: 'other', name: 'Other' }]);
+    b.setLists([{ id: listId('other'), name: 'Other' }]);
     await b.keys.addPendingListKey(key);
     await b.round([place]);
     b.status.set(LIST, 'active');
@@ -1017,7 +1018,7 @@ describe('joining a private list through the list sync', () => {
   it('a join asked for while a round follows the others is kept', async () => {
     const store = new JoinHooked();
     const { place, b } = await privateOnA(store);
-    const OTHER_LIST = '66666666-7777-8888-9999-000000000000';
+    const OTHER_LIST = listId('66666666-7777-8888-9999-000000000000');
     await b.round([place]);
     await b.as(() => b.sync.join(inviteCode(LIST)));
     store.onJoin = () => b.sync.join(inviteCode(OTHER_LIST));

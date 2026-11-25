@@ -14,6 +14,7 @@ import {
   SHARED_LIST,
   type Layer,
 } from '../test/nothing-lost';
+import { listId } from '../tree/test-tree';
 import type { ListStatus } from '../settings';
 import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
@@ -22,7 +23,7 @@ import { Tree } from '../tree/tree';
 import { ROOT_ID, type TreeNode, type WindowNode } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
 
-const LIST = 'list-shared';
+const LIST = listId('list-shared');
 let run = 0;
 
 /** A device with its own tree, lists and databases, on a place shared with others. */
@@ -175,7 +176,7 @@ const syncing: Layer = {
     let tree = Tree.empty();
     let lists: ListInfo[] = [
       { id: SHARED_LIST, name: 'Shared' },
-      { id: `own-${name}`, name: `Own ${name}` },
+      { id: listId(`own-${name}`), name: `Own ${name}` },
     ];
     let status = new Map<string, ListStatus>();
     let settings: Record<string, unknown> = {};
