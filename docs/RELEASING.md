@@ -103,3 +103,5 @@ node scripts/check-publish.mjs --range HEAD
 ```
 
 Decide then about each finding: a path allowance in `src/lib/publish-check.ts`, or a new first commit while the repository is still private (0037 wants one clean first commit). Known now: an empty stray file named like a piece of a command line in the first commits, deleted later.
+
+Right after switching to public: turn on private vulnerability reporting (repository Settings → Advanced Security → "Private vulnerability reporting" → Enable), which `SECURITY.md` points to. GitHub offers it for public repositories only.
