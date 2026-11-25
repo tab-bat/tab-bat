@@ -5,7 +5,7 @@
  */
 import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
-import { openText, sealText } from '../sync/format';
+import { openText, sealText, SyncError } from '../sync/format';
 import { checkPortable } from '../portable-values';
 import { isRecord, own } from '../guards';
 import type { SyncStore } from '../sync/store';
@@ -91,7 +91,9 @@ export async function syncSettingsFile(
 
 /**
  * The settings file opened: undefined if it is to be left alone (another key, a newer
- * Tab-Bat), empty if there is none yet.
+ * Tab-Bat), empty if there is none yet, or if it is sealed with this key in the form of
+ * Tab-Bat before 0.41, which is no longer read: else it would be left alone for good and no
+ * setting would go out there again. What it held reached every device that read it then.
  */
 async function readSettingsFile(
   store: SyncStore,
@@ -104,7 +106,8 @@ async function readSettingsFile(
     const parsed: unknown = JSON.parse(await openText(key, text, { context: 'settings' }));
     // An object of settings; each value is checked when it is taken in.
     return isRecord(parsed) ? (parsed as Record<string, SyncedSetting>) : undefined;
-  } catch {
+  } catch (error) {
+    if (error instanceof SyncError && error.reason === 'old-format') return {};
     // ignore: another key or a newer Tab-Bat: leave the file alone.
     return undefined;
   }

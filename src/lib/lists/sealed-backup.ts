@@ -90,9 +90,11 @@ export async function openSealedList(
 ): Promise<BackupData> {
   const entry = backup.sealed?.find((s) => s.listId === listId);
   if (!entry) return backup;
-  // Its shape checked; the nodes themselves are made sound below.
+  // Its shape checked; the nodes themselves are made sound below. A backup is a file the user
+  // keeps, not a place: one made before 0.41 (format 1) still opens, else its private lists
+  // could never be restored.
   const content = parseAs(
-    await openText(key, entry.data, { context: `backup|${listId}` }),
+    await openText(key, entry.data, { context: `backup|${listId}`, acceptUnbound: true }),
     isSealedContent,
   );
   if (!content) throw new Error(t.background.damaged);

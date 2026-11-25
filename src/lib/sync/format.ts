@@ -57,7 +57,7 @@ const migrations: Record<number, (envelope: Record<string, unknown>) => Record<s
 
 export class SyncError extends Error {
   constructor(
-    readonly reason: 'newer' | 'needs-key' | 'wrong-key' | 'damaged',
+    readonly reason: 'newer' | 'needs-key' | 'wrong-key' | 'damaged' | 'old-format',
     message = reason,
   ) {
     super(message);
@@ -438,11 +438,18 @@ export interface SealedBox {
  * The text of `sealText`; throws if it cannot be opened (another key, damaged). With a key,
  * a file that is not sealed is refused: whoever can write to a place could otherwise
  * slip in settings, descriptions or events in the clear.
+ *
+ * With a key and a `context`, an encrypted text of format 1 (bound to nothing: written before
+ * 0.41) is refused too: a place could pass it off as any other file sealed with the same key.
+ * It still says whether the key fits: `wrong-key` if not, `old-format` if it does, so that the
+ * caller can write the file anew in the current format instead of taking the list as locked.
+ * Its content is never given out. `acceptUnbound`: a file the user keeps (a backup), not a
+ * place: format 1 still opens there.
  */
 export async function openText(
   key: CryptoKey | undefined,
   sealed: string,
-  { context }: { context?: string } = {},
+  { context, acceptUnbound = false }: { context?: string; acceptUnbound?: boolean } = {},
 ): Promise<string> {
   const box = parseAs(sealed, isSealedBox);
   if (!box) throw new SyncError('damaged');
@@ -468,6 +475,7 @@ export async function openText(
       // Another key, another context, or changed on the way: all one to the caller.
       throw new SyncError('wrong-key');
     }
+    if (box.v === 1 && context !== undefined && !acceptUnbound) throw new SyncError('old-format');
   }
   try {
     return await gunzip(bytes);

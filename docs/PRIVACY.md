@@ -26,7 +26,7 @@ Only what you set up:
 - **The browser's own sync,** only if you switch it on under Settings → "Take settings along" → "Sync automatically": your settings (never passwords or keys) go through Chrome's or Firefox's sync, as your browser account handles it.
 - **Files you save:** exports, settings files, the backup into the download folder (off by default), bookmark files and the diagnostic log go where you save them. Exports keep private lists encrypted with their own key; the rest is not encrypted.
 - **Copies to the clipboard** ("Copy with structure", Markdown) are not encrypted.
-- **Icons of tabs:** like the browser itself, the tree may load a tab's icon from its website. In Chrome it first uses the browser's own icon store. Icons of private windows are never loaded over the network.
+- **Icons of tabs:** like the browser itself, the tree may load a tab's icon from its website. In Chrome it first uses the browser's own icon store. Icons of private windows are never loaded over the network. This includes the entries of a shared list that came from other devices: showing the list loads their icons from their websites, so those sites see (by your network address) that, and when, the list is viewed on this device. Whoever can add entries to a list (another device using it, or anyone with the storage key) can choose those sites.
 
 ### What a storage location still sees
 
@@ -37,6 +37,7 @@ The encryption hides the content: list names, windows, tabs, addresses, titles, 
 - **Backups:** one file per device and day, named by its time; it says in plain text which device wrote it (device name, browser, Tab-Bat version) and when.
 - **Private lists:** that they exist, when they change, how much they hold and which devices use them. Their name and entries are sealed with the list's own key, which the storage key does not open.
 - **A Tab-Bat server** also learns, while a device is connected, the ids of all lists that device holds (to tell it about changes), and the network addresses it connects from.
+- **When a list is viewed, through icons:** anyone with the storage key, or another device using a list, can add an entry whose icon comes from a site they watch; that site then sees when the list is shown on your device (see "Icons of tabs" above).
 - **A passphrase** instead of the generated key can be guessed offline by whoever can read the storage location; the generated key cannot.
 
 Changing the key protects what is written from then on; older backups sealed with the old key stay readable for whoever has that key until they are replaced.

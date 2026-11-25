@@ -70,7 +70,7 @@ import {
   type Presence,
   type RoomMember,
 } from '../shared/presence';
-import { openText, sealText } from '../sync/format';
+import { openText, sealText, SyncError } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
@@ -194,6 +194,9 @@ const metaPath = (id: ListId) => `${listFolder(id)}/meta.json`;
 /** A private list's description, sealed with its own key. */
 const secretPath = (id: ListId) => `${listFolder(id)}/secret.json`;
 const devicePath = (id: DeviceId) => `devices/${id}.json`;
+
+/** A private list's description sealed with its key here, in the form before 0.41 (`openMeta`). */
+const OLD_FORMAT = 'old-format';
 
 export function createListSync(deps: ListSyncDeps): ListSync {
   // The lists' records, in memory and in the database: changed only by edits, forgotten in
@@ -354,10 +357,19 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           }
           const own = await vault.loadListKey(meta.id);
           let opened = own ? await openMeta(own, sealed, meta.id) : undefined;
+          if (opened === OLD_FORMAT) {
+            // Sealed with its key here, in the form before 0.41, which is no longer read: as
+            // if this place had no description of it, so that it is written anew here.
+            seenIn.get(meta.id)?.set(place.id, -1);
+            continue;
+          }
           if (!opened && sealed) {
             pending ??= await vault.pendingListKeys();
             for (const entered of pending) {
-              opened = await openMeta(entered.key, sealed, meta.id);
+              const found = await openMeta(entered.key, sealed, meta.id);
+              // The key fits, the form is old: not wrong, it waits until it is written anew.
+              if (found === OLD_FORMAT) continue;
+              opened = found;
               if (!opened) {
                 triedIn.add(entered.id);
                 continue;
@@ -428,7 +440,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (!own) return false;
     const sealed = await unknownOnError(place.store.get(secretPath(id)));
     if (sealed === UNKNOWN) return UNKNOWN;
-    return (await openMeta(own, sealed, id))?.madePublicAt !== undefined;
+    // A mark in the form before 0.41 proves nothing (marks came later; its content is not read).
+    const opened = await openMeta(own, sealed, id);
+    return opened !== OLD_FORMAT && opened?.madePublicAt !== undefined;
   }
 
   /**
@@ -523,11 +537,20 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
   }
 
-  async function openMeta(key: CryptoKey, sealed: string | undefined, listId: ListId) {
+  /**
+   * A private list's sealed description, opened with a key; `OLD_FORMAT` if the key fits but
+   * the form is from before 0.41 (no longer read, its content not taken).
+   */
+  async function openMeta(
+    key: CryptoKey,
+    sealed: string | undefined,
+    listId: ListId,
+  ): Promise<ListMeta | typeof OLD_FORMAT | undefined> {
     if (!sealed) return undefined;
     try {
       return parseAs(await openText(key, sealed, { context: `secret|${listId}` }), isListMeta);
-    } catch {
+    } catch (error) {
+      if (error instanceof SyncError && error.reason === 'old-format') return OLD_FORMAT;
       // ignore: another key or damaged: not opened; the caller takes it as locked or unsure.
       return undefined;
     }

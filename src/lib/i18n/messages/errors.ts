@@ -24,6 +24,8 @@ export default defineMessages({
     wrongKey: 'The key does not fit. Check that it is the key of this storage location or list.',
     damaged:
       'The data is damaged and could not be read. Try again later; if it stays, save the diagnostic log (⋯ menu) and report it.',
+    oldFormat:
+      'This was written by an older Tab-Bat in a form that is no longer read. A device with a current Tab-Bat writes it anew; if it stays, save the diagnostic log (⋯ menu) and report it.',
     unexpected: (detail: string) =>
       `Something unexpected went wrong (${detail}). If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
   },
@@ -54,6 +56,8 @@ export default defineMessages({
       'Der Schlüssel passt nicht. Prüfe, ob es der Schlüssel dieses Speicherorts bzw. dieser Liste ist.',
     damaged:
       'Die Daten sind beschädigt und ließen sich nicht lesen. Versuch es später noch einmal; bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
+    oldFormat:
+      'Das hat ein älteres Tab-Bat in einer Form geschrieben, die nicht mehr gelesen wird. Ein Gerät mit aktuellem Tab-Bat schreibt es neu; bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     unexpected: (detail: string) =>
       `Unerwarteter Fehler (${detail}). Tritt er wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
   },
