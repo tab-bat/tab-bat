@@ -9,6 +9,7 @@ import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
 import { BACKUP_RETRY_MS, Commit, treeFromStore, UNDO_STEPS_KEPT } from './commit';
 import { listId } from '../tree/test-tree';
+import { UNKNOWN } from '../unknown';
 
 const HOUR = 60 * 60 * 1000;
 let dbCount = 0;
@@ -33,8 +34,11 @@ async function setup({
   failBroadcasts = 0,
   afterBackup,
   keptPrivate,
+  readSession,
 }: {
   keptPrivate?: () => ReadonlySet<ListId>;
+  /** Reads the session's private list again (after the read at the start failed). */
+  readSession?: () => Promise<readonly TreeNode[] | undefined>;
   failSaves?: number;
   failBackups?: number;
   /** Telling the views throws this many times (a port closing). */
@@ -84,6 +88,7 @@ async function setup({
       Promise.resolve(createBackup(commit.storableNodes(sync.tree.all()), clock.now)),
     ...(afterBackup ? { afterBackup } : {}),
     ...(keptPrivate ? { keptPrivate } : {}),
+    ...(readSession ? { readSession } : {}),
     backupsKept: () => 20,
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
@@ -255,6 +260,79 @@ describe('Commit: the private list never in the database', () => {
     });
     await commit.settled();
     expect(JSON.stringify(await second.store.loadNodes())).not.toContain('example.com/20');
+  });
+});
+
+describe('Commit: the session not readable at the start', () => {
+  /** The private list a session kept: a private window closed meanwhile, with its tab. */
+  const keptBefore = async () => {
+    const first = await setup();
+    await first.run(() => {
+      first.sync.syncWindow(window(2, [20], true));
+    });
+    // Ids of its own: the next setup's ids start at n1 again.
+    const own = (id: string | null) => (id === null || id === ROOT_ID ? id : `old-${id}`);
+    return first.session.at(-1)!.map(
+      (node) =>
+        ({
+          ...node,
+          id: own(node.id),
+          parentId: own(node.parentId),
+          children: node.children.map(own),
+        }) as TreeNode,
+    );
+  };
+
+  it('writes nothing over the kept private list while it cannot be read', async () => {
+    const kept = await keptBefore();
+    const { commit, sync, run, session, logged } = await setup({
+      readSession: () => Promise.reject(new Error('session not readable')),
+    });
+    commit.holdPrivate(UNKNOWN);
+    await run(() => {
+      sync.syncWindow(window(3, [30], true));
+    });
+    // Nothing written: what the session keeps stays there.
+    expect(session).toEqual([]);
+    expect(logged.some((entry) => entry.kind === 'private-session-unread')).toBe(true);
+    expect(JSON.stringify(logged)).not.toContain('example.com');
+    expect(kept.length).toBeGreaterThan(0);
+  });
+
+  it('once it can be read, keeps what it held next to the private list of now', async () => {
+    const kept = await keptBefore();
+    let readable = false;
+    const { commit, sync, run, session } = await setup({
+      readSession: () =>
+        readable ? Promise.resolve(kept) : Promise.reject(new Error('session not readable')),
+    });
+    commit.holdPrivate(UNKNOWN);
+    await run(() => {
+      sync.syncWindow(window(3, [30], true));
+    });
+    expect(session).toEqual([]);
+    readable = true;
+    await run(() => {
+      sync.syncWindow(window(3, [30, 31], true));
+    });
+    const written = JSON.stringify(session.at(-1));
+    for (const tab of [20, 30, 31]) expect(written).toContain(`example.com/${tab}`);
+    // Later writes keep it too, until a start takes it back into the tree.
+    await run(() => {
+      sync.syncWindow(window(3, [30], true));
+    });
+    expect(JSON.stringify(session.at(-1))).toContain('example.com/20');
+    const { tree } = treeFromStore([], session.at(-1));
+    expect(JSON.stringify([...tree.all()])).toContain('example.com/20');
+  });
+
+  it('without a way to read it again, never writes over it', async () => {
+    const { commit, sync, run, session } = await setup();
+    commit.holdPrivate(UNKNOWN);
+    await run(() => {
+      sync.syncWindow(window(3, [30], true));
+    });
+    expect(session).toEqual([]);
   });
 });
 

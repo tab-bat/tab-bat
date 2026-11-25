@@ -14,6 +14,7 @@ import { crossings, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type TreeNode } from '../tree/types';
+import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
 /** A step that `undo` can take back, as returned by a task. */
 export interface Undoable {
@@ -84,6 +85,11 @@ export interface CommitDeps {
   /** The nodes of the private list, for the session's memory; never throws. */
   keepInSession?: (nodes: TreeNode[]) => Promise<void>;
   /**
+   * Reads the private list from the session's memory again, after the read at the start
+   * failed; throws if it cannot be read.
+   */
+  readSession?: () => Promise<readonly TreeNode[] | undefined>;
+  /**
    * The lists kept private now, the private windows among them (see `keptPrivate`); without
    * it, only the private windows.
    */
@@ -146,6 +152,13 @@ export class Commit {
   /** The private list: never in the database, kept in the session's memory only. */
   readonly privateFilter: PrivateFilter;
   private sessionPrivate = '[]';
+  /**
+   * The session's private list could not be read at the start: until a read succeeds,
+   * nothing is written over it (what it keeps for windows closed meanwhile would be lost).
+   */
+  private sessionUnread = false;
+  /** Nodes the session held that the tree does not have: written along until the next start. */
+  private sessionExtra: TreeNode[] = [];
   /** Waiting for the next successful save (`whenSaved`). */
   private savedWaiters: (() => Promise<void> | void)[] = [];
   /** What runs after backups (the download folder), one after another, outside the queue. */
@@ -338,8 +351,16 @@ export class Commit {
     return this.privateFilter.storableNodes(this.sync.tree, nodes);
   }
 
-  /** The private list taken back from the session's memory after a restart. */
-  holdPrivate(nodes: readonly TreeNode[]): void {
+  /**
+   * The private list taken back from the session's memory after a restart. `UNKNOWN`: the
+   * session could not be read; it is not written until it can be (`readSession`).
+   */
+  holdPrivate(nodes: readonly TreeNode[] | Unknown): void {
+    if (!isKnown(nodes)) {
+      this.sessionUnread = true;
+      this.deps.log('private-session-unread', {});
+      return;
+    }
     this.privateFilter.hold(nodes.map((node) => node.id));
     this.sessionPrivate = JSON.stringify(nodes);
   }
@@ -350,7 +371,18 @@ export class Commit {
   }
 
   private async keepPrivateInSession(): Promise<void> {
-    const nodes = this.privateFilter.heldNodes(this.sync.tree);
+    const tree = this.sync.tree;
+    if (this.sessionUnread) {
+      const read = this.deps.readSession ? await unknownOnError(this.deps.readSession()) : UNKNOWN;
+      // Still unknown: what the session keeps stays as it is.
+      if (!isKnown(read)) return;
+      this.sessionUnread = false;
+      this.sessionExtra = (read ?? []).filter((node) => tree.get(node.id) === undefined);
+    }
+    const nodes = [
+      ...this.privateFilter.heldNodes(tree),
+      ...this.sessionExtra.filter((node) => tree.get(node.id) === undefined),
+    ];
     const text = JSON.stringify(nodes);
     if (text === this.sessionPrivate) return;
     this.sessionPrivate = text;
