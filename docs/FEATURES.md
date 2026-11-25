@@ -381,25 +381,26 @@ A sync badge in the Tab-Bat toolbar shows when it last synced, or what went wron
 ### Automatic backups
 
 - Tab-Bat backs up all lists in this browser at every browser start and at an interval (every 15 minutes, hourly (default), every 6 hours or daily; Settings → Backup), and always before anything destructive (delete everything, replace on import, delete or leave a list, shrink an archive, clean up). Private lists are kept sealed with their own key.
-- It keeps the newest ones (default 20, up to 200), plus one a day for the last 14 days and one a week for the last 8 weeks; backups made before deleting stay a month.
+- It keeps the newest ones (default 20, up to 200), plus one a day for the last 14 days and one a week for the last 8 weeks; backups made before deleting stay a month. A clock that is wrong for a while (a flat battery, a date set by hand) does not empty this history.
+- A private list whose key is not on this device cannot go into a backup or an export. Tab-Bat says so, and until its key is entered (or the list is left) it deletes nothing that needs a backup first.
 - ⋯ → "Automatic backups …" lists them: "Add" brings a backup's windows back as saved windows, each into the list it was in (nothing is overwritten; private lists only go back into themselves); "Download" saves one as a file. ⋯ → "Back up now" makes one at once.
 - These backups go when Tab-Bat is removed. Settings → Backup shows what you are protected against (a mistake, reinstalling the browser, losing the device), based on what is set up.
 
 ### Backup into the download folder
 
-Settings → Backup → "Also into the download folder": never (default), daily or weekly, a file under Downloads/Tab-Bat without the browser asking; 10 files kept by default (1–100). It survives removing Tab-Bat; handy without a storage location, above all in Firefox. Asks for the downloads permission when switched on. The settings show the last one, or why it failed.
+Settings → Backup → "Also into the download folder": never (default), daily or weekly, a file under Downloads/Tab-Bat without the browser asking; 10 files kept by default (1–100), counted in the folder the newest went to (files in a former download folder stay). It survives removing Tab-Bat; handy without a storage location, above all in Firefox. Asks for the downloads permission when switched on. The settings show the last one, or why it failed.
 
 ### Export and import
 
 - ⋯ → "Export" (or Settings → Backup → "Export as a file …") saves all lists as a JSON file. Private lists stay encrypted with their own key; a private list whose key is not on this device is left out, and the export says so.
 - ⋯ → "Import (Tab-Bat or Tabs Outliner) …" reads Tab-Bat exports and backups, Tabs Outliner exports (made there with "Export to file") and bookmark files. A dialog lists the windows with a filter and select all/none; choose the list to import into, or "Each into its list (made if missing)". For encrypted private lists in the file, enter their keys (or leave empty to use the keys on this device).
-- Imports only add saved windows; nothing is overwritten. Archived windows in the file stay archived as far as the archive of their list keeps them; the older rest come in as saved windows, and the import says so. A list made from the file takes its archive size along. Windows that already exist (same tabs) in the list they go into are not added twice but get what they lack (notes, stars, position); a twin in another list does not count. Windows open right now are linked to the imported ones, never across a private list.
+- Imports only add saved windows; nothing is overwritten. Archived windows in the file stay archived as far as the archive of their list keeps them; the older rest come in as saved windows, and the import says so. A list made from the file takes its archive size along. Windows that already exist (same tabs) in the list they go into are not added twice but get what they lack (notes, stars, position); a twin in another list does not count. The summary says how many of them have another name or arrangement in the file (kept as they are here), and how many entries of a damaged file were repaired or left out. Sections come along even when they are empty in the file. Windows open right now are linked to the imported ones, never across a private list.
 - From Tabs Outliner, groups become sections, and notes, separators and nesting come along.
-- "Delete everything in Tab-Bat first" replaces everything with the import, after a confirmation and a backup, and only once the file has been read and checked; undo brings everything back.
+- "Delete everything in Tab-Bat first" replaces everything with the import, after a confirmation and a backup, and only once the file has been read and checked; undo brings everything back. If the import fails after the deleting, everything is put back as it was at once.
 
 ### Bookmarks
 
-⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported, nor tabs whose address would run code (`javascript:` and the like). Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
+⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported, nor tabs whose address would run code (`javascript:` and the like), and neither are notes outside tabs, nesting of tabs, group colors, favorite marks or window places: it is for moving to another program, Export makes a complete copy. Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
 
 ### Settings file and setup code
 
@@ -467,6 +468,7 @@ The ? button (or ?) opens the help: states, controls, search, quick list, privat
 ### What is stored where
 
 - The tree, settings and backups live in the browser profile on this device. Nothing goes anywhere except to the storage locations you set up, end-to-end encrypted unless you chose no encryption.
+- Every change is saved at once. If saving fails (a full disk, say), Tab-Bat says so, keeps the changes, tries again by itself and shows "!" on its toolbar button until it works; a tree window opened meanwhile says it too. If Tab-Bat was stopped before saving worked again, the next start says that the latest changes may be missing.
 - Private windows never reach the database, storage locations, backups, exports, the diagnostic log, the page search, the address bar suggestions or caches (their favicons are never fetched over the network). Only an explicit action changes that: "Keep" into a list, or a private list that opens privately.
 - Everything coming from outside (files, storage locations, the server, other devices, the clipboard, dropped links) is checked before use; unsafe addresses open only through the [placeholder page](#placeholder-page). Following another device's active tab only goes to http(s) addresses.
 - Copy with structure, Markdown copies and bookmark exports are not encrypted.

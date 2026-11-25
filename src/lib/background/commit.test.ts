@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { t as texts } from '../i18n';
 import { createBackup, type BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
@@ -7,7 +8,7 @@ import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
-import { BACKUP_RETRY_MS, Commit, treeFromStore, UNDO_STEPS_KEPT } from './commit';
+import { BACKUP_RETRY_MS, Commit, SAVE_RETRY_MS, treeFromStore, UNDO_STEPS_KEPT } from './commit';
 import { listId } from '../tree/test-tree';
 import { UNKNOWN } from '../unknown';
 
@@ -35,7 +36,16 @@ async function setup({
   afterBackup,
   keptPrivate,
   readSession,
+  timers,
+  failSessions = 0,
+  missing,
 }: {
+  /** Private lists the backups are without (their keys not here). */
+  missing?: () => ListId[];
+  /** Writing the private list into the session's memory fails this many times. */
+  failSessions?: number;
+  /** Retries of failed saves wait here instead of on a timer. */
+  timers?: { run: () => void; ms: number }[];
   keptPrivate?: () => ReadonlySet<ListId>;
   /** Reads the session's private list again (after the read at the start failed). */
   readSession?: () => Promise<readonly TreeNode[] | undefined>;
@@ -72,6 +82,7 @@ async function setup({
   const logged: { kind: string; data?: Record<string, unknown> }[] = [];
   const session: TreeNode[][] = [];
   const saved: number[] = [];
+  const marks: (string | undefined)[] = [];
   const commit: Commit = new Commit({
     store: () => store,
     sync: () => sync,
@@ -84,8 +95,11 @@ async function setup({
     },
     now: () => clock.now,
     log: (kind, data) => logged.push({ kind, data }),
-    backupData: () =>
-      Promise.resolve(createBackup(commit.storableNodes(sync.tree.all()), clock.now)),
+    backupData: () => {
+      const data = createBackup(commit.storableNodes(sync.tree.all()), clock.now);
+      const without = missing?.() ?? [];
+      return Promise.resolve(without.length > 0 ? { ...data, missing: without } : data);
+    },
     ...(afterBackup ? { afterBackup } : {}),
     ...(keptPrivate ? { keptPrivate } : {}),
     ...(readSession ? { readSession } : {}),
@@ -93,10 +107,16 @@ async function setup({
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
     keepInSession: (nodes) => {
+      if (failSessions > 0) {
+        failSessions--;
+        return Promise.reject(new Error('QUOTA_BYTES quota exceeded'));
+      }
       session.push(nodes);
       return Promise.resolve();
     },
     onError: () => undefined,
+    saveFailing: (reason) => marks.push(reason),
+    ...(timers ? { retryLater: (run: () => void, ms: number) => timers.push({ run, ms }) } : {}),
   });
   const run = async (task: Parameters<Commit['enqueue']>[0]) => {
     commit.enqueue(task);
@@ -118,6 +138,7 @@ async function setup({
     logged,
     session,
     saved,
+    marks,
     run,
     stored,
     backups,
@@ -222,6 +243,62 @@ describe('Commit: the private list never in the database', () => {
       expect(JSON.stringify(backup)).not.toContain('example.com/20');
       expect(backup.nodes.some((n) => n.listId === PRIVATE_LIST)).toBe(false);
     }
+  });
+
+  it('a failed write into the session is said once and done again with the next save', async () => {
+    const { sync, run, session, notices, logged } = await setup({ failSessions: 1 });
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    expect(session).toEqual([]);
+    expect(notices()).toEqual([texts.background.privateNotKept]);
+    expect(logged.map((entry) => entry.kind)).toContain('session-private-error');
+    // A change of a normal window only: the private list is written all the same.
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(session).toHaveLength(1);
+    expect(JSON.stringify(session[0])).toContain('example.com/20');
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('a failed write into the session is done again by itself, without a change', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const { commit, sync, run, session } = await setup({ failSessions: 1, timers });
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    expect(timers).toHaveLength(1);
+    timers[0]!.run();
+    await commit.settled();
+    expect(session).toHaveLength(1);
+  });
+
+  it('writes the private list into the session only when it changed', async () => {
+    const { commit, sync, run, session } = await setup();
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    expect(session).toHaveLength(1);
+    const held = vi.spyOn(commit.privateFilter, 'heldNodes');
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    // Not written, not even put together.
+    expect(session).toHaveLength(1);
+    expect(held).not.toHaveBeenCalled();
+    await run(() => {
+      sync.syncWindow(window(2, [20, 21], true));
+    });
+    expect(session).toHaveLength(2);
+    // A private window closing changes it too.
+    await run(() => {
+      sync.windowRemoved(2);
+    });
+    expect(session).toHaveLength(3);
   });
 
   it('takes the private list back from the session after a restart, still never stored', async () => {
@@ -619,6 +696,45 @@ describe('Commit: saving fails', () => {
     expect(await commit.inQueueSaved(() => 'value')).toEqual({ value: 'value', saved: true });
   });
 
+  it('with no view and no next change, tries again by itself and leaves a mark until then', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const { commit, sync, run, stored, marks } = await setup({ failSaves: 2, timers });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    // Marked where it outlasts the background, and said to a view that opens now.
+    expect(marks).toEqual(['full']);
+    expect(commit.failingNotice).toContain('full');
+    expect(timers.map((t) => t.ms)).toEqual([SAVE_RETRY_MS]);
+    // The retry fails as well: the next one waits longer.
+    timers[0]!.run();
+    await commit.settled();
+    expect(timers.map((t) => t.ms)).toEqual([SAVE_RETRY_MS, SAVE_RETRY_MS * 2]);
+    expect(await stored()).toEqual(new Map());
+    // The third try works: everything is in, the mark goes, nothing more is tried.
+    timers[1]!.run();
+    await commit.settled();
+    expect([...(await stored()).values()].filter((n) => n.type === 'tab')).toHaveLength(1);
+    expect(marks).toEqual(['full', undefined]);
+    expect(commit.failingNotice).toBeUndefined();
+    expect(timers).toHaveLength(2);
+  });
+
+  it('a retry whose changes went in with a change meanwhile does nothing', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const { commit, sync, run, logged } = await setup({ failSaves: 1, timers });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    timers[0]!.run();
+    await commit.settled();
+    expect(logged.filter((entry) => entry.kind === 'save-error')).toHaveLength(1);
+    expect(timers).toHaveLength(1);
+  });
+
   it('makes no backup while saving fails', async () => {
     const { sync, run, backups } = await setup({ failSaves: 1 });
     await run(() => {
@@ -643,6 +759,20 @@ describe('Commit: backups when due', () => {
     clock.now += HOUR / 2;
     await run(() => {
       sync.syncWindow(window(1, [10, 11, 12]));
+    });
+    expect(await backups()).toHaveLength(2);
+  });
+
+  it('a last backup made while the clock was ahead does not hold the next one back', async () => {
+    const { sync, run, backups, clock } = await setup();
+    clock.now += 365 * 24 * HOUR;
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    // The clock right again.
+    clock.now -= 365 * 24 * HOUR;
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
     });
     expect(await backups()).toHaveLength(2);
   });
@@ -687,6 +817,37 @@ describe('Commit: backups when due', () => {
     expect((await stored()).has(sync.tree.childrenOf(ROOT_ID)[1]!.id)).toBe(true);
     release();
     await commit.afterBackupsDone();
+  });
+
+  it('a private list without its key here: said once, and nothing deleted on a backup without it', async () => {
+    let missing = [listId('secret')];
+    const { commit, sync, run, notices, backups } = await setup({ missing: () => missing });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await commit.backup();
+    expect(notices()).toEqual([texts.background.backupMissingLists(1)]);
+    let deleted = false;
+    await commit.afterPinnedBackup(() => (deleted = true));
+    expect(deleted).toBe(false);
+    expect(notices().at(-1)).toBe(
+      texts.background.backupFailedNothingDeleted(texts.background.backupMissing(1)),
+    );
+    // Stored all the same: it holds the rest.
+    expect((await backups()).length).toBeGreaterThanOrEqual(2);
+    // The list the deletion is about may be missing.
+    await expect(commit.backup({ pinned: true, without: listId('secret') })).resolves.toBeDefined();
+    // Said once only, until it changes.
+    expect(notices().filter((n) => n === texts.background.backupMissingLists(1))).toHaveLength(1);
+    missing = [];
+    await commit.afterPinnedBackup(() => (deleted = true));
+    expect(deleted).toBe(true);
+  });
+
+  it('an empty tree is not stored, and that is told to the caller', async () => {
+    const { commit, backups } = await setup();
+    expect(await commit.backup()).toBeUndefined();
+    expect(await backups()).toEqual([]);
   });
 
   it('deletes after a pinned backup, and not at all if that backup fails', async () => {

@@ -41,7 +41,8 @@
       return;
     }
     downloadJson(backup, `tab-bat-${fileTimestamp(new Date(backup.createdAt))}.json`);
-    const leftOut = await leftOutOfExport(backup);
+    // Private lists without their key here are not in it: said, not left out silently.
+    const leftOut = leftOutOfExport(backup);
     if (leftOut > 0) client.notice = t.dialogs.exportLeftOut(leftOut);
   }
 

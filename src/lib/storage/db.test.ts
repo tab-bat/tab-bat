@@ -4,7 +4,7 @@ import { createBackup } from '../backup';
 import { Tree } from '../tree/tree';
 import { parkList, unparkList } from '../tree/lists';
 import { ROOT_ID, type TreeNode } from '../tree/types';
-import { openDB } from 'idb';
+import { deleteDB, openDB } from 'idb';
 import { TreeStore } from './db';
 import { listId } from '../tree/test-tree';
 
@@ -103,6 +103,29 @@ describe('opening the database', () => {
     newer.close();
     const error = await TreeStore.open(name).catch((e: unknown) => e);
     expect(TreeStore.isNewer(error)).toBe(true);
+  });
+
+  it('a connection given up for another version change is opened again by the next write', async () => {
+    const name = 'test-reopen';
+    const store = await TreeStore.open(name);
+    // Deleting the database is a version change: the open connection gives way to it.
+    await deleteDB(name);
+    const tree = Tree.empty();
+    tree.insert({ id: 'w1', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    await store.save(tree.takeChanges());
+    expect((await store.loadNodes()).map((n) => n.id).sort()).toEqual(['root', 'w1'].sort());
+    store.close();
+  });
+
+  it('once a newer version is there, opening again is refused as at the start', async () => {
+    const name = 'test-reopen-newer';
+    const store = await TreeStore.open(name);
+    const newer = await openDB(name, 99);
+    newer.close();
+    const error = await store.loadNodes().catch((e: unknown) => e);
+    expect(TreeStore.isNewer(error)).toBe(true);
+    store.close();
+    await expect(store.loadNodes()).rejects.toThrow(/closed/);
   });
 
   it('a parked list and the tree are saved together', async () => {

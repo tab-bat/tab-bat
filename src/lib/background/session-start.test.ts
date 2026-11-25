@@ -64,6 +64,7 @@ async function start(
         allWindows: () => Promise.resolve([...t.browserModel.windows.values()]),
         log: () => undefined,
         backupFailed: () => undefined,
+        matchFailed: () => undefined,
         ...deps,
       }).then(resolve, (error: unknown) => resolve(error as Error));
     });
@@ -107,16 +108,51 @@ describe('the start of a browser session', () => {
     expect(links(t.state.sync.tree.all())).toEqual([]);
   });
 
-  it('a start that fails before matching leaves the session unseen', async () => {
-    const t = await testBackground({ onError: () => undefined });
+  it('windows not readable: no id of the last session stays reachable, said, the session unseen', async () => {
+    const t = await testBackground();
     await lastSession(t);
     const seen = marker();
+    const matchFailed = vi.fn();
     const result = await start(t, seen, {
       allWindows: () => Promise.reject(new Error('no windows')),
+      matchFailed,
     });
-    expect(result).toBeInstanceOf(Error);
+    expect(result).toMatchObject({ newSession: true, matched: false });
+    expect(matchFailed).toHaveBeenCalledOnce();
+    // Neither in the tree the handlers use nor in the database: the browser's small ids
+    // would hit other tabs.
+    expect(links(t.state.sync.tree.all())).toEqual([]);
+    expect(links(await t.store.loadNodes())).toEqual([]);
+    // Nothing deleted: the window and its tab are saved.
+    expect([...t.state.sync.tree.all()].map((n) => n.id).sort()).toEqual(['a', 'root', 'w']);
     // The next start is a new session again and matches by address.
     expect(seen.seen).toBe(false);
+  });
+
+  it('not known whether the session was seen: taken as a new one', async () => {
+    const t = await testBackground();
+    await lastSession(t);
+    const matchFailed = vi.fn();
+    const result = await start(t, marker(), {
+      sessionSeen: {
+        get: () => Promise.reject(new Error('session storage')),
+        set: () => Promise.resolve(),
+      },
+      matchFailed,
+    });
+    expect(result).toMatchObject({ matched: false });
+    expect(matchFailed).toHaveBeenCalledOnce();
+    expect(links(t.state.sync.tree.all())).toEqual([]);
+  });
+
+  it('woken in the same session, windows not readable: the links of this session stay', async () => {
+    const t = await testBackground();
+    await lastSession(t);
+    const result = await start(t, marker(true), {
+      allWindows: () => Promise.reject(new Error('no windows')),
+    });
+    expect(result).toMatchObject({ newSession: false, matched: false });
+    expect(links(t.state.sync.tree.all()).sort()).toEqual([5, 50]);
   });
 
   it('woken within the same session, it neither backs up nor sets the marker again', async () => {

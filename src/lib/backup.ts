@@ -1,4 +1,9 @@
-import { MAX_FILE_BYTES, MAX_PASSPHRASE_ROUNDS, MIN_PASSPHRASE_ROUNDS } from './limits';
+import {
+  MAX_BACKUP_NODES,
+  MAX_FILE_BYTES,
+  MAX_PASSPHRASE_ROUNDS,
+  MIN_PASSPHRASE_ROUNDS,
+} from './limits';
 import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
@@ -45,6 +50,16 @@ export interface BackupData {
    * clears those ids.
    */
   wasOpen?: NodeId[];
+  /**
+   * Private lists left out because their key is not on this device: the backup is not
+   * complete without them. Only said; not read from files.
+   */
+  missing?: ListId[];
+  /**
+   * How many entries of the file were damaged and had to be repaired or left out when it
+   * was made sound; for the import's summary. Not read from files.
+   */
+  repaired?: number;
 }
 
 export interface SealedList {
@@ -69,6 +84,11 @@ export interface ImportResult extends BackupSummary {
   wasOpen: Set<NodeId>;
   /** Imported windows that were there already: they only filled in what the tree lacked. */
   merged: number;
+  /**
+   * Of those, the ones that differ from the window here in name or arrangement (nesting,
+   * groups, order, pinned tabs): kept as they are here, the file's version not taken.
+   */
+  differed: number;
   /** Entries left out because their list may not take them here. */
   left: number;
   /** Notes and favourites the windows already there got from the file. */
@@ -254,11 +274,13 @@ function parseBackupData(data: unknown): BackupData {
   if (typeof data.version !== 'number') throw new Error(t.background.damaged);
   if (data.version > BACKUP_VERSION) throw new Error(t.background.newerVersion);
   // Made sound before anything is done with it.
+  const { fixed, ...sound } = soundNodes(data.nodes, data.wasOpen);
   const result: BackupData = {
     format: BACKUP_FORMAT,
     version: data.version,
     createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
-    ...soundNodes(data.nodes, data.wasOpen),
+    ...sound,
+    ...(fixed > 0 ? { repaired: fixed } : {}),
   };
   if (Array.isArray(data.lists)) {
     result.lists = data.lists.flatMap((list) =>
@@ -308,7 +330,15 @@ function passphraseOf(
 export function soundBackup(backup: BackupData): BackupData {
   const rest = { ...backup };
   delete rest.wasOpen;
-  return { ...rest, ...soundNodes(backup.nodes, backup.wasOpen) };
+  delete rest.repaired;
+  const { fixed, ...sound } = soundNodes(backup.nodes, backup.wasOpen);
+  // Counted where it was made sound before (a view that read the file), and here.
+  const before = backup.repaired;
+  const repaired =
+    (typeof before === 'number' && Number.isSafeInteger(before) && before > 0
+      ? Math.min(before, MAX_BACKUP_NODES)
+      : 0) + fixed;
+  return { ...rest, ...sound, ...(repaired > 0 ? { repaired } : {}) };
 }
 
 /**
@@ -316,15 +346,18 @@ export function soundBackup(backup: BackupData): BackupData {
  * those an earlier pass found (`known`, from a backup made sound before, such as one a view
  * read and sent on), as far as they are windows still.
  */
-function soundNodes(raw: unknown, known: unknown): Pick<BackupData, 'nodes' | 'wasOpen'> {
-  const { nodes, wasOpen } = normalizeNodes(raw);
+function soundNodes(
+  raw: unknown,
+  known: unknown,
+): Pick<BackupData, 'nodes' | 'wasOpen'> & { fixed: number } {
+  const { nodes, wasOpen, fixed } = normalizeNodes(raw);
   if (Array.isArray(known)) {
     for (const id of known) if (typeof id === 'string') wasOpen.add(id);
   }
   const open = nodes.flatMap((node) =>
     node.type === 'window' && wasOpen.has(node.id) ? [node.id] : [],
   );
-  return { nodes, ...(open.length > 0 ? { wasOpen: open } : {}) };
+  return { nodes, fixed, ...(open.length > 0 ? { wasOpen: open } : {}) };
 }
 
 /**
@@ -415,6 +448,7 @@ export function importBackup(
   // so that they do not end up in it; sections come at the end.
   let left = 0;
   const firstSection = root.children.findIndex((id) => byId.get(id)?.type === 'separator');
+  let merged: ReturnType<typeof mergeDuplicates>;
   try {
     for (const [i, id] of root.children.entries()) {
       const type = byId.get(id)?.type;
@@ -426,12 +460,12 @@ export function importBackup(
       const before = firstSection === -1 || i < firstSection;
       copy(id, ROOT_ID, before ? newWindowIndex(tree.map) : undefined);
     }
+    merged = mergeDuplicates(tree, existingIds, topIds);
   } catch (error) {
     // Nothing half imported stays in the tree.
     for (const id of topIds) if (tree.get(id)) tree.remove(id);
     throw error;
   }
-  const merged = mergeDuplicates(tree, existingIds, topIds);
   const kept = windowIds.filter((id) => !merged.windows.has(id));
   return {
     windows: windows - merged.windows.size,
@@ -439,6 +473,7 @@ export function importBackup(
     windowIds: kept,
     wasOpen: new Set([...wasOpen].filter((id) => !merged.windows.has(id))),
     merged: merged.windows.size,
+    differed: merged.differed,
     left,
     filled: merged.filled,
   };
@@ -464,13 +499,36 @@ function windowSignature(tree: Tree, windowId: NodeId): string {
 }
 
 /**
+ * How a window is arranged, apart from what makes it the same (`windowSignature`): what is
+ * below what, in which order, its groups and pinned tabs. Titles are left out: a page
+ * changes its own.
+ */
+function windowShape(tree: Tree, windowId: NodeId): string {
+  const shape: unknown[] = [];
+  const stack = [...tree.childrenOf(windowId)].reverse().map((node) => ({ node, depth: 0 }));
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop()!;
+    if (node.type === 'tab') shape.push([depth, 'tab', node.url, node.pinned]);
+    else if (node.type === 'group') shape.push([depth, 'group', node.title ?? '', node.color]);
+    else if (node.type === 'note') shape.push([depth, 'note', node.text]);
+    else shape.push([depth, node.type]);
+    const children = tree.childrenOf(node.id);
+    for (let i = children.length - 1; i >= 0; i--) {
+      stack.push({ node: children[i]!, depth: depth + 1 });
+    }
+  }
+  return JSON.stringify(shape);
+}
+
+/**
  * Removes imported top-level entries the tree has already. An imported window with the
  * same tabs and notes as an existing one (open, saved or archived) in the list it went into
  * goes away and fills in what the existing window lacks: position, state, name. The
  * existing window keeps its name, place and everything else, since changes made in the tree
  * count more than the file. Imported top-level notes with the text of an existing one in the
- * same list go, and so do imported separators left without any imported entries. Returns
- * the windows that went away and how many tabs they had.
+ * same list go, and so do imported separators whose imported entries all went (an empty
+ * section of the file stays). Returns the windows that went away, how many tabs they had,
+ * and how many of them differed from their twin here in name or arrangement.
  *
  * Only ever within one list: a twin in another list is not "already there". Merging across
  * lists would write a private list's names, notes and stars into a normal list in the clear,
@@ -480,7 +538,7 @@ function mergeDuplicates(
   tree: Tree,
   existingIds: NodeId[],
   importedIds: NodeId[],
-): { windows: Set<NodeId>; tabs: number; filled: number } {
+): { windows: Set<NodeId>; tabs: number; filled: number; differed: number } {
   // Keyed by list and signature, so that only twins in the same list meet.
   const key = (id: NodeId, value: string) =>
     JSON.stringify([tree.get(id)?.listId ?? MAIN_LIST, value]);
@@ -496,15 +554,29 @@ function mergeDuplicates(
     const signature = key(id, windowSignature(tree, id));
     pool.set(signature, [...(pool.get(signature) ?? []), id]);
   }
+  // The imported entries of each imported section, as the file has them: a section that
+  // had none (empty in the file) stays, one whose entries all went as "already there" goes.
+  const sections = new Map<NodeId, NodeId[]>();
+  const importedSet = new Set(importedIds);
+  let section: NodeId[] | undefined;
+  for (const id of tree.root.children) {
+    if (!importedSet.has(id)) continue;
+    if (tree.get(id)?.type === 'separator') sections.set(id, (section = []));
+    else section?.push(id);
+  }
   const removed = new Set<NodeId>();
   let tabs = 0;
   let filled = 0;
+  let differed = 0;
   for (const id of importedIds) {
     const imported = tree.get(id);
     if (imported?.type !== 'window') continue;
     const existingId = pool.get(key(id, windowSignature(tree, id)))?.shift();
     if (existingId === undefined) continue;
     const existing = tree.require(existingId) as WindowNode;
+    const otherName =
+      imported.name !== undefined && existing.name !== undefined && imported.name !== existing.name;
+    if (otherName || windowShape(tree, id) !== windowShape(tree, existingId)) differed++;
     tree.update<WindowNode>(existingId, {
       name: existing.name ?? imported.name,
       favoriteAt: existing.favoriteAt ?? imported.favoriteAt,
@@ -552,17 +624,11 @@ function mergeDuplicates(
       tree.remove(id);
     }
   }
-  // Imported separators whose section kept nothing imported.
-  const imported = new Set(importedIds);
-  const top = tree.root.children;
-  for (const id of importedIds) {
-    if (tree.get(id)?.type !== 'separator') continue;
-    const start = top.indexOf(id);
-    const end = top.findIndex((other, i) => i > start && tree.get(other)?.type === 'separator');
-    const members = top.slice(start + 1, end === -1 ? undefined : end);
-    if (!members.some((member) => imported.has(member))) tree.remove(id);
+  // Imported separators whose imported entries all went as already there.
+  for (const [id, members] of sections) {
+    if (members.length > 0 && members.every((member) => !tree.get(member))) tree.remove(id);
   }
-  return { windows: removed, tabs, filled };
+  return { windows: removed, tabs, filled, differed };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -385,7 +385,7 @@
     exportFailed = !backup;
     if (!backup) return;
     downloadJson(backup, `tab-bat-${fileTimestamp(new Date(backup.createdAt))}.json`);
-    exportLeftOut = await leftOutOfExport(backup);
+    exportLeftOut = leftOutOfExport(backup);
   }
 
   /** Deletes all windows and tabs after asking; the tree window can undo it. */

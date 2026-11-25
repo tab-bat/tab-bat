@@ -75,6 +75,13 @@ export const UNDO_STEPS_KEPT = 30;
 const MAX_PUT_BACK_ROUNDS = 10;
 /** A failed automatic backup is tried again after this long, not with every change. */
 export const BACKUP_RETRY_MS = 10 * 60 * 1000;
+/**
+ * A failed save is tried again by itself after this long, then after twice as long each
+ * time, up to `SAVE_RETRY_MAX_MS`: soon enough to land before the browser stops a quiet
+ * background, without filling the log while the disk stays full.
+ */
+export const SAVE_RETRY_MS = 5 * 1000;
+export const SAVE_RETRY_MAX_MS = 5 * 60 * 1000;
 
 export interface CommitDeps {
   /** The database; opened by the first task. */
@@ -107,6 +114,13 @@ export interface CommitDeps {
   keptPrivate?: () => ReadonlySet<ListId>;
   /** A task or the queue failed. */
   onError?: (error: unknown) => void;
+  /** Runs `retry` in `ms` (a timer); without it, a failed save waits for the next change. */
+  retryLater?: (retry: () => void, ms: number) => void;
+  /**
+   * Saving started failing (with the reason) or works again (undefined): for a mark that
+   * outlasts the background and needs no open view. Never throws.
+   */
+  saveFailing?: (reason: string | undefined) => void;
 }
 
 /** A notice for the views; a `transient` one only confirms something. */
@@ -156,13 +170,26 @@ export class Commit {
   /** Changes a write could not save: they go with the next one. */
   private readonly unsaved = new UnsavedChanges();
   private saveFailing = false;
+  /** What the views were told when saving started failing; for a view that opens later. */
+  private saveFailedNotice: string | undefined;
+  /** A retry of a failed save waits on its timer; and how long the next one waits. */
+  private retryWaiting = false;
+  private retryMs = SAVE_RETRY_MS;
   /** When a failed automatic backup may be tried again. */
   private backupRetryAt = 0;
   /** When the last backup was made; undefined: none yet, one is due. */
   lastBackupAt: number | undefined;
   /** The private list: never in the database, kept in the session's memory only. */
   readonly privateFilter: PrivateFilter;
-  private sessionPrivate = '[]';
+  /** The private list's `version` the session's memory has; behind it, it is written again. */
+  private sessionVersion = 0;
+  /**
+   * The session's memory must be written again although the private list's `version` did
+   * not move: what it held from before was read again, or some of it is in the tree now.
+   */
+  private sessionStale = false;
+  /** Writing the private list into the session's memory failed, and that was said. */
+  private sessionFailing = false;
   /**
    * The session's private list could not be read at the start: until a read succeeds,
    * nothing is written over it (what it keeps for windows closed meanwhile would be lost).
@@ -373,15 +400,33 @@ export class Commit {
       return;
     }
     this.privateFilter.hold(nodes.map((node) => node.id));
-    this.sessionPrivate = JSON.stringify(nodes);
+    // The session's memory has them already.
+    this.sessionVersion = this.privateFilter.version;
   }
 
   private async saveChanges(changes: TreeChanges): Promise<void> {
-    await this.deps.store().save(this.storable(changes));
-    await this.keepPrivateInSession();
+    try {
+      await this.deps.store().save(this.storable(changes));
+    } finally {
+      // The private list does not wait for the database: it is never in it.
+      await this.keepPrivateInSession();
+    }
   }
 
+  /** Whether the session's memory is behind the private list in the tree. */
+  private get sessionBehind(): boolean {
+    return this.sessionStale || this.privateFilter.version !== this.sessionVersion;
+  }
+
+  /**
+   * The private list into the session's memory, so that it outlasts the background going
+   * to sleep: only when it changed, and counted as kept only once the write went through.
+   * A failed write is said once and tried again with the next save or by itself; never
+   * thrown, as the database has what it may have.
+   */
   private async keepPrivateInSession(): Promise<void> {
+    const keep = this.deps.keepInSession;
+    if (!keep) return;
     const tree = this.sync.tree;
     if (this.sessionUnread) {
       const read = this.deps.readSession ? await unknownOnError(this.deps.readSession()) : UNKNOWN;
@@ -389,15 +434,27 @@ export class Commit {
       if (!isKnown(read)) return;
       this.sessionUnread = false;
       this.sessionExtra = (read ?? []).filter((node) => tree.get(node.id) === undefined);
+      this.sessionStale = true;
     }
-    const nodes = [
-      ...this.privateFilter.heldNodes(tree),
-      ...this.sessionExtra.filter((node) => tree.get(node.id) === undefined),
-    ];
-    const text = JSON.stringify(nodes);
-    if (text === this.sessionPrivate) return;
-    this.sessionPrivate = text;
-    await this.deps.keepInSession?.(structuredClone(nodes));
+    const extra = this.sessionExtra.filter((node) => tree.get(node.id) === undefined);
+    if (extra.length !== this.sessionExtra.length) {
+      this.sessionExtra = extra;
+      this.sessionStale = true;
+    }
+    if (!this.sessionBehind) return;
+    const version = this.privateFilter.version;
+    try {
+      await keep(structuredClone([...this.privateFilter.heldNodes(tree), ...extra]));
+    } catch (error) {
+      this.deps.log('session-private-error', { message: errorForLog(error) });
+      if (!this.sessionFailing) this.notify(t.background.privateNotKept);
+      this.sessionFailing = true;
+      this.retrySoon();
+      return;
+    }
+    this.sessionStale = false;
+    this.sessionVersion = version;
+    this.sessionFailing = false;
   }
 
   /**
@@ -426,15 +483,19 @@ export class Commit {
       throw error;
     }
     this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
+    await this.keepPrivateInSession();
     await this.savedOk();
   }
 
   /** A save went through: what waited for it runs, and a failure before is over. */
   private async savedOk(): Promise<void> {
     this.unsaved.clear();
+    this.retryMs = SAVE_RETRY_MS;
     if (this.saveFailing) {
       this.saveFailing = false;
+      this.saveFailedNotice = undefined;
       this.notify(t.background.saveRecovered, { transient: true });
+      this.deps.saveFailing?.(undefined);
     }
     const waiting = this.savedWaiters;
     this.savedWaiters = [];
@@ -445,11 +506,40 @@ export class Commit {
     }
   }
 
-  /** Kept, and written with the next change; said once, until it works again. */
+  /**
+   * Kept, and written with the next change or by itself a moment later; said once, until it
+   * works again.
+   */
   private saveFailed(error: unknown): void {
     this.deps.log('save-error', { message: errorForLog(error) });
-    if (!this.saveFailing) this.notify(t.background.saveFailed(errorText(error)));
+    if (!this.saveFailing) {
+      this.saveFailedNotice = t.background.saveFailed(errorText(error));
+      this.notify(this.saveFailedNotice);
+      this.deps.saveFailing?.(errorText(error));
+    }
     this.saveFailing = true;
+    this.retrySoon();
+  }
+
+  /** Writes what is unsaved by itself after a while: no change may come to carry it. */
+  private retrySoon(): void {
+    const later = this.deps.retryLater;
+    if (!later || this.retryWaiting) return;
+    this.retryWaiting = true;
+    const ms = this.retryMs;
+    this.retryMs = Math.min(ms * 2, SAVE_RETRY_MAX_MS);
+    later(() => {
+      this.retryWaiting = false;
+      // A task that changes nothing: its flush writes what is still unsaved.
+      if (this.saveFailing || this.unsaved.size > 0 || this.sessionBehind) {
+        this.enqueue(() => undefined);
+      }
+    }, ms);
+  }
+
+  /** While saving fails: what the views were told, for a view that opens now. */
+  get failingNotice(): string | undefined {
+    return this.saveFailing ? this.saveFailedNotice : undefined;
   }
 
   /**
@@ -471,7 +561,11 @@ export class Commit {
       undoable ? (undoable.kind ?? 'step') : 'change',
     );
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
-    if (changes.upserts.length === 0 && changes.deletes.length === 0) return;
+    if (changes.upserts.length === 0 && changes.deletes.length === 0) {
+      // Nothing to save; the private list may still wait for the session's memory.
+      await this.keepPrivateInSession();
+      return;
+    }
     if (undoable) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
@@ -523,17 +617,28 @@ export class Commit {
   /** Whether an automatic backup is due (and not waiting after a failed one). */
   backupDue(): boolean {
     const now = this.deps.now();
+    // A last backup dated after now (made while the clock was ahead) says nothing about
+    // when the next is due: due now, not only once the clock catches up.
     const due =
-      this.lastBackupAt === undefined || now - this.lastBackupAt >= this.deps.backupIntervalMs();
+      this.lastBackupAt === undefined ||
+      this.lastBackupAt > now ||
+      now - this.lastBackupAt >= this.deps.backupIntervalMs();
     return due && now >= this.backupRetryAt;
   }
 
   /**
    * `pinned`: before something that deletes, kept for a month whatever comes. What follows
    * a backup (the download folder, which may wait for the browser for minutes) runs outside
-   * the queue, so that browser events and actions do not wait for it.
+   * the queue, so that browser events and actions do not wait for it. Gives what was
+   * stored, or undefined for an empty tree (nothing stored).
+   *
+   * A private list whose key is not here is not in the backup (never in the clear): said
+   * once, and a pinned backup without it is stored but throws, so that nothing is deleted
+   * on its strength. `without`: the list the deletion is about, which may be missing.
    */
-  async backup({ pinned = false } = {}): Promise<void> {
+  async backup({ pinned = false, without }: { pinned?: boolean; without?: ListId } = {}): Promise<
+    BackupData | undefined
+  > {
     const data = await this.deps.backupData();
     // An empty tree is not worth keeping; the next change makes the first real backup. Not
     // empty if the backup has something: lists not loaded here are in it too.
@@ -541,7 +646,7 @@ export class Commit {
       this.sync.tree.root.children.length === 0 &&
       !data.nodes.some((node) => node.type !== 'root') &&
       (data.sealed ?? []).length === 0;
-    if (empty) return;
+    if (empty) return undefined;
     await this.deps.store().addBackup(data, this.deps.backupsKept(), { pinned });
     this.lastBackupAt = data.createdAt;
     const after = this.deps.afterBackup;
@@ -550,6 +655,23 @@ export class Commit {
         .then(() => after(data))
         .catch((error: unknown) => this.failed(error));
     }
+    this.sayMissing(data.missing ?? []);
+    const missing = (data.missing ?? []).filter((id) => id !== without);
+    if (pinned && missing.length > 0) throw new Error(t.background.backupMissing(missing.length));
+    return data;
+  }
+
+  /** The private lists the backups miss, as said last (sorted ids). */
+  private missingSaid = '';
+
+  /** Says once which private lists the backups miss, again only when that changes. */
+  private sayMissing(missing: readonly ListId[]): void {
+    const now = [...missing].sort().join(' ');
+    if (now === this.missingSaid) return;
+    this.missingSaid = now;
+    if (missing.length === 0) return;
+    this.deps.log('backup-missing', { lists: missing.length });
+    this.notify(t.background.backupMissingLists(missing.length));
   }
 
   /**

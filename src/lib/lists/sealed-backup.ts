@@ -25,7 +25,8 @@ export interface SealedContent {
 
 /**
  * The backup with every private list sealed with its key. A private list whose key is not
- * here is left out entirely: it never goes into a backup in the clear.
+ * here is left out entirely, never in the clear, and named in `missing`: the backup says
+ * that it is not complete.
  */
 export async function sealPrivateLists(
   backup: BackupData,
@@ -39,6 +40,7 @@ export async function sealPrivateLists(
   if (!root) throw new Error(t.background.damaged);
   const taken = new Set<NodeId>();
   const sealed: SealedList[] = [...(backup.sealed ?? [])];
+  const missing: ListId[] = [];
   for (const listId of privateIds) {
     const tops = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
     const nodes: TreeNode[] = [];
@@ -52,7 +54,10 @@ export async function sealPrivateLists(
     tops.forEach(take);
     const list = backup.lists?.find((l) => l.id === listId) ?? { id: listId, name: '' };
     const key = await keyOf(listId);
-    if (!key) continue;
+    if (!key) {
+      missing.push(listId);
+      continue;
+    }
     const content: SealedContent = { list: { ...list, private: true }, nodes };
     sealed.push({
       listId,
@@ -70,16 +75,8 @@ export async function sealPrivateLists(
   const result: BackupData = { ...backup, nodes };
   if (backup.lists) result.lists = backup.lists.filter((l) => !privateSet.has(l.id));
   if (sealed.length > 0) result.sealed = sealed;
+  if (missing.length > 0) result.missing = missing;
   return result;
-}
-
-/**
- * The private lists that a backup leaves out: those whose key is not here (see
- * `sealPrivateLists`), so that the export can say so instead of looking complete.
- */
-export function privateListsLeftOut(backup: BackupData, lists: readonly ListInfo[]): ListInfo[] {
-  const sealed = new Set((backup.sealed ?? []).map((entry) => entry.listId));
-  return lists.filter((list) => list.private && !sealed.has(list.id));
 }
 
 /**

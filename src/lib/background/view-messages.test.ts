@@ -6,6 +6,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
+import { t as texts } from '../i18n';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import { MAIN_LIST } from '../tree/types';
 import { testBackground } from './test-background';
@@ -144,6 +145,32 @@ describe('importing with "replace"', () => {
     expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
   });
 
+  it('a failure after everything was cleared puts everything back, in the same step', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const other = await testBackground();
+    await savedWindow(other, 'x', ['y']);
+    vi.spyOn(t.state.sync, 'keepArchiveSurplus').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await t.fromView({
+      type: 'import',
+      data: createBackup(other.state.sync.tree.all()),
+      replace: true,
+    });
+    // Never saved empty, nothing of the file: as before, and said so.
+    expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
+    expect((await t.store.loadNodes()).map((node) => node.id).sort()).toEqual(
+      ['a', ROOT_ID, 'w1'].sort(),
+    );
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.replaceFailed('broken'),
+    });
+    // No step to undo: nothing changed.
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
+
   it('a sound file takes the place of everything', async () => {
     const t = await testBackground();
     await savedWindow(t, 'w1', ['a']);
@@ -156,6 +183,26 @@ describe('importing with "replace"', () => {
     });
     const tabs = [...t.state.sync.tree.all()].filter((node) => node.type === 'tab');
     expect(tabs.map((node) => node.type === 'tab' && node.url)).toEqual(['https://example.com/y']);
+  });
+});
+
+describe('back up now', () => {
+  it('says "saved" only when something was stored', async () => {
+    const t = await testBackground();
+    await t.fromView({ type: 'backup-now' });
+    expect(await t.store.listBackups()).toEqual([]);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.backupNothing,
+    });
+    await savedWindow(t, 'w', ['a']);
+    await t.fromView({ type: 'backup-now' });
+    const count = (await t.store.listBackups()).length;
+    expect(count).toBeGreaterThan(0);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.backupSaved(count),
+    });
   });
 });
 

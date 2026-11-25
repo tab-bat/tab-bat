@@ -205,6 +205,10 @@ export function putBack(
 export class PrivateFilter {
   /** Nodes kept out of the database, so that they are stored whole once they come out. */
   private readonly held = new Set<NodeId>();
+  /** Counts the changes that touched the never-stored lists (see `version`). */
+  private touched = 0;
+  /** The never-stored lists' entries on the top level, as the root had them last. */
+  private top = '[]';
 
   constructor(private readonly ephemeral: (listId: ListId) => boolean = neverStored) {}
 
@@ -218,8 +222,33 @@ export class PrivateFilter {
     return tree.get(id) !== undefined && this.ephemeral(listOf(tree.map, id));
   }
 
+  /**
+   * Goes up whenever changes taken through `storable` touch the never-stored lists: what
+   * is kept of them elsewhere (the session's memory) is written again only then, not with
+   * every change of the tree.
+   */
+  get version(): number {
+    return this.touched;
+  }
+
+  /** Whether changes touch a node of the never-stored lists, or which of them are on top. */
+  private touches(tree: Tree, changes: TreeChanges): boolean {
+    let touches = changes.deletes.some((id) => this.held.has(id));
+    for (const node of changes.upserts) {
+      if (node.id === ROOT_ID) {
+        const top = JSON.stringify(node.children.filter((id) => this.isHeld(tree, id)));
+        if (top !== this.top) touches = true;
+        this.top = top;
+      } else if (!touches && (this.held.has(node.id) || this.isHeld(tree, node.id))) {
+        touches = true;
+      }
+    }
+    return touches;
+  }
+
   /** The changes as they may be stored. */
   storable(tree: Tree, changes: TreeChanges): TreeChanges {
+    if (this.touches(tree, changes)) this.touched++;
     const upserts = new Map<NodeId, TreeNode>();
     const deletes = new Set(changes.deletes);
     const add = (node: TreeNode) => {

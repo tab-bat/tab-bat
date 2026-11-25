@@ -79,6 +79,8 @@ export default defineMessages({
     redone: (label: string) => `Redone: ${label}`,
     tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
+    windowNotRemembered:
+      'The window was not opened: the browser’s session memory refused to hold it (full?). It stays saved; try again in a moment, or close private windows to free memory.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
@@ -139,10 +141,25 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
+    privateNotKept:
+      'The browser’s session memory refused to hold the private windows’ entries (full?). While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
+    saveLostBefore:
+      'Saving failed until Tab-Bat stopped last time: its latest changes may be missing. Check the tree; earlier states are under ⋯ → Automatic backups.',
+    startNotMatched:
+      'Tab-Bat could not read the open windows at the start: they show as saved windows for now. Restart the browser to link them again.',
+    startFailed: (reason: string) =>
+      `Tab-Bat did not start completely (${reason}). Restart the browser; if it happens again, save the diagnostic log (menu ⋯) and send it along.`,
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
     backupFailedNothingDeleted: (reason: string) =>
       `The backup before deleting failed (${reason}). Nothing was deleted.`,
+    backupMissing: (count: number) =>
+      count === 1
+        ? 'a private list could not go into it: its key is not on this device'
+        : `${count} private lists could not go into it: their keys are not on this device`,
+    backupMissingLists: (count: number) =>
+      `${count === 1 ? '1 private list is' : `${count} private lists are`} not in the backups: ${count === 1 ? 'its key is' : 'their keys are'} not on this device. Enter its key under Settings → Lists → “Join a private list”, or leave the list there; until then nothing is deleted that needs a backup first.`,
+    backupNothing: 'Nothing to back up: the tree is empty.',
     passphraseTooShort: (min: number) => `The passphrase needs at least ${min} characters.`,
     treeHealed: (count: number) =>
       `The tree was damaged: ${count === 1 ? '1 entry could not be reached and is' : `${count} entries could not be reached and are`} back now (some in the window “Found again”).`,
@@ -157,6 +174,16 @@ export default defineMessages({
       count === 1
         ? '1 window was already there and was only completed'
         : `${count} windows were already there and were only completed`,
+    twinsDiffer: (count: number) =>
+      count === 1
+        ? '1 of them has another name or arrangement in the file: kept as it is here'
+        : `${count} of them have another name or arrangement in the file: kept as they are here`,
+    entriesRepaired: (count: number) =>
+      count === 1
+        ? '1 entry of the file was damaged and was repaired or left out'
+        : `${count} entries of the file were damaged and were repaired or left out`,
+    replaceFailed: (reason: string) =>
+      `Nothing was replaced (${reason}): everything is as it was. The backup made before is under ⋯ → Automatic backups.`,
 
     // Import errors
     notJson:
@@ -247,6 +274,8 @@ export default defineMessages({
     tabNotOpened: (title: string) =>
       `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
+    windowNotRemembered:
+      'Das Fenster wurde nicht geöffnet: Der Sitzungsspeicher des Browsers hat es nicht aufgenommen (voll?). Es bleibt gespeichert; versuch es gleich noch einmal oder schließ private Fenster, damit er Platz bekommt.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
@@ -308,10 +337,25 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
+    privateNotKept:
+      'Der Sitzungsspeicher des Browsers hat die Einträge der privaten Fenster nicht aufgenommen (voll?). Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
+    saveLostBefore:
+      'Beim letzten Mal schlug das Speichern fehl, bis Tab-Bat beendet wurde: Die letzten Änderungen fehlen vielleicht. Prüf den Baum; frühere Stände liegen unter ⋯ → Automatische Backups.',
+    startNotMatched:
+      'Tab-Bat konnte beim Start die offenen Fenster nicht lesen: Sie stehen vorerst als gespeicherte Fenster da. Starte den Browser neu, um sie wieder zu verknüpfen.',
+    startFailed: (reason: string) =>
+      `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu; tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
     backupFailedNothingDeleted: (reason: string) =>
       `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
+    backupMissing: (count: number) =>
+      count === 1
+        ? 'eine private Liste konnte nicht hinein: Ihr Schlüssel ist nicht auf diesem Gerät'
+        : `${count} private Listen konnten nicht hinein: Ihre Schlüssel sind nicht auf diesem Gerät`,
+    backupMissingLists: (count: number) =>
+      `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups: ${count === 1 ? 'Ihr Schlüssel ist' : 'Ihre Schlüssel sind'} nicht auf diesem Gerät. Gib den Schlüssel unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass die Liste dort; bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
+    backupNothing: 'Nichts zu sichern: Der Baum ist leer.',
     passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
     treeHealed: (count: number) =>
       `Der Baum war beschädigt: ${count === 1 ? '1 Eintrag war nicht erreichbar und ist' : `${count} Einträge waren nicht erreichbar und sind`} wieder da (manches im Fenster „Wiedergefunden“).`,
@@ -324,6 +368,16 @@ export default defineMessages({
       `davon ${count} mit ${count === 1 ? 'einem offenen Fenster' : 'offenen Fenstern'} verknüpft`,
     alreadyPresent: (count: number) =>
       `${count} ${count === 1 ? 'Fenster war' : 'Fenster waren'} schon vorhanden und ${count === 1 ? 'wurde' : 'wurden'} nur ergänzt`,
+    twinsDiffer: (count: number) =>
+      count === 1
+        ? 'davon hat 1 in der Datei einen anderen Namen oder Aufbau: so belassen, wie es hier ist'
+        : `davon haben ${count} in der Datei einen anderen Namen oder Aufbau: so belassen, wie sie hier sind`,
+    entriesRepaired: (count: number) =>
+      count === 1
+        ? '1 Eintrag der Datei war beschädigt und wurde repariert oder ausgelassen'
+        : `${count} Einträge der Datei waren beschädigt und wurden repariert oder ausgelassen`,
+    replaceFailed: (reason: string) =>
+      `Nichts ersetzt (${reason}): Alles ist wie vorher. Das Backup von vorher liegt unter ⋯ → Automatische Backups.`,
 
     notJson:
       'Die Datei ist kein gültiges JSON. Wähle einen Export von Tab-Bat oder Tabs Outliner, ein Backup oder eine Lesezeichen-Datei.',

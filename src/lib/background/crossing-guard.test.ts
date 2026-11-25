@@ -15,6 +15,8 @@ import {
   type TabNode,
   type WindowNode,
 } from '../tree/types';
+import { generateKey } from '../sync/format';
+import { keyStore } from '../sync/keystore';
 import { listId } from '../tree/test-tree';
 import { testBackground } from './test-background';
 
@@ -229,6 +231,10 @@ describe('undo and redo take back only what the step changed', () => {
 describe('the clean-up looks again when it runs', () => {
   it('a window that got something since the dialog opened is not deleted as a whole', async () => {
     const t = await testBackground({ lists: LISTS });
+    // The private lists' keys are here: the backup before the clean-up is complete.
+    for (const id of [VAULT, DIARY]) {
+      await keyStore(t.namespace).saveListKey(id, (await generateKey()).key);
+    }
     await savedWindow(t, 'w', MAIN_LIST);
     await savedWindow(t, 'v', MAIN_LIST);
     // Meanwhile (another view, the sync) a note comes into one of them.

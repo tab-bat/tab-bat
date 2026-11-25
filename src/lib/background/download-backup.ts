@@ -34,18 +34,33 @@ export interface FoundDownload {
   filename: string;
 }
 
+/** A download's path with forward slashes, split into its folder and its file name. */
+function splitPath(filename: string): { folder: string; name: string } {
+  const path = filename.replace(/\\/g, '/');
+  const cut = path.lastIndexOf('/');
+  return { folder: path.slice(0, cut), name: path.slice(cut + 1) };
+}
+
 /**
- * Which backups in the download folder go: of Tab-Bat's own (in its folder, with its
- * name), all beyond the newest `keep`. Files of others with a similar name stay.
+ * Which backups in the download folder go: of Tab-Bat's own (with its name, in the very
+ * folder the new one was just written to, `newPath`), all beyond the newest `keep`, newest
+ * by the time in the file name. Files elsewhere stay: an older download folder, or a file of
+ * the same name saved by hand into another folder called Tab-Bat. Without the new file's
+ * path, none goes.
  */
-export function pickOld(found: readonly FoundDownload[], keep: number): number[] {
-  const ours = found.filter((item) => {
-    const path = item.filename.replace(/\\/g, '/');
-    const name = path.slice(path.lastIndexOf('/') + 1);
-    return path.includes(`/${FOLDER}/`) && new RegExp(`^${PREFIX}[0-9T-]+Z?\\.json$`).test(name);
-  });
-  return ours
-    .sort((a, b) => b.filename.localeCompare(a.filename))
+export function pickOld(
+  found: readonly FoundDownload[],
+  keep: number,
+  newPath: string | undefined,
+): number[] {
+  if (newPath === undefined) return [];
+  const here = splitPath(newPath).folder;
+  if (!here.endsWith(`/${FOLDER}`)) return [];
+  const pattern = new RegExp(`^${PREFIX}[0-9T-]+Z?\\.json$`);
+  return found
+    .map((item) => ({ id: item.id, ...splitPath(item.filename) }))
+    .filter((item) => item.folder === here && pattern.test(item.name))
+    .sort((a, b) => b.name.localeCompare(a.name))
     .slice(Math.max(1, keep))
     .map((item) => item.id);
 }
@@ -108,7 +123,8 @@ export async function writeDownloadBackup(data: BackupData, keep: number): Promi
     .search({ filenameRegex: `${PREFIX}[0-9T-]+Z?\\.json$`, exists: true })
     // ignore: old backups unknown: none is removed this time.
     .catch(() => []);
-  for (const id of pickOld(found, keep)) {
+  const newPath = found.find((item) => item.id === newId)?.filename;
+  for (const id of pickOld(found, keep, newPath)) {
     if (id === newId) continue;
     // ignore: the file stays in the download folder; nothing else depends on it.
     await browser.downloads.removeFile(id).catch(() => undefined);

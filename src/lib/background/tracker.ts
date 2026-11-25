@@ -74,7 +74,7 @@ import {
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { browserWindows, gone } from './browser-io';
-import { Commit, notice, treeFromStore } from './commit';
+import { Commit, errorText, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf } from './diagnostics-file';
 import { startOmnibox } from './omnibox';
@@ -86,6 +86,7 @@ import { recordStore } from '../lists/record-store';
 import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
+import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
 import { startSyncEngine, type RemoteTree } from './sync-engine';
 import { createViewMessages } from './view-messages';
@@ -93,6 +94,11 @@ import { newDeviceId, type DeviceId } from '../guards';
 
 const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSeen', {
   fallback: false,
+});
+
+/** When saving started failing, while it fails: found by the next start if it stopped so. */
+const saveFailedItem = storage.defineItem<number | null>('local:saveFailedAt', {
+  fallback: null,
 });
 
 /** The diagnostic log, kept across restarts of the service worker and the browser. */
@@ -187,6 +193,18 @@ export function startTracker(): void {
     );
   }
 
+  /** A failed save, marked where it outlasts the background, and on the toolbar button. */
+  const saveMarker = saveMark({
+    read: () => saveFailedItem.getValue(),
+    write: (at) => saveFailedItem.setValue(at),
+    badge: async (on) => {
+      await browser.action.setBadgeText({ text: on ? '!' : '' });
+      if (on) await browser.action.setBadgeBackgroundColor({ color: '#c5221f' });
+    },
+    now: Date.now,
+    log,
+  });
+
   const commit: Commit = new Commit({
     store: () => state.store,
     sync: () => state.sync,
@@ -199,9 +217,11 @@ export function startTracker(): void {
     backupIntervalMs: () => backupIntervalMs,
     saved: () => state.syncEngine?.changed(),
     keptPrivate: () => listsCtl.keptPrivateIds(),
+    retryLater: (retry, ms) => void setTimeout(retry, ms),
+    saveFailing: (reason) => saveMarker.failing(reason),
+    // A failure is said and tried again by the queue.
     keepInSession: async (nodes) => {
-      // ignore: in memory only: until a save works, the private list does not outlast a sleep.
-      await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes }).catch(() => undefined);
+      await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes });
     },
     readSession: readPrivateSession,
   });
@@ -427,8 +447,10 @@ export function startTracker(): void {
   arrangeTabStripSetting.watch((on) => (state.arrangeTabStrip = on));
   void newTabBelowSetting.getValue().then((on) => (state.newTabBelow = on));
   newTabBelowSetting.watch((on) => (state.newTabBelow = on));
-  /** A notice from the start, for the first view that opens. */
-  let startNotice: string | undefined;
+  /** Notices from the start, for the first view that opens. */
+  const startNotices: string[] = [];
+  /** The last run stopped while saving failed: said to the first view, then its mark goes. */
+  let lostBefore = false;
 
   // Open windows of a room follow what was done elsewhere.
   void followActiveTabSetting.getValue().then((on) => (state.mirrorActive = on));
@@ -529,10 +551,14 @@ export function startTracker(): void {
       // Data of a newer Tab-Bat, or a database that does not open: said, and nothing else
       // runs on it.
       log('db-error', { message: errorForLog(error) });
-      startNotice = TreeStore.isNewer(error) ? t.background.dbNewer : t.background.dbFailed;
+      startNotices.push(TreeStore.isNewer(error) ? t.background.dbNewer : t.background.dbFailed);
       throw error;
     }
     state.store = store;
+    if (await saveMarker.atStart()) {
+      lostBefore = true;
+      startNotices.push(t.background.saveLostBefore);
+    }
     // The browser keeps the list even when space runs short (with unlimitedStorage).
     // ignore: not granted: the browser may clear storage only under pressure, as without it.
     void navigator.storage?.persist?.().catch(() => false);
@@ -548,7 +574,7 @@ export function startTracker(): void {
     } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
     if (healed > 0) {
       log('tree-healed', { nodes: healed });
-      startNotice = t.background.treeHealed(healed);
+      startNotices.push(t.background.treeHealed(healed));
     }
     const sync = new TreeSync(loaded, {
       archiveSize: DEFAULT_ARCHIVE_SIZE,
@@ -556,10 +582,24 @@ export function startTracker(): void {
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
+    try {
+      await startWith(store, sync);
+    } catch (error) {
+      // The tree is matched (or unlinked) by now: the views work, but what follows (the sync
+      // among it) may not run. Said, with a next step.
+      startNotices.push(t.background.startFailed(errorText(error)));
+      throw error;
+    }
+  });
+
+  /** The start once the tree is in use: matched with the browser, then the lists and the sync. */
+  async function startWith(store: TreeStore, sync: TreeSync): Promise<void> {
     // Older lists without list ids: everything is in the first list.
     if (settleLists(sync.tree, MAIN_LIST) > 0) log('lists-settled', {});
-    commit.lastBackupAt = await store.latestBackupTime();
-    const { newSession, windows, linkedBefore } = await matchSession({
+    // A backup time not readable counts as none: one backup too many rather than one missing.
+    // ignore: a backup is made with the next change.
+    commit.lastBackupAt = await store.latestBackupTime().catch(() => undefined);
+    const { newSession, windows, linkedBefore, matched } = await matchSession({
       commit,
       sync,
       // Session storage is empty after a browser start (and after an extension update).
@@ -570,12 +610,11 @@ export function startTracker(): void {
       allWindows: () => browserWindows.allWindows(),
       log,
       backupFailed: (error) => {
-        startNotice = t.background.backupFailed(
-          error instanceof Error ? error.message || error.name : String(error),
-        );
+        startNotices.push(t.background.backupFailed(errorText(error)));
       },
+      matchFailed: () => startNotices.push(t.background.startNotMatched),
     });
-    if (!newSession) {
+    if (matched && !newSession) {
       // A saved window it was opening when it stopped.
       await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
       setTimeout(
@@ -586,7 +625,8 @@ export function startTracker(): void {
         WINDOW_CLOSE_GRACE_MS * 2,
       );
     }
-    void access.started(newSession);
+    // Not matched: not known whether a session starts, so nothing is tidied up.
+    void access.started(matched && newSession);
     log('start', {
       newSession,
       browserWindows: windows
@@ -635,8 +675,7 @@ export function startTracker(): void {
             }
           },
           // Not stored: the next round finds the asks again.
-          (error: unknown) =>
-            log('deletion-asks-error', { message: error instanceof Error ? error.name : 'error' }),
+          (error: unknown) => log('deletion-asks-error', { message: errorForLog(error) }),
         );
       },
       onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
@@ -664,7 +703,7 @@ export function startTracker(): void {
     state.syncEngine = syncEngine;
     for (const name of earlyAlarms) syncEngine.alarm(name);
     earlyAlarms.clear();
-  });
+  }
 
   // --- The browser's events ---------------------------------------------------------------
 
@@ -750,17 +789,24 @@ export function startTracker(): void {
     enqueue(async () => {
       // Not started (the database did not open): only what went wrong.
       if (!(state.sync as TreeSync | undefined)) {
-        if (startNotice)
-          port.postMessage({ type: 'notice', message: startNotice } satisfies ToViewMessage);
+        for (const message of startNotices) {
+          port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
+        }
         return;
       }
       const snapshot: ToViewMessage = { type: 'snapshot', nodes: [...state.sync.tree.all()] };
       port.postMessage(snapshot);
       // Something to say from the start (a healed tree): to the first view.
-      if (startNotice) {
-        port.postMessage({ type: 'notice', message: startNotice } satisfies ToViewMessage);
-        startNotice = undefined;
+      for (const message of startNotices.splice(0)) {
+        port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
       }
+      if (lostBefore) {
+        lostBefore = false;
+        saveMarker.shown();
+      }
+      // Saving fails right now: said to every view that opens, until it works again.
+      const failing = commit.failingNotice;
+      if (failing) port.postMessage({ type: 'notice', message: failing } satisfies ToViewMessage);
       // A view that opens wants the others' trees fresh.
       state.syncEngine?.refresh();
       if (allRemotes().length > 0) {

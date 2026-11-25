@@ -56,40 +56,72 @@ const infoOf = (id: number, backup: StoredBackup, pinnedUntil?: number): BackupI
   ...(pinnedUntil !== undefined ? { pinnedUntil } : {}),
 });
 
+/** Opens the database, upgraded to this version; `lost` when the connection must go. */
+function connect(name: string, lost: () => void): Promise<IDBPDatabase<TabBatDb>> {
+  return openDB<TabBatDb>(name, DB_VERSION, {
+    blocking: lost,
+    terminated: lost,
+    async upgrade(db, oldVersion, _newVersion, transaction) {
+      if (oldVersion < 1) {
+        db.createObjectStore('nodes', { keyPath: 'id' });
+      }
+      if (oldVersion < 2) {
+        db.createObjectStore('backups', { keyPath: 'id', autoIncrement: true });
+      }
+      if (oldVersion < 3) {
+        db.createObjectStore('parked', { keyPath: 'listId' });
+      }
+      if (oldVersion < 4) {
+        // What the backups so far hold, read once.
+        const infos = db.createObjectStore('backupInfo', { keyPath: 'id' });
+        let cursor = await transaction.objectStore('backups').openCursor();
+        while (cursor) {
+          await infos.put(infoOf(cursor.value.id ?? Number(cursor.key), cursor.value));
+          cursor = await cursor.continue();
+        }
+      }
+    },
+  });
+}
+
 export class TreeStore {
-  private constructor(private readonly db: IDBPDatabase<TabBatDb>) {}
+  /** Undefined while given up for another version's change: opened again on use. */
+  private db: IDBPDatabase<TabBatDb> | undefined;
+  private opening: Promise<IDBPDatabase<TabBatDb>> | undefined;
+  private closed = false;
+
+  private constructor(private readonly name: string) {}
 
   /**
    * Opens the database. A newer version (from a newer Tab-Bat) is refused with a clear
-   * error; a connection that holds up a newer Tab-Bat's upgrade closes itself.
+   * error. A connection that holds up another version's change (a newer Tab-Bat's upgrade,
+   * the database deleted) closes itself, and the next read or write opens it again: until
+   * the background restarts, every save would fail otherwise. Once the newer version is
+   * there, opening again is refused as at the start, and the save says so.
    */
   static async open(name = DB_NAME): Promise<TreeStore> {
-    const db: IDBPDatabase<TabBatDb> = await openDB<TabBatDb>(name, DB_VERSION, {
-      blocking() {
-        db.close();
-      },
-      async upgrade(db, oldVersion, _newVersion, transaction) {
-        if (oldVersion < 1) {
-          db.createObjectStore('nodes', { keyPath: 'id' });
-        }
-        if (oldVersion < 2) {
-          db.createObjectStore('backups', { keyPath: 'id', autoIncrement: true });
-        }
-        if (oldVersion < 3) {
-          db.createObjectStore('parked', { keyPath: 'listId' });
-        }
-        if (oldVersion < 4) {
-          // What the backups so far hold, read once.
-          const infos = db.createObjectStore('backupInfo', { keyPath: 'id' });
-          let cursor = await transaction.objectStore('backups').openCursor();
-          while (cursor) {
-            await infos.put(infoOf(cursor.value.id ?? Number(cursor.key), cursor.value));
-            cursor = await cursor.continue();
-          }
-        }
-      },
+    const store = new TreeStore(name);
+    await store.conn();
+    return store;
+  }
+
+  /** The connection, opened again if it was given up. */
+  private async conn(): Promise<IDBPDatabase<TabBatDb>> {
+    if (this.closed) throw new Error('Tab-Bat: the database is closed');
+    if (this.db) return this.db;
+    this.opening ??= connect(this.name, () => this.lost()).finally(() => {
+      this.opening = undefined;
     });
-    return new TreeStore(db);
+    const db = await this.opening;
+    this.db = db;
+    return db;
+  }
+
+  /** The connection was given up for another version's change, or closed by the browser. */
+  private lost(): void {
+    const db = this.db;
+    this.db = undefined;
+    db?.close();
   }
 
   /** Whether the error from `open` means the data comes from a newer Tab-Bat. */
@@ -97,22 +129,22 @@ export class TreeStore {
     return error instanceof DOMException && error.name === 'VersionError';
   }
 
-  loadNodes(): Promise<TreeNode[]> {
-    return this.db.getAll('nodes');
+  async loadNodes(): Promise<TreeNode[]> {
+    return (await this.conn()).getAll('nodes');
   }
 
   /** Writes all changes in one transaction, so that a crash never leaves half a change. */
   async save(changes: TreeChanges): Promise<void> {
     if (changes.upserts.length === 0 && changes.deletes.length === 0) return;
-    const tx = this.db.transaction('nodes', 'readwrite');
+    const tx = (await this.conn()).transaction('nodes', 'readwrite');
     for (const node of changes.upserts) void tx.store.put(node);
     for (const id of changes.deletes) void tx.store.delete(id);
     await tx.done;
   }
 
   /** Lists not loaded here. */
-  loadParked(): Promise<ParkedList[]> {
-    return this.db.getAll('parked');
+  async loadParked(): Promise<ParkedList[]> {
+    return (await this.conn()).getAll('parked');
   }
 
   /**
@@ -124,7 +156,7 @@ export class TreeStore {
     park: ParkedList | undefined,
     unpark: ListId | undefined,
   ): Promise<void> {
-    const tx = this.db.transaction(['nodes', 'parked'], 'readwrite');
+    const tx = (await this.conn()).transaction(['nodes', 'parked'], 'readwrite');
     const nodes = tx.objectStore('nodes');
     const parked = tx.objectStore('parked');
     for (const node of changes.upserts) void nodes.put(node);
@@ -136,7 +168,7 @@ export class TreeStore {
 
   /** Changes the parked lists alone: one stored (`put`), one taken out (`drop`), in one write. */
   async editParked(put: ParkedList | undefined, drop: ListId | undefined): Promise<void> {
-    const tx = this.db.transaction('parked', 'readwrite');
+    const tx = (await this.conn()).transaction('parked', 'readwrite');
     if (put) void tx.store.put(put);
     if (drop !== undefined) void tx.store.delete(drop);
     await tx.done;
@@ -148,7 +180,7 @@ export class TreeStore {
    * deletes) is kept for a month.
    */
   async addBackup(data: BackupData, keep: number, { pinned = false } = {}): Promise<void> {
-    const tx = this.db.transaction(['backups', 'backupInfo'], 'readwrite');
+    const tx = (await this.conn()).transaction(['backups', 'backupInfo'], 'readwrite');
     const backups = tx.objectStore('backups');
     const infos = tx.objectStore('backupInfo');
     const stored: StoredBackup = { createdAt: data.createdAt, data };
@@ -164,20 +196,24 @@ export class TreeStore {
 
   /** All stored backups, newest first, without reading their content. */
   async listBackups(): Promise<BackupInfo[]> {
-    return (await this.db.getAll('backupInfo')).sort((a, b) => b.createdAt - a.createdAt);
+    return (await (await this.conn()).getAll('backupInfo')).sort(
+      (a, b) => b.createdAt - a.createdAt,
+    );
   }
 
   async getBackup(id: number): Promise<BackupData | undefined> {
-    return (await this.db.get('backups', id))?.data;
+    return (await (await this.conn()).get('backups', id))?.data;
   }
 
   /** When the newest backup was made, or undefined if there is none. */
   async latestBackupTime(): Promise<number | undefined> {
-    const cursor = await this.db.transaction('backups').store.openCursor(null, 'prev');
+    const cursor = await (await this.conn()).transaction('backups').store.openCursor(null, 'prev');
     return cursor?.value.createdAt;
   }
 
   close(): void {
-    this.db.close();
+    this.closed = true;
+    this.db?.close();
+    this.db = undefined;
   }
 }
