@@ -3,22 +3,13 @@
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { t } from '@/lib/i18n';
   import { PORTABLE_GROUP_IDS, portableKeys, type PortableGroup } from '@/lib/portable-settings';
+  import { groupTitle } from './group-titles';
   import Section from './Section.svelte';
 
   /**
    * Back to the defaults, per section of the settings page. The list, the sync (its
    * access and key) and things of this computer (window places) are not touched.
    */
-  const titles: Record<PortableGroup, string> = {
-    usage: t.options.usage,
-    appearance: t.options.appearance,
-    startup: t.options.startup,
-    search: t.options.searchHeading,
-    backups: t.options.backupsLocal,
-    dock: t.options.dockHeading,
-    private: t.options.privateHeading,
-    cleanup: t.options.cleanup,
-  };
   let chosen = $state<PortableGroup[]>([]);
   let message = $state<string | undefined>();
 
@@ -28,7 +19,7 @@
   }
 
   async function reset() {
-    const names = chosen.map((group) => titles[group]).join(', ');
+    const names = chosen.map((group) => groupTitle(group)).join(', ');
     const yes = await confirmAction({
       title: t.options.resetConfirm(names),
       action: t.options.resetAction,
@@ -52,7 +43,7 @@
           checked={chosen.includes(group)}
           onchange={(event) => toggle(group, event.currentTarget.checked)}
         />
-        {titles[group]}
+        {groupTitle(group)}
       </label>
     {/each}
   </div>

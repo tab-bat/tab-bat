@@ -69,6 +69,12 @@
     dialog.close();
   }
 
+  /** How a copy of a duplicate stands: open or saved, and whether it stays anyway. */
+  function copyState(tab: { open: boolean; marked: boolean }): string {
+    const state = tab.open ? t.dialogs.duplicatesOpen : t.dialogs.duplicatesSaved;
+    return tab.marked ? `${state} · ${t.dialogs.duplicatesMarked}` : state;
+  }
+
   const dateFormat = new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium' });
 
   /** Opens the list: old tabs selected, except in named windows; undated ones not. */
@@ -191,14 +197,14 @@
 <dialog aria-labelledby="cleanup-title" bind:this={dialog} onclose={() => (isOpen = false)}>
   {#if isOpen}
     <h2 id="cleanup-title">{t.dialogs.cleanupTitle}</h2>
-    <div class="modes" role="tablist">
-      <button type="button" role="tab" aria-selected={mode === 'old'} onclick={() => (mode = 'old')}
+    <!-- Two toggle buttons: what the list below shows. -->
+    <div class="modes" role="group" aria-labelledby="cleanup-title">
+      <button type="button" aria-pressed={mode === 'old'} onclick={() => (mode = 'old')}
         >{t.dialogs.cleanupOldTab}</button
       >
       <button
         type="button"
-        role="tab"
-        aria-selected={mode === 'duplicates'}
+        aria-pressed={mode === 'duplicates'}
         onclick={() => (mode = 'duplicates')}>{t.dialogs.cleanupDuplicatesTab}</button
       >
     </div>
@@ -238,25 +244,25 @@
                 <span class="muted">{t.dialogs.duplicatesTimes(group.tabs.length)}</span>
               </summary>
               <ul>
-                {#each group.tabs as tab (tab.id)}
+                {#each group.tabs as tab, index (tab.id)}
                   <li>
                     <label title={tab.url}>
+                      <!-- Copies in windows of the same name differ by their number. -->
                       <input
                         type="radio"
                         name="keep-{group.key}"
-                        aria-label={t.dialogs.duplicatesKeep}
+                        aria-label={t.dialogs.duplicatesKeep(
+                          index + 1,
+                          group.tabs.length,
+                          tab.windowLabel,
+                          copyState(tab),
+                        )}
                         checked={keepOf.get(group.key) === tab.id}
                         disabled={!keepOf.has(group.key)}
                         onchange={() => keepOf.set(group.key, tab.id)}
                       />
                       <span class="title">{tab.windowLabel}</span>
-                      <span class="muted date"
-                        >{tab.open
-                          ? t.dialogs.duplicatesOpen
-                          : t.dialogs.duplicatesSaved}{tab.marked
-                          ? ` · ${t.dialogs.duplicatesMarked}`
-                          : ''}</span
-                      >
+                      <span class="muted date">{copyState(tab)}</span>
                     </label>
                   </li>
                 {/each}
@@ -279,7 +285,7 @@
       </div>
       <p class="muted hint">{t.dialogs.duplicatesHint}</p>
       <div class="actions">
-        <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.close}</button>
+        <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.cancel}</button>
         <button
           type="button"
           class="btn btn-danger"
@@ -324,14 +330,15 @@
         {/if}
       </div>
 
-      <p class="muted hint">{t.dialogs.cleanupHint}</p>
+      <p class="muted hint" id="cleanup-hint">{t.dialogs.cleanupHint}</p>
       <div class="actions">
-        <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.close}</button>
+        <button class="btn" type="button" onclick={() => dialog.close()}>{t.common.cancel}</button>
         <button
           class="btn"
           type="button"
           disabled={selectedCount === 0}
           title={t.dialogs.cleanupKeepTitle}
+          aria-describedby="cleanup-hint"
           onclick={keepSelected}>{t.dialogs.cleanupKeep(selectedCount)}</button
         >
         <button
@@ -400,7 +407,7 @@
     cursor: pointer;
   }
 
-  .modes button[aria-selected='true'] {
+  .modes button[aria-pressed='true'] {
     border-color: var(--border);
     border-bottom-color: var(--bg);
     color: var(--text);

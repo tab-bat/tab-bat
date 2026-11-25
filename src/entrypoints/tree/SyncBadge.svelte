@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The sync's state in the tree window's head: a small dot, green when it went
-   * through (with when), red with the problem; a click opens the storage settings. Nothing
+   * through (with when), a red "!" with the problem; a click opens the storage settings. Nothing
    * when no place is set up.
    */
   import { intlLocale, t } from '@/lib/i18n';
@@ -68,7 +68,8 @@
     aria-label={title}
     onclick={() => void openOptions('sync')}
   >
-    <span class="dot"></span>
+    <!-- Not by colour alone: a problem shows as a "!", larger than the dot. -->
+    <span class="dot" aria-hidden="true">{badge.state === 'error' ? '!' : ''}</span>
   </button>
 {/if}
 
@@ -98,7 +99,14 @@
   }
 
   .error .dot {
+    display: grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
     background: var(--danger);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent);
+    color: var(--on-accent);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
   }
 </style>

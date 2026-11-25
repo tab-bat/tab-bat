@@ -16,7 +16,7 @@ export default defineMessages({
       'This Tab-Bat shared its device identity with another one (a copied browser profile?) and got a new one. Give it its own name in the settings.',
     roomJoined: 'Join a list',
     syncJoinRequest: (name: string) =>
-      `“${name}” wants to join your sync. Confirm it in the settings under Storage location, comparing the comparison code.`,
+      `“${name}” wants to join your sync. Confirm it in the settings under Storage location after checking that both devices show the same comparison code.`,
     remoteCopied: (machine: string, windows: number, tabs: number) =>
       `Copied from “${machine}”: ${windows === 1 ? '1 window' : `${windows} windows`}, ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
     privateWindowsClosed: (list: string) =>
@@ -27,17 +27,17 @@ export default defineMessages({
     closed: (title: string) => `“${title}” closed`,
     allWindowsClosed: 'All windows closed',
     deleted: (title: string, withChildren: boolean) =>
-      `“${title}” ${withChildren ? 'with subtabs ' : ''}deleted`,
+      `“${title}” ${withChildren ? 'with child tabs ' : ''}deleted`,
     editNote: 'Edit note',
     rename: 'Rename',
     privateAdopted: 'Keep private windows',
     privateAdoptedInto: (list: string) => `Kept as saved windows in the list “${list}”.`,
     privateUpdated: (title: string) => `Update “${title}” from the private window`,
     privateNotAllowed:
-      'Tab-Bat may not open private windows. Allow it on the add-on’s page (Run in Private Windows).',
+      'Tab-Bat may not open private windows. Allow it on the extension’s page (Chrome: “Allow in Incognito”, Firefox: “Run in Private Windows”).',
     privateNothing: 'There is no web page among them to open privately.',
-    lock: 'Open window one by one only',
-    unlock: 'Open window as a whole again',
+    lock: 'Open tabs one by one only',
+    unlock: 'Open as a whole again',
     lockedWindow: (title: string) =>
       `“${title}” opens one by one only, not as a whole. Open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
@@ -55,7 +55,7 @@ export default defineMessages({
     importStep: 'Import',
     addBackup: 'Add backup',
     moveToNewWindow: 'Move to new window',
-    groupTogether: 'Group together',
+    groupTogether: 'Group tabs',
     mergeWindows: 'Merge windows',
     move: 'Move',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
@@ -66,7 +66,7 @@ export default defineMessages({
     noWindowMatches: 'No open window matches a saved one.',
     windowsLinked: (count: number) =>
       `${count} ${count === 1 ? 'open window' : 'open windows'} linked to saved ones.`,
-    itemsPasted: (count: number) => (count === 1 ? '1 item pasted.' : `${count} items pasted.`),
+    itemsPasted: (count: number) => (count === 1 ? '1 entry pasted.' : `${count} entries pasted.`),
     backupSaved: (count: number) => `Backup saved (${count} in total).`,
     backupGone: 'This backup no longer exists.',
     groupingRefused: 'The browser refused to group the tabs (for example pinned tabs).',
@@ -77,8 +77,8 @@ export default defineMessages({
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
     undone: (label: string) => `Undone: ${label}`,
     redone: (label: string) => `Redone: ${label}`,
-    tabNotOpened: (title: string) => `“${title}” could not be opened.`,
-    windowNotOpened: 'The window could not be opened.',
+    tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
+    windowNotOpened: 'The window could not be opened. Try again in a moment.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
@@ -95,7 +95,7 @@ export default defineMessages({
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
-    nextTabDone: 'All tabs of this window are through.',
+    nextTabDone: 'You have been through all tabs of this window.',
     privateEntriesLeft: (count: number) =>
       count === 1
         ? '1 entry of a private list not loaded here left out'
@@ -120,8 +120,8 @@ export default defineMessages({
       `The backup into the download folder did not complete (${why}). Nothing was deleted there; it is tried again with the next backup.`,
     tabsFilledIn: (count: number) =>
       count === 1
-        ? '1 tab there got its note or star back'
-        : `${count} tabs there got their note or star back`,
+        ? '1 tab there got its note or favorite mark back'
+        : `${count} tabs there got their note or favorite mark back`,
     replaceLocked:
       'Nothing was replaced: a private list in the file could not be opened (key missing or mistyped).',
     replaceEmpty: 'Nothing was replaced: the file has no windows.',
@@ -159,10 +159,12 @@ export default defineMessages({
         : `${count} windows were already there and were only completed`,
 
     // Import errors
-    notJson: 'The file is not valid JSON.',
+    notJson:
+      'The file is not valid JSON. Choose a Tab-Bat or Tabs Outliner export, a backup or a bookmark file.',
     notAnExport: 'The file is neither a Tab-Bat nor a Tabs Outliner export.',
-    newerVersion: 'The file comes from a newer version of Tab-Bat.',
-    damaged: 'The file is damaged.',
+    newerVersion:
+      'The file comes from a newer version of Tab-Bat. Update Tab-Bat, then import it again.',
+    damaged: 'The file is damaged. Try another one, for example an automatic backup (⋯ menu).',
     fileTooLarge: (megabytes: number) =>
       `The file is too large (more than ${megabytes} MB) for a backup, an export or settings. Check that you picked the right file.`,
   },
@@ -197,7 +199,7 @@ export default defineMessages({
       `Als gespeicherte Fenster in die Liste „${list}“ übernommen.`,
     privateUpdated: (title: string) => `„${title}“ aus dem privaten Fenster aktualisieren`,
     privateNotAllowed:
-      'Tab-Bat darf keine privaten Fenster öffnen. Erlaube es auf der Seite der Erweiterung („In privaten Fenstern ausführen“).',
+      'Tab-Bat darf keine privaten Fenster öffnen. Erlaube es auf der Seite der Erweiterung (Chrome: „Im Inkognitomodus zulassen“, Firefox: „In privaten Fenstern ausführen“).',
     privateNothing: 'Darunter ist keine Webseite, die sich privat öffnen ließe.',
     lock: 'Fenster nur einzeln öffnen',
     unlock: 'Fenster wieder als Ganzes öffnen',
@@ -242,8 +244,9 @@ export default defineMessages({
       'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
     undone: (label: string) => `Rückgängig: ${label}`,
     redone: (label: string) => `Wiederholt: ${label}`,
-    tabNotOpened: (title: string) => `„${title}“ konnte nicht geöffnet werden.`,
-    windowNotOpened: 'Das Fenster konnte nicht geöffnet werden.',
+    tabNotOpened: (title: string) =>
+      `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
+    windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
@@ -286,8 +289,8 @@ export default defineMessages({
       `Das Backup in den Download-Ordner ist nicht fertig geworden (${why}). Dort wurde nichts gelöscht; es wird mit dem nächsten Backup wieder versucht.`,
     tabsFilledIn: (count: number) =>
       count === 1
-        ? 'bei 1 vorhandenen Tab Notiz oder Stern ergänzt'
-        : `bei ${count} vorhandenen Tabs Notiz oder Stern ergänzt`,
+        ? 'bei 1 vorhandenen Tab Notiz oder Favoritenmarke ergänzt'
+        : `bei ${count} vorhandenen Tabs Notiz oder Favoritenmarke ergänzt`,
     replaceLocked:
       'Nichts ersetzt: Eine private Liste in der Datei ließ sich nicht öffnen (Schlüssel fehlt oder vertippt).',
     replaceEmpty: 'Nichts ersetzt: Die Datei enthält keine Fenster.',
@@ -322,10 +325,13 @@ export default defineMessages({
     alreadyPresent: (count: number) =>
       `${count} ${count === 1 ? 'Fenster war' : 'Fenster waren'} schon vorhanden und ${count === 1 ? 'wurde' : 'wurden'} nur ergänzt`,
 
-    notJson: 'Die Datei ist kein gültiges JSON.',
+    notJson:
+      'Die Datei ist kein gültiges JSON. Wähle einen Export von Tab-Bat oder Tabs Outliner, ein Backup oder eine Lesezeichen-Datei.',
     notAnExport: 'Die Datei ist weder ein Tab-Bat- noch ein Tabs-Outliner-Export.',
-    newerVersion: 'Die Datei stammt aus einer neueren Tab-Bat-Version.',
-    damaged: 'Die Datei ist beschädigt.',
+    newerVersion:
+      'Die Datei stammt aus einer neueren Tab-Bat-Version. Aktualisiere Tab-Bat und importiere sie dann noch einmal.',
+    damaged:
+      'Die Datei ist beschädigt. Versuch eine andere, etwa ein automatisches Backup (Menü ⋯).',
     fileTooLarge: (megabytes: number) =>
       `Die Datei ist zu groß (mehr als ${megabytes} MB) für ein Backup, einen Export oder Einstellungen. Prüfe, ob du die richtige Datei gewählt hast.`,
   },

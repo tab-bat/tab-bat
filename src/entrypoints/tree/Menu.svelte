@@ -141,7 +141,9 @@
         onclick={() => {
           menuOpen = false;
           client.setFollowActive(!client.followActive);
-        }}><span class="check">{client.followActive ? '✓' : ''}</span>{t.tree.followMenu}</button
+        }}
+        ><span class="check" aria-hidden="true">{client.followActive ? '✓' : ''}</span>{t.tree
+          .followMenu}</button
       >
       <hr />
       <button type="button" role="menuitem" onclick={exportTree}>{t.dialogs.export}</button>
@@ -321,15 +323,24 @@
     border-top: 1px solid var(--border);
   }
 
-  /* Room for the tick of "follow", so that the two items above the line line up. */
-  /* A longer entry wraps beside the check mark, not under it. */
+  /* A toggle shows a box, ticked when on, so that it also shows "off". */
+  /* A longer entry wraps beside the box, not under it. */
   .menu-items button:has(> .check) {
     display: flex;
+    align-items: center;
+    gap: 0.45rem;
   }
 
   .check {
+    display: inline-grid;
     flex: none;
-    width: 1.1rem;
+    place-items: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    border: 1px solid var(--text-muted);
+    border-radius: 3px;
+    font-size: 0.75rem;
+    line-height: 1;
   }
 
   dialog {

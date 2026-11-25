@@ -55,7 +55,7 @@ export default defineMessages({
 
     colorBg: 'Background',
     colorText: 'Text',
-    colorSaved: 'Saved items',
+    colorSaved: 'Saved entries',
     colorOpen: 'Green marks (sync working)',
     colorAccent: 'Selection and highlight',
     colorNamed: 'Named windows',
@@ -93,7 +93,7 @@ export default defineMessages({
     serverFillIn: 'Enter the address and token of the server first.',
     storageIntro:
       'Where your lists live outside this browser: needed for several devices, and they survive a reinstall. Each storage location gets a backup a day. A folder works with any cloud’s sync program, WebDAV with Nextcloud and most NAS; the Tab-Bat server is the fastest, it tells your devices at once.',
-    keyHeading: 'Key',
+    keyHeading: 'Key that encrypts the storage location',
     keyIntro:
       'Everything in the storage location is encrypted with a key that only your devices have. Write the key down: without it nothing in the storage location can be read again. Another device gets the key when you enter it there, or when you confirm that device here with a short comparison code.',
     backupHeading: 'Backup',
@@ -147,7 +147,7 @@ export default defineMessages({
     syncStateLast: (time: string) => `last sent ${time}`,
     syncStateError: 'error, see below',
     syncConnected: 'Connected. The first sync runs now.',
-    syncBadUrl: 'That is no web address.',
+    syncBadUrl: 'That is not a web address. Check it for typos.',
     syncNoAccess: 'Tab-Bat may not access that address. Connect again and allow it.',
     syncNoKey: 'The key is missing on this device. Enter it and connect again.',
     syncWrongKey: 'That key does not fit the data in the storage location.',
@@ -161,8 +161,8 @@ export default defineMessages({
     syncLast: (ago: string) => `Last synced: ${ago}`,
     placeTimes: (sync: string, backup: string) => `Last synced: ${sync} · Backup: ${backup}`,
     syncFolderAccess:
-      'Tab-Bat may not use the sync folder right now: the browser lets go of it when the settings close or after a restart. Allow it again under “Local folder”, with “Allow on every visit”.',
-    syncNoFolder: 'No sync folder chosen yet.',
+      'Tab-Bat may not use the local folder right now: the browser lets go of it when the settings close or after a restart. Allow it again under “Local folder”, with “Allow on every visit”.',
+    syncNoFolder: 'No local folder chosen yet.',
     syncLocalShort: 'Local folder',
     syncKeyChanged:
       'The key in the storage location was changed on another device. Enter the new one, or let this device join with a confirmation.',
@@ -228,7 +228,7 @@ export default defineMessages({
     } as Record<'off' | 'tree' | 'all', string>,
     searchHeading: 'Search',
     searchIntro:
-      'The search finds tabs by their title, address, note and window name. These options make it smarter; each can be switched on on its own, and everything stays on this device.',
+      'The search finds tabs by their title, address, note and window name. These settings make it smarter; each can be switched on on its own, and everything stays on this device.',
     searchWords: 'Search in your own words',
     searchWordsHint:
       'Filler words like “the tab where I read …” drop out, small typos count, and not every word has to match: the best matches come first (Enter goes through them).',
@@ -244,7 +244,7 @@ export default defineMessages({
       'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do, but never saved. For that, allow Tab-Bat in private windows in the browser’s extension details.',
     privateMoveAsk: 'Ask before a window goes between private and normal',
     privateMoveAskHint:
-      'When a window is moved from a private list into a normal one or back. Off after “Understood, don’t ask again”.',
+      'When a window is moved from a private list into a normal one or back. Off after “Understood, do not ask again”.',
     protectionLead: 'Protected against:',
     protectionMistake: 'A mistake',
     protectionReinstall: 'Reinstalling the browser',
@@ -271,7 +271,8 @@ export default defineMessages({
     newTabOtherKey: (key: string) =>
       `The shortcut “New tab, alternative behavior” (${key}) does the other one: below when Ctrl+T goes to the end, and the other way round.`,
     newTabOtherUnset:
-      'The shortcut “New tab, alternative behavior” (the other one: below when Ctrl+T goes to the end, and the other way round) is not set yet: Chrome does not give Alt+Shift+T to extensions by itself. Enter it in the extensions’ keyboard shortcuts (Chrome: chrome://extensions/shortcuts).',
+      'The shortcut “New tab, alternative behavior” does the other one: below when Ctrl+T goes to the end, and the other way round. It is not set yet, as Chrome does not give Alt+Shift+T to extensions by itself; set it at chrome://extensions/shortcuts (copy the address into the address bar).',
+    newTabCopyAddress: 'Copy address',
     arrangeTabStrip: 'Tabs below a dragged tab come along',
     arrangeTabStripHint:
       'When you drag a tab in the tab strip, its tabs from the tree follow it. Otherwise they stay where they are and take its place in the tree.',
@@ -316,7 +317,6 @@ export default defineMessages({
         : days === 365
           ? '1 year'
           : `${days / 365} years`,
-    backupsLocal: 'Backups in this browser',
     exportNow: 'Export as a file …',
     downloadBackup: 'Also into the download folder',
     downloadBackupChoices: { off: 'Never', daily: 'Daily', weekly: 'Weekly' } as Record<
@@ -336,7 +336,7 @@ export default defineMessages({
     transferSyncBrowser: 'Through the browser’s sync (Chrome to Chrome, Firefox to Firefox)',
     transferSyncOwn:
       'Through Tab-Bat’s sync (WebDAV, folder, Tab-Bat server; also between Chrome and Firefox)',
-    transferSyncGroups: 'These sections:',
+    transferSyncGroups: 'These parts of the settings:',
     transferSyncIntro:
       'The chosen settings go to your other installations; per setting, the one changed last wins. Through the browser’s sync, passwords and keys never go along: Chrome encrypts its sync end-to-end only with a sync passphrase of your own. Tab-Bat’s sync uses its key.',
     transferOut: 'As a file or setup code',
@@ -369,7 +369,7 @@ export default defineMessages({
     syncListsHint:
       'All lists go into the storage locations set up here; on other devices they show up under Lists, read only at first.',
     listsIntro:
-      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head; read-only ones show at the bottom; lists that are not loaded stay stored, but out of the way.',
+      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved, but out of the way.',
     listsHint:
       'The dot marks the list that takes new windows the browser opens on its own (at start, from other programs). Windows you open from a window of a list stay in that list.',
     listMain: 'My list',
@@ -492,7 +492,7 @@ export default defineMessages({
       'Live updates do not work right now. Syncing still happens every few minutes. Check that the server is version 0.43 or newer and that a proxy in front of it passes WebSocket connections.',
     deviceRemoveTitle: (name: string) => `Remove ${name}?`,
     deviceRemoveAction: 'Remove device',
-    resetAction: 'Set back',
+    resetAction: 'Reset',
     syncChangeKeyTitle: 'A new key for all devices?',
     syncChangeKeyAction: 'Make a new key',
     insecureTitle: 'Connect without encryption?',
@@ -529,10 +529,10 @@ export default defineMessages({
     followActiveTabHint: 'Switch it on on every device that should take part.',
     resetSettings: 'Reset settings',
     resetIntro:
-      'Sets the chosen sections back to how Tab-Bat starts. The lists, the storage locations (access and key) and the window positions stay.',
+      'Resets the chosen parts of the settings to how Tab-Bat starts. The lists, the storage locations (access and key) and the window positions stay.',
     resetAll: 'Choose all',
     resetChosen: 'Reset chosen …',
-    resetConfirm: (sections: string) => `Set back to the defaults: ${sections}?`,
+    resetConfirm: (sections: string) => `Reset to the defaults: ${sections}?`,
     resetDone: 'Reset to the defaults.',
     transferUnlock: 'Unlock',
     transferUnlockFirst: 'Unlock the access to the storage locations with its password first.',
@@ -564,7 +564,8 @@ export default defineMessages({
       'Taken over. The key was not included: enter it under Storage location, or let this device join with a confirmation.',
     transferNewer: 'This comes from a newer Tab-Bat. Update Tab-Bat here first.',
     transferWrongPassword: 'Wrong password.',
-    transferNotSettings: 'This is not a Tab-Bat settings file or setup code.',
+    transferNotSettings:
+      'This is not a Tab-Bat settings file or setup code. Choose the file made under “As a file or setup code”, or paste the whole setup code.',
     backUp: 'Back up',
     everyMinutes: (minutes: number) => `every ${minutes} minutes`,
     hourly: 'hourly',
@@ -583,7 +584,7 @@ export default defineMessages({
     deleteAll: 'Delete all windows and tabs …',
     confirmClear: (windows: number, tabs: number) =>
       `Delete ${windows === 1 ? 'the window' : `all ${windows} windows`} with ${plural(tabs, 'tab', 'tabs')}, plus notes, sections and the archive, from Tab-Bat?\n\n` +
-      'Open windows stay open in the browser and then appear as new items. ' +
+      'Open windows stay open in the browser and then appear as new entries. ' +
       'Tab-Bat first creates an automatic backup; Undo in the Tab-Bat window brings everything back.',
     deleting: 'Deleting …',
     deleted: 'Deleted. Undo in the Tab-Bat window (Ctrl+Z).',
@@ -675,7 +676,7 @@ export default defineMessages({
     serverFillIn: 'Erst Adresse und Token des Servers eintragen.',
     storageIntro:
       'Wo deine Listen außerhalb dieses Browsers liegen: nötig für mehrere Geräte, und sie überstehen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag. Ein Ordner geht mit dem Sync-Programm jeder Cloud, WebDAV mit Nextcloud und den meisten NAS; der Tab-Bat-Server ist der schnellste, er sagt deinen Geräten sofort Bescheid.',
-    keyHeading: 'Schlüssel',
+    keyHeading: 'Schlüssel, der den Speicherort verschlüsselt',
     keyIntro:
       'Alles im Speicherort ist mit einem Schlüssel verschlüsselt, den nur deine Geräte haben. Schreib dir den Schlüssel auf: Ohne ihn lässt sich nichts im Speicherort wieder lesen. Ein anderes Gerät bekommt den Schlüssel, indem du ihn dort eingibst oder das Gerät hier mit einem kurzen Vergleichscode bestätigst.',
     backupHeading: 'Backup',
@@ -853,7 +854,8 @@ export default defineMessages({
     newTabOtherKey: (key: string) =>
       `Das Kürzel „Neuer Tab, Alternativverhalten“ (${key}) macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt.`,
     newTabOtherUnset:
-      'Das Kürzel „Neuer Tab, Alternativverhalten“ (macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt) ist noch nicht belegt: Alt+Umschalt+T gibt Chrome Erweiterungen nicht von sich aus. Eintragen in den Tastenkürzeln der Erweiterungen (Chrome: chrome://extensions/shortcuts).',
+      'Das Kürzel „Neuer Tab, Alternativverhalten“ macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt. Es ist noch nicht belegt, weil Chrome Erweiterungen Alt+Umschalt+T nicht von sich aus gibt; belege es unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
+    newTabCopyAddress: 'Adresse kopieren',
     arrangeTabStrip: 'Unter-Tabs ziehen in der Tab-Leiste mit',
     arrangeTabStripHint:
       'Ziehst du einen Tab in der Tab-Leiste, folgen ihm seine Unter-Tabs aus dem Baum. Sonst bleiben sie, wo sie sind, und rücken im Baum an seinen Platz.',
@@ -898,7 +900,6 @@ export default defineMessages({
         : days === 365
           ? '1 Jahr'
           : `${days / 365} Jahren`,
-    backupsLocal: 'Backups in diesem Browser',
     exportNow: 'Als Datei exportieren …',
     downloadBackup: 'Auch in den Download-Ordner',
     downloadBackupChoices: { off: 'Nie', daily: 'Täglich', weekly: 'Wöchentlich' } as Record<
@@ -1002,7 +1003,7 @@ export default defineMessages({
     listNewKeyConfirm: (name: string) =>
       `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Ihre Kopie bleibt dort, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
-      `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Ihre offenen privaten Fenster werden geschlossen und bleiben gespeichert in ihr.' : ''}`,
+      `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Ihre offenen privaten Fenster werden geschlossen und bleiben in ihr gespeichert.' : ''}`,
     listEnterKey: 'Einer privaten Liste beitreten: Einladungscode oder Schlüssel',
     listEnterKeyHint:
       'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich, zunächst lesend.',
@@ -1105,7 +1106,7 @@ export default defineMessages({
     listDeleteHereToo: 'Auch hier löschen',
     listKeptDeleted: (name: string) => `„${name}“ bleibt und kommt auf den anderen Geräten zurück.`,
     devicePlaces: (names: string) => `über ${names}`,
-    deviceSeen: (time: string) => `zuletzt da ${time}`,
+    deviceSeen: (time: string) => `zuletzt gesehen ${time}`,
     deviceRemove: 'Entfernen …',
     followHint:
       'Ein Fenster, das auf mehreren deiner Geräte offen ist, zieht mit: Tabs, die anderswo aufgehen, zugehen, verschoben werden oder eine andere Adresse bekommen, tun das hier auch.',
@@ -1148,7 +1149,8 @@ export default defineMessages({
       'Übernommen. Der Schlüssel war nicht dabei: Gib ihn unter Speicherort ein oder lass dieses Gerät mit Bestätigung beitreten.',
     transferNewer: 'Das stammt von einem neueren Tab-Bat. Aktualisiere Tab-Bat hier zuerst.',
     transferWrongPassword: 'Falsches Passwort.',
-    transferNotSettings: 'Das ist keine Einstellungsdatei und kein Einrichtungscode von Tab-Bat.',
+    transferNotSettings:
+      'Das ist keine Einstellungsdatei und kein Einrichtungscode von Tab-Bat. Wähle die Datei, die unter „Als Datei oder Einrichtungscode“ entstanden ist, oder füge den ganzen Einrichtungscode ein.',
     backUp: 'Sichern',
     everyMinutes: (minutes: number) => `alle ${minutes} Minuten`,
     hourly: 'stündlich',

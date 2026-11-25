@@ -26,10 +26,10 @@ export default defineMessages({
       `Closed in the browser but kept in the list, in gray text with a gray icon. ${click} reopens it in its place.`,
     archive: 'Archive',
     archiveText:
-      'Unnamed windows you close in the browser go to the archive at the end of the tree, on a grey ground. Named windows stay at the top. How many closed windows a list keeps is set per list: Settings → Lists → More …. The archive never deletes a window you named, starred, set to “Open tabs one by one only”, or that holds a note or a tab with a note or star.',
+      'Unnamed windows you close in the browser go to the archive at the end of the tree, on a gray ground. Named windows stay at the top. How many closed windows a list keeps is set per list: Settings → Lists → More …. The archive never deletes a window you named, marked as favorite, set to “Open tabs one by one only”, or that holds a note or a tab with a note or favorite mark.',
     cleanup: 'Clean up',
     cleanupText:
-      '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time; delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Its second tab, “Duplicate tabs”, finds the same address more than once within a list (the part after # never counts, the part after ? if you like; private windows are left out) and keeps one of each (“Keep none” removes them all): one in a window that stays (saved, named or favourite) first, then open before saved, with a note or favourite before without. Entries with a note or a favourite mark always stay.',
+      '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time; delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Its second tab, “Duplicate tabs”, finds the same address more than once within a list (the part after # never counts, the part after ? if you like; private windows are left out) and keeps one of each (“Keep none” deletes them all): one in a window that stays (saved, named or favorite) first, then open before saved, with a note or favorite before without. Entries with a note or a favorite mark always stay.',
 
     controlsHeading: 'Controls',
     clickItem: (click: string): HelpPart[] => [
@@ -71,7 +71,7 @@ export default defineMessages({
       ' in the toolbar (or Alt+Shift+F anywhere in the browser) lists the favorites, the open windows and the closed named ones. Enter goes to a window, Shift+Enter or a right-click shows it in the tree. A click does what it does in the tree: in double-click mode it shows the window, a double-click goes to it.',
     buttonsHint: 'The buttons appear when you hover over an entry.',
     closeAllText:
-      '“Close all windows” in the ⋯ menu closes all windows in the browser; they stay saved. “Close all windows and quit”, at the very end of the menu, then quits the browser too.',
+      '“Close all windows and keep them” in the ⋯ menu closes all windows in the browser; they stay saved. “Close all windows, keep them and quit”, at the very end of the menu, then quits the browser too.',
     moveItem: [
       b('Move without dragging'),
       ': ',
@@ -80,7 +80,11 @@ export default defineMessages({
       kbd('X'),
       ' or Move › With a click in the context menu picks up the selected entries; a click (or ',
       kbd('Enter'),
-      ') puts them next to a row, ',
+      ' or ',
+      kbd('Ctrl'),
+      '+',
+      kbd('V'),
+      ' on the chosen row) puts them next to a row, ',
       kbd('Esc'),
       ' cancels. Open tabs moved into a closed window open the window with just these tabs; the settings (Usage) can open all its tabs or close the moved ones instead.',
     ] as HelpPart[],
@@ -90,7 +94,9 @@ export default defineMessages({
       kbd('Alt'),
       '+',
       kbd('Enter'),
-      ') opens only the tabs that were open when it was closed, not all of them.',
+      ', or ',
+      kbd('Alt'),
+      '+double-click) opens only the tabs that were open when it was closed, not all of them.',
     ] as HelpPart[],
     splitItem: [
       b('Side by side'),
@@ -201,9 +207,13 @@ export default defineMessages({
 
     listsHeading: 'Lists and devices',
     listsText:
-      'Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Active lists show in the tree, each under its head; read-only ones show at the bottom; lists that are not loaded stay stored but out of the way. New windows the browser opens on its own go to the list with the dot; windows opened from a window of a list stay in that list. Drag windows onto a list head to move them there (Ctrl copies). In the settings each list has a name, its status and “More …” with rename, move up, archive size, private, hide or leave, and delete. Leaving a private list offers to take a copy along as a file, best sealed with a passphrase: importing it later needs only that. With a storage location, each list also shows the devices seen from here that have it active, and when and where it was changed last. Deleting a list deletes it on all devices; if another device may still use it, Tab-Bat says so and offers to hide it only here. A device that uses a list deleted elsewhere keeps it and asks: keep it (it comes back everywhere) or delete it there as well.',
+      'Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Active lists show in the tree, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved but out of the way. New windows the browser opens on its own go to the list with the dot; windows opened from a window of a list stay in that list. Drag windows onto a list head to move them there (Ctrl copies).',
+    listsSettingsText:
+      'In the settings each list has a name, its status and “More …” with rename, move up, archive size, private, hide or leave, and delete. Leaving a private list offers to take a copy along as a file, best sealed with a passphrase: importing it later needs only that. With a storage location, each list also shows the devices seen from here that have it active, and when and where it was changed last.',
+    listsDeleteText:
+      'Deleting a list deletes it on all devices; if another device may still use it, Tab-Bat says so and offers to hide it only here. A device that uses a list deleted elsewhere keeps it and asks: keep it (it comes back everywhere) or delete it there as well.',
     storageText:
-      'A storage location (a folder synced by your cloud, WebDAV or a Tab-Bat server, Settings → Storage location) keeps your lists outside the browser, encrypted with a key only your devices have, and syncs them between your devices. The sign in Tab-Bat’s toolbar shows when it last synced, or what went wrong.',
+      'A storage location (a folder synced by your cloud, WebDAV or a Tab-Bat server, Settings → Storage location) keeps your lists outside the browser, encrypted with a key only your devices have, and syncs them between your devices. The icon in Tab-Bat’s toolbar shows when it last synced, or a “!” when something went wrong.',
     devicesText:
       'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied.',
     privateListsText:
@@ -225,7 +235,33 @@ export default defineMessages({
     backupsText:
       'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake. A backup into the download folder also survives a new browser, a storage location also the loss of the device. Settings → Backup shows what you are protected against.',
     bookmarksText:
-      '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
+      '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import (Tab-Bat or Tabs Outliner) …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
+
+    importText:
+      '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups, and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
+
+    contents: 'Contents',
+    searchHeading: 'Search',
+    searchText: [
+      kbd('Ctrl'),
+      '+',
+      kbd('F'),
+      ' or ',
+      kbd('/'),
+      ' goes to the search. It finds tabs by title, address, note and window name, also in read-only lists; every word has to match.',
+    ] as HelpPart[],
+    searchWordsText:
+      '“Search in your own words” (Settings → Search, off at first): filler words like “the tab where I read …” drop out, small typos count, not every word has to match, and the best matches come first.',
+    searchPageTextText:
+      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. It needs access to all pages, which the browser asks for when you switch it on; switched off, the text is deleted and the access given back. Never in private windows.',
+
+    quickListHeading: 'Quick list',
+    quickListIconText:
+      'With “Show the quick list at the toolbar icon” (Settings → Usage), the icon and the shortcut open it as a small window at the toolbar, where you can also name the current window, mark it as a favorite or choose its list. Otherwise the icon opens Tab-Bat, and the shortcut shows the quick list inside it.',
+
+    privateHeading: 'Private windows',
+    privateKeepText:
+      'With “Offer to keep a private window when it closes” (Settings → Private windows), a notice offers to keep its addresses as a saved window; otherwise a closed private window is gone. Nothing from a private window is saved, synced, backed up or searched by page text unless you take it into a list.',
 
     bugsHeading: 'Reporting bugs',
     bugsText:
@@ -249,10 +285,10 @@ export default defineMessages({
       `Im Browser geschlossen, aber in der Liste behalten, mit grauer Schrift und grauem Symbol. ${click} öffnet es wieder an seinem Platz.`,
     archive: 'Archiv',
     archiveText:
-      'Fenster ohne Namen, die du im Browser schließt, landen im Archiv am Ende des Baums, auf grauem Grund. Benannte Fenster bleiben oben. Wie viele geschlossene Fenster eine Liste behält, stellst du je Liste ein: Einstellungen → Listen → Mehr …. Das Archiv löscht nie ein Fenster, das du benannt, als Favorit markiert oder auf „Nur einzeln öffnen“ gestellt hast oder das eine Notiz oder einen Tab mit Notiz oder Stern enthält.',
+      'Fenster ohne Namen, die du im Browser schließt, landen im Archiv am Ende des Baums, auf grauem Grund. Benannte Fenster bleiben oben. Wie viele geschlossene Fenster eine Liste behält, stellst du je Liste ein: Einstellungen → Listen → Mehr …. Das Archiv löscht nie ein Fenster, das du benannt, als Favorit markiert oder auf „Nur einzeln öffnen“ gestellt hast oder das eine Notiz oder einen Tab mit Notiz oder Favoritenmarke enthält.',
     cleanup: 'Aufräumen',
     cleanupText:
-      '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast; du löschst oder behältst sie. Tab-Bat schlägt das auch ab und zu vor (siehe Einstellungen). Der zweite Reiter „Doppelte Tabs“ findet dieselbe Adresse mehrfach in einer Liste (was nach # kommt, zählt nie, was nach ? kommt, wahlweise; private Fenster bleiben außen vor) und behält je eine („Keinen behalten“ entfernt alle): zuerst eine in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), dann offen vor gespeichert, mit Notiz oder Favorit vor ohne. Einträge mit Notiz oder Favoritenmarke bleiben immer.',
+      '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast; du löschst oder behältst sie. Tab-Bat schlägt das auch ab und zu vor (siehe Einstellungen). Der zweite Reiter „Doppelte Tabs“ findet dieselbe Adresse mehrfach in einer Liste (was nach # kommt, zählt nie, was nach ? kommt, wahlweise; private Fenster bleiben außen vor) und behält je eine („Keinen behalten“ löscht alle): zuerst eine in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), dann offen vor gespeichert, mit Notiz oder Favorit vor ohne. Einträge mit Notiz oder Favoritenmarke bleiben immer.',
 
     controlsHeading: 'Bedienung',
     clickItem: (click: string): HelpPart[] => [
@@ -294,7 +330,7 @@ export default defineMessages({
       ' in der Werkzeugleiste (oder Alt+Umschalt+F überall im Browser) listet die Favoriten, die offenen und die geschlossenen benannten Fenster. Enter wechselt zum Fenster, Umschalt+Enter oder ein Rechtsklick zeigt es im Baum. Ein Klick wirkt wie im Baum: Im Doppelklick-Modus zeigt er das Fenster, ein Doppelklick wechselt hin.',
     buttonsHint: 'Die Knöpfe erscheinen, wenn die Maus über einem Eintrag steht.',
     closeAllText:
-      '„Alle Fenster schließen“ im Menü ⋯ schließt alle Fenster im Browser; sie bleiben gespeichert. „Alle Fenster schließen und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
+      '„Alle Fenster schließen und behalten“ im Menü ⋯ schließt alle Fenster im Browser; sie bleiben gespeichert. „Alle Fenster schließen, behalten und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
     moveItem: [
       b('Verschieben ohne Ziehen'),
       ': ',
@@ -303,7 +339,11 @@ export default defineMessages({
       kbd('X'),
       ' oder Verschieben › Per Klick im Kontextmenü nimmt die ausgewählten Einträge auf; ein Klick (oder ',
       kbd('Enter'),
-      ') setzt sie neben eine Zeile, ',
+      ' oder ',
+      kbd('Strg'),
+      '+',
+      kbd('V'),
+      ' auf der gewählten Zeile) setzt sie neben eine Zeile, ',
       kbd('Esc'),
       ' bricht ab. Offene Tabs, die in ein geschlossenes Fenster kommen, öffnen das Fenster nur mit diesen Tabs; in den Einstellungen (Bedienung) lassen sich stattdessen alle seine Tabs öffnen oder die verschobenen schließen.',
     ],
@@ -313,7 +353,9 @@ export default defineMessages({
       kbd('Alt'),
       '+',
       kbd('Enter'),
-      ') nur die Tabs, die beim Schließen offen waren, nicht alle.',
+      ' oder ',
+      kbd('Alt'),
+      '+Doppelklick) nur die Tabs, die beim Schließen offen waren, nicht alle.',
     ],
     splitItem: [
       b('Nebeneinander'),
@@ -425,9 +467,13 @@ export default defineMessages({
 
     listsHeading: 'Listen und Geräte',
     listsText:
-      'Tab-Bat kann mehrere Listen von Fenstern führen, zum Beispiel Arbeit und Zuhause (Einstellungen → Listen). Aktive Listen stehen im Baum, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Neue Fenster, die der Browser von sich aus öffnet, kommen in die Liste mit dem Punkt; Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste. Fenster auf den Kopf einer Liste ziehen verschiebt sie dorthin (mit Strg kopiert es). In den Einstellungen hat jede Liste Name, Status und „Mehr …“ mit Umbenennen, Nach oben, Archivgröße, Privat, Ausblenden oder Verlassen und Löschen. Beim Verlassen einer privaten Liste lässt sich eine Kopie als Datei mitnehmen, am besten mit einer Passphrase versiegelt: Zum späteren Import reicht dann diese. Mit einem Speicherort zeigt jede Liste auch, welche von hier sichtbaren Geräte sie aktiv haben und wann und wo sie zuletzt geändert wurde. Löschen löscht eine Liste auf allen Geräten; nutzt ein anderes Gerät sie vielleicht noch, sagt Tab-Bat das und bietet an, sie nur hier auszublenden. Ein Gerät, das eine anderswo gelöschte Liste nutzt, behält sie und fragt: behalten (sie kommt überall zurück) oder auch dort löschen.',
+      'Tab-Bat kann mehrere Listen von Fenstern führen, zum Beispiel Arbeit und Zuhause (Einstellungen → Listen). Aktive Listen stehen im Baum, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Neue Fenster, die der Browser von sich aus öffnet, kommen in die Liste mit dem Punkt; Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste. Fenster auf den Kopf einer Liste ziehen verschiebt sie dorthin (mit Strg kopiert es).',
+    listsSettingsText:
+      'In den Einstellungen hat jede Liste Name, Status und „Mehr …“ mit Umbenennen, Nach oben, Archivgröße, Privat, Ausblenden oder Verlassen und Löschen. Beim Verlassen einer privaten Liste lässt sich eine Kopie als Datei mitnehmen, am besten mit einer Passphrase versiegelt: Zum späteren Import reicht dann diese. Mit einem Speicherort zeigt jede Liste auch, welche von hier sichtbaren Geräte sie aktiv haben und wann und wo sie zuletzt geändert wurde.',
+    listsDeleteText:
+      'Löschen löscht eine Liste auf allen Geräten; nutzt ein anderes Gerät sie vielleicht noch, sagt Tab-Bat das und bietet an, sie nur hier auszublenden. Ein Gerät, das eine anderswo gelöschte Liste nutzt, behält sie und fragt: behalten (sie kommt überall zurück) oder auch dort löschen.',
     storageText:
-      'Ein Speicherort (ein Ordner, den deine Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, Einstellungen → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Zeichen in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde oder was schiefging.',
+      'Ein Speicherort (ein Ordner, den deine Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, Einstellungen → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Symbol in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde, oder ein „!“, wenn etwas schiefging.',
     devicesText:
       'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen.',
     privateListsText:
@@ -449,7 +495,33 @@ export default defineMessages({
     backupsText:
       'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen. Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts. Einstellungen → Backup zeigt, wogegen du geschützt bist.',
     bookmarksText:
-      '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, ebenso wenig Tabs, deren Adresse Code ausführen würde.',
+      '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren (Tab-Bat oder Tabs Outliner) …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, ebenso wenig Tabs, deren Adresse Code ausführen würde.',
+
+    importText:
+      '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
+
+    contents: 'Inhalt',
+    searchHeading: 'Suche',
+    searchText: [
+      kbd('Strg'),
+      '+',
+      kbd('F'),
+      ' oder ',
+      kbd('/'),
+      ' springt in die Suche. Sie findet Tabs nach Titel, Adresse, Notiz und Fenstername, auch in schreibgeschützten Listen; jedes Wort muss passen.',
+    ],
+    searchWordsText:
+      '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs aus): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen, nicht jedes Wort muss passen, und die besten Treffer kommen zuerst.',
+    searchPageTextText:
+      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Gefunden werden nur Seiten, die seitdem offen waren; Seiten werden nie abgerufen. Dafür braucht es Zugriff auf alle Seiten, den der Browser beim Einschalten erfragt; ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben. Nie in privaten Fenstern.',
+
+    quickListHeading: 'Schnellwahl',
+    quickListIconText:
+      'Mit „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Bedienung) öffnen das Symbol und das Tastenkürzel sie als kleines Fenster an der Symbolleiste; dort kannst du auch das aktuelle Fenster benennen, als Favorit markieren oder seine Liste wählen. Sonst öffnet das Symbol Tab-Bat, und das Tastenkürzel zeigt die Schnellwahl darin.',
+
+    privateHeading: 'Private Fenster',
+    privateKeepText:
+      'Mit „Beim Schließen eines privaten Fensters anbieten, es zu übernehmen“ (Einstellungen → Private Fenster) bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu behalten; sonst ist ein geschlossenes privates Fenster weg. Nichts aus einem privaten Fenster wird gespeichert, abgeglichen, gesichert oder im Seitentext durchsucht, solange du es nicht in eine Liste übernimmst.',
 
     bugsHeading: 'Fehler melden',
     bugsText:

@@ -7,7 +7,7 @@ export default defineMessages({
     nothingToUndo: 'Nothing to undo',
     undo: 'Undo',
     syncOk: (ago: string) => `Synced ${ago}. Click: storage location settings`,
-    syncOkNever: 'Sync set up, not through yet. Click: storage location settings',
+    syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
     syncError: (what: string) => `Sync problem: ${what}. Click: storage location settings`,
     redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
     nothingToRedo: 'Nothing to redo',
@@ -16,8 +16,8 @@ export default defineMessages({
     showActive: 'Show active tab',
     followTitle: 'The tree follows the active tab',
     closeAllTitle: 'Close all windows, they stay saved',
-    closeAll: 'Close all windows',
-    closeAllQuit: 'Close all windows and quit',
+    closeAll: 'Close all windows and keep them',
+    closeAllQuit: 'Close all windows, keep them and quit',
     closeAllQuitTitle:
       'Closes all windows, they stay saved, then Tab-Bat too: the browser quits. It keeps running unseen if Chrome may run apps in the background; on a Mac, quit with ⌘Q.',
     searchPlaceholder: 'Search (Ctrl+F)',
@@ -69,7 +69,7 @@ export default defineMessages({
     noJumpBack: 'No jump to go back from yet.',
     noLastOpen: 'Which tabs were open last is not known for this window.',
     moveModeNotice: (count: number) =>
-      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put it, or choose a row and press Enter. Esc cancels.`,
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row and press Enter. Esc cancels.`,
     moveModeCancel: 'Cancel',
     noActiveTab: 'No active tab known.',
     noOpenWindows: 'No open windows.',
@@ -83,7 +83,8 @@ export default defineMessages({
     modeFilterTitle: 'Showing only the matches. Click to show them in the whole tree instead',
     modeContextTitle: 'Showing the matches in the whole tree. Click to show only the matches',
     overview: (open: number, windows: number, tabs: number) =>
-      `${open} open · ${windows === 1 ? '1 window' : `${windows} windows`} · ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
+      // No-break spaces: in a narrow panel the line wraps only between the parts.
+      `${open}\u00a0open · ${windows === 1 ? '1\u00a0window' : `${windows}\u00a0windows`} · ${tabs === 1 ? '1\u00a0tab' : `${tabs}\u00a0tabs`}`,
     overviewTitle: (version: string) =>
       `Open windows, all windows and tabs in the tree (without the archive). Tab-Bat ${version}`,
     previousOpenWindow: 'Previous open window (Alt+Page Up)',
@@ -119,8 +120,8 @@ export default defineMessages({
     showActive: 'Aktiven Tab zeigen',
     followTitle: 'Der Baum folgt dem aktiven Tab',
     closeAllTitle: 'Alle Fenster schließen, sie bleiben gespeichert',
-    closeAll: 'Alle Fenster schließen',
-    closeAllQuit: 'Alle Fenster schließen und beenden',
+    closeAll: 'Alle Fenster schließen und behalten',
+    closeAllQuit: 'Alle Fenster schließen, behalten und beenden',
     closeAllQuitTitle:
       'Schließt alle Fenster, sie bleiben gespeichert, dann auch Tab-Bat: Der Browser beendet sich. Er läuft unsichtbar weiter, wenn Chrome Apps im Hintergrund ausführen darf; auf dem Mac mit ⌘Q beenden.',
     searchPlaceholder: 'Suchen (Strg+F)',
@@ -191,7 +192,7 @@ export default defineMessages({
     modeFilterTitle: 'Zeigt nur die Treffer. Klicken, um sie im ganzen Baum zu zeigen',
     modeContextTitle: 'Zeigt die Treffer im ganzen Baum. Klicken, um nur die Treffer zu zeigen',
     overview: (open: number, windows: number, tabs: number) =>
-      `${open} offen · ${windows} Fenster · ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
+      `${open}\u00a0offen · ${windows}\u00a0Fenster · ${tabs === 1 ? '1\u00a0Tab' : `${tabs}\u00a0Tabs`}`,
     overviewTitle: (version: string) =>
       `Offene Fenster, alle Fenster und Tabs im Baum (ohne Archiv). Tab-Bat ${version}`,
     previousOpenWindow: 'Voriges offenes Fenster (Alt+Bild↑)',

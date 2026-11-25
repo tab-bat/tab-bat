@@ -242,8 +242,9 @@
 
 <style>
   .setup {
-    /* In the sticky top of Tab-Bat: never out of sight; long steps scroll inside. */
-    max-height: 70vh;
+    /* In the sticky top of Tab-Bat: never out of sight; long steps scroll inside, and
+       some of the tree stays in view below. */
+    max-height: 60vh;
     overflow: auto;
     margin: 0.5rem 0.5rem 0.75rem;
     box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
@@ -299,11 +300,17 @@
     margin: 0.6rem 0;
   }
 
+  /* Next and Skip stay in view while a long step scrolls (small window, zoom). */
   footer {
+    position: sticky;
+    bottom: -0.75rem;
     display: flex;
     gap: 0.5rem;
     align-items: center;
-    margin-top: 0.75rem;
+    margin: 0.75rem -0.85rem -0.75rem;
+    padding: 0.5rem 0.85rem;
+    border-top: 1px solid var(--border);
+    background: var(--bg-raised, var(--bg));
   }
 
   .spacer {

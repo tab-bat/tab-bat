@@ -6,6 +6,7 @@ import {
   inOrder,
   outermost,
   rangeBetween,
+  tabStopRow,
   visibleOrder,
 } from './selection';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
@@ -154,5 +155,29 @@ describe('edgeRow with lists', () => {
     expect(edgeRow(nodes, order, 'b', 'end')).toBe('w2');
     expect(edgeRow(nodes, order, 'w2', 'end')).toBe('d');
     expect(edgeRow(nodes, order, 'w2', 'start')).toBe('w1');
+  });
+});
+
+describe('tabStopRow', () => {
+  const order: NodeId[] = ['w1', 'a', 'b', 'w2'];
+
+  it('is the first row while nothing has the focus or is selected', () => {
+    expect(tabStopRow(order, undefined, new Set())).toBe('w1');
+  });
+
+  it('is the focused row when it is shown', () => {
+    expect(tabStopRow(order, 'b', new Set(['a']))).toBe('b');
+  });
+
+  it('falls back to the first shown selected row when the focus is hidden', () => {
+    expect(tabStopRow(order, 'gone', new Set(['x', 'w2', 'a']))).toBe('a');
+  });
+
+  it('falls back to the first row when nothing selected is shown', () => {
+    expect(tabStopRow(order, undefined, new Set(['x']))).toBe('w1');
+  });
+
+  it('is undefined for an empty view', () => {
+    expect(tabStopRow([], undefined, new Set())).toBeUndefined();
   });
 });

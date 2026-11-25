@@ -76,7 +76,14 @@ import {
   savedTabCount,
   worksThrough,
 } from '@/lib/tree/tree-actions';
-import { eachSelected, inOrder, outermost, rangeBetween, visibleOrder } from '@/lib/tree/selection';
+import {
+  eachSelected,
+  inOrder,
+  outermost,
+  rangeBetween,
+  tabStopRow,
+  visibleOrder,
+} from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
   ROOT_ID,
@@ -348,6 +355,8 @@ export class TreeClient {
   /** The current row for the keyboard, and whether to show it (only after keyboard use). */
   focusId = $state<NodeId | undefined>();
   showFocus = $state(false);
+  /** The one row Tab reaches, so that the tree can be entered from the toolbar. */
+  readonly tabStopId = $derived(tabStopRow(this.order, this.focusId, this.selection));
   /** The nodes being dragged, and where they would land if dropped now. */
   dragIds = $state<NodeId[]>([]);
   /** Whether Shift or Ctrl was held when the drag started: a section heading moves alone. */
