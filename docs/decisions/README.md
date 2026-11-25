@@ -61,3 +61,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0055 | [The server reports its limits and its database; pages end by bytes](0055-server-reports-its-limits.md)                                |
 | 0056 | [Firefox containers: kept per tab, reopened on this device only](0056-firefox-containers-kept-on-this-device.md)                       |
 | 0057 | [Join answers and backup envelopes are bound to their context too](0057-join-answers-and-envelopes-bound-to-context.md)                |
+| 0058 | [Undo applies a step to the entries as they are now](0058-undo-applies-a-step-to-the-state-as-it-is.md)                                |

@@ -35,7 +35,8 @@ export async function sealPrivateLists(
   if (privateIds.length === 0) return backup;
   const byId = new Map(backup.nodes.map((node) => [node.id, node]));
   const root = byId.get(ROOT_ID);
-  if (!root) return backup;
+  // Without a root its private lists cannot be told apart: never given back in the clear.
+  if (!root) throw new Error(t.background.damaged);
   const taken = new Set<NodeId>();
   const sealed: SealedList[] = [...(backup.sealed ?? [])];
   for (const listId of privateIds) {
@@ -70,6 +71,15 @@ export async function sealPrivateLists(
   if (backup.lists) result.lists = backup.lists.filter((l) => !privateSet.has(l.id));
   if (sealed.length > 0) result.sealed = sealed;
   return result;
+}
+
+/**
+ * The private lists that a backup leaves out: those whose key is not here (see
+ * `sealPrivateLists`), so that the export can say so instead of looking complete.
+ */
+export function privateListsLeftOut(backup: BackupData, lists: readonly ListInfo[]): ListInfo[] {
+  const sealed = new Set((backup.sealed ?? []).map((entry) => entry.listId));
+  return lists.filter((list) => list.private && !sealed.has(list.id));
 }
 
 /**

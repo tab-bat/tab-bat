@@ -102,6 +102,35 @@ describe("settings in Tab-Bat's own sync", () => {
     expect((await fakeBrowser.storage.local.get('backupInterval')).backupInterval).toBeUndefined();
   });
 
+  it('what another device writes to the file meanwhile stays', async () => {
+    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsTimes.setValue({ motion: 300, theme: 300 });
+    await fakeBrowser.storage.local.set({ motion: 'off', theme: 'dark' });
+    const store = new MemoryStore();
+    const seal = (value: unknown) => sealText(undefined, JSON.stringify(value), 'settings');
+    store.files.set(PATH, await seal({ motion: { v: 'short', t: 200 } }));
+    // While this device takes the file in, another one writes a setting of its own, and a
+    // later change of one this device is about to write.
+    const meanwhile = await seal({
+      motion: { v: 'short', t: 200 },
+      backupInterval: { v: 60, t: 50 },
+      theme: { v: 'light', t: 400 },
+    });
+    const get = store.get.bind(store);
+    let reads = 0;
+    vi.spyOn(store, 'get').mockImplementation(async (path) => {
+      const text = await get(path);
+      if (++reads === 1) store.files.set(PATH, meanwhile);
+      return text;
+    });
+    await syncSettingsFile(store, PATH, undefined);
+    expect(await fileIn(store)).toEqual({
+      motion: { v: 'off', t: 300 },
+      backupInterval: { v: 60, t: 50 },
+      theme: { v: 'light', t: 400 },
+    });
+  });
+
   it('a file sealed with another key, or not an object, is left alone', async () => {
     await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 300 });

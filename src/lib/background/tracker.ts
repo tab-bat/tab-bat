@@ -29,7 +29,6 @@ import {
 import { accessKeeper, neededOrigins } from '../permissions';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
-  listDeletionAsksSetting,
   arrangeTabStripSetting,
   backupIntervalSetting,
   backupsKeptSetting,
@@ -62,6 +61,7 @@ import { TreeStore } from '../storage/db';
 import { listOf, settleLists, topLevelIn } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TreeNode } from '../tree/types';
+import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
 import {
   COMMANDS,
   getTreeWindowId,
@@ -203,8 +203,15 @@ export function startTracker(): void {
       // ignore: in memory only: until a save works, the private list does not outlast a sleep.
       await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes }).catch(() => undefined);
     },
+    readSession: readPrivateSession,
   });
   const enqueue = commit.enqueue.bind(commit);
+
+  /** The private list as the session's memory keeps it; throws if it cannot be read. */
+  async function readPrivateSession(): Promise<TreeNode[] | undefined> {
+    const all = await browser.storage.session?.get(PRIVATE_SESSION_KEY);
+    return all?.[PRIVATE_SESSION_KEY] as TreeNode[] | undefined;
+  }
 
   /** Everything as a backup, private lists sealed with their keys. */
   function sealedBackup(): Promise<BackupData> {
@@ -530,12 +537,15 @@ export function startTracker(): void {
     // ignore: not granted: the browser may clear storage only under pressure, as without it.
     void navigator.storage?.persist?.().catch(() => false);
     await listsCtl.load();
-    // The private list from the session's memory, after the background slept.
-    const kept = ((await browser.storage.session
-      ?.get(PRIVATE_SESSION_KEY)
-      // ignore: not readable: the private list starts from the open private windows.
-      .catch(() => undefined)) ?? {})[PRIVATE_SESSION_KEY] as TreeNode[] | undefined;
-    const { tree: loaded, privateNodes, healed } = treeFromStore(await store.loadNodes(), kept);
+    // The private list from the session's memory, after the background slept. Not readable:
+    // the private list starts from the open private windows, and the session keeps what it
+    // has until it can be read.
+    const kept = await unknownOnError(readPrivateSession());
+    const {
+      tree: loaded,
+      privateNodes,
+      healed,
+    } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
     if (healed > 0) {
       log('tree-healed', { nodes: healed });
       startNotice = t.background.treeHealed(healed);
@@ -545,7 +555,7 @@ export function startTracker(): void {
       ...listsCtl.treeOptions(),
     });
     state.sync = sync;
-    commit.holdPrivate(privateNodes);
+    commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
     // Older lists without list ids: everything is in the first list.
     if (settleLists(sync.tree, MAIN_LIST) > 0) log('lists-settled', {});
     commit.lastBackupAt = await store.latestBackupTime();
@@ -617,15 +627,17 @@ export function startTracker(): void {
       // Deleting safely: a list with open windows here is in use.
       hasOpen: (id) => topLevelIn(state.sync.tree.map, id).some((w) => state.sync.tree.hasOpen(w)),
       onDeletionAsks: (asks) => {
-        void listDeletionAsksSetting.getValue().then(async (before) => {
-          if (JSON.stringify(before) === JSON.stringify(asks)) return;
-          await listDeletionAsksSetting.setValue(asks);
-          for (const ask of asks) {
-            if (before.some((b) => b.listId === ask.listId)) continue;
-            log('list-deletion-asked', { list: ask.listId });
-            notify(t.background.listDeletionAsk(listsCtl.listName(ask.listId), ask.deletedBy));
-          }
-        });
+        void listsCtl.takeDeletionAsks(asks).then(
+          (added) => {
+            for (const ask of added) {
+              log('list-deletion-asked', { list: ask.listId });
+              notify(t.background.listDeletionAsk(listsCtl.listName(ask.listId), ask.deletedBy));
+            }
+          },
+          // Not stored: the next round finds the asks again.
+          (error: unknown) =>
+            log('deletion-asks-error', { message: error instanceof Error ? error.name : 'error' }),
+        );
       },
       onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
       onSharedId: () => {

@@ -77,6 +77,26 @@ describe('saved windows taking over open ones', () => {
     expect(shape(sync)).toEqual(['My name@5[x#500,y#501]', '-°[a°,b°,d°]']);
   });
 
+  it('keeps notes and stars of the open tabs', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['a', 'b', 'c'])]);
+    sync.tree.update<TabNode>(sync.nodeOfTab(500)!.id, { note: 'typed here', favoriteAt: 3 });
+    sync.tree.update<TabNode>(sync.nodeOfTab(501)!.id, { note: 'another note' });
+    const backup = exported();
+    // The saved twin of b has a note of its own.
+    for (const node of backup.nodes)
+      if (node.type === 'tab' && node.title === 'b') node.note = 'saved note';
+
+    const added = importBackup(sync.tree, backup, () => `i${++counter}`);
+    sync.adoptOpenWindows(added.windowIds, added.wasOpen);
+
+    const a = sync.nodeOfTab(500)!;
+    expect(a.type === 'tab' && [a.note, a.favoriteAt]).toEqual(['typed here', 3]);
+    // Two notes: neither goes; b stays as it was, next to its saved twin.
+    const notes = [...sync.tree.all()].flatMap((n) => (n.type === 'tab' && n.note ? [n.note] : []));
+    expect(notes.sort()).toEqual(['another note', 'saved note', 'typed here']);
+  });
+
   it('undoes the takeover: the open window gets its node back', () => {
     const sync = newSync();
     sync.reconcile([win(5, ['a', 'b', 'c'])]);

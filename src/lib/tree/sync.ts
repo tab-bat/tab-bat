@@ -6,7 +6,7 @@ import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
 import { groupLists, listOf, listTop, settleLists } from './lists';
-import { listPrivacy, type ListPrivacy } from './private-list';
+import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import {
@@ -174,6 +174,61 @@ export const UNLIMITED_ARCHIVE = -1;
 export const DEFAULT_ARCHIVE_SIZE = 20;
 
 /**
+ * What undo puts back for a node, from its version before the step, right after it and now:
+ * the fields the step changed as they were before it, every other field as it is now. A node
+ * the step made or removed, or one gone since, gets its whole earlier version (or none).
+ */
+export function fieldsUndone(
+  before: TreeNode | null,
+  after: TreeNode | null,
+  now: TreeNode | undefined,
+): TreeNode | null {
+  if (before === null || after === null || now === undefined || now.type !== before.type) {
+    return before;
+  }
+  const next = new Map(Object.entries(now));
+  const fields = new Map(Object.entries(before));
+  const then = new Map(Object.entries(after));
+  for (const key of new Set([...fields.keys(), ...then.keys()])) {
+    const value = fields.get(key);
+    if (JSON.stringify(value) === JSON.stringify(then.get(key))) continue;
+    if (value === undefined) next.delete(key);
+    else next.set(key, value);
+  }
+  return Object.fromEntries(next) as unknown as TreeNode;
+}
+
+/**
+ * An earlier version of a node with what the browser has of it now, if it is the same open
+ * tab: undo takes back what the user changed, never where the tab went since (its address,
+ * title, icon, pinned, in front). With the old address, the next reconcile took it for
+ * another page and split it in two.
+ */
+function withBrowserPart(earlier: TreeNode | null, now: TreeNode | undefined): TreeNode | null {
+  if (earlier?.type !== 'tab' || now?.type !== 'tab') return earlier;
+  if (earlier.chromeTabId === null || earlier.chromeTabId !== now.chromeTabId) return earlier;
+  const next: TabNode = { ...earlier };
+  for (const key of BROWSER_TAB_FIELDS) {
+    if (now[key] === undefined) delete next[key];
+    else Object.assign(next, { [key]: now[key] });
+  }
+  return next;
+}
+
+/** The fields of an open tab that the browser decides (see `updateTabProps`). */
+const BROWSER_TAB_FIELDS = [
+  'url',
+  'title',
+  'favIconUrl',
+  'pinned',
+  'active',
+  'lastAccessed',
+  'splitViewId',
+  'audible',
+  'muted',
+] as const satisfies readonly (keyof TabNode)[];
+
+/**
  * Keeps the tree in line with the windows and tabs that are open in the browser.
  *
  * It only works on plain data and never calls browser APIs itself, so the background
@@ -285,12 +340,31 @@ export class TreeSync {
    * Undoes a step by putting back the nodes as they were before it (see
    * `TreeChanges.previous`). Tabs and windows that are no longer open in the browser come
    * back as saved nodes; the caller can open them again. `lists`: the list each node was in
-   * (see `TreeChanges.lists`), so that nothing lands in another list.
+   * (see `TreeChanges.lists`), so that nothing lands in another list. `listsAfter`: the list
+   * each node was in right after the step: an entry whose list changed since, by something
+   * that was not this step (a list taken over the open windows, the confirmed move), stays
+   * in the list it is in now; undo changes an entry's list only to take back the step's own
+   * move. `after.nodes`: each node right after the step: of a node still there, only the
+   * fields the step changed go back, so that what changed since (from another device, from
+   * the browser) stays.
    */
   undo(
     previous: Map<NodeId, TreeNode | null>,
     lists: ReadonlyMap<NodeId, ListId> = new Map(),
+    after: {
+      lists?: ReadonlyMap<NodeId, ListId>;
+      nodes?: ReadonlyMap<NodeId, TreeNode | null>;
+    } = {},
   ): void {
+    const listsAfter = after.lists ?? new Map<NodeId, ListId>();
+    previous = new Map(
+      [...previous].map(([id, before]) => [
+        id,
+        after.nodes?.has(id)
+          ? fieldsUndone(before, after.nodes.get(id) ?? null, this.tree.get(id))
+          : before,
+      ]),
+    );
     /** The browser id a node is linked to, as `tab:12`, or undefined. */
     const browserKey = (node: TreeNode | null | undefined): string | undefined => {
       if (node?.type === 'tab' && node.chromeTabId !== null) return `tab:${node.chromeTabId}`;
@@ -354,11 +428,47 @@ export class TreeSync {
         if (current === undefined || !reclaimed.has(current)) continue;
         adjusted.set(id, null);
       } else {
-        adjusted.set(id, node);
+        adjusted.set(id, withBrowserPart(node, this.tree.get(id)));
       }
     }
+    // The list each entry has to be in after the undo, and where those there now are.
+    const wanted = new Map<NodeId, ListId>();
+    const before = new Map<NodeId, TreeNode | null>();
+    for (const [id, node] of adjusted) {
+      const then = lists.get(id);
+      const current = this.tree.get(id);
+      before.set(id, current ?? null);
+      if (node === null) continue;
+      if (!current) {
+        if (then !== undefined) wanted.set(id, then);
+        continue;
+      }
+      const now = listOf(this.tree.map, id);
+      const after = listsAfter.get(id) ?? now;
+      wanted.set(id, then !== undefined && then !== after && now === after ? then : now);
+    }
     this.tree.restore(adjusted, lists);
+    this.keepLists(wanted, before);
     this.rebuildIndexes();
+  }
+
+  /**
+   * After an undo: every entry that is not in the list `wanted` says goes back into it, with
+   * what is below it, where it was before the undo (`before`) or into a "found again" window
+   * of that list. A few rounds: putting one back can take along what is below it.
+   */
+  private keepLists(
+    wanted: ReadonlyMap<NodeId, ListId>,
+    before: ReadonlyMap<NodeId, TreeNode | null>,
+  ): void {
+    let last = '';
+    for (let round = 0; round < 10; round++) {
+      const found = notInList(wanted, this.tree.map);
+      const seen = JSON.stringify(found);
+      if (found.length === 0 || seen === last) return;
+      last = seen;
+      putBack(this.tree, found, before, { id: () => this.newId(), now: this.now() });
+    }
   }
 
   private rebuildIndexes(): void {
@@ -480,6 +590,9 @@ export class TreeSync {
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
     // window became a saved or archived one. Such windows are matched by all their tabs.
+    // Never a private window: the browser does not restore those, so one open now was open
+    // before (an extension update), and a saved window of a list that opens privately whose
+    // tabs it shares by half would take in its other tabs, stored in that list from then on.
     const saved = this.tree
       .childrenOf(ROOT_ID)
       .filter((n): n is WindowNode => n.type === 'window' && !used.nodes.has(n.id))
@@ -488,7 +601,11 @@ export class TreeSync {
         windowNodeId: n.id,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
-    this.matchRestoredWindows(windows, saved, used);
+    this.matchRestoredWindows(
+      windows.filter((w) => !w.incognito),
+      saved,
+      used,
+    );
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);
   }
@@ -590,9 +707,20 @@ export class TreeSync {
       .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
     for (const tab of this.tree.descendantsOf(openId)) {
       if (tab.type !== 'tab' || tab.chromeTabId === null) continue;
-      const index = unused.findIndex((n) => n.url === tab.url);
+      // Not a twin whose note is another one: both notes stay, each with its entry.
+      const index = unused.findIndex(
+        (n) => n.url === tab.url && (!n.note || !tab.note || n.note === tab.note),
+      );
       if (index === -1) continue;
       const target = unused.splice(index, 1)[0]!;
+      // What the user put on the open tab and the saved one lacks goes along.
+      const marks: Partial<TabNode> = {};
+      if (!target.note && tab.note) marks.note = tab.note;
+      if (target.favoriteAt === undefined && tab.favoriteAt !== undefined) {
+        marks.favoriteAt = tab.favoriteAt;
+      }
+      if (target.keptAt === undefined && tab.keptAt !== undefined) marks.keptAt = tab.keptAt;
+      if (Object.keys(marks).length > 0) this.tree.update<TabNode>(target.id, marks);
       const browserTab: BrowserTab = {
         id: tab.chromeTabId,
         windowId: chromeWindowId,

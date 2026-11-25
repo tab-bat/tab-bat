@@ -82,6 +82,11 @@ export type FromViewMessage =
       type: 'delete';
       nodeId: NodeId;
       withChildren?: boolean;
+      /**
+       * A window that goes as a whole only if it still holds nothing but these tabs (and
+       * groups), as the clean-up saw it; otherwise only these tabs go, one by one.
+       */
+      onlyIfJust?: NodeId[];
       /** In a window that works through its tabs: no next one opens. */
       skipNext?: boolean;
     }

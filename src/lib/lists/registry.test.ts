@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listsAfterRound, mergeLists, type ListMeta } from './registry';
+import { asksStill, listsAfterRound, mergeLists, type ListMeta } from './registry';
 import { listId } from '../tree/test-tree';
 import type { ListId } from '../tree/types';
 
@@ -50,6 +50,22 @@ describe('lists across devices', () => {
 });
 
 describe('deleting safely', () => {
+  it('asks still open after a round: what was decided while it ran stays decided', () => {
+    const asks = [
+      { listId: listId('kept'), deletedAt: 7 },
+      { listId: listId('gone'), deletedAt: 7 },
+      { listId: listId('open'), deletedAt: 7 },
+    ];
+    const lists = [
+      // Kept for all devices meanwhile: newer than the deletion.
+      { id: listId('kept'), name: 'Kept', updatedAt: 8 },
+      { id: listId('open'), name: 'Open', updatedAt: 3 },
+    ];
+    expect(asksStill(asks, lists, []).map((ask) => ask.listId)).toEqual(['open']);
+    const stored = [{ listId: listId('open'), deletedAt: 7 }];
+    expect(asksStill(asks, lists, stored)).toBe(stored);
+  });
+
   it('a list still used here is kept and the user asked, with who deleted it', () => {
     const deleted: [ListId, ListMeta] = [
       listId('a'),

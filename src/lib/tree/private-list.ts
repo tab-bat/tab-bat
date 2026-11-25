@@ -100,16 +100,40 @@ export function crossings(
   next: ReadonlyMap<NodeId, TreeNode>,
   isPrivate: (listId: ListId) => boolean,
 ): Crossing[] {
-  const found: { crossing: Crossing; depth: number }[] = [];
+  const found: Crossing[] = [];
   for (const [id, before] of changes.previous) {
     if (id === ROOT_ID || before === null || !next.has(id)) continue;
     const from = changes.lists.get(id);
     if (from === undefined) continue;
     const to = listOf(next, id);
     if (from === to || isPrivate(from) === isPrivate(to)) continue;
-    found.push({ crossing: { id, from, to }, depth: depthOf(next, id) });
+    found.push({ id, from, to });
   }
-  return found.sort((a, b) => a.depth - b.depth).map((entry) => entry.crossing);
+  return outerFirst(found, next);
+}
+
+/**
+ * Entries that are in another list than `wanted` says, those not in the tree left out, from
+ * the top level down (see `putBack`).
+ */
+export function notInList(
+  wanted: ReadonlyMap<NodeId, ListId>,
+  next: ReadonlyMap<NodeId, TreeNode>,
+): Crossing[] {
+  const found: Crossing[] = [];
+  for (const [id, from] of wanted) {
+    if (!next.has(id)) continue;
+    const to = listOf(next, id);
+    if (to !== from) found.push({ id, from, to });
+  }
+  return outerFirst(found, next);
+}
+
+function outerFirst(found: Crossing[], next: ReadonlyMap<NodeId, TreeNode>): Crossing[] {
+  return found
+    .map((crossing) => ({ crossing, depth: depthOf(next, crossing.id) }))
+    .sort((a, b) => a.depth - b.depth)
+    .map((entry) => entry.crossing);
 }
 
 function depthOf(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId): number {

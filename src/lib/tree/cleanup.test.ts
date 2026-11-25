@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { cleanupCandidates, cleanupDue, cleanupPlan, lastUsedOf, tabCount } from './cleanup';
+import {
+  cleanupCandidates,
+  cleanupDue,
+  cleanupPlan,
+  holdsJust,
+  lastUsedOf,
+  tabCount,
+} from './cleanup';
 import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from './types';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -92,5 +99,23 @@ describe('clean-up of old tabs', () => {
     expect(cleanupDue(NOW - 31 * DAY, NOW, 30)).toBe(true);
     expect(cleanupDue(NOW - 29 * DAY, NOW, 30)).toBe(false);
     expect(cleanupDue(0, NOW, 0)).toBe(false);
+  });
+});
+
+describe('a window that holds just the chosen tabs', () => {
+  it('counts groups as nothing, and anything else as something', () => {
+    const nodes = new Map<string, TreeNode>([
+      ['root', { id: 'root', type: 'root', parentId: null, children: ['w'] } as TreeNode],
+      [
+        'w',
+        { id: 'w', type: 'window', parentId: 'root', children: ['g', 'n'] } as unknown as TreeNode,
+      ],
+      ['g', { id: 'g', type: 'group', parentId: 'w', children: ['t'] } as unknown as TreeNode],
+      ['t', { id: 't', type: 'tab', parentId: 'g', children: [] } as unknown as TreeNode],
+      ['n', { id: 'n', type: 'note', parentId: 'w', children: [] } as unknown as TreeNode],
+    ]);
+    expect(holdsJust(nodes, 'w', ['t', 'n'])).toBe(true);
+    expect(holdsJust(nodes, 'w', ['t'])).toBe(false);
+    expect(holdsJust(nodes, 'gone', ['t'])).toBe(false);
   });
 });

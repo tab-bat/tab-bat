@@ -101,6 +101,10 @@ export default defineMessages({
       } and at every browser start. Restoring adds the windows of the backup as saved windows, each into the list it was in; nothing is overwritten. Private lists only go back into themselves.`,
     exportFailed:
       'Export failed: no answer from the background service. Nothing was saved; please try again in a moment.',
+    exportLeftOut: (count: number) =>
+      count === 1
+        ? 'Exported without 1 private list: its key is not on this device, and a private list never goes into a file in the clear. Enter its key under “Join a private list” and export again.'
+        : `Exported without ${count} private lists: their keys are not on this device, and a private list never goes into a file in the clear. Enter their keys under “Join a private list” and export again.`,
     backupsNoAnswer:
       'No answer from the background service. Is an older version of Tab-Bat running? Restarting the browser helps.',
     loading: 'Loading …',
@@ -263,6 +267,10 @@ export default defineMessages({
       } und bei jedem Browser-Start. Wiederherstellen fügt die Fenster des Backups als gespeicherte Fenster hinzu, jedes in die Liste, in der es war; es wird nichts überschrieben. Private Listen gehen nur in sich selbst zurück.`,
     exportFailed:
       'Export fehlgeschlagen: keine Antwort vom Hintergrunddienst. Es wurde nichts gespeichert; bitte gleich noch einmal versuchen.',
+    exportLeftOut: (count: number) =>
+      count === 1
+        ? 'Exportiert ohne 1 private Liste: Ihr Schlüssel ist nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihren Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.'
+        : `Exportiert ohne ${count} private Listen: Ihre Schlüssel sind nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihre Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.`,
     backupsNoAnswer:
       'Keine Antwort vom Hintergrunddienst. Läuft eine ältere Version von Tab-Bat? Dann hilft ein Neustart des Browsers.',
     loading: 'Lade …',

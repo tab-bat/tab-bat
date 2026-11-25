@@ -288,7 +288,7 @@ Type `tb`, a space, then the search. The browser suggests matching open and save
 ### Lists
 
 - Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Every window belongs to one list. The first list is "My list" until you rename it.
-- "New list" creates one; "Take the open windows into it" moves the currently open windows there.
+- "New list" creates one; "Take the open windows into it" moves the currently open windows of normal lists there. Private windows and the windows of private lists stay where they are.
 - Windows opened from a window of a list stay in that list. New windows the browser opens on its own (at start, from other programs) go to the default list, marked with a dot in the settings.
 - Move windows to another list by dragging them onto its head (Ctrl copies), or in the quick list popup.
 - Lists, their names and archive sizes travel with the storage location; whether a list is active, collapsed or hidden is per device.
@@ -391,7 +391,7 @@ Settings → Backup → "Also into the download folder": never (default), daily 
 
 ### Export and import
 
-- ⋯ → "Export" (or Settings → Backup → "Export as a file …") saves all lists as a JSON file. Private lists stay encrypted with their own key.
+- ⋯ → "Export" (or Settings → Backup → "Export as a file …") saves all lists as a JSON file. Private lists stay encrypted with their own key; a private list whose key is not on this device is left out, and the export says so.
 - ⋯ → "Import (Tab-Bat or Tabs Outliner) …" reads Tab-Bat exports and backups, Tabs Outliner exports (made there with "Export to file") and bookmark files. A dialog lists the windows with a filter and select all/none; choose the list to import into, or "Each into its list (made if missing)". For encrypted private lists in the file, enter their keys (or leave empty to use the keys on this device).
 - Imports only add saved windows; nothing is overwritten. Archived windows in the file stay archived as far as the archive of their list keeps them; the older rest come in as saved windows, and the import says so. A list made from the file takes its archive size along. Windows that already exist (same tabs) in the list they go into are not added twice but get what they lack (notes, stars, position); a twin in another list does not count. Windows open right now are linked to the imported ones, never across a private list.
 - From Tabs Outliner, groups become sections, and notes, separators and nesting come along.

@@ -7,7 +7,14 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListInfo } from '../tree/lists';
 import { listOf } from '../tree/lists';
-import { MAIN_LIST, ROOT_ID, type ListId, type NodeId } from '../tree/types';
+import {
+  MAIN_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TabNode,
+  type WindowNode,
+} from '../tree/types';
 import { listId } from '../tree/test-tree';
 import { testBackground } from './test-background';
 
@@ -124,9 +131,10 @@ describe('the paths that may cross between private and normal', () => {
   });
 });
 
-describe('every other change that would cross is put back', () => {
+describe('undo keeps an entry in the list it is in now', () => {
   // An older step taken back after a window went into a private list: the window stays
-  // in the private list; only what the step changed comes back.
+  // in the private list; only what the step changed comes back. Undo itself keeps it there:
+  // the guard has nothing to refuse.
   it('undo of a step from before "take the open windows" into a private list', async () => {
     const t = await testBackground({ lists: LISTS });
     const w = await openWindow(t, 1, [10]);
@@ -134,14 +142,122 @@ describe('every other change that would cross is put back', () => {
     await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
     await t.settle();
     expect(listNow(t, w)).toBe(VAULT);
+    // A tab opened after the window went into the private list.
+    t.events.tabCreated(t.browserModel.addTab(1, 11, 'https://example.com/after'));
+    await t.settle();
 
     await t.fromView({ type: 'undo' });
     const node = t.state.sync.tree.get(w);
     expect(node?.type === 'window' && [node.name, node.listId]).toEqual([undefined, VAULT]);
+    for (const tab of t.state.sync.tree.descendantsOf(w)) expect(listNow(t, tab.id)).toBe(VAULT);
+    expect(t.state.sync.tree.descendantsOf(w)).toHaveLength(2);
     expect((await t.store.loadNodes()).find((n) => n.id === w)?.listId).toBe(VAULT);
-    expect(refused(t)).toEqual([{ kind: 'crossing-refused', data: { kind: 'undo' } }]);
+    expect(refused(t)).toEqual([]);
   });
 
+  it('undo of a step from before "take the open windows" into another normal list', async () => {
+    const WORK = listId('work');
+    const t = await testBackground({
+      lists: [...LISTS, { id: WORK, name: 'Work', archiveSize: 50 }],
+    });
+    const w = await openWindow(t, 1, [10]);
+    await t.fromView({ type: 'rename', nodeId: w, name: 'Renamed' });
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: WORK });
+    await t.settle();
+    await t.fromView({ type: 'undo' });
+    const node = t.state.sync.tree.get(w);
+    expect(node?.type === 'window' && [node.name, node.listId]).toEqual([undefined, WORK]);
+  });
+
+  it('a deleted tab whose window went into another list since comes back in its own list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const w = await openWindow(t, 1, [10]);
+    await savedWindow(t, 'm', MAIN_LIST);
+    // A saved tab of the open window, deleted.
+    await t.fromView({ type: 'copy', nodeId: 'm-tab', targetId: w, position: 'inside' });
+    const copy = t.state.sync.tree
+      .descendantsOf(w)
+      .find((n) => n.type === 'tab' && n.chromeTabId === null)!;
+    await t.fromView({ type: 'delete', nodeId: copy.id });
+    expect(t.state.sync.tree.get(copy.id)).toBeUndefined();
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
+    await t.settle();
+    expect(listNow(t, w)).toBe(VAULT);
+
+    await t.fromView({ type: 'undo' });
+    expect(t.state.sync.tree.get(copy.id)).toBeDefined();
+    expect(listNow(t, copy.id)).toBe(MAIN_LIST);
+    expect(listNow(t, w)).toBe(VAULT);
+    expect(refused(t)).toEqual([]);
+  });
+
+  it("the step's own move between lists is still taken back", async () => {
+    const WORK = listId('work');
+    const t = await testBackground({
+      lists: [...LISTS, { id: WORK, name: 'Work', archiveSize: 50 }],
+    });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: WORK });
+    await t.fromView({ type: 'undo' });
+    expect(listNow(t, 'w')).toBe(MAIN_LIST);
+    await t.fromView({ type: 'redo' });
+    expect(listNow(t, 'w')).toBe(WORK);
+  });
+});
+
+describe('undo and redo take back only what the step changed', () => {
+  it('what came from elsewhere meanwhile stays, through undo and redo', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await t.fromView({ type: 'rename', nodeId: 'w', name: 'Renamed' });
+    // As a sync round brings it: no step.
+    const elsewhere = (change: () => void) => t.commit.enqueue(() => void change());
+    elsewhere(() => t.state.sync.tree.update<TabNode>('w-tab', { note: 'from elsewhere' }));
+    elsewhere(() => t.state.sync.tree.update<WindowNode>('w', { favoriteAt: 5 }));
+    await t.settle();
+    await t.fromView({ type: 'undo' });
+    const node = () => t.state.sync.tree.require('w') as WindowNode;
+    expect([node().name, node().favoriteAt]).toEqual([undefined, 5]);
+    elsewhere(() => t.state.sync.tree.update<WindowNode>('w', { favoriteAt: 7 }));
+    await t.settle();
+    await t.fromView({ type: 'redo' });
+    expect([node().name, node().favoriteAt]).toEqual(['Renamed', 7]);
+    expect((t.state.sync.tree.require('w-tab') as TabNode).note).toBe('from elsewhere');
+  });
+});
+
+describe('the clean-up looks again when it runs', () => {
+  it('a window that got something since the dialog opened is not deleted as a whole', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await savedWindow(t, 'v', MAIN_LIST);
+    // Meanwhile (another view, the sync) a note comes into one of them.
+    t.commit.enqueue(
+      () => void t.state.sync.tree.insert({ id: 'note', type: 'note', text: 'mine' }, 'w'),
+    );
+    await t.settle();
+    const cleanup = (id: string) => ({
+      type: 'delete' as const,
+      nodeId: id,
+      withChildren: true,
+      onlyIfJust: [`${id}-tab`],
+    });
+    await t.fromView({
+      type: 'batch',
+      label: 'Clean up',
+      messages: [cleanup('w'), cleanup('v')],
+      backupFirst: true,
+    });
+    expect(t.state.sync.tree.get('v')).toBeUndefined();
+    expect(t.state.sync.tree.get('w-tab')).toBeUndefined();
+    expect(t.state.sync.tree.get('note')?.parentId).toBe('w');
+    // One step: undo brings all of it back.
+    await t.fromView({ type: 'undo' });
+    for (const id of ['v', 'v-tab', 'w-tab']) expect(t.state.sync.tree.get(id)).toBeDefined();
+  });
+});
+
+describe('every other change that would cross is put back', () => {
   it("a change of an entry's list from elsewhere (as the sync makes it)", async () => {
     const t = await testBackground({ lists: LISTS });
     await savedWindow(t, 'v', VAULT);

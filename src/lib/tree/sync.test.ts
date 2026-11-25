@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { TreeSync, UNLIMITED_ARCHIVE, type BrowserTab, type BrowserWindow } from './sync';
+import {
+  fieldsUndone,
+  TreeSync,
+  UNLIMITED_ARCHIVE,
+  type BrowserTab,
+  type BrowserWindow,
+} from './sync';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
 import { ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
 import { listId } from './test-tree';
+import { listOf } from './lists';
+
+const listOfNode = (sync: TreeSync, id: string) => listOf(sync.tree.map, id);
 
 function tab(id: number, windowId: number, extra: Partial<BrowserTab> = {}): BrowserTab {
   return {
@@ -1148,6 +1157,120 @@ describe('TreeSync', () => {
       expect(shape(sync)).toEqual([[1, [10]]]);
       expect(sync.nodeOfTab(10)).toBeDefined();
     });
+
+    it('takes back a note of a tab that went to another page since, without splitting it', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      sync.tree.takeChanges();
+      const node = sync.nodeOfTab(10)!;
+      sync.tree.update<TabNode>(node.id, { note: 'read later' });
+      const { previous } = sync.tree.takeChanges();
+      // The tab navigates.
+      const moved = { ...win(1, [10, 11]) };
+      moved.tabs[0] = tab(10, 1, { url: 'https://example.com/next', title: 'Next' });
+      sync.syncWindow(moved);
+      sync.tree.takeChanges();
+
+      sync.undo(previous);
+      sync.reconcile([moved]);
+      expect(shape(sync)).toEqual([[1, [10, 11]]]);
+      const back = sync.tree.require(node.id) as TabNode;
+      expect([back.note, back.url, back.chromeTabId]).toEqual([
+        undefined,
+        'https://example.com/next',
+        10,
+      ]);
+    });
+
+    it('puts back only the fields the step changed', () => {
+      const before = {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        parentId: ROOT_ID,
+        children: [],
+      } as WindowNode;
+      const after = { ...before, name: 'Named' };
+      const now = { ...after, note: 'from elsewhere', children: ['t'] };
+      expect(fieldsUndone(before, after, now)).toEqual({
+        ...before,
+        note: 'from elsewhere',
+        children: ['t'],
+      });
+      // Made or removed by the step, or gone since: the earlier version as it is.
+      expect(fieldsUndone(null, after, now)).toBeNull();
+      expect(fieldsUndone(before, null, now)).toBe(before);
+      expect(fieldsUndone(before, after, undefined)).toBe(before);
+    });
+
+    /** A step on a saved window of `main`, then its list changed by something else. */
+    const movedSince = (to: ListId) => {
+      const sync = newSync();
+      const main = listId('main');
+      sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: main },
+        ROOT_ID,
+      );
+      sync.tree.insert(
+        {
+          id: 't',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://a.example',
+          title: 'a',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+      sync.tree.takeChanges();
+      sync.rename('w', 'named');
+      const step = sync.tree.takeChanges();
+      const after = new Map([...step.previous.keys()].map((id) => [id, main] as const));
+      sync.tree.update('w', { listId: to });
+      sync.tree.takeChanges();
+      return { sync, step, after, main };
+    };
+
+    it('keeps an entry in the list something else moved it to since the step', () => {
+      for (const to of [listId('private'), listId('work')]) {
+        const { sync, step, after } = movedSince(to);
+        sync.undo(step.previous, step.lists, { lists: after });
+        const w = sync.tree.require('w') as WindowNode;
+        expect([w.name, w.listId]).toEqual([undefined, to]);
+      }
+    });
+
+    it("takes back the step's own move to another list", () => {
+      const sync = newSync();
+      const main = listId('main');
+      const work = listId('work');
+      sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: main },
+        ROOT_ID,
+      );
+      sync.tree.takeChanges();
+      sync.tree.update('w', { listId: work });
+      const step = sync.tree.takeChanges();
+      sync.undo(step.previous, step.lists, { lists: new Map([['w', work]]) });
+      expect((sync.tree.require('w') as WindowNode).listId).toBe(main);
+    });
+
+    it('brings a deleted tab back in its own list when its window is in another one now', () => {
+      const { sync, main } = movedSince(listId('work'));
+      sync.tree.update('w', { listId: main });
+      sync.tree.takeChanges();
+      sync.tree.remove('t');
+      const step = sync.tree.takeChanges();
+      const after = new Map([['w', main] as const]);
+      sync.tree.update('w', { listId: listId('work') });
+      sync.tree.takeChanges();
+      sync.undo(step.previous, step.lists, { lists: after });
+      expect(sync.tree.require('t').parentId).not.toBe('w');
+      expect(listOfNode(sync, 't')).toBe(main);
+      expect((sync.tree.require('w') as WindowNode).listId).toBe(listId('work'));
+    });
   });
 
   describe('archive', () => {
@@ -1696,6 +1819,45 @@ describe('a private list that opens privately', () => {
       tabs: [tab(20, 2, { url: 'https://example.com/10' })],
     });
     expect((sync.tree.get(node.id) as WindowNode).chromeWindowId).toBe(2);
+  });
+
+  it('after an extension update, a private window is not linked to a saved window of it', () => {
+    const sync = new TreeSync(Tree.empty(), opts);
+    sync.tree.insert(
+      { id: 'saved', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('diary') },
+      ROOT_ID,
+    );
+    for (const n of [1, 2]) {
+      sync.tree.insert(
+        {
+          id: `s${n}`,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${n}`,
+          title: `${n}`,
+          pinned: false,
+          active: false,
+        },
+        'saved',
+      );
+    }
+    // The session's memory is empty: a new session, with a private window of the private
+    // windows open that shares half of its tabs with the saved one.
+    sync.reconcile(
+      [
+        {
+          ...win(7, [70, 71]),
+          incognito: true,
+          tabs: [
+            tab(70, 7, { url: 'https://example.com/1' }),
+            tab(71, 7, { url: 'https://else.example' }),
+          ],
+        },
+      ],
+      { newSession: true },
+    );
+    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
+    expect(sync.tree.childrenOf('saved').map((n) => n.id)).toEqual(['s1', 's2']);
   });
 });
 

@@ -98,6 +98,23 @@ export function keptAfter(now: number, deletedAt: number | undefined): number {
   return deletedAt === undefined ? now : Math.max(now, deletedAt + 1);
 }
 
+/**
+ * The deletion asks a round found, without those decided since it read the lists: the list
+ * deleted here, or kept after the deletion (newer than it). Gives `stored` itself when that
+ * is what they come to, so that nothing is written.
+ */
+export function asksStill(
+  found: readonly DeletionAsk[],
+  lists: readonly ListInfo[],
+  stored: DeletionAsk[],
+): DeletionAsk[] {
+  const asks = found.filter((ask) => {
+    const list = lists.find((l) => l.id === ask.listId);
+    return list !== undefined && (list.updatedAt ?? 0) <= ask.deletedAt;
+  });
+  return JSON.stringify(asks) === JSON.stringify(stored) ? stored : asks;
+}
+
 /** The properties that travel with a list besides its name. */
 function extras(meta: { archiveSize?: number; private?: boolean; openPrivately?: boolean }) {
   return {
