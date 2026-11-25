@@ -400,6 +400,7 @@ async function pullPlace(
     const first = Math.min(...waits.map((pack) => pack.pos ?? Infinity));
     next['@pos'] = Number.isFinite(first) ? Math.min(cursor['@pos'], first - 1) : cursor['@pos'];
   }
+  if (cursor['@db'] !== undefined) next['@db'] = cursor['@db'];
   record.cursors[place.id] = next;
   // Since when each device waits here, for the bound; a device no longer waiting is dropped.
   const since: Record<string, number> = {};
@@ -769,6 +770,9 @@ export async function writeSnapshots<P extends Place>(
         // record are not read yet: then only as far as it read them without a gap.
         [record.member]: record.ownBefore ? Math.min(sent, read[record.member] ?? 0) : sent,
       };
+      // Which database of the server this device read stays here: older versions take only
+      // device ids and the position in a snapshot's cursor.
+      delete cursor['@db'];
       const head = { v: 1 as const, at: now, member: record.member, cursor };
       const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
       const file: SnapshotFile = { ...head, data };

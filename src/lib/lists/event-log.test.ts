@@ -1,11 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import { listFolder, postParts, ServerLog, type ServerEvents } from './event-log';
+import { databaseMark, listFolder, postParts, ServerLog, type ServerEvents } from './event-log';
+import type { DeviceId } from '../guards';
 import { MAX_POST_CHARS } from '../limits';
 import { ServerError } from '../shared/server-client';
 import { PRIVATE_LIST, ROOT_ID } from '../tree/types';
 import { deviceId, listId } from '../tree/test-tree';
 
+describe('reading the server', () => {
+  /** A server whose events and database can be swapped. */
+  function fakeServer() {
+    const world = {
+      db: 'one',
+      events: [] as { pos: number; member: DeviceId; seq: number; data: string }[],
+      asked: [] as number[],
+    };
+    const server = {
+      events: (_room: string, after: number) => {
+        world.asked.push(after);
+        const events = world.events.filter((e) => e.pos > after);
+        return Promise.resolve({ events, last: world.events.at(-1)?.pos ?? 0, db: world.db });
+      },
+    } as unknown as ServerEvents;
+    return { world, log: new ServerLog(server) };
+  }
+  const event = (pos: number, seq: number) => ({ pos, member: deviceId('a'), seq, data: 'x' });
+
+  it('another database (restored, replaced) is read from the start, though it counts further', async () => {
+    const { world, log } = fakeServer();
+    world.events = [event(1, 1), event(2, 2), event(3, 3)];
+    const first = await log.read(listId('l'), {});
+    expect(first.cursor['@pos']).toBe(3);
+    expect(first.cursor['@db']).toBe(databaseMark('one'));
+    // Restored from a backup: other events at the same positions and beyond.
+    world.db = 'two';
+    world.events = [event(1, 1), event(2, 2), event(3, 4), event(4, 5)];
+    world.asked = [];
+    const second = await log.read(listId('l'), first.cursor);
+    expect(world.asked[0]).toBe(3);
+    expect(world.asked).toContain(0);
+    expect(second.packs.map((p) => p.seq)).toEqual([1, 2, 4, 5]);
+    expect(second.cursor['@db']).toBe(databaseMark('two'));
+    // The same database: read on from where it was.
+    world.asked = [];
+    await log.read(listId('l'), second.cursor);
+    expect(world.asked).toEqual([4]);
+  });
+
+  it('an older server without a database id: as before', async () => {
+    const server = {
+      events: (_room: string, after: number) =>
+        Promise.resolve({ events: after < 1 ? [event(1, 1)] : [], last: 1 }),
+    } as unknown as ServerEvents;
+    const read = await new ServerLog(server).read(listId('l'), {});
+    expect(read.cursor).toEqual({ '@pos': 1, a: 1 });
+  });
+});
+
 describe('packs sent to the server', () => {
+  it('in parts of half what the server says it takes', async () => {
+    const posted: number[] = [];
+    const server = {
+      bodyLimit: () => Promise.resolve(200_000),
+      postEvents: (_room: string, _member: string, batch: { data: string }[]) => {
+        posted.push(batch.reduce((sum, p) => sum + p.data.length, 0));
+        return Promise.resolve(1);
+      },
+    } as unknown as ServerEvents;
+    const packs = Array.from({ length: 10 }, (_, i) => ({ seq: i + 1, data: 'x'.repeat(40_000) }));
+    await new ServerLog(server).append(listId('l'), deviceId('a'), packs);
+    expect(Math.max(...posted)).toBeLessThanOrEqual(100_000);
+    expect(posted.reduce((a, b) => a + b, 0)).toBe(400_000);
+  });
+
   const pack = (seq: number, chars: number) => ({ seq, data: 'x'.repeat(chars) });
 
   it('go in parts by count and size, in order; a larger pack alone', () => {
