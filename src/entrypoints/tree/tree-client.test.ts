@@ -128,4 +128,35 @@ describe('TreeClient', () => {
     expect(client.opensPrivately(listId('opens'))).toBe(true);
     expect(client.opensPrivately(listId('sealed'))).toBe(false);
   });
+
+  // Firefox, both windows private: moving out of a list that opens privately into the
+  // private windows asked "move and reload", but nothing reloads.
+  it('asks without a reload when saved entries move into the private windows from a list that opens privately', () => {
+    const { client, background, tree } = connectedView();
+    tree.nodes.get('w')!.listId = listId('opens');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [{ id: listId('opens'), name: 'Opens', private: true, openPrivately: true }];
+    client.moveToList(['w'], PRIVATE_LIST);
+    expect(client.confirmAcross).toMatchObject({ toPrivate: true, ephemeral: true, reload: false });
+    client.confirmAcross!.run();
+    expect(background.sent).toContainEqual({
+      type: 'move-to-list',
+      nodeIds: ['w'],
+      listId: PRIVATE_LIST,
+    });
+  });
+
+  it('asks with a reload when entries move from a normal list into the private windows', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.moveToList(['w'], PRIVATE_LIST);
+    expect(client.confirmAcross).toMatchObject({ toPrivate: true, ephemeral: true, reload: true });
+    client.confirmAcross!.run();
+    expect(background.sent).toContainEqual({
+      type: 'move-to-list',
+      nodeIds: ['w'],
+      listId: PRIVATE_LIST,
+      reopen: true,
+    });
+  });
 });

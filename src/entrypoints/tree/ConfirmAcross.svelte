@@ -5,7 +5,8 @@
 
   /**
    * Asks before entries move between private and normal windows: the browser cannot
-   * move tabs there, so they close and open again in the other kind of window.
+   * move tabs there, so they close and open again in the other kind of window. Also asks,
+   * without a reload, before saved entries move into the private windows, which keep nothing.
    */
   let { client }: { client: TreeClient } = $props();
 
@@ -31,8 +32,13 @@
 
 <dialog aria-labelledby="confirmacross-title" bind:this={dialog} oncancel={() => answer(false)}>
   {#if client.confirmAcross}
-    <h2 id="confirmacross-title">{t.dialogs.acrossTitle(client.confirmAcross.toPrivate)}</h2>
-    <p>{t.dialogs.acrossText(client.confirmAcross.toPrivate, client.confirmAcross.ephemeral)}</p>
+    {@const ask = client.confirmAcross}
+    <h2 id="confirmacross-title">
+      {ask.reload ? t.dialogs.acrossTitle(ask.toPrivate) : t.dialogs.keptNowhereTitle}
+    </h2>
+    <p>
+      {ask.reload ? t.dialogs.acrossText(ask.toPrivate, ask.ephemeral) : t.dialogs.keptNowhereText}
+    </p>
     <label class="no-ask">
       <input type="checkbox" bind:checked={noAsk} />
       {t.dialogs.acrossNoAsk}
@@ -42,7 +48,7 @@
       <!-- The dialog opens on its answer: nothing is lost. -->
       <!-- svelte-ignore a11y_autofocus -->
       <button type="button" class="btn btn-primary" autofocus onclick={() => answer(true)}
-        >{t.dialogs.acrossButton}</button
+        >{ask.reload ? t.dialogs.acrossButton : t.dialogs.keptNowhereButton}</button
       >
     </div>
   {/if}

@@ -360,8 +360,13 @@ export class TreeClient {
   quickListOpen = $state(false);
   /** A request that would open many tabs at once, waiting for the user's answer. */
   confirmOpen = $state<{ count: number; request: ConfirmableMessage } | undefined>();
-  /** A move between private and normal windows waiting for the user's yes. */
-  confirmAcross = $state<{ toPrivate: boolean; ephemeral: boolean; run: () => void } | undefined>();
+  /**
+   * A move waiting for the user's yes: between private and normal windows (`reload`: open
+   * entries close and open again), or into the private windows, which keep nothing (`ephemeral`).
+   */
+  confirmAcross = $state<
+    { toPrivate: boolean; ephemeral: boolean; reload: boolean; run: () => void } | undefined
+  >();
   /** Whether that question is switched off. */
   private acrossNoAsk = false;
   /** Tab by tab was used once: no hint when locking. */
@@ -393,14 +398,14 @@ export class TreeClient {
     const intoKeptNowhere =
       to === PRIVATE_LIST && ids.some((id) => listOf(this.nodes, id) !== PRIVATE_LIST);
     if (!across && intoKeptNowhere && !this.acrossNoAsk) {
-      this.confirmAcross = { toPrivate, ephemeral: true, run: () => run(false) };
+      this.confirmAcross = { toPrivate, ephemeral: true, reload: false, run: () => run(false) };
       return;
     }
     if (!across) return run(false);
     if (this.acrossNoAsk) return run(true);
     const ephemeral =
       to === PRIVATE_LIST || ids.some((id) => listOf(this.nodes, id) === PRIVATE_LIST);
-    this.confirmAcross = { toPrivate, ephemeral, run: () => run(true) };
+    this.confirmAcross = { toPrivate, ephemeral, reload: true, run: () => run(true) };
   }
   /** The browser window used last (not the tree window), from its active tab. */
   readonly currentWindowId = $derived.by(() => {

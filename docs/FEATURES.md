@@ -344,7 +344,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 ### Moving between private and normal
 
-The browser cannot move tabs between private and normal windows. Moving an entry between a private and a normal list closes open tabs and opens them again as the other kind, so they reload; out of a private window, the private session (logins, cookies) does not come along. Tab-Bat asks first, unless "Understood, do not ask again" was chosen (Settings → Private windows → "Ask before a window goes between private and normal").
+The browser cannot move tabs between private and normal windows. Moving an entry between a private and a normal list closes open tabs and opens them again as the other kind, so they reload; out of a private window, the private session (logins, cookies) does not come along. Tab-Bat asks first. It also asks, without a reload, before entries leave a saved list that opens privately for the private windows, which are never saved. Neither question comes once "Understood, do not ask again" was chosen (Settings → Private windows → "Ask before a window goes between private and normal").
 
 ## 8. Storage locations and sync
 

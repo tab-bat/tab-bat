@@ -14,8 +14,12 @@ export default defineMessages({
         ? 'The browser cannot move tabs into private windows: open ones close and open again privately, so they load anew.'
         : 'The browser cannot move tabs out of private windows: open ones close and open again in normal windows, so they load anew. From then on they are in the browser history, and the private session (logins, cookies) does not come along.') +
       (ephemeral ? ' The private windows are never saved: closed, these entries are gone.' : ''),
+    keptNowhereTitle: 'Move into the private windows?',
+    keptNowhereText:
+      'These entries leave a saved list. The private windows are never saved: closed, they are gone. Open tabs stay open, nothing loads anew.',
     acrossNoAsk: 'Understood, do not ask again',
     acrossButton: 'Move and reload',
+    keptNowhereButton: 'Move',
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
@@ -171,8 +175,12 @@ export default defineMessages({
       (ephemeral
         ? ' Die privaten Fenster werden nie gespeichert: Geschlossen sind diese Einträge weg.'
         : ''),
+    keptNowhereTitle: 'In die privaten Fenster verschieben?',
+    keptNowhereText:
+      'Diese Einträge verlassen eine gespeicherte Liste. Die privaten Fenster werden nie gespeichert: Geschlossen sind sie weg. Offene Tabs bleiben offen, nichts lädt neu.',
     acrossNoAsk: 'Verstanden, nicht mehr fragen',
     acrossButton: 'Verschieben und neu laden',
+    keptNowhereButton: 'Verschieben',
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',

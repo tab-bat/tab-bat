@@ -4,6 +4,10 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.11 – 2026-11-25
+
+- Moving entries from a private list that opens privately into the private windows no longer says they close and load anew: nothing reloads. The question now only says that the private windows are never saved.
+
 ## 0.48.10 – 2026-11-25
 
 The rest of the rules from the reviews: tests that cannot be fooled as easily, and checks on everything from outside.
