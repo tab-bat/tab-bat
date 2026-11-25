@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { t as texts } from '../i18n';
 import { createBackup, type BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
@@ -34,7 +35,10 @@ async function setup({
   afterBackup,
   keptPrivate,
   timers,
+  failSessions = 0,
 }: {
+  /** Writing the private list into the session's memory fails this many times. */
+  failSessions?: number;
   /** Retries of failed saves wait here instead of on a timer. */
   timers?: { run: () => void; ms: number }[];
   keptPrivate?: () => ReadonlySet<ListId>;
@@ -92,6 +96,10 @@ async function setup({
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
     keepInSession: (nodes) => {
+      if (failSessions > 0) {
+        failSessions--;
+        return Promise.reject(new Error('QUOTA_BYTES quota exceeded'));
+      }
       session.push(nodes);
       return Promise.resolve();
     },
@@ -224,6 +232,62 @@ describe('Commit: the private list never in the database', () => {
       expect(JSON.stringify(backup)).not.toContain('example.com/20');
       expect(backup.nodes.some((n) => n.listId === PRIVATE_LIST)).toBe(false);
     }
+  });
+
+  it('a failed write into the session is said once and done again with the next save', async () => {
+    const { sync, run, session, notices, logged } = await setup({ failSessions: 1 });
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    expect(session).toEqual([]);
+    expect(notices()).toEqual([texts.background.privateNotKept]);
+    expect(logged.map((entry) => entry.kind)).toContain('session-private-error');
+    // A change of a normal window only: the private list is written all the same.
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(session).toHaveLength(1);
+    expect(JSON.stringify(session[0])).toContain('example.com/20');
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('a failed write into the session is done again by itself, without a change', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const { commit, sync, run, session } = await setup({ failSessions: 1, timers });
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    expect(timers).toHaveLength(1);
+    timers[0]!.run();
+    await commit.settled();
+    expect(session).toHaveLength(1);
+  });
+
+  it('writes the private list into the session only when it changed', async () => {
+    const { commit, sync, run, session } = await setup();
+    await run(() => {
+      sync.syncWindow(window(2, [20], true));
+    });
+    expect(session).toHaveLength(1);
+    const held = vi.spyOn(commit.privateFilter, 'heldNodes');
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    // Not written, not even put together.
+    expect(session).toHaveLength(1);
+    expect(held).not.toHaveBeenCalled();
+    await run(() => {
+      sync.syncWindow(window(2, [20, 21], true));
+    });
+    expect(session).toHaveLength(2);
+    // A private window closing changes it too.
+    await run(() => {
+      sync.windowRemoved(2);
+    });
+    expect(session).toHaveLength(3);
   });
 
   it('takes the private list back from the session after a restart, still never stored', async () => {

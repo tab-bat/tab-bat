@@ -141,6 +141,8 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
+    privateNotKept:
+      'The browser’s session memory refused to hold the private windows’ entries (full?). While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
     saveLostBefore:
       'Saving failed until Tab-Bat stopped last time: its latest changes may be missing. Check the tree; earlier states are under ⋯ → Automatic backups.',
     startNotMatched:
@@ -315,6 +317,8 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
+    privateNotKept:
+      'Der Sitzungsspeicher des Browsers hat die Einträge der privaten Fenster nicht aufgenommen (voll?). Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
     saveLostBefore:
       'Beim letzten Mal schlug das Speichern fehl, bis Tab-Bat beendet wurde: Die letzten Änderungen fehlen vielleicht. Prüf den Baum; frühere Stände liegen unter ⋯ → Automatische Backups.',
     startNotMatched:

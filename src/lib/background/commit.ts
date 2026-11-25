@@ -164,7 +164,10 @@ export class Commit {
   lastBackupAt: number | undefined;
   /** The private list: never in the database, kept in the session's memory only. */
   readonly privateFilter: PrivateFilter;
-  private sessionPrivate = '[]';
+  /** The private list's `version` the session's memory has; behind it, it is written again. */
+  private sessionVersion = 0;
+  /** Writing the private list into the session's memory failed, and that was said. */
+  private sessionFailing = false;
   /** Waiting for the next successful save (`whenSaved`). */
   private savedWaiters: (() => Promise<void> | void)[] = [];
   /** What runs after backups (the download folder), one after another, outside the queue. */
@@ -360,20 +363,47 @@ export class Commit {
   /** The private list taken back from the session's memory after a restart. */
   holdPrivate(nodes: readonly TreeNode[]): void {
     this.privateFilter.hold(nodes.map((node) => node.id));
-    this.sessionPrivate = JSON.stringify(nodes);
+    // The session's memory has them already.
+    this.sessionVersion = this.privateFilter.version;
   }
 
   private async saveChanges(changes: TreeChanges): Promise<void> {
-    await this.deps.store().save(this.storable(changes));
-    await this.keepPrivateInSession();
+    try {
+      await this.deps.store().save(this.storable(changes));
+    } finally {
+      // The private list does not wait for the database: it is never in it.
+      await this.keepPrivateInSession();
+    }
   }
 
+  /** Whether the session's memory is behind the private list in the tree. */
+  private get sessionBehind(): boolean {
+    return this.privateFilter.version !== this.sessionVersion;
+  }
+
+  /**
+   * The private list into the session's memory, so that it outlasts the background going
+   * to sleep: only when it changed, and counted as kept only once the write went through.
+   * A failed write is said once and tried again with the next save or by itself; never
+   * thrown, as the database has what it may have.
+   */
   private async keepPrivateInSession(): Promise<void> {
-    const nodes = this.privateFilter.heldNodes(this.sync.tree);
-    const text = JSON.stringify(nodes);
-    if (text === this.sessionPrivate) return;
-    this.sessionPrivate = text;
-    await this.deps.keepInSession?.(structuredClone(nodes));
+    const keep = this.deps.keepInSession;
+    if (!keep || !this.sessionBehind) return;
+    const version = this.privateFilter.version;
+    try {
+      await keep(structuredClone(this.privateFilter.heldNodes(this.sync.tree)));
+    } catch (error) {
+      this.deps.log('session-private-error', {
+        message: error instanceof Error ? error.name : 'error',
+      });
+      if (!this.sessionFailing) this.notify(t.background.privateNotKept);
+      this.sessionFailing = true;
+      this.retrySoon();
+      return;
+    }
+    this.sessionVersion = version;
+    this.sessionFailing = false;
   }
 
   /**
@@ -402,6 +432,7 @@ export class Commit {
       throw error;
     }
     this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
+    await this.keepPrivateInSession();
     await this.savedOk();
   }
 
@@ -449,7 +480,9 @@ export class Commit {
     later(() => {
       this.retryWaiting = false;
       // A task that changes nothing: its flush writes what is still unsaved.
-      if (this.saveFailing || this.unsaved.size > 0) this.enqueue(() => undefined);
+      if (this.saveFailing || this.unsaved.size > 0 || this.sessionBehind) {
+        this.enqueue(() => undefined);
+      }
     }, ms);
   }
 
@@ -477,7 +510,11 @@ export class Commit {
       undoable ? (undoable.kind ?? 'step') : 'change',
     );
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
-    if (changes.upserts.length === 0 && changes.deletes.length === 0) return;
+    if (changes.upserts.length === 0 && changes.deletes.length === 0) {
+      // Nothing to save; the private list may still wait for the session's memory.
+      await this.keepPrivateInSession();
+      return;
+    }
     if (undoable) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;

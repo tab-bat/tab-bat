@@ -218,9 +218,9 @@ export function startTracker(): void {
     keptPrivate: () => listsCtl.keptPrivateIds(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
     saveFailing: (reason) => saveMarker.failing(reason),
+    // A failure is said and tried again by the queue.
     keepInSession: async (nodes) => {
-      // ignore: in memory only: until a save works, the private list does not outlast a sleep.
-      await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes }).catch(() => undefined);
+      await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes });
     },
   });
   const enqueue = commit.enqueue.bind(commit);
