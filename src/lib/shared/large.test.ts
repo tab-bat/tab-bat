@@ -16,6 +16,7 @@ import {
   type Place,
   type Seal,
 } from '../lists/replica';
+import { MAX_DEPTH } from '../limits';
 import { oneWindow, tabIds, withinBudget, withinBudgetAsync } from '../test/large';
 import { deviceId, listId, placeId } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
@@ -34,6 +35,22 @@ import {
 } from './crdt';
 
 const COUNT = 20_000;
+
+/** How deep the deepest entry of a tree is (the root 0). */
+function deepest(tree: Tree): number {
+  const depth = new Map<NodeId, number>([[ROOT_ID, 0]]);
+  const stack: NodeId[] = [ROOT_ID];
+  let most = 0;
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    for (const child of tree.get(id)?.children ?? []) {
+      depth.set(child, depth.get(id)! + 1);
+      most = Math.max(most, depth.get(child)!);
+      stack.push(child);
+    }
+  }
+  return most;
+}
 /** Today well under a second for each step below, also with coverage. */
 const BUDGET_MS = 3000;
 
@@ -96,7 +113,12 @@ describe('large lists in the room', () => {
         applyShared(here, shared, new Map()),
       );
       expect(applied.mirror.added).toHaveLength(COUNT + 1);
-      expect(shapeOf(here.all())).toEqual(shapeOf(tree.all()));
+      if (shape === 'wide') expect(shapeOf(here.all())).toEqual(shapeOf(tree.all()));
+      else {
+        // Deeper than `MAX_DEPTH`: lifted into a window "found again", none left out.
+        for (const node of tree.all()) expect(here.get(node.id)).toBeDefined();
+        expect(deepest(here)).toBe(MAX_DEPTH);
+      }
     });
   }
 });
@@ -133,8 +155,13 @@ describe('a large list arriving at once on another device', () => {
       expect(shapeOf(listView(b.tree, list).values())).toEqual(
         shapeOf(listView(a.tree, list).values()),
       );
-      // Deleted on one device: gone on the other one too.
-      a.tree.remove('w');
+      // Deeper than `MAX_DEPTH`: lifted into one window "found again" (the device it came
+      // from lifted them first), none left out.
+      // The tabs, the root, the window, and "found again" for the deep ones.
+      expect(listView(b.tree, list).size).toBe(COUNT + (shape === 'deep' ? 3 : 2));
+      expect(deepest(b.tree)).toBeLessThanOrEqual(MAX_DEPTH);
+      // Deleted on one device, with what was lifted: gone on the other one too.
+      for (const id of [...a.tree.root.children]) a.tree.remove(id);
       await round(a, places);
       await round(b, places);
       expect([...b.tree.all()].map((node) => node.id)).toEqual([ROOT_ID]);

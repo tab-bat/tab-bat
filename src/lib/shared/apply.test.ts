@@ -9,6 +9,7 @@ import {
   type TreeNode,
   type WindowNode,
 } from '../tree/types';
+import { MAX_DEPTH } from '../limits';
 import { applyShared, type Applied } from './apply';
 import {
   applyEvents,
@@ -501,5 +502,52 @@ describe('taking in the room', () => {
       expect(found.name).toBe('Found again');
     }
     expect(view(a.tree)).toEqual(view(b.tree));
+  });
+});
+
+describe('entries deeper than the bound', () => {
+  /** A window with a chain of tabs, each below the one before; `open`: the last one is open. */
+  function chain(count: number, open = false): Tree {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: open ? 1 : null, createdAt: 0 },
+      ROOT_ID,
+    );
+    let parent = 'w';
+    for (let i = 0; i < count; i++) {
+      const last = i === count - 1;
+      tree.insert(tab(`t${i}`, open && last ? { chromeTabId: 7 } : {}), parent);
+      parent = `t${i}`;
+    }
+    return tree;
+  }
+  const depthOf = (tree: Tree, id: NodeId) => {
+    let depth = 0;
+    for (let at = tree.get(id)?.parentId ?? null; at !== null; at = tree.get(at)?.parentId ?? null)
+      depth++;
+    return depth;
+  };
+  const sharedOf = (tree: Tree) => {
+    const state = emptyState();
+    applyEvents(state, diffEvents(tree.map, new Map(), new Clock('a')));
+    return materialize(state);
+  };
+
+  it('are lifted into "found again" when taken in, none left out', () => {
+    const here = Tree.empty();
+    applyShared(here, sharedOf(chain(MAX_DEPTH + 10)), new Map());
+    // The window is level 1: the tab at level MAX_DEPTH stays, the one below it is lifted.
+    expect(depthOf(here, `t${MAX_DEPTH - 2}`)).toBe(MAX_DEPTH);
+    const lifted = here.get(`t${MAX_DEPTH - 1}`)!;
+    expect(here.get(lifted.parentId!)).toMatchObject({ type: 'window', name: 'Found again' });
+    for (let i = 0; i < MAX_DEPTH + 10; i++) expect(here.get(`t${i}`)).toBeDefined();
+  });
+
+  it('what is open, or holds something open, stays where it is', () => {
+    const here = chain(MAX_DEPTH + 10, true);
+    const shared = sharedOf(here);
+    applyShared(here, shared, projections(shared));
+    expect(depthOf(here, `t${MAX_DEPTH + 9}`)).toBe(MAX_DEPTH + 11);
+    expect([...here.all()].filter((node) => node.type === 'window')).toHaveLength(1);
   });
 });
