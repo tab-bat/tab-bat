@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { isSnapshotFile, parseAs } from '../guards';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb } from '../lists/record-store';
 import type { RoomEvent } from '../shared/crdt';
@@ -445,13 +446,21 @@ describe('an event that does not fit is left out, the list goes on', () => {
       { kind: 'not an event' },
     ];
     a.store.files.set(
-      `lists/${LIST}/events/x/${String(1).padStart(10, '0')}.json`,
+      `lists/${LIST}/events/newer/${String(1).padStart(10, '0')}.json`,
       await sealText(undefined, JSON.stringify(events)),
     );
     await a.sync.round([a.place], undefined, device);
     const tab = a.tree.get('t');
     expect(tab?.type === 'tab' && tab.title).toBe('New');
-    expect(a.sync.waiting()).toEqual([]);
+    // But the pack is not counted as read: it waits, said, for a version that reads it all,
+    // and this device's snapshot does not claim it (else tidying up would take it away).
+    expect(a.sync.waiting()).toEqual([LIST]);
+    expect(a.logged).toContain('list-pack-waiting');
+    expect(a.logged).toContain('list-events-dropped');
+    const snapshot = [...a.store.files].find(([path]) => path.includes('/snapshots/'));
+    const file = parseAs(snapshot![1], isSnapshotFile);
+    expect(file).toBeDefined();
+    expect(Object.hasOwn(file!.cursor, 'newer')).toBe(false);
   });
 });
 

@@ -135,7 +135,7 @@ export default defineMessages({
         ? '1 archived window came in as a saved window: more than the archive keeps'
         : `${count} archived windows came in as saved windows: more than the archive keeps`,
     listPacksWaiting:
-      'Some changes from other devices cannot be read yet (not fully arrived, or damaged). Tab-Bat tries again with every round.',
+      'Some changes from other devices cannot be read yet (not fully arrived, damaged, or from a newer version of Tab-Bat: then update it here). Tab-Bat tries again with every round.',
     saveFailed: (reason: string) =>
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
@@ -301,7 +301,7 @@ export default defineMessages({
         ? '1 archiviertes Fenster als gespeichertes Fenster übernommen: mehr, als das Archiv behält'
         : `${count} archivierte Fenster als gespeicherte Fenster übernommen: mehr, als das Archiv behält`,
     listPacksWaiting:
-      'Einige Änderungen anderer Geräte lassen sich noch nicht lesen (noch nicht ganz angekommen oder beschädigt). Tab-Bat versucht es mit jeder Runde wieder.',
+      'Einige Änderungen anderer Geräte lassen sich noch nicht lesen (noch nicht ganz angekommen, beschädigt oder von einer neueren Version von Tab-Bat: dann hier aktualisieren). Tab-Bat versucht es mit jeder Runde wieder.',
     saveFailed: (reason: string) =>
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',

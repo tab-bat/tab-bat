@@ -113,8 +113,40 @@ export interface Place {
 export interface Seal {
   /** `context`: what it is (a pack, a snapshot), bound to it. */
   seal(events: RoomEvent[], context?: string): Promise<string>;
-  /** Throws if the pack cannot be opened (another key, or made for something else). */
+  /**
+   * Throws if the pack cannot be opened (another key, or made for something else), and with
+   * `EventsLeftOut` if it opened but some of its events do not fit.
+   */
   open(data: string, context?: string): Promise<RoomEvent[]>;
+}
+
+/**
+ * A pack or snapshot that opened, but with events this version does not take (a newer
+ * version's, or damaged): `events` are those that fit. They are taken in, but the pack is
+ * not counted as read: the cursor stays before it, so that no snapshot of this device claims
+ * what it left out, and tidying up keeps it for a version that can read it.
+ */
+export class EventsLeftOut extends Error {
+  constructor(
+    readonly events: RoomEvent[],
+    readonly dropped: number,
+  ) {
+    super('events-left-out');
+  }
+}
+
+/** Opens a pack or snapshot; `whole` is false when events were left out. Throws otherwise. */
+async function openSome(
+  seal: Seal,
+  data: string,
+  context: string,
+): Promise<{ events: RoomEvent[]; whole: boolean }> {
+  try {
+    return { events: await seal.open(data, context), whole: true };
+  } catch (error) {
+    if (error instanceof EventsLeftOut) return { events: error.events, whole: false };
+    throw error;
+  }
 }
 
 /**
@@ -275,12 +307,12 @@ async function pullPlace(
   const pastBound = (member: DeviceId) =>
     gone.has(member) ||
     (waitedSince[member] !== undefined && now - waitedSince[member] >= WAIT_AT_MOST_MS);
-  const open = async (pack: Pack): Promise<RoomEvent[]> =>
-    seal.open(pack.data, packContext(record, pack.member, pack.seq));
+  const open = (pack: Pack) =>
+    openSome(seal, pack.data, packContext(record, pack.member, pack.seq));
   const takeAnyway = async (pack: Pack) => {
     if (!pastBound(pack.member)) return;
     try {
-      if (takeIn(record, await open(pack), clock)) pulled = true;
+      if (takeIn(record, (await open(pack)).events, clock)) pulled = true;
     } catch {
       // ignore: does not open (yet): it stays held like the one waited at.
     }
@@ -319,7 +351,7 @@ async function pullPlace(
       return;
     }
     try {
-      const events = await open(pack);
+      const { events, whole } = await open(pack);
       // Its own pack read again changes nothing: then nothing came in.
       if (takeIn(record, events, clock) || !own) {
         pulled = true;
@@ -327,6 +359,12 @@ async function pullPlace(
       }
       // Its own pack it had not noted: its number counts as used.
       if (own) record.seq = Math.max(record.seq, pack.seq);
+      // What fits is in; the rest is not, so the pack is not counted as read: it waits like
+      // one that does not open, until a version that reads it, or past the bound.
+      if (!whole) {
+        block(pack, pack.seq, 'unreadable', 'left-out');
+        return;
+      }
     } catch (error) {
       // Why, for the diagnostic log: another key, a newer format, or damaged.
       const reason =
@@ -401,14 +439,16 @@ async function fillFromSnapshot(
   for (const file of files) {
     const covers = [...blocked].filter(([member, at]) => (file.cursor[member] ?? 0) >= at);
     if (covers.length === 0) continue;
-    let events: RoomEvent[];
+    let opened: { events: RoomEvent[]; whole: boolean };
     try {
-      events = await seal.open(file.data, snapshotContext(record.listId, file));
+      opened = await openSome(seal, file.data, snapshotContext(record.listId, file));
     } catch {
       // ignore: another key or damaged: the next snapshot, or the device keeps waiting.
       continue;
     }
-    takeIn(record, events, clock);
+    takeIn(record, opened.events, clock);
+    // Events left out: what fits is in, but it covers no gap (it would claim the rest).
+    if (!opened.whole) continue;
     filled = true;
     for (const [member] of covers) {
       done[member] = Math.max(done[member] ?? 0, file.cursor[member] ?? 0);
@@ -763,8 +803,7 @@ export async function pruneCovered(
       // delete events by changing a cursor. One from before (no device) counts as is.
       if (seal && file.member !== undefined) {
         if (file.member !== member) continue;
-        const opens = await seal
-          .open(file.data, snapshotContext(listId, file))
+        const opens = await openSome(seal, file.data, snapshotContext(listId, file))
           .then(() => true)
           // ignore: does not open as what it claims: not counted, so nothing is tidied by it.
           .catch(() => false);
@@ -800,14 +839,18 @@ async function startFromSnapshot(
     .filter((file): file is SnapshotFile => file !== undefined)
     .sort((a, b) => b.at - a.at);
   for (const file of files) {
+    let opened: { events: RoomEvent[]; whole: boolean };
     try {
-      const events = await seal.open(file.data, snapshotContext(record.listId, file));
-      takeIn(record, events, clock);
-      record.cursors[place.id] = { ...file.cursor };
-      return true;
+      opened = await openSome(seal, file.data, snapshotContext(record.listId, file));
     } catch {
       // ignore: another key: the next one, or all events after all.
+      continue;
     }
+    // Events left out: not a start (its cursor would claim them); all events instead.
+    if (!opened.whole) continue;
+    takeIn(record, opened.events, clock);
+    record.cursors[place.id] = { ...file.cursor };
+    return true;
   }
   return false;
 }

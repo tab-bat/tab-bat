@@ -4,6 +4,7 @@ import { FileLog, MemoryStore, ServerLog, type LogCursor } from './event-log';
 import { listView, mergeList } from './list-tree';
 import {
   clockFor,
+  EventsLeftOut,
   exchange,
   newListRecord,
   pull,
@@ -199,6 +200,76 @@ describe('a pack is written once', () => {
     // Known to be there: left as it is.
     await log.append(list, deviceId('a'), [{ seq: 1, data: 'other' }]);
     expect(store.files.get(path)).toBe('first');
+  });
+});
+
+describe('a pack with events this version leaves out', () => {
+  /** Opens like `plain`, but leaves out tabs titled "future" (as an older version would). */
+  const picky: Seal = {
+    seal: plain.seal,
+    open: async (data: string) => {
+      const events = JSON.parse(data) as RoomEvent[];
+      const fit = events.filter((event) => event.fields?.title !== 'future');
+      if (fit.length < events.length) throw new EventsLeftOut(fit, events.length - fit.length);
+      return fit;
+    },
+  };
+
+  it('takes in what fits, but is not counted as read, also not through a snapshot', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places, picky);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await b.round();
+    expect(b.record.cursors.folder?.[deviceId('a')]).toBe(1);
+    a.tree.insert(tab('t1', 'future'), 'w');
+    a.tree.insert(tab('t2', 'Hotel'), 'w');
+    await a.round();
+    const waits: string[] = [];
+    await pull(b.record, places, picky, clockFor(b.record), (_place, why) =>
+      waits.push(`${why.member}@${why.at}:${why.reason}`),
+    );
+    expect(waits).toEqual(['a@2:left-out']);
+    exchange(b.record, b.tree, clockFor(b.record), true);
+    // What fits came in; the pack is not claimed.
+    expect(listView(b.tree, listId('s')).has('t2')).toBe(true);
+    expect(b.record.cursors.folder?.[deviceId('a')]).toBe(1);
+    // A's snapshot reaches past it, but leaves the same out here: it covers nothing.
+    a.record.packsSince = 50;
+    await a.round();
+    await b.round();
+    expect(b.record.cursors.folder?.[deviceId('a')]).toBe(1);
+    // B's own snapshot claims only what it read; tidying up keeps the pack for a reader that
+    // can read it, though A's snapshot opens (in part) and counts.
+    b.record.packsSince = 50;
+    await b.round();
+    await pruneCovered(listId('s'), places, [deviceId('a'), deviceId('b')], picky);
+    const left = [...folder.files.keys()].filter((path) => path.includes('/events/a/'));
+    expect(left.some((path) => path.endsWith('0000000002.json'))).toBe(true);
+    expect(left.some((path) => path.endsWith('0000000001.json'))).toBe(false);
+  });
+
+  it('a snapshot with events left out is no start: a new device reads the packs instead', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1', 'future'), 'w');
+    a.tree.insert(tab('t2', 'Hotel'), 'w');
+    a.record.packsSince = 50;
+    await a.round();
+    const c = new Device('c', places, picky);
+    await c.round();
+    expect(listView(c.tree, listId('s')).has('t2')).toBe(true);
+    expect(c.record.cursors.folder?.[deviceId('a')] ?? 0).toBe(0);
   });
 });
 

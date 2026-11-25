@@ -39,6 +39,7 @@ import { keyStore } from '../sync/keystore';
 import {
   changedHere,
   clockFor,
+  EventsLeftOut,
   exchange,
   newListRecord,
   pull,
@@ -516,9 +517,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     seal: async (events: RoomEvent[], context?: string) =>
       sealText(key, JSON.stringify(events), context),
     open: async (data: string, context?: string) => {
-      // Events that do not fit are left out, said once per round.
+      // Events that do not fit are left out, said once per round; the pack then does not
+      // count as read (`EventsLeftOut`), so that nothing claims what was left out.
       const { events, dropped } = roomEvents(JSON.parse(await openText(key, data, { context })));
-      if (dropped > 0) droppedEvents += dropped;
+      if (dropped > 0) {
+        droppedEvents += dropped;
+        throw new EventsLeftOut(events, dropped);
+      }
       return events;
     },
   });
