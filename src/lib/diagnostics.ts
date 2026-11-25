@@ -1,3 +1,4 @@
+import { setOwn } from './guards';
 import type { Tree } from './tree/tree';
 import type { NodeId, TreeNode } from './tree/types';
 
@@ -181,9 +182,9 @@ export function describeMessage(message: Record<string, unknown>): Record<string
       out.messages = value.map((m) => describeMessage(m as Record<string, unknown>));
     } else if (SAFE_FIELDS.has(key)) {
       const safe = safeValue(value);
-      if (safe !== undefined) out[key] = safe;
+      if (safe !== undefined) setOwn(out, key, safe);
     } else if (Array.isArray(value)) {
-      out[`${key}Count`] = value.length;
+      setOwn(out, `${key}Count`, value.length);
     }
   }
   return out;

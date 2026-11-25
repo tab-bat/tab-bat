@@ -6,14 +6,16 @@
 import { browser } from 'wxt/browser';
 import { openText, sealText } from '../sync/format';
 import { checkPortable } from '../portable-values';
-import { isRecord } from '../guards';
+import { isRecord, own } from '../guards';
 import type { SyncStore } from '../sync/store';
 import {
   PORTABLE_GROUP_IDS,
+  isPortableKey,
   portableKeys,
   reconcileSettings,
   syncedKey,
   type PortableGroup,
+  type PortableKey,
   type SyncedSetting,
 } from '../portable-settings';
 
@@ -49,6 +51,7 @@ export async function applyIncomingSettings(incoming: Record<string, SyncedSetti
   if (Object.keys(incoming).length === 0) return;
   const times = { ...(await settingsTimes.getValue()) };
   for (const [key, entry] of Object.entries(incoming)) {
+    if (!isPortableKey(key)) continue;
     applied.set(key, JSON.stringify(entry.v));
     times[key] = entry.t;
   }
@@ -96,7 +99,6 @@ export async function syncSettingsFile(
 }
 
 export function startSettingsSync(log: (kind: string, data?: Record<string, unknown>) => void) {
-  const portable = new Set(portableKeys());
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
 
@@ -108,7 +110,7 @@ export function startSettingsSync(log: (kind: string, data?: Record<string, unkn
     const times = { ...(await settingsTimes.getValue()) };
     const raw = await browser.storage.sync.get(keys.map(syncedKey));
     const synced = Object.fromEntries(
-      keys.map((key) => [key, raw[syncedKey(key)] as SyncedSetting | undefined]),
+      keys.map((key) => [key, own(raw, syncedKey(key)) as SyncedSetting | undefined]),
     );
     const { toLocal, toSync } = reconcileSettings(keys, local, times, synced);
     if (Object.keys(toLocal).length > 0) {
@@ -139,8 +141,8 @@ export function startSettingsSync(log: (kind: string, data?: Record<string, unkn
     }
     if (area !== 'local') return;
     if ('settingsSync' in changes) soon();
-    const own = Object.keys(changes).filter((key) => {
-      if (!portable.has(key)) return false;
+    const own = Object.keys(changes).filter((key): key is PortableKey => {
+      if (!isPortableKey(key)) return false;
       const value = JSON.stringify(changes[key]?.newValue);
       if (applied.get(key) === value) {
         applied.delete(key);

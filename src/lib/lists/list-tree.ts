@@ -6,6 +6,7 @@
  *
  * Nodes are never changed in place (see `Tree`), so the list's tree can share them.
  */
+import { own, setOwn } from '../guards';
 import type { SharedNode } from '../shared/crdt';
 import { topLevelIn } from '../tree/lists';
 import { Tree, type NewNode } from '../tree/tree';
@@ -123,7 +124,7 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
           const have = fieldsOf(current);
           const patch: Record<string, unknown> = {};
           for (const key of new Set([...Object.keys(want), ...Object.keys(have)])) {
-            if (!same(want[key], have[key])) patch[key] = want[key];
+            if (!same(own(want, key), own(have, key))) setOwn(patch, key, own(want, key));
           }
           if (Object.keys(patch).length > 0 && tree.update(childId, patch)) changes++;
         }

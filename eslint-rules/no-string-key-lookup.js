@@ -6,7 +6,8 @@
  * text (`string`, a template such as `` `${string}-x` ``): such a key finds what every object
  * inherits (`constructor`, `__proto__`) as if it were there. Not reported: keys of a literal
  * union or `keyof`, branded ids (`ListId`, `DeviceId`: checked where they came in), numbers,
- * a lookup right behind `Object.hasOwn(object, key)` (in `&&`, `?:` or `if`), and
+ * a lookup right behind `Object.hasOwn(object, key)` (in `&&`, `?:` or `if`, or after
+ * `if (!Object.hasOwn(object, key)) continue;` and the like in the same block), and
  * `name in Object.prototype` (the check for inherited names itself). Fixes: a
  * `Map`, `own(object, key)` and `setOwn` from `src/lib/guards.ts`, or a branded key.
  */
@@ -35,6 +36,14 @@ const within = (node, outer) =>
 function conjuncts(node) {
   if (node.type === 'LogicalExpression' && node.operator === '&&') {
     return [...conjuncts(node.left), ...conjuncts(node.right)];
+  }
+  return [node];
+}
+
+/** The parts of a chain of `||`. */
+function disjuncts(node) {
+  if (node.type === 'LogicalExpression' && node.operator === '||') {
+    return [...disjuncts(node.left), ...disjuncts(node.right)];
   }
   return [node];
 }
@@ -101,8 +110,32 @@ export default {
         ) {
           return true;
         }
+        // `if (!Object.hasOwn(object, key)) continue;` (or return, break, throw) before it.
+        if (parent.type === 'BlockStatement' || parent.type === 'Program') {
+          const before = parent.body.slice(0, parent.body.indexOf(at));
+          if (before.some((statement) => leavesUnlessOwn(statement, objectText, keyText))) {
+            return true;
+          }
+        }
       }
       return false;
+    }
+
+    /** Whether a statement is `if (!Object.hasOwn(object, key)) continue;` or the like. */
+    function leavesUnlessOwn(statement, objectText, keyText) {
+      if (statement.type !== 'IfStatement' || statement.alternate) return false;
+      const exits = (node) =>
+        ['ContinueStatement', 'ReturnStatement', 'BreakStatement', 'ThrowStatement'].includes(
+          node.type,
+        ) ||
+        (node.type === 'BlockStatement' && node.body.length === 1 && exits(node.body[0]));
+      if (!exits(statement.consequent)) return false;
+      return disjuncts(statement.test).some(
+        (part) =>
+          part.type === 'UnaryExpression' &&
+          part.operator === '!' &&
+          ownCheck(part.argument, objectText, keyText),
+      );
     }
 
     /** Arrays, tuples and texts are indexed by number; a string key there is no name. */

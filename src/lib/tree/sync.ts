@@ -2281,7 +2281,13 @@ export class TreeSync {
     const clone = (id: NodeId, parentId: NodeId, index?: number): NodeId => {
       const original = this.tree.require(id);
       const fields: Record<string, unknown> = { ...original, id: this.newId() };
-      for (const key of ['parentId', 'children', 'favoriteAt', 'archivedAt', 'lastFocusedAt']) {
+      for (const key of [
+        'parentId',
+        'children',
+        'favoriteAt',
+        'archivedAt',
+        'lastFocusedAt',
+      ] as const) {
         delete fields[key];
       }
       if (original.type === 'window') fields.chromeWindowId = null;

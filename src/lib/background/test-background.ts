@@ -81,7 +81,7 @@ export function countWrites(): void {
     if (counted.has(area)) continue;
     counted.add(area);
     const methods = area as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-    for (const name of ['set', 'remove', 'clear']) {
+    for (const name of ['set', 'remove', 'clear'] as const) {
       const write = methods[name]!;
       methods[name] = async (...args: unknown[]) => {
         countWrite();
@@ -340,7 +340,7 @@ export async function testBackground({
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
   const privateWindows = createPrivateWindowsController(bg, actions, {
-    get: (key) => fromSession.then((all) => (key in all ? { [key]: all[key] } : {})),
+    get: (key) => fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
     set: keepInSession,
   });
   privateWindowsRef.current = privateWindows;

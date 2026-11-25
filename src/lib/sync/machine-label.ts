@@ -1,3 +1,4 @@
+import { own } from '../guards';
 /**
  * How another computer is shown: its name with its browser, since several browsers
  * on one computer may share a name ("Desktop · Firefox"); the start of its id only when
@@ -35,7 +36,7 @@ export function defaultMachineName(os: string | undefined, browser: string): str
     openbsd: 'OpenBSD',
     fuchsia: 'Fuchsia',
   };
-  return (os && names[os]) || browser;
+  return (os && own(names, os)) || browser;
 }
 
 /** The browser Tab-Bat runs in, as shown to the other computers. */

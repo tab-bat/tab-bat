@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { own } from '@/lib/guards';
   import { lastTabKeys } from '@/lib/tree-keys';
   import { autoWindowLabel, sitesList, sitesOf, tabsOf } from '@/lib/tree/labels';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -62,6 +63,8 @@
   });
   /** In the private list: its icons never come over the network. */
   const privateRow = $derived(client.opensPrivately(listOf(client.nodes, id)));
+  /** The other devices this entry is open on (an entry's id may be any name). */
+  const elsewhere = $derived(own(client.openElsewhere, id));
   /**
    * A window the browser just reported as closed is shown as closed right away, even
    * though the tree only decides a moment later whether it is kept or removed.
@@ -706,12 +709,12 @@
                 >
               {/if}
             {/if}
-            {#if client.openElsewhere[id]}
+            {#if elsewhere}
               <span
                 class="locked"
                 role="img"
-                aria-label={t.treeItem.openElsewhere(client.openElsewhere[id].join(', '))}
-                title={t.treeItem.openElsewhere(client.openElsewhere[id].join(', '))}
+                aria-label={t.treeItem.openElsewhere(elsewhere.join(', '))}
+                title={t.treeItem.openElsewhere(elsewhere.join(', '))}
                 ><Icon name="elsewhere" /></span
               >
             {/if}

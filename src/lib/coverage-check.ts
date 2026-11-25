@@ -80,8 +80,7 @@ function summarize(lineHits: Map<number, number>, branchHits: number[]): FileCov
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const ownValues = (value: unknown): unknown[] =>
-  isRecord(value) ? Object.keys(value).map((key) => value[key]) : [];
+const ownValues = (value: unknown): unknown[] => (isRecord(value) ? Object.values(value) : []);
 
 /**
  * The files of a `coverage-final.json` (Istanbul's format, as Vitest writes it), keyed by
@@ -96,8 +95,7 @@ export function fromIstanbul(report: unknown, root: string): Map<string, FileCov
     const statements = isRecord(entry.statementMap) ? entry.statementMap : {};
     const counts = isRecord(entry.s) ? entry.s : {};
     const lineHits = new Map<number, number>();
-    for (const id of Object.keys(statements)) {
-      const statement = statements[id];
+    for (const [id, statement] of Object.entries(statements)) {
       const line = isRecord(statement) && isRecord(statement.start) ? statement.start.line : 0;
       const count = Object.hasOwn(counts, id) ? counts[id] : 0;
       if (typeof line !== 'number' || typeof count !== 'number') continue;
@@ -207,8 +205,7 @@ export type Baseline = Record<string, { lines: number; branches: number }>;
 export function parseBaseline(value: unknown): Baseline {
   const baseline: Baseline = {};
   if (!isRecord(value)) return baseline;
-  for (const path of Object.keys(value)) {
-    const entry = value[path];
+  for (const [path, entry] of Object.entries(value)) {
     if (isRecord(entry) && typeof entry.lines === 'number' && typeof entry.branches === 'number')
       // Defined, not assigned: a name like `__proto__` stays an entry of its own.
       Object.defineProperty(baseline, path, {
@@ -272,8 +269,8 @@ export function coverageProblems(
         `${path}: ${changed} % of the changed lines covered; a file below the mark needs ${CHANGED_LINES_MARK} %`,
       );
   }
-  for (const path of Object.keys(baseline).sort()) {
-    const before = baseline[path] as { lines: number; branches: number };
+  const byPath = Object.entries(baseline).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [path, before] of byPath) {
     const file = coverage.get(path);
     if (!file) continue;
     if (file.lines < before.lines || file.branches < before.branches)
@@ -292,10 +289,16 @@ export function nextBaseline(coverage: ReadonlyMap<string, FileCoverage>, old: B
     const file = coverage.get(path) as FileCoverage;
     if (!inScope(path) || meetsMark(file)) continue;
     const before = lookup(old, path);
-    next[path] = {
-      lines: Math.max(file.lines, before?.lines ?? 0),
-      branches: Math.max(file.branches, before?.branches ?? 0),
-    };
+    // Defined, not assigned, as in `parseBaseline`.
+    Object.defineProperty(next, path, {
+      value: {
+        lines: Math.max(file.lines, before?.lines ?? 0),
+        branches: Math.max(file.branches, before?.branches ?? 0),
+      },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return next;
 }

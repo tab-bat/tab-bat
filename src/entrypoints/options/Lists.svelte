@@ -68,7 +68,7 @@
   let asking = $state<{ list: ListInfo; to: ListStatus; open: number } | undefined>();
 
   const label = (list: ListInfo) => list.name || t.options.listMain;
-  const statusOf = (id: string): ListStatus => status[id] ?? 'active';
+  const statusOf = (id: ListId): ListStatus => status[id] ?? 'active';
   const activeCount = $derived(lists.filter((list) => statusOf(list.id) === 'active').length);
 
   async function ask<T>(request: object): Promise<T> {

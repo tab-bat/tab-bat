@@ -33,9 +33,17 @@ export const PORTABLE_GROUPS = {
 export type PortableGroup = keyof typeof PORTABLE_GROUPS;
 export const PORTABLE_GROUP_IDS = Object.keys(PORTABLE_GROUPS) as PortableGroup[];
 
+/** The storage key of a setting that travels. */
+export type PortableKey = (typeof PORTABLE_GROUPS)[PortableGroup][number];
+
 /** The storage keys of some groups (all if none are given). */
-export function portableKeys(groups: readonly PortableGroup[] = PORTABLE_GROUP_IDS): string[] {
+export function portableKeys(groups: readonly PortableGroup[] = PORTABLE_GROUP_IDS): PortableKey[] {
   return groups.flatMap((group) => [...PORTABLE_GROUPS[group]]);
+}
+
+/** Whether a key (from a file, the browser's sync, a change) is one of a setting that travels. */
+export function isPortableKey(key: string): key is PortableKey {
+  return groupOf(key) !== undefined;
 }
 
 export function groupOf(key: string): PortableGroup | undefined {
@@ -92,8 +100,9 @@ export function settingsChanges(
   incoming: Record<string, unknown>,
 ): { key: string; group: PortableGroup; from: unknown; to: unknown }[] {
   return Object.entries(incoming).flatMap(([key, to]) => {
-    const group = groupOf(key);
-    if (!group || same(current[key], to)) return [];
+    if (!isPortableKey(key)) return [];
+    const group = groupOf(key)!;
+    if (same(current[key], to)) return [];
     return [{ key, group, from: current[key], to }];
   });
 }
@@ -312,7 +321,7 @@ export const syncedKey = (key: string) => `tb:${key}`;
  * synced one; one only this browser has goes up.
  */
 export function reconcileSettings(
-  keys: readonly string[],
+  keys: readonly PortableKey[],
   local: Record<string, unknown>,
   times: Record<string, number>,
   synced: Record<string, SyncedSetting | undefined>,

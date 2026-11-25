@@ -23,8 +23,13 @@ import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from 
 const UNNAMED = 'TAB_BAT_UNNAMED';
 const ARCHIVE = 'TAB_BAT_ARCHIVE';
 
-const escapeHtml = (text: string) =>
-  text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const ESCAPES = new Map([
+  ['&', '&amp;'],
+  ['<', '&lt;'],
+  ['>', '&gt;'],
+  ['"', '&quot;'],
+]);
+const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ESCAPES.get(c)!);
 
 export interface BookmarksLabels {
   /** The one folder everything goes into, like "Tab-Bat 2026-11-21". */

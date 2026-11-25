@@ -8,7 +8,7 @@
  * (if it has an address) or a note; texts longer than `MAX_TEXT_LENGTH` are cut, entries
  * deeper than `MAX_DEPTH` lifted. Throws "damaged" for what cannot be read at all.
  */
-import { isNodeId } from './guards';
+import { isNodeId, setOwn } from './guards';
 import { MAX_BACKUP_NODES, MAX_DEPTH, MAX_TEXT_LENGTH } from './limits';
 import { t } from './i18n';
 import { COMMON, FIELDS, isString } from './tree/field-checks';
@@ -41,7 +41,7 @@ function cleanNode(raw: Record<string, unknown>, counts: { cut: number }): TreeN
     if (!Object.hasOwn(raw, field)) continue;
     const value = cut(raw[field]);
     if (value !== raw[field]) counts.cut++;
-    if (check(value)) node[field] = value;
+    if (check(value)) setOwn(node, field, value);
   }
   switch (type) {
     case 'window':

@@ -12,6 +12,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
+  import { own } from '@/lib/guards';
   import { remoteHitKey, searchWords, tabMatches, textMatches } from '@/lib/tree/remote-search';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -321,7 +322,7 @@
             <span class="name">{nameOf(remote)}</span>
             <span class="count">
               {remote.error
-                ? (errors[remote.error] ?? remote.error)
+                ? (own(errors, remote.error) ?? remote.error)
                 : `${t.common.windows(windows.length)} · ${ago(remote.writtenAt)}`}
             </span>
           </button>

@@ -217,7 +217,9 @@ export function colorsOf(preset: ThemePreset, custom: CustomColors): Record<Them
   const colors = { ...preset.colors };
   for (const [key, color] of Object.entries(custom[preset.id as ThemePresetId] ?? {})) {
     // Only valid colours; anything else (an old or broken value) keeps the preset's.
-    if (key in colors && HEX.test(color)) colors[key as ThemeColor] = color.toLowerCase();
+    if (Object.hasOwn(colors, key) && HEX.test(color)) {
+      colors[key as ThemeColor] = color.toLowerCase();
+    }
   }
   return colors;
 }

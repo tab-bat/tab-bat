@@ -21,7 +21,9 @@ const oneOf =
 const isBounds: Check = (v) =>
   typeof v === 'object' &&
   v !== null &&
-  ['left', 'top', 'width', 'height'].every((k) => isCoordinate((v as Record<string, unknown>)[k]));
+  (['left', 'top', 'width', 'height'] as const).every((k) =>
+    isCoordinate((v as Record<string, unknown>)[k]),
+  );
 const isColor = oneOf(...SECTION_COLORS);
 
 /** What places a node in the tree: set by the tree's structure, not copied as a field. */

@@ -4,6 +4,7 @@
  * or newer Tab-Bat. A value that does not fit is left out (the setting stays as it is here),
  * never stored: `backupInterval: "x"` would stop the backups without a word.
  */
+import { setOwn } from './guards';
 import { LOCALES } from './i18n/locale';
 import { CLEANUP_AGES, CLEANUP_INTERVALS, parseBackupsKept, parseOpenWarning } from './settings';
 import { THEME_COLORS, THEME_PRESETS } from './themes';
@@ -36,7 +37,7 @@ const themeColors: Check = (value) => {
     const kept = Object.entries(colors).filter(
       ([key, color]) => COLOR_KEYS.includes(key) && typeof color === 'string' && HEX.test(color),
     );
-    if (kept.length > 0) clean[preset] = Object.fromEntries(kept) as Record<string, string>;
+    if (kept.length > 0) setOwn(clean, preset, Object.fromEntries(kept) as Record<string, string>);
   }
   return clean;
 };

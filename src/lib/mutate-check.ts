@@ -38,7 +38,7 @@ export function parseGuards(text: string): Guard[] {
     const at = `guard ${index + 1}`;
     if (typeof entry !== 'object' || entry === null) throw new Error(`${at} is not an object`);
     const e = entry as Record<string, unknown>;
-    for (const key of ['id', 'what', 'file', 'pattern', 'mutation']) {
+    for (const key of ['id', 'what', 'file', 'pattern', 'mutation'] as const) {
       if (!isString(e[key])) throw new Error(`${at}: "${key}" must be text`);
     }
     const id = e.id as string;

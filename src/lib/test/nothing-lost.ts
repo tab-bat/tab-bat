@@ -25,7 +25,7 @@
  * `NOTHING_LOST=long` runs many more seeds and steps.
  */
 import { vi } from 'vitest';
-import { isSnapshotFile, parseAs } from '../guards';
+import { isSnapshotFile, own, parseAs, setOwn } from '../guards';
 import { MemoryStore, type LogCursor } from '../lists/event-log';
 import { MAX_AHEAD_MS } from '../limits';
 import { applyEvents, type RoomEvent, type RoomState } from '../shared/crdt';
@@ -494,13 +494,13 @@ export function shape(tree: Tree, list: ListId): Record<NodeId, unknown> {
   const out: Record<NodeId, unknown> = {};
   for (const node of listNodes(tree, list)) {
     const fields = node as unknown as Record<string, unknown>;
-    out[node.id] = {
+    setOwn(out, node.id, {
       parent: node.parentId,
       children: node.children,
       title: fields.title,
       url: fields.url,
       name: fields.name,
-    };
+    });
   }
   return out;
 }
@@ -857,12 +857,12 @@ function check(world: World, devices: Device[]): void {
   for (const device of rest) {
     const got = shape(device.tree, list);
     const differ = [...new Set([...Object.keys(expected), ...Object.keys(got)])].filter(
-      (id) => JSON.stringify(expected[id]) !== JSON.stringify(got[id]),
+      (id) => JSON.stringify(own(expected, id)) !== JSON.stringify(own(got, id)),
     );
     for (const id of differ.slice(0, 3)) {
       world.problem(
         `${device.name} and ${first!.name} do not agree on ${id}: ` +
-          `${JSON.stringify(got[id])} / ${JSON.stringify(expected[id])}`,
+          `${JSON.stringify(own(got, id))} / ${JSON.stringify(own(expected, id))}`,
       );
     }
   }

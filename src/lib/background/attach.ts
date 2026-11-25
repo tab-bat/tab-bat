@@ -35,6 +35,7 @@ import {
 import { dockModeSetting, dockWidthsSetting, type DockMode } from '../settings';
 import { getTreeWindowId, watchTreeWindowId } from '../tree-window';
 import { gone } from './browser-io';
+import { own } from '../guards';
 
 let mode: DockMode = 'off';
 /** Windows being placed by us, so that their bounds events do not start it again. */
@@ -127,7 +128,7 @@ async function dockAll({ resized = false } = {}): Promise<void> {
   if (!where) return;
   const { id, tree, area } = where;
   let widths = await dockWidthsSetting.getValue();
-  if (resized && widths[sizeKey(area)] !== tree.width) {
+  if (resized && own(widths, sizeKey(area)) !== tree.width) {
     widths = { ...widths, [sizeKey(area)]: tree.width };
     await dockWidthsSetting.setValue(widths);
   }

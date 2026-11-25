@@ -56,6 +56,7 @@
   import type { Snippet } from 'svelte';
   import { t } from '@/lib/i18n';
   import { HELP_FOR_SECTION, helpRequestSetting, type HelpPart } from '@/lib/help-links';
+  import { own } from '@/lib/guards';
   import { showTreeWindow } from '@/lib/tree-window';
 
   /** The help at a part, in the tree window. */
@@ -174,11 +175,13 @@
   {#if shown}
     <div class="body" id={bodyId}>
       {@render children()}
-      {#if HELP_FOR_SECTION[id]}
+      {#if own(HELP_FOR_SECTION, id)}
         <!-- More about it, right where the setting is. -->
         <p class="help-link">
-          <button type="button" class="link" onclick={() => void openHelp(HELP_FOR_SECTION[id]!)}
-            >{t.options.moreInHelp}</button
+          <button
+            type="button"
+            class="link"
+            onclick={() => void openHelp(own(HELP_FOR_SECTION, id)!)}>{t.options.moreInHelp}</button
           >
         </p>
       {/if}

@@ -126,6 +126,8 @@ typed.run('no-string-key-lookup', plugin.rules['no-string-key-lookup'], {
     at('Object.hasOwn(table, key) ? table[key] : undefined;'),
     at('if (Object.hasOwn(table, key)) { table[key] = 2; }'),
     at('if (ok && Object.hasOwn(table, key)) table[key];'),
+    at('for (const k of [key]) { if (!Object.hasOwn(table, k)) continue; table[k] = 1; }'),
+    at('function f() { if (ok || !Object.hasOwn(table, key)) return; return table[key]; }'),
     // Not a computed lookup.
     at('table.key;'),
   ],
@@ -142,5 +144,8 @@ typed.run('no-string-key-lookup', plugin.rules['no-string-key-lookup'], {
     bad('Object.hasOwn(table, key) ? 0 : table[key];'),
     bad('if (Object.hasOwn(table, key)) {} else { table[key]; }'),
     bad('Object.hasOwn(table, key) || table[key];'),
+    bad('function f() { table[key]; if (!Object.hasOwn(table, key)) return; }'),
+    bad('function f() { if (!Object.hasOwn(table, key)) log(); table[key]; }'),
+    bad('function f() { if (ok && !Object.hasOwn(table, key)) return; table[key]; }'),
   ],
 });

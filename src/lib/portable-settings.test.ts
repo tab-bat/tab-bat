@@ -126,7 +126,7 @@ describe('portable settings', () => {
 });
 
 describe('reconcileSettings', () => {
-  const keys = ['theme', 'clickMode', 'motion'];
+  const keys = ['theme', 'clickMode', 'motion'] as const;
 
   it('takes the one changed last, per setting', () => {
     const plan = reconcileSettings(

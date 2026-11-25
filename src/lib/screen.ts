@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { own } from './guards';
 
 export interface WindowBounds {
   left: number;
@@ -103,7 +104,7 @@ export const sizeKey = (area: WindowBounds) => `${area.width}x${area.height}`;
  */
 export function dockWidth(area: WindowBounds, widths: Record<string, number>): number {
   const fitting = (width: number) => Math.round(Math.min(Math.max(width, 320), area.width * 0.6));
-  const known = widths[sizeKey(area)];
+  const known = own(widths, sizeKey(area));
   if (known) return fitting(known);
   const closest = Object.entries(widths)
     .map(([key, width]) => ({ screen: Number(key.split('x')[0]), width }))

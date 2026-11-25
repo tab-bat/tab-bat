@@ -15,6 +15,7 @@
  *
  * Everything here is pure: no browser, no storage.
  */
+import { own, setOwn } from '../guards';
 import { MAX_AHEAD_MS } from '../limits';
 import { fieldFits } from '../tree/field-checks';
 import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
@@ -228,8 +229,8 @@ export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): bool
     }
     for (const [key, value] of Object.entries(event.fields ?? {})) {
       if (inheritedName(key)) continue;
-      if (newer(event.hlc, node.fields[key]?.hlc)) {
-        node.fields[key] = { value, hlc: event.hlc };
+      if (newer(event.hlc, own(node.fields, key)?.hlc)) {
+        setOwn(node.fields, key, { value, hlc: event.hlc });
         changed = true;
       }
     }
@@ -271,7 +272,7 @@ export function materialize(state: RoomState): Map<NodeId, SharedNode> {
       if (inheritedName(key)) continue;
       if (stamped.value === undefined || stamped.value === null) continue;
       // A value of the wrong type (another device's bug, made up) counts as not set.
-      if (fieldFits(type, key, stamped.value)) fields[key] = stamped.value;
+      if (fieldFits(type, key, stamped.value)) setOwn(fields, key, stamped.value);
     }
     nodes.set(id, {
       ...fields,
@@ -400,7 +401,7 @@ export function project(node: TreeNode, siblings: readonly NodeId[]): Projection
   const fields: Record<string, unknown> = {};
   // Null for a field that is not set, so that clearing it travels too (JSON drops undefined).
   for (const key of SHARED_FIELDS[node.type]) {
-    fields[key] = (node as unknown as Record<string, unknown>)[key] ?? null;
+    setOwn(fields, key, own(node as unknown as Record<string, unknown>, key) ?? null);
   }
   const index = siblings.indexOf(node.id);
   return {
@@ -428,7 +429,7 @@ export function diffEvents(
     const before = known.get(node.id);
     const fields: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(current.fields)) {
-      if (!before || !same(before.fields[key], value)) fields[key] = value;
+      if (!before || !same(own(before.fields, key), value)) setOwn(fields, key, value);
     }
     const moved = !before || !same(before.place, current.place);
     if (Object.keys(fields).length === 0 && !moved) continue;

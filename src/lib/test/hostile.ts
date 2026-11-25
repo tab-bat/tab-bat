@@ -181,7 +181,15 @@ export function withValue(sample: unknown, path: string, value: unknown): unknow
   const copy = structuredClone(sample) as Record<string, unknown>;
   const parts = path.split('.');
   let at = copy;
-  for (const part of parts.slice(0, -1)) at = at[part] as Record<string, unknown>;
-  at[parts.at(-1)!] = value;
+  for (const part of parts.slice(0, -1)) {
+    at = (Object.hasOwn(at, part) ? at[part] : undefined) as Record<string, unknown>;
+  }
+  // Defined, not assigned: also a name every object inherits becomes a field of its own.
+  Object.defineProperty(at, parts.at(-1)!, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
   return copy;
 }

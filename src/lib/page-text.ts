@@ -118,7 +118,7 @@ export function extractPageText(max: number): string {
     if (Array.isArray(item)) return item.forEach(visit);
     if (!item || typeof item !== 'object') return;
     const record = item as Record<string, unknown>;
-    for (const key of ['headline', 'name', 'description', 'keywords', 'articleSection']) {
+    for (const key of ['headline', 'name', 'description', 'keywords', 'articleSection'] as const) {
       const value = record[key];
       if (typeof value === 'string') parts.push(value);
       else if (Array.isArray(value))

@@ -8,6 +8,7 @@
  * Deleted elsewhere means deleted here, also what is open here: it is closed in the browser
  * (`close`), and its nodes stay until then (`pending`), so that they are not sent back.
  */
+import { own, setOwn } from '../guards';
 import { t } from '../i18n';
 import { listOf } from '../tree/lists';
 import { canContain } from '../tree/rules';
@@ -29,7 +30,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 function newNode(shared: SharedNode): NewNode {
   const fields: Record<string, unknown> = {};
   for (const key of SHARED_FIELDS[shared.type]) {
-    if (shared[key] !== undefined) fields[key] = shared[key];
+    const value = own(shared, key);
+    if (value !== undefined) setOwn(fields, key, value);
   }
   const base = { ...fields, id: shared.id, type: shared.type };
   switch (shared.type) {
@@ -105,7 +107,7 @@ export function applyShared(
     if (!before || !node) return true;
     const now = projectShared(node);
     if (part === 'place') return !same(before.place, now.place);
-    return !same(before.fields[key!], now.fields[key!]);
+    return !same(own(before.fields, key!), own(now.fields, key!));
   };
 
   // Kinds of a newer version, and what is below them: left alone here.
@@ -138,8 +140,10 @@ export function applyShared(
       if (key === 'type' || !changedThere(node.id, 'fields', key)) continue;
       // Open here is not in the archive: it goes back to the room as not archived.
       if (key === 'archivedAt' && openHere) continue;
-      const value = node[key] ?? undefined;
-      if (!same((local as unknown as Record<string, unknown>)[key], value)) patch[key] = value;
+      const value = own(node, key) ?? undefined;
+      if (!same(own(local as unknown as Record<string, unknown>, key), value)) {
+        setOwn(patch, key, value);
+      }
     }
     if (node.type !== local.type && changedThere(node.id, 'fields', 'type')) {
       tree.changeType({ ...(newNode(node) as TreeNode), parentId: null, children: [] });

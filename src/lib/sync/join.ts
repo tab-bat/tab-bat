@@ -67,7 +67,7 @@ export interface JoinAnswer {
 // Checks for the files of a join, written by the other side.
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const strings = (value: unknown, ...keys: string[]) =>
+const strings = <K extends string>(value: unknown, ...keys: K[]) =>
   record(value) && keys.every((key) => typeof value[key] === 'string');
 export const isJoinRequest = (value: unknown): value is JoinRequest =>
   strings(value, 'id', 'commit', 'name', 'browser') &&

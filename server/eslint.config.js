@@ -8,12 +8,17 @@ export default ts.config(
   js.configs.recommended,
   ...ts.configs.recommended,
   { languageOptions: { globals: { ...globals.node } } },
-  // Tab-Bat's own rules, as for the extension (CONTRIBUTING.md, rules 4, 6).
+  // Tab-Bat's own rules, as for the extension (CONTRIBUTING.md, rules 4, 6); the lookup rule
+  // needs the types.
   {
     files: ['src/**/*.ts'],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
     plugins: { 'tab-bat': tabBat },
     rules: {
       'tab-bat/no-silent-catch': 'error',
+      'tab-bat/no-string-key-lookup': 'error',
       'no-restricted-syntax': ['error', JSON_PARSE_CAST],
     },
   },

@@ -331,7 +331,14 @@ function soundNodes(raw: unknown, known: unknown): Pick<BackupData, 'nodes' | 'w
  * What an import does not carry over from a node: its place and list (given anew), the
  * links to the browser that wrote it, and fields naming other nodes of the file by id.
  */
-const NOT_COPIED = ['id', 'parentId', 'children', 'listId', ...DEVICE_FIELDS, ...ID_FIELDS];
+const NOT_COPIED = [
+  'id',
+  'parentId',
+  'children',
+  'listId',
+  ...DEVICE_FIELDS,
+  ...ID_FIELDS,
+] as const;
 
 /**
  * Adds the windows (and top-level notes and separators) of a backup to the tree as saved
