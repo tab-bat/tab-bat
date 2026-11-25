@@ -34,14 +34,14 @@ export default defineMessages({
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'open',
     duplicatesSaved: 'saved',
-    duplicatesMarked: 'note or favourite: stays',
+    duplicatesMarked: 'note or favorite: stays',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Keep copy ${copy} of ${copies}, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keep none: remove all (with a note or favourite mark they stay)',
+    duplicatesKeepNone: 'Keep none: delete all (with a note or favorite mark they stay)',
     duplicatesUndo: (count: number) =>
-      count === 1 ? 'Remove 1 duplicate tab' : `Remove ${count} duplicate tabs`,
+      count === 1 ? 'Delete 1 duplicate tab' : `Delete ${count} duplicate tabs`,
     duplicatesHint:
-      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favourite mark always stay.',
+      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favorite mark always stay.',
     cleanupAgeBefore: 'Saved tabs not used for',
     cleanupAgeAfter: '',
     cleanupAge: (days: number): string =>
@@ -199,10 +199,9 @@ export default defineMessages({
     duplicatesMarked: 'Notiz oder Favorit: bleibt',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Kopie ${copy} von ${copies} behalten, in ${where}, ${state}`,
-    duplicatesKeepNone:
-      'Keinen behalten: alle entfernen (mit Notiz oder Favoritenmarke bleiben sie)',
+    duplicatesKeepNone: 'Keinen behalten: alle löschen (mit Notiz oder Favoritenmarke bleiben sie)',
     duplicatesUndo: (count: number) =>
-      count === 1 ? '1 doppelten Tab entfernt' : `${count} doppelte Tabs entfernt`,
+      count === 1 ? '1 doppelten Tab gelöscht' : `${count} doppelte Tabs gelöscht`,
     duplicatesHint:
       'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Doppel werden geschlossen. Einträge mit Notiz oder Favoritenmarke bleiben immer.',
     cleanupAgeBefore: 'Gespeicherte Tabs, seit',

@@ -7,7 +7,7 @@ export default defineMessages({
     nothingToUndo: 'Nothing to undo',
     undo: 'Undo',
     syncOk: (ago: string) => `Synced ${ago}. Click: storage location settings`,
-    syncOkNever: 'Sync set up, not through yet. Click: storage location settings',
+    syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
     syncError: (what: string) => `Sync problem: ${what}. Click: storage location settings`,
     redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
     nothingToRedo: 'Nothing to redo',
@@ -69,7 +69,7 @@ export default defineMessages({
     noJumpBack: 'No jump to go back from yet.',
     noLastOpen: 'Which tabs were open last is not known for this window.',
     moveModeNotice: (count: number) =>
-      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put it, or choose a row and press Enter. Esc cancels.`,
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row and press Enter. Esc cancels.`,
     moveModeCancel: 'Cancel',
     noActiveTab: 'No active tab known.',
     noOpenWindows: 'No open windows.',

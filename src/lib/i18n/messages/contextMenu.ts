@@ -20,7 +20,7 @@ export default defineMessages({
     back: '‹ Back',
     noColor: 'No color',
     colors: {
-      grey: 'Grey',
+      grey: 'Gray',
       blue: 'Blue',
       red: 'Red',
       yellow: 'Yellow',
@@ -80,9 +80,9 @@ export default defineMessages({
     closeAndDelete: 'Close and delete',
     deleteSkipNext: 'Close and delete, without opening the next',
     dissolveSection: 'Remove section (keep windows)',
-    deleteWithSubtabs: 'Delete with sub-tabs',
+    deleteWithSubtabs: 'Delete with child tabs',
     deleteGroupWithTabs: 'Delete group with tabs',
-    deleteWithChildren: 'Delete with sub-entries',
+    deleteWithChildren: 'Delete with child entries',
     mergeWithHeading: 'Merge with',
     colorHeading: 'Color',
     insertHeading: 'Insert',
@@ -96,7 +96,7 @@ export default defineMessages({
     flatten: 'Flatten hierarchy',
     openPrivate: 'Open in a private window',
     openPrivateNotAllowed:
-      'Tab-Bat may not open private windows: allow “Run in Private Windows” on its add-on page',
+      'Tab-Bat may not open private windows: allow it on its extension page (Chrome: “Allow in Incognito”, Firefox: “Run in Private Windows”)',
     insertNoteAbove: 'Note above',
     openLastOpen: (count: number) =>
       count === 1 ? 'Open the tab open last' : `Open the ${count} tabs open last`,
@@ -196,7 +196,7 @@ export default defineMessages({
     flatten: 'Hierarchie auflösen',
     openPrivate: 'Privat öffnen',
     openPrivateNotAllowed:
-      'Tab-Bat darf keine privaten Fenster öffnen: „In privaten Fenstern ausführen“ auf der Seite der Erweiterung erlauben',
+      'Tab-Bat darf keine privaten Fenster öffnen: auf der Seite der Erweiterung erlauben (Chrome: „Im Inkognitomodus zulassen“, Firefox: „In privaten Fenstern ausführen“)',
     insertNoteAbove: 'Notiz darüber',
     openLastOpen: (count: number) =>
       count === 1 ? 'Zuletzt offenen Tab öffnen' : `Die ${count} zuletzt offenen Tabs öffnen`,

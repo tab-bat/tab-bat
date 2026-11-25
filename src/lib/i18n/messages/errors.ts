@@ -13,13 +13,15 @@ export default defineMessages({
     full: 'The server or storage location is full. Make room there, then try again.',
     server: 'The server had a problem. Try again later; if it stays so, ask whoever runs it.',
     noPlace: 'No storage location is set up yet. Set one up under “Storage location”.',
-    notAnInvite: 'That is no invitation (TBL-…) and no key (TBK-…). Please check what you pasted.',
+    notAnInvite:
+      'That is neither an invitation (TBL-…) nor a key (TBK-…). Please check what you pasted.',
     gone: 'That request is no longer there. It may have been answered or cancelled elsewhere.',
     noKey: 'The key of this list is not on this device. Enter it under “Join a private list”.',
     newer: 'This was written by a newer Tab-Bat. Update Tab-Bat on this device.',
     needsKey: 'This is encrypted. Enter the key first.',
     wrongKey: 'The key does not fit. Check that it is the key of this storage location or list.',
-    damaged: 'The data is damaged and could not be read.',
+    damaged:
+      'The data is damaged and could not be read. Try again later; if it stays, save the diagnostic log (⋯ menu) and report it.',
     unexpected: (detail: string) =>
       `Something unexpected went wrong (${detail}). If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
   },
@@ -46,7 +48,8 @@ export default defineMessages({
     needsKey: 'Das ist verschlüsselt. Gib zuerst den Schlüssel ein.',
     wrongKey:
       'Der Schlüssel passt nicht. Prüfe, ob es der Schlüssel dieses Speicherorts bzw. dieser Liste ist.',
-    damaged: 'Die Daten sind beschädigt und ließen sich nicht lesen.',
+    damaged:
+      'Die Daten sind beschädigt und ließen sich nicht lesen. Versuch es später noch einmal; bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     unexpected: (detail: string) =>
       `Unerwarteter Fehler (${detail}). Tritt er wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
   },

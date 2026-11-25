@@ -13,7 +13,7 @@ export default defineMessages({
     ungroupHint: 'Ungroup, the tabs stay (with Shift: delete together with the tabs)',
     closeAndDeleteHint: (kind: string) => `Close ${kind} and delete it from the list`,
     deleteHint: (kind: string) => `Delete ${kind} from the list`,
-    childrenMoveUpHint: '; sub-entries move up (with Shift: together with sub-entries)',
+    childrenMoveUpHint: '; child entries move up (with Shift: together with child entries)',
     closeKeepSaved: (kind: string) => `Close ${kind} and keep it`,
     splitWith: (titles: string) => `Side by side with: ${titles}`,
     splitMark: (titles: string) => `Side by side with: ${titles}. Drag to move both.`,

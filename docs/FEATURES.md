@@ -23,7 +23,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 
 - A tab opened from another tab (a link, "open in new tab") appears below it as a child tab. Children can be collapsed with their parent.
 - Tab and Shift+Tab indent an entry below the one above or outdent it. "Flatten hierarchy" in the context menu of a window, group or tab moves all nested tabs to one level.
-- Deleting a tab moves its children up one level; with Shift (or "Delete with sub-tabs") they are deleted too.
+- Deleting a tab moves its children up one level; with Shift (or "Delete with child tabs") they are deleted too.
 - Ctrl+T puts a new blank tab at the end of the window, as the browser does (default), or below the current tab, in the tree and right next to it in the tab strip (Settings → Usage). The shortcut "New tab, alternative behavior" (suggested Alt+Shift+T) does the other one. Links always go below their page.
 - Optionally, dragging a tab in the browser's tab strip takes the tabs below it in the tree along (Settings → Usage → "Tabs below a dragged tab come along"; off by default: they stay and take its place in the tree).
 
@@ -97,7 +97,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 - Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, and "Lists in the settings …"; the head of the private windows also offers "Keep all" and "Close all".
 - Main entries by kind:
   - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Close and keep, Delete / Close and delete.
-  - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Delete, Delete with sub-tabs.
+  - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Delete, Delete with child tabs.
   - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Close and keep, Delete.
 
 ### Drag and drop

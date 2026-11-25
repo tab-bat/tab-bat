@@ -1,6 +1,6 @@
 import { defineMessages } from '../define';
 
-/** The quick list of open and favourite windows. */
+/** The quick list of open and favorite windows. */
 export default defineMessages({
   en: {
     title: 'Quick list',

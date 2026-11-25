@@ -191,6 +191,8 @@
   <h3 id="help-lists">{t.help.listsHeading}</h3>
   <ul>
     <li>{t.help.listsText}</li>
+    <li>{t.help.listsSettingsText}</li>
+    <li>{t.help.listsDeleteText}</li>
     <li>{t.help.storageText}</li>
     <li>{t.help.devicesText}</li>
     <li>{t.help.privateListsText}</li>
