@@ -11,6 +11,8 @@ export default ts.config(
       '.output/',
       '.wxt/',
       'coverage/',
+      // Worktrees of parallel work (git-ignored).
+      '.claude/',
       '.browsers/',
       '.chrome-profile/',
       '.chrome-profile-real/',

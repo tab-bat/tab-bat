@@ -1,6 +1,6 @@
 # 0013. Data from outside is checked at the boundary
 
-Status: accepted; "the browsers' own pages" among the addresses that open by themselves is superseded by [0043](0043-few-browser-pages-open-by-themselves.md)
+Status: accepted; what "checked" covers is set out in [0054](0054-what-a-check-at-the-boundary-covers.md); "the browsers' own pages" among the addresses that open by themselves is superseded by [0043](0043-few-browser-pages-open-by-themselves.md)
 
 ## Context
 

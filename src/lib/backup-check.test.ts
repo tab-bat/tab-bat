@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_BACKUP_NODES, normalizeNodes } from './backup-check';
+import { normalizeNodes } from './backup-check';
+import { MAX_BACKUP_NODES } from './limits';
 import { ROOT_ID, type TreeNode } from './tree/types';
 
 const ids = () => {

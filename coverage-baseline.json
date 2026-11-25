@@ -24,12 +24,12 @@
     "branches": 14.4
   },
   "src/lib/background/browser-actions.ts": {
-    "lines": 39.54,
-    "branches": 30.4
+    "lines": 54.1,
+    "branches": 40.97
   },
   "src/lib/background/browser-events.ts": {
-    "lines": 76.34,
-    "branches": 58.06
+    "lines": 84.94,
+    "branches": 62.36
   },
   "src/lib/background/browser-io.ts": {
     "lines": 37.93,
@@ -39,29 +39,33 @@
     "lines": 100,
     "branches": 73.33
   },
+  "src/lib/background/diagnostics-file.ts": {
+    "lines": 50,
+    "branches": 50
+  },
   "src/lib/background/download-backup.ts": {
     "lines": 89.36,
     "branches": 65.62
   },
   "src/lib/background/lists-controller.ts": {
-    "lines": 86.52,
-    "branches": 73.24
+    "lines": 86.55,
+    "branches": 75.58
   },
   "src/lib/background/omnibox.ts": {
     "lines": 75,
     "branches": 79.16
   },
   "src/lib/background/private-windows-controller.ts": {
-    "lines": 44.64,
-    "branches": 38.38
+    "lines": 87.82,
+    "branches": 73.78
   },
   "src/lib/background/sync-engine.ts": {
     "lines": 87.91,
     "branches": 84.76
   },
   "src/lib/background/view-messages.ts": {
-    "lines": 32.91,
-    "branches": 21.39
+    "lines": 78.48,
+    "branches": 56.68
   },
   "src/lib/download.ts": {
     "lines": 22.22,

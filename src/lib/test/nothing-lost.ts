@@ -27,7 +27,8 @@
 import { vi } from 'vitest';
 import { isSnapshotFile, parseAs } from '../guards';
 import { MemoryStore } from '../lists/event-log';
-import { applyEvents, MAX_AHEAD_MS, type RoomEvent, type RoomState } from '../shared/crdt';
+import { MAX_AHEAD_MS } from '../limits';
+import { applyEvents, type RoomEvent, type RoomState } from '../shared/crdt';
 import { listOf } from '../tree/lists';
 import { Tree } from '../tree/tree';
 import { isOpen, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
