@@ -133,6 +133,26 @@ async function asBefore(w) {
 }
 
 test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => {
+  // Chrome stops a quiet background after 30 seconds; the undo steps were in its memory only.
+  // First, so that the tests after it run with a background that woke up: once, the tree
+  // window was open from the start and the screen the tests give the worker went with the
+  // stop; headless Chrome crashed on the next window, which was missing from the tree.
+  await t.test('delete a tab, the background sleeps, undo: back in its old place', async () => {
+    const views = () => s.extensionPages().map((p) => p.url().slice(s.base.length));
+    assert.deepEqual(views(), [], 'no tree window at the start');
+    const w = await makeWindow('asleep');
+    await s.send({ type: 'delete', nodeId: w.tab('c').id });
+    await waitFor(async () => !(await w.stripNow()).includes('c'));
+    // The view stays open: closing it would be a step of its own (a tab closed).
+    await sleep(300);
+    assert.deepEqual(views(), ['/options.html'], 'no tree window before the stop');
+    assert.ok(await s.stopWorker(), 'the background is stopped');
+    await s.send({ type: 'undo' });
+    await asBefore(w);
+    assert.deepEqual(views(), ['/options.html'], 'no tree window: it opens at a browser start');
+    await makeWindow('after-waking');
+  });
+
   await t.test(
     'save and close a window, then restore it: everything in its place, with the group',
     async () => {
@@ -251,20 +271,6 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
       place,
       'in its old place',
     );
-  });
-
-  // Chrome stops a quiet background after 30 seconds; the undo steps were in its memory only.
-  // Last: after a stop with the settings page open, the tree window opens on waking, and a
-  // window opened after that was missing from the tree as the test's page read it.
-  await t.test('delete a tab, the background sleeps, undo: back in its old place', async () => {
-    const w = await makeWindow('asleep');
-    await s.send({ type: 'delete', nodeId: w.tab('c').id });
-    await waitFor(async () => !(await w.stripNow()).includes('c'));
-    // The view stays open: closing it would be a step of its own (a tab closed).
-    await sleep(300);
-    assert.ok(await s.stopWorker(), 'the background is stopped');
-    await s.send({ type: 'undo' });
-    await asBefore(w);
   });
 
   assert.deepEqual(s.errors, []);

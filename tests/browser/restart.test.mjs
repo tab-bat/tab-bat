@@ -236,9 +236,6 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
                 tabs.filter((tab) => (tab.pendingUrl || tab.url).includes('middle-')).length,
             ),
         );
-      // The screen again: the worker woke up without it (headless Chrome crashes on opening a
-      // window with its own screen data).
-      await s.fixWorker();
       await s.send({ type: 'restore', nodeId: saved.id, confirmed: true });
       // Stopped right away, while the window opens.
       await s.stopWorker();
@@ -248,7 +245,6 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       await sleep(500);
       await s.send({ type: 'ping' });
       await waitFor(async () => s.workerRunning(), { timeout: 5000 });
-      await s.fixWorker();
       const problems = await settled(s, 15000);
       await sleep(1500);
       const resumed = ((await s.storage('diagnostics')).diagnostics ?? []).filter(

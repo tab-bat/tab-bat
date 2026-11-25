@@ -355,6 +355,13 @@ export async function waitFor(check, { timeout = 10000, every = 200 } = {}) {
 }
 
 const SCREEN = { left: 0, top: 0, width: 1600, height: 1000 };
+/** Run in the worker: the screen it reports is `area`. */
+function fixScreen(area) {
+  chrome.system.display.getInfo = async () => [
+    { id: '1', isPrimary: true, dpiX: 96, bounds: area, workArea: area },
+  ];
+}
+const SCREEN_PATCH = `(${fixScreen})(${JSON.stringify(SCREEN)})`;
 
 /**
  * Starts the test Chrome headless with a profile and the extension. Same profile and same
@@ -392,9 +399,16 @@ export async function launch({ profile, extension, restore = false, incognito = 
   });
   const session = new Session(browser, cdp, id);
   try {
+    await session.keepScreen();
     await session.fixWorker();
-    // No tree window of its own at the start: a view keeps the worker awake.
+    // No tree window of its own at the start: a view keeps the worker awake. On a new
+    // profile the start after installing has read the setting before (it opens the tree
+    // window then): that window goes again.
+    const fresh = await session.inWorker(() =>
+      chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
+    );
     await session.inWorker(() => chrome.storage.local.set({ autostart: false }));
+    if (fresh) await session.closeTreeWindow();
   } catch (error) {
     await session.close();
     throw error;
@@ -463,7 +477,10 @@ export class Session {
     }
   }
 
-  /** Headless Chrome reports odd screens; a fixed one, and no setup at the top. */
+  /**
+   * Headless Chrome reports odd screens; a fixed one in the worker running now (later starts
+   * get it from `keepScreen`), and no setup at the top.
+   */
   async fixWorker() {
     // A new profile: the install handler sets `setupPending` on its own time; cleared before
     // that lands, the setup would come back at the top of some test runs and not of others.
@@ -474,12 +491,52 @@ export class Session {
         ),
       { timeout: 5000, every: 50 },
     );
-    await this.inWorker((area) => {
-      chrome.system.display.getInfo = async () => [
-        { id: '1', isPrimary: true, dpiX: 96, bounds: area, workArea: area },
-      ];
-      return chrome.storage.local.set({ setupPending: false });
-    }, SCREEN);
+    await this.inWorker(fixScreen, SCREEN);
+    await this.inWorker(() => chrome.storage.local.set({ setupPending: false }));
+  }
+
+  /**
+   * The fixed screen in every run of the worker, also after it slept: in memory only, it
+   * went with a stop, and headless Chrome then crashed when the tree window placed a new
+   * window on the screen it reported (a window opened after a wake was missing from the
+   * tree). Each start of the worker waits for the debugger; the screen is set before its
+   * script runs.
+   */
+  async keepScreen() {
+    // A session of its own: the workers `inWorker` attaches to are reported on `cdp`.
+    const watch = await this.browser.target().createCDPSession();
+    watch.on('Target.attachedToTarget', ({ sessionId, targetInfo, waitingForDebugger }) => {
+      const worker = watch.connection().session(sessionId);
+      const patch = async () => {
+        if (!targetInfo.url.startsWith(this.base)) return;
+        if (!waitingForDebugger) {
+          await worker.send('Runtime.evaluate', { expression: SCREEN_PATCH });
+          return;
+        }
+        const paused = new Promise((r) => worker.once('Debugger.paused', r));
+        await worker.send('Debugger.enable');
+        await worker.send('Debugger.setInstrumentationBreakpoint', {
+          instrumentation: 'beforeScriptExecution',
+        });
+        await worker.send('Runtime.runIfWaitingForDebugger');
+        await paused;
+        await worker.send('Runtime.evaluate', { expression: SCREEN_PATCH });
+        await worker.send('Debugger.resume');
+      };
+      patch()
+        // ignore: a worker that stopped again needs no screen; its next start gets it.
+        .catch(() => undefined)
+        .then(() => waitingForDebugger && worker.send('Runtime.runIfWaitingForDebugger'))
+        .catch(() => undefined)
+        .then(() => watch.send('Target.detachFromTarget', { sessionId }))
+        .catch(() => undefined);
+    });
+    await watch.send('Target.setAutoAttach', {
+      autoAttach: true,
+      waitForDebuggerOnStart: true,
+      flatten: true,
+      filter: [{ type: 'service_worker' }],
+    });
   }
 
   /**
@@ -515,6 +572,26 @@ export class Session {
     } finally {
       await session.detach().catch(() => undefined);
     }
+  }
+
+  /** Closes the tree window the background opened, once it is there (waits a moment for it). */
+  async closeTreeWindow() {
+    const tree = `${this.base}/tree.html`;
+    const open = await waitFor(
+      async () => this.extensionPages().some((t) => t.url().startsWith(tree)),
+      { timeout: 5000, every: 50 },
+    );
+    if (!open) return;
+    for (const target of this.extensionPages()) {
+      if (!target.url().startsWith(tree)) continue;
+      const page = await target.page();
+      await page.close();
+    }
+    const closed = await waitFor(
+      async () => !this.extensionPages().some((t) => t.url().startsWith(tree)),
+      { timeout: 5000, every: 50 },
+    );
+    if (!closed) throw new Error('The tree window did not close');
   }
 
   /** The extension pages Chrome shows (tree window, side panel, options). */
