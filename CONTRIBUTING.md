@@ -8,6 +8,10 @@ Thanks for helping. This file says how work is done here; the README says how to
 - For anything larger than a small fix, open an issue first and describe what you want to change and why.
 - [docs/FEATURES.md](docs/FEATURES.md) describes what Tab-Bat can do.
 
+## Licence of contributions
+
+Tab-Bat is licensed under the [AGPL-3.0-or-later](LICENSE), with the terms for its name and icon in [NOTICE](NOTICE). Contributions come in under the same licence, with the [Developer Certificate of Origin](https://developercertificate.org/): sign off each commit (`git commit -s`, which adds a `Signed-off-by:` line with your name and address) to certify that you wrote it or may give it under this licence. There is no contributor licence agreement. Why: [decision 0060](docs/decisions/0060-licence-notice-and-contributions.md). Security problems are reported privately, see [SECURITY.md](SECURITY.md).
+
 ## Principles
 
 1. **No data loss.** Every change is saved at once. When in doubt, keep an entry as saved instead of deleting it. Anything that deletes in bulk takes a backup first and is one undo step. ([0003](docs/decisions/0003-keep-when-in-doubt.md))

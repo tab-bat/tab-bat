@@ -4,6 +4,8 @@
  * Pure rules; `scripts/check-publish.mjs` feeds them with what git would push.
  */
 
+import { LICENSE_FILES } from './third-party-licenses.ts';
+
 /** Commit authors and committers allowed by default: GitHub's noreply addresses. */
 export const DEFAULT_ALLOWED_AUTHORS = [/@users\.noreply\.github\.com$/i, /^noreply@github\.com$/i];
 
@@ -109,6 +111,12 @@ export function sourcesZipProblems(
     if (!tracked.has(name)) return [`${name}: not in git`];
     return [];
   });
+}
+
+/** The problems of an extension package: a licence file it must carry is missing. */
+export function packageZipProblems(names: readonly string[]): string[] {
+  const present = new Set(names);
+  return LICENSE_FILES.filter((file) => !present.has(file)).map((file) => `${file}: missing`);
 }
 
 /** The file names in a zip, from its central directory (folders left out). */

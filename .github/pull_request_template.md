@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- What changes for users, and why. Link the issue: "Fixes #12". -->
+<!-- What changes for users, and why. Link the issue: "Fixes #12". Each commit is signed off (`git commit -s`, see CONTRIBUTING.md → "Licence of contributions"). -->
 
 ## Checklist
 

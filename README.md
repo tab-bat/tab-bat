@@ -146,8 +146,18 @@ Under Wayland the window manager decides where new windows appear, and ignores t
 
 Each part of the interface keeps its texts in `src/lib/i18n/messages/<part>.ts`, English first. TypeScript checks that every language has every text. A new language needs an entry in `LOCALES` (`src/lib/i18n/locale.ts`), a block in each message file and a folder in `public/_locales/`.
 
+## How Tab-Bat is made
+
+Tab-Bat is made by its maintainer together with Claude, an AI model by Anthropic. The same rules hold for people and AI: the principles, the checklist for changes and the checks in [CONTRIBUTING.md](CONTRIBUTING.md); `CLAUDE.md` points AI assistants to them. The maintainer decides what Tab-Bat does and when a version is released.
+
+## Official versions
+
+Tab-Bat is not in the stores yet. Once it is, the links to the Chrome Web Store and to Firefox Add-ons will be here; only those and the releases of this repository are Tab-Bat.
+
 ## License
 
 [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later). In short: you may use, change, host yourself and pass on Tab-Bat, also forks of it, as long as what you pass on, or offer to others over a network (such as a sync server), stays under the same license with its source code.
 
-The name "Tab-Bat" and the icon are not part of the license. Forks please use a name and icon of their own, so that nobody takes them for Tab-Bat.
+The name "Tab-Bat" and the icon are not part of the license: [NOTICE](NOTICE) holds the additional terms for them (section 7 of the license). Forks use a name and icon of their own, so that nobody takes them for Tab-Bat. The packages carry the license, the notice and the licenses of the code from other projects they contain (`THIRD-PARTY-LICENSES.txt`).
+
+Contributions come in under the same license, signed off with the Developer Certificate of Origin ([CONTRIBUTING.md](CONTRIBUTING.md#licence-of-contributions)). Security problems: see [SECURITY.md](SECURITY.md).

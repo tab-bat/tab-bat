@@ -76,7 +76,7 @@ git add -A
 npm run zip
 ```
 
-`git add -A` comes first: the Firefox step checks that the sources zip (for addons.mozilla.org) contains exactly the files git knows, and fails on files that are not added yet. The packages are in `.output/`.
+`git add -A` comes first: the Firefox step checks that the sources zip (for addons.mozilla.org) contains exactly the files git knows, and fails on files that are not added yet. Both steps check that the package carries `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES.txt` (written by the build from what it bundled). The packages are in `.output/`.
 
 ## 6. Commit
 

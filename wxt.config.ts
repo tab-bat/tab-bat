@@ -1,7 +1,13 @@
 import { Browser, computeExecutablePath } from '@puppeteer/browsers';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { defineConfig } from 'wxt';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { defineConfig, type WxtViteConfig } from 'wxt';
+import {
+  LICENSE_FILES,
+  packageOfModule,
+  thirdPartyLicenses,
+  type PackageNotice,
+} from './src/lib/third-party-licenses.ts';
 
 const BROWSERS_DIR = resolve('.browsers');
 const CHROME_PROFILE_DIR = resolve('.chrome-profile');
@@ -41,6 +47,51 @@ function findTestBrowser(browser: Browser.CHROME | Browser.FIREFOX): string | un
   return computeExecutablePath({ cacheDir: BROWSERS_DIR, browser, buildId });
 }
 
+/**
+ * The packages that code was bundled from, collected over all build steps of one build:
+ * only modules that left code in a chunk count. Read for THIRD-PARTY-LICENSES.txt.
+ */
+const bundledFrom = new Map<string, string>();
+
+/** A Vite plugin, as WXT passes them on (Vite itself is WXT's dependency, not ours). */
+type Plugin = Extract<NonNullable<WxtViteConfig['plugins']>[number], { name: string }>;
+
+const collectBundledPackages: Plugin = {
+  name: 'tab-bat:bundled-packages',
+  generateBundle(_options, bundle) {
+    for (const output of Object.values(bundle)) {
+      if (output.type !== 'chunk') continue;
+      for (const [id, info] of Object.entries(output.modules)) {
+        const from = info.renderedLength > 0 ? packageOfModule(id) : undefined;
+        if (from && !bundledFrom.has(from.name)) bundledFrom.set(from.name, from.root);
+      }
+    }
+  },
+};
+
+/** The licence file of a package (LICENSE, LICENSE.md, licence.txt, …), if it has one. */
+function readLicenseFile(root: string): string | undefined {
+  const file = readdirSync(root).find((name) => /^licen[cs]e(\.(md|txt))?$/i.test(name));
+  return file === undefined ? undefined : readFileSync(join(root, file), 'utf8');
+}
+
+function readNotice(root: string): PackageNotice {
+  const json: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const field = (key: string) => {
+    const value =
+      typeof json === 'object' && json !== null
+        ? Object.getOwnPropertyDescriptor(json, key)?.value
+        : undefined;
+    return typeof value === 'string' ? value : '';
+  };
+  return {
+    name: field('name'),
+    version: field('version'),
+    license: field('license'),
+    text: readLicenseFile(root),
+  };
+}
+
 const testChrome = findTestBrowser(Browser.CHROME);
 const testFirefox = findTestBrowser(Browser.FIREFOX);
 if (testChrome) mkdirSync(CHROME_PROFILE_DIR, { recursive: true });
@@ -49,6 +100,23 @@ if (testFirefox) mkdirSync(FIREFOX_PROFILE_DIR, { recursive: true });
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
+  vite: () => ({ plugins: [collectBundledPackages] }),
+  hooks: {
+    'build:before': () => bundledFrom.clear(),
+    // Public files are copied after every build step, so all bundled packages are known.
+    // Every package carries Tab-Bat's licence, the terms for name and icon, and the
+    // notices of the bundled code (checked after zipping by scripts/check-package-zip.mjs).
+    'build:publicAssets': (_wxt, files) => {
+      const notices = [...bundledFrom.values()].map(readNotice);
+      for (const file of LICENSE_FILES) {
+        files.push(
+          file === 'THIRD-PARTY-LICENSES.txt'
+            ? { relativeDest: file, contents: thirdPartyLicenses(notices) }
+            : { relativeDest: file, absoluteSrc: resolve(file) },
+        );
+      }
+    },
+  },
   zip: {
     // The sources zip (for addons.mozilla.org) must never carry local files: sample exports
     // and diagnostic logs with real data, the build for the everyday Chrome, test packages,

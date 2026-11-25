@@ -98,6 +98,8 @@ jobs:
       - uses: actions/checkout@v5
       # The image as people build it, started once: it must answer /v1/health.
       - run: docker build -t tab-bat-server server
+      - name: Carries the licences
+        run: docker run --rm --entrypoint sh tab-bat-server -c 'test -s LICENSE && test -s NOTICE && grep -q "Permission is hereby granted" THIRD-PARTY-LICENSES.txt'
       - name: Starts and answers
         run: |
           docker run -d --name tbs -p 8787:8787 -e TAB_BAT_TOKEN="$(openssl rand -base64 32)" tab-bat-server
