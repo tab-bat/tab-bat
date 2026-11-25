@@ -665,8 +665,10 @@ describe('snapshots', () => {
     await a.round([place]);
     expect(a.log).toHaveBeenCalledWith('list-snapshot-error', {
       list: LIST.slice(0, 8),
+      place: 'folder',
       message: 'TypeError',
     });
+    expect(a.sync.placeErrors().get('folder')).toBe('no room');
     expect(prune).not.toHaveBeenCalled();
     // The events stay; another device still gets the list.
     const b = device('B');
@@ -674,6 +676,31 @@ describe('snapshots', () => {
     b.status.set(LIST, 'active');
     await b.round([place]);
     expect(hasTab(b, 'Hotel')).toBe(true);
+  });
+
+  it('a place that fails the snapshot keeps no other place from it, and gets it next round', async () => {
+    const bad = new MemoryStore();
+    const good = new MemoryStore();
+    const badPlace = placeOn(bad, placeId('bad'));
+    const goodPlace = placeOn(good, placeId('good'));
+    const write = badPlace.log.writeSnapshot.bind(badPlace.log);
+    badPlace.log.writeSnapshot = () => Promise.reject(new TypeError('no room'));
+    const prune = vi.spyOn(badPlace.log, 'prune');
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    // The failing place first: the one after it still gets the snapshot.
+    await a.round([badPlace, goodPlace]);
+    const snapshots = (store: MemoryStore) =>
+      [...store.files.keys()].filter((path) => path.includes('/snapshots/'));
+    expect(snapshots(good)).toHaveLength(1);
+    expect(snapshots(bad)).toHaveLength(0);
+    expect(prune).not.toHaveBeenCalled();
+    expect(a.sync.placeErrors().get('bad')).toBe('no room');
+    // Back: the next round brings it, though no snapshot is due by then.
+    badPlace.log.writeSnapshot = write;
+    await a.round([badPlace, goodPlace]);
+    expect(snapshots(bad)).toHaveLength(1);
+    expect(a.sync.placeErrors().has('bad')).toBe(false);
   });
 
   it('tidying up waits only for the devices that read the list, not one without its key', async () => {

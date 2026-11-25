@@ -11,6 +11,7 @@ import {
   push,
   restart,
   snapshotDue,
+  snapshotPlaces,
   WAIT_AT_MOST_MS,
   writeSnapshots,
   type ListRecord,
@@ -499,13 +500,18 @@ const records: Layer = {
         const { applied, events } = exchange(record, tree, clock, pulled);
         if (applied) closeInBrowser(tree, applied.close);
         await push(record, places, plain, events, undefined, skip);
-        if (snapshotDue(record, Date.now()) || world.rng.chance(0.15)) {
-          try {
-            await writeSnapshots(record, places, plain, Date.now());
-            await pruneCovered(SHARED_LIST, places, [...world.members].map(deviceId), plain);
-          } catch {
-            // ignore: a place that is down: snapshots and tidying up wait for the next round.
-          }
+        // As the sync does: each place on its own, in any order (a place that is down may come
+        // first), tidying up only where the snapshot was written.
+        const due = world.rng.chance(0.15) ? places : snapshotPlaces(record, places, Date.now());
+        if (due.length > 0) {
+          const written = await writeSnapshots(
+            record,
+            world.rng.shuffle(due),
+            plain,
+            Date.now(),
+            skip,
+          );
+          await pruneCovered(SHARED_LIST, written, [...world.members].map(deviceId), plain);
         }
       },
       record: () => Promise.resolve(record),

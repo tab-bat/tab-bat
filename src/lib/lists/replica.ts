@@ -51,6 +51,8 @@ export interface ListRecord {
   /** When this device last wrote its snapshot, and how many packs came since. */
   snapshotAt?: number;
   packsSince?: number;
+  /** Places where writing the last snapshot failed: they get it in the next round. */
+  snapshotOwed?: PlaceId[];
   /**
    * Places still to be emptied after a new key: a place not in the round of the
    * change is emptied when it is back, and until then neither read nor written.
@@ -675,30 +677,69 @@ export function snapshotDue(record: ListRecord, now: number): boolean {
   return since > 0 && now - (record.snapshotAt ?? 0) >= SNAPSHOT_EVERY_MS;
 }
 
-/** Writes this device's snapshot into every place. */
-export async function writeSnapshots(
+/**
+ * The places that get this device's snapshot this round: every one when it is due, else
+ * those where writing it failed before (`snapshotOwed`), so that the readers waiting at a
+ * gap there do not wait a day for the next one.
+ */
+export function snapshotPlaces<P extends Place>(
   record: ListRecord,
-  places: readonly Place[],
+  places: readonly P[],
+  now: number,
+): P[] {
+  if (snapshotDue(record, now)) return [...places];
+  const owed = new Set(record.snapshotOwed ?? []);
+  return places.filter((place) => owed.has(place.id));
+}
+
+/**
+ * Writes this device's snapshot into the places given. A place that fails is left out (said
+ * through `onPlaceError`, and noted in `snapshotOwed` for the next round); the others still
+ * get theirs. Gives the places it went into: only there may tidying up follow.
+ */
+export async function writeSnapshots<P extends Place>(
+  record: ListRecord,
+  places: readonly P[],
   seal: Seal,
   now: number,
-): Promise<void> {
+  onPlaceError: (place: PlaceId, error: unknown) => void = (_place, error) => {
+    throw error;
+  },
+): Promise<P[]> {
+  const due = snapshotDue(record, now);
   const events = everything(record);
+  const written: P[] = [];
+  const owed = new Set(record.snapshotOwed ?? []);
   for (const place of places) {
-    const read = record.cursors[place.id] ?? {};
-    const sent = record.sent[place.id] ?? 0;
-    const cursor: LogCursor = {
-      ...read,
-      // Its own packs are in the state up to what it sent, unless some from before this
-      // record are not read yet: then only as far as it read them without a gap.
-      [record.member]: record.ownBefore ? Math.min(sent, read[record.member] ?? 0) : sent,
-    };
-    const head = { v: 1 as const, at: now, member: record.member, cursor };
-    const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
-    const file: SnapshotFile = { ...head, data };
-    await place.log.writeSnapshot(record.listId, record.member, JSON.stringify(file));
+    try {
+      const read = record.cursors[place.id] ?? {};
+      const sent = record.sent[place.id] ?? 0;
+      const cursor: LogCursor = {
+        ...read,
+        // Its own packs are in the state up to what it sent, unless some from before this
+        // record are not read yet: then only as far as it read them without a gap.
+        [record.member]: record.ownBefore ? Math.min(sent, read[record.member] ?? 0) : sent,
+      };
+      const head = { v: 1 as const, at: now, member: record.member, cursor };
+      const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
+      const file: SnapshotFile = { ...head, data };
+      await place.log.writeSnapshot(record.listId, record.member, JSON.stringify(file));
+      written.push(place);
+      owed.delete(place.id);
+    } catch (error) {
+      owed.add(place.id);
+      onPlaceError(place.id, error);
+    }
   }
-  record.snapshotAt = now;
-  record.packsSince = 0;
+  if (owed.size > 0) record.snapshotOwed = [...owed];
+  else delete record.snapshotOwed;
+  // Only a snapshot that was due starts the count again: one written only where it was
+  // owed leaves the other places' snapshots as old as they are.
+  if (due) {
+    record.snapshotAt = now;
+    record.packsSince = 0;
+  }
+  return written;
 }
 
 /**

@@ -45,7 +45,7 @@ import {
   pruneCovered,
   push,
   restart,
-  snapshotDue,
+  snapshotPlaces,
   SNAPSHOT_AFTER_PACKS,
   writeSnapshots,
   type ListRecord,
@@ -889,21 +889,27 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             changed = true;
           }
         }
-        // Now and then the whole state as a snapshot; what all devices have then goes.
-        if (snapshotDue(current, Date.now())) {
-          // Not written: said, and nothing tidied away this round.
-          const written = await writeSnapshots(current, ready, seal, Date.now()).then(
-            () => true,
-            (error: unknown) => {
+        // Now and then the whole state as a snapshot; what all devices have then goes. Each
+        // place on its own: one that fails is said and left out, the others still get the
+        // snapshot, and tidying up follows only where it was written.
+        const snapshotTo = snapshotPlaces(current, ready, Date.now());
+        if (snapshotTo.length > 0) {
+          const written = await writeSnapshots(
+            current,
+            snapshotTo,
+            seal,
+            Date.now(),
+            (place, error) => {
               deps.log('list-snapshot-error', {
                 list: list.id.slice(0, 8),
+                place,
                 message: error instanceof Error ? error.name : 'error',
               });
-              return false;
+              placeError(place, error);
             },
           );
-          if (written) {
-            await pruneCovered(list.id, ready, readersOf(devices, list.id, member), seal);
+          if (written.length > 0) {
+            await pruneCovered(list.id, written, readersOf(devices, list.id, member), seal);
           }
         }
         // Left or deleted meanwhile: its record goes, it is not written back.

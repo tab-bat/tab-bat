@@ -237,6 +237,51 @@ describe('sync round: places, backups and status', () => {
     expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
   });
 
+  it('a backup too large for a place is said; the lists still go there and the backup is due again', async () => {
+    const t = setup({ server: true });
+    const refuse = (store: MemoryStore) => {
+      const put = store.put.bind(store);
+      store.put = (path, text) =>
+        path.includes('backups/')
+          ? Promise.reject(new Error('507 Insufficient Storage'))
+          : put(path, text);
+    };
+    refuse(t.stores.webdav);
+    refuse(t.stores.server);
+    await syncRound(t.deps, settings());
+    expect(t.lists.rounds[0]?.places).toEqual(['local', 'webdav', 'server']);
+    expect(t.status().errors?.webdav).toBe('507 Insufficient Storage');
+    expect(t.status().errors?.server).toBe('507 Insufficient Storage');
+    expect(t.logged).toContain('sync-step-error');
+    // The other place has its backup, and only it counts as backed up.
+    expect(t.backupFiles(t.stores.local)).toHaveLength(1);
+    expect(t.status().places?.local?.lastBackup).toBe(t.clock.now);
+    expect(t.status().places?.webdav?.lastBackup).toBeUndefined();
+    expect(t.status().places?.server?.lastBackup).toBeUndefined();
+  });
+
+  it('join requests or settings that fail keep the place in the list sync', async () => {
+    const t = setup();
+    t.deps.noticeJoinRequests = (store) =>
+      store === t.stores.local ? Promise.reject(new Error('joins broke')) : Promise.resolve();
+    t.deps.syncSettings = (store) =>
+      store === t.stores.webdav ? Promise.reject(new Error('settings broke')) : Promise.resolve();
+    await syncRound(t.deps, settings());
+    expect(t.lists.rounds[0]?.places).toEqual(['local', 'webdav']);
+    expect(t.status().errors).toEqual({ local: 'joins broke', webdav: 'settings broke' });
+  });
+
+  it('a key check that cannot be read leaves the place out of the round', async () => {
+    const t = setup({ server: true });
+    const { key } = await generateKey();
+    t.setKey(key);
+    t.stores.webdav.get = () => Promise.reject(new Error('offline'));
+    t.stores.server.get = () => Promise.reject(new Error('server offline'));
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.lists.rounds[0]?.places).toEqual(['local']);
+    expect(t.status().errors).toEqual({ webdav: 'offline', server: 'server offline' });
+  });
+
   it('packs that wait and places that failed in the lists are said', async () => {
     const t = setup();
     t.lists.setWaiting(['list-1']);
