@@ -2,10 +2,20 @@
 // The interface without a mouse or eyes: Tab from the toolbar reaches a row of the tree
 // (roving tabindex, exactly one row with tabindex 0) and the arrow keys go on from there;
 // the clean-up dialog names each copy of a duplicate and says in visible text what "Keep"
-// does.
+// does; a scroll event that comes late does not close the context menu; small windows keep
+// the setup's buttons in view.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extensionCopy, launch, pageServer, removeTempDirs, settled, tempDir } from './lib.mjs';
+import {
+  extensionCopy,
+  launch,
+  pageServer,
+  removeTempDirs,
+  settled,
+  sleep,
+  tempDir,
+  waitFor,
+} from './lib.mjs';
 
 let pages;
 let s;
@@ -100,6 +110,27 @@ test('the clean-up dialog explains "Keep" and names each copy', { timeout: 60000
   assert.deepEqual(s.errors, []);
 });
 
+test('a late scroll event does not close the context menu; scrolling does', async () => {
+  const menuOpen = () => tree.$('.context-menu').then(Boolean);
+  // Clicking scrolls the row into view first; that scroll event can come after the menu opened.
+  await tree.click('.tree .row', { button: 'right' });
+  await tree.waitForSelector('.context-menu');
+  await tree.evaluate(() => window.dispatchEvent(new Event('scroll')));
+  await sleep(100);
+  assert.ok(await menuOpen(), 'a scroll event without movement leaves the menu open');
+  await tree.evaluate(() => {
+    document.body.style.minHeight = '300vh';
+    window.scrollBy(0, 50);
+  });
+  await waitFor(async () => !(await menuOpen()), { timeout: 3000 });
+  assert.equal(await menuOpen(), false, 'scrolling the list closes the menu');
+  await tree.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.body.style.minHeight = '';
+  });
+  assert.deepEqual(s.errors, []);
+});
+
 test('small windows: nothing to scroll sideways, the setup keeps Next in view', async () => {
   await tree.setViewport({ width: 320, height: 600 });
   const sideways = await tree.evaluate(
@@ -107,8 +138,10 @@ test('small windows: nothing to scroll sideways, the setup keeps Next in view', 
   );
   assert.ok(sideways <= 0, `the tree at 320 px scrolls ${sideways} px sideways`);
 
-  // About a 600x500 window at 150 % zoom.
+  // About a 600x500 window at 150 % zoom, with the setup open (the test browser starts
+  // without it).
   await tree.setViewport({ width: 450, height: 380 });
+  await s.setStorage({ setupPending: true });
   await tree.waitForSelector('.setup footer');
   const steps = await tree.$eval('.setup .step', (e) => Number(/(\d+)\D*$/.exec(e.textContent)[1]));
   for (let step = 1; step < steps; step++) {
