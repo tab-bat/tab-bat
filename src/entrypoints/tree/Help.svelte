@@ -34,6 +34,7 @@
     ['copy', t.help.copyHeading],
     ['safety', t.help.safetyHeading],
     ['bugs', t.help.bugsHeading],
+    ['labs', t.help.labsHeading],
     ['shortcuts', t.help.shortcutsHeading],
   ]);
 
@@ -212,6 +213,9 @@
 
   <h3 id="help-bugs">{t.help.bugsHeading}</h3>
   <p>{t.help.bugsText}</p>
+
+  <h3 id="help-labs">{t.help.labsHeading}</h3>
+  <p>{t.help.labsText}</p>
 
   <h3 id="help-shortcuts">{t.help.shortcutsHeading}</h3>
   <Shortcuts />

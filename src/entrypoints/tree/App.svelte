@@ -2,7 +2,6 @@
   import { freshRequest, helpRequestSetting } from '@/lib/help-links';
   import { freshSearch, searchRequestSetting } from '@/lib/omnibox';
   import { menuKeys } from '@/lib/ui/menu-keys';
-  import { isMac } from '@/lib/platform';
   import { t } from '@/lib/i18n';
   import { hiddenBySections } from '@/lib/tree/sections';
   import { tabsOf } from '@/lib/tree/labels';
@@ -23,6 +22,8 @@
   import StickyWindow from './StickyWindow.svelte';
   import SyncBadge from './SyncBadge.svelte';
   import TreeItem from './TreeItem.svelte';
+  import ListHead from './ListHead.svelte';
+  import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey } from './keyboard';
   import { TreeClient } from './tree-client.svelte';
 
@@ -69,6 +70,7 @@
 
   function onKeydown(event: KeyboardEvent) {
     trackShift(event);
+    releaseScroll();
     // The quick list handles its own keys.
     if (client.quickListOpen) return;
     const typing = (event.target as HTMLElement).closest('input, textarea');
@@ -191,8 +193,6 @@
   }
 
   const allWindowIds = $derived(client.nodes.get(ROOT_ID)?.children ?? []);
-  /** The list head a drag is over. */
-  let listDrop = $state<string | undefined>();
   const isArchived = (id: string) =>
     (client.nodes.get(id) as WindowNode | undefined)?.archivedAt !== undefined;
   const isVisible = (id: string) => !client.filter || client.filter.visible.has(id);
@@ -215,6 +215,20 @@
         )
       : allWindowIds.filter((id) => !isArchived(id)),
   );
+  /** The virtual tree (Settings → Labs); not in the side panel, which shows one window. */
+  const virtual = $derived(client.labs.virtualTree && !client.panel);
+  let treeList = $state<HTMLUListElement | undefined>();
+  /** The parts of the virtual tree: under each list's head, or all. */
+  const rowGroups = $derived(
+    client.showListHeads && !client.panel
+      ? client.shownLists.map((list) => ({
+          listId: list.id,
+          ids: windowIds.filter((id) => (client.nodes.get(id)?.listId ?? 'main') === list.id),
+          collapsed: client.collapsedLists.includes(list.id) && !client.filter,
+        }))
+      : [{ ids: windowIds }],
+  );
+  const rowShown = (id: string) => !client.searchHides(id) && !concealed(id);
   const shownCount = $derived(
     windowIds.filter((id) => !client.searchHides(id) && !concealed(id)).length,
   );
@@ -265,6 +279,34 @@
   searchRequestSetting.watch(showRequestedSearch);
 
   /**
+   * Selecting text in a part that stays in place over the list (the toolbar with its
+   * overview, a notice): Chrome scrolls the page while the pointer of a text selection is
+   * near the top or bottom edge, and these parts sit at the edges, so the list ran away to
+   * its top. While such a selection is being made, the list keeps its place; also while
+   * the selected text is dragged (the browser cancels the pointer then and ends with
+   * `dragend`). The wheel, a key or a new press lets go.
+   */
+  let heldScroll: number | undefined;
+
+  function holdScrollFrom(event: PointerEvent) {
+    const target = event.target as Element | null;
+    // Only in those parts: a press on the scrollbar (its target is the page) must scroll.
+    const selectsText =
+      event.button === 0 &&
+      target?.closest('.top, .notice') &&
+      !target.closest('input, textarea, button, a, select, summary, dialog, [role="menu"]');
+    heldScroll = selectsText ? window.scrollY : undefined;
+  }
+
+  function releaseScroll() {
+    heldScroll = undefined;
+  }
+
+  function keepHeldScroll() {
+    if (heldScroll !== undefined && window.scrollY !== heldScroll) window.scrollTo(0, heldScroll);
+  }
+
+  /**
    * A link or file dropped beside the rows would take the whole page to it: the
    * browser's default. Rows that take the drop have handled it already.
    */
@@ -280,10 +322,18 @@
   onkeydown={onKeydown}
   onclick={closeCollapseMenu}
   onkeyup={trackShift}
-  onblur={() => (shiftHeld = false)}
+  onblur={() => {
+    shiftHeld = false;
+    releaseScroll();
+  }}
   onpaste={onPaste}
   ondragover={keepPage}
   ondrop={keepPage}
+  onpointerdowncapture={holdScrollFrom}
+  onpointerup={releaseScroll}
+  ondragend={releaseScroll}
+  onwheel={releaseScroll}
+  onscroll={keepHeldScroll}
 />
 
 <div class="top" bind:clientHeight={topHeight}>
@@ -490,12 +540,13 @@
 <main
   bind:this={main}
   class:shift-held={shiftHeld}
+  class:skip-offscreen={client.labs.skipOffscreen}
   onpointerdown={onMainPointerDown}
   onpointermove={onMainPointerMove}
   onpointerup={onMainPointerUp}
   onpointercancel={onMainPointerUp}
 >
-  {#if !client.loaded}
+  {#if !client.loaded || !client.labsKnown}
     <p class="hint">{t.tree.connecting}</p>
   {:else}
     {#if client.filter && client.filter.tabCount === 0}
@@ -505,7 +556,9 @@
     {/if}
     <!-- Always in the page: a search that finds nothing only hides the entries. -->
     <ul
+      bind:this={treeList}
       class="tree"
+      class:virtual
       role="tree"
       aria-label={t.tree.treeLabel}
       aria-multiselectable="true"
@@ -521,58 +574,24 @@
         if (rowId !== undefined && client.focusId !== rowId) client.focusId = rowId;
       }}
     >
-      {#if client.showListHeads && !client.panel}
+      {#if virtual && treeList}
+        <!-- An experiment (Settings → Labs): only the rows near the view are in the page. -->
+        <VirtualTree {client} list={treeList} groups={rowGroups} shown={rowShown} />
+      {:else if virtual}
+        <!-- The list element comes first; the rows follow at once. -->
+      {:else if client.showListHeads && !client.panel}
         <!-- Several lists in the tree: each under its head. -->
         {#each client.shownLists as list (list.id)}
           {@const ids = windowIds.filter(
             (id) => (client.nodes.get(id)?.listId ?? 'main') === list.id,
           )}
           {@const collapsed = client.collapsedLists.includes(list.id) && !client.filter}
-          <li
-            class="list-head"
-            role="presentation"
-            class:drop={listDrop === list.id}
-            ondragover={(event) => {
-              if (client.dragIds.length === 0) return;
-              event.preventDefault();
-              listDrop = list.id;
-            }}
-            ondragleave={() => (listDrop = undefined)}
-            oncontextmenu={(event) => {
-              event.preventDefault();
-              client.contextMenu = {
-                nodeId: '',
-                listId: list.id,
-                x: event.clientX,
-                y: event.clientY,
-              };
-            }}
-            ondrop={(event) => {
-              event.preventDefault();
-              listDrop = undefined;
-              // Ctrl (⌥ on a Mac) copies, as on rows.
-              client.moveToList(client.dragIds, list.id, isMac ? event.altKey : event.ctrlKey);
-            }}
-          >
-            <button
-              type="button"
-              class="list-toggle"
-              class:collapsed
-              aria-expanded={!collapsed}
-              onclick={() => client.toggleList(list.id)}
-            >
-              <Icon name="chevron" />
-              <span class="list-name">{client.listLabel(list)}</span>
-              {#if client.privacyOf(list.id)}
-                <span class="list-private" title={client.privacyOf(list.id)}
-                  ><Icon name="private" /></span
-                >
-              {/if}
-              <span class="count"
-                >{t.tree.listCount(ids.filter((id) => !isArchived(id)).length)}</span
-              >
-            </button>
-          </li>
+          <ListHead
+            {client}
+            {list}
+            {collapsed}
+            count={ids.filter((id) => !isArchived(id)).length}
+          />
           <!-- Collapsed: hidden, but kept in the page, so that opening it again is instant. -->
           {#each ids as id (id)}
             <TreeItem {client} {id} concealed={collapsed || concealed(id)} />
@@ -921,58 +940,5 @@
 
   .open-tree:hover {
     background: var(--row-hover);
-  }
-
-  /* A list's head: like a section heading, a bit stronger. */
-  .list-head {
-    list-style: none;
-    margin-top: 0.5rem;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .list-head:first-child {
-    margin-top: 0;
-  }
-
-  .list-head.drop {
-    background: var(--row-hover);
-  }
-
-  /* A private list or the private windows. */
-  .list-private {
-    display: grid;
-    flex: none;
-    place-items: center;
-    color: var(--text-muted);
-  }
-
-  .list-toggle {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    width: 100%;
-    padding: 0.3rem 0.4rem;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-weight: 600;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  /* Only the chevron turns, not the icon of a private list. */
-  .list-toggle > :global(svg) {
-    transform: rotate(90deg);
-  }
-
-  .list-toggle.collapsed > :global(svg) {
-    transform: none;
-  }
-
-  .list-toggle .count {
-    margin-left: auto;
-    font-weight: normal;
-    color: var(--text-muted);
   }
 </style>

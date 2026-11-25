@@ -70,3 +70,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0064 | [Undo steps outlast the background sleeping](0064-undo-steps-outlast-the-background-sleeping.md)                                       |
 | 0066 | [A pack number taken by another pack: sent again under new numbers](0066-a-taken-pack-number-is-sent-again-under-new-numbers.md)       |
 | 0067 | [Entries from another device deeper than the bound are lifted](0067-synced-entries-deeper-than-the-bound-are-lifted.md)                |
+| 0069 | [Labs: experiments the user switches on, until they graduate or go](0069-labs-for-experiments.md)                                      |

@@ -34,6 +34,8 @@
   }
 
   function findWindow(): string | undefined {
+    const virtual = document.querySelector('main ul.tree.virtual');
+    if (virtual) return findInVirtual(virtual);
     for (const item of document.querySelectorAll<HTMLElement>('main li.window-item')) {
       const box = item.getBoundingClientRect();
       // In list order: once a window starts below the edge, so do all after it.
@@ -41,6 +43,35 @@
       if (box.bottom <= top + HEIGHT) continue;
       const row = item.querySelector<HTMLElement>(':scope > .row');
       if (row && row.getBoundingClientRect().bottom <= top) return row.dataset.id;
+    }
+    return undefined;
+  }
+
+  /**
+   * In the virtual tree (Settings → Labs) each row is an item of its own: the window of the
+   * row just below the head, if that window's own row is above the edge (or not drawn,
+   * which there means far above). Where a gap is at the edge, the rows for it are about to
+   * be drawn: it looks again in the next frame, a few times at most.
+   */
+  let gapTries = 0;
+
+  function findInVirtual(virtual: Element): string | undefined {
+    const edge = top + HEIGHT;
+    for (const item of virtual.querySelectorAll<HTMLElement>(':scope > li')) {
+      const box = item.getBoundingClientRect();
+      if (box.bottom <= edge) continue;
+      if (box.top >= edge) return undefined;
+      if (!item.classList.contains('flat')) {
+        if (gapTries++ < 10) requestAnimationFrame(update);
+        return windowId;
+      }
+      gapTries = 0;
+      const id = item.dataset.window;
+      if (id === undefined) return undefined;
+      const windowRow = virtual.querySelector<HTMLElement>(
+        `:scope > li.flat > .row[data-id="${CSS.escape(id)}"]`,
+      );
+      return !windowRow || windowRow.getBoundingClientRect().bottom <= top ? id : undefined;
     }
     return undefined;
   }

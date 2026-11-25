@@ -18,6 +18,7 @@ export const HELP_PARTS = [
   'copy',
   'safety',
   'bugs',
+  'labs',
   'shortcuts',
 ] as const;
 export type HelpPart = (typeof HELP_PARTS)[number];
@@ -34,6 +35,7 @@ export const HELP_FOR_SECTION: Record<string, HelpPart> = {
   sync: 'lists',
   device: 'lists',
   shortcuts: 'shortcuts',
+  labs: 'labs',
 };
 
 /** A request to show the help at a part; `at` tells a new request from an old one. */

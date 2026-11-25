@@ -58,7 +58,10 @@
     serverSetting,
     syncSetting,
     syncTargets,
+    editValue,
+    labsSetting,
   } from '@/lib/settings';
+  import { LAB_IDS, LABS, labsOf, withLab, type LabId } from '@/lib/labs';
   import { neededOrigins } from '@/lib/permissions';
   import { protection } from '@/lib/protection';
   import {
@@ -365,6 +368,16 @@
     delete next[editedPreset.id as keyof CustomColors];
     customColors = next;
     void save(customColorsSetting.setValue(next));
+  }
+
+  // Labs: experiments, each on or off on this device.
+  let labs = $state(labsOf(undefined));
+  void labsSetting.getValue().then((value) => (labs = labsOf(value)));
+  labsSetting.watch((value) => (labs = labsOf(value)));
+
+  function setLab(id: LabId, on: boolean) {
+    labs = { ...labs, [id]: on };
+    void save(editValue(labsSetting, (now) => withLab(now, id, on)).then(() => undefined));
   }
 
   async function save(write: Promise<void>) {
@@ -971,6 +984,23 @@
       {#if clearStatus}
         <p class="hint status" role="status">{clearStatus}</p>
       {/if}
+    </Section>
+    <!-- Last on the page: experiments, see decision 0069. -->
+    <Section id="labs" title={t.options.labs}>
+      <p class="intro">{t.options.labsIntro}</p>
+      {#each LAB_IDS as id (id)}
+        <label>
+          <input
+            type="checkbox"
+            checked={labs[id]}
+            onchange={(event) => setLab(id, event.currentTarget.checked)}
+          />
+          {t.options.labsNames[id]}
+          <span class="hint"
+            >{t.options.labsHints[id]}{LABS[id].default ? ` ${t.options.labsOnAtFirst}` : ''}</span
+          >
+        </label>
+      {/each}
     </Section>
   {/if}
 </main>
