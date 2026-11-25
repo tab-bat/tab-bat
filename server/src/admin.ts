@@ -63,21 +63,27 @@ export function stats(store: Store): Stats {
 }
 
 /**
- * A list with everything of it: description, events, requests to join. Devices that still
- * have the list write it again at their next sync; for good, delete it in Tab-Bat.
+ * A list with everything of it: description, events, requests to join, and the files older
+ * versions kept under `rooms/`, all at once. Devices that still have the list write it again
+ * at their next sync; for good, delete it in Tab-Bat.
  */
 export function deleteList(store: Store, id: string): { events: number } {
-  const events = store.deleteEvents(id);
-  store.delete(`lists/${id}`);
-  return { events };
+  return store.transaction(() => {
+    const events = store.deleteEvents(id);
+    store.delete(`lists/${id}`);
+    store.delete(`rooms/${id}`);
+    return { events };
+  });
 }
 
 /** A device's note and its backups; its part of the lists stays (it is the lists' content). */
 export function deleteDevice(store: Store, id: string): { backups: number } {
-  const backups = store.files(`backups/${id}/`).length;
-  store.delete(`devices/${id}.json`);
-  store.delete(`backups/${id}`);
-  return { backups };
+  return store.transaction(() => {
+    const backups = store.files(`backups/${id}/`).length;
+    store.delete(`devices/${id}.json`);
+    store.delete(`backups/${id}`);
+    return { backups };
+  });
 }
 
 function sum(values: number[]): number {

@@ -78,7 +78,8 @@ export const ROUTES = [
     name: 'move',
     method: 'POST',
     path: /^\/v1\/move$/,
-    about: '{from, to}: moves a folder within its root (409 if `to` is taken)',
+    about:
+      '{from, to}: moves a file or folder within its root (404 if `from` is not there, 409 if `to` is taken)',
   },
   {
     name: 'postEvents',
@@ -91,7 +92,7 @@ export const ROUTES = [
     method: 'GET',
     path: /^\/v1\/rooms\/([\w-]{1,64})\/events$/,
     about:
-      '?after=n → {events: [{pos, member, seq, data}], last}; a page ends at pageEvents, or once its data pass pageBytes',
+      '?after=n → {events: [{pos, member, seq, data}], last, db}; db: the database id; a page ends at pageEvents, or once its data pass pageBytes',
   },
   {
     name: 'pruneEvents',
@@ -319,6 +320,8 @@ export function createTabBatServer(
       ) {
         return send(response, 400, { error: 'path' });
       }
+      // Nothing there is said, not answered as moved: the installation then knows.
+      if (!store.exists(from)) return send(response, 404, { error: 'missing' });
       if (store.exists(to)) return send(response, 409, { error: 'taken' });
       store.move(from, to);
       send(response, 200, { ok: true });
@@ -339,7 +342,8 @@ export function createTabBatServer(
       const room = params[0]!;
       const after = Number(url.searchParams.get('after') ?? 0);
       const events = store.events(room, Number.isSafeInteger(after) ? after : 0, PAGE, maxBody);
-      send(response, 200, { events, last: store.lastPos(room) });
+      // `db`: positions of another database (made anew, restored) are not these.
+      send(response, 200, { events, last: store.lastPos(room), db: store.id });
     },
 
     pruneEvents: async ({ params, request, response }) => {
@@ -557,12 +561,22 @@ function read(request: IncomingMessage, limit: number): Promise<string> {
         chunks.push(chunk);
       }
     });
-    request.on('end', () => done(Buffer.concat(chunks).toString('utf8')));
+    request.on('end', () => {
+      // Not UTF-8: refused, rather than stored with replacement characters in it.
+      try {
+        done(UTF8.decode(Buffer.concat(chunks)));
+      } catch {
+        // ignore: not UTF-8: the request is refused with a 400.
+        fail(new Refused(400, 'utf-8'));
+      }
+    });
     // Ended before its end (the client went away): nobody reads the answer.
     request.on('close', () => fail(new Refused(400, 'aborted')));
     request.on('error', fail);
   });
 }
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 /** The body as a JSON object; anything else is a 400. */
 async function json(request: IncomingMessage, limit: number): Promise<Record<string, unknown>> {

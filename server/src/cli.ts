@@ -27,7 +27,7 @@ async function confirm(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await rl.question(`${question} [y/N] `);
   rl.close();
-  return /^(j|ja|y|yes)$/i.test(answer.trim());
+  return /^(y|yes)$/i.test(answer.trim());
 }
 
 function usage(): never {

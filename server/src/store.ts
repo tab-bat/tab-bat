@@ -6,10 +6,12 @@
  * - blobs: small files by path (list descriptions, key checks, requests to join, snapshots)
  * - events: the changes of the lists, in the order they arrived (`pos`); each installation
  *   numbers its own (`seq`), so that sending twice stores once
+ * - meta: the database's own id, made with it; positions count from the start in a new one
  *
  * A list is a "room" in the protocol and in the table (`room`): the name of the column and
  * of the server's paths stays, so that existing data files and installations keep working.
  */
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 /** The highest number of an event a member may use; beyond it is a broken client. */
@@ -34,11 +36,16 @@ export interface StoredEvent {
 
 export class Store {
   private readonly db: DatabaseSync;
+  /**
+   * This database's id, random, made with it. Positions (`pos`) count from the start in a new
+   * or restored one; by a changed id an installation knows to read from the start again.
+   */
+  readonly id: string;
 
   constructor(file: string) {
     try {
       this.db = new DatabaseSync(file);
-      this.setUp();
+      this.id = this.setUp();
     } catch (error) {
       throw new StoreError(
         `The file ${file} cannot be opened as a database ` +
@@ -48,7 +55,7 @@ export class Store {
     }
   }
 
-  private setUp(): void {
+  private setUp(): string {
     // FULL: an event the server confirmed is on the disk, also after a power cut.
     // busy_timeout: the command line and the server may write at the same time.
     // case_sensitive_like: folders are found by `LIKE 'folder/%'`, which otherwise ignores the
@@ -73,7 +80,28 @@ export class Store {
         UNIQUE (room, member, seq)
       );
       CREATE INDEX IF NOT EXISTS events_room ON events (room, pos);
+      CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
+    this.db
+      .prepare("INSERT INTO meta (name, value) VALUES ('id', ?) ON CONFLICT (name) DO NOTHING")
+      .run(randomUUID());
+    const row = this.db.prepare("SELECT value FROM meta WHERE name = 'id'").get() as {
+      value: string;
+    };
+    return row.value;
+  }
+
+  /** Runs `work` as one transaction: all of it is stored, or nothing. */
+  transaction<T>(work: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = work();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   close(): void {
@@ -172,14 +200,9 @@ export class Store {
       'INSERT INTO events (room, member, seq, data, created) VALUES (?, ?, ?, ?, ?) ' +
         'ON CONFLICT (room, member, seq) DO NOTHING',
     );
-    this.db.exec('BEGIN');
-    try {
+    this.transaction(() => {
       for (const { seq, data } of batch) insert.run(room, member, seq, data, Date.now());
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
     return this.lastPos(room);
   }
 
@@ -218,27 +241,30 @@ export class Store {
    * with the old key).
    */
   deleteRoom(room: string): void {
-    this.db.prepare('DELETE FROM events WHERE room = ?').run(room);
-    this.delete(`rooms/${room}`);
-    this.delete(`lists/${room}/snapshots`);
+    // At once: stopped halfway, snapshots would be left without the events they cover.
+    this.transaction(() => {
+      this.db.prepare('DELETE FROM events WHERE room = ?').run(room);
+      this.delete(`rooms/${room}`);
+      this.delete(`lists/${room}/snapshots`);
+    });
   }
 
   // --- Looking after it -----------------------------------------------------------
 
-  /** Files below a folder (or all), with their size, for the overview. */
+  /** Files below a folder (or all), with their size in bytes, for the overview. */
   files(prefix = ''): { path: string; size: number; modified: number }[] {
     return this.db
       .prepare(
-        'SELECT path, length(data) AS size, modified FROM blobs WHERE path LIKE ? ESCAPE ? ORDER BY path',
+        'SELECT path, length(CAST(data AS BLOB)) AS size, modified FROM blobs WHERE path LIKE ? ESCAPE ? ORDER BY path',
       )
       .all(`${escapeLike(prefix)}%`, '\\') as { path: string; size: number; modified: number }[];
   }
 
-  /** Per room (a list since 0.35): how many events, how big, the last one. */
+  /** Per room (a list since 0.35): how many events, how big in bytes, the last one. */
   eventRooms(): { room: string; count: number; size: number; last: number }[] {
     return this.db
       .prepare(
-        'SELECT room, count(*) AS count, sum(length(data)) AS size, max(created) AS last FROM events GROUP BY room ORDER BY room',
+        'SELECT room, count(*) AS count, sum(length(CAST(data AS BLOB))) AS size, max(created) AS last FROM events GROUP BY room ORDER BY room',
       )
       .all() as { room: string; count: number; size: number; last: number }[];
   }
