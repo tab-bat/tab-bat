@@ -1,3 +1,4 @@
+import type { ChangeWarning } from '../../portable-settings';
 import { defineMessages } from '../define';
 
 const plural = (count: number, one: string, many: string) =>
@@ -541,7 +542,16 @@ export default defineMessages({
     transferNoChanges: 'The settings are the same as here.',
     transferChanges: (count: number) =>
       count === 1 ? '1 setting changes:' : `${count} settings change:`,
-    transferLoses: 'smaller: what is beyond it is deleted',
+    transferWarnings: {
+      loses: 'smaller: what is beyond it is deleted',
+      'asks-less': 'no question any more before this',
+      'cleans-up-sooner': 'suggests deleting saved tabs sooner',
+      'reads-pages': 'keeps the text of pages for the search',
+    } as Record<ChangeWarning, string>,
+    transferReplacesAccess: (where: string | undefined) =>
+      where
+        ? `This device then stops syncing with ${where} and uses the storage location and key from the file instead.`
+        : 'The key of this device is then replaced by the one from the file.',
     transferHasAccess: 'It contains the access to the storage locations. Enter its password:',
     transferApply: 'Take over',
     transferApplied: 'Taken over.',
@@ -1114,7 +1124,16 @@ export default defineMessages({
     transferNoChanges: 'Die Einstellungen sind dieselben wie hier.',
     transferChanges: (count: number) =>
       count === 1 ? '1 Einstellung ändert sich:' : `${count} Einstellungen ändern sich:`,
-    transferLoses: 'kleiner: was darüber hinausgeht, wird gelöscht',
+    transferWarnings: {
+      loses: 'kleiner: was darüber hinausgeht, wird gelöscht',
+      'asks-less': 'fragt vorher nicht mehr nach',
+      'cleans-up-sooner': 'schlägt früher vor, gespeicherte Tabs zu löschen',
+      'reads-pages': 'speichert den Text der Seiten für die Suche',
+    },
+    transferReplacesAccess: (where: string | undefined) =>
+      where
+        ? `Dieses Gerät gleicht dann nicht mehr mit ${where} ab, sondern mit dem Speicherort und Schlüssel aus der Datei.`
+        : 'Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt.',
     transferHasAccess: 'Darin ist der Zugang zu den Speicherorten. Gib sein Passwort ein:',
     transferApply: 'Übernehmen',
     transferApplied: 'Übernommen.',

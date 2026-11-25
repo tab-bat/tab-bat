@@ -12,7 +12,7 @@ import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
-import { canOpenPrivately, ignoreGone } from './browser-io';
+import { canOpenPrivately, gone, ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 
@@ -199,11 +199,20 @@ export function createPrivateWindowsController(
       );
   }
 
+  /**
+   * Closes a private tab, a private window, or all private windows. A view names the id; one
+   * that is not of a private window is left alone, so that a mistake in a view never closes
+   * a normal window or tab.
+   */
   async function closePrivate(windowId?: number, tabId?: number): Promise<void> {
+    await idsLoaded;
     if (tabId !== undefined) {
+      const tab = await gone(browser.tabs.get(tabId));
+      if (!isPrivate(tab?.windowId)) return;
       state.quietTabs.add(tabId);
       return ignoreGone(browser.tabs.remove(tabId));
     }
+    if (windowId !== undefined && !isPrivate(windowId)) return;
     const ids = windowId !== undefined ? [windowId] : [...privateWindowIds];
     await Promise.all(ids.map((id) => ignoreGone(browser.windows.remove(id))));
   }

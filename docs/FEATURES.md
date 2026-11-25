@@ -399,7 +399,7 @@ Settings → Backup → "Also into the download folder": never (default), daily 
 
 ### Bookmarks
 
-⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported. Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
+⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported, nor tabs whose address would run code (`javascript:` and the like). Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
 
 ### Settings file and setup code
 
@@ -407,7 +407,7 @@ Settings → "Take settings along (advanced)":
 
 - **Sync automatically**: through the browser's own sync (Chrome to Chrome, Firefox to Firefox) or through Tab-Bat's storage locations (also between Chrome and Firefox), per section of the settings. Per setting, the one changed last wins. Passwords and keys never go through the browser's sync.
 - **As a file or setup code** (TBS-…): all settings, optionally with the access to the storage locations (address, login, key) encrypted with a password of at least 8 characters.
-- **Take over from another device**: from a file or a setup code, with a preview of what changes.
+- **Take over from another device**: from a file or a setup code, with a preview of what changes; changes that delete something, drop a question, suggest deleting sooner or keep the text of pages are marked, and taking over the access says which storage location and key of this device it replaces.
 - Nothing about this device goes along (window positions, device name).
 - "Reset settings" sets chosen sections back to the defaults; lists, storage locations and window positions stay.
 

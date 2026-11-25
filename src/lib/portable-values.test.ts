@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { applyIncomingSettings, settingsTimes } from './background/settings-sync';
 import {
-  loses,
+  changeWarning,
   parseSettingsFile,
   pickPortable,
   portableKeys,
@@ -91,12 +91,27 @@ describe('portable settings only with values that fit', () => {
   });
 
   it('says when taking over throws something away', () => {
-    expect(loses('archiveSize', 50, 0)).toBe(true);
-    expect(loses('archiveSize', -1, 1000)).toBe(true);
-    expect(loses('archiveSize', 50, -1)).toBe(false);
-    expect(loses('backupsKept', 20, 5)).toBe(true);
-    expect(loses('backupsKept', 5, 20)).toBe(false);
-    expect(loses('theme', 'a', 'b')).toBe(false);
+    expect(changeWarning('archiveSize', 50, 0)).toBe('loses');
+    expect(changeWarning('archiveSize', -1, 1000)).toBe('loses');
+    expect(changeWarning('archiveSize', 50, -1)).toBeUndefined();
+    expect(changeWarning('backupsKept', 20, 5)).toBe('loses');
+    expect(changeWarning('backupsKept', 5, 20)).toBeUndefined();
+    expect(changeWarning('theme', 'a', 'b')).toBeUndefined();
+  });
+
+  it('says when taking over drops a question, suggests deleting sooner or reads pages', () => {
+    expect(changeWarning('privateClose', 'ask', 'discard')).toBe('asks-less');
+    expect(changeWarning('privateClose', 'discard', 'ask')).toBeUndefined();
+    expect(changeWarning('openWarningTabs', 15, 0)).toBe('asks-less');
+    expect(changeWarning('openWarningTabs', 15, 30)).toBeUndefined();
+    expect(changeWarning('openWarningTabs', 0, 0)).toBeUndefined();
+    expect(changeWarning('cleanupInterval', 0, 7)).toBe('cleans-up-sooner');
+    expect(changeWarning('cleanupInterval', 30, 7)).toBeUndefined();
+    expect(changeWarning('cleanupInterval', 30, 0)).toBeUndefined();
+    expect(changeWarning('cleanupAge', 365, 90)).toBe('cleans-up-sooner');
+    expect(changeWarning('cleanupAge', 90, 365)).toBeUndefined();
+    expect(changeWarning('searchPageText', false, true)).toBe('reads-pages');
+    expect(changeWarning('searchPageText', true, false)).toBeUndefined();
   });
 });
 
