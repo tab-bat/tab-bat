@@ -58,3 +58,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0052 | [One writer for an entry's list](0052-one-writer-for-an-entrys-list.md)                                                                |
 | 0053 | [A list deletion that has begun completes, also after a stop](0053-a-begun-list-deletion-completes.md)                                 |
 | 0054 | [What a check at the boundary covers](0054-what-a-check-at-the-boundary-covers.md)                                                     |
+| 0055 | [The server reports its limits and its database; pages end by bytes](0055-server-reports-its-limits.md)                                |
