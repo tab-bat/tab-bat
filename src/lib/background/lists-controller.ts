@@ -510,8 +510,19 @@ export class ListsController {
     if (this.lists.length <= 1) throw new Error(t.background.lastList);
     // Kept sealed in the backup, for whoever has the key.
     await this.deps.commit.backup({ pinned: true });
+    // Forgotten before the list goes: without it no round can send the list as deleted.
+    const key = await this.keys.loadListKey(listId);
     await this.keys.clearListKey(listId);
-    await this.deleteList(listId);
+    try {
+      await this.deleteList(listId);
+    } catch (error) {
+      // Not begun (its backup or first write failed): the list stays as it was, with its
+      // key, so that it still syncs and goes into backups. Begun: it completes (0053).
+      if (key && !this.deleting.has(listId) && this.lists.some((l) => l.id === listId)) {
+        await this.keys.saveListKey(listId, key);
+      }
+      throw error;
+    }
     await this.records.forget(listId);
     this.log('list-left', { list: listId });
   }

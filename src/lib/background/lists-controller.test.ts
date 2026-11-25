@@ -533,6 +533,33 @@ describe('lists controller: undo after leaving a private list', () => {
     { id: SECRET, name: 'Secret', private: true, archiveSize: 50 },
   ];
 
+  it('a leave whose deletion fails keeps the key: the list still syncs and is backed up', async () => {
+    const t = await setup(lists);
+    const key = (await generateKey()).key;
+    await t.keys.saveListKey(SECRET, key);
+    await t.step(async () => addWindow(t.sync().tree, 'saved', SECRET, null));
+    // The backup before leaving is stored; the one of the deletion fails.
+    const backup = t.commit.backup.bind(t.commit);
+    vi.spyOn(t.commit, 'backup')
+      .mockImplementationOnce((options) => backup(options))
+      .mockRejectedValueOnce(new Error('no space'));
+    await expect(t.step(() => t.ctl.leaveList(SECRET))).rejects.toThrow('no space');
+    expect(t.ctl.lists.map((l) => l.id)).toContain(SECRET);
+    expect(await t.keys.loadListKey(SECRET)).toBeDefined();
+    // Its backups still hold the list, sealed.
+    expect((await t.ctl.backupData()).sealed?.map((s) => s.listId)).toContain(SECRET);
+  });
+
+  it('a leave whose deletion began completes without the key', async () => {
+    const t = await setup(lists);
+    await t.keys.saveListKey(SECRET, (await generateKey()).key);
+    await t.step(async () => addWindow(t.sync().tree, 'saved', SECRET, null));
+    t.values.failLists = true;
+    await expect(t.step(() => t.ctl.leaveList(SECRET))).rejects.toThrow('quota');
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(await t.keys.loadListKey(SECRET)).toBeUndefined();
+  });
+
   it('forgets the steps, so that undo brings nothing of the list into another one', async () => {
     const t = await setup(lists);
     await t.keys.saveListKey(SECRET, (await generateKey()).key);
