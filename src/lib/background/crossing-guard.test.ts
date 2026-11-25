@@ -124,9 +124,10 @@ describe('the paths that may cross between private and normal', () => {
   });
 });
 
-describe('every other change that would cross is put back', () => {
+describe('undo keeps an entry in the list it is in now', () => {
   // An older step taken back after a window went into a private list: the window stays
-  // in the private list; only what the step changed comes back.
+  // in the private list; only what the step changed comes back. Undo itself keeps it there:
+  // the guard has nothing to refuse.
   it('undo of a step from before "take the open windows" into a private list', async () => {
     const t = await testBackground({ lists: LISTS });
     const w = await openWindow(t, 1, [10]);
@@ -134,14 +135,70 @@ describe('every other change that would cross is put back', () => {
     await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
     await t.settle();
     expect(listNow(t, w)).toBe(VAULT);
+    // A tab opened after the window went into the private list.
+    t.events.tabCreated(t.browserModel.addTab(1, 11, 'https://example.com/after'));
+    await t.settle();
 
     await t.fromView({ type: 'undo' });
     const node = t.state.sync.tree.get(w);
     expect(node?.type === 'window' && [node.name, node.listId]).toEqual([undefined, VAULT]);
+    for (const tab of t.state.sync.tree.descendantsOf(w)) expect(listNow(t, tab.id)).toBe(VAULT);
+    expect(t.state.sync.tree.descendantsOf(w)).toHaveLength(2);
     expect((await t.store.loadNodes()).find((n) => n.id === w)?.listId).toBe(VAULT);
-    expect(refused(t)).toEqual([{ kind: 'crossing-refused', data: { kind: 'undo' } }]);
+    expect(refused(t)).toEqual([]);
   });
 
+  it('undo of a step from before "take the open windows" into another normal list', async () => {
+    const WORK = listId('work');
+    const t = await testBackground({
+      lists: [...LISTS, { id: WORK, name: 'Work', archiveSize: 50 }],
+    });
+    const w = await openWindow(t, 1, [10]);
+    await t.fromView({ type: 'rename', nodeId: w, name: 'Renamed' });
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: WORK });
+    await t.settle();
+    await t.fromView({ type: 'undo' });
+    const node = t.state.sync.tree.get(w);
+    expect(node?.type === 'window' && [node.name, node.listId]).toEqual([undefined, WORK]);
+  });
+
+  it('a deleted tab whose window went into another list since comes back in its own list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const w = await openWindow(t, 1, [10]);
+    await savedWindow(t, 'm', MAIN_LIST);
+    // A saved tab of the open window, deleted.
+    await t.fromView({ type: 'copy', nodeId: 'm-tab', targetId: w, position: 'inside' });
+    const copy = t.state.sync.tree
+      .descendantsOf(w)
+      .find((n) => n.type === 'tab' && n.chromeTabId === null)!;
+    await t.fromView({ type: 'delete', nodeId: copy.id });
+    expect(t.state.sync.tree.get(copy.id)).toBeUndefined();
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
+    await t.settle();
+    expect(listNow(t, w)).toBe(VAULT);
+
+    await t.fromView({ type: 'undo' });
+    expect(t.state.sync.tree.get(copy.id)).toBeDefined();
+    expect(listNow(t, copy.id)).toBe(MAIN_LIST);
+    expect(listNow(t, w)).toBe(VAULT);
+    expect(refused(t)).toEqual([]);
+  });
+
+  it("the step's own move between lists is still taken back", async () => {
+    const WORK = listId('work');
+    const t = await testBackground({
+      lists: [...LISTS, { id: WORK, name: 'Work', archiveSize: 50 }],
+    });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: WORK });
+    await t.fromView({ type: 'undo' });
+    expect(listNow(t, 'w')).toBe(MAIN_LIST);
+    await t.fromView({ type: 'redo' });
+    expect(listNow(t, 'w')).toBe(WORK);
+  });
+});
+
+describe('every other change that would cross is put back', () => {
   it("a change of an entry's list from elsewhere (as the sync makes it)", async () => {
     const t = await testBackground({ lists: LISTS });
     await savedWindow(t, 'v', VAULT);

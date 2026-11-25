@@ -6,7 +6,7 @@ import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
 import { groupLists, listOf, listTop, settleLists } from './lists';
-import { listPrivacy, type ListPrivacy } from './private-list';
+import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import {
@@ -283,11 +283,16 @@ export class TreeSync {
    * Undoes a step by putting back the nodes as they were before it (see
    * `TreeChanges.previous`). Tabs and windows that are no longer open in the browser come
    * back as saved nodes; the caller can open them again. `lists`: the list each node was in
-   * (see `TreeChanges.lists`), so that nothing lands in another list.
+   * (see `TreeChanges.lists`), so that nothing lands in another list. `listsAfter`: the list
+   * each node was in right after the step: an entry whose list changed since, by something
+   * that was not this step (a list taken over the open windows, the confirmed move), stays
+   * in the list it is in now; undo changes an entry's list only to take back the step's own
+   * move.
    */
   undo(
     previous: Map<NodeId, TreeNode | null>,
     lists: ReadonlyMap<NodeId, ListId> = new Map(),
+    listsAfter: ReadonlyMap<NodeId, ListId> = new Map(),
   ): void {
     /** The browser id a node is linked to, as `tab:12`, or undefined. */
     const browserKey = (node: TreeNode | null | undefined): string | undefined => {
@@ -355,8 +360,44 @@ export class TreeSync {
         adjusted.set(id, node);
       }
     }
+    // The list each entry has to be in after the undo, and where those there now are.
+    const wanted = new Map<NodeId, ListId>();
+    const before = new Map<NodeId, TreeNode | null>();
+    for (const [id, node] of adjusted) {
+      const then = lists.get(id);
+      const current = this.tree.get(id);
+      before.set(id, current ?? null);
+      if (node === null) continue;
+      if (!current) {
+        if (then !== undefined) wanted.set(id, then);
+        continue;
+      }
+      const now = listOf(this.tree.map, id);
+      const after = listsAfter.get(id) ?? now;
+      wanted.set(id, then !== undefined && then !== after && now === after ? then : now);
+    }
     this.tree.restore(adjusted, lists);
+    this.keepLists(wanted, before);
     this.rebuildIndexes();
+  }
+
+  /**
+   * After an undo: every entry that is not in the list `wanted` says goes back into it, with
+   * what is below it, where it was before the undo (`before`) or into a "found again" window
+   * of that list. A few rounds: putting one back can take along what is below it.
+   */
+  private keepLists(
+    wanted: ReadonlyMap<NodeId, ListId>,
+    before: ReadonlyMap<NodeId, TreeNode | null>,
+  ): void {
+    let last = '';
+    for (let round = 0; round < 10; round++) {
+      const found = notInList(wanted, this.tree.map);
+      const seen = JSON.stringify(found);
+      if (found.length === 0 || seen === last) return;
+      last = seen;
+      putBack(this.tree, found, before, { id: () => this.newId(), now: this.now() });
+    }
   }
 
   private rebuildIndexes(): void {

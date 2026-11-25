@@ -9,11 +9,11 @@ import type { ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { ParkedList, TreeStore } from '../storage/db';
-import { topLevelOf } from '../tree/lists';
+import { listOf, topLevelOf } from '../tree/lists';
 import { crossings, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
-import { PRIVATE_LIST, ROOT_ID, type ListId, type TreeNode } from '../tree/types';
+import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
 /** A step that `undo` can take back, as returned by a task. */
@@ -34,6 +34,11 @@ export interface UndoStep extends Undoable {
   previous: TreeChanges['previous'];
   /** The list of each node, so that undo puts nothing into another list. */
   lists: TreeChanges['lists'];
+  /**
+   * The list of each node right after the step: one in another list at undo was moved by
+   * something else since, and stays where it is.
+   */
+  listsAfter: ReadonlyMap<NodeId, ListId>;
   /** The step moved entries between private and normal with leave: taking it back may too. */
   crossing?: CrossingPath;
 }
@@ -468,6 +473,11 @@ export class Commit {
         ...rest,
         previous: changes.previous,
         lists: changes.lists,
+        listsAfter: new Map(
+          [...changes.previous.keys()].flatMap((id) =>
+            sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
+          ),
+        ),
         ...(crossing ? { crossing } : {}),
       });
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();

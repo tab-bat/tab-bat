@@ -4,6 +4,9 @@ import { Tree } from './tree';
 import { listPrivacy } from './private-list';
 import { ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
 import { listId } from './test-tree';
+import { listOf } from './lists';
+
+const listOfNode = (sync: TreeSync, id: string) => listOf(sync.tree.map, id);
 
 function tab(id: number, windowId: number, extra: Partial<BrowserTab> = {}): BrowserTab {
   return {
@@ -1139,6 +1142,74 @@ describe('TreeSync', () => {
       expect((sync.tree.require(windowNode.id) as WindowNode).name).toBeUndefined();
       expect(shape(sync)).toEqual([[1, [10]]]);
       expect(sync.nodeOfTab(10)).toBeDefined();
+    });
+
+    /** A step on a saved window of `main`, then its list changed by something else. */
+    const movedSince = (to: ListId) => {
+      const sync = newSync();
+      const main = listId('main');
+      sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: main },
+        ROOT_ID,
+      );
+      sync.tree.insert(
+        {
+          id: 't',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://a.example',
+          title: 'a',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+      sync.tree.takeChanges();
+      sync.rename('w', 'named');
+      const step = sync.tree.takeChanges();
+      const after = new Map([...step.previous.keys()].map((id) => [id, main] as const));
+      sync.tree.update('w', { listId: to });
+      sync.tree.takeChanges();
+      return { sync, step, after, main };
+    };
+
+    it('keeps an entry in the list something else moved it to since the step', () => {
+      for (const to of [listId('private'), listId('work')]) {
+        const { sync, step, after } = movedSince(to);
+        sync.undo(step.previous, step.lists, after);
+        const w = sync.tree.require('w') as WindowNode;
+        expect([w.name, w.listId]).toEqual([undefined, to]);
+      }
+    });
+
+    it("takes back the step's own move to another list", () => {
+      const sync = newSync();
+      const main = listId('main');
+      const work = listId('work');
+      sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: main },
+        ROOT_ID,
+      );
+      sync.tree.takeChanges();
+      sync.tree.update('w', { listId: work });
+      const step = sync.tree.takeChanges();
+      sync.undo(step.previous, step.lists, new Map([['w', work]]));
+      expect((sync.tree.require('w') as WindowNode).listId).toBe(main);
+    });
+
+    it('brings a deleted tab back in its own list when its window is in another one now', () => {
+      const { sync, main } = movedSince(listId('work'));
+      sync.tree.update('w', { listId: main });
+      sync.tree.takeChanges();
+      sync.tree.remove('t');
+      const step = sync.tree.takeChanges();
+      const after = new Map([['w', main] as const]);
+      sync.tree.update('w', { listId: listId('work') });
+      sync.tree.takeChanges();
+      sync.undo(step.previous, step.lists, after);
+      expect(sync.tree.require('t').parentId).not.toBe('w');
+      expect(listOfNode(sync, 't')).toBe(main);
+      expect((sync.tree.require('w') as WindowNode).listId).toBe(listId('work'));
     });
   });
 
