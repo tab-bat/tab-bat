@@ -6,6 +6,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
+import { t as texts } from '../i18n';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import { MAIN_LIST } from '../tree/types';
 import { testBackground } from './test-background';
@@ -156,6 +157,26 @@ describe('importing with "replace"', () => {
     });
     const tabs = [...t.state.sync.tree.all()].filter((node) => node.type === 'tab');
     expect(tabs.map((node) => node.type === 'tab' && node.url)).toEqual(['https://example.com/y']);
+  });
+});
+
+describe('back up now', () => {
+  it('says "saved" only when something was stored', async () => {
+    const t = await testBackground();
+    await t.fromView({ type: 'backup-now' });
+    expect(await t.store.listBackups()).toEqual([]);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.backupNothing,
+    });
+    await savedWindow(t, 'w', ['a']);
+    await t.fromView({ type: 'backup-now' });
+    const count = (await t.store.listBackups()).length;
+    expect(count).toBeGreaterThan(0);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.backupSaved(count),
+    });
   });
 });
 

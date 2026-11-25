@@ -537,7 +537,8 @@ export class ListsController {
     const sync = this.sync;
     const others = () => this.lists.filter((list) => list.id !== listId);
     if (others().length === 0 && !replaceLast) throw new Error(t.background.lastList);
-    await commit.backup({ pinned: true });
+    // The list itself may be missing from it: a list left here has no key any more.
+    await commit.backup({ pinned: true, without: listId });
     // Asked again after the awaits: a list may have arrived (or gone) meanwhile.
     if (others().length === 0) {
       const archiveSize = await this.settings.archiveSize();

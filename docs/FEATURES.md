@@ -381,13 +381,14 @@ A sync badge in the Tab-Bat toolbar shows when it last synced, or what went wron
 ### Automatic backups
 
 - Tab-Bat backs up all lists in this browser at every browser start and at an interval (every 15 minutes, hourly (default), every 6 hours or daily; Settings → Backup), and always before anything destructive (delete everything, replace on import, delete or leave a list, shrink an archive, clean up). Private lists are kept sealed with their own key.
-- It keeps the newest ones (default 20, up to 200), plus one a day for the last 14 days and one a week for the last 8 weeks; backups made before deleting stay a month.
+- It keeps the newest ones (default 20, up to 200), plus one a day for the last 14 days and one a week for the last 8 weeks; backups made before deleting stay a month. A clock that is wrong for a while (a flat battery, a date set by hand) does not empty this history.
+- A private list whose key is not on this device cannot go into a backup or an export. Tab-Bat says so, and until its key is entered (or the list is left) it deletes nothing that needs a backup first.
 - ⋯ → "Automatic backups …" lists them: "Add" brings a backup's windows back as saved windows, each into the list it was in (nothing is overwritten; private lists only go back into themselves); "Download" saves one as a file. ⋯ → "Back up now" makes one at once.
 - These backups go when Tab-Bat is removed. Settings → Backup shows what you are protected against (a mistake, reinstalling the browser, losing the device), based on what is set up.
 
 ### Backup into the download folder
 
-Settings → Backup → "Also into the download folder": never (default), daily or weekly, a file under Downloads/Tab-Bat without the browser asking; 10 files kept by default (1–100). It survives removing Tab-Bat; handy without a storage location, above all in Firefox. Asks for the downloads permission when switched on. The settings show the last one, or why it failed.
+Settings → Backup → "Also into the download folder": never (default), daily or weekly, a file under Downloads/Tab-Bat without the browser asking; 10 files kept by default (1–100), counted in the folder the newest went to (files in a former download folder stay). It survives removing Tab-Bat; handy without a storage location, above all in Firefox. Asks for the downloads permission when switched on. The settings show the last one, or why it failed.
 
 ### Export and import
 

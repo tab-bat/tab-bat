@@ -41,6 +41,8 @@
       return;
     }
     downloadJson(backup, `tab-bat-${fileTimestamp(new Date(backup.createdAt))}.json`);
+    // Private lists without their key here are not in it: said, not left out silently.
+    if (backup.missing?.length) client.notice = t.dialogs.exportMissing(backup.missing.length);
   }
 
   /** The tree as a bookmark file; private lists stay out, as they are sealed. */

@@ -249,7 +249,8 @@ export function createViewMessages(
       return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
     },
     'backup-now': async () => {
-      await backup();
+      // An empty tree is not stored: not "saved".
+      if (!(await backup())) return notify(t.background.backupNothing, { transient: true });
       const count = (await state.store.listBackups()).length;
       notify(t.background.backupSaved(count), { transient: true });
       return;

@@ -42,9 +42,34 @@ describe('which download backups go', () => {
       file(4, 'tab-bat-backup-2026-01-00T10-00-00-000Z.json', 'C:\\Users\\x\\Downloads'),
       file(5, 'tab-bat-backup-notes.json'),
     ];
-    expect(pickOld(found, 2)).toEqual([1]);
-    expect(pickOld(found, 1)).toEqual([3, 1]);
-    expect(pickOld(found, 0)).toEqual([3, 1]);
+    const newPath = found[1]!.filename;
+    expect(pickOld(found, 2, newPath)).toEqual([1]);
+    expect(pickOld(found, 1, newPath)).toEqual([3, 1]);
+    expect(pickOld(found, 0, newPath)).toEqual([3, 1]);
+  });
+
+  it('only in the folder the new one went to, newest by the time in the name', () => {
+    const found = [
+      // Last year, in the download folder used then (another drive).
+      file(1, 'tab-bat-backup-2025-01-01T10-00-00-000Z.json', 'D:\\Downloads\\Tab-Bat'),
+      file(2, 'tab-bat-backup-2025-02-01T10-00-00-000Z.json', 'D:\\Downloads\\Tab-Bat'),
+      // Saved by hand into another folder of that name.
+      file(3, 'tab-bat-backup-2026-01-05T10-00-00-000Z.json', 'C:\\Users\\x\\Documents\\Tab-Bat'),
+      // The download folder now.
+      file(4, 'tab-bat-backup-2026-01-07T10-00-00-000Z.json'),
+      file(5, 'tab-bat-backup-2026-01-08T10-00-00-000Z.json'),
+      file(6, 'tab-bat-backup-2026-01-09T10-00-00-000Z.json'),
+    ];
+    // Yesterday's stays, the oldest of this folder goes; nothing elsewhere.
+    expect(pickOld(found, 2, found[5]!.filename)).toEqual([4]);
+  });
+
+  it('without the new file known, or outside a Tab-Bat folder, none goes', () => {
+    const found = [file(1, 'tab-bat-backup-2026-01-01T10-00-00-000Z.json')];
+    expect(pickOld(found, 0, undefined)).toEqual([]);
+    expect(pickOld(found, 0, 'C:\\Users\\x\\tab-bat-backup-2026-01-02T10-00-00-000Z.json')).toEqual(
+      [],
+    );
   });
 });
 

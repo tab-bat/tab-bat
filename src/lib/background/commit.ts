@@ -557,17 +557,28 @@ export class Commit {
   /** Whether an automatic backup is due (and not waiting after a failed one). */
   backupDue(): boolean {
     const now = this.deps.now();
+    // A last backup dated after now (made while the clock was ahead) says nothing about
+    // when the next is due: due now, not only once the clock catches up.
     const due =
-      this.lastBackupAt === undefined || now - this.lastBackupAt >= this.deps.backupIntervalMs();
+      this.lastBackupAt === undefined ||
+      this.lastBackupAt > now ||
+      now - this.lastBackupAt >= this.deps.backupIntervalMs();
     return due && now >= this.backupRetryAt;
   }
 
   /**
    * `pinned`: before something that deletes, kept for a month whatever comes. What follows
    * a backup (the download folder, which may wait for the browser for minutes) runs outside
-   * the queue, so that browser events and actions do not wait for it.
+   * the queue, so that browser events and actions do not wait for it. Gives what was
+   * stored, or undefined for an empty tree (nothing stored).
+   *
+   * A private list whose key is not here is not in the backup (never in the clear): said
+   * once, and a pinned backup without it is stored but throws, so that nothing is deleted
+   * on its strength. `without`: the list the deletion is about, which may be missing.
    */
-  async backup({ pinned = false } = {}): Promise<void> {
+  async backup({ pinned = false, without }: { pinned?: boolean; without?: ListId } = {}): Promise<
+    BackupData | undefined
+  > {
     const data = await this.deps.backupData();
     // An empty tree is not worth keeping; the next change makes the first real backup. Not
     // empty if the backup has something: lists not loaded here are in it too.
@@ -575,7 +586,7 @@ export class Commit {
       this.sync.tree.root.children.length === 0 &&
       !data.nodes.some((node) => node.type !== 'root') &&
       (data.sealed ?? []).length === 0;
-    if (empty) return;
+    if (empty) return undefined;
     await this.deps.store().addBackup(data, this.deps.backupsKept(), { pinned });
     this.lastBackupAt = data.createdAt;
     const after = this.deps.afterBackup;
@@ -584,6 +595,23 @@ export class Commit {
         .then(() => after(data))
         .catch((error: unknown) => this.failed(error));
     }
+    this.sayMissing(data.missing ?? []);
+    const missing = (data.missing ?? []).filter((id) => id !== without);
+    if (pinned && missing.length > 0) throw new Error(t.background.backupMissing(missing.length));
+    return data;
+  }
+
+  /** The private lists the backups miss, as said last (sorted ids). */
+  private missingSaid = '';
+
+  /** Says once which private lists the backups miss, again only when that changes. */
+  private sayMissing(missing: readonly ListId[]): void {
+    const now = [...missing].sort().join(' ');
+    if (now === this.missingSaid) return;
+    this.missingSaid = now;
+    if (missing.length === 0) return;
+    this.deps.log('backup-missing', { lists: missing.length });
+    this.notify(t.background.backupMissingLists(missing.length));
   }
 
   /**

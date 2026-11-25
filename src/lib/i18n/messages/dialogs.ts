@@ -101,6 +101,8 @@ export default defineMessages({
       } and at every browser start. Restoring adds the windows of the backup as saved windows, each into the list it was in; nothing is overwritten. Private lists only go back into themselves.`,
     exportFailed:
       'Export failed: no answer from the background service. Nothing was saved; please try again in a moment.',
+    exportMissing: (count: number) =>
+      `Exported, but without ${count === 1 ? '1 private list: its key is' : `${count} private lists: their keys are`} not on this device.`,
     backupsNoAnswer:
       'No answer from the background service. Is an older version of Tab-Bat running? Restarting the browser helps.',
     loading: 'Loading …',
@@ -263,6 +265,8 @@ export default defineMessages({
       } und bei jedem Browser-Start. Wiederherstellen fügt die Fenster des Backups als gespeicherte Fenster hinzu, jedes in die Liste, in der es war; es wird nichts überschrieben. Private Listen gehen nur in sich selbst zurück.`,
     exportFailed:
       'Export fehlgeschlagen: keine Antwort vom Hintergrunddienst. Es wurde nichts gespeichert; bitte gleich noch einmal versuchen.',
+    exportMissing: (count: number) =>
+      `Exportiert, aber ohne ${count === 1 ? '1 private Liste: Ihr Schlüssel ist' : `${count} private Listen: Ihre Schlüssel sind`} nicht auf diesem Gerät.`,
     backupsNoAnswer:
       'Keine Antwort vom Hintergrunddienst. Läuft eine ältere Version von Tab-Bat? Dann hilft ein Neustart des Browsers.',
     loading: 'Lade …',

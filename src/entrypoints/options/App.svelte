@@ -350,6 +350,8 @@
 
   /** The export got no answer from the background (said under the button). */
   let exportFailed = $state(false);
+  /** Private lists the export is without, because their keys are not here. */
+  let exportMissing = $state(0);
 
   /** Saves the whole tree as a file, like "Export" in the tree window's menu. */
   async function exportAll() {
@@ -357,6 +359,7 @@
     // answer: no file, never one from the database's plain nodes.
     const backup = await exportFromBackground();
     exportFailed = !backup;
+    exportMissing = backup?.missing?.length ?? 0;
     if (!backup) return;
     downloadJson(backup, `tab-bat-${fileTimestamp(new Date(backup.createdAt))}.json`);
   }
@@ -881,6 +884,8 @@
       </div>
       {#if exportFailed}
         <p class="message error">{t.dialogs.exportFailed}</p>
+      {:else if exportMissing > 0}
+        <p class="message error">{t.dialogs.exportMissing(exportMissing)}</p>
       {/if}
     </Section>
     <SyncSettings level={2} />

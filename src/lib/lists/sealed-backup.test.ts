@@ -79,6 +79,28 @@ describe('private lists in backups', () => {
     expect(opened.lists).toContainEqual({ id: listId('secret'), name: 'Diary', private: true });
   });
 
+  it('a private list whose key is not here is left out, never in the clear, and named as missing', async () => {
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, lists),
+      [listId('secret')],
+      async () => undefined,
+    );
+    expect(JSON.stringify(sealed)).not.toContain('secret.example');
+    expect(sealed.sealed).toBeUndefined();
+    // The backup says that it is not complete.
+    expect(sealed.missing).toEqual([listId('secret')]);
+  });
+
+  it('a backup with every key here misses nothing', async () => {
+    const { key } = await generateKey();
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, lists),
+      [listId('secret')],
+      async () => key,
+    );
+    expect(sealed.missing).toBeUndefined();
+  });
+
   it('a list not sealed in the backup leaves it as it is', async () => {
     const backup = createBackup(nodes, 1, lists);
     expect(await openSealedList(backup, listId('secret'), (await generateKey()).key)).toBe(backup);

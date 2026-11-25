@@ -36,7 +36,10 @@ async function setup({
   keptPrivate,
   timers,
   failSessions = 0,
+  missing,
 }: {
+  /** Private lists the backups are without (their keys not here). */
+  missing?: () => ListId[];
   /** Writing the private list into the session's memory fails this many times. */
   failSessions?: number;
   /** Retries of failed saves wait here instead of on a timer. */
@@ -88,8 +91,11 @@ async function setup({
     },
     now: () => clock.now,
     log: (kind, data) => logged.push({ kind, data }),
-    backupData: () =>
-      Promise.resolve(createBackup(commit.storableNodes(sync.tree.all()), clock.now)),
+    backupData: () => {
+      const data = createBackup(commit.storableNodes(sync.tree.all()), clock.now);
+      const without = missing?.() ?? [];
+      return Promise.resolve(without.length > 0 ? { ...data, missing: without } : data);
+    },
     ...(afterBackup ? { afterBackup } : {}),
     ...(keptPrivate ? { keptPrivate } : {}),
     backupsKept: () => 20,
@@ -679,6 +685,20 @@ describe('Commit: backups when due', () => {
     expect(await backups()).toHaveLength(2);
   });
 
+  it('a last backup made while the clock was ahead does not hold the next one back', async () => {
+    const { sync, run, backups, clock } = await setup();
+    clock.now += 365 * 24 * HOUR;
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    // The clock right again.
+    clock.now -= 365 * 24 * HOUR;
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(await backups()).toHaveLength(2);
+  });
+
   it('makes no backup of an empty tree', async () => {
     const { commit, backups } = await setup();
     await commit.backup();
@@ -719,6 +739,37 @@ describe('Commit: backups when due', () => {
     expect((await stored()).has(sync.tree.childrenOf(ROOT_ID)[1]!.id)).toBe(true);
     release();
     await commit.afterBackupsDone();
+  });
+
+  it('a private list without its key here: said once, and nothing deleted on a backup without it', async () => {
+    let missing = [listId('secret')];
+    const { commit, sync, run, notices, backups } = await setup({ missing: () => missing });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await commit.backup();
+    expect(notices()).toEqual([texts.background.backupMissingLists(1)]);
+    let deleted = false;
+    await commit.afterPinnedBackup(() => (deleted = true));
+    expect(deleted).toBe(false);
+    expect(notices().at(-1)).toBe(
+      texts.background.backupFailedNothingDeleted(texts.background.backupMissing(1)),
+    );
+    // Stored all the same: it holds the rest.
+    expect((await backups()).length).toBeGreaterThanOrEqual(2);
+    // The list the deletion is about may be missing.
+    await expect(commit.backup({ pinned: true, without: listId('secret') })).resolves.toBeDefined();
+    // Said once only, until it changes.
+    expect(notices().filter((n) => n === texts.background.backupMissingLists(1))).toHaveLength(1);
+    missing = [];
+    await commit.afterPinnedBackup(() => (deleted = true));
+    expect(deleted).toBe(true);
+  });
+
+  it('an empty tree is not stored, and that is told to the caller', async () => {
+    const { commit, backups } = await setup();
+    expect(await commit.backup()).toBeUndefined();
+    expect(await backups()).toEqual([]);
   });
 
   it('deletes after a pinned backup, and not at all if that backup fails', async () => {

@@ -153,6 +153,13 @@ export default defineMessages({
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
     backupFailedNothingDeleted: (reason: string) =>
       `The backup before deleting failed (${reason}). Nothing was deleted.`,
+    backupMissing: (count: number) =>
+      count === 1
+        ? 'a private list could not go into it: its key is not on this device'
+        : `${count} private lists could not go into it: their keys are not on this device`,
+    backupMissingLists: (count: number) =>
+      `${count === 1 ? '1 private list is' : `${count} private lists are`} not in the backups: ${count === 1 ? 'its key is' : 'their keys are'} not on this device. Enter its key under Settings → Lists → “Join a private list”, or leave the list there; until then nothing is deleted that needs a backup first.`,
+    backupNothing: 'Nothing to back up: the tree is empty.',
     passphraseTooShort: (min: number) => `The passphrase needs at least ${min} characters.`,
     treeHealed: (count: number) =>
       `The tree was damaged: ${count === 1 ? '1 entry could not be reached and is' : `${count} entries could not be reached and are`} back now (some in the window “Found again”).`,
@@ -329,6 +336,13 @@ export default defineMessages({
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
     backupFailedNothingDeleted: (reason: string) =>
       `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
+    backupMissing: (count: number) =>
+      count === 1
+        ? 'eine private Liste konnte nicht hinein: Ihr Schlüssel ist nicht auf diesem Gerät'
+        : `${count} private Listen konnten nicht hinein: Ihre Schlüssel sind nicht auf diesem Gerät`,
+    backupMissingLists: (count: number) =>
+      `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups: ${count === 1 ? 'Ihr Schlüssel ist' : 'Ihre Schlüssel sind'} nicht auf diesem Gerät. Gib den Schlüssel unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass die Liste dort; bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
+    backupNothing: 'Nichts zu sichern: Der Baum ist leer.',
     passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
     treeHealed: (count: number) =>
       `Der Baum war beschädigt: ${count === 1 ? '1 Eintrag war nicht erreichbar und ist' : `${count} Einträge waren nicht erreichbar und sind`} wieder da (manches im Fenster „Wiedergefunden“).`,

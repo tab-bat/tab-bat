@@ -45,6 +45,11 @@ export interface BackupData {
    * clears those ids.
    */
   wasOpen?: NodeId[];
+  /**
+   * Private lists left out because their key is not on this device: the backup is not
+   * complete without them. Only said; not read from files.
+   */
+  missing?: ListId[];
 }
 
 export interface SealedList {

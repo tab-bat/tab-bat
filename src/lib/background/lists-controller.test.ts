@@ -114,6 +114,11 @@ async function setup(lists: ListInfo[]) {
   const logged: string[] = [];
   const closed: number[] = [];
   const keys = keyStore(namespace);
+  // A private list has its key here, as it has after making or joining it: without it, no
+  // backup could hold it, and nothing that deletes would go ahead.
+  for (const list of lists) {
+    if (list.private) await keys.saveListKey(list.id, (await generateKey()).key);
+  }
   const records = recordStore(namespace);
   // eslint-disable-next-line prefer-const
   let sync: TreeSync;
