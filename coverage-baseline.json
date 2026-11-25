@@ -1,11 +1,7 @@
 {
   "server/src/cli.ts": {
-    "lines": 34.86,
-    "branches": 18.18
-  },
-  "server/src/main.ts": {
-    "lines": 90.38,
-    "branches": 25
+    "lines": 77.6,
+    "branches": 41.66
   },
   "src/entrypoints/options/time.ts": {
     "lines": 0,
@@ -20,12 +16,12 @@
     "branches": 30.95
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 25.18,
-    "branches": 17.39
+    "lines": 28.8,
+    "branches": 21.57
   },
   "src/lib/background/browser-actions.ts": {
-    "lines": 54.1,
-    "branches": 40.97
+    "lines": 62.42,
+    "branches": 47.62
   },
   "src/lib/background/browser-events.ts": {
     "lines": 84.94,
@@ -44,28 +40,28 @@
     "branches": 50
   },
   "src/lib/background/download-backup.ts": {
-    "lines": 89.36,
-    "branches": 65.62
+    "lines": 90.56,
+    "branches": 69.44
   },
   "src/lib/background/lists-controller.ts": {
-    "lines": 88.2,
-    "branches": 76.58
+    "lines": 88.78,
+    "branches": 77.56
   },
   "src/lib/background/omnibox.ts": {
     "lines": 75,
     "branches": 79.16
   },
   "src/lib/background/private-windows-controller.ts": {
-    "lines": 87.82,
-    "branches": 73.78
+    "lines": 91.59,
+    "branches": 77.98
   },
   "src/lib/background/sync-engine.ts": {
-    "lines": 87.91,
-    "branches": 84.76
+    "lines": 88.67,
+    "branches": 85.04
   },
   "src/lib/background/view-messages.ts": {
-    "lines": 78.48,
-    "branches": 56.68
+    "lines": 79.43,
+    "branches": 58.12
   },
   "src/lib/download.ts": {
     "lines": 22.22,
@@ -89,7 +85,7 @@
   },
   "src/lib/lists/sealed-backup.ts": {
     "lines": 100,
-    "branches": 76.27
+    "branches": 78.68
   },
   "src/lib/local-build.ts": {
     "lines": 0,
@@ -97,18 +93,6 @@
   },
   "src/lib/options-link.ts": {
     "lines": 0,
-    "branches": 0
-  },
-  "src/lib/placeholder.ts": {
-    "lines": 100,
-    "branches": 75
-  },
-  "src/lib/platform.ts": {
-    "lines": 100,
-    "branches": 75
-  },
-  "src/lib/side-panel.ts": {
-    "lines": 28.57,
     "branches": 0
   },
   "src/lib/sync/badge.ts": {
@@ -131,10 +115,6 @@
     "lines": 84.9,
     "branches": 63.63
   },
-  "src/lib/tree/filter.ts": {
-    "lines": 90.32,
-    "branches": 77.61
-  },
   "src/lib/tree/markdown.ts": {
     "lines": 88.15,
     "branches": 75.64
@@ -148,7 +128,7 @@
     "branches": 0
   },
   "src/lib/ui/menu-keys.ts": {
-    "lines": 25,
-    "branches": 34.37
+    "lines": 27.27,
+    "branches": 40
   }
 }

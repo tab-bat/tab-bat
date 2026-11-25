@@ -43,7 +43,7 @@
     "id": "backup-rounds-bounds",
     "what": "the passphrase rounds of a backup file are bounded",
     "file": "src/lib/backup.ts",
-    "pattern": "if (rounds < 100_000 || rounds > 10_000_000) return undefined;",
+    "pattern": "if (rounds < MIN_PASSPHRASE_ROUNDS || rounds > MAX_PASSPHRASE_ROUNDS) return undefined;",
     "mutation": "",
     "tests": ["src/lib/backup.test.ts"]
   },
@@ -99,8 +99,8 @@
     "id": "remote-delete-lifts-survivors",
     "what": "a remote delete does not take what is new here along",
     "file": "src/lib/shared/apply.ts",
-    "pattern": "if (goesToo(child)) {\n          visit(childId);",
-    "mutation": "if (goesToo(child) || holdsOpen(tree, childId)) {\n          visit(childId);",
+    "pattern": "if (goesToo(child)) {\n        visit(childId);",
+    "mutation": "if (goesToo(child) || holdsOpen(tree, childId)) {\n        visit(childId);",
     "tests": ["src/lib/shared/apply.test.ts", "src/lib/lists/replica.test.ts"]
   },
   {
@@ -169,10 +169,10 @@
   },
   {
     "id": "event-field-inherited-apply",
-    "what": "an event field named like an inherited property is never applied",
-    "file": "src/lib/shared/crdt.ts",
-    "pattern": "if (inheritedName(key)) continue;\n      if (newer(event.hlc, node.fields[key]?.hlc)) {",
-    "mutation": "if (newer(event.hlc, node.fields[key]?.hlc)) {",
+    "what": "a field named like an inherited property is never set (setOwn, which the event apply and every other write of names from outside use)",
+    "file": "src/lib/guards.ts",
+    "pattern": "export function setOwn<T>(object: Record<string, T>, key: string, value: NoInfer<T>): boolean {\n  if (inheritedName(key)) return false;",
+    "mutation": "export function setOwn<T>(object: Record<string, T>, key: string, value: NoInfer<T>): boolean {",
     "tests": ["src/lib/shared/crdt.test.ts", "src/lib/guards.test.ts"]
   },
   {
