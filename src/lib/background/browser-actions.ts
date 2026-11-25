@@ -1520,7 +1520,7 @@ export function createBrowserActions(bg: Background) {
       try {
         await createWindowAt(undefined, { incognito: true, url: urls });
       } catch (error) {
-        console.warn('Tab-Bat: private window refused', errorForLog(error));
+        console.warn('Tab-Bat: private window refused', error);
         return notify(t.background.privateNotAllowed);
       }
       const left = tabs.filter((tab) => !canOpenPrivately(tab.url)).map((tab) => tab.title);

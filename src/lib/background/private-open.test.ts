@@ -8,8 +8,16 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { listOf, type ListInfo } from '../tree/lists';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type TabNode,
+  type WindowNode,
+} from '../tree/types';
 import { testBackground } from './test-background';
+import { t as i18n } from '../i18n';
 import { listId } from '../tree/test-tree';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -397,5 +405,102 @@ describe('Firefox containers', () => {
     t.commit.enqueue(() => t.actions.restore('w'));
     await t.settle();
     expect(containers(fake).filter(Boolean)).toEqual([]);
+  });
+});
+
+describe('what the browser refuses while opening', () => {
+  it('a permission check that fails opens without the container; a refused address as the placeholder page', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    const fake = fakeChrome(t);
+    vi.spyOn(browser.permissions, 'contains').mockRejectedValue(new Error('unknown'));
+    await savedWindow(t, 'w', MAIN_LIST, { work: 'https://example.com/work' });
+    t.commit.enqueue(
+      () => void t.state.sync.tree.update<TabNode>('work', { container: 'firefox-container-2' }),
+    );
+    await t.settle();
+    const create = vi.mocked(browser.tabs.create);
+    const plain = create.getMockImplementation()! as (p: Browser.tabs.CreateProperties) => unknown;
+    create.mockImplementation(((props: Browser.tabs.CreateProperties) =>
+      props.url === 'https://example.com/work'
+        ? Promise.reject(new Error(`Refused https://example.com/work`))
+        : plain(props)) as never);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(
+      fake.created.map((props) => (props as { cookieStoreId?: string }).cookieStoreId),
+    ).toEqual([undefined]);
+    expect(fake.created.map((props) => props.url)).toEqual([
+      expect.stringContaining('placeholder.html'),
+    ]);
+    // The console gets the kind of the error, not its text with the address.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('example.com');
+  });
+
+  it('a window position the browser rejects: the window opens where the browser likes', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    fakeChrome(t);
+    const screen = { left: 0, top: 0, width: 2000, height: 1200 };
+    vi.mocked(browser.system.display.getInfo).mockImplementation((() =>
+      Promise.resolve([{ bounds: screen, workArea: screen, isPrimary: true }])) as never);
+    const bounds = { left: 10, top: 10, width: 800, height: 600 };
+    await savedWindow(t, 'w', MAIN_LIST, { a: 'https://example.com/a' });
+    t.commit.enqueue(() => void t.state.sync.tree.update<WindowNode>('w', { bounds }));
+    await t.settle();
+    const create = vi.mocked(browser.windows.create);
+    const plain = create.getMockImplementation()! as (d?: Browser.windows.CreateData) => unknown;
+    create.mockImplementation(((data?: Browser.windows.CreateData) =>
+      data?.left !== undefined
+        ? Promise.reject(new Error('Invalid bounds'))
+        : plain(data)) as never);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(tabNode(t, 'a').chromeTabId).not.toBeNull();
+  });
+
+  it('tab groups the browser refuses: said, and the tabs stay open', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    fakeChrome(t);
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+      tree.insert({ id: 'g', type: 'group', chromeGroupId: null, color: 'blue' }, 'w');
+      tree.insert(
+        {
+          id: 'a',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://example.com/a',
+          title: 'A',
+          pinned: false,
+          active: false,
+        },
+        'g',
+      );
+    });
+    await t.settle();
+    vi.spyOn(browser.tabs, 'group').mockRejectedValue(new Error('No groups'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(tabNode(t, 'a').chromeTabId).not.toBeNull();
+    expect(JSON.stringify(t.views)).toContain(i18n.background.groupingRefused);
+  });
+
+  it('a private window the browser refuses: said, nothing opens', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await normalWindow(t);
+    fakeChrome(t);
+    await savedWindow(t, 'w', MAIN_LIST, { a: 'https://example.com/a' });
+    vi.mocked(browser.windows.create).mockRejectedValue(new Error('Not allowed'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await t.fromView({ type: 'open-private', nodeIds: ['w'] });
+    expect(tabNode(t, 'a').chromeTabId).toBeNull();
+    expect(JSON.stringify(t.views)).toContain(i18n.background.privateNotAllowed);
   });
 });
