@@ -83,6 +83,8 @@ export default defineMessages({
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    syncedTabsNotOpened: (count: number) =>
+      `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window; open them from the tree.`,
     quoted: (title: string) => `“${title}”`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
@@ -248,6 +250,8 @@ export default defineMessages({
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    syncedTabsNotOpened: (count: number) =>
+      `${count} Tabs sind von einem anderen Gerät in ein hier offenes Fenster gekommen: zu viele, um sie auf einmal zu öffnen. Sie sind im Fenster gespeichert; öffne sie aus dem Baum.`,
     quoted: (title: string) => `„${title}“`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>

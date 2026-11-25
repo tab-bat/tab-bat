@@ -26,6 +26,8 @@ import { isNewTabPage } from '../tree/new-tab';
 import { movesToOrder, type RoomMirror } from '../shared/mirror';
 import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
+import { droppedTabsToOpen } from '../tree/dropped-links';
+import { followLimit } from '../settings';
 import { PRIVATE_MARK } from '../diagnostics';
 import {
   type BrowserTab,
@@ -128,11 +130,20 @@ export function createBrowserActions(bg: Background) {
   }
 
   async function followRoom(changes: RoomMirror): Promise<void> {
-    // New tabs in a window open here open here too.
-    const opened = (await openAddedTabs(changes.added)).length;
-    // Addresses changed there.
+    // New tabs in a window open here open here too; more than the user lets open at once
+    // without asking stay saved (another participant chose them), said once.
+    const limit = followLimit(state.openWarning);
+    const wanted = droppedTabsToOpen(state.sync.tree.map, changes.added, 0);
+    const toOpen = droppedTabsToOpen(state.sync.tree.map, changes.added, limit);
+    if (toOpen.length < wanted.length) {
+      notify(t.background.syncedTabsNotOpened(wanted.length));
+      log('sync-tabs-not-opened', { count: wanted.length });
+    }
+    const opened = (await openAddedTabs(toOpen)).length;
+    // Addresses changed there: as many tabs follow in one round, at most.
     let navigated = 0;
     for (const id of changes.navigated) {
+      if (navigated >= limit) break;
       const node = state.sync.tree.get(id);
       if (node?.type !== 'tab' || node.chromeTabId === null) continue;
       const tabId = node.chromeTabId;
