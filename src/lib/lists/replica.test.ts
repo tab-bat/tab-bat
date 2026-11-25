@@ -1,4 +1,4 @@
-import { MAX_AHEAD_MS, MAX_HELD_AHEAD } from '../limits';
+import { MAX_AHEAD_MS, MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore, ServerLog, type LogCursor } from './event-log';
 import { listView, mergeList } from './list-tree';
@@ -240,6 +240,54 @@ describe('a pack is written once', () => {
       new FileLog(offline).append(listId('s'), deviceId('a'), [{ seq: 3, data: '[]' }]),
     ).rejects.toThrow('offline');
     expect(folder.files.get(path)).toBe('[{');
+  });
+});
+
+describe('packs small enough for every place', () => {
+  it('many changes at once go out as several packs in a row, and arrive whole', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    // Some 3 MiB of titles: more than one pack holds.
+    const ids = Array.from({ length: 300 }, (_, i) => `t${i}`);
+    for (const id of ids) a.tree.insert(tab(id, `${id} ${'x'.repeat(10_000)}`), 'w');
+    await a.round();
+    const packs = [...folder.files].filter(([path]) => path.includes('/events/a/'));
+    expect(packs.length).toBeGreaterThan(2);
+    for (const [, data] of packs) expect(data.length).toBeLessThanOrEqual(MAX_PACK_CHARS);
+    await b.round();
+    expect(listView(b.tree, listId('s')).get('w')?.children).toEqual(ids);
+    // The whole state for a place that lost everything goes in parts too.
+    folder.files.clear();
+    await a.round();
+    const again = [...folder.files].filter(([path]) => path.includes('/events/a/'));
+    expect(again.length).toBeGreaterThan(2);
+    const c = new Device('c', places);
+    await c.round();
+    expect(listView(c.tree, listId('s')).get('w')?.children).toEqual(ids);
+  });
+
+  it('a single event larger than a pack holds is a pack of its own', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('big', 'x'.repeat(MAX_PACK_CHARS + 10)), 'w');
+    a.tree.insert(tab('small'), 'w');
+    await a.round();
+    const sizes = [...folder.files]
+      .filter(([path]) => path.includes('/events/a/'))
+      .map(([, data]) => data.length);
+    expect(sizes.some((size) => size > MAX_PACK_CHARS)).toBe(true);
+    expect(sizes.length).toBeGreaterThan(1);
   });
 });
 

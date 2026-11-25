@@ -7,7 +7,8 @@
  *     lists/<list>/snapshots/<device>.json        a device's whole state, now and then
  */
 import type { SyncStore } from '../sync/store';
-import { isDeviceId, isPackNumber, type DeviceId } from '../guards';
+import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
+import { MAX_POST_CHARS } from '../limits';
 import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
@@ -215,6 +216,37 @@ export interface ServerEvents {
 
 const POS = '@pos';
 
+/** Packs a server takes in one request at most. */
+const POST_PACKS = 500;
+
+/**
+ * Packs in parts for the server, in order: at most `POST_PACKS` and `MAX_POST_CHARS` each; a
+ * single larger pack is a part of its own.
+ */
+export function postParts<T extends { data: string }>(packs: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  let part: T[] = [];
+  let chars = 0;
+  for (const pack of packs) {
+    if (
+      part.length > 0 &&
+      (part.length >= POST_PACKS || chars + pack.data.length > MAX_POST_CHARS)
+    ) {
+      parts.push(part);
+      part = [];
+      chars = 0;
+    }
+    part.push(pack);
+    chars += pack.data.length;
+  }
+  if (part.length > 0) parts.push(part);
+  return parts;
+}
+
+/** Whether a request was refused as too large (HTTP 413). */
+const tooLarge = (error: unknown): boolean =>
+  isRecord(error) && (error as { status?: unknown }).status === 413;
+
 /** Events on the Tab-Bat server: one room per list. */
 export class ServerLog implements EventLog {
   constructor(private readonly server: ServerEvents) {}
@@ -249,10 +281,20 @@ export class ServerLog implements EventLog {
   }
 
   async append(listId: ListId, member: DeviceId, packs: { seq: number; data: string }[]) {
-    // In parts: a server takes at most a few thousand at once; a device back after a
-    // long time may have more.
-    for (let i = 0; i < packs.length; i += 500) {
-      await this.server.postEvents(listId, member, packs.slice(i, i + 500));
+    // In parts, in order: a server takes a few thousand packs and some megabytes at once; a
+    // device back after a long time may have more. A part refused as too large (413) goes
+    // again in halves, down to single packs.
+    for (const part of postParts(packs)) await this.post(listId, member, part);
+  }
+
+  private async post(listId: ListId, member: DeviceId, part: { seq: number; data: string }[]) {
+    try {
+      await this.server.postEvents(listId, member, part);
+    } catch (error) {
+      if (!tooLarge(error) || part.length < 2) throw error;
+      const half = Math.ceil(part.length / 2);
+      await this.post(listId, member, part.slice(0, half));
+      await this.post(listId, member, part.slice(half));
     }
   }
 

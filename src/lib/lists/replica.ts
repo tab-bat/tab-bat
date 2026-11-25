@@ -5,7 +5,7 @@
  *
  * No browser in here: the tree, the places (`EventLog`) and sealing come from outside.
  */
-import { MAX_HELD_AHEAD } from '../limits';
+import { MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
   applyEvents,
@@ -281,11 +281,8 @@ async function pullPlace(
       // With their own times: nothing deleted comes back, nothing newer is overwritten.
       const events = everything(record);
       if (events.length > 0) {
-        record.seq = Math.max(record.seq, there) + 1;
-        record.packs.push({
-          seq: record.seq,
-          data: await seal.seal(events, packContext(record, record.member, record.seq)),
-        });
+        record.seq = Math.max(record.seq, there);
+        await sealPacks(record, events, seal);
         wholeStateWritten(record);
       }
     }
@@ -595,12 +592,7 @@ export async function push(
   },
 ): Promise<void> {
   if (events.length > 0) {
-    record.seq += 1;
-    record.packs.push({
-      seq: record.seq,
-      data: await seal.seal(events, packContext(record, record.member, record.seq)),
-    });
-    record.packsSince = (record.packsSince ?? 0) + 1;
+    record.packsSince = (record.packsSince ?? 0) + (await sealPacks(record, events, seal));
   }
   const behindGap = places.some((place) => {
     const sent = record.sent[place.id] ?? 0;
@@ -610,11 +602,7 @@ export async function push(
   if (behindGap) {
     const all = everything(record);
     if (all.length > 0) {
-      record.seq += 1;
-      record.packs.push({
-        seq: record.seq,
-        data: await seal.seal(all, packContext(record, record.member, record.seq)),
-      });
+      await sealPacks(record, all, seal);
       wholeStateWritten(record);
     }
   }
@@ -650,11 +638,7 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   delete record.waitingSince;
   const events = everything(record);
   if (events.length > 0) {
-    record.seq += 1;
-    record.packs.push({
-      seq: record.seq,
-      data: await seal.seal(events, packContext(record, record.member, record.seq)),
-    });
+    await sealPacks(record, events, seal);
     wholeStateWritten(record);
   }
 }
@@ -666,6 +650,31 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
  */
 function wholeStateWritten(record: ListRecord): void {
   record.packsSince = Math.max(record.packsSince ?? 0, SNAPSHOT_AFTER_PACKS);
+}
+
+/**
+ * Seals events as this device's next packs, kept in the record until every place has them:
+ * one pack, or, sealed larger than `MAX_PACK_CHARS` (the whole state of a big list, a large
+ * import), several with numbers in a row, each small enough for every place. A single event
+ * larger than that is a pack of its own. Gives how many packs it made.
+ */
+async function sealPacks(record: ListRecord, events: RoomEvent[], seal: Seal): Promise<number> {
+  const parts: RoomEvent[][] = [events];
+  let made = 0;
+  while (parts.length > 0) {
+    const part = parts.shift()!;
+    const seq = record.seq + 1;
+    const data = await seal.seal(part, packContext(record, record.member, seq));
+    if (data.length > MAX_PACK_CHARS && part.length > 1) {
+      const half = Math.ceil(part.length / 2);
+      parts.unshift(part.slice(0, half), part.slice(half));
+      continue;
+    }
+    record.seq = seq;
+    record.packs.push({ seq, data });
+    made++;
+  }
+  return made;
 }
 
 /** What a pack is: of this list, of this device, with this number. */

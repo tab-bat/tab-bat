@@ -98,7 +98,8 @@ export function createBrowserActions(bg: Background) {
    * wait, saved, until it did), after a pinned backup, as before any other closing that
    * deletes. More tabs at once than opening may without asking stay open (and saved): one
    * event per window from another participant would else close all of them, on every device.
-   * A backup that fails closes nothing; the entries wait, and the next round tries again.
+   * A backup that fails closes nothing. What stays open keeps its entry, waiting, saved,
+   * until the user closes it (then it goes here too, as elsewhere).
    */
   function closeDeletedElsewhere(close: { windows: number[]; tabs: number[] }): void {
     if (close.windows.length === 0 && close.tabs.length === 0) return;

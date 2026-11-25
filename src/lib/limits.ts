@@ -47,6 +47,19 @@ export const MAX_FILE_BYTES = 256 * MIB;
 /** Bytes of one file downloaded from a storage location or the server. */
 export const MAX_DOWNLOAD_BYTES = 64 * MIB;
 
+/**
+ * Characters of one pack as this device writes it (sealed). A pack is the same file in every
+ * place, so this is below what any of them takes for one file (the Tab-Bat server: 4 MiB per
+ * file and event); more events go into several packs with numbers in a row.
+ */
+export const MAX_PACK_CHARS = 1 * MIB;
+
+/**
+ * Characters of the packs sent to the server in one request (it takes 8 MiB by default); a
+ * single larger pack goes alone. A server that takes less answers 413: then halved.
+ */
+export const MAX_POST_CHARS = 4 * MIB;
+
 /** Bytes a backup or device file may unpack to: a few kilobytes can unpack to gigabytes. */
 export const MAX_UNPACKED_BYTES = 512 * MIB;
 
