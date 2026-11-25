@@ -1,7 +1,14 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
-import { commitTo, JOIN_SEAL, newJoinKeys, openSecret, publicKeyText } from '../sync/join';
+import {
+  commitTo,
+  JOIN_OLDER,
+  JOIN_SEAL,
+  newJoinKeys,
+  openSecret,
+  publicKeyText,
+} from '../sync/join';
 import { exportRaw, generateKey } from '../sync/format';
 import { listId } from '../tree/test-tree';
 import { loadListKey, saveListKey } from '../sync/keystore';
@@ -300,5 +307,48 @@ describe('entered keys wait a week', () => {
     expect((await pendingListKeys()).length).toBeGreaterThan(0);
     expect(await pendingListKeys(Date.now() + 8 * 24 * 60 * 60 * 1000)).toEqual([]);
     expect(await pendingListKeys()).toEqual([]);
+  });
+});
+
+describe('joining a private list with a Tab-Bat before 0.48.12', () => {
+  it('a request without `seal` is refused at "Check", and nothing goes out for it', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    const mine = await requestJoin([store], LIST, self);
+    const request = JSON.parse(store.files.get(path(mine.id, 'request.json'))!);
+    delete request.seal;
+    store.files.set(path(mine.id, 'request.json'), JSON.stringify(request));
+    const [theirs] = (await findRequests([store], [LIST])).found;
+    expect(theirs!.seal).toBeUndefined();
+    await expect(offerJoin([store], theirs!, 'Alt')).rejects.toThrow(JOIN_OLDER);
+    expect(store.files.has(path(mine.id, 'offer.json'))).toBe(false);
+    await expect(
+      approveJoin([store], { ...theirs!, revealPub: 'x', code: '000 000' }),
+    ).rejects.toThrow();
+    expect(store.files.has(path(mine.id, 'answer.json'))).toBe(false);
+  });
+
+  it('an answer without `v`: the join stops and says so, the key is not kept', async () => {
+    await holderKey();
+    const store = new MemoryStore();
+    let mine = await requestJoin([store], LIST, self);
+    const [theirs] = (await findRequests([store], [LIST])).found;
+    await offerJoin([store], theirs!, 'Alt');
+    mine = await step(store, mine);
+    const shown = await revealOf([store], theirs!);
+    await approveJoin([store], { ...theirs!, ...shown });
+    const answer = JSON.parse(store.files.get(path(mine.id, 'answer.json'))!);
+    delete answer.v;
+    store.files.set(path(mine.id, 'answer.json'), JSON.stringify(answer));
+    let kept = false;
+    const fits = () => {
+      kept = true;
+      return Promise.resolve(true);
+    };
+    const next = await followJoin([store], confirmListJoin(mine), { remember, fits });
+    expect(next).toMatchObject({ failed: JOIN_OLDER });
+    expect(kept).toBe(false);
+    // Stays stopped, without reading again, until it is cancelled.
+    expect(await followJoin([store], next as OutgoingJoin, { remember, fits })).toBe(next);
   });
 });

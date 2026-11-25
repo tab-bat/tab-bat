@@ -14,7 +14,6 @@ import { parseKeyCheck } from './connect';
 import { fromBase64, importRaw, keyMatches } from './format';
 import { compareCode, JOIN_FOLDER, newJoinKeys, type JoinRequest } from './join';
 import {
-  answerContext,
   answersIn,
   firstOffer,
   newRequest,
@@ -23,6 +22,7 @@ import {
   putRequest,
   putReveal,
   readRequest,
+  requireCurrent,
   revealIn,
 } from './join-steps';
 import type { SyncStore } from './store';
@@ -187,13 +187,15 @@ export async function findStorageJoins(
 
 /**
  * "Check": this device puts its public key next to the request (the code follows with the
- * reveal). Notes its keys on `join`. Throws `gone` if the request is no longer there.
+ * reveal). Notes its keys on `join`. Throws `gone` if the request is no longer there, and
+ * `join-older` for a request of a Tab-Bat older than 0.48.12.
  */
 export async function offerStorageJoin(
   join: IncomingStorageJoin,
   name: string,
   now = Date.now(),
 ): Promise<void> {
+  requireCurrent(join.request);
   const keys = await newJoinKeys();
   await putOffer([join.store], join.path, keys, name, now);
   join.keys = keys;
@@ -228,7 +230,8 @@ export async function approveStorageJoin(
   secret: { key: string; keyCheck: string; encryption: 'key' | 'passphrase' } | undefined,
 ): Promise<'sent' | 'not-ready' | 'gone'> {
   if (!secret || !join.keys || !join.revealPub || !join.code) return 'not-ready';
-  const context = answerContext(join.request.seal, codeContext(join.path));
+  requireCurrent(join.request);
+  const context = codeContext(join.path);
   const put = await putAnswer([join.store], join.path, join.keys, join.revealPub, secret, context);
   return put ? 'sent' : 'gone';
 }

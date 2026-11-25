@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   'wrong-key',
   'damaged',
   'old-format',
+  'join-older',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -29,6 +30,7 @@ const CODE_TEXT: Record<ErrorCode, () => string> = {
   'wrong-key': () => t.errors.wrongKey,
   damaged: () => t.errors.damaged,
   'old-format': () => t.errors.oldFormat,
+  'join-older': () => t.errors.joinOlder,
 };
 
 /** A text the user can act on, for any error or error text. */

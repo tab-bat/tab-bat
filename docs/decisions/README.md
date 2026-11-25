@@ -68,4 +68,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0062 | [Supported: Chrome and Firefox; other Chromium browsers by the APIs they have](0062-supported-browsers-and-systems.md)                 |
 | 0066 | [A pack number taken by another pack: sent again under new numbers](0066-a-taken-pack-number-is-sent-again-under-new-numbers.md)       |
 | 0067 | [Entries from another device deeper than the bound are lifted](0067-synced-entries-deeper-than-the-bound-are-lifted.md)                |
-| 0072 | [Nothing written before 0.48.12 is read](0072-nothing-before-0-48-12-is-read.md)                                                       |
+| 0072 | [Nothing written before 0.48.12 is read, no join with an older Tab-Bat](0072-nothing-before-0-48-12-is-read.md)                        |

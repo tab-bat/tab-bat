@@ -1,6 +1,6 @@
 # 0022. Joining with commitment and a comparison code
 
-Status: accepted; its confirmation part is replaced by [0045](0045-both-sides-confirm-the-comparison-code.md); the answer is bound to the join by [0057](0057-join-answers-and-envelopes-bound-to-context.md)
+Status: accepted; its confirmation part is replaced by [0045](0045-both-sides-confirm-the-comparison-code.md); the answer is bound to the join by [0057](0057-join-answers-and-envelopes-bound-to-context.md); joining with a Tab-Bat older than 0.48.12 is refused since [0072](0072-nothing-before-0-48-12-is-read.md)
 
 ## Context
 

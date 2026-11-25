@@ -4,6 +4,7 @@ import {
   commitTo,
   compareCode,
   joinExpired,
+  JOIN_OLDER,
   JOIN_SEAL,
   newJoinKeys,
   openSecret,
@@ -11,8 +12,42 @@ import {
   revealMatches,
   sealSecret,
   secretOf,
+  type JoinAnswer,
 } from './join';
-import { answerContext } from './join-steps';
+import { requireCurrent } from './join-steps';
+import { fromBase64, toBase64 } from './format';
+
+/**
+ * An answer as Tab-Bat before 0.48.12 made it: what both keys share as the key itself, no
+ * additional data, no `v`.
+ */
+async function olderAnswer(
+  own: CryptoKeyPair,
+  requestPub: string,
+  secret: object,
+): Promise<JoinAnswer> {
+  const other = await crypto.subtle.importKey(
+    'raw',
+    fromBase64(requestPub),
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
+  );
+  const key = await crypto.subtle.deriveKey(
+    { name: 'ECDH', public: other },
+    own.privateKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt'],
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(JSON.stringify(secret)),
+  );
+  return { iv: toBase64(iv), data: toBase64(new Uint8Array(data)) };
+}
 
 describe('joining with a confirmation', () => {
   const secret = { key: 'S0VZ', keyCheck: '{"kind":"code"}', encryption: 'key' as const };
@@ -57,33 +92,27 @@ describe('joining with a confirmation', () => {
     await expect(
       openSecret(request, await publicKeyText(offer), answer, 'join-2'),
     ).rejects.toThrow();
-    // Taken for an answer of an older version, it does not open either.
+    // Taken for an answer of a version before 0.48.12, it does not open either.
     const unmarked = { iv: answer.iv, data: answer.data };
     await expect(
       openSecret(request, await publicKeyText(offer), unmarked, 'join-1'),
-    ).rejects.toThrow();
+    ).rejects.toThrow(JOIN_OLDER);
   });
 
-  it('answers between this version and an older one', async () => {
+  it('a request or an answer of a Tab-Bat before 0.48.12 is refused as such', async () => {
     const request = await newJoinKeys();
     const offer = await newJoinKeys();
-    // An older device with the key answers a request of this version: not bound, no `v`.
-    const old = await sealSecret(offer, await publicKeyText(request), secret, undefined);
-    expect(old.v).toBeUndefined();
-    expect(await openSecret(request, await publicKeyText(offer), old, 'join-1')).toEqual(secret);
-    // A request of an older version (no `seal`) gets that kind of answer.
-    expect(answerContext(undefined, 'join-1')).toBeUndefined();
-    expect(answerContext(JOIN_SEAL, 'join-1')).toBe('join-1');
-    expect(answerContext(1, 'join-1')).toBeUndefined();
-    // Keys an older version made for an offer under way: answered as it would have.
-    const older = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, [
-      'deriveKey',
-    ]);
-    const fromOlder = await sealSecret(older, await publicKeyText(request), secret, 'join-1');
-    expect(fromOlder.v).toBeUndefined();
-    expect(await openSecret(request, await publicKeyText(older), fromOlder, 'join-1')).toEqual(
-      secret,
+    const offerPub = await publicKeyText(offer);
+    // An older device with the key answers: refused, also where a join waits for its answer.
+    const old = await olderAnswer(offer, await publicKeyText(request), secret);
+    await expect(openSecret(request, offerPub, old, 'join-1')).rejects.toThrow(JOIN_OLDER);
+    await expect(secretOf(JSON.stringify(old), request, offerPub, 'join-1')).rejects.toThrow(
+      JOIN_OLDER,
     );
+    // A request without `seal` (or another one): nothing goes out for it.
+    expect(() => requireCurrent({})).toThrow(JOIN_OLDER);
+    expect(() => requireCurrent({ seal: 1 })).toThrow(JOIN_OLDER);
+    expect(() => requireCurrent({ seal: JOIN_SEAL })).not.toThrow();
   });
 
   it('an answer that is damaged or not for these keys is no answer: the join goes on waiting', async () => {
@@ -95,7 +124,7 @@ describe('joining with a confirmation', () => {
     expect(await secretOf(undefined, request, offerPub, 'j')).toBeUndefined();
     expect(await secretOf('{"iv":', request, offerPub, 'j')).toBeUndefined();
     expect(await secretOf('{"iv":1,"data":2}', request, offerPub, 'j')).toBeUndefined();
-    expect(await secretOf('{"iv":"!!","data":"!!"}', request, offerPub, 'j')).toBeUndefined();
+    expect(await secretOf('{"iv":"!!","data":"!!","v":2}', request, offerPub, 'j')).toBeUndefined();
     // Made for someone else's key.
     const foreign = await sealSecret(offer, await publicKeyText(await newJoinKeys()), secret, 'j');
     expect(await secretOf(JSON.stringify(foreign), request, offerPub, 'j')).toBeUndefined();

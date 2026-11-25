@@ -15,9 +15,8 @@
 import { JOIN_MAX_AGE_MS } from '../limits';
 import { listFolder } from '../lists/event-log';
 import { fromBase64, importRaw, toBase64, exportRaw } from '../sync/format';
-import { compareCode, JOIN_SEAL, newJoinKeys, publicKeyText } from '../sync/join';
+import { compareCode, JOIN_OLDER, JOIN_SEAL, newJoinKeys, publicKeyText } from '../sync/join';
 import {
-  answerContext,
   answersIn,
   firstOffer,
   newRequest,
@@ -26,6 +25,7 @@ import {
   putRequest,
   putReveal,
   readRequest,
+  requireCurrent,
   revealIn,
 } from '../sync/join-steps';
 import { keyStore, type KeyStore } from '../sync/keystore';
@@ -51,6 +51,11 @@ export interface OutgoingJoin {
    * answer opened and its key kept: the code protects both sides only if both confirm.
    */
   confirmed?: true;
+  /**
+   * The device with the key answered as a Tab-Bat older than 0.48.12 (`join-older`): the join
+   * stops here and says so, until it is cancelled or runs out.
+   */
+  failed?: typeof JOIN_OLDER;
 }
 
 /**
@@ -76,7 +81,7 @@ export interface IncomingJoin {
   revealPub?: string;
   /** The code to compare. */
   code?: string;
-  /** `JOIN_SEAL` from the request: the new device reads answers bound to the join. */
+  /** `JOIN_SEAL` from the request; without it, from a Tab-Bat older than 0.48.12 (refused). */
   seal?: number;
 }
 
@@ -140,6 +145,7 @@ export async function followJoin(
     await dropJoin(stores, join.listId, join.id);
     return 'expired';
   }
+  if (join.failed) return join;
   const keys = await vault.loadJoinKeys(join.id);
   if (!keys) return 'expired';
   const path = joinPath(join.listId, join.id);
@@ -167,13 +173,9 @@ export async function followJoin(
   // Not confirmed here yet: an answer may be there, but it is not even opened.
   if (!join.confirmed) return now;
   // One not made for this device's key is not from the device it compared with.
-  for await (const secret of answersIn(
-    stores,
-    path,
-    keys,
-    offerPub,
-    codeContext(join.listId, join.id),
-  )) {
+  let failed = false;
+  const answers = answersIn(stores, path, keys, offerPub, codeContext(join.listId, join.id));
+  for await (const secret of olderSaid(answers, () => (failed = true))) {
     let key: CryptoKey;
     try {
       key = await importRaw(fromBase64(secret.key));
@@ -186,7 +188,17 @@ export async function followJoin(
     await dropJoin(stores, join.listId, join.id);
     return 'done';
   }
-  return now;
+  return failed ? { ...now, failed: JOIN_OLDER } : now;
+}
+
+/** The answers, until one of a Tab-Bat older than 0.48.12: `older` is called, and they end. */
+async function* olderSaid<T>(answers: AsyncGenerator<T>, older: () => void): AsyncGenerator<T> {
+  try {
+    yield* answers;
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== JOIN_OLDER) throw error;
+    older();
+  }
 }
 
 /** Takes a request away (done, cancelled, rejected) and forgets its keys. */
@@ -266,6 +278,7 @@ export async function offerJoin(
   name: string,
   vault: KeyStore = ownKeys,
 ): Promise<void> {
+  requireCurrent(join);
   const keys = await newJoinKeys();
   await vault.saveJoinKeys(`offer:${join.id}`, keys);
   await putOffer(stores, joinPath(join.listId, join.id), keys, name, Date.now());
@@ -304,13 +317,14 @@ export async function approveJoin(
   const key = await vault.loadListKey(join.listId);
   const raw = key ? await exportRaw(key) : undefined;
   if (!keys || !raw || !join.revealPub || !join.code) throw new Error('no-key');
+  requireCurrent(join);
   const sent = await putAnswer(
     stores,
     joinPath(join.listId, join.id),
     keys,
     join.revealPub,
     { key: toBase64(raw), keyCheck: '', encryption: 'key' },
-    answerContext(join.seal, codeContext(join.listId, join.id)),
+    codeContext(join.listId, join.id),
   );
   // Nowhere to put it: the request is gone. Its keys and the request stay until then.
   if (!sent) throw new Error('gone');
