@@ -404,6 +404,10 @@ export default defineMessages({
       'Hidden, the list and its key stay on this device, just out of sight. To remove them from here: “Leave …”.',
     listLocked:
       'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”.',
+    listLockedBackups:
+      'Backups and exports made on this device keep it sealed with the key it had before: that key opens them, the new one does not.',
+    listWithoutKey:
+      'The key of this list is not on this device: backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
     listLeaveConfirm: (name: string) =>
       `Leave “${name}” on this device? It goes from here with its key; your other devices that have it keep it. Back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
     listLeft: (name: string) => `You left “${name}” on this device.`,
@@ -991,6 +995,10 @@ export default defineMessages({
       'Ausgeblendet bleiben Liste und Schlüssel auf diesem Gerät, nur nicht sichtbar. Zum Entfernen von hier: „Verlassen …“.',
     listLocked:
       'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Ihre Einträge bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“.',
+    listLockedBackups:
+      'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
+    listWithoutKey:
+      'Der Schlüssel dieser Liste ist nicht auf diesem Gerät: Backups und Exporte von hier lassen die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>
       `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel; deine anderen Geräte, die sie haben, behalten sie. Zurück nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Ihre offenen Fenster bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listLeft: (name: string) => `Du hast „${name}“ auf diesem Gerät verlassen.`,
