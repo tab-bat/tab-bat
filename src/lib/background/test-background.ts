@@ -406,6 +406,7 @@ export async function testBackground({
         allWindows: () => bg.read.allWindows(),
         log,
         backupFailed: () => undefined,
+        matchFailed: () => undefined,
       });
       await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
       await listsCtl.applyListStatus();

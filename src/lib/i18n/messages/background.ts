@@ -79,6 +79,8 @@ export default defineMessages({
     redone: (label: string) => `Redone: ${label}`,
     tabNotOpened: (title: string) => `“${title}” could not be opened.`,
     windowNotOpened: 'The window could not be opened.',
+    windowNotRemembered:
+      'The window was not opened: the browser’s session memory refused to hold it (full?). It stays saved; try again in a moment, or close private windows to free memory.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
@@ -139,6 +141,12 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
+    saveLostBefore:
+      'Saving failed until Tab-Bat stopped last time: its latest changes may be missing. Check the tree; earlier states are under ⋯ → Automatic backups.',
+    startNotMatched:
+      'Tab-Bat could not read the open windows at the start: they show as saved windows for now. Restart the browser to link them again.',
+    startFailed: (reason: string) =>
+      `Tab-Bat did not start completely (${reason}). Restart the browser; if it happens again, save the diagnostic log (menu ⋯) and send it along.`,
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
     backupFailedNothingDeleted: (reason: string) =>
@@ -244,6 +252,8 @@ export default defineMessages({
     redone: (label: string) => `Wiederholt: ${label}`,
     tabNotOpened: (title: string) => `„${title}“ konnte nicht geöffnet werden.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden.',
+    windowNotRemembered:
+      'Das Fenster wurde nicht geöffnet: Der Sitzungsspeicher des Browsers hat es nicht aufgenommen (voll?). Es bleibt gespeichert; versuch es gleich noch einmal oder schließ private Fenster, damit er Platz bekommt.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
@@ -305,6 +315,12 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
+    saveLostBefore:
+      'Beim letzten Mal schlug das Speichern fehl, bis Tab-Bat beendet wurde: Die letzten Änderungen fehlen vielleicht. Prüf den Baum; frühere Stände liegen unter ⋯ → Automatische Backups.',
+    startNotMatched:
+      'Tab-Bat konnte beim Start die offenen Fenster nicht lesen: Sie stehen vorerst als gespeicherte Fenster da. Starte den Browser neu, um sie wieder zu verknüpfen.',
+    startFailed: (reason: string) =>
+      `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu; tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
     backupFailedNothingDeleted: (reason: string) =>

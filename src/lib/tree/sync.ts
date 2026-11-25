@@ -461,6 +461,17 @@ export class TreeSync {
     }
   }
 
+  /**
+   * Takes every link to the browser away, as a new browser session does before matching:
+   * for when the browser's windows could not be read at a start that may be a new session,
+   * whose ids would hit other entries. Everything open becomes saved, nothing is deleted.
+   */
+  unlinkAll(): void {
+    for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
+    for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
+    for (const nodeId of [...this.groupNodes.values()]) this.unlinkGroup(nodeId);
+  }
+
   private reconcileNewSession(windows: BrowserWindow[]): void {
     // Everything that was open when the browser ended, with the tabs it had open then.
     const wereOpen = [...this.windowNodes.values()].map((windowNodeId) => ({
@@ -469,8 +480,7 @@ export class TreeSync {
         .descendantsOf(windowNodeId)
         .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null),
     }));
-    for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
-    for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
+    this.unlinkAll();
 
     const used = { windows: new Set<number>(), nodes: new Set<NodeId>() };
     this.matchRestoredWindows(windows, wereOpen, used);

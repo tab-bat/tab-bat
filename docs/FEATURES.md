@@ -467,6 +467,7 @@ The ? button (or ?) opens the help: states, controls, groups, notes and sections
 ### What is stored where
 
 - The tree, settings and backups live in the browser profile on this device. Nothing goes anywhere except to the storage locations you set up, end-to-end encrypted unless you chose no encryption.
+- Every change is saved at once. If saving fails (a full disk, say), Tab-Bat says so, keeps the changes, tries again by itself and shows "!" on its toolbar button until it works; a tree window opened meanwhile says it too. If Tab-Bat was stopped before saving worked again, the next start says that the latest changes may be missing.
 - Private windows never reach the database, storage locations, backups, exports, the diagnostic log, the page search, the address bar suggestions or caches (their favicons are never fetched over the network). Only an explicit action changes that: "Keep" into a list, or a private list that opens privately.
 - Everything coming from outside (files, storage locations, the server, other devices, the clipboard, dropped links) is checked before use; unsafe addresses open only through the [placeholder page](#placeholder-page). Following another device's active tab only goes to http(s) addresses.
 - Copy with structure, Markdown copies and bookmark exports are not encrypted.

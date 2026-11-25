@@ -63,6 +63,13 @@ export const UNDO_STEPS_KEPT = 30;
 const MAX_PUT_BACK_ROUNDS = 10;
 /** A failed automatic backup is tried again after this long, not with every change. */
 export const BACKUP_RETRY_MS = 10 * 60 * 1000;
+/**
+ * A failed save is tried again by itself after this long, then after twice as long each
+ * time, up to `SAVE_RETRY_MAX_MS`: soon enough to land before the browser stops a quiet
+ * background, without filling the log while the disk stays full.
+ */
+export const SAVE_RETRY_MS = 5 * 1000;
+export const SAVE_RETRY_MAX_MS = 5 * 60 * 1000;
 
 export interface CommitDeps {
   /** The database; opened by the first task. */
@@ -90,6 +97,13 @@ export interface CommitDeps {
   keptPrivate?: () => ReadonlySet<ListId>;
   /** A task or the queue failed. */
   onError?: (error: unknown) => void;
+  /** Runs `retry` in `ms` (a timer); without it, a failed save waits for the next change. */
+  retryLater?: (retry: () => void, ms: number) => void;
+  /**
+   * Saving started failing (with the reason) or works again (undefined): for a mark that
+   * outlasts the background and needs no open view. Never throws.
+   */
+  saveFailing?: (reason: string | undefined) => void;
 }
 
 /** A notice for the views; a `transient` one only confirms something. */
@@ -139,6 +153,11 @@ export class Commit {
   /** Changes a write could not save: they go with the next one. */
   private readonly unsaved = new UnsavedChanges();
   private saveFailing = false;
+  /** What the views were told when saving started failing; for a view that opens later. */
+  private saveFailedNotice: string | undefined;
+  /** A retry of a failed save waits on its timer; and how long the next one waits. */
+  private retryWaiting = false;
+  private retryMs = SAVE_RETRY_MS;
   /** When a failed automatic backup may be tried again. */
   private backupRetryAt = 0;
   /** When the last backup was made; undefined: none yet, one is due. */
@@ -389,9 +408,12 @@ export class Commit {
   /** A save went through: what waited for it runs, and a failure before is over. */
   private async savedOk(): Promise<void> {
     this.unsaved.clear();
+    this.retryMs = SAVE_RETRY_MS;
     if (this.saveFailing) {
       this.saveFailing = false;
+      this.saveFailedNotice = undefined;
       this.notify(t.background.saveRecovered, { transient: true });
+      this.deps.saveFailing?.(undefined);
     }
     const waiting = this.savedWaiters;
     this.savedWaiters = [];
@@ -402,11 +424,38 @@ export class Commit {
     }
   }
 
-  /** Kept, and written with the next change; said once, until it works again. */
+  /**
+   * Kept, and written with the next change or by itself a moment later; said once, until it
+   * works again.
+   */
   private saveFailed(error: unknown): void {
     this.deps.log('save-error', { message: error instanceof Error ? error.name : 'error' });
-    if (!this.saveFailing) this.notify(t.background.saveFailed(errorText(error)));
+    if (!this.saveFailing) {
+      this.saveFailedNotice = t.background.saveFailed(errorText(error));
+      this.notify(this.saveFailedNotice);
+      this.deps.saveFailing?.(errorText(error));
+    }
     this.saveFailing = true;
+    this.retrySoon();
+  }
+
+  /** Writes what is unsaved by itself after a while: no change may come to carry it. */
+  private retrySoon(): void {
+    const later = this.deps.retryLater;
+    if (!later || this.retryWaiting) return;
+    this.retryWaiting = true;
+    const ms = this.retryMs;
+    this.retryMs = Math.min(ms * 2, SAVE_RETRY_MAX_MS);
+    later(() => {
+      this.retryWaiting = false;
+      // A task that changes nothing: its flush writes what is still unsaved.
+      if (this.saveFailing || this.unsaved.size > 0) this.enqueue(() => undefined);
+    }, ms);
+  }
+
+  /** While saving fails: what the views were told, for a view that opens now. */
+  get failingNotice(): string | undefined {
+    return this.saveFailing ? this.saveFailedNotice : undefined;
   }
 
   /**

@@ -7,7 +7,7 @@ import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
-import { BACKUP_RETRY_MS, Commit, treeFromStore, UNDO_STEPS_KEPT } from './commit';
+import { BACKUP_RETRY_MS, Commit, SAVE_RETRY_MS, treeFromStore, UNDO_STEPS_KEPT } from './commit';
 import { listId } from '../tree/test-tree';
 
 const HOUR = 60 * 60 * 1000;
@@ -33,7 +33,10 @@ async function setup({
   failBroadcasts = 0,
   afterBackup,
   keptPrivate,
+  timers,
 }: {
+  /** Retries of failed saves wait here instead of on a timer. */
+  timers?: { run: () => void; ms: number }[];
   keptPrivate?: () => ReadonlySet<ListId>;
   failSaves?: number;
   failBackups?: number;
@@ -68,6 +71,7 @@ async function setup({
   const logged: { kind: string; data?: Record<string, unknown> }[] = [];
   const session: TreeNode[][] = [];
   const saved: number[] = [];
+  const marks: (string | undefined)[] = [];
   const commit: Commit = new Commit({
     store: () => store,
     sync: () => sync,
@@ -92,6 +96,8 @@ async function setup({
       return Promise.resolve();
     },
     onError: () => undefined,
+    saveFailing: (reason) => marks.push(reason),
+    ...(timers ? { retryLater: (run: () => void, ms: number) => timers.push({ run, ms }) } : {}),
   });
   const run = async (task: Parameters<Commit['enqueue']>[0]) => {
     commit.enqueue(task);
@@ -113,6 +119,7 @@ async function setup({
     logged,
     session,
     saved,
+    marks,
     run,
     stored,
     backups,
@@ -539,6 +546,45 @@ describe('Commit: saving fails', () => {
     // Nothing changed by this step, but what is unsaved from before is not in yet either.
     expect((await commit.inQueueSaved(() => 'nothing')).saved).toBe(false);
     expect(await commit.inQueueSaved(() => 'value')).toEqual({ value: 'value', saved: true });
+  });
+
+  it('with no view and no next change, tries again by itself and leaves a mark until then', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const { commit, sync, run, stored, marks } = await setup({ failSaves: 2, timers });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    // Marked where it outlasts the background, and said to a view that opens now.
+    expect(marks).toEqual(['full']);
+    expect(commit.failingNotice).toContain('full');
+    expect(timers.map((t) => t.ms)).toEqual([SAVE_RETRY_MS]);
+    // The retry fails as well: the next one waits longer.
+    timers[0]!.run();
+    await commit.settled();
+    expect(timers.map((t) => t.ms)).toEqual([SAVE_RETRY_MS, SAVE_RETRY_MS * 2]);
+    expect(await stored()).toEqual(new Map());
+    // The third try works: everything is in, the mark goes, nothing more is tried.
+    timers[1]!.run();
+    await commit.settled();
+    expect([...(await stored()).values()].filter((n) => n.type === 'tab')).toHaveLength(1);
+    expect(marks).toEqual(['full', undefined]);
+    expect(commit.failingNotice).toBeUndefined();
+    expect(timers).toHaveLength(2);
+  });
+
+  it('a retry whose changes went in with a change meanwhile does nothing', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const { commit, sync, run, logged } = await setup({ failSaves: 1, timers });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    timers[0]!.run();
+    await commit.settled();
+    expect(logged.filter((entry) => entry.kind === 'save-error')).toHaveLength(1);
+    expect(timers).toHaveLength(1);
   });
 
   it('makes no backup while saving fails', async () => {

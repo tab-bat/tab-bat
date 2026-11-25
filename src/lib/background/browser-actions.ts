@@ -1035,10 +1035,19 @@ export function createBrowserActions(bg: Background) {
     };
   }
 
-  /** Keeps the window being opened in the session. */
-  async function rememberOpening(opening: OpeningWindow): Promise<void> {
-    // ignore: not kept over a stop: a window opening then may come back twice, nothing is lost.
-    await browser.storage.session?.set({ [OPENING_SESSION_KEY]: opening }).catch(() => undefined);
+  /**
+   * Keeps the window being opened in the session; false if that failed (the session's
+   * memory is full, say): logged, and a stop on the way would bring the window back as a
+   * new one with every tab twice.
+   */
+  async function rememberOpening(opening: OpeningWindow): Promise<boolean> {
+    try {
+      await browser.storage.session?.set({ [OPENING_SESSION_KEY]: opening });
+      return true;
+    } catch (error) {
+      log('opening-record-error', { message: error instanceof Error ? error.name : 'error' });
+      return false;
+    }
   }
 
   /** The window being opened, as kept in the session. */
@@ -1134,7 +1143,8 @@ export function createBrowserActions(bg: Background) {
       windowNodeId: plan.windowNodeId,
       tabs: plan.tabs.map((tab) => tab.id),
     };
-    await rememberOpening(opening);
+    // Not opened at all when it cannot be remembered: the window stays saved.
+    if (!(await rememberOpening(opening))) return notify(t.background.windowNotRemembered);
     try {
       await openSavedWindow(plan, opening);
     } finally {
@@ -1163,6 +1173,8 @@ export function createBrowserActions(bg: Background) {
       return notify(incognito ? t.background.privateNotAllowed : t.background.windowNotOpened);
     }
     state.sync.linkWindow(plan.windowNodeId, created.id);
+    // Not remembered with its browser window (logged): the record from before still names the
+    // saved window, and a start after a stop finds its browser window among the new ones.
     await rememberOpening({ ...opening, windowId: created.id, emptyTabId: created.tabs?.[0]?.id });
     // A side panel the user went here from comes along; docking, if on.
     broadcast({ type: 'window-opened', windowId: created.id });
