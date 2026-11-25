@@ -93,6 +93,10 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     }, windowId);
     await sleep(3000);
     const long = await longTasks();
-    assert.ok(long.length <= 5, `long tasks: ${long.join(', ')}`);
+    // Their time in all, not their number: a slower machine (CI) splits the same work into a
+    // few more tasks of 100 ms. Before the fix it was 2 to 4 s here, after it 0 locally and
+    // under 1 s in CI.
+    const total = long.reduce((sum, ms) => sum + ms, 0);
+    assert.ok(total <= 1500, `long tasks: ${long.join(', ')} (${Math.round(total)} ms)`);
   });
 });
