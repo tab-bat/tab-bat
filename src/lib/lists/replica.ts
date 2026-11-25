@@ -799,10 +799,11 @@ export async function pruneCovered(
     for (const { member, data } of await place.log.readSnapshots(listId).catch(() => [])) {
       const file = parseSnapshot(data);
       if (!file) continue;
-      // Only a snapshot that opens as what it claims counts: a place cannot make tidying up
-      // delete events by changing a cursor. One from before (no device) counts as is.
-      if (seal && file.member !== undefined) {
-        if (file.member !== member) continue;
+      // Only a snapshot that names its device and opens as what it claims counts: a place
+      // cannot make tidying up delete events by changing a cursor. One of the old form (no
+      // device) has a cursor nothing binds: it counts for nothing (no version writes it now).
+      if (file.member !== member) continue;
+      if (seal) {
         const opens = await openSome(seal, file.data, snapshotContext(listId, file))
           .then(() => true)
           // ignore: does not open as what it claims: not counted, so nothing is tidied by it.

@@ -266,7 +266,7 @@ describe('a pack with events this version leaves out', () => {
     );
     await a.round();
     await b.round();
-    expect(b.record.cursors.folder?.[deviceId('a')]).toBe(1);
+    expect(b.record.cursors[placeId('folder')]?.[deviceId('a')]).toBe(1);
     a.tree.insert(tab('t1', 'future'), 'w');
     a.tree.insert(tab('t2', 'Hotel'), 'w');
     await a.round();
@@ -278,12 +278,12 @@ describe('a pack with events this version leaves out', () => {
     exchange(b.record, b.tree, clockFor(b.record), true);
     // What fits came in; the pack is not claimed.
     expect(listView(b.tree, listId('s')).has('t2')).toBe(true);
-    expect(b.record.cursors.folder?.[deviceId('a')]).toBe(1);
+    expect(b.record.cursors[placeId('folder')]?.[deviceId('a')]).toBe(1);
     // A's snapshot reaches past it, but leaves the same out here: it covers nothing.
     a.record.packsSince = 50;
     await a.round();
     await b.round();
-    expect(b.record.cursors.folder?.[deviceId('a')]).toBe(1);
+    expect(b.record.cursors[placeId('folder')]?.[deviceId('a')]).toBe(1);
     // B's own snapshot claims only what it read; tidying up keeps the pack for a reader that
     // can read it, though A's snapshot opens (in part) and counts.
     b.record.packsSince = 50;
@@ -309,7 +309,7 @@ describe('a pack with events this version leaves out', () => {
     const c = new Device('c', places, picky);
     await c.round();
     expect(listView(c.tree, listId('s')).has('t2')).toBe(true);
-    expect(c.record.cursors.folder?.[deviceId('a')] ?? 0).toBe(0);
+    expect(c.record.cursors[placeId('folder')]?.[deviceId('a')] ?? 0).toBe(0);
   });
 });
 
@@ -818,6 +818,26 @@ describe('snapshots bound to their reach', () => {
     const c = new Device('c', places, sealed);
     await c.round();
     expect(shape(listView(c.tree, listId('s')))).toEqual([['w', ['t0:t0', 't1:t1', 't2:t2']]]);
+  });
+
+  it('a snapshot of the old form (no device, its cursor bound to nothing) counts for no tidying', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    for (let i = 0; i < 3; i++) {
+      a.tree.insert(tab(`t${i}`), 'w');
+      await a.round();
+    }
+    const path = 'lists/s/snapshots/a.json';
+    // Whoever can write to the place puts one there, claiming everything is covered.
+    folder.files.set(path, JSON.stringify({ v: 1, at: 5, cursor: { a: 999 }, data: '[]' }));
+    await pruneCovered(listId('s'), places, [deviceId('a')], plain);
+    await pruneCovered(listId('s'), places, [deviceId('a')]);
+    expect([...folder.files.keys()].filter((p) => p.includes('/events/a/'))).toHaveLength(3);
   });
 });
 

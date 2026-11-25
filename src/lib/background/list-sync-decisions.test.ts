@@ -472,6 +472,76 @@ describe('lists from and to other devices', () => {
   });
 });
 
+describe('a description stamped far ahead counts as made now', () => {
+  const YEAR = 365 * 24 * 60 * 60 * 1000;
+  /** What the place holds as the list's description now. */
+  const readMeta = async (store: MemoryStore) =>
+    JSON.parse(
+      await openText(undefined, store.files.get(meta())!, { context: `meta|${LIST}` }),
+    ) as {
+      name: string;
+      updatedAt: number;
+      deletedAt?: number;
+    };
+
+  it('a rename from the far future loses to a later one here, and is written back bounded', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([place]);
+    const ahead = Date.now() + YEAR;
+    store.files.set(
+      meta(),
+      await sealText(
+        undefined,
+        JSON.stringify({ id: LIST, name: 'Taken over', updatedAt: ahead }),
+        `meta|${LIST}`,
+      ),
+    );
+    await a.round([place]);
+    // Taken as a rename made now, and the place holds it with that time.
+    expect(a.lists()[0]?.name).toBe('Taken over');
+    expect((await readMeta(store)).updatedAt).toBeLessThan(ahead);
+    expect(a.log).toHaveBeenCalledWith('list-meta-ahead', expect.anything());
+    // A rename here afterwards wins.
+    a.setLists([{ id: LIST, name: 'Holiday again', updatedAt: Date.now() + 1000 }]);
+    await a.round([place]);
+    expect((await readMeta(store)).name).toBe('Holiday again');
+    await a.round([place]);
+    expect(a.lists()[0]?.name).toBe('Holiday again');
+  });
+
+  it('a deletion mark from the far future can be answered with "keep"', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    await a.round([place]);
+    const ahead = Date.now() + YEAR;
+    store.files.set(
+      meta(),
+      await sealText(
+        undefined,
+        JSON.stringify({ id: LIST, name: 'Holiday', updatedAt: ahead, deletedAt: ahead }),
+        `meta|${LIST}`,
+      ),
+    );
+    // In use here: asked, not deleted; the mark there now holds a time of now.
+    await a.round([place]);
+    expect(a.deleted).toEqual([]);
+    expect(a.asks.at(-1)).toEqual([{ listId: LIST, deletedAt: expect.any(Number) }]);
+    expect((await readMeta(store)).deletedAt).toBeLessThan(ahead);
+    // Kept: newer than the deletion as it counts, it goes out again and stays.
+    a.setLists(a.lists().map((l) => ({ ...l, updatedAt: Date.now() + 1000 })));
+    await a.round([place]);
+    expect(a.asks.at(-1)).toEqual([]);
+    expect((await readMeta(store)).deletedAt).toBeUndefined();
+    await a.round([place]);
+    expect(a.lists().map((l) => l.id)).toEqual([LIST]);
+  });
+});
+
 describe('a place that cannot be read is unknown, not empty', () => {
   /** The store, failing the reads whose path passes `failing` while `down`. */
   function unreadable(store: MemoryStore, failing: (path: string) => boolean) {
@@ -812,6 +882,34 @@ describe('snapshots', () => {
     expect(ids(a)).toContain('dev-Old');
     expect(ids(b)).toContain('dev-Old');
     expect(await b.as(() => removedDevicesSetting.getValue())).toEqual({});
+  });
+
+  it('a mark stamped far ahead counts as made now: the device is back once it writes', async () => {
+    const { one, two, places, b, old, ids } = await withOldDevice();
+    // Someone with the storage key puts a mark from the far future in place of its note.
+    const far = Date.now() + 365 * 24 * 60 * 60 * 1000;
+    const mark = await sealText(undefined, JSON.stringify({ removed: far }), 'presence|dev-Old');
+    for (const store of [one, two]) store.files.set('devices/dev-Old.json', mark);
+    await b.round(places);
+    expect(ids(b)).not.toContain('dev-Old');
+    const upTo = (await b.as(() => removedDevicesSetting.getValue()))[deviceId('dev-Old')];
+    expect(upTo).toBeLessThan(far);
+    // Written back as it counts here.
+    const there = await openText(undefined, one.files.get('devices/dev-Old.json')!, {
+      context: 'presence|dev-Old',
+    });
+    expect(JSON.parse(there)).toEqual({ removed: upTo });
+    expect(b.log).toHaveBeenCalledWith('device-mark-ahead', expect.anything());
+    // Its next note is newer: it is back, and waited for again.
+    const real = Date.now.bind(Date);
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => real() + 10 * 60 * 1000);
+    try {
+      await old.round(places);
+      await b.round(places);
+    } finally {
+      later.mockRestore();
+    }
+    expect(ids(b)).toContain('dev-Old');
   });
 });
 

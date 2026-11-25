@@ -85,6 +85,15 @@ export const MAX_PASSPHRASE_ROUNDS = 10_000_000;
  */
 export const MAX_AHEAD_MS = DAY_MS;
 
+/**
+ * A time from elsewhere that decides something here (a list's description, a removed
+ * device's mark): one further ahead than `MAX_AHEAD_MS` counts as `now`, so that a made-up
+ * stamp cannot win every later decision. Within the bound it is taken as it is (clocks
+ * differ a little).
+ */
+export const notFarAhead = (stamp: number, now: number): number =>
+  stamp > now + MAX_AHEAD_MS ? now : stamp;
+
 /** Events held because their time is too far ahead, at most, per list. */
 export const MAX_HELD_AHEAD = 1000;
 

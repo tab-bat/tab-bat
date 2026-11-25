@@ -9,9 +9,16 @@ import { localNode } from '../shared/apply';
 import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
 import type { RoomMirror } from '../shared/mirror';
 import type { Applied } from '../shared/apply';
+import { notFarAhead } from '../limits';
 import { listFolder } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
-import { listsAfterRound, mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
+import {
+  boundedMeta,
+  listsAfterRound,
+  mergeLists,
+  type DeletionAsk,
+  type ListMeta,
+} from '../lists/registry';
 import type { ListActivity } from '../lists/usage';
 import {
   editValue,
@@ -275,6 +282,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         .map((l) => l.id),
     );
     let pending: { id: string; key: CryptoKey }[] | undefined;
+    const now = Date.now();
+    /** Times far ahead counted as now: the description goes back there as it counts here. */
+    const bound = (meta: ListMeta, place: ListPlace): ListMeta => {
+      const bounded = boundedMeta(meta, now);
+      if (!bounded) return meta;
+      deps.log('list-meta-ahead', { list: meta.id.slice(0, 8), place: place.id });
+      seenIn.get(meta.id)?.set(place.id, -1);
+      return bounded;
+    };
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
     let opener = false;
@@ -314,6 +330,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (!meta || meta.id !== entry.name) continue;
         if (!seenIn.has(meta.id)) seenIn.set(meta.id, new Map());
         seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
+        meta = bound(meta, place);
         if (!meta.private && privateHere.has(meta.id)) {
           const mark = await madePublic(place, meta.id);
           if (mark === UNKNOWN) {
@@ -376,6 +393,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
                 }
               : { ...opened, id: meta.id, updatedAt: meta.updatedAt, private: true };
         }
+        meta = bound(meta, place);
         const known = metas.get(meta.id);
         if (!known || meta.updatedAt > known.updatedAt) metas.set(meta.id, meta);
       }
@@ -1168,8 +1186,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
         // Removed on another device: not waited for here either, and not shown.
         const mark = parseAs(plain, isRemovedNote);
-        if (mark && id !== self.id && mark.removed > (removed[id] ?? -Infinity)) {
-          removed[id] = mark.removed;
+        if (!mark || id === self.id) continue;
+        // A mark from far ahead counts as made now, and goes back there so: else it would
+        // hide the device for good, and the others would pass over its gaps.
+        const upTo = notFarAhead(mark.removed, now);
+        if (upTo !== mark.removed) {
+          deps.log('device-mark-ahead', { place: place.id });
+          await finishRemoval(place, id, upTo, key);
+        }
+        if (upTo > (removed[id] ?? -Infinity)) {
+          removed[id] = upTo;
           learned = true;
         }
       }
