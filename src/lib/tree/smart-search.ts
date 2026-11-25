@@ -67,6 +67,11 @@ export interface Matcher {
    * for the exact words, as it can be long.
    */
   score(texts: string[], extra?: string): number;
+  /**
+   * The same for texts already joined with spaces and in lower case (`toLocaleLowerCase`):
+   * a search over thousands of entries lowers each text once, not on every key.
+   */
+  scoreLower(lower: string, extraLower?: string): number;
 }
 
 /**
@@ -76,40 +81,43 @@ export interface Matcher {
  */
 export function matcher(query: string, { smart = false } = {}): Matcher {
   const terms = searchTerms(query, { smart });
-  if (!smart) {
-    return {
-      terms,
-      score(texts, extra) {
-        const lower = `${texts.join(' ')} ${extra ?? ''}`.toLocaleLowerCase();
-        return terms.every((term) => lower.includes(term)) ? 1 : 0;
-      },
-    };
-  }
+  const scoreLower = smart ? smartScore(terms) : classicScore(terms);
   return {
     terms,
-    score(texts, extra) {
-      const lower = texts.join(' ').toLocaleLowerCase();
-      const extraLower = extra?.toLocaleLowerCase();
-      let words: string[] | undefined;
-      let total = 0;
-      let missing = 0;
-      for (const term of terms) {
-        if (lower.includes(term) || extraLower?.includes(term)) {
-          total += 1;
+    scoreLower,
+    score: (texts, extra) =>
+      scoreLower(texts.join(' ').toLocaleLowerCase(), extra?.toLocaleLowerCase()),
+  };
+}
+
+/** Every word has to appear: 1 or 0. A word holds no space, so it is never across texts. */
+function classicScore(terms: string[]): Matcher['scoreLower'] {
+  return (lower, extraLower) =>
+    terms.every((term) => lower.includes(term) || extraLower?.includes(term)) ? 1 : 0;
+}
+
+/** Words found count 1, with a small typo 0.7 (see `matcher`). */
+function smartScore(terms: string[]): Matcher['scoreLower'] {
+  return (lower, extraLower) => {
+    let words: string[] | undefined;
+    let total = 0;
+    let missing = 0;
+    for (const term of terms) {
+      if (lower.includes(term) || extraLower?.includes(term)) {
+        total += 1;
+        continue;
+      }
+      const max = term.length >= 9 ? 2 : term.length >= 5 ? 1 : 0;
+      if (max > 0) {
+        words ??= lower.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 4);
+        if (words.some((word) => editDistance(term, word, max) <= max)) {
+          total += 0.7;
           continue;
         }
-        const max = term.length >= 9 ? 2 : term.length >= 5 ? 1 : 0;
-        if (max > 0) {
-          words ??= lower.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 4);
-          if (words.some((word) => editDistance(term, word, max) <= max)) {
-            total += 0.7;
-            continue;
-          }
-        }
-        missing++;
       }
-      if (terms.length <= 2 ? missing > 0 : total / terms.length < 0.6) return 0;
-      return total / terms.length;
-    },
+      missing++;
+    }
+    if (terms.length <= 2 ? missing > 0 : total / terms.length < 0.6) return 0;
+    return total / terms.length;
   };
 }

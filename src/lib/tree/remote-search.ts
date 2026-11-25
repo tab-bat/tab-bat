@@ -42,12 +42,21 @@ export function remoteHits(
     const machineId = remote.machine.id;
     const hit = (nodeId: NodeId) =>
       hits.push({ key: remoteHitKey(machineId, nodeId), machineId, nodeId });
-    const tabsBelow = (id: NodeId): TabNode[] =>
-      (byId.get(id)?.children ?? []).flatMap((childId) => {
+    /** The tabs below a node in tree order: a walk with a stack of its own, linear. */
+    const tabsBelow = (id: NodeId): TabNode[] => {
+      const tabs: TabNode[] = [];
+      const seen = new Set<NodeId>([id]);
+      const stack = [...(byId.get(id)?.children ?? [])].reverse();
+      while (stack.length > 0) {
+        const childId = stack.pop()!;
         const child = byId.get(childId);
-        if (!child) return [];
-        return [...(child.type === 'tab' ? [child] : []), ...tabsBelow(childId)];
-      });
+        if (!child || seen.has(childId)) continue;
+        seen.add(childId);
+        if (child.type === 'tab') tabs.push(child);
+        for (let i = child.children.length - 1; i >= 0; i--) stack.push(child.children[i]!);
+      }
+      return tabs;
+    };
     for (const id of byId.get(ROOT_ID)?.children ?? []) {
       const window = byId.get(id);
       if (window?.type !== 'window' || window.archivedAt !== undefined) continue;

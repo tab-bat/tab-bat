@@ -22,7 +22,8 @@ import {
   type PartialWindowMode,
 } from '@/lib/settings';
 import type { BackupInfo } from '@/lib/storage/db';
-import { filterTree } from '@/lib/tree/filter';
+import { filterTree, lowerPageTexts } from '@/lib/tree/filter';
+import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
 import { decodeShareCode, encodeShareCode, isShareCode, toItems } from '@/lib/tree/share-code';
 import { cleanupCandidates, cleanupDue, tabCount } from '@/lib/tree/cleanup';
@@ -191,7 +192,7 @@ export class TreeClient {
   /** Search in one's own words and in page texts, as switched on. */
   searchWords = $state(false);
   searchPageText = $state(false);
-  /** The page texts by address, loaded when a search starts (stage 3). */
+  /** The page texts by address in lower case, loaded when a search starts (stage 3). */
   private pageTexts = $state<ReadonlyMap<string, string> | undefined>();
   readonly filter = $derived(
     filterTree(this.nodes, this.query, {
@@ -262,7 +263,7 @@ export class TreeClient {
     }
     if (this.searchPageText && !this.pageTexts) {
       void loadPageTexts()
-        .then((texts) => (this.pageTexts = texts))
+        .then((texts) => (this.pageTexts = lowerPageTexts(texts)))
         // ignore: not readable: the search goes by title and address only.
         .catch(() => undefined);
     }
@@ -507,7 +508,7 @@ export class TreeClient {
   remotes = $state<RemoteTree[]>([]);
   /** Matches in read-only lists and other computers, after the own ones. */
   readonly remoteHitOrder = $derived(
-    remoteHits(this.remotes, searchWords(this.searchText)).map((hit) => hit.key),
+    remoteHits(this.remotes, searchWords(this.query)).map((hit) => hit.key),
   );
   /** All matches, as Next and Previous go through them. */
   readonly allHits = $derived([...this.hitOrder, ...this.remoteHitOrder]);
@@ -1236,14 +1237,11 @@ export class TreeClient {
   private receive(message: ToViewMessage): void {
     switch (message.type) {
       case 'snapshot': {
-        // Replace the tree in place, so that a reconnect does not empty the view.
-        // A plain lookup set, not state: SvelteSet would only add overhead here.
-        // eslint-disable-next-line svelte/prefer-svelte-reactivity
-        const ids = new Set(message.nodes.map((node) => node.id));
-        for (const id of [...this.nodes.keys()]) if (!ids.has(id)) this.forget(id);
-        for (const node of message.nodes) {
-          if (this.nodes.get(node.id) !== node) this.nodes.set(node.id, node);
-        }
+        // Replace the tree in place, so that a reconnect does not empty the view; only what
+        // differs, so that thousands of unchanged rows are not drawn again.
+        const { changed, gone } = snapshotChanges(this.nodes, message.nodes);
+        for (const id of gone) this.forget(id);
+        for (const node of changed) this.nodes.set(node.id, node);
         this.loaded = true;
         this.revealWaitingActive();
         break;

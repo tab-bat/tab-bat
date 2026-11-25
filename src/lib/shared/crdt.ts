@@ -303,12 +303,20 @@ export function materialize(state: RoomState): Map<NodeId, SharedNode> {
 
 /** Parent links that run in a ring: the node moved last goes to the top level. */
 function breakRings(nodes: Map<NodeId, SharedNode>, state: RoomState): void {
+  // Nodes known to reach the root: a walk stops there, so that a deep tree is not walked
+  // once per node. Lifting a node to the top level never cuts such a path.
+  const reachesRoot = new Set<NodeId>([ROOT_ID]);
   const reaches = (id: NodeId): boolean => {
+    const path: NodeId[] = [];
     const seen = new Set<NodeId>();
     for (let at: NodeId | null = id; at !== null; at = nodes.get(at)?.parentId ?? null) {
-      if (at === ROOT_ID) return true;
+      if (reachesRoot.has(at)) {
+        for (const below of path) reachesRoot.add(below);
+        return true;
+      }
       if (seen.has(at)) return false;
       seen.add(at);
+      path.push(at);
     }
     return false;
   };
@@ -316,8 +324,10 @@ function breakRings(nodes: Map<NodeId, SharedNode>, state: RoomState): void {
     if (reaches(id)) continue;
     // The ring through this node: lift the one moved last.
     const ring: NodeId[] = [];
-    for (let at: NodeId | null = id; at !== null && !ring.includes(at);) {
+    const inRing = new Set<NodeId>();
+    for (let at: NodeId | null = id; at !== null && !inRing.has(at);) {
       ring.push(at);
+      inRing.add(at);
       at = nodes.get(at)?.parentId ?? null;
     }
     const placeOf = (n: NodeId) => state.get(n)?.place?.hlc ?? '';
@@ -346,17 +356,28 @@ function order(ids: NodeId[], state: RoomState): NodeId[] {
     placeOf(b).localeCompare(placeOf(a)) || a.localeCompare(b);
   const result: NodeId[] = [];
   const done = new Set<NodeId>();
-  const visit = (anchor: NodeId | null) => {
-    for (const id of [...(after.get(anchor) ?? [])].sort(newestFirst)) {
+  const following = (anchor: NodeId | null) => [...(after.get(anchor) ?? [])].sort(newestFirst);
+  // Depth first, each node followed by what comes after it. With a stack of its own, not by
+  // calling itself: tabs added one after another form one chain as long as the siblings.
+  const visit = (start: NodeId | null) => {
+    const stack = [{ ids: following(start), next: 0 }];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!;
+      if (top.next >= top.ids.length) {
+        stack.pop();
+        continue;
+      }
+      const id = top.ids[top.next++]!;
       if (done.has(id)) continue;
       done.add(id);
       result.push(id);
-      visit(id);
+      stack.push({ ids: following(id), next: 0 });
     }
   };
   visit(null);
   // Anchors that are gone, and links in a ring: last, oldest first.
-  const rest = [...orphans, ...ids.filter((id) => !done.has(id) && !orphans.includes(id))];
+  const orphaned = new Set(orphans);
+  const rest = [...orphans, ...ids.filter((id) => !done.has(id) && !orphaned.has(id))];
   for (const id of rest.sort((a, b) => -newestFirst(a, b))) {
     if (done.has(id)) continue;
     done.add(id);
@@ -396,17 +417,49 @@ export interface Projection {
   place: Place;
 }
 
-/** The shared part of a node of the local tree. */
-export function project(node: TreeNode, siblings: readonly NodeId[]): Projection {
+/** The shared fields of a node, without its place. */
+export function sharedFields(node: TreeNode): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   // Null for a field that is not set, so that clearing it travels too (JSON drops undefined).
   for (const key of SHARED_FIELDS[node.type]) {
     setOwn(fields, key, own(node as unknown as Record<string, unknown>, key) ?? null);
   }
-  const index = siblings.indexOf(node.id);
+  return fields;
+}
+
+/**
+ * The shared part of a node of the local tree. `index` is its place among `siblings`; pass it
+ * from `siblingIndex` when projecting many nodes, as searching for it is linear.
+ */
+export function project(
+  node: TreeNode,
+  siblings: readonly NodeId[],
+  index = siblings.indexOf(node.id),
+): Projection {
   return {
-    fields,
+    fields: sharedFields(node),
     place: { parent: node.parentId ?? ROOT_ID, after: index > 0 ? siblings[index - 1]! : null },
+  };
+}
+
+/**
+ * The place of a node among its siblings, like `indexOf`, but each list of siblings is read
+ * once: projecting every node of a parent with thousands of children is linear, not
+ * quadratic. Only for lists that do not change while it is used.
+ */
+export function siblingIndex(): (siblings: readonly NodeId[], id: NodeId) => number {
+  const indexed = new Map<readonly NodeId[], Map<NodeId, number>>();
+  return (siblings, id) => {
+    let places = indexed.get(siblings);
+    if (!places) {
+      places = new Map();
+      // The first place of an id, as `indexOf` gives it.
+      for (const [index, sibling] of siblings.entries()) {
+        if (!places.has(sibling)) places.set(sibling, index);
+      }
+      indexed.set(siblings, places);
+    }
+    return places.get(id) ?? -1;
   };
 }
 
@@ -422,10 +475,13 @@ export function diffEvents(
   clock: Clock,
 ): RoomEvent[] {
   const events: RoomEvent[] = [];
+  const indexOf = siblingIndex();
+  const none: NodeId[] = [];
   for (const node of nodes.values()) {
     if (node.id === ROOT_ID) continue;
     const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
-    const current = project(node, parent?.children ?? []);
+    const siblings = parent?.children ?? none;
+    const current = project(node, siblings, indexOf(siblings, node.id));
     const before = known.get(node.id);
     const fields: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(current.fields)) {
@@ -461,14 +517,16 @@ export function knownType(type: string): boolean {
  */
 export function ofNewerVersion(shared: ReadonlyMap<NodeId, SharedNode>): Set<NodeId> {
   const hidden = new Set<NodeId>();
-  const visit = (id: NodeId, inside: boolean) => {
+  // A stack of its own, not a call per level: a tree from elsewhere may be any depth.
+  const stack: [NodeId, boolean][] = [[ROOT_ID, false]];
+  while (stack.length > 0) {
+    const [id, inside] = stack.pop()!;
     const node = shared.get(id);
-    if (!node) return;
+    if (!node) continue;
     const hide = inside || !knownType(node.type);
     if (hide) hidden.add(id);
-    for (const child of node.children) visit(child, hide);
-  };
-  visit(ROOT_ID, false);
+    for (const child of node.children) stack.push([child, hide]);
+  }
   for (const node of shared.values()) if (!knownType(node.type)) hidden.add(node.id);
   return hidden;
 }
@@ -476,10 +534,13 @@ export function ofNewerVersion(shared: ReadonlyMap<NodeId, SharedNode>): Set<Nod
 export function projections(shared: ReadonlyMap<NodeId, SharedNode>): Map<NodeId, Projection> {
   const result = new Map<NodeId, Projection>();
   const newer = ofNewerVersion(shared);
+  const indexOf = siblingIndex();
+  const none: NodeId[] = [];
   for (const node of shared.values()) {
     if (node.id === ROOT_ID || newer.has(node.id)) continue;
     const parent = node.parentId === null ? undefined : shared.get(node.parentId);
-    result.set(node.id, project(node as unknown as TreeNode, parent?.children ?? []));
+    const siblings = parent?.children ?? none;
+    result.set(node.id, project(node as unknown as TreeNode, siblings, indexOf(siblings, node.id)));
   }
   return result;
 }

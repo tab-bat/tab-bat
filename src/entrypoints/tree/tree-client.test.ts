@@ -3,11 +3,13 @@
  * enough of `window`, `document` and `location` for the parts that measure rows (there
  * are none here, so scrolling finds nothing and gives up).
  */
+import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import { t } from '@/lib/i18n';
+import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
 import { PRIVATE_LIST } from '@/lib/tree/types';
 import { TreeClient } from './tree-client.svelte';
@@ -69,6 +71,50 @@ describe('TreeClient', () => {
     expect([...client.nodes.keys()].sort()).toEqual(['a', 'root', 'w']);
     background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
     expect(client.nodes.has('a')).toBe(false);
+  });
+
+  it('a snapshot again (the background started anew) takes only what changed', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const window = client.nodes.get('w');
+    const copies = structuredClone([...tree.nodes.values()]).filter((node) => node.id !== 'a');
+    const changed = { ...copies.find((node) => node.id === 'w')!, name: 'Renamed' };
+    background.receive({
+      type: 'snapshot',
+      nodes: [...copies.filter((node) => node.id !== 'w'), changed],
+    });
+    // Unchanged: the same object, so that its row is not drawn again.
+    expect(client.nodes.get('root')).toBe(tree.nodes.get('root'));
+    expect(client.nodes.get('w')).not.toBe(window);
+    expect(client.nodes.get('w')).toMatchObject({ name: 'Renamed' });
+    expect(client.nodes.has('a')).toBe(false);
+  });
+
+  it('finds a tab by the text of its page, whatever its case', async () => {
+    // The database (fake) waits on real timers.
+    vi.useRealTimers();
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const tab = tree.nodes.get('a') as { url: string };
+    await savePageText(tab.url, 'An article about SpaceFlight');
+    client.searchPageText = true;
+    client.setSearch('spaceflight', { now: true });
+    await vi.waitFor(() => expect(client.filter?.hits.has('a')).toBe(true));
+  });
+
+  it('the trees of other devices are searched as the own one: once typing pauses', () => {
+    const { client, tree } = connectedView();
+    client.remotes = [
+      {
+        machine: { id: 'm', label: 'Laptop' },
+        writtenAt: 1,
+        nodes: [...tree.nodes.values()],
+      } as unknown as TreeClient['remotes'][number],
+    ];
+    client.setSearch('https');
+    expect(client.remoteHitOrder).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(client.remoteHitOrder).toEqual(['remote:m|a']);
   });
 
   // The view connects after an update while the background is still catching up: the

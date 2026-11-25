@@ -57,8 +57,11 @@
   const splitFrame = $derived.by(() => {
     const partner = client.splitPartners(id)[0];
     const side = splitNeighbour(client.nodes, id, partner);
-    const upper = side === 'next' ? node : client.nodes.get(partner ?? '');
-    if (!side || (upper && upper.children.length > 0 && !upper.collapsed)) return undefined;
+    // Not before: reading an id the map does not have (`''`) would run this again on every
+    // change of any entry, for every row.
+    if (!side) return undefined;
+    const upper = side === 'next' ? node : client.nodes.get(partner!);
+    if (upper && upper.children.length > 0 && !upper.collapsed) return undefined;
     return side === 'next' ? 'top' : 'bottom';
   });
   /** In the private list: its icons never come over the network. */
@@ -150,6 +153,16 @@
 
   const editing = $derived(client.renamingId === id);
 
+  /*
+   * What the search decides for this row, each a value of its own: a new search (or a
+   * change while searching) then re-runs the parts of a row that read them only where the
+   * value changed, not in all of thousands of rows.
+   */
+  const hiddenHere = $derived(concealed || client.searchHides(id));
+  const expanded = $derived(node !== undefined && client.expandedNow(node));
+  const searchHit = $derived(client.inContext && client.filter?.hits.has(id) === true);
+  const currentSearchHit = $derived(client.inContext && client.currentHit === id);
+
   /**
    * A click selects, with Ctrl one more, with Shift a range. In single-click mode, a plain
    * click opens the entry as well.
@@ -229,6 +242,11 @@
       !node.collapsed &&
       tabCount * ROW_HEIGHT > client.viewportHeight - 100,
   );
+  /**
+   * About how tall a window is, for the browser to hold its place while it skips drawing it
+   * out of view (see the style); once drawn, the browser keeps the real height.
+   */
+  const heightGuess = $derived(ROW_HEIGHT * (1 + (node?.collapsed ? 0 : tabCount)));
 
   /** All light or all dark icons get a backing on lists of their own tone. */
   let faviconToneOf = $state<IconTone | undefined>();
@@ -287,10 +305,7 @@
    * below the whole block instead of below the row.
    */
   const dropAfterBlock = $derived(
-    dropPosition === 'after' &&
-      node !== undefined &&
-      node.children.length > 0 &&
-      client.expandedNow(node),
+    dropPosition === 'after' && node !== undefined && node.children.length > 0 && expanded,
   );
 
   /** Ctrl (⌥ on a Mac, as in the Finder) copies instead of moving. */
@@ -466,9 +481,7 @@
    * Children are shown when expanded or while searching. Once built they stay in the page
    * and are only hidden, so that collapsing, expanding and clearing a search build nothing.
    */
-  const childrenShown = $derived(
-    node !== undefined && node.children.length > 0 && client.expandedNow(node),
-  );
+  const childrenShown = $derived(node !== undefined && node.children.length > 0 && expanded);
   let childrenBuilt = $state(false);
   $effect.pre(() => {
     if (childrenShown) childrenBuilt = true;
@@ -510,14 +523,15 @@
   -->
   <li
     role="none"
-    hidden={concealed || client.searchHides(id)}
+    hidden={hiddenHere}
     class:last
     class:saved={!open && browserEntry}
     class:window-item={node.type === 'window'}
+    style:contain-intrinsic-size={node.type === 'window' ? `auto ${heightGuess}px` : undefined}
     class:open-window={open && node.type === 'window'}
     class:section-item={isSection}
     class:top-item={node.parentId === ROOT_ID && node.type !== 'window'}
-    class:leaf={!collapsible || !client.expandedNow(node)}
+    class:leaf={!collapsible || !expanded}
     class:no-toggle={!collapsible}
     class:drop-after-block={dropAfterBlock}
     class:dragging-block={client.dragIds.includes(id)}
@@ -534,8 +548,8 @@
       class:selected
       class:split-top={splitFrame === 'top'}
       class:split-bottom={splitFrame === 'bottom'}
-      class:hit={client.inContext && client.filter?.hits.has(id)}
-      class:current-hit={client.inContext && client.currentHit === id}
+      class:hit={searchHit}
+      class:current-hit={currentSearchHit}
       class:focused={client.showFocus && client.focusId === id}
       class:dragging={client.dragIds.includes(id)}
       class:drop-before={dropPosition === 'before'}
@@ -1070,6 +1084,11 @@
   .window-item {
     margin: 0.3rem -0.5rem 0;
     padding: 0.1rem 0.5rem;
+    /*
+     * With thousands of rows, the browser drew, hit-tested and laid out all of them for
+     * every change; windows out of view are now skipped until they come into view.
+     */
+    content-visibility: auto;
   }
 
   /* An open window has a faint tint behind it and its tabs. */

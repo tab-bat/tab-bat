@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterTree } from './filter';
+import { filterTree, lowerPageTexts } from './filter';
 import { editDistance, matcher, searchTerms } from './smart-search';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
 
@@ -96,7 +96,7 @@ describe('filterTree in one’s own words', () => {
   it('adds tabs found by the page text', () => {
     const result = filterTree(sample(), 'spaceflight', {
       smart: true,
-      pageText: new Map([['https://heise.de/news/1', 'News from spaceflight']]),
+      pageText: lowerPageTexts(new Map([['https://heise.de/news/1', 'News from SpaceFlight']])),
     })!;
     expect([...result.hits]).toEqual(['b']);
   });

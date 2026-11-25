@@ -39,6 +39,52 @@ describe('Tree', () => {
     expect(tree.require('t0').parentId).toBe('w1');
   });
 
+  it('inserts many at once as one by one: below parents in the tree and new ones', () => {
+    const one = sampleTree();
+    one.insert(windowNode('w2'), ROOT_ID);
+    one.insert(tabNode('a'), 'w1');
+    one.insert(tabNode('b'), 'w2');
+    one.insert(tabNode('c'), 'b');
+    one.insert(tabNode('d'), 'w1');
+    const all = sampleTree();
+    all.insertAll([
+      { node: windowNode('w2'), parentId: ROOT_ID },
+      { node: tabNode('a'), parentId: 'w1' },
+      { node: tabNode('b'), parentId: 'w2' },
+      { node: tabNode('c'), parentId: 'b' },
+      { node: tabNode('d'), parentId: 'w1' },
+    ]);
+    expect([...all.all()]).toEqual([...one.all()]);
+    const changes = (tree: Tree) => {
+      const { upserts, deletes, previous } = tree.takeChanges();
+      return { upserts: upserts.map((n) => n.id).sort(), deletes, previous };
+    };
+    expect(changes(all)).toEqual(changes(one));
+  });
+
+  it('inserts none of many when one is there already or has no parent', () => {
+    for (const entries of [
+      [
+        { node: tabNode('new'), parentId: 'w1' },
+        { node: tabNode('t2'), parentId: 'w1' },
+      ],
+      [
+        { node: tabNode('new'), parentId: 'w1' },
+        { node: tabNode('new'), parentId: 'w1' },
+      ],
+      [
+        { node: tabNode('new'), parentId: 'w1' },
+        { node: tabNode('lost'), parentId: 'nowhere' },
+      ],
+    ]) {
+      const tree = sampleTree();
+      expect(() => tree.insertAll(entries)).toThrow();
+      expect(tree.get('new')).toBeUndefined();
+      expect(tree.require('w1').children).toEqual(['t1', 't2', 't3']);
+      expect(tree.takeChanges().upserts).toEqual([]);
+    }
+  });
+
   it('supports tabs as children of tabs', () => {
     const tree = sampleTree();
     tree.insert(tabNode('child'), 't1');
