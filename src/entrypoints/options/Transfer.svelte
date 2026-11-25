@@ -25,6 +25,7 @@
   import { insecureUrl } from '@/lib/sync/insecure';
   import { WebDav } from '@/lib/sync/webdav';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { groupTitle } from './group-titles';
   import Section from './Section.svelte';
 
   /**
@@ -34,17 +35,6 @@
   let config = $state<SettingsSyncConfig>(settingsSyncConfig.fallback);
   void settingsSyncConfig.getValue().then((value) => (config = value));
   settingsSyncConfig.watch((value) => (config = value));
-
-  const groupTitles: Record<PortableGroup, string> = {
-    usage: t.options.usage,
-    appearance: t.options.appearance,
-    startup: t.options.startup,
-    search: t.options.searchHeading,
-    backups: t.options.backupsLocal,
-    dock: t.options.dockHeading,
-    private: t.options.privateHeading,
-    cleanup: t.options.cleanup,
-  };
 
   async function setConfig(change: Partial<SettingsSyncConfig>) {
     config = { ...config, ...change };
@@ -287,7 +277,7 @@
             checked={config.groups.includes(group)}
             onchange={(event) => toggleGroup(group, event.currentTarget.checked)}
           />
-          {groupTitles[group]}
+          {groupTitle(group)}
         </label>
       {/each}
     </div>
@@ -345,7 +335,7 @@
           <ul>
             {#each changes as change (change.key)}
               <li>
-                {groupTitles[change.group]}: <code>{change.key}</code>
+                {groupTitle(change.group)}: <code>{change.key}</code>
                 {show(change.from)} → <strong>{show(change.to)}</strong>
                 {#if loses(change.key, change.from, change.to)}
                   <!-- Throws something away once taken over. -->

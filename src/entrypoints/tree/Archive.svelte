@@ -75,6 +75,7 @@
         class="toggle"
         class:collapsed={!open}
         aria-expanded={open}
+        title={t.dialogs.archiveEmptyHint}
         disabled={searching}
         onclick={() => client.toggleArchive()}
       >

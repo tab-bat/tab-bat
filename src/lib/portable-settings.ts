@@ -10,7 +10,10 @@ import { checkPortable } from './portable-values';
 import { isRecord, isStamp } from './guards';
 import type { SyncSettings, SyncTarget } from './settings';
 
-/** The settings that may travel, by the section of the settings page they belong to. */
+/**
+ * The settings that may travel, by the section of the settings page they belong to, in the
+ * order of the page (the lists to pick from show them so).
+ */
 export const PORTABLE_GROUPS = {
   usage: [
     'clickMode',
@@ -23,11 +26,11 @@ export const PORTABLE_GROUPS = {
   ],
   appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],
   startup: ['autostart'],
-  search: ['searchMode', 'searchWords', 'searchPageText'],
-  backups: ['backupInterval', 'backupsKept'],
   dock: ['dockMode'],
-  private: ['privateClose'],
+  search: ['searchMode', 'searchWords', 'searchPageText'],
   cleanup: ['cleanupInterval', 'cleanupAge'],
+  private: ['privateClose'],
+  backups: ['backupInterval', 'backupsKept'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type PortableGroup = keyof typeof PORTABLE_GROUPS;

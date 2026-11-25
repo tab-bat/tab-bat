@@ -92,7 +92,7 @@ export default defineMessages({
     serverFillIn: 'Enter the address and token of the server first.',
     storageIntro:
       'Where your lists live outside this browser: needed for several devices, and they survive a reinstall. Each storage location gets a backup a day. A folder works with any cloud’s sync program, WebDAV with Nextcloud and most NAS; the Tab-Bat server is the fastest, it tells your devices at once.',
-    keyHeading: 'Key',
+    keyHeading: 'Key that encrypts the storage location',
     keyIntro:
       'Everything in the storage location is encrypted with a key that only your devices have. Write the key down: without it nothing in the storage location can be read again. Another device gets the key when you enter it there, or when you confirm that device here with a short comparison code.',
     backupHeading: 'Backup',
@@ -267,7 +267,8 @@ export default defineMessages({
     newTabOtherKey: (key: string) =>
       `The shortcut “New tab, alternative behavior” (${key}) does the other one: below when Ctrl+T goes to the end, and the other way round.`,
     newTabOtherUnset:
-      'The shortcut “New tab, alternative behavior” (the other one: below when Ctrl+T goes to the end, and the other way round) is not set yet: Chrome does not give Alt+Shift+T to extensions by itself. Enter it in the extensions’ keyboard shortcuts (Chrome: chrome://extensions/shortcuts).',
+      'The shortcut “New tab, alternative behavior” does the other one: below when Ctrl+T goes to the end, and the other way round. It is not set yet, as Chrome does not give Alt+Shift+T to extensions by itself; set it at chrome://extensions/shortcuts (copy the address into the address bar).',
+    newTabCopyAddress: 'Copy address',
     arrangeTabStrip: 'Tabs below a dragged tab come along',
     arrangeTabStripHint:
       'When you drag a tab in the tab strip, its tabs from the tree follow it. Otherwise they stay where they are and take its place in the tree.',
@@ -312,7 +313,6 @@ export default defineMessages({
         : days === 365
           ? '1 year'
           : `${days / 365} years`,
-    backupsLocal: 'Backups in this browser',
     exportNow: 'Export as a file …',
     downloadBackup: 'Also into the download folder',
     downloadBackupChoices: { off: 'Never', daily: 'Daily', weekly: 'Weekly' } as Record<
@@ -662,7 +662,7 @@ export default defineMessages({
     serverFillIn: 'Erst Adresse und Token des Servers eintragen.',
     storageIntro:
       'Wo deine Listen außerhalb dieses Browsers liegen: nötig für mehrere Geräte, und sie überstehen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag. Ein Ordner geht mit dem Sync-Programm jeder Cloud, WebDAV mit Nextcloud und den meisten NAS; der Tab-Bat-Server ist der schnellste, er sagt deinen Geräten sofort Bescheid.',
-    keyHeading: 'Schlüssel',
+    keyHeading: 'Schlüssel, der den Speicherort verschlüsselt',
     keyIntro:
       'Alles im Speicherort ist mit einem Schlüssel verschlüsselt, den nur deine Geräte haben. Schreib dir den Schlüssel auf: Ohne ihn lässt sich nichts im Speicherort wieder lesen. Ein anderes Gerät bekommt den Schlüssel, indem du ihn dort eingibst oder das Gerät hier mit einem kurzen Vergleichscode bestätigst.',
     backupHeading: 'Backup',
@@ -837,7 +837,8 @@ export default defineMessages({
     newTabOtherKey: (key: string) =>
       `Das Kürzel „Neuer Tab, Alternativverhalten“ (${key}) macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt.`,
     newTabOtherUnset:
-      'Das Kürzel „Neuer Tab, Alternativverhalten“ (macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt) ist noch nicht belegt: Alt+Umschalt+T gibt Chrome Erweiterungen nicht von sich aus. Eintragen in den Tastenkürzeln der Erweiterungen (Chrome: chrome://extensions/shortcuts).',
+      'Das Kürzel „Neuer Tab, Alternativverhalten“ macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt. Es ist noch nicht belegt, weil Chrome Erweiterungen Alt+Umschalt+T nicht von sich aus gibt; belege es unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
+    newTabCopyAddress: 'Adresse kopieren',
     arrangeTabStrip: 'Unter-Tabs ziehen in der Tab-Leiste mit',
     arrangeTabStripHint:
       'Ziehst du einen Tab in der Tab-Leiste, folgen ihm seine Unter-Tabs aus dem Baum. Sonst bleiben sie, wo sie sind, und rücken im Baum an seinen Platz.',
@@ -882,7 +883,6 @@ export default defineMessages({
         : days === 365
           ? '1 Jahr'
           : `${days / 365} Jahren`,
-    backupsLocal: 'Backups in diesem Browser',
     exportNow: 'Als Datei exportieren …',
     downloadBackup: 'Auch in den Download-Ordner',
     downloadBackupChoices: { off: 'Nie', daily: 'Täglich', weekly: 'Wöchentlich' } as Record<

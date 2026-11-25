@@ -71,7 +71,7 @@ export default defineMessages({
       ' in the toolbar (or Alt+Shift+F anywhere in the browser) lists the favorites, the open windows and the closed named ones. Enter goes to a window, Shift+Enter or a right-click shows it in the tree. A click does what it does in the tree: in double-click mode it shows the window, a double-click goes to it.',
     buttonsHint: 'The buttons appear when you hover over an entry.',
     closeAllText:
-      '“Close all windows” in the ⋯ menu closes all windows in the browser; they stay saved. “Close all windows and quit”, at the very end of the menu, then quits the browser too.',
+      '“Close all windows and keep them” in the ⋯ menu closes all windows in the browser; they stay saved. “Close all windows, keep them and quit”, at the very end of the menu, then quits the browser too.',
     moveItem: [
       b('Move without dragging'),
       ': ',
@@ -320,7 +320,7 @@ export default defineMessages({
       ' in der Werkzeugleiste (oder Alt+Umschalt+F überall im Browser) listet die Favoriten, die offenen und die geschlossenen benannten Fenster. Enter wechselt zum Fenster, Umschalt+Enter oder ein Rechtsklick zeigt es im Baum. Ein Klick wirkt wie im Baum: Im Doppelklick-Modus zeigt er das Fenster, ein Doppelklick wechselt hin.',
     buttonsHint: 'Die Knöpfe erscheinen, wenn die Maus über einem Eintrag steht.',
     closeAllText:
-      '„Alle Fenster schließen“ im Menü ⋯ schließt alle Fenster im Browser; sie bleiben gespeichert. „Alle Fenster schließen und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
+      '„Alle Fenster schließen und behalten“ im Menü ⋯ schließt alle Fenster im Browser; sie bleiben gespeichert. „Alle Fenster schließen, behalten und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
     moveItem: [
       b('Verschieben ohne Ziehen'),
       ': ',

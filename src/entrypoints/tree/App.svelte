@@ -653,12 +653,17 @@
     border-bottom: 1px solid var(--border);
   }
 
+  /* Wraps between its parts in a narrow panel instead of being cut. */
   .overview {
+    display: -webkit-box;
+    min-width: 0;
     overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     color: var(--text-muted);
     font-size: 0.85em;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.2;
   }
 
   .undo {

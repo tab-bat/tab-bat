@@ -99,3 +99,27 @@ test('the clean-up dialog explains "Keep" and names each copy', { timeout: 60000
   await tree.keyboard.press('Escape');
   assert.deepEqual(s.errors, []);
 });
+
+test('small windows: nothing to scroll sideways, the setup keeps Next in view', async () => {
+  await tree.setViewport({ width: 320, height: 600 });
+  const sideways = await tree.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  assert.ok(sideways <= 0, `the tree at 320 px scrolls ${sideways} px sideways`);
+
+  // About a 600x500 window at 150 % zoom.
+  await tree.setViewport({ width: 450, height: 380 });
+  await tree.waitForSelector('.setup footer');
+  const steps = await tree.$eval('.setup .step', (e) => Number(/(\d+)\D*$/.exec(e.textContent)[1]));
+  for (let step = 1; step < steps; step++) {
+    const inView = await tree.$$eval('.setup footer .btn-primary, .setup footer .link', (buttons) =>
+      buttons.every((b) => {
+        const box = b.getBoundingClientRect();
+        return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+      }),
+    );
+    assert.ok(inView, `Next and Skip are in view at step ${step}`);
+    await tree.click('.setup footer .btn-primary');
+  }
+  assert.deepEqual(s.errors, []);
+});

@@ -234,8 +234,8 @@ Before more tabs than a limit open at once (default 50; Settings → Usage → "
 
 ### Closing everything
 
-- ⋯ → "Close all windows" closes all windows in the browser; they stay saved.
-- ⋯ → "Close all windows and quit" (at the very end of the menu) then quits the browser too. It may keep running unseen if Chrome may run apps in the background; on a Mac quit with ⌘Q.
+- ⋯ → "Close all windows and keep them" closes all windows in the browser; they stay saved.
+- ⋯ → "Close all windows, keep them and quit" (at the very end of the menu) then quits the browser too. It may keep running unseen if Chrome may run apps in the background; on a Mac quit with ⌘Q.
 - Both are also available as browser shortcuts (not set by default).
 
 ### Placeholder page
