@@ -35,6 +35,8 @@ export function explainError(error: unknown): string {
   const name = error instanceof Error ? error.name : '';
   const code = text.trim() as ErrorCode;
   if (Object.hasOwn(CODE_TEXT, code)) return CODE_TEXT[code]();
+  // "server-version 2": the server answered with a protocol this version does not know.
+  if (code.startsWith('server-version')) return t.errors.serverVersion;
   if (name === 'TimeoutError' || /timed? ?out|zeitüberschreitung/i.test(text)) {
     return t.errors.timeout;
   }

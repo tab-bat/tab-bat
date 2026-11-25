@@ -33,6 +33,7 @@ describe('errors as the user reads them', () => {
     const timeout = new Error('signal timed out');
     timeout.name = 'TimeoutError';
     expect(explainError(timeout)).toBe(t.errors.timeout);
+    expect(explainError(new Error('server-version 2'))).toBe(t.errors.serverVersion);
     setLocale('en');
   });
 

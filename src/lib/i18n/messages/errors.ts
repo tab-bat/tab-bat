@@ -10,6 +10,8 @@ export default defineMessages({
     login: 'The login was refused (user name, password or token). Check them and connect again.',
     notFound: 'The address was not found. Check it (path and folder included).',
     tooLarge: 'Too much at once for the server. Try again; if it stays so, ask whoever runs it.',
+    serverVersion:
+      'The Tab-Bat server speaks a protocol this Tab-Bat does not know. Update Tab-Bat or the server, whichever is older.',
     full: 'The server or storage location is full. Make room there, then try again.',
     server: 'The server had a problem. Try again later; if it stays so, ask whoever runs it.',
     noPlace: 'No storage location is set up yet. Set one up under “Storage location”.',
@@ -35,6 +37,8 @@ export default defineMessages({
     notFound: 'Die Adresse wurde nicht gefunden. Prüfe sie (auch Pfad und Ordner).',
     tooLarge:
       'Zu viel auf einmal für den Server. Versuche es noch einmal; bleibt es so, frag, wer ihn betreibt.',
+    serverVersion:
+      'Der Tab-Bat-Server spricht ein Protokoll, das dieses Tab-Bat nicht kennt. Aktualisiere Tab-Bat oder den Server, je nachdem, was älter ist.',
     full: 'Server oder Speicherort ist voll. Schaffe dort Platz und versuche es dann noch einmal.',
     server:
       'Der Server hatte ein Problem. Versuche es später noch einmal; bleibt es so, frag, wer ihn betreibt.',
