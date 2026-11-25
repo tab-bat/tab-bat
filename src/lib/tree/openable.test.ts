@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserPageUrl, followableUrl, openableUrl } from './openable';
+import { bookmarkableUrl, browserPageUrl, followableUrl, openableUrl } from './openable';
 
 const OWN = 'chrome-extension://ownid';
 
@@ -60,6 +60,28 @@ describe('addresses Tab-Bat opens by itself', () => {
     expect(browserPageUrl('javascript:x')).toBe(false);
     expect(browserPageUrl('https://example.com')).toBe(false);
     expect(browserPageUrl('not an address')).toBe(false);
+  });
+
+  it.each([
+    ['https://example.com', true],
+    ['file:///C:/x.txt', true],
+    ['ftp://x', true],
+    ['about:config', true],
+    ['chrome://quit', true],
+    ['chrome-extension://otherid/suspended.html', true],
+    ['javascript:alert(1)', false],
+    ['java\tscript:alert(1)', false],
+    ['\u0001javascript:alert(1)', false],
+    [' JavaScript:alert(1)', false],
+    ['vbscript:x', false],
+    ['data:text/html,x', false],
+    ['blob:https://example.com/1', false],
+    ['place:sort=8', false],
+    ['view-source:https://example.com', false],
+    ['not an address', false],
+    ['', false],
+  ])('bookmark file: %s → %s', (url, taken) => {
+    expect(bookmarkableUrl(url)).toBe(taken);
   });
 
   it('a tab following a list is only sent to web pages', () => {

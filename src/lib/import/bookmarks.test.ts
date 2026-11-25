@@ -73,6 +73,17 @@ describe('bookmarks out', () => {
     expect(html).not.toContain('secret.example');
   });
 
+  it('addresses that run code stay out of the file, their sub-tabs go in', () => {
+    const t = sample();
+    t.tab('js', 'w1', { title: 'Bookmarklet', url: 'javascript:alert(1)' });
+    t.tab('js1', 'js', { title: 'Below', url: 'https://below.example/' });
+    t.tab('ctl', 'w1', { title: 'Hidden', url: 'java	script:alert(2)' });
+    t.tab('data', 'w1', { title: 'Data', url: 'data:text/html,x' });
+    const html = toBookmarksHtml(createBackup(t.nodes.values(), 1000), labels);
+    expect(html).not.toMatch(/script:|data:/i);
+    expect(html).toContain('https://below.example/');
+  });
+
   it('a round trip keeps windows, tabs, notes, groups, sections and the archive', () => {
     const html = toBookmarksHtml(createBackup(sample().nodes.values(), 1000), labels);
     const { backup, skipped } = convertBookmarks(html, 2000);
@@ -111,6 +122,9 @@ describe('bookmarks in', () => {
     <DL><p>
         <DT><A HREF="https://a.example/" ADD_DATE="1700000001" ICON="data:image/png;base64,AAA">A &amp; B</A>
         <DT><A HREF="javascript:alert(1)">Bookmarklet</A>
+        <DT><A HREF="&#1;java&#9;script:alert(1)">Hidden</A>
+        <DT><A HREF="vbscript:x">VB</A>
+        <DT><A HREF="blob:https://a.example/1">Blob</A>
         <DT><H3>Projects</H3>
         <DL><p>
             <DT><A HREF="https://p.example/">P</A>
@@ -138,12 +152,12 @@ describe('bookmarks in', () => {
     const bar = root.children[0] as { title: string; added?: number; children: unknown[] };
     expect(bar.title).toBe('Bookmarks bar');
     expect(bar.added).toBe(1_700_000_000_000);
-    expect(bar.children).toHaveLength(3);
+    expect(bar.children).toHaveLength(6);
   });
 
   it('a folder with bookmarks is a window, a folder in it a group; bookmarklets stay out', () => {
     const { backup, skipped } = convertBookmarks(chrome, 1);
-    expect(skipped).toBe(1);
+    expect(skipped).toBe(4);
     expect(outline(backup.nodes)).toEqual([
       'window Bookmarks bar',
       '  tab A & B https://a.example/',

@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { browserPageUrl } from './tree/openable';
+import { browserPageUrl, openableUrl } from './tree/openable';
 
 /** Path of the page that stands in for a tab the browser would not open. */
 export const PLACEHOLDER_PAGE_PATH = '/placeholder.html';
@@ -13,6 +13,24 @@ export type PlaceholderReason = 'file-access' | 'blocked' | 'unsafe' | 'browser-
 /** Why an address that Tab-Bat does not open by itself stands as a placeholder page. */
 export function notOpenedReason(url: string): PlaceholderReason {
   return browserPageUrl(url) ? 'browser-page' : 'unsafe';
+}
+
+/**
+ * The reason the placeholder page shows for its address. The page's own parameters are not
+ * believed: a saved tab from a file, a share code or another device may carry a ready-made
+ * placeholder address, and Tab-Bat opens its own pages by itself. An address Tab-Bat does not
+ * open by itself is named so whatever reason is given; "allow file access" only for a local
+ * file; any other reason for an address that does open is "the browser refused it".
+ */
+export function shownReason(
+  url: string,
+  claimed: string | null,
+  origin: string,
+): PlaceholderReason {
+  if (!openableUrl(url, origin)) return notOpenedReason(url);
+  // Parses: `openableUrl` takes only addresses that do.
+  if (claimed === 'file-access' && new URL(url).protocol === 'file:') return 'file-access';
+  return 'blocked';
 }
 
 /** URL of a placeholder page for a tab that could not be opened. */

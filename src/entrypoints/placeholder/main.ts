@@ -3,6 +3,7 @@ import '../tree/app.css';
 import { locale, t } from '@/lib/i18n';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
 import { followThemeSetting } from '@/lib/theme';
+import { ownOrigin, shownReason } from '@/lib/placeholder';
 import './placeholder.css';
 
 followThemeSetting();
@@ -12,7 +13,8 @@ followLanguageSetting({ reload: true });
 const params = new URLSearchParams(location.search);
 const url = params.get('url') ?? '';
 const title = params.get('title') || url;
-const reason = params.get('reason');
+// Worked out from the address: this page's own parameters may come from a saved tab.
+const reason = shownReason(url, params.get('reason'), ownOrigin());
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -29,7 +31,7 @@ element('reason').textContent =
     ? t.placeholder.unsafe
     : reason === 'browser-page'
       ? t.placeholder.browserPage
-      : reason !== 'file-access'
+      : reason === 'blocked'
         ? t.placeholder.refused
         : fileSteps
           ? t.placeholder.fileAccess
