@@ -12,7 +12,7 @@ import { Tree } from '../tree/tree';
 import { ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
 import { Commit } from './commit';
 import { createListSync, type ListPlace, type ListSync } from './list-sync';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 const LIST = listId('list-saving');
 let run = 0;
@@ -100,7 +100,7 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
     });
   };
   start();
-  const self = { id: `dev-${name}`, name, browser: 'Chrome', app: '' };
+  const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
   let settings: Record<string, unknown> = {};
   /** Runs a step with this device's settings in the browser's storage. */
   async function as<T>(step: () => Promise<T>): Promise<T> {

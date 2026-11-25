@@ -26,7 +26,7 @@
  */
 import { vi } from 'vitest';
 import { isSnapshotFile, parseAs } from '../guards';
-import { MemoryStore } from '../lists/event-log';
+import { MemoryStore, type LogCursor } from '../lists/event-log';
 import { MAX_AHEAD_MS } from '../limits';
 import { applyEvents, type RoomEvent, type RoomState } from '../shared/crdt';
 import { listOf } from '../tree/lists';
@@ -115,7 +115,7 @@ export interface Device {
 
 /** What a record of a list holds: how far it read each place, its state and what it holds. */
 export interface HeldRecord {
-  cursors: Record<string, Record<string, number>>;
+  cursors: Record<string, LogCursor>;
   state: RoomState;
   ahead?: RoomEvent[];
 }

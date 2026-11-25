@@ -26,12 +26,12 @@ import { isOpen, type ListId, type NodeId } from '../tree/types';
 import type { EventLog, LogCursor, Pack } from './event-log';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
-import { isSnapshotFile, parseAs } from '../guards';
+import { isDeviceId, isSnapshotFile, parseAs, type DeviceId } from '../guards';
 
 export interface ListRecord {
   listId: ListId;
   /** This device, numbering its packs. */
-  member: string;
+  member: DeviceId;
   seq: number;
   state: RoomState;
   known: Map<NodeId, Projection>;
@@ -71,7 +71,7 @@ export interface ListRecord {
    * Per place and device: since when its packs wait (a gap, one that does not open). After
    * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
    */
-  waitingSince?: Record<string, Record<string, number>>;
+  waitingSince?: Record<string, Record<DeviceId, number>>;
   /**
    * Events read whose time is further ahead of this device's clock than `MAX_AHEAD_MS`: not
    * in the state yet, taken in once their time comes (at most `MAX_HELD_AHEAD`).
@@ -79,7 +79,7 @@ export interface ListRecord {
   ahead?: RoomEvent[];
 }
 
-export function newListRecord(listId: ListId, member: string): ListRecord {
+export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
   return {
     listId,
     member,
@@ -253,15 +253,15 @@ async function pullPlace(
   // arrive after later ones). A gap (not there yet, or tidied away) or a pack that does not
   // open waits for the next round, or for a snapshot that covers it.
   const done: LogCursor = { ...(record.cursors[place.id] ?? {}) };
-  const blocked = new Map<string, number>();
+  const blocked = new Map<DeviceId, number>();
   /** Per device that waits: the pack it waits at and those after it, not taken in order. */
-  const held = new Map<string, Pack[]>();
+  const held = new Map<DeviceId, Pack[]>();
   const waitedSince = record.waitingSince?.[place.id] ?? {};
   /**
    * Waited too long, or removed (not waited for at all): what comes after the hole is taken
    * in, the cursor stays.
    */
-  const pastBound = (member: string) =>
+  const pastBound = (member: DeviceId) =>
     gone.has(member) ||
     (waitedSince[member] !== undefined && now - waitedSince[member] >= WAIT_AT_MOST_MS);
   const open = async (pack: Pack): Promise<RoomEvent[]> =>
@@ -379,7 +379,7 @@ async function fillFromSnapshot(
   seal: Seal,
   clock: Clock,
   done: LogCursor,
-  blocked: Map<string, number>,
+  blocked: Map<DeviceId, number>,
 ): Promise<boolean> {
   // ignore: not read: nothing filled; the device keeps waiting at its gap.
   const files = (await place.log.readSnapshots(record.listId).catch(() => []))
@@ -411,7 +411,7 @@ async function fillFromSnapshot(
 /** Where a device's packs wait in a place, and why, for the log. */
 export interface Blocked {
   why: 'gap' | 'unreadable';
-  member: string;
+  member: DeviceId;
   /** The number it waits at, and the one found there instead (a gap) or that does not open. */
   at: number;
   found: number;
@@ -618,7 +618,7 @@ function wholeStateWritten(record: ListRecord): void {
 }
 
 /** What a pack is: of this list, of this device, with this number. */
-function packContext(record: ListRecord, member: string, seq: number): string {
+function packContext(record: ListRecord, member: DeviceId, seq: number): string {
   return `pack|${record.listId}|${member}|${seq}`;
 }
 
@@ -627,9 +627,9 @@ function packContext(record: ListRecord, member: string, seq: number): string {
  * bound to it, so that a place cannot change how far it claims to reach.
  */
 function snapshotContext(listId: ListId, file: SnapshotFile): string {
-  const cursor = Object.keys(file.cursor)
-    .sort()
-    .map((member) => `${member}=${file.cursor[member]}`)
+  const cursor = Object.entries(file.cursor)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([member, seq]) => `${member}=${seq}`)
     .join(',');
   return `snapshot|${listId}|${file.member ?? ''}|${file.at}|${cursor}`;
 }
@@ -650,7 +650,7 @@ export interface SnapshotFile {
   v: 1;
   at: number;
   /** Whose it is (written by newer versions, bound to it). */
-  member?: string;
+  member?: DeviceId;
   /** How far it reaches in this place: per device the last number (and `@pos`, server). */
   cursor: LogCursor;
   /** The events of the whole state, sealed like packs. */
@@ -699,12 +699,12 @@ export async function writeSnapshots(
 export async function pruneCovered(
   listId: ListId,
   places: readonly Place[],
-  devices: readonly string[],
+  devices: readonly DeviceId[],
   seal?: Seal,
 ): Promise<void> {
   if (devices.length === 0) return;
   for (const place of places) {
-    const snapshots = new Map<string, SnapshotFile>();
+    const snapshots = new Map<DeviceId, SnapshotFile>();
     // ignore: not read: nothing is tidied away in this place.
     for (const { member, data } of await place.log.readSnapshots(listId).catch(() => [])) {
       const file = parseSnapshot(data);
@@ -724,9 +724,9 @@ export async function pruneCovered(
     }
     if (devices.some((device) => !snapshots.has(device))) continue;
     const cursors = devices.map((device) => snapshots.get(device)!.cursor);
-    const members = new Set(cursors.flatMap((cursor) => Object.keys(cursor)));
-    members.delete('@pos');
-    const upTo: Record<string, number> = {};
+    // The devices the cursors name (`@pos`, the server's position, is none).
+    const members = new Set(cursors.flatMap((cursor) => Object.keys(cursor).filter(isDeviceId)));
+    const upTo: Record<DeviceId, number> = {};
     for (const member of members) {
       const covered = Math.min(...cursors.map((cursor) => cursor[member] ?? 0));
       if (covered > 0) upTo[member] = covered;

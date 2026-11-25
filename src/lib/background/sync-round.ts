@@ -15,7 +15,7 @@ import {
   type SyncTarget,
 } from '../settings';
 import { parseKeyCheck } from '../sync/connect';
-import { encodeEnvelope, keyMatches, type MachineInfo } from '../sync/format';
+import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
 import { within, type SyncStore } from '../sync/store';
 import type { ListPlace, ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
@@ -83,7 +83,7 @@ export interface RoundDeps {
     target: SyncTarget,
   ): Promise<{ store: SyncStore; folder: string } | { error: string }>;
   /** This device as the others see it. */
-  machine(settings: SyncSettings): Promise<MachineInfo>;
+  machine(settings: SyncSettings): Promise<OwnMachine>;
   status(): Promise<SyncStatus>;
   setStatus(change: Partial<SyncStatus>): Promise<void>;
   /** A backup of everything, private lists sealed. */

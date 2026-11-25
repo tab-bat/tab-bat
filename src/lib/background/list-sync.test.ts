@@ -11,10 +11,10 @@ import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type ListId } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 const LIST = listId('list-sync');
-const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
 
 /** A device's list sync around a tree, with a place whose reading can do something first. */
 function setup({ secret = false } = {}) {
@@ -363,9 +363,29 @@ describe('device id and waiting packs after the 0.41 update', () => {
     // The quick round with the server only: the folder still waits.
     await a.sync.round([], undefined, device);
     expect(a.sync.waiting()).toEqual([LIST]);
-    await a.sync.removeDevice('x');
+    await a.sync.removeDevice(deviceId('x'));
     await a.sync.round([a.place], undefined, device);
     expect(a.sync.waiting()).toEqual([]);
+  });
+});
+
+describe('device notes with a name no device has', () => {
+  it('are passed over: the name is a key and a path, so only a device id counts', async () => {
+    const a = setup();
+    const note = await sealText(
+      undefined,
+      JSON.stringify({ name: 'X', browser: 'Chrome', app: '', seenAt: 1, open: [], lists: [] }),
+    );
+    for (const name of ['__proto__', 'constructor', 'private', 'root', 'a.b', 'ok-device']) {
+      a.store.files.set(`devices/${name}.json`, note);
+    }
+    await a.sync.round([a.place], undefined, device);
+    expect(
+      a.sync
+        .devices()
+        .map((d) => d.member)
+        .sort(),
+    ).toEqual(['dev-a', 'ok-device']);
   });
 });
 
@@ -400,7 +420,7 @@ describe('the device list over several places', () => {
     });
     // Removed during such a round: in the folder too its note gives way to the mark, and it
     // is gone from the list.
-    await a.sync.removeDevice('only-folder');
+    await a.sync.removeDevice(deviceId('only-folder'));
     const left = await openText(undefined, a.store.files.get('devices/only-folder.json')!, {
       context: 'presence|only-folder',
     });

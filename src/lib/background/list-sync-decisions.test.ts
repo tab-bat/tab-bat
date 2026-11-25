@@ -21,7 +21,7 @@ import { Tree } from '../tree/tree';
 import { ROOT_ID, type TabNode, type ListId } from '../tree/types';
 import { inviteCode } from './list-join';
 import { createListSync, type ListPlace } from './list-sync';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 /** A list id as invitation codes have them. */
 const LIST = listId('11111111-2222-3333-4444-555555555555');
@@ -90,7 +90,7 @@ function device(name: string, lists: ListInfo[] = []) {
     onDeletedElsewhere: (listName, by) => deletedNotices.push([listName, by]),
     namespace,
   });
-  const self = { id: `dev-${name}`, name, browser: 'Chrome', app: '' };
+  const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
   let settings: Record<string, unknown> = {};
   /** Runs a step with this device's settings in the browser's storage. */
   async function as<T>(step: () => Promise<T>): Promise<T> {
@@ -457,7 +457,7 @@ describe('lists from and to other devices', () => {
       [...store.files.keys()].filter((p) => p.startsWith(`lists/${LIST}/events/${member}/`));
     expect(packs('dev-A').length).toBeGreaterThan(0);
     // Another id (a copied profile); and a change after it.
-    const other = { ...a.self, id: 'dev-A2' };
+    const other = { ...a.self, id: deviceId('dev-A2') };
     expect(a.tree.update<TabNode>('t', { title: 'Guesthouse' })).toBe(true);
     await a.as(() => a.sync.round([place], undefined, other));
     expect(packs('dev-A2').length).toBeGreaterThan(0);
@@ -549,7 +549,7 @@ describe('a place that cannot be read is unknown, not empty', () => {
     // The same device id again, without the record (a new installation of a copied profile);
     // its folder of packs not readable this round.
     const x = device('X', [{ id: LIST, name: 'Holiday' }]);
-    const asA = { ...x.self, id: 'dev-A' };
+    const asA = { ...x.self, id: deviceId('dev-A') };
     const { place: down } = unreadable(store, (path) => path.includes('/events/dev-A'));
     await x.as(() => x.sync.round([down], undefined, asA));
     // No record with a number from nothing: the list waits.
@@ -719,7 +719,7 @@ describe('snapshots', () => {
     await a.round([place]);
     store.files.set(`lists/${LIST}/snapshots/dev-old.json`, '{}');
     store.files.set('devices/dev-old.json', '{}');
-    await a.as(() => a.sync.removeDevice('dev-old'));
+    await a.as(() => a.sync.removeDevice(deviceId('dev-old')));
     expect(store.files.has(`lists/${LIST}/snapshots/dev-old.json`)).toBe(true);
     // Its note gives way to the mark that it was removed.
     const left = await openText(undefined, store.files.get('devices/dev-old.json')!, {
@@ -749,7 +749,7 @@ describe('snapshots', () => {
     const { one, two, places, a, ids } = await withOldDevice();
     const put = one.put.bind(one);
     one.put = () => Promise.reject(new Error('offline'));
-    await a.as(() => a.sync.removeDevice('dev-Old'));
+    await a.as(() => a.sync.removeDevice(deviceId('dev-Old')));
     // The second place got the mark although the first one failed.
     const opened = (store: MemoryStore) =>
       openText(undefined, store.files.get('devices/dev-Old.json')!, {
@@ -767,7 +767,7 @@ describe('snapshots', () => {
 
   it('a device removed on one device is removed on the others too, until it writes again', async () => {
     const { places, a, b, old, ids } = await withOldDevice();
-    await a.as(() => a.sync.removeDevice('dev-Old'));
+    await a.as(() => a.sync.removeDevice(deviceId('dev-Old')));
     await b.round(places);
     expect(ids(b)).not.toContain('dev-Old');
     // Not waited for on B either.

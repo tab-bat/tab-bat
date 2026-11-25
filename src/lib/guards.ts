@@ -45,13 +45,23 @@ export function isPackNumber(value: unknown): value is number {
 }
 
 /**
- * A device's id as it comes from outside (a folder name, a snapshot's cursor): the same as a
- * list id may be. A safe name (it is a path segment), never one every object inherits (it is
- * a key of cursors) and none that means something here. Ids made here (UUIDs) always are.
+ * A device's id (it numbers its packs, names its folder and snapshot, keys the cursors).
+ * Branded: only `isDeviceId` (for ids from outside) and `newDeviceId` make one.
  */
-export function isDeviceId(value: unknown): value is string {
+export type DeviceId = string & { readonly __brand: 'DeviceId' };
+
+/**
+ * A device's id as it comes from outside (a folder name, a snapshot's cursor, a setting): the
+ * same as a list id may be. A safe name (it is a path segment), never one every object
+ * inherits (it is a key of cursors) and none that means something here. Ids made here
+ * (UUIDs) always are.
+ */
+export function isDeviceId(value: unknown): value is DeviceId {
   return isListId(value);
 }
+
+/** A new id for this device: always one `isDeviceId` takes. */
+export const newDeviceId = (): DeviceId => crypto.randomUUID() as string as DeviceId;
 
 const isListIds = (value: unknown): value is ListId[] =>
   Array.isArray(value) && value.length <= MAX_BACKUP_NODES && value.every(isListId);

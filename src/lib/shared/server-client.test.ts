@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPackNumber } from '../guards';
 import { ServerError, TabBatServer } from './server-client';
+import { deviceId } from '../tree/test-tree';
 
 const answer = (body: unknown) =>
   vi.stubGlobal(
@@ -15,10 +16,10 @@ describe('what the server says is checked', () => {
   it('a pack number that cannot be counts as nothing stored', async () => {
     for (const seq of [1e300, 2 ** 53, -1, 1.5, '7', null]) {
       answer({ seq });
-      expect(await server.lastSeq('list', 'member'), String(seq)).toBe(0);
+      expect(await server.lastSeq('list', deviceId('member')), String(seq)).toBe(0);
     }
     answer({ seq: 42 });
-    expect(await server.lastSeq('list', 'member')).toBe(42);
+    expect(await server.lastSeq('list', deviceId('member'))).toBe(42);
     expect(isPackNumber(2 ** 31)).toBe(true);
     expect(isPackNumber(2 ** 31 + 1)).toBe(false);
   });
@@ -57,7 +58,7 @@ describe('what the server says is checked', () => {
   it('posting events without a position in the answer fails', async () => {
     for (const body of [{}, null, { last: 'x' }, { last: 1.5 }]) {
       answer(body);
-      await expect(server.postEvents('r', 'm', []), JSON.stringify(body)).rejects.toThrow(
+      await expect(server.postEvents('r', deviceId('m'), []), JSON.stringify(body)).rejects.toThrow(
         ServerError,
       );
     }
@@ -117,9 +118,11 @@ describe('the server client: requests and failures', () => {
     await expect(server().list('x')).rejects.toMatchObject({ status: 401 });
     await expect(server().delete('x')).rejects.toMatchObject({ status: 401 });
     await expect(server().move('a', 'b')).rejects.toMatchObject({ status: 401 });
-    await expect(server().postEvents('r', 'm', [])).rejects.toMatchObject({ status: 401 });
+    await expect(server().postEvents('r', deviceId('m'), [])).rejects.toMatchObject({
+      status: 401,
+    });
     await expect(server().events('r', 0)).rejects.toMatchObject({ status: 401 });
-    await expect(server().lastSeq('r', 'm')).rejects.toMatchObject({ status: 401 });
+    await expect(server().lastSeq('r', deviceId('m'))).rejects.toMatchObject({ status: 401 });
   });
 
   it('stat finds a file in the list of its folder, not a folder of that name', async () => {
@@ -144,7 +147,7 @@ describe('the server client: requests and failures', () => {
 
   it('events go with member and batch; the answer is the last position', async () => {
     serve(() => ({ status: 200, body: { last: 7 } }));
-    expect(await server().postEvents('raum/1', 'm', [{ seq: 1, data: 'x' }])).toBe(7);
+    expect(await server().postEvents('raum/1', deviceId('m'), [{ seq: 1, data: 'x' }])).toBe(7);
     expect(calls[0]).toMatchObject({
       method: 'POST',
       url: 'https://example.test/base/v1/rooms/raum%2F1/events',
@@ -155,10 +158,12 @@ describe('the server client: requests and failures', () => {
   it('an older server without pruning or deleting rooms: nothing happens, or the files go', async () => {
     for (const status of [404, 405]) {
       serve(() => ({ status }));
-      await expect(server().pruneEvents('r', { a: 1 })).resolves.toBeUndefined();
+      await expect(server().pruneEvents('r', { [deviceId('a')]: 1 })).resolves.toBeUndefined();
     }
     serve(() => ({ status: 500 }));
-    await expect(server().pruneEvents('r', { a: 1 })).rejects.toMatchObject({ status: 500 });
+    await expect(server().pruneEvents('r', { [deviceId('a')]: 1 })).rejects.toMatchObject({
+      status: 500,
+    });
     serve((call) => ({ status: call.url.includes('/v1/rooms/') ? 404 : 200 }));
     await server().deleteRoom('r');
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([

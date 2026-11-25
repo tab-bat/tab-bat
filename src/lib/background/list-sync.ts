@@ -65,7 +65,16 @@ import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
 import { isListId, MAIN_LIST, newListId, PRIVATE_LIST, type ListId } from '../tree/types';
-import { isListMeta, isPresence, isRecord, isRemovedNote, parseAs, roomEvents } from '../guards';
+import {
+  isDeviceId,
+  isListMeta,
+  isPresence,
+  isRecord,
+  isRemovedNote,
+  parseAs,
+  roomEvents,
+  type DeviceId,
+} from '../guards';
 import { UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
 /** A place as the lists use it: its files (descriptions) and its events. */
@@ -126,7 +135,7 @@ export interface ListSyncDeps {
 
 /** This device as the others see it. */
 export interface Device {
-  id: string;
+  id: DeviceId;
   name: string;
   browser: string;
   app: string;
@@ -153,7 +162,7 @@ export interface ListSync {
   /** When each list was changed last and by which device, from its events. */
   activity(): Promise<ListActivity[]>;
   /** Takes a device's note out of the places (an old device). */
-  removeDevice(id: string): Promise<void>;
+  removeDevice(id: DeviceId): Promise<void>;
   /** Forgets a list's record (the list left this device), in the database and in memory. */
   forget(id: ListId): Promise<void>;
   /** The lists to listen to, also one this device asked to join. */
@@ -174,7 +183,7 @@ export const IN_USE_MS = 30 * 24 * 60 * 60 * 1000;
 const metaPath = (id: ListId) => `${listFolder(id)}/meta.json`;
 /** A private list's description, sealed with its own key. */
 const secretPath = (id: ListId) => `${listFolder(id)}/secret.json`;
-const devicePath = (id: string) => `devices/${id}.json`;
+const devicePath = (id: DeviceId) => `devices/${id}.json`;
 
 export function createListSync(deps: ListSyncDeps): ListSync {
   // The lists' records, in memory and in the database: changed only by edits, forgotten in
@@ -207,7 +216,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   const knownPlaces = new Map<string, ListPlace>();
   let lastPlaces: ListPlace[] = [];
   /** The device notes found in each place, from the last round that read it. */
-  const notesByPlace = new Map<string, Map<string, Presence>>();
+  const notesByPlace = new Map<string, Map<DeviceId, Presence>>();
   let lastSelf: Device | undefined;
   /** The storage key of the last round, for removing a device between rounds. */
   let lastKey: CryptoKey | undefined;
@@ -221,7 +230,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     return records.forget(id);
   }
 
-  function record(id: ListId, member: string, places: ListPlace[]): Promise<ListRecord> {
+  function record(id: ListId, member: DeviceId, places: ListPlace[]): Promise<ListRecord> {
     return records.take(id, async () => {
       const made = newListRecord(id, member);
       // Back on a device that wrote to this list before: going on with its numbers. What
@@ -1104,11 +1113,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // ignore: not reachable now: what it showed last time stays.
         continue;
       }
-      const notes = new Map<string, Presence>();
+      const notes = new Map<DeviceId, Presence>();
       const before = notesByPlace.get(place.id);
       for (const entry of entries) {
         if (entry.folder || !entry.name.endsWith('.json')) continue;
         const id = entry.name.slice(0, -'.json'.length);
+        // Only devices' notes: the name is a device's id, used as a key and in paths.
+        if (!isDeviceId(id)) continue;
         const text = await unknownOnError(place.store.get(devicePath(id)));
         if (text === UNKNOWN) {
           // Not read now: the note read before stays (a device left out would not be waited
@@ -1147,7 +1158,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       notesByPlace.set(place.id, notes);
     }
     // Every place set up, also those not read in this round; with where each note is.
-    const found = new Map<string, RoomMember>();
+    const found = new Map<DeviceId, RoomMember>();
     for (const [placeId, notes] of notesByPlace) {
       for (const [id, note] of notes) {
         // From before its removal (read in an earlier round, or the removal was learned
@@ -1167,14 +1178,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (!found.has(self.id)) written = undefined;
     // A removed device that is there again (written after it was removed): waited for
     // again like any other.
-    const back = Object.keys(removed).filter((id) => found.has(id));
+    const back = Object.keys(removed)
+      .filter(isDeviceId)
+      .filter((id) => found.has(id));
     if (back.length > 0 || learned) {
       // Merged with the setting as it is now: a removal clicked while the notes were read
       // stays.
       await editValue(removedDevicesSetting, (now) => {
         const current = { ...now };
         for (const [id, upTo] of Object.entries(removed)) {
-          if (upTo > (current[id] ?? -Infinity)) current[id] = upTo;
+          if (isDeviceId(id) && upTo > (current[id] ?? -Infinity)) current[id] = upTo;
         }
         for (const id of back) {
           if (found.get(id)!.seenAt > (current[id] ?? -Infinity)) delete current[id];
@@ -1198,7 +1211,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    */
   async function finishRemoval(
     place: ListPlace,
-    id: string,
+    id: DeviceId,
     upTo: number,
     key: CryptoKey | undefined,
   ): Promise<void> {
@@ -1214,7 +1227,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
   }
 
-  async function removeDevice(id: string) {
+  async function removeDevice(id: DeviceId) {
     // Up to its last note, in its own time: a note it writes later is newer, whatever the
     // clock here says.
     const upTo = devices.find((device) => device.member === id)?.seenAt ?? Date.now();

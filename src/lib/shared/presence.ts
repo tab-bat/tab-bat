@@ -6,6 +6,7 @@
  *
  * Everything here is pure: no browser, no server.
  */
+import type { DeviceId } from '../guards';
 import { machineLabel } from '../sync/machine-label';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
@@ -36,14 +37,18 @@ export interface Presence {
  * note that does not say what it reads (an older version) counts as reading everything;
  * this device always counts.
  */
-export function readersOf(members: readonly RoomMember[], listId: ListId, self: string): string[] {
+export function readersOf(
+  members: readonly RoomMember[],
+  listId: ListId,
+  self: DeviceId,
+): DeviceId[] {
   return members
     .filter((m) => m.member === self || m.reads === undefined || m.reads.includes(listId))
     .map((m) => m.member);
 }
 
 export interface RoomMember extends Presence {
-  member: string;
+  member: DeviceId;
   /** This installation. */
   self: boolean;
   /** The places its note is in: which storages it uses. */

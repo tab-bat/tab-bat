@@ -10,7 +10,7 @@
  */
 import { MAX_CODE_BYTES, MAX_UNPACKED_BYTES } from '../limits';
 import { parseBackup, type BackupData } from '../backup';
-import { isRecord, isSealedBox, isStamp, isText, parseAs } from '../guards';
+import { isRecord, isSealedBox, isStamp, isText, parseAs, type DeviceId } from '../guards';
 
 /** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -31,6 +31,11 @@ export interface MachineInfo {
   browser: string;
   /** The Tab-Bat version that wrote it. */
   app: string;
+}
+
+/** This device as it writes itself: its id made or checked here. */
+export interface OwnMachine extends MachineInfo {
+  id: DeviceId;
 }
 
 export interface SyncEnvelope {

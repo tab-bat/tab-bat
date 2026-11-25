@@ -13,10 +13,10 @@ import {
 } from './presence';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type TreeNode, type ListId } from '../tree/types';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 const member = (id: string, extra: Partial<RoomMember> = {}): RoomMember => ({
-  member: id,
+  member: deviceId(id),
   name: 'Laptop',
   browser: 'Chrome',
   app: '0.31.3',
@@ -51,8 +51,8 @@ describe('presence', () => {
       member('other', { reads: [listId('l2')] }),
       member('older'),
     ];
-    expect(readersOf(members, listId('l1'), 'me')).toEqual(['me', 'reader', 'older']);
-    expect(readersOf(members, listId('l3'), 'me')).toEqual(['me', 'older']);
+    expect(readersOf(members, listId('l1'), deviceId('me'))).toEqual(['me', 'reader', 'older']);
+    expect(readersOf(members, listId('l3'), deviceId('me'))).toEqual(['me', 'older']);
   });
 
   it('writes again when the open windows or the name change, or after a while', () => {

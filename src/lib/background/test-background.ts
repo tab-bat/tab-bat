@@ -32,6 +32,7 @@ import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { createViewMessages } from './view-messages';
+import { deviceId } from '../tree/test-tree';
 
 type Tab = Browser.tabs.Tab;
 
@@ -216,7 +217,7 @@ export async function testBackground({
   stored = Promise.resolve({}),
   persisted: kept,
   place,
-  device = { id: 'dev-test', name: 'Test', browser: 'Chrome', app: '' },
+  device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
 }: {
   onError?: (error: unknown) => void;

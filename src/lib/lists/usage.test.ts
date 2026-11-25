@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RoomMember } from '../shared/presence';
 import { changedBy, RECENT_MS, usedElsewhere } from './usage';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 const device = (member: string, extra: Partial<RoomMember> = {}): RoomMember => ({
-  member,
+  member: deviceId(member),
   self: false,
   name: member,
   browser: 'Chrome',

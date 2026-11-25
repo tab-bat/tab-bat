@@ -88,6 +88,7 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { startSyncEngine, type RemoteTree } from './sync-engine';
 import { createViewMessages } from './view-messages';
+import { newDeviceId, type DeviceId } from '../guards';
 
 const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSeen', {
   fallback: false,
@@ -282,7 +283,7 @@ export function startTracker(): void {
   let listActivity: () => Promise<ListActivity[]> = async () => [];
   /** Joining private lists, once the sync runs. */
   let listJoins: ListSync | undefined;
-  let removeDevice: (id: string) => Promise<void> = async () => undefined;
+  let removeDevice: (id: DeviceId) => Promise<void> = async () => undefined;
 
   /** The other computers (sync), the other rooms and the passive lists, read only. */
   function allRemotes(): RemoteTree[] {
@@ -627,7 +628,7 @@ export function startTracker(): void {
       },
       onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
       onSharedId: () => {
-        void machineIdSetting.setValue(crypto.randomUUID());
+        void machineIdSetting.setValue(newDeviceId());
         log('sync-new-id', {});
         notify(t.background.syncSharedId);
       },

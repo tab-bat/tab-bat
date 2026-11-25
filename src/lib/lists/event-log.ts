@@ -7,14 +7,17 @@
  *     lists/<list>/snapshots/<device>.json        a device's whole state, now and then
  */
 import type { SyncStore } from '../sync/store';
-import { isDeviceId, isPackNumber } from '../guards';
+import { isDeviceId, isPackNumber, type DeviceId } from '../guards';
 import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
-export type LogCursor = Record<string, number>;
+export interface LogCursor {
+  [member: DeviceId]: number;
+  '@pos'?: number;
+}
 
 export interface Pack {
-  member: string;
+  member: DeviceId;
   seq: number;
   data: string;
   /** Where it is in the place, if the place counts so (the server's `@pos`). */
@@ -25,16 +28,16 @@ export interface EventLog {
   /** Packs of a list written since the cursor, and the cursor after them. */
   read(listId: ListId, cursor: LogCursor): Promise<{ packs: Pack[]; cursor: LogCursor }>;
   /** Writes packs of this device (numbered by it; writing one twice keeps one). */
-  append(listId: ListId, member: string, packs: { seq: number; data: string }[]): Promise<void>;
+  append(listId: ListId, member: DeviceId, packs: { seq: number; data: string }[]): Promise<void>;
   /** The highest number this device wrote, to go on from (after a reinstall). */
-  lastSeq(listId: ListId, member: string): Promise<number>;
+  lastSeq(listId: ListId, member: DeviceId): Promise<number>;
   /** Removes all events of a list, of every device: its key changed. */
   clear(listId: ListId): Promise<void>;
   /** A device's snapshot of a list, sealed by the caller. */
-  writeSnapshot(listId: ListId, member: string, data: string): Promise<void>;
-  readSnapshots(listId: ListId): Promise<{ member: string; data: string }[]>;
+  writeSnapshot(listId: ListId, member: DeviceId, data: string): Promise<void>;
+  readSnapshots(listId: ListId): Promise<{ member: DeviceId; data: string }[]>;
   /** Removes events up to a number per member, never a member's newest. */
-  prune(listId: ListId, upTo: Record<string, number>): Promise<void>;
+  prune(listId: ListId, upTo: Record<DeviceId, number>): Promise<void>;
 }
 
 /**
@@ -52,16 +55,17 @@ const snapshotsFolder = (listId: ListId) => `${listFolder(listId)}/snapshots`;
 async function readSnapshotFiles(
   store: Pick<SyncStore, 'list' | 'get'>,
   listId: ListId,
-): Promise<{ member: string; data: string }[]> {
-  const found: { member: string; data: string }[] = [];
+): Promise<{ member: DeviceId; data: string }[]> {
+  const found: { member: DeviceId; data: string }[] = [];
   // ignore: not read: no snapshot from here; callers then wait and tidy nothing away.
   for (const entry of await store.list(snapshotsFolder(listId)).catch(() => [])) {
     // Only devices' snapshots: the name is a device's id, used as a key and in paths.
-    if (entry.folder || !isDeviceId(entry.name.slice(0, -'.json'.length))) continue;
+    const member = entry.name.slice(0, -'.json'.length);
+    if (entry.folder || !isDeviceId(member)) continue;
     if (!entry.name.endsWith('.json')) continue;
     // ignore: not read: as if there were none; callers then wait and tidy nothing away.
     const data = await store.get(`${snapshotsFolder(listId)}/${entry.name}`).catch(() => undefined);
-    if (data !== undefined) found.push({ member: entry.name.slice(0, -'.json'.length), data });
+    if (data !== undefined) found.push({ member, data });
   }
   return found;
 }
@@ -90,7 +94,7 @@ function highest(numbers: number[]): number {
 }
 
 /** How far a cursor reached for a device; only its own entries count. */
-const reached = (cursor: LogCursor, member: string) =>
+const reached = (cursor: LogCursor, member: DeviceId) =>
   Object.hasOwn(cursor, member) ? cursor[member]! : 0;
 
 /** Events as files in a folder or on WebDAV. */
@@ -119,7 +123,7 @@ export class FileLog implements EventLog {
     return { packs, cursor: next };
   }
 
-  async append(listId: ListId, member: string, packs: { seq: number; data: string }[]) {
+  async append(listId: ListId, member: DeviceId, packs: { seq: number; data: string }[]) {
     if (packs.length === 0) return;
     await this.store.makeFolders(`${eventsFolder(listId)}/${member}`);
     for (const pack of packs) {
@@ -131,7 +135,7 @@ export class FileLog implements EventLog {
     }
   }
 
-  async lastSeq(listId: ListId, member: string) {
+  async lastSeq(listId: ListId, member: DeviceId) {
     return highest(packNumbers(await this.store.list(`${eventsFolder(listId)}/${member}`)));
   }
 
@@ -140,7 +144,7 @@ export class FileLog implements EventLog {
     await this.store.delete(snapshotsFolder(listId));
   }
 
-  async writeSnapshot(listId: ListId, member: string, data: string) {
+  async writeSnapshot(listId: ListId, member: DeviceId, data: string) {
     await this.store.makeFolders(snapshotsFolder(listId));
     await this.store.put(`${snapshotsFolder(listId)}/${member}.json`, data);
   }
@@ -149,7 +153,7 @@ export class FileLog implements EventLog {
     return readSnapshotFiles(this.store, listId);
   }
 
-  async prune(listId: ListId, upTo: Record<string, number>) {
+  async prune(listId: ListId, upTo: Record<DeviceId, number>) {
     for (const [member, seq] of Object.entries(upTo)) {
       // Names become paths: only devices' ids.
       if (!isDeviceId(member)) continue;
@@ -172,18 +176,22 @@ export interface ServerEvents {
     room: string,
     after: number,
   ): Promise<{
-    events: { pos: number; member: string; seq: number; data: string }[];
+    events: { pos: number; member: DeviceId; seq: number; data: string }[];
     last: number;
   }>;
-  postEvents(room: string, member: string, batch: { seq: number; data: string }[]): Promise<number>;
-  lastSeq(room: string, member: string): Promise<number>;
+  postEvents(
+    room: string,
+    member: DeviceId,
+    batch: { seq: number; data: string }[],
+  ): Promise<number>;
+  lastSeq(room: string, member: DeviceId): Promise<number>;
   deleteRoom(room: string): Promise<void>;
   /** Snapshots are files on the server; pruning removes events in its database. */
   get(path: string): Promise<string | undefined>;
   put(path: string, text: string): Promise<void>;
   delete(path: string): Promise<void>;
   list(path: string): Promise<{ name: string; folder: boolean }[]>;
-  pruneEvents(room: string, upTo: Record<string, number>): Promise<void>;
+  pruneEvents(room: string, upTo: Record<DeviceId, number>): Promise<void>;
 }
 
 const POS = '@pos';
@@ -195,7 +203,7 @@ export class ServerLog implements EventLog {
   async read(listId: ListId, cursor: LogCursor) {
     let pos = cursor[POS] ?? 0;
     const packs: Pack[] = [];
-    const seen: LogCursor = {};
+    const seen = new Map<DeviceId, number>();
     for (;;) {
       let page = await this.server.events(listId, pos);
       // The server counts from the start again (a new database): read it all again.
@@ -208,20 +216,20 @@ export class ServerLog implements EventLog {
         packs.push({ member: event.member, seq: event.seq, data: event.data, pos: event.pos });
         pos = event.pos;
         // Also per member, for what a snapshot covers.
-        seen[event.member] = Math.max(reached(seen, event.member), event.seq);
+        seen.set(event.member, Math.max(seen.get(event.member) ?? 0, event.seq));
       }
       // A page that does not move on (a server that keeps answering the same) ends the read:
       // else the round would read for ever.
       if (page.events.length === 0 || pos >= page.last || pos <= start) break;
     }
     const next: LogCursor = { ...cursor, [POS]: pos };
-    for (const [member, seq] of Object.entries(seen)) {
+    for (const [member, seq] of seen) {
       next[member] = Math.max(reached(next, member), seq);
     }
     return { packs, cursor: next };
   }
 
-  async append(listId: ListId, member: string, packs: { seq: number; data: string }[]) {
+  async append(listId: ListId, member: DeviceId, packs: { seq: number; data: string }[]) {
     // In parts: a server takes at most a few thousand at once; a device back after a
     // long time may have more.
     for (let i = 0; i < packs.length; i += 500) {
@@ -229,7 +237,7 @@ export class ServerLog implements EventLog {
     }
   }
 
-  lastSeq(listId: ListId, member: string) {
+  lastSeq(listId: ListId, member: DeviceId) {
     return this.server.lastSeq(listId, member);
   }
 
@@ -240,7 +248,7 @@ export class ServerLog implements EventLog {
     await this.server.delete(snapshotsFolder(listId)).catch(() => undefined);
   }
 
-  writeSnapshot(listId: ListId, member: string, data: string) {
+  writeSnapshot(listId: ListId, member: DeviceId, data: string) {
     return this.server.put(`${snapshotsFolder(listId)}/${member}.json`, data);
   }
 
@@ -248,7 +256,7 @@ export class ServerLog implements EventLog {
     return readSnapshotFiles(this.server, listId);
   }
 
-  prune(listId: ListId, upTo: Record<string, number>) {
+  prune(listId: ListId, upTo: Record<DeviceId, number>) {
     return this.server.pruneEvents(listId, upTo);
   }
 }

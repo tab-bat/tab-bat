@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBackup } from '../backup';
 import { MemoryStore } from '../lists/event-log';
 import type { SyncSettings, SyncStatus } from '../settings';
-import { decodeEnvelope, generateKey, makeKeyCheck, type MachineInfo } from '../sync/format';
+import { decodeEnvelope, generateKey, makeKeyCheck, type OwnMachine } from '../sync/format';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import type { ListPlace, ListSync } from './list-sync';
 import {
@@ -13,11 +13,12 @@ import {
   uploadBackup,
   type RoundDeps,
 } from './sync-round';
+import { deviceId } from '../tree/test-tree';
 
 const DAY = BACKUP_EVERY_MS;
 const ROOT: TreeNode[] = [{ id: ROOT_ID, type: 'root', parentId: null, children: [] }];
-const machine: MachineInfo = {
-  id: 'dev-a',
+const machine: OwnMachine = {
+  id: deviceId('dev-a'),
   session: 'dev-a',
   name: 'A',
   browser: 'Chrome',

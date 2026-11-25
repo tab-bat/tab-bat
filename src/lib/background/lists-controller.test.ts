@@ -24,7 +24,7 @@ import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 const SECRET = listId('list-secret');
 let run = 0;
@@ -564,7 +564,7 @@ describe('lists controller: leaving a list during a sync round', () => {
       onSharedId: () => undefined,
       namespace: t.namespace,
     });
-    const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+    const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
     await listSync.round([place], undefined, device);
     expect(await t.records.load(SECRET)).toBeDefined();
     // The user leaves the list while the next round reads the place.
@@ -948,7 +948,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
       onSharedId: () => undefined,
       namespace: t.namespace,
     });
-    const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+    const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
     await listSync.round([place], undefined, device);
     const sent = async () => {
       const events: RoomEvent[] = [];
@@ -1076,7 +1076,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
       onSharedId: () => undefined,
       namespace: t.namespace,
     });
-    const device = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
+    const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
     return { files, round: () => listSync.round([place], undefined, device) };
   }
 

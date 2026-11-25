@@ -28,7 +28,7 @@ import {
 import { type MachineInfo } from '../sync/format';
 import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
 import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
-import { isRecord, parseAs } from '../guards';
+import { isDeviceId, isRecord, newDeviceId, parseAs, type DeviceId } from '../guards';
 import { UNKNOWN, unknownOnError } from '../unknown';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
@@ -146,12 +146,12 @@ export function startSyncEngine({
     await syncStatusSetting.setValue({ ...(await syncStatusSetting.getValue()), ...change });
   }
 
-  async function machineId(): Promise<string> {
-    let id = await machineIdSetting.getValue();
-    if (!id) {
-      id = crypto.randomUUID();
-      await machineIdSetting.setValue(id);
-    }
+  async function machineId(): Promise<DeviceId> {
+    const stored = await machineIdSetting.getValue();
+    // Stored by an older version: taken only as the id it must be (a path segment, a key).
+    if (isDeviceId(stored)) return stored;
+    const id = newDeviceId();
+    await machineIdSetting.setValue(id);
     return id;
   }
 

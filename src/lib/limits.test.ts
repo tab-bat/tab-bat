@@ -29,7 +29,7 @@ import { decodeShareCode } from './tree/share-code';
 import { deepChainNodes } from './test/hostile';
 import { gzipText, toBase64 } from './sync/format';
 import type { TreeNode } from './tree/types';
-import { listId } from './tree/test-tree';
+import { listId, deviceId } from './tree/test-tree';
 
 /** How long a call took, in milliseconds. */
 async function timed(run: () => unknown): Promise<number> {
@@ -282,13 +282,13 @@ describe('numbers and names from outside', () => {
       'dev/1',
     ]);
     expect(Object.hasOwn(cursor, 'constructor')).toBe(false);
-    expect(await log.lastSeq(listId('work'), 'dev')).toBe(1);
+    expect(await log.lastSeq(listId('work'), deviceId('dev'))).toBe(1);
   });
 
   it('the highest of very many pack numbers, without a spread', async () => {
     const names = Array.from({ length: 200_000 }, (_, i) => `${i + 1}.json`);
     const log = new FileLog(place({ dev: names }));
-    expect(await log.lastSeq(listId('work'), 'dev')).toBe(200_000);
+    expect(await log.lastSeq(listId('work'), deviceId('dev'))).toBe(200_000);
   });
 
   it('a server whose pages do not move on ends the read', async () => {

@@ -14,7 +14,7 @@ import {
   SHARED_LIST,
   type Layer,
 } from '../test/nothing-lost';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 import type { ListStatus } from '../settings';
 import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
@@ -58,7 +58,7 @@ function device(name: string, place: ListPlace, lists: ListInfo[], namespace: st
     onSharedId: () => undefined,
     namespace,
   });
-  const self = { id: `dev-${name}`, name, browser: 'Chrome', app: '' };
+  const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
   return {
     tree,
     sync,
@@ -214,7 +214,7 @@ const syncing: Layer = {
         namespace,
       });
     let sync = make();
-    const self = { id: name, name, browser: 'Chrome', app: '' };
+    const self = { id: deviceId(name), name, browser: 'Chrome', app: '' };
     /** Runs a step with this device's settings in the browser's storage. */
     async function as<T>(step: () => Promise<T>): Promise<T> {
       await fakeBrowser.storage.local.clear();
@@ -261,7 +261,7 @@ const syncing: Layer = {
       },
       async removed(member) {
         // Removed by the user on one device; the others learn it from the places.
-        if (name === 'a') await as(() => sync.removeDevice(member));
+        if (name === 'a') await as(() => sync.removeDevice(deviceId(member)));
       },
     });
   },

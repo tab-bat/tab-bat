@@ -4,7 +4,7 @@
  * WebSocket address for "there is something new". See `server/src/server.ts`.
  */
 import { REQUEST_TIMEOUT_MS } from '../limits';
-import { isDeviceId, isPackNumber, isRecord } from '../guards';
+import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
 import { boundedText, pathParts, type StoreEntry, type SyncStore } from '../sync/store';
 
 export class ServerError extends Error {
@@ -18,7 +18,7 @@ export class ServerError extends Error {
 
 export interface ServerEvent {
   pos: number;
-  member: string;
+  member: DeviceId;
   seq: number;
   data: string;
 }
@@ -136,7 +136,7 @@ export class TabBatServer implements SyncStore {
 
   // --- Events -----------------------------------------------------------------------------
 
-  async postEvents(room: string, member: string, batch: { seq: number; data: string }[]) {
+  async postEvents(room: string, member: DeviceId, batch: { seq: number; data: string }[]) {
     const response = await this.call(`/v1/rooms/${encodeURIComponent(room)}/events`, {
       method: 'POST',
       body: JSON.stringify({ member, batch }),
@@ -165,7 +165,7 @@ export class TabBatServer implements SyncStore {
    * Events every device has in its snapshot go; a member's newest stays. An older
    * server does not know this: nothing happens then.
    */
-  async pruneEvents(room: string, upTo: Record<string, number>): Promise<void> {
+  async pruneEvents(room: string, upTo: Record<DeviceId, number>): Promise<void> {
     await this.call(
       `/v1/rooms/${encodeURIComponent(room)}/events`,
       {
@@ -178,7 +178,7 @@ export class TabBatServer implements SyncStore {
   }
 
   /** The highest number a member stored in a room: a member that comes back goes on from it. */
-  async lastSeq(room: string, member: string): Promise<number> {
+  async lastSeq(room: string, member: DeviceId): Promise<number> {
     const response = await this.call(
       `/v1/rooms/${encodeURIComponent(room)}/seq?member=${encodeURIComponent(member)}`,
     );

@@ -23,7 +23,7 @@ import {
   writes,
   type Persisted,
 } from './test-background';
-import { listId } from '../tree/test-tree';
+import { listId, deviceId } from '../tree/test-tree';
 
 type Bg = Awaited<ReturnType<typeof testBackground>>;
 
@@ -54,8 +54,8 @@ interface Scenario {
   run(w: World): Promise<void>;
 }
 
-const DEVICE_A = { id: 'dev-a', name: 'A', browser: 'Chrome', app: '' };
-const DEVICE_B = { id: 'dev-b', name: 'B', browser: 'Chrome', app: '' };
+const DEVICE_A = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
+const DEVICE_B = { id: deviceId('dev-b'), name: 'B', browser: 'Chrome', app: '' };
 
 beforeEach(() => {
   fakeBrowser.reset();

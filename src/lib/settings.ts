@@ -7,6 +7,7 @@ import type { CustomColors, Theme } from './themes';
 import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
 import type { IncomingJoin, OutgoingJoin } from './background/list-join';
+import type { DeviceId } from './guards';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 
 export { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE };
@@ -382,7 +383,7 @@ export const syncStatusSetting = storage.defineItem<SyncStatus>('local:syncStatu
  * their notes up to this time (their own `seenAt`; before, the time of the removal) are not
  * shown. A newer note brings the device back.
  */
-export const removedDevicesSetting = storage.defineItem<Record<string, number>>(
+export const removedDevicesSetting = storage.defineItem<Record<DeviceId, number>>(
   'local:removedDevices',
   { fallback: {} },
 );

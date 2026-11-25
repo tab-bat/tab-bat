@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { MemoryStore } from '../lists/event-log';
+import { isDeviceId } from '../guards';
 import { serverSetting, syncSetting, syncStatusSetting, machineIdSetting } from '../settings';
 import type { SyncSettings } from '../settings';
 import { TabBatServer } from '../shared/server-client';
@@ -296,6 +297,18 @@ describe('this device as the others see it', () => {
     const second = await lastDeps().machine({ ...settings, machineName: 'Laptop' });
     expect(second.id).toBe(first.id);
     expect(second.name).toBe('Laptop');
+  });
+
+  it('a stored id that is no device id (a path, a reserved name) is replaced, then kept', async () => {
+    await machineIdSetting.setValue('../other');
+    start();
+    await settle();
+    const settings = await syncSetting.getValue();
+    const first = await lastDeps().machine(settings);
+    expect(first.id).not.toBe('../other');
+    expect(isDeviceId(first.id)).toBe(true);
+    expect(await machineIdSetting.getValue()).toBe(first.id);
+    expect((await lastDeps().machine(settings)).id).toBe(first.id);
   });
 });
 

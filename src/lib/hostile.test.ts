@@ -300,6 +300,7 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
   guards: {
     isRecord: 'says only whether a value is a plain object; the guards built on it check fields',
     shallow: 'a part of isRoomEvent, tried below on deep values and values that contain themselves',
+    newDeviceId: 'makes an id for this device (a UUID)',
   },
   fieldChecks: {
     isString: 'says only whether a value is text; the bounded checks are FIELDS, via fieldFits',

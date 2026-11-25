@@ -2,6 +2,7 @@
  * Small trees for tests: nodes are added below a parent, children in order. Not
  * used outside tests.
  */
+import type { DeviceId } from '../guards';
 import {
   ROOT_ID,
   type GroupNode,
@@ -19,6 +20,9 @@ import {
  * (the private windows', made-up ones), so this does not check.
  */
 export const listId = (id: string): ListId => id as ListId;
+
+/** A device id for a test, as it is (see `listId`). */
+export const deviceId = (id: string): DeviceId => id as DeviceId;
 
 export class TestTree {
   readonly nodes = new Map<NodeId, TreeNode>([

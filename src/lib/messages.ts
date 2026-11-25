@@ -1,6 +1,7 @@
 import type { RemoteTree } from './background/sync-engine';
 import type { BackupData } from './backup';
 import type { DiagnosticsFile } from './diagnostics';
+import type { DeviceId } from './guards';
 import type { LeaveCopyMade } from './lists/leave';
 import type { PrivateWindow } from './private-windows';
 import type { BackupInfo } from './storage/db';
@@ -285,7 +286,7 @@ export type SettingsSyncMessage =
   | { type: 'import-unseal'; data: BackupData; keys: string[] }
   /** The devices using the places, and taking an old one out. */
   | { type: 'devices' }
-  | { type: 'devices-remove'; id: string };
+  | { type: 'devices-remove'; id: DeviceId };
 
 /** The answer to a `SettingsSyncMessage`. */
 export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: string };
