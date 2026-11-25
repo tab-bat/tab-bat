@@ -75,7 +75,7 @@ export default defineMessages({
     export: 'Export',
     exportBookmarks: 'Export as bookmarks',
     exportBookmarksTitle:
-      'A bookmark file (HTML) that browsers, OneTab and Session Buddy can import. Private lists are not in it.',
+      'A bookmark file (HTML) that browsers, OneTab and Session Buddy can import, for moving to another program. It holds addresses and titles only: no private lists, notes outside tabs, nesting, group colours or stars. For a complete copy use Export.',
     bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
     bookmarksArchive: 'Archive',
     import: 'Import (Tab-Bat or Tabs Outliner) …',
@@ -239,7 +239,7 @@ export default defineMessages({
     export: 'Exportieren',
     exportBookmarks: 'Als Lesezeichen exportieren',
     exportBookmarksTitle:
-      'Eine Lesezeichen-Datei (HTML), die Browser, OneTab und Session Buddy importieren können. Private Listen sind nicht enthalten.',
+      'Eine Lesezeichen-Datei (HTML), die Browser, OneTab und Session Buddy importieren können, für den Umzug in ein anderes Programm. Sie enthält nur Adressen und Titel: keine privaten Listen, keine Notizen außerhalb von Tabs, keine Verschachtelung, Gruppenfarben oder Sterne. Für eine vollständige Kopie nimm Exportieren.',
     bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
     bookmarksArchive: 'Archiv',
     import: 'Importieren (Tab-Bat oder Tabs Outliner) …',

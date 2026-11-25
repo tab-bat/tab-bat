@@ -446,6 +446,113 @@ describe('every field comes through export and import', () => {
   });
 });
 
+describe('what an import does with sections and damaged files', () => {
+  /** Two headings in a row, a window, and a heading at the end. */
+  const sections = () => {
+    const tree = Tree.empty();
+    tree.insert({ id: 'a', type: 'separator', text: 'A' }, ROOT_ID);
+    tree.insert({ id: 'b', type: 'separator', text: 'B' }, ROOT_ID);
+    tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    tree.insert(
+      {
+        id: 't',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://a',
+        title: 'A',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    tree.insert({ id: 'c', type: 'separator', text: 'C' }, ROOT_ID);
+    return tree;
+  };
+  const texts = (tree: Tree) =>
+    tree.childrenOf(ROOT_ID).map((n) => (n.type === 'separator' ? n.text : n.type));
+
+  it('keeps sections that were empty in the file', () => {
+    const target = Tree.empty();
+    importBackup(target, createBackup(sections().all()), newId);
+    expect(texts(target)).toEqual(['A', 'B', 'window', 'C']);
+  });
+
+  it('drops a section only when everything in it was already there', () => {
+    const target = Tree.empty();
+    importBackup(target, createBackup(sections().all()), newId);
+    const added = importBackup(target, createBackup(sections().all()), newId);
+    expect(added).toMatchObject({ windows: 0, merged: 1 });
+    // The second B went with its window; the empty A and C of the file came along.
+    expect(texts(target)).toEqual(['A', 'B', 'window', 'C', 'A', 'C']);
+  });
+
+  it('says how many twins differ from the window here, which stays as it is', () => {
+    const target = Tree.empty();
+    importBackup(target, createBackup(sections().all()), newId);
+    const here = target.childrenOf(ROOT_ID).find((n) => n.type === 'window')!;
+    target.update<WindowNode>(here.id, { name: 'Here' });
+    const file = sections();
+    file.update<WindowNode>('w', { name: 'There' });
+    const added = importBackup(target, createBackup(file.all()), newId);
+    expect(added).toMatchObject({ merged: 1, differed: 1 });
+    expect(target.get(here.id)).toMatchObject({ name: 'Here' });
+    // The same again, as it is here: nothing differs.
+    const same = importBackup(target, createBackup(target.all()), newId);
+    expect(same).toMatchObject({ differed: 0 });
+  });
+
+  it('a twin nested otherwise in the file differs too', () => {
+    const target = Tree.empty();
+    importBackup(target, createBackup(sections().all()), newId);
+    const file = sections();
+    file.insert(
+      {
+        id: 'u',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://b',
+        title: 'B',
+        pinned: false,
+        active: false,
+      },
+      't',
+    );
+    const here = target.childrenOf(ROOT_ID).find((n) => n.type === 'window')!;
+    target.insert(
+      {
+        id: 'u2',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://b',
+        title: 'B',
+        pinned: false,
+        active: false,
+      },
+      here.id,
+    );
+    expect(importBackup(target, createBackup(file.all()), newId)).toMatchObject({
+      merged: 1,
+      differed: 1,
+    });
+  });
+
+  it('counts what had to be repaired in a damaged file, also after a view read it', () => {
+    const file = createBackup(sections().all());
+    const text = JSON.stringify({
+      ...file,
+      // A second node with the same id, and one that is no node.
+      nodes: [...file.nodes, { ...file.nodes.find((n) => n.id === 't')! }, 42],
+    });
+    const parsed = parseBackup(text);
+    expect(parsed.repaired).toBeGreaterThanOrEqual(2);
+    // Made sound again in the background: the count stays.
+    expect(soundBackup(parsed).repaired).toBe(parsed.repaired);
+    expect(soundBackup(createBackup(sections().all())).repaired).toBeUndefined();
+    // A count that is no count is not taken.
+    expect(soundBackup({ ...file, repaired: -5 }).repaired).toBeUndefined();
+  });
+});
+
 describe('a window that is there already', () => {
   const window = (note?: string) => {
     const tree = Tree.empty();

@@ -145,6 +145,32 @@ describe('importing with "replace"', () => {
     expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
   });
 
+  it('a failure after everything was cleared puts everything back, in the same step', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const other = await testBackground();
+    await savedWindow(other, 'x', ['y']);
+    vi.spyOn(t.state.sync, 'keepArchiveSurplus').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await t.fromView({
+      type: 'import',
+      data: createBackup(other.state.sync.tree.all()),
+      replace: true,
+    });
+    // Never saved empty, nothing of the file: as before, and said so.
+    expect(ids(t)).toEqual(['a', ROOT_ID, 'w1'].sort());
+    expect((await t.store.loadNodes()).map((node) => node.id).sort()).toEqual(
+      ['a', ROOT_ID, 'w1'].sort(),
+    );
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.replaceFailed('broken'),
+    });
+    // No step to undo: nothing changed.
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
+
   it('a sound file takes the place of everything', async () => {
     const t = await testBackground();
     await savedWindow(t, 'w1', ['a']);

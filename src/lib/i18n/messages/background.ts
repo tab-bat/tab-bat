@@ -174,6 +174,16 @@ export default defineMessages({
       count === 1
         ? '1 window was already there and was only completed'
         : `${count} windows were already there and were only completed`,
+    twinsDiffer: (count: number) =>
+      count === 1
+        ? '1 of them has another name or arrangement in the file: kept as it is here'
+        : `${count} of them have another name or arrangement in the file: kept as they are here`,
+    entriesRepaired: (count: number) =>
+      count === 1
+        ? '1 entry of the file was damaged and was repaired or left out'
+        : `${count} entries of the file were damaged and were repaired or left out`,
+    replaceFailed: (reason: string) =>
+      `Nothing was replaced (${reason}): everything is as it was. The backup made before is under ⋯ → Automatic backups.`,
 
     // Import errors
     notJson: 'The file is not valid JSON.',
@@ -355,6 +365,16 @@ export default defineMessages({
       `davon ${count} mit ${count === 1 ? 'einem offenen Fenster' : 'offenen Fenstern'} verknüpft`,
     alreadyPresent: (count: number) =>
       `${count} ${count === 1 ? 'Fenster war' : 'Fenster waren'} schon vorhanden und ${count === 1 ? 'wurde' : 'wurden'} nur ergänzt`,
+    twinsDiffer: (count: number) =>
+      count === 1
+        ? 'davon hat 1 in der Datei einen anderen Namen oder Aufbau: so belassen, wie es hier ist'
+        : `davon haben ${count} in der Datei einen anderen Namen oder Aufbau: so belassen, wie sie hier sind`,
+    entriesRepaired: (count: number) =>
+      count === 1
+        ? '1 Eintrag der Datei war beschädigt und wurde repariert oder ausgelassen'
+        : `${count} Einträge der Datei waren beschädigt und wurden repariert oder ausgelassen`,
+    replaceFailed: (reason: string) =>
+      `Nichts ersetzt (${reason}): Alles ist wie vorher. Das Backup von vorher liegt unter ⋯ → Automatische Backups.`,
 
     notJson: 'Die Datei ist kein gültiges JSON.',
     notAnExport: 'Die Datei ist weder ein Tab-Bat- noch ein Tabs-Outliner-Export.',

@@ -1541,6 +1541,10 @@ export function createBrowserActions(bg: Background) {
     }
   }
 
+  /**
+   * Adds the windows of a backup (or replaces everything with them) and says what was
+   * added. Gives whether anything was imported: false when it failed and nothing changed.
+   */
   async function addFromBackup(
     load: () => BackupData | Promise<BackupData>,
     target?: ListId | 'keep',
@@ -1549,15 +1553,19 @@ export function createBrowserActions(bg: Background) {
       replace = false,
       listKeys = {},
     }: { replace?: boolean; listKeys?: Record<string, string> } = {},
-  ): Promise<void> {
+  ): Promise<boolean> {
     let added: ImportResult;
     let locked: number;
     let keptSaved: number;
+    let repaired: number;
+    /** Everything was cleared for the import, which has not gone through yet. */
+    let cleared = false;
     try {
       const sealed = await openPrivateLists(await load(), codes, listKeys);
       locked = sealed.locked;
       // Made sound, also what was sealed and what came from the store.
       const data = soundBackup(sealed.data);
+      repaired = data.repaired ?? 0;
       if (replace) {
         // Everything goes only for a file that can take its place, whole.
         if (locked > 0) throw new Error(t.background.replaceLocked);
@@ -1566,14 +1574,28 @@ export function createBrowserActions(bg: Background) {
       }
       // Before anything is deleted: this writes keys and lists and can fail.
       const into = await listsCtl.importTarget(data, target, sealed.keys);
-      if (replace) await clearAll();
+      if (replace) {
+        await clearAll();
+        cleared = true;
+      }
       added = importBackup(state.sync.tree, data, undefined, into);
       // More archived windows than an archive keeps: the rest as saved windows, not left for
       // the next closed window to delete without a backup.
       keptSaved = state.sync.keepArchiveSurplus(added.windowIds);
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error));
-      return;
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!cleared) {
+        notify(reason);
+        return false;
+      }
+      // Cleared, and then it failed: everything back as it was, in the same task, so that
+      // the tree is never saved empty. What this task changed is all the clear's and the
+      // import's (each task's changes are saved before the next one runs).
+      log('replace-undone', { message: error instanceof Error ? error.name : 'error' });
+      const changed = state.sync.tree.pendingChanges();
+      state.sync.undo(changed.previous, changed.lists);
+      notify(t.background.replaceFailed(reason));
+      return false;
     }
     const linked = await linkOpenWindows(added.windowIds, added.wasOpen);
     const parts = [
@@ -1582,12 +1604,15 @@ export function createBrowserActions(bg: Background) {
         : t.background.windowsAdded(added.windows, added.tabs),
       ...(linked > 0 ? [t.background.ofThemLinked(linked)] : []),
       ...(added.merged > 0 ? [t.background.alreadyPresent(added.merged)] : []),
+      ...(added.differed > 0 ? [t.background.twinsDiffer(added.differed)] : []),
       ...(added.filled > 0 ? [t.background.tabsFilledIn(added.filled)] : []),
       ...(locked > 0 ? [t.background.privateListsLocked(locked)] : []),
       ...(added.left > 0 ? [t.background.privateEntriesLeft(added.left)] : []),
       ...(keptSaved > 0 ? [t.background.archivedKeptSaved(keptSaved)] : []),
+      ...(repaired > 0 ? [t.background.entriesRepaired(repaired)] : []),
     ];
     notify(`${parts.join(', ')}.`);
+    return true;
   }
 
   /**

@@ -129,6 +129,17 @@ describe('Tree', () => {
     expect((tree.require('t2') as TabNode).title).toBe('t2');
   });
 
+  it('a node put back before the changes are taken is saved, not deleted', () => {
+    const tree = sampleTree();
+    tree.takeChanges();
+    tree.remove('t1');
+    // Put back within the same changes (a step that failed half way is taken back).
+    tree.restore(tree.pendingChanges().previous);
+    const changes = tree.takeChanges();
+    expect(changes.deletes).not.toContain('t1');
+    expect(changes.upserts.map((n) => n.id)).toContain('t1');
+  });
+
   it('repairs links when later changes overlap with an undo', () => {
     const tree = sampleTree();
     tree.remove('t1');

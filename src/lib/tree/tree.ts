@@ -376,6 +376,8 @@ export class Tree {
     this.remember(node.id);
     this.nodes.set(node.id, node);
     this.upserted.add(node.id);
+    // Back after it was removed since the last `takeChanges`: stored, not deleted.
+    this.deleted.delete(node.id);
   }
 
   private forget(id: NodeId): void {

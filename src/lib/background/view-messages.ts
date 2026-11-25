@@ -350,10 +350,12 @@ export function createViewMessages(
     },
     import: async (message) => {
       // Replacing deletes only once the file is read, opened and sound.
-      await addFromBackup(() => message.data, message.target, message.keys, {
+      const imported = await addFromBackup(() => message.data, message.target, message.keys, {
         replace: message.replace === true,
         ...(message.listKeys ? { listKeys: message.listKeys } : {}),
       });
+      // Failed: nothing changed (a failed replace was put back), no step to undo.
+      if (!imported) return;
       return {
         label: message.replace ? t.background.importReplacing : t.background.importStep,
       };
@@ -362,11 +364,12 @@ export function createViewMessages(
     'list-backups': async (message, port) => listBackups(port),
     'restore-backup': async (message) => {
       // Each entry back into its list.
-      await addFromBackup(async () => {
+      const imported = await addFromBackup(async () => {
         const data = await state.store.getBackup(message.id);
         if (!data) throw new Error(t.background.backupGone);
         return data;
       }, 'keep');
+      if (!imported) return;
       return { label: t.background.addBackup };
     },
     undo: async () => takeBack('undo'),
