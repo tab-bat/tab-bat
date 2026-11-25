@@ -109,7 +109,7 @@ describe('Tab-Bat server', () => {
     ]);
     await post('b', [{ seq: 1, data: 'b1' }]);
     await post('a', [
-      { seq: 2, data: 'a2 again' },
+      { seq: 2, data: 'a2' },
       { seq: 3, data: 'a3' },
     ]);
     const page = (await (await call('/v1/rooms/r1/events?after=0')).json()) as {

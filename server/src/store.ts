@@ -20,6 +20,15 @@ export const MAX_SEQ = 2 ** 31;
 /** The data file cannot be opened: broken, or not a Tab-Bat database. */
 export class StoreError extends Error {}
 
+/** A member's number is already there with other content (see `Store.addEvents`). */
+export class NumberTaken extends Error {
+  readonly seq: number;
+  constructor(seq: number) {
+    super('taken');
+    this.seq = seq;
+  }
+}
+
 export interface Entry {
   name: string;
   folder: boolean;
@@ -192,16 +201,25 @@ export class Store {
   // --- Events -----------------------------------------------------------------------------
 
   /**
-   * Stores events; ones already there (same member and number) are left as they are. Only
-   * that conflict is let through: anything else wrong is an error.
+   * Stores events; ones already there with the same content (same member and number, sent
+   * again) are left as they are. A number already there with other content is taken: then
+   * nothing of the batch is stored (`NumberTaken`), so that the sender sends again under new
+   * numbers instead of losing what it sent. Anything else wrong is an error.
    */
   addEvents(room: string, member: string, batch: { seq: number; data: string }[]): number {
     const insert = this.db.prepare(
       'INSERT INTO events (room, member, seq, data, created) VALUES (?, ?, ?, ?, ?) ' +
         'ON CONFLICT (room, member, seq) DO NOTHING',
     );
+    const stored = this.db.prepare(
+      'SELECT data FROM events WHERE room = ? AND member = ? AND seq = ?',
+    );
     this.transaction(() => {
-      for (const { seq, data } of batch) insert.run(room, member, seq, data, Date.now());
+      for (const { seq, data } of batch) {
+        if (Number(insert.run(room, member, seq, data, Date.now()).changes) > 0) continue;
+        const there = stored.get(room, member, seq) as { data: string } | undefined;
+        if (there && there.data !== data) throw new NumberTaken(seq);
+      }
     });
     return this.lastPos(room);
   }

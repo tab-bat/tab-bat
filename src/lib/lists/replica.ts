@@ -23,7 +23,7 @@ import {
 import type { Tree } from '../tree/tree';
 import { topLevelIn } from '../tree/lists';
 import { isOpen, type ListId, type NodeId } from '../tree/types';
-import type { EventLog, LogCursor, Pack } from './event-log';
+import { PackTaken, type EventLog, type LogCursor, type Pack } from './event-log';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
@@ -274,19 +274,7 @@ async function pullPlace(
     record.ownBefore = Math.max(record.ownBefore ?? 0, there);
     record.seq = there;
   }
-  if (sent > 0) {
-    if (there < sent) {
-      record.cursors[place.id] = {};
-      record.sent[place.id] = there;
-      // With their own times: nothing deleted comes back, nothing newer is overwritten.
-      const events = everything(record);
-      if (events.length > 0) {
-        record.seq = Math.max(record.seq, there);
-        await sealPacks(record, events, seal);
-        wholeStateWritten(record);
-      }
-    }
-  }
+  if (sent > 0 && there < sent) await sendWholeAgain(record, place, there, seal);
   const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
   // How far each device's packs are read without a gap: a number further on only once all
   // before it are in, also for a device read here for the first time (its first packs may
@@ -386,10 +374,6 @@ async function pullPlace(
       for (const pack of again) await take(pack);
     }
   }
-  // Own numbers from before this record, read now: its state has them.
-  if ((record.ownBefore ?? 0) > 0 && (done[record.member] ?? 0) >= record.ownBefore!) {
-    delete record.ownBefore;
-  }
   const next: LogCursor = { ...done };
   if (cursor['@pos'] !== undefined) {
     // The server reads by its own count: from the first pack that still waits, if one does.
@@ -402,6 +386,16 @@ async function pullPlace(
   }
   if (cursor['@db'] !== undefined) next['@db'] = cursor['@db'];
   record.cursors[place.id] = next;
+  // Own numbers from before this record, read now in every place read so far: its state has
+  // them. Every place, as one may hold under a number another pack than the others (a pack
+  // number found taken there, `push`): until that place is read again, they are read there.
+  const ownBefore = record.ownBefore ?? 0;
+  if (
+    ownBefore > 0 &&
+    Object.values(record.cursors).every((read) => (read[record.member] ?? 0) >= ownBefore)
+  ) {
+    delete record.ownBefore;
+  }
   // Since when each device waits here, for the bound; a device no longer waiting is dropped.
   const since: Record<string, number> = {};
   for (const member of blocked.keys()) {
@@ -608,12 +602,19 @@ export async function push(
     }
   }
   for (const place of places) {
-    const sent = record.sent[place.id] ?? 0;
-    const missing = record.packs.filter((pack) => pack.seq > sent);
-    if (missing.length === 0) continue;
     try {
-      await place.log.append(record.listId, record.member, missing);
-      record.sent[place.id] = missing.at(-1)!.seq;
+      try {
+        await sendMissing(record, place);
+      } catch (error) {
+        if (!(error instanceof PackTaken)) throw error;
+        // A number of this device holds another pack there: nothing is written over or
+        // dropped. That pack is read there like another device's, and everything here goes
+        // there again under numbers after the last one there.
+        const there = Math.max(await place.log.lastSeq(record.listId, record.member), error.seq);
+        record.ownBefore = Math.max(record.ownBefore ?? 0, there);
+        await sendWholeAgain(record, place, there, seal);
+        await sendMissing(record, place);
+      }
     } catch (error) {
       onPlaceError(place.id, error);
     }
@@ -623,6 +624,38 @@ export async function push(
   if (ids.size === 0) return;
   const everywhere = Math.min(...[...ids].map((id) => record.sent[id] ?? 0));
   record.packs = record.packs.filter((pack) => pack.seq > everywhere);
+}
+
+/** Sends a place this device's packs it does not have yet, and notes how far it has them. */
+async function sendMissing(record: ListRecord, place: Place): Promise<void> {
+  const sent = record.sent[place.id] ?? 0;
+  const missing = record.packs.filter((pack) => pack.seq > sent);
+  if (missing.length === 0) return;
+  await place.log.append(record.listId, record.member, missing);
+  record.sent[place.id] = missing.at(-1)!.seq;
+}
+
+/**
+ * A place does not have this device's packs as sent: it lost them (emptied, a new server;
+ * `there` below what was sent), or one of its numbers holds another pack (`PackTaken`). It is
+ * read again from the start, and the whole state goes there again under numbers after
+ * `there`, its last one there; packs cannot be renumbered as they are (the number is sealed
+ * into them). With their own times: nothing deleted comes back, nothing newer is overwritten.
+ */
+async function sendWholeAgain(
+  record: ListRecord,
+  place: Place,
+  there: number,
+  seal: Seal,
+): Promise<void> {
+  record.cursors[place.id] = {};
+  record.sent[place.id] = there;
+  record.seq = Math.max(record.seq, there);
+  const events = everything(record);
+  if (events.length > 0) {
+    await sealPacks(record, events, seal);
+    wholeStateWritten(record);
+  }
 }
 
 /**

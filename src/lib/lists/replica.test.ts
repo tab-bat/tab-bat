@@ -1,6 +1,13 @@
 import { MAX_AHEAD_MS, MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { describe, expect, it } from 'vitest';
-import { FileLog, MemoryStore, ServerLog, type LogCursor } from './event-log';
+import {
+  FileLog,
+  MemoryStore,
+  PackTaken,
+  ServerLog,
+  type EventLog,
+  type LogCursor,
+} from './event-log';
 import { listView, mergeList } from './list-tree';
 import {
   clockFor,
@@ -197,8 +204,12 @@ describe('a pack is written once', () => {
       new FileLog(offline).append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]),
     ).rejects.toThrow('offline');
     expect(store.files.get(path)).toBe('["first"]');
-    // Known to be there: left as it is.
-    await log.append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]);
+    // Known to be there, the same pack: nothing to do.
+    await log.append(list, deviceId('a'), [{ seq: 1, data: '["first"]' }]);
+    // Known to be there with other content: left as it is, and the number is taken.
+    await expect(
+      log.append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]),
+    ).rejects.toBeInstanceOf(PackTaken);
     expect(store.files.get(path)).toBe('["first"]');
   });
 
@@ -229,7 +240,9 @@ describe('a pack is written once', () => {
     // A whole pack of that number (written before a stop) is never written over.
     const path = `lists/s/events/a/0000000003.json`;
     folder.files.set(path, '[]');
-    await places[0]!.log.append(listId('s'), deviceId('a'), [{ seq: 3, data: '[{"x":1}]' }]);
+    await expect(
+      places[0]!.log.append(listId('s'), deviceId('a'), [{ seq: 3, data: '[{"x":1}]' }]),
+    ).rejects.toBeInstanceOf(PackTaken);
     expect(folder.files.get(path)).toBe('[]');
     // Not known whether it is cut off (it cannot be read): nothing is written.
     folder.files.set(path, '[{');
@@ -241,6 +254,49 @@ describe('a pack is written once', () => {
     ).rejects.toThrow('offline');
     expect(folder.files.get(path)).toBe('[{');
   });
+});
+
+describe('a pack number taken there by another pack', () => {
+  // Two installations under one device id (a copy of a profile, a record from before a stop):
+  // both write pack 1. The second finds it taken: nothing is written over, the first one's
+  // pack is read like another device's, and its own go there under new numbers.
+  for (const kind of ['folder', 'server'] as const) {
+    it(`in a ${kind}: nothing of either is lost`, async () => {
+      const log =
+        kind === 'folder' ? new FileLog(new MemoryStore()) : new ServerLog(memoryServer());
+      let offline = false;
+      const flaky: EventLog = Object.assign(Object.create(log) as EventLog, {
+        append: (...args: Parameters<EventLog['append']>) =>
+          offline ? Promise.reject(new Error('offline')) : log.append(...args),
+      });
+      const places = [{ id: placeId(kind), log: flaky }];
+      const first = new Device('a', places);
+      const second = new Device('a', places);
+      first.tree.insert(
+        { id: 'w1', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+        ROOT_ID,
+      );
+      second.tree.insert(
+        { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+        ROOT_ID,
+      );
+      // The second seals its pack 1, but cannot send it now.
+      offline = true;
+      await second.round().catch(() => undefined);
+      expect(second.record.packs.map((pack) => pack.seq)).toEqual([1]);
+      offline = false;
+      await first.round();
+      // Pack 1 there is the first one's: the second's goes under a new number.
+      await second.round();
+      expect(second.record.seq).toBeGreaterThan(1);
+      for (let i = 0; i < 3; i++) {
+        await first.round();
+        await second.round();
+      }
+      expect(shape(listView(first.tree, listId('s')))).toEqual(['w1', 'w2']);
+      expect(shape(listView(second.tree, listId('s')))).toEqual(['w1', 'w2']);
+    });
+  }
 });
 
 describe('packs small enough for every place', () => {
@@ -1095,6 +1151,11 @@ function memoryServer() {
       last: stored.at(-1)?.pos ?? 0,
     }),
     postEvents: async (_room: string, member: DeviceId, batch: { seq: number; data: string }[]) => {
+      // As the server: a number there with other content takes nothing of the batch.
+      const taken = batch.some((b) =>
+        stored.some((e) => e.member === member && e.seq === b.seq && e.data !== b.data),
+      );
+      if (taken) throw Object.assign(new Error('409'), { status: 409 });
       for (const b of batch) {
         if (!stored.some((e) => e.member === member && e.seq === b.seq)) {
           stored.push({ pos: (stored.at(-1)?.pos ?? 0) + 1, member, ...b });

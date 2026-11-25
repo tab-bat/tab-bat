@@ -179,6 +179,25 @@ describe('store and server beyond the good case', () => {
     ws.close();
   });
 
+  it('a number sent again with the same content is taken once; with other content it is a 409', async () => {
+    const post = (batch: { seq: number; data: string }[]) =>
+      json('POST', '/v1/rooms/n/events', { member: 'm', batch });
+    assert.equal((await post([{ seq: 1, data: 'one' }])).status, 200);
+    // The same again (an answer lost on the way): harmless.
+    assert.equal((await post([{ seq: 1, data: 'one' }])).status, 200);
+    // Other content under a number there: refused, and nothing of the batch is stored.
+    const taken = await post([
+      { seq: 2, data: 'two' },
+      { seq: 1, data: 'other' },
+    ]);
+    assert.equal(taken.status, 409);
+    assert.deepEqual(await taken.json(), { error: 'taken', seq: 1, last: 1 });
+    assert.deepEqual(
+      store.events('n', 0, 100).map((event) => [event.seq, event.data]),
+      [[1, 'one']],
+    );
+  });
+
   it('pruning keeps the newest of each member and touches no other room', async () => {
     store.addEvents('p', 'one', [{ seq: 1, data: 'o1' }]);
     store.addEvents('p', 'two', [
