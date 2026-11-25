@@ -93,6 +93,39 @@ export function createBrowserActions(bg: Background) {
   const nextOpenedAt = new Map<NodeId, number>();
   const NEXT_TOGETHER_MS = 600;
 
+  /**
+   * Windows and tabs deleted elsewhere and open here: closed in the browser (their entries
+   * wait, saved, until it did), after a pinned backup, as before any other closing that
+   * deletes. More tabs at once than opening may without asking stay open (and saved): one
+   * event per window from another participant would else close all of them, on every device.
+   * A backup that fails closes nothing; the entries wait, and the next round tries again.
+   */
+  function closeDeletedElsewhere(close: { windows: number[]; tabs: number[] }): void {
+    if (close.windows.length === 0 && close.tabs.length === 0) return;
+    enqueue(async () => {
+      const tree = state.sync.tree;
+      const windows = new Set(close.windows);
+      const inWindows = [...tree.all()].filter(
+        (node) =>
+          node.type === 'tab' &&
+          node.chromeTabId !== null &&
+          windows.has(windowOf(tree.map, node.id)?.chromeWindowId ?? -1),
+      ).length;
+      const count = inWindows + close.tabs.length;
+      if (count > followLimit(state.openWarning)) {
+        notify(t.background.syncedCloseKept(count));
+        log('sync-close-kept', { windows: close.windows.length, tabs: count });
+        return;
+      }
+      await backup({ pinned: true });
+      for (const id of close.windows) await ignoreGone(browser.windows.remove(id));
+      if (close.tabs.length > 0) {
+        for (const id of close.tabs) state.quietTabs.add(id);
+        await ignoreGone(browser.tabs.remove(close.tabs));
+      }
+    });
+  }
+
   /** Right after the room's changes went into the tree, in the same queue. */
   function mirrorRoom(changes: RoomMirror): void {
     enqueue(async () => {
@@ -1688,6 +1721,7 @@ export function createBrowserActions(bg: Background) {
 
   return {
     mirrorRoom,
+    closeDeletedElsewhere,
     openAddedTabs,
     resumeOpening,
     followRoom,

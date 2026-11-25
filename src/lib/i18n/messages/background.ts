@@ -85,6 +85,8 @@ export default defineMessages({
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
       `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window; open them from the tree.`,
+    syncedCloseKept: (count: number) =>
+      `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open; once you close them, they are gone here too.`,
     quoted: (title: string) => `“${title}”`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
@@ -252,6 +254,8 @@ export default defineMessages({
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
       `${count} Tabs sind von einem anderen Gerät in ein hier offenes Fenster gekommen: zu viele, um sie auf einmal zu öffnen. Sie sind im Fenster gespeichert; öffne sie aus dem Baum.`,
+    syncedCloseKept: (count: number) =>
+      `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen; sobald du sie schließt, sind sie auch hier weg.`,
     quoted: (title: string) => `„${title}“`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>

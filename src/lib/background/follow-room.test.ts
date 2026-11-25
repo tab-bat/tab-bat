@@ -118,3 +118,58 @@ describe('what a change from elsewhere opens here', () => {
     expect(updated).toHaveLength(OPEN_WARNING_DEFAULT);
   });
 });
+
+describe('what a deletion elsewhere closes here', () => {
+  function stubClosing() {
+    const closedWindows: number[] = [];
+    const closedTabs: number[] = [];
+    vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) => {
+      closedWindows.push(id);
+      return Promise.resolve();
+    }) as never);
+    vi.spyOn(browser.tabs, 'remove').mockImplementation(((ids: number | number[]) => {
+      closedTabs.push(...(Array.isArray(ids) ? ids : [ids]));
+      return Promise.resolve();
+    }) as never);
+    return { closedWindows, closedTabs };
+  }
+
+  it('closes after a pinned backup', async () => {
+    const t = await testBackground();
+    stubTabs(t);
+    const { closedWindows, closedTabs } = stubClosing();
+    await openWindow(t, 3);
+    const before = (await t.store.listBackups()).length;
+    t.actions.closeDeletedElsewhere({ windows: [1], tabs: [99] });
+    await t.settle();
+    expect(closedWindows).toEqual([1]);
+    expect(closedTabs).toEqual([99]);
+    const backups = await t.store.listBackups();
+    expect(backups.length).toBe(before + 1);
+    expect(backups.some((info) => info.pinnedUntil !== undefined)).toBe(true);
+  });
+
+  it('more open tabs than may close at once stay open, said', async () => {
+    const t = await testBackground();
+    stubTabs(t);
+    const { closedWindows, closedTabs } = stubClosing();
+    await openWindow(t, OPEN_WARNING_DEFAULT + 1);
+    t.actions.closeDeletedElsewhere({ windows: [1], tabs: [] });
+    await t.settle();
+    expect(closedWindows).toEqual([]);
+    expect(closedTabs).toEqual([]);
+    expect(t.logged.map((entry) => entry.kind)).toContain('sync-close-kept');
+  });
+
+  it('a backup that fails closes nothing', async () => {
+    const errors: unknown[] = [];
+    const t = await testBackground({ onError: (error) => errors.push(error) });
+    stubTabs(t);
+    const { closedWindows } = stubClosing();
+    await openWindow(t, 2);
+    vi.spyOn(t.commit, 'backup').mockRejectedValue(new Error('disk full'));
+    t.actions.closeDeletedElsewhere({ windows: [1], tabs: [] });
+    await t.settle();
+    expect(closedWindows).toEqual([]);
+  });
+});
