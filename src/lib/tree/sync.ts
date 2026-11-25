@@ -246,6 +246,13 @@ export class TreeSync {
    */
   private readonly freshWindows = new Map<NodeId, number>();
   private readonly freshTabs = new Map<NodeId, number>();
+  /**
+   * Saved tabs Tab-Bat is opening itself, with the time (`expectTab`). Only these may take
+   * a new browser tab with their address (`savedTwin`): the browser may report the tab
+   * before Tab-Bat links it, or its address only later. A tab the user opens by hand with
+   * the address of a saved entry is a tab of its own; it never takes the entry over.
+   */
+  private readonly openingTabs = new Map<NodeId, number>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
   /**
@@ -1079,6 +1086,8 @@ export class TreeSync {
    */
   private adoptIfFresh(windowNodeId: NodeId): void {
     if (!this.isFresh(this.freshWindows, windowNodeId)) return;
+    const since = this.freshWindows.get(windowNodeId)!;
+    const chromeWindowId = (this.tree.get(windowNodeId) as WindowNode).chromeWindowId;
     const candidates = this.tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
@@ -1086,17 +1095,35 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] });
+    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }) === 0) return;
+    // The window is still filling in (another program opens its tabs one by one): its other
+    // saved tabs take the tabs that come with their addresses, while the window is new.
+    const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);
+    if (savedId === undefined) return;
+    for (const n of this.tree.descendantsOf(savedId)) {
+      if (n.type === 'tab' && n.chromeTabId === null) this.openingTabs.set(n.id, since);
+    }
   }
 
   /**
    * The saved tab a new browser tab stands for: a saved tab with the same address in the
-   * same window. Another program may be opening it (Tabs Outliner, browser history).
+   * same window that Tab-Bat is opening right now (see `openingTabs`).
    */
   private savedTwin(windowNodeId: NodeId, url: string): TabNode | undefined {
     return this.tree
       .descendantsOf(windowNodeId)
-      .find((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null && n.url === url);
+      .find(
+        (n): n is TabNode =>
+          n.type === 'tab' &&
+          n.chromeTabId === null &&
+          n.url === url &&
+          this.isFresh(this.openingTabs, n.id),
+      );
+  }
+
+  /** Tab-Bat is about to open a browser tab for this saved tab (see `openingTabs`). */
+  expectTab(nodeId: NodeId): void {
+    this.openingTabs.set(nodeId, this.now());
   }
 
   /**
@@ -2094,6 +2121,7 @@ export class TreeSync {
 
   /** Connects a saved tab node to a browser tab that was opened for it. */
   linkTab(nodeId: NodeId, tab: BrowserTab): void {
+    this.openingTabs.delete(nodeId);
     this.tree.update<TabNode>(nodeId, { chromeTabId: tab.id });
     this.tabNodes.set(tab.id, nodeId);
     this.updateTabProps(nodeId, tab);

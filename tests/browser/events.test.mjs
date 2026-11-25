@@ -184,6 +184,49 @@ test(
       assert.deepEqual(await settled(s), []);
     });
 
+    await t.test(
+      'a tab opened by hand with the address of a saved entry leaves it saved',
+      async () => {
+        const list = urls('by-hand', 2);
+        const w5 = await openWindow(list);
+        assert.deepEqual(await settled(s), []);
+        const saved = (await s.nodes()).find((n) => n.type === 'tab' && n.url === list[1]);
+        await s.send({ type: 'save-close', nodeId: saved.id });
+        await waitFor(
+          async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId === null,
+        );
+
+        const byHand = await s.run(
+          (windowId, url) => chrome.tabs.create({ windowId, url, active: false }).then((t) => t.id),
+          w5,
+          list[1],
+        );
+        await waitFor(async () => (await s.nodes()).some((n) => n.chromeTabId === byHand));
+        assert.deepEqual(await settled(s), []);
+        assert.equal((await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId, null);
+
+        await s.run((id) => chrome.tabs.remove(id), byHand);
+        await waitFor(async () => !(await s.nodes()).some((n) => n.chromeTabId === byHand));
+        const entry = (await s.nodes()).find((n) => n.id === saved.id);
+        assert.ok(entry, 'the saved entry is still there');
+        assert.equal(entry.chromeTabId, null);
+        assert.equal(entry.url, list[1]);
+
+        // Opened from Tab-Bat, the entry itself becomes the open tab again.
+        await s.send({ type: 'restore', nodeId: saved.id });
+        const opened = await waitFor(
+          async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId ?? undefined,
+        );
+        assert.ok(opened, 'the entry is linked to the tab Tab-Bat opened');
+        assert.equal(
+          (await s.nodes()).filter((n) => n.type === 'tab' && n.url === list[1]).length,
+          1,
+          'nothing twice',
+        );
+        assert.deepEqual(await settled(s), []);
+      },
+    );
+
     assert.deepEqual(s.errors, []);
   },
 );

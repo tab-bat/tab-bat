@@ -1456,6 +1456,8 @@ export function createBrowserActions(bg: Background) {
     // A blank new tab opens as this browser's own (Firefox refuses chrome://newtab).
     const create = async (url: string, cookieStoreId?: string) => {
       state.openingSaved++;
+      // The browser may report the tab before it is linked below, or its address late.
+      state.sync.expectTab(tabNode.id);
       try {
         const properties: Browser.tabs.CreateProperties = {
           windowId,
