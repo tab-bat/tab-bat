@@ -92,6 +92,18 @@ export function cleanupCandidates(
   return { old, undated };
 }
 
+/** Whether a window holds nothing but these entries (and groups), as now. */
+export function holdsJust(nodes: Nodes, windowId: NodeId, ids: readonly NodeId[]): boolean {
+  const chosen = new Set(ids);
+  const visit = (id: NodeId): boolean => {
+    const node = nodes.get(id);
+    if (!node) return true;
+    if (node.type !== 'group' && !chosen.has(id)) return false;
+    return node.children.every(visit);
+  };
+  return nodes.get(windowId)?.children.every(visit) ?? false;
+}
+
 /** The number of tabs in a list of candidate windows. */
 export function tabCount(windows: readonly CleanupWindow[]): number {
   return windows.reduce((sum, window) => sum + window.tabs.length, 0);

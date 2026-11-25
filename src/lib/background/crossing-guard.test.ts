@@ -226,6 +226,37 @@ describe('undo and redo take back only what the step changed', () => {
   });
 });
 
+describe('the clean-up looks again when it runs', () => {
+  it('a window that got something since the dialog opened is not deleted as a whole', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await savedWindow(t, 'v', MAIN_LIST);
+    // Meanwhile (another view, the sync) a note comes into one of them.
+    t.commit.enqueue(
+      () => void t.state.sync.tree.insert({ id: 'note', type: 'note', text: 'mine' }, 'w'),
+    );
+    await t.settle();
+    const cleanup = (id: string) => ({
+      type: 'delete' as const,
+      nodeId: id,
+      withChildren: true,
+      onlyIfJust: [`${id}-tab`],
+    });
+    await t.fromView({
+      type: 'batch',
+      label: 'Clean up',
+      messages: [cleanup('w'), cleanup('v')],
+      backupFirst: true,
+    });
+    expect(t.state.sync.tree.get('v')).toBeUndefined();
+    expect(t.state.sync.tree.get('w-tab')).toBeUndefined();
+    expect(t.state.sync.tree.get('note')?.parentId).toBe('w');
+    // One step: undo brings all of it back.
+    await t.fromView({ type: 'undo' });
+    for (const id of ['v', 'v-tab', 'w-tab']) expect(t.state.sync.tree.get(id)).toBeDefined();
+  });
+});
+
 describe('every other change that would cross is put back', () => {
   it("a change of an entry's list from elsewhere (as the sync makes it)", async () => {
     const t = await testBackground({ lists: LISTS });

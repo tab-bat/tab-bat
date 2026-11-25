@@ -11,6 +11,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
+import { holdsJust } from '../tree/cleanup';
 import { windowOf } from '../tree/rules';
 import { listAt, topLevelIn } from '../tree/lists';
 import { PRIVATE_LIST, type ListId, ROOT_ID, type TabNode, type WindowNode } from '../tree/types';
@@ -128,7 +129,20 @@ export function createViewMessages(
     'save-close-quit': async () => saveCloseQuit(),
     restore: async (message) => restore(message.nodeId),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId),
-    delete: async (message) => {
+    delete: async (message, port) => {
+      const just = message.onlyIfJust;
+      if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
+        // Something came into the window since the clean-up looked: only its tabs go.
+        let label: string | undefined;
+        const reopen: string[] = [];
+        for (const nodeId of just) {
+          const part = await handlers.delete({ type: 'delete', nodeId }, port);
+          if (!part) continue;
+          label ??= part.label;
+          reopen.push(...(part.reopen ?? []));
+        }
+        return label === undefined ? undefined : { label, reopen };
+      }
       const title = titleOf(message.nodeId);
       const withChildren = message.withChildren ?? false;
       // Deleted from the tree first, so that the close events find nothing to change.

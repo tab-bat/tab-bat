@@ -128,7 +128,13 @@
     const plan = cleanupPlan(all, selected);
     const count = selectedCount;
     client.sendAfterBackup(t.dialogs.cleanupUndo(count), [
-      ...plan.windows.map((nodeId) => ({ type: 'delete' as const, nodeId, withChildren: true })),
+      ...plan.windows.map((nodeId) => ({
+        type: 'delete' as const,
+        nodeId,
+        withChildren: true,
+        // Looked at again when it runs: what came into the window meanwhile stays.
+        onlyIfJust: all.find((window) => window.id === nodeId)?.tabs.map((tab) => tab.id) ?? [],
+      })),
       ...plan.tabs.map((nodeId) => ({ type: 'delete' as const, nodeId })),
     ]);
     dialog.close();
