@@ -24,7 +24,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - A tab opened from another tab (a link, "open in new tab") appears below it as a child tab. Children can be collapsed with their parent.
 - Tab and Shift+Tab indent an entry below the one above or outdent it. "Flatten hierarchy" in the context menu of a window, group or tab moves all nested tabs to one level.
 - Deleting a tab moves its children up one level; with Shift (or "Delete with child tabs") they are deleted too.
-- Ctrl+T puts a new blank tab at the end of the window, as the browser does (default), or below the current tab, in the tree and right next to it in the tab strip (Settings → Usage). The shortcut "New tab, alternative behavior" (suggested Alt+Shift+T) does the other one. Links always go below their page.
+- Ctrl+T puts a new blank tab at the end of the window, as the browser does (default), or below the current tab, in the tree and right next to it in the tab strip (Settings → Usage). The shortcut "New tab, alternative behavior" (Alt+Shift+T in Firefox; in Chrome not set until you choose a key) does the other one. Links always go below their page.
 - Optionally, dragging a tab in the browser's tab strip takes the tabs below it in the tree along (Settings → Usage → "Tabs below a dragged tab come along"; off by default: they stay and take its place in the tree).
 
 ### Tab groups
@@ -187,20 +187,20 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 
 On a Mac: Home/End are ⌘↑/⌘↓, Alt+Home/End are ⌥⌘←/→, Alt+Page Up/Down are ⌥⌘↑/↓, Alt+Shift+Home/End are ⌥⇧⌘←/→, copying while dragging uses ⌥.
 
-Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts):
+Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts: in Chrome at chrome://extensions/shortcuts, in Firefox in about:addons → the gear menu → "Manage Extension Shortcuts"):
 
-| Default     | Action                                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------ |
-| Alt+Shift+Q | Open Tab-Bat                                                                                                 |
-| Alt+Shift+F | Quick list                                                                                                   |
-| Alt+Shift+S | The current window in the side panel                                                                         |
-| Alt+Shift+T | New tab, alternative behavior (Chrome does not assign it by itself: set it in chrome://extensions/shortcuts) |
-| (not set)   | Close all windows and keep them                                                                              |
-| (not set)   | Close all windows and quit the browser                                                                       |
-| (not set)   | Close window and keep it                                                                                     |
-| (not set)   | Close tab and keep it                                                                                        |
-| (not set)   | Close private windows                                                                                        |
-| (not set)   | Keep private windows in a list                                                                               |
+| Default     | Action                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Alt+Shift+Q | Open Tab-Bat                                                                                                                |
+| Alt+Shift+F | Quick list                                                                                                                  |
+| Alt+Shift+S | The current window in the side panel                                                                                        |
+| Alt+Shift+T | New tab, alternative behavior (Firefox only; Chrome keeps this key for itself: choose one in chrome://extensions/shortcuts) |
+| (not set)   | Close all windows and keep them                                                                                             |
+| (not set)   | Close all windows and quit the browser                                                                                      |
+| (not set)   | Close window and keep it                                                                                                    |
+| (not set)   | Close tab and keep it                                                                                                       |
+| (not set)   | Close private windows                                                                                                       |
+| (not set)   | Keep private windows in a list                                                                                              |
 
 In Firefox the tab strip's context menu also offers "New tab below".
 
@@ -454,7 +454,7 @@ Settings → Appearance → Colors: like the system (default; light or dark), Li
 
 ### Side panel
 
-Alt+Shift+S (or the browser's side panel menu) shows the current window in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser; moving to another window takes the panel along. It shows only the current window, not the whole tree, and offers to open Tab-Bat for all windows.
+Alt+Shift+S (or the browser's side panel menu) shows the current window in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser; moving to another window takes the panel along. It shows only the current window, not the whole tree, and offers to open Tab-Bat for all windows. In a browser without a side panel for extensions (some Chromium browsers), the shortcut opens the tree window instead and says so.
 
 ### Docking (Chrome only)
 
@@ -496,12 +496,14 @@ The address bar keyword `tb` needs no permission. The justification of each perm
 
 ## 13. Browser differences
 
+Supported are Chrome and Firefox. Edge, Brave, Vivaldi, Opera and other Chromium browsers run the Chrome version and should work, but are not tested; where one lacks a feature (the side panel, split view), Tab-Bat leaves it out or says so. The [README](../README.md#browsers-and-systems) lists what is tested on which system.
+
 |                                          | Chrome (and Chromium browsers)                                           | Firefox (140 or newer)                                                                     |
 | ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Side panel                               | Side panel                                                               | Sidebar                                                                                    |
+| Side panel                               | Side panel (a browser without one says so on the shortcut)               | Sidebar                                                                                    |
 | Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                          |
 | Docking                                  | Yes                                                                      | No                                                                                         |
-| Side by side (split view)                | Yes                                                                      | No                                                                                         |
+| Side by side (split view)                | Yes, where the browser has split view                                    | No                                                                                         |
 | Favicons                                 | From the browser's icon cache, then the page                             | From the page only                                                                         |
 | Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                              |
 | Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                |

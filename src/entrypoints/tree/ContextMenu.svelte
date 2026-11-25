@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isFirefox } from '@/lib/platform';
+  import { browserFeatures, isFirefox } from '@/lib/platform';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
@@ -18,8 +18,8 @@
     // ignore: unknown: the entries for private windows stay offered.
     .catch(() => undefined);
 
-  /** Chrome's split view; Firefox has none. */
-  const canSplit = 'createSplit' in browser.tabs;
+  /** Chrome's split view; Firefox and some Chromium browsers have none. */
+  const canSplit = browserFeatures(browser).splitView;
 
   let menu = $state<HTMLElement>();
   const target = $derived(client.contextMenu);

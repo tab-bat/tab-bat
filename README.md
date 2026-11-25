@@ -100,6 +100,24 @@ The result is in `.output/firefox-mv3`. Firefox loads unsigned extensions only t
 
 Differences from Chrome: favicons come only from the page itself (Firefox has no favicon store for extensions), stored window positions are not checked against the screens, and an extension cannot open local files (`file://`) in Firefox.
 
+## Browsers and systems
+
+Supported are Chrome and Firefox (140 or newer). Other browsers built on Chromium run the Chrome version and should work, but nobody tests them; where one lacks a feature, Tab-Bat leaves it out or says so (for example the side panel). Reports from these browsers are welcome.
+
+| Browser                     | Status                  |
+| --------------------------- | ----------------------- |
+| Chrome                      | Supported, tested       |
+| Firefox                     | Supported, tested       |
+| Edge, Brave, Vivaldi, Opera | Should work, not tested |
+
+| System  | Status                                                                                                         |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| Windows | Tested in Chrome and Firefox                                                                                   |
+| Linux   | Checked by the automatic tests only (unit tests, Chrome without a screen); under Wayland see below             |
+| macOS   | Checked by the unit tests only, for releases; the Mac keys (⌘, ⌥) are handled, but not tried on a real Mac yet |
+
+What differs between Chrome and Firefox is listed in [FEATURES.md](docs/FEATURES.md#13-browser-differences).
+
 ## Linux with Wayland
 
 Under Wayland the window manager decides where new windows appear, and ignores the position a program asks for. Restored windows, the tree window and the quick list then open in the middle or on the active screen instead of where they were. Tab-Bat cannot change that; it is the same for every extension. To get the stored positions back, start the browser through XWayland, for example `brave-browser --ozone-platform=x11` or `google-chrome --ozone-platform=x11`.

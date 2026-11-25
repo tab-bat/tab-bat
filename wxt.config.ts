@@ -238,7 +238,7 @@ export default defineConfig({
         description: '__MSG_quickListCommand__',
       },
       // The others; names as COMMANDS in lib/tree-window.ts. Chrome allows four
-      // suggested keys (all used); the closing ones stay free, as in Tabs Outliner.
+      // suggested keys; the closing ones stay free, as in Tabs Outliner.
       'open-tree': {
         suggested_key: { default: 'Alt+Shift+Q' },
         description: '__MSG_openTreeCommand__',
@@ -253,9 +253,11 @@ export default defineConfig({
       'save-close-tab': { description: '__MSG_saveCloseTabCommand__' },
       'close-private': { description: '__MSG_closePrivateCommand__' },
       'adopt-private': { description: '__MSG_adoptPrivateCommand__' },
-      // Ctrl+T cannot be taken over; this one does the other thing than Ctrl+T.
+      // Ctrl+T cannot be taken over; this one does the other thing than Ctrl+T. Chrome
+      // keeps Alt+Shift+T for itself and never gives it out (checked in the test Chrome),
+      // so only Firefox suggests it; in Chrome the user sets a key (the settings say how).
       'new-tab-other': {
-        suggested_key: { default: 'Alt+Shift+T' },
+        ...(browser === 'firefox' ? { suggested_key: { default: 'Alt+Shift+T' } } : {}),
         description: '__MSG_newTabOtherCommand__',
       },
     },

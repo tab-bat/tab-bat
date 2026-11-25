@@ -1,6 +1,7 @@
 import type { WindowLabelMode } from '@/lib/tree/labels';
 import type { RemoteTree } from '@/lib/background/sync-engine';
 import { inSidePanel, openSidePanel } from '@/lib/side-panel';
+import { browserFeatures } from '@/lib/platform';
 import { loadPageTexts } from '@/lib/page-text';
 import { edgeTarget, flattenMoves } from '@/lib/tree/arrange';
 import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
@@ -536,7 +537,7 @@ export class TreeClient {
    * Firefox the sidebar cannot be opened in another window).
    */
   private panelFollow(message: FromViewMessage): void {
-    if (!this.panel || !('sidePanel' in browser)) return;
+    if (!this.panel || browserFeatures(browser).panel !== 'side-panel') return;
     const types: string[] = ['activate', 'restore', 'open-all-tabs'];
     const first =
       message.type === 'batch' ? message.messages.find((m) => types.includes(m.type)) : message;

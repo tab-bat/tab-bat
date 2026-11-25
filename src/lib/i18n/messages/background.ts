@@ -26,6 +26,8 @@ export default defineMessages({
     windowClosed: 'Window closed',
     closed: (title: string) => `“${title}” closed`,
     allWindowsClosed: 'All windows closed',
+    sidePanelUnavailable:
+      'This browser has no side panel for extensions. Tab-Bat shows all windows here in its own window instead.',
     deleted: (title: string, withChildren: boolean) =>
       `“${title}” ${withChildren ? 'with child tabs ' : ''}deleted`,
     editNote: 'Edit note',
@@ -221,6 +223,8 @@ export default defineMessages({
     windowClosed: 'Fenster geschlossen',
     closed: (title: string) => `„${title}“ geschlossen`,
     allWindowsClosed: 'Alle Fenster geschlossen',
+    sidePanelUnavailable:
+      'Dieser Browser hat keine Seitenleiste für Erweiterungen. Tab-Bat zeigt alle Fenster stattdessen hier in seinem eigenen Fenster.',
     deleted: (title: string, withChildren: boolean) =>
       `„${title}“ ${withChildren ? 'mit Unter-Tabs ' : ''}gelöscht`,
     editNote: 'Notiz bearbeiten',
