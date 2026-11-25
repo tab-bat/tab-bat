@@ -229,6 +229,13 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
       const rect = element.getBoundingClientRect();
       return { x: rect.left, y: rect.top + rect.height / 2, width: rect.width };
     });
+    // Whether a text selection began: Chrome on Linux may drop it again on release.
+    await tree.evaluate(() => {
+      window.__selectStarted = false;
+      document.addEventListener('selectstart', () => (window.__selectStarted = true), {
+        once: true,
+      });
+    });
     // Along the text, and up beyond the edge of the page: Chrome scrolled to the top here.
     await tree.mouse.move(box.x + 2, box.y);
     await tree.mouse.down();
@@ -239,7 +246,7 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
     await sleep(300);
     await tree.mouse.up();
     assert.equal(await tree.evaluate(() => window.scrollY), scrolled, JSON.stringify(labs));
-    assert.ok((await tree.evaluate(() => String(getSelection()))).length > 5, 'text is selected');
+    assert.ok(await tree.evaluate(() => window.__selectStarted), 'a text selection began');
 
     // The scrollbar still drags (its press is outside the toolbar).
     const width = await tree.evaluate(() => window.innerWidth);
