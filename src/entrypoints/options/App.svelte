@@ -7,7 +7,7 @@
   import Transfer from './Transfer.svelte';
   import Device from './Device.svelte';
   import { showTreeWindow } from '@/lib/tree-window';
-  import { SHORTCUTS_PAGE } from '@/lib/platform';
+  import { CHROME_SHORTCUTS_PAGE, isFirefox } from '@/lib/platform';
   import OptionImage from './OptionImage.svelte';
   import DockImage from './DockImage.svelte';
   import { PAGE_TEXT_ORIGINS, pageTextSize } from '@/lib/page-text';
@@ -491,13 +491,12 @@
           <p class="hint">
             {newTabOtherKey ? t.options.newTabOtherKey(newTabOtherKey) : t.options.newTabOtherUnset}
           </p>
-          {#if !newTabOtherKey && SHORTCUTS_PAGE}
-            {@const page = SHORTCUTS_PAGE}
+          {#if !newTabOtherKey && !isFirefox}
             <!-- Extensions cannot link to the browser's shortcut page: the address to paste. -->
             <button
               class="btn"
               type="button"
-              onclick={() => void navigator.clipboard.writeText(page)}
+              onclick={() => void navigator.clipboard.writeText(CHROME_SHORTCUTS_PAGE)}
               >{t.options.newTabCopyAddress}</button
             >
           {/if}
