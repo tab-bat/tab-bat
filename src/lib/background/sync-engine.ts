@@ -72,6 +72,18 @@ export function liveLasted(openedAt: number | undefined, closedAt: number): bool
   return openedAt !== undefined && closedAt - openedAt >= LIVE_HELD_MS;
 }
 
+/**
+ * News from the server starts a quick round at most this often: a server (or a participant
+ * writing all the time) that sends message after message gets one round every few seconds,
+ * not one per message.
+ */
+const LIVE_EVERY_MS = 2_000;
+
+/** How long until the quick round for news from the server, after the last one at `last`. */
+export function liveDelay(now: number, last: number): number {
+  return Math.max(LIVE_MS, last + LIVE_EVERY_MS - now);
+}
+
 /** Looking again when Tab-Bat comes to the front, at most this often. */
 const REFRESH_MS = 20_000;
 
@@ -301,10 +313,30 @@ export function startSyncEngine({
       .catch(() => undefined); // The hint is only a hint; the next change writes it again.
   }
 
+  /** When the quick round asked for starts, while one is asked for. */
+  let quickAt: number | undefined;
+  /** When the last quick round for news from the server was set to start. */
+  let liveAt = -Infinity;
+
   /** A quick round with the server only, shortly; several wishes make one round. */
   function quickSoon(delay = QUICK_MS) {
     clearTimeout(quickTimer);
-    quickTimer = setTimeout(() => void now(true), delay);
+    quickAt = Date.now() + delay;
+    quickTimer = setTimeout(() => {
+      quickAt = undefined;
+      void now(true);
+    }, delay);
+  }
+
+  /**
+   * News from the server: a quick round soon, unless one is coming anyway (it reads this
+   * news too). Never put off by the next message, and at most one per `LIVE_EVERY_MS`.
+   */
+  function newsSoon() {
+    if (quickAt !== undefined) return;
+    const delay = liveDelay(Date.now(), liveAt);
+    liveAt = Date.now() + delay;
+    quickSoon(delay);
   }
 
   /**
@@ -344,7 +376,7 @@ export function startSyncEngine({
     ws.onmessage = (message) => {
       try {
         const data: unknown = JSON.parse(String(message.data));
-        if (isRecord(data) && (data.file || typeof data.last === 'number')) quickSoon(LIVE_MS);
+        if (isRecord(data) && (data.file || typeof data.last === 'number')) newsSoon();
       } catch {
         // ignore: not for Tab-Bat.
       }

@@ -50,6 +50,10 @@ export class WebDav implements SyncStore {
       headers: { Authorization: this.auth, ...headers },
       cache: 'no-store',
       credentials: 'omit',
+      // Followed on purpose: WebDAV servers redirect within their own address (a missing
+      // slash, a moved folder). To another origin the browser drops the password, and the
+      // extension may reach only the origin the user gave.
+      redirect: 'follow',
       // A request that hangs stops the place only, not every round after it.
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });

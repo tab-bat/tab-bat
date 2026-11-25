@@ -45,6 +45,9 @@ export class TabBatServer implements SyncStore {
       headers: { Authorization: `Bearer ${this.token}`, ...(init.headers ?? {}) },
       cache: 'no-store',
       credentials: 'omit',
+      // The server never sends one elsewhere: a redirect (a proxy, someone in between) is
+      // an error, not followed with the token.
+      redirect: 'error',
     });
     if (!response.ok && !ok.includes(response.status)) {
       throw new ServerError(response.status, `${init.method ?? 'GET'} ${path}: ${response.status}`);
@@ -73,6 +76,7 @@ export class TabBatServer implements SyncStore {
     if (fresh || !this.known) {
       this.known = fetch(`${this.base}/v1/health`, {
         cache: 'no-store',
+        redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }).then(async (health) => {
         if (!health.ok) throw new ServerError(health.status, 'health');

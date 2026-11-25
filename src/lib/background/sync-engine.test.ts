@@ -392,6 +392,18 @@ describe('live with the server', () => {
     expect(rounds()).toEqual(['full', 'quick']);
   });
 
+  it('a flood of news makes one quick round every few seconds, and is never put off', async () => {
+    const { socket } = await connected();
+    // A message every 100 ms for ten seconds.
+    for (let i = 0; i < 100; i++) {
+      socket.message({ last: i });
+      await settle(100);
+    }
+    const quick = rounds().filter((kind) => kind === 'quick').length;
+    expect(quick).toBeGreaterThanOrEqual(4);
+    expect(quick).toBeLessThanOrEqual(6);
+  });
+
   it('a message not for Tab-Bat starts nothing', async () => {
     const { socket } = await connected();
     socket.message('not json');

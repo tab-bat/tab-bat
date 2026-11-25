@@ -98,6 +98,8 @@ describe('the server client: requests and failures', () => {
     expect(calls[0]!.headers.Authorization).toBe('Bearer geheim');
     const init = vi.mocked(fetch).mock.calls[0]![1]!;
     expect(init.credentials).toBe('omit');
+    // A redirect is an error, never followed with the token.
+    expect(init.redirect).toBe('error');
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
