@@ -215,6 +215,19 @@ describe('startServer', () => {
     });
   });
 
+  it('passes a data limit on', async () => {
+    await quietly(async () => {
+      const codes: number[] = [];
+      const started = startServer(settings({ PORT: '0', MAX_DATA_MB: '1' }), (code) =>
+        codes.push(code),
+      );
+      assert.ok(started);
+      await new Promise((done) => started.server.once('listening', done));
+      await started.stop();
+      assert.deepEqual(codes, [0]);
+    });
+  });
+
   it('a port in use or an address it cannot have ends with 1 and a message', async () => {
     const taken = createServer();
     await new Promise<void>((done) => taken.listen(0, '127.0.0.1', done));
