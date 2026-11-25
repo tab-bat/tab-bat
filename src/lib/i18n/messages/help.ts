@@ -207,7 +207,7 @@ export default defineMessages({
     devicesText:
       'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied.',
     privateListsText:
-      'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows.',
+      'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows. The storage location still sees that a private list exists, when it changes, how much it holds and which devices use it; its name and entries stay sealed. Older backups keep a list made private as it was until they are replaced.',
 
     safetyHeading: 'Safety net',
     undoText: [
@@ -225,7 +225,7 @@ export default defineMessages({
     backupsText:
       'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake. A backup into the download folder also survives a new browser, a storage location also the loss of the device. Settings → Backup shows what you are protected against.',
     bookmarksText:
-      '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported.',
+      '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
 
     bugsHeading: 'Reporting bugs',
     bugsText:
@@ -431,7 +431,7 @@ export default defineMessages({
     devicesText:
       'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen.',
     privateListsText:
-      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen.',
+      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden.',
 
     safetyHeading: 'Sicherheitsnetz',
     undoText: [
@@ -449,7 +449,7 @@ export default defineMessages({
     backupsText:
       'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen. Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts. Einstellungen → Backup zeigt, wogegen du geschützt bist.',
     bookmarksText:
-      '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert.',
+      '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, ebenso wenig Tabs, deren Adresse Code ausführen würde.',
 
     bugsHeading: 'Fehler melden',
     bugsText:
