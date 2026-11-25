@@ -13,10 +13,11 @@ import { parseBackup, type BackupData } from '../backup';
 import { isRecord, isSealedBox, isStamp, isText, parseAs, type DeviceId } from '../guards';
 
 /** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
-type Bytes = Uint8Array<ArrayBuffer>;
+export type Bytes = Uint8Array<ArrayBuffer>;
 
 export const SYNC_FORMAT = 'tab-bat-sync';
-export const SYNC_VERSION = 1;
+/** 2: an encrypted envelope binds what lies outside its ciphertext (`envelopeContext`). */
+export const SYNC_VERSION = 2;
 export const KEY_CHECK_FORMAT = 'tab-bat-key';
 
 export interface MachineInfo {
@@ -141,7 +142,13 @@ export async function encodeEnvelope(
   let iv: Bytes | undefined;
   if (key) {
     iv = crypto.getRandomValues(new Uint8Array(12));
-    data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, packed));
+    data = new Uint8Array(
+      await crypto.subtle.encrypt(
+        envelopeParams(iv, envelopeContext(kind, machine, now)),
+        key,
+        packed,
+      ),
+    );
   }
   const envelope: SyncEnvelope = {
     format: SYNC_FORMAT,
@@ -154,6 +161,23 @@ export async function encodeEnvelope(
     data: toBase64(data),
   };
   return JSON.stringify(envelope);
+}
+
+/**
+ * What an encrypted envelope is bound to: the fields that lie outside its ciphertext (who
+ * wrote it, when, what kind), so that they can be trusted once it opens, and so that its
+ * ciphertext cannot be passed off as a sealed text (`sealText`), which has the same build.
+ */
+function envelopeContext(kind: string, machine: MachineInfo, writtenAt: number): string {
+  const { id, session = '', name, browser, app } = machine;
+  return JSON.stringify(['envelope', kind, id, session, name, browser, app, writtenAt]);
+}
+
+/** Version 1 bound nothing (`undefined`). */
+function envelopeParams(iv: Bytes, context: string | undefined): AesGcmParams {
+  return context === undefined
+    ? { name: 'AES-GCM', iv }
+    : { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`tab-bat|${context}`) };
 }
 
 /** An envelope of this version, its fields checked (the tree inside is checked when unpacked). */
@@ -194,6 +218,7 @@ export async function decodeEnvelope(
     throw new SyncError('damaged');
   }
   if (Number(raw.version) > SYNC_VERSION) throw new SyncError('newer');
+  const bound = Number(raw.version) >= 2;
   for (let version = Number(raw.version); version < SYNC_VERSION; version++) {
     raw = migrations[version]?.(raw) ?? raw;
   }
@@ -210,7 +235,12 @@ export async function decodeEnvelope(
     try {
       bytes = new Uint8Array(
         await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: fromBase64(envelope.iv ?? '') },
+          envelopeParams(
+            fromBase64(envelope.iv ?? ''),
+            bound
+              ? envelopeContext(envelope.kind, envelope.machine, envelope.writtenAt)
+              : undefined,
+          ),
           key,
           bytes,
         ),

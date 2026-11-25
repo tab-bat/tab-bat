@@ -123,7 +123,7 @@ export default defineMessages({
     syncEncryptionHints: {
       key: 'The storage location sees nothing but scrambled data. You get the key once; enter it on your other devices (a password manager is the best place for it).',
       passphrase:
-        'Like the key, but made from a passphrase you choose: a long password, best of several words. Only as strong as the passphrase.',
+        'Like the key, but made from a passphrase you choose: a long password, best of several words. Only as strong as the passphrase: whoever runs the storage location can try passphrases as often as they like.',
       none: 'The storage location can read your tabs (every address you had open).',
     } as Record<'key' | 'passphrase' | 'none', string>,
     syncCode: 'Key of your other devices',
@@ -693,7 +693,7 @@ export default defineMessages({
     syncEncryptionHints: {
       key: 'Der Speicherort sieht nur unlesbare Daten. Du bekommst einmal den Schlüssel und gibst ihn auf deinen anderen Geräten ein (am besten im Passwortmanager aufheben).',
       passphrase:
-        'Wie der Schlüssel, aber aus einer selbst gewählten Passphrase: einem langen Passwort, am besten aus mehreren Wörtern. Nur so stark wie die Passphrase.',
+        'Wie der Schlüssel, aber aus einer selbst gewählten Passphrase: einem langen Passwort, am besten aus mehreren Wörtern. Nur so stark wie die Passphrase: Wer den Speicherort betreibt, kann beliebig oft Passphrasen ausprobieren.',
       none: 'Der Speicherort kann deine Tabs lesen (jede Adresse, die du offen hattest).',
     },
     syncCode: 'Schlüssel deiner anderen Geräte',

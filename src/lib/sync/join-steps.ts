@@ -15,6 +15,7 @@ import {
   isJoinOffer,
   isJoinRequest,
   isJoinReveal,
+  JOIN_SEAL,
   joinExpired,
   newJoinKeys,
   publicKeyText,
@@ -54,6 +55,7 @@ export async function newRequest(
     name: self.name,
     browser: self.browser,
     createdAt: now,
+    seal: JOIN_SEAL,
   };
   return { keys, ownPub, request };
 }
@@ -101,8 +103,8 @@ export async function putReveal(stores: SyncStore[], path: string, ownPub: strin
 }
 
 /**
- * The secrets in the answers made for these keys and the pinned offer, in the order of the
- * storage locations. A damaged answer, one made for other keys or one that cannot be read
+ * The secrets in the answers made for these keys, the pinned offer and this join (`context`,
+ * the text its code is made from), in the order of the storage locations. A damaged answer, one made for other keys or one that cannot be read
  * now is skipped: the join goes on waiting for the right one until its time is up.
  */
 export async function* answersIn(
@@ -110,16 +112,21 @@ export async function* answersIn(
   path: string,
   keys: CryptoKeyPair,
   offerPub: string,
+  context: string,
 ): AsyncGenerator<JoinSecret> {
   for (const store of stores) {
     // One not read now is waited for like one not there yet.
     const text = await read(store, `${path}/answer.json`);
-    const secret = text === UNKNOWN ? undefined : await secretOf(text, keys, offerPub);
+    const secret = text === UNKNOWN ? undefined : await secretOf(text, keys, offerPub, context);
     if (secret) yield secret;
   }
 }
 
 // --- The device with the key ---------------------------------------------------------
+
+/** What an answer to a request is bound to: its join's context, unless an older version asked. */
+export const answerContext = (seal: number | undefined, context: string) =>
+  seal === JOIN_SEAL ? context : undefined;
 
 /**
  * A request as a device with the key finds it: with the hash, in time and not answered yet.
@@ -188,6 +195,8 @@ export async function revealIn(
 /**
  * After comparing the code: the secret goes out, sealed for the key the code was made from
  * (nothing is read again now), wherever the request still is. Gives whether it went out.
+ * `context`: what the code was made from, the answer is bound to it; `undefined` for a
+ * request of an older version, which reads only answers not bound (see `answerContext`).
  */
 export async function putAnswer(
   stores: SyncStore[],
@@ -195,8 +204,9 @@ export async function putAnswer(
   keys: CryptoKeyPair,
   revealPub: string,
   secret: JoinSecret,
+  context: string | undefined,
 ): Promise<boolean> {
-  const answer = await sealSecret(keys, revealPub, secret);
+  const answer = await sealSecret(keys, revealPub, secret, context);
   const { put, failure } = await whereRequestIs(stores, path, (store) =>
     store.put(`${path}/answer.json`, JSON.stringify(answer)),
   );

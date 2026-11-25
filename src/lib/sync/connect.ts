@@ -16,7 +16,7 @@
  *
  * The Tab-Bat server has the same layout at its root: its folder is ''.
  */
-import { MAX_PASSPHRASE_ROUNDS } from '../limits';
+import { MAX_PASSPHRASE_ROUNDS, MIN_PASSPHRASE_ROUNDS } from '../limits';
 import { parseAs } from '../guards';
 import { t } from '../i18n';
 import {
@@ -72,7 +72,7 @@ const isKeyCheck = (value: unknown): value is KeyCheck => {
     (rounds === undefined ||
       (typeof rounds === 'number' &&
         Number.isInteger(rounds) &&
-        rounds >= 1 &&
+        rounds >= MIN_PASSPHRASE_ROUNDS &&
         rounds <= MAX_PASSPHRASE_ROUNDS))
   );
 };

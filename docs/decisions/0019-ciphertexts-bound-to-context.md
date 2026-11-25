@@ -1,6 +1,6 @@
 # 0019. Ciphertexts are bound to their context
 
-Status: accepted
+Status: accepted; extended to join answers and backup envelopes by [0055](0055-join-answers-and-envelopes-bound-to-context.md)
 
 ## Context
 

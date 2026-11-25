@@ -245,11 +245,13 @@ describe('a key check from a storage location', () => {
 
   it('with a sensible number of rounds and a salt', () => {
     expect(parse({ ...check, rounds: 600_000 })).toEqual({ ...check, rounds: 600_000 });
+    expect(parse({ ...check, rounds: 100_000 })).toEqual({ ...check, rounds: 100_000 });
     expect(parse(check)).toEqual(check);
   });
 
   it('a huge number of rounds (it would hang the passphrase check) or a wrong shape is none', () => {
-    for (const rounds of [1e12, 10_000_001, 0, -5, 1.5, '600000', null]) {
+    // Too few rounds would make a passphrase cheap to guess.
+    for (const rounds of [1e12, 10_000_001, 0, -5, 1.5, 1, 99_999, '600000', null]) {
       expect(parse({ ...check, rounds }), String(rounds)).toBeUndefined();
     }
     expect(parse({ ...check, salt: 5 })).toBeUndefined();

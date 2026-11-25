@@ -15,8 +15,9 @@
 import { JOIN_MAX_AGE_MS } from '../limits';
 import { listFolder } from '../lists/event-log';
 import { fromBase64, importRaw, toBase64, exportRaw } from '../sync/format';
-import { compareCode, newJoinKeys, publicKeyText } from '../sync/join';
+import { compareCode, JOIN_SEAL, newJoinKeys, publicKeyText } from '../sync/join';
 import {
+  answerContext,
   answersIn,
   firstOffer,
   newRequest,
@@ -75,6 +76,8 @@ export interface IncomingJoin {
   revealPub?: string;
   /** The code to compare. */
   code?: string;
+  /** `JOIN_SEAL` from the request: the new device reads answers bound to the join. */
+  seal?: number;
 }
 
 export const INVITE_PREFIX = 'TBL-';
@@ -164,7 +167,13 @@ export async function followJoin(
   // Not confirmed here yet: an answer may be there, but it is not even opened.
   if (!join.confirmed) return now;
   // One not made for this device's key is not from the device it compared with.
-  for await (const secret of answersIn(stores, path, keys, offerPub)) {
+  for await (const secret of answersIn(
+    stores,
+    path,
+    keys,
+    offerPub,
+    codeContext(join.listId, join.id),
+  )) {
     let key: CryptoKey;
     try {
       key = await importRaw(fromBase64(secret.key));
@@ -242,6 +251,7 @@ export async function findRequests(
           browser: typeof request.browser === 'string' ? request.browser : '',
           createdAt: request.createdAt,
           commit: request.commit,
+          ...(request.seal === JOIN_SEAL ? { seal: JOIN_SEAL } : {}),
         });
       }
     }
@@ -294,11 +304,14 @@ export async function approveJoin(
   const key = await vault.loadListKey(join.listId);
   const raw = key ? await exportRaw(key) : undefined;
   if (!keys || !raw || !join.revealPub || !join.code) throw new Error('no-key');
-  const sent = await putAnswer(stores, joinPath(join.listId, join.id), keys, join.revealPub, {
-    key: toBase64(raw),
-    keyCheck: '',
-    encryption: 'key',
-  });
+  const sent = await putAnswer(
+    stores,
+    joinPath(join.listId, join.id),
+    keys,
+    join.revealPub,
+    { key: toBase64(raw), keyCheck: '', encryption: 'key' },
+    answerContext(join.seal, codeContext(join.listId, join.id)),
+  );
   // Nowhere to put it: the request is gone. Its keys and the request stay until then.
   if (!sent) throw new Error('gone');
   // ignore: keys left over are cleared with the request's expiry.

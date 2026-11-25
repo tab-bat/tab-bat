@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
-import { commitTo, newJoinKeys, openSecret, publicKeyText } from '../sync/join';
+import { commitTo, JOIN_SEAL, newJoinKeys, openSecret, publicKeyText } from '../sync/join';
 import { exportRaw, generateKey } from '../sync/format';
 import { listId } from '../tree/test-tree';
 import { loadListKey, saveListKey } from '../sync/keystore';
@@ -49,6 +49,8 @@ describe('joining a private list', () => {
     expect(shown?.code).toMatch(/^\d{3} \d{3}$/);
     expect(mine.code).toBe(shown?.code);
     await approveJoin([store], { ...theirs!, ...shown });
+    // Bound to this join: the request said its device reads such answers.
+    expect(JSON.parse(store.files.get(path(mine.id, 'answer.json'))!).v).toBe(JOIN_SEAL);
     expect(await followJoin([store], confirmListJoin(mine), { remember })).toBe('done');
     const got = await loadListKey(LIST);
     expect(await exportRaw(got!)).toEqual(await exportRaw(key));
@@ -75,7 +77,9 @@ describe('joining a private list', () => {
     await approveJoin([store], noted);
     const answer = JSON.parse(store.files.get(path(mine.id, 'answer.json'))!);
     const offer = JSON.parse(store.files.get(path(mine.id, 'offer.json'))!);
-    await expect(openSecret(intruder, offer.pub, answer)).rejects.toThrow();
+    await expect(
+      openSecret(intruder, offer.pub, answer, `tab-bat-list-join:${LIST}:${mine.id}`),
+    ).rejects.toThrow();
     expect(await followJoin([store], confirmListJoin(mine), { remember })).toBe('done');
   });
 
