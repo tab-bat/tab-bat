@@ -390,6 +390,17 @@ describe('lists controller: the lists written only by the background', () => {
     expect(kept.updatedAt).toBeGreaterThan(deletedAt);
     expect(await listDeletionAsksSetting.getValue()).toEqual([]);
   });
+
+  it('a list given another id keeps its status under the new one', async () => {
+    const t = await setup(two);
+    t.values.status = { [listId('other')]: 'passive' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await t.step(() => t.ctl.renameList(listId('other'), listId('fresh'), 'Device'));
+    await t.settle();
+    expect(t.values.status).toEqual({ fresh: 'passive' });
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, 'fresh']);
+  });
 });
 
 describe('lists controller: changes made on the lists as they are, not as read before an await', () => {

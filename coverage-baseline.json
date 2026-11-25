@@ -48,8 +48,8 @@
     "branches": 65.62
   },
   "src/lib/background/lists-controller.ts": {
-    "lines": 86.55,
-    "branches": 75.58
+    "lines": 88.2,
+    "branches": 76.58
   },
   "src/lib/background/omnibox.ts": {
     "lines": 75,
