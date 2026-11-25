@@ -86,13 +86,16 @@ This build has a fixed ID (`agfddpneefbpngbacdleacpfbhfhdkch`, via the `key` in 
 The store version has another ID, so it starts empty: Chrome keeps each extension's data apart, and removing an extension deletes its data. Move everything over before removing this build:
 
 1. In this build, write down the key of every private list (Settings → Lists → “More …” → “Show key”), and save the settings (Settings → “Take settings along” → “Save as a file …”; with the access to the storage locations if you use one).
-2. Export everything: ⋯ menu → “Export”, or Settings → Backup → “Export as a file …”. Keep the file until the move is done.
+2. Export everything: ⋯ menu → “Export”, or Settings → Backup → “Export as a file …”. Keep the file until the move is done. The automatic backups do not move along: they belong to this build and go when it is removed. To keep one, save it now (⋯ → “Automatic backups …” → “Download”).
 3. Install the store version. In it, load the settings file (Settings → “Take settings along”), then import the export (⋯ → “Import …”, each list into its own list, with the keys of the private lists).
 4. Check that lists, private lists, archive and settings are there. The first list keeps the name the store version gave it; rename it if you like.
-5. Remove this build in `chrome://extensions` right away: as long as both run, both follow the same windows.
-6. With a storage location: the store version is a new device. Remove the old one under Settings → Devices → “Remove …” once it no longer shows up.
+5. Remove this build in `chrome://extensions` right away: as long as both run, both follow the same windows. Do not restart the browser between steps 3 and 5: both would open their window at the start.
+6. Set the keyboard shortcuts again at `chrome://extensions/shortcuts`: while both builds were installed, the browser gave the suggested keys to only one of them. The address bar keyword `tb` belongs to the store version once this build is gone.
+7. With a storage location: the store version is a new device. Remove the old one under Settings → Devices → “Remove …” once it no longer shows up.
 
 With a storage location, steps 2 and 3 can also be: connect the same storage location with its key in the store version. The lists then arrive from there, as read-only lists until you set them to active.
+
+Backups in the download folder (Downloads/Tab-Bat, if switched on) stay where they are. The store version does not list them, but can import each one (⋯ → “Import …”).
 
 Firefox keeps the ID `tab-bat@tab-bat` in every build, so there is nothing to move.
 

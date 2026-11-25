@@ -419,7 +419,7 @@ Settings → Start over → "Delete all windows and tabs …" removes all window
 
 ### Moving to the store version (Chrome)
 
-A development build has another extension identity than the store version, which therefore starts empty. To move: note the keys of private lists, save the settings file (with storage location access if used), export everything, install the store version, load the settings and import the export (each list into its own list), check, then remove the old build. With a storage location, connecting the same one with its key also brings the lists over. Firefox keeps the same identity in every build.
+A development build has another extension identity than the store version, which therefore starts empty; Firefox keeps the same identity in every build. The steps to move lists, private list keys, settings and backups over are in the [README](../README.md#moving-from-this-build-to-the-store-version), the one place they are kept.
 
 ## 10. Clean-up
 
