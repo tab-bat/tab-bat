@@ -11,6 +11,7 @@ import {
   openText,
   PASSPHRASE_ROUNDS,
   sealText,
+  SyncError,
   toBase64,
 } from '../sync/format';
 import type { ListInfo } from '../tree/lists';
@@ -100,7 +101,8 @@ export async function sealPrivateLists(
 
 /**
  * The backup with one sealed list opened into it (its entries after the others, its list
- * as private). Throws if the key does not fit.
+ * as private). Throws if the key does not fit; a list sealed before 0.41 (format 1, bound to
+ * nothing) with the key that fits throws `isOldBackup`, said as a backup no longer read.
  */
 export async function openSealedList(
   backup: BackupData,
@@ -109,13 +111,8 @@ export async function openSealedList(
 ): Promise<BackupData> {
   const entry = backup.sealed?.find((s) => s.listId === listId);
   if (!entry) return backup;
-  // Its shape checked; the nodes themselves are made sound below. A backup is a file the user
-  // keeps, not a place: one made before 0.41 (format 1) still opens, else its private lists
-  // could never be restored.
-  const content = parseAs(
-    await openText(key, entry.data, { context: `backup|${listId}`, acceptUnbound: true }),
-    isSealedContent,
-  );
+  // Its shape checked; the nodes themselves are made sound below.
+  const content = parseAs(await openSealed(key, entry.data, listId), isSealedContent);
   if (!content) throw new Error(t.background.damaged);
   // Made sound on its own, so that an entry whose parent is missing stays in this list (in
   // a "found again" window of it) and never falls into another one; every entry on its top
@@ -148,6 +145,23 @@ export async function openSealedList(
   if (rest.length > 0) result.sealed = rest;
   else delete result.sealed;
   return result;
+}
+
+/** The text of a sealed list; format 1 says that the backup is too old (decision 0072). */
+async function openSealed(key: CryptoKey, data: string, listId: ListId): Promise<string> {
+  try {
+    return await openText(key, data, { context: `backup|${listId}` });
+  } catch (error) {
+    if (error instanceof SyncError && error.reason === 'old-format') {
+      throw new SyncError('old-format', t.background.oldBackup);
+    }
+    throw error;
+  }
+}
+
+/** Whether an error says that a backup is too old to be read (see `openSealedList`). */
+export function isOldBackup(error: unknown): boolean {
+  return error instanceof SyncError && error.reason === 'old-format';
 }
 
 /**

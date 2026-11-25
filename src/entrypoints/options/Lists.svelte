@@ -840,14 +840,16 @@
   <!-- This device's own request to join, right where it was made. -->
   {#each outgoing as join (join.id)}
     <div class="question">
-      <p>
-        {#if join.code}
+      <p class:message={join.failed !== undefined} class:error={join.failed !== undefined}>
+        {#if join.failed}
+          {explainError(join.failed)}
+        {:else if join.code}
           {t.options.listJoinOwnCode(join.from ?? '')} <code class="compare">{join.code}</code>
         {:else}
           {t.options.listJoinWaiting}
         {/if}
       </p>
-      {#if join.code}
+      {#if join.code && !join.failed}
         <p class="hint">
           {join.confirmed ? t.options.listJoinConfirmed : t.options.listJoinConfirmHint}
         </p>
@@ -859,7 +861,7 @@
           onclick={() => void joinStep('lists-join-cancel', join.id)}
           >{t.options.listJoinCancel}</button
         >
-        {#if join.code && !join.confirmed}
+        {#if join.code && !join.confirmed && !join.failed}
           <button
             class="btn btn-primary"
             type="button"

@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { t } from '../i18n';
 import { exportRaw, generateKey, makeKeyCheck, toBase64 } from './format';
-import { commitTo, JOIN_SEAL, newJoinKeys, openSecret, publicKeyText, sealSecret } from './join';
+import {
+  commitTo,
+  JOIN_OLDER,
+  JOIN_SEAL,
+  newJoinKeys,
+  openSecret,
+  publicKeyText,
+  sealSecret,
+} from './join';
+import { explainError } from '../errors';
 import {
   approveStorageJoin,
   confirmStorageJoin,
@@ -359,5 +368,49 @@ describe('requests seen by the device with the key', () => {
     await requestStorageJoin(store, FOLDER, self);
     await rejectStorageJoin(await onlyRequest(store));
     expect(store.files.size).toBe(0);
+  });
+});
+
+describe('joining with a Tab-Bat before 0.48.12', () => {
+  it('a request without `seal`: "Check" says so, and nothing goes out for it', async () => {
+    const { secret } = await storageKey();
+    const store = new MemoryStore();
+    const mine = await requestStorageJoin(store, FOLDER, self);
+    // As an older version wrote it.
+    const request = JSON.parse(store.files.get(file(mine, 'request.json'))!);
+    delete request.seal;
+    store.files.set(file(mine, 'request.json'), JSON.stringify(request));
+    const theirs = await onlyRequest(store);
+    await expect(offerStorageJoin(theirs, 'Old')).rejects.toThrow(JOIN_OLDER);
+    expect(store.files.has(file(mine, 'offer.json'))).toBe(false);
+    expect(explainError(new Error(JOIN_OLDER))).toBe(t.errors.joinOlder);
+    // Nor an answer, even with keys and a code noted.
+    const keys = await newJoinKeys();
+    const forced = { ...theirs, keys, revealPub: mine.ownPub, code: '000 000' };
+    await expect(approveStorageJoin(forced, secret)).rejects.toThrow(JOIN_OLDER);
+    expect(store.files.has(file(mine, 'answer.json'))).toBe(false);
+  });
+
+  it('an answer without `v`: the new device says so instead of waiting', async () => {
+    const { checkText, secret } = await storageKey();
+    const store = new MemoryStore();
+    let mine = await requestStorageJoin(store, FOLDER, self);
+    const theirs = await onlyRequest(store);
+    await offerStorageJoin(theirs, 'Old');
+    mine = await step(store, mine, checkText);
+    await findStorageJoins([store], FOLDER, [theirs]);
+    expect(await approveStorageJoin(theirs, secret)).toBe('sent');
+    // As an older version answers: no `v`.
+    const answer = JSON.parse(store.files.get(file(mine, 'answer.json'))!);
+    delete answer.v;
+    store.files.set(file(mine, 'answer.json'), JSON.stringify(answer));
+    const saved: CryptoKey[] = [];
+    await expect(
+      followStorageJoin(store, confirmStorageJoin(mine), checkText, (key) => {
+        saved.push(key);
+        return Promise.resolve();
+      }),
+    ).rejects.toThrow(JOIN_OLDER);
+    expect(saved).toEqual([]);
   });
 });

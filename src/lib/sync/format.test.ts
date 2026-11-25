@@ -98,7 +98,7 @@ describe('sync envelopes', () => {
     await expect(openText(key, asText)).rejects.toThrow('wrong-key');
   });
 
-  it('envelopes of version 1, not bound, stay readable', async () => {
+  it('envelopes of version 1 (before 0.48.12, not bound) are refused as an old backup', async () => {
     const { key } = await generateKey();
     const { gzipText } = await import('./format');
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -119,7 +119,24 @@ describe('sync envelopes', () => {
       iv: toBase64(iv),
       data: toBase64(data),
     });
-    expect((await decodeEnvelope(old, key)).backup.nodes).toHaveLength(3);
+    const error = await decodeEnvelope(old, key).catch((e: unknown) => e);
+    expect(error).toMatchObject({ reason: 'old-format' });
+    expect((error as Error).message).toMatch(/older than 0\.48\.12.*new backup/);
+    // Not even opened: refused before the key is used.
+    expect(await reason(decodeEnvelope(old))).toBe('old-format');
+  });
+
+  it('an old backup inside a current envelope is refused as old, a newer one as newer', async () => {
+    const old = await encodeEnvelope(
+      { ...createBackup(nodes), version: 1 },
+      { kind: 'backup', machine },
+    );
+    expect(await reason(decodeEnvelope(old))).toBe('old-format');
+    const newer = await encodeEnvelope(
+      { ...createBackup(nodes), version: 3 },
+      { kind: 'backup', machine },
+    );
+    expect(await reason(decodeEnvelope(newer))).toBe('newer');
   });
 
   it('checks a passphrase against the key check', async () => {
@@ -177,9 +194,11 @@ describe('sealed texts bound to what they are', () => {
     await expect(openText(other, old, { context: 'pack|A|dev|1' })).rejects.toMatchObject({
       reason: 'wrong-key',
     });
-    // Without a context asked for, and in a file the user keeps (a backup), it still opens.
+    // In a backup too (decision 0072); without a context asked for, it still opens.
+    await expect(openText(key, old, { context: 'backup|A' })).rejects.toMatchObject({
+      reason: 'old-format',
+    });
     expect(await openText(key, old)).toBe('old');
-    expect(await openText(key, old, { context: 'backup|A', acceptUnbound: true })).toBe('old');
     // Not encrypted (no key set): no binding to refuse.
     const plain = await sealText(undefined, 'plain');
     expect(await openText(undefined, plain, { context: 'pack|A|dev|1' })).toBe('plain');

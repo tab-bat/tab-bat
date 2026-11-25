@@ -71,3 +71,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0066 | [A pack number taken by another pack: sent again under new numbers](0066-a-taken-pack-number-is-sent-again-under-new-numbers.md)       |
 | 0067 | [Entries from another device deeper than the bound are lifted](0067-synced-entries-deeper-than-the-bound-are-lifted.md)                |
 | 0069 | [Labs: experiments the user switches on, until they graduate or go](0069-labs-for-experiments.md)                                      |
+| 0072 | [Nothing written before 0.48.12 is read, no join with an older Tab-Bat](0072-nothing-before-0-48-12-is-read.md)                        |

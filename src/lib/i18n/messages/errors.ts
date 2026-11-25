@@ -26,6 +26,8 @@ export default defineMessages({
       'The data is damaged and could not be read. Try again later; if it stays, save the diagnostic log (⋯ menu) and report it.',
     oldFormat:
       'This was written by an older Tab-Bat in a form that is no longer read. A device with a current Tab-Bat writes it anew; if it stays, save the diagnostic log (⋯ menu) and report it.',
+    joinOlder:
+      'The other device runs a Tab-Bat older than 0.48.12, which can no longer join or let join. Update Tab-Bat there, then start again.',
     unexpected: (detail: string) =>
       `Something unexpected went wrong (${detail}). If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
   },
@@ -58,6 +60,8 @@ export default defineMessages({
       'Die Daten sind beschädigt und ließen sich nicht lesen. Versuch es später noch einmal; bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     oldFormat:
       'Das hat ein älteres Tab-Bat in einer Form geschrieben, die nicht mehr gelesen wird. Ein Gerät mit aktuellem Tab-Bat schreibt es neu; bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
+    joinOlder:
+      'Auf dem anderen Gerät läuft ein Tab-Bat älter als 0.48.12, das nicht mehr beitreten oder beitreten lassen kann. Aktualisiere Tab-Bat dort und fang dann noch einmal an.',
     unexpected: (detail: string) =>
       `Unerwarteter Fehler (${detail}). Tritt er wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
   },

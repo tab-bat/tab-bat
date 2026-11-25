@@ -75,7 +75,7 @@ describe('deep trees from outside are lifted, never dropped', () => {
   it('the import dialog lists and selects the windows of such a file', () => {
     const text = JSON.stringify({
       format: 'tab-bat-backup',
-      version: 1,
+      version: 2,
       createdAt: 1,
       nodes: deepChainNodes(20_000),
     });

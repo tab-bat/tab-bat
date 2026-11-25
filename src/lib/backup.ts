@@ -30,7 +30,8 @@ export const BACKUP_FORMAT = 'tab-bat-backup';
 /**
  * 2 since 0.42.0: lists, sealed private lists, groups. A new kind of node or a new
  * section raises it, so that an older Tab-Bat says "newer version" instead of leaving parts
- * out without a word. Version 1 files are read as ever.
+ * out without a word. Only this version is read: files made by a Tab-Bat older than 0.48.12
+ * are not (see decision 0072); version 1 is refused as old.
  */
 export const BACKUP_VERSION = 2;
 
@@ -40,7 +41,7 @@ export interface BackupData {
   version: number;
   createdAt: number;
   nodes: TreeNode[];
-  /** The lists, with their names; older backups have none: one list. */
+  /** The lists, with their names; a backup without them has one list. */
   lists?: ListInfo[];
   /** Private lists, each sealed with its own key: entries and name. */
   sealed?: SealedList[];
@@ -273,6 +274,7 @@ function parseBackupData(data: unknown): BackupData {
   }
   if (typeof data.version !== 'number') throw new Error(t.background.damaged);
   if (data.version > BACKUP_VERSION) throw new Error(t.background.newerVersion);
+  if (data.version < BACKUP_VERSION) throw new Error(t.background.oldBackup);
   // Made sound before anything is done with it.
   const { fixed, ...sound } = soundNodes(data.nodes, data.wasOpen);
   const result: BackupData = {

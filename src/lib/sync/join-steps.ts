@@ -15,6 +15,7 @@ import {
   isJoinOffer,
   isJoinRequest,
   isJoinReveal,
+  JOIN_OLDER,
   JOIN_SEAL,
   joinExpired,
   newJoinKeys,
@@ -124,9 +125,13 @@ export async function* answersIn(
 
 // --- The device with the key ---------------------------------------------------------
 
-/** What an answer to a request is bound to: its join's context, unless an older version asked. */
-export const answerContext = (seal: number | undefined, context: string) =>
-  seal === JOIN_SEAL ? context : undefined;
+/**
+ * A request from a Tab-Bat older than 0.48.12 (without `seal`) is refused before anything
+ * goes out for it: it could not open the answer (decision 0072).
+ */
+export function requireCurrent(request: Pick<JoinRequest, 'seal'>): void {
+  if (request.seal !== JOIN_SEAL) throw new Error(JOIN_OLDER);
+}
 
 /**
  * A request as a device with the key finds it: with the hash, in time and not answered yet.
@@ -195,8 +200,7 @@ export async function revealIn(
 /**
  * After comparing the code: the secret goes out, sealed for the key the code was made from
  * (nothing is read again now), wherever the request still is. Gives whether it went out.
- * `context`: what the code was made from, the answer is bound to it; `undefined` for a
- * request of an older version, which reads only answers not bound (see `answerContext`).
+ * `context`: what the code was made from, the answer is bound to it.
  */
 export async function putAnswer(
   stores: SyncStore[],
@@ -204,7 +208,7 @@ export async function putAnswer(
   keys: CryptoKeyPair,
   revealPub: string,
   secret: JoinSecret,
-  context: string | undefined,
+  context: string,
 ): Promise<boolean> {
   const answer = await sealSecret(keys, revealPub, secret, context);
   const { put, failure } = await whereRequestIs(stores, path, (store) =>

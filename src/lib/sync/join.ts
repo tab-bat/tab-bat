@@ -18,9 +18,10 @@
  *
  * The answer's key is made with HKDF from what both keys share and the join's context (the
  * text the code is made from), and that context is the answer's additional data: an answer
- * opens only for the join whose code was compared. Older versions used what both keys share
- * as the key itself, without context; a request says whether its device reads the new kind
- * (`seal`), and an answer which kind it is (`v`).
+ * opens only for the join whose code was compared. A request says that its device reads this
+ * kind (`seal`), and an answer that it is one (`v`). Tab-Bat before 0.48.12 used what both
+ * keys share as the key itself, without context: a request or an answer without them is
+ * refused as coming from such a version (`join-older`, decision 0072).
  */
 import { JOIN_AHEAD_MS, JOIN_MAX_AGE_MS } from '../limits';
 import { parseAs } from '../guards';
@@ -49,6 +50,9 @@ export function joinExpired(
 /** The kind of answer made with HKDF and bound to the join's context. */
 export const JOIN_SEAL = 2;
 
+/** Thrown for a request or an answer of a Tab-Bat older than 0.48.12 (without `JOIN_SEAL`). */
+export const JOIN_OLDER = 'join-older';
+
 export interface JoinRequest {
   id: string;
   /** SHA-256 of the new one's public key (hex); the key itself follows in reveal.json. */
@@ -56,7 +60,7 @@ export interface JoinRequest {
   name: string;
   browser: string;
   createdAt: number;
-  /** `JOIN_SEAL` if the new one reads answers bound to the join; missing from older versions. */
+  /** `JOIN_SEAL`: the new one reads answers bound to the join; missing before 0.48.12. */
   seal?: number;
 }
 
@@ -73,7 +77,7 @@ export interface JoinReveal {
 export interface JoinAnswer {
   iv: string;
   data: string;
-  /** `JOIN_SEAL` for an answer bound to the join; missing from older versions. */
+  /** `JOIN_SEAL`: an answer bound to the join; missing before 0.48.12. */
   v?: number;
 }
 
@@ -143,19 +147,16 @@ export async function compareCode(
 
 /**
  * The key both sides share: from one's own private key and the other's public key, through
- * HKDF with the join's context; without a context (`undefined`) as older versions made it.
+ * HKDF with the join's context.
  */
 async function sharedKey(
   own: CryptoKeyPair,
   otherPub: string,
-  context: string | undefined,
+  context: string,
 ): Promise<CryptoKey> {
   const other = await crypto.subtle.importKey('raw', fromBase64(otherPub), CURVE, false, []);
   const aes = { name: 'AES-GCM', length: 256 } as const;
   const ecdh = { name: 'ECDH', public: other } as const;
-  if (context === undefined) {
-    return crypto.subtle.deriveKey(ecdh, own.privateKey, aes, false, ['encrypt', 'decrypt']);
-  }
   const bits = await crypto.subtle.deriveBits(ecdh, own.privateKey, 256);
   const base = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
@@ -172,25 +173,20 @@ async function sharedKey(
   );
 }
 
-/** How an answer is sealed: bound to `context`, or as older versions read it (`undefined`). */
-const cipher = (iv: Bytes, context: string | undefined) =>
-  context === undefined
-    ? { name: 'AES-GCM', iv }
-    : { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(context) };
+/** How an answer is sealed: bound to the join's `context`. */
+const cipher = (iv: Bytes, context: string) => ({
+  name: 'AES-GCM',
+  iv,
+  additionalData: new TextEncoder().encode(context),
+});
 
-/**
- * The answer for the new one. `context`: the join's, the text its code was made from; for a
- * request of an older version (without `seal`) `undefined`, which it can open. Keys an older
- * version made for an offer still under way cannot be used with HKDF: their answer is made as
- * that version made it.
- */
+/** The answer for the new one. `context`: the join's, the text its code was made from. */
 export async function sealSecret(
   own: CryptoKeyPair,
   requestPub: string,
   secret: JoinSecret,
-  wanted: string | undefined,
+  context: string,
 ): Promise<JoinAnswer> {
-  const context = own.privateKey.usages.includes('deriveBits') ? wanted : undefined;
   const key = await sharedKey(own, requestPub, context);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = new Uint8Array(
@@ -200,17 +196,12 @@ export async function sealSecret(
       new TextEncoder().encode(JSON.stringify(secret)),
     ),
   );
-  return {
-    iv: toBase64(iv),
-    data: toBase64(data),
-    ...(context === undefined ? {} : { v: JOIN_SEAL }),
-  };
+  return { iv: toBase64(iv), data: toBase64(data), v: JOIN_SEAL };
 }
 
 /**
- * Opens the answer; throws if it was not made for these keys and this join (`context`). One
- * from an older version is not bound to the join; it still opens only for these keys, which
- * are made new for every join.
+ * Opens the answer; throws if it was not made for these keys and this join (`context`), and
+ * `JOIN_OLDER` for one without `v` (a Tab-Bat older than 0.48.12 answered).
  */
 export async function openSecret(
   own: CryptoKeyPair,
@@ -218,10 +209,10 @@ export async function openSecret(
   answer: JoinAnswer,
   context: string,
 ): Promise<JoinSecret> {
-  const bound = answer.v === JOIN_SEAL ? context : undefined;
-  const key = await sharedKey(own, offerPub, bound);
+  if (answer.v !== JOIN_SEAL) throw new Error(JOIN_OLDER);
+  const key = await sharedKey(own, offerPub, context);
   const plain = await crypto.subtle.decrypt(
-    cipher(fromBase64(answer.iv), bound),
+    cipher(fromBase64(answer.iv), context),
     key,
     fromBase64(answer.data),
   );
@@ -237,7 +228,8 @@ const isJoinSecret = (value: unknown): value is JoinSecret =>
 /**
  * The secret in an answer file, if it is one and was made for these keys; undefined for a
  * damaged file or one made for other keys (someone else's, or written in between), so that
- * the join goes on waiting for the right answer until its time is up.
+ * the join goes on waiting for the right answer until its time is up. One of a Tab-Bat older
+ * than 0.48.12 throws `JOIN_OLDER`: waiting on is of no use, the other device must update.
  */
 export async function secretOf(
   text: string | undefined,
@@ -247,6 +239,7 @@ export async function secretOf(
 ): Promise<JoinSecret | undefined> {
   const answer = text ? parseAs(text, isJoinAnswer) : undefined;
   if (!answer) return undefined;
+  if (answer.v !== JOIN_SEAL) throw new Error(JOIN_OLDER);
   try {
     return await openSecret(own, offerPub, answer, context);
   } catch {

@@ -528,7 +528,7 @@ describe('every guard against every hostile value', () => {
   it('format.decodeEnvelope and format.openText, on real files', async () => {
     const envelope: unknown = JSON.parse(
       await format.encodeEnvelope(
-        { format: 'tab-bat-backup', version: 1, createdAt: 1, nodes: nodes as never },
+        { format: 'tab-bat-backup', version: 2, createdAt: 1, nodes: nodes as never },
         { kind: 'state', machine: { id: 'm', name: 'Laptop', browser: 'Chrome', app: '1' } },
       ),
     );

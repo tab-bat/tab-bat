@@ -722,7 +722,7 @@ export function backupOf(windows) {
       });
     }
   }
-  return { format: 'tab-bat-backup', version: 1, createdAt: Date.now(), nodes };
+  return { format: 'tab-bat-backup', version: 2, createdAt: Date.now(), nodes };
 }
 
 /** The children of a node in the tree, in order. */

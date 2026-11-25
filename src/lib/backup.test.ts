@@ -173,7 +173,7 @@ describe('backups', () => {
       parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 99, nodes: [] })),
     ).toThrow('newer version');
     expect(() =>
-      parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 1, nodes: [{ id: 1 }] })),
+      parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 2, nodes: [{ id: 1 }] })),
     ).toThrow('damaged');
   });
 });
@@ -401,7 +401,7 @@ describe('every field comes through export and import', () => {
     expect(archived).toHaveLength(1);
   });
 
-  it('a file of version 1, without lists, is read as ever; a newer one says so', () => {
+  it('a file of version 1 (before 0.42) is refused as old, a newer one says so; nothing changes', () => {
     const old = {
       format: 'tab-bat-backup',
       version: 1,
@@ -429,8 +429,14 @@ describe('every field comes through export and import', () => {
         },
       ],
     };
+    expect(() => parseBackup(JSON.stringify(old))).toThrow(
+      'made by a Tab-Bat older than 0.48.12 and can no longer be read. Make a new backup',
+    );
+    expect(() => readImportFile(JSON.stringify(old))).toThrow(/older than 0\.48\.12/);
+    // The same file as 0.48.12 writes it (version 2, no lists) is read.
     const tree = Tree.empty();
-    expect(importBackup(tree, parseBackup(JSON.stringify(old)), newId).tabs).toBe(1);
+    const current = { ...old, version: 2 };
+    expect(importBackup(tree, parseBackup(JSON.stringify(current)), newId).tabs).toBe(1);
     expect(() => parseBackup(JSON.stringify({ ...old, version: 99 }))).toThrow(/newer/i);
     expect(() => parseBackup(JSON.stringify({ ...old, version: undefined }))).toThrow();
   });

@@ -197,6 +197,8 @@ export default defineMessages({
     notAnExport: 'The file is neither a Tab-Bat nor a Tabs Outliner export.',
     newerVersion:
       'The file comes from a newer version of Tab-Bat. Update Tab-Bat, then import it again.',
+    oldBackup:
+      'This backup was made by a Tab-Bat older than 0.48.12 and can no longer be read. Make a new backup with the current version.',
     damaged: 'The file is damaged. Try another one, for example an automatic backup (⋯ menu).',
     fileTooLarge: (megabytes: number) =>
       `The file is too large (more than ${megabytes} MB) for a backup, an export or settings. Check that you picked the right file.`,
@@ -396,6 +398,8 @@ export default defineMessages({
     notAnExport: 'Die Datei ist weder ein Tab-Bat- noch ein Tabs-Outliner-Export.',
     newerVersion:
       'Die Datei stammt aus einer neueren Tab-Bat-Version. Aktualisiere Tab-Bat und importiere sie dann noch einmal.',
+    oldBackup:
+      'Dieses Backup stammt von einem Tab-Bat älter als 0.48.12 und kann nicht mehr gelesen werden. Mach mit der aktuellen Version ein neues Backup.',
     damaged:
       'Die Datei ist beschädigt. Versuch eine andere, etwa ein automatisches Backup (Menü ⋯).',
     fileTooLarge: (megabytes: number) =>

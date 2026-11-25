@@ -4,12 +4,14 @@
  * backup (the format of exports, with its own version), packed and, if wanted, encrypted.
  *
  * Compatibility: additions that older versions can ignore keep the version; anything an
- * older version would read wrongly raises it. A reader takes envelopes up to its own
- * version (older ones through `migrations`) and says "newer Tab-Bat" for anything above,
- * instead of guessing. The backup inside is checked the same way (`parseBackup`).
+ * older version would read wrongly raises it. A reader takes envelopes of its own version
+ * only: it says "newer Tab-Bat" for anything above, instead of guessing, and "made by a
+ * Tab-Bat older than 0.48.12" for anything below (decision 0072). The backup inside is
+ * checked the same way (`parseBackup`).
  */
 import { MAX_CODE_BYTES, MAX_UNPACKED_BYTES } from '../limits';
 import { parseBackup, type BackupData } from '../backup';
+import { t } from '../i18n';
 import { isRecord, isSealedBox, isStamp, isText, parseAs, type DeviceId } from '../guards';
 
 /** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
@@ -51,14 +53,10 @@ export interface SyncEnvelope {
   data: string;
 }
 
-/** Steps from an older envelope version to the next, by the version they start from. */
-const migrations: Record<number, (envelope: Record<string, unknown>) => Record<string, unknown>> =
-  {};
-
 export class SyncError extends Error {
   constructor(
     readonly reason: 'newer' | 'needs-key' | 'wrong-key' | 'damaged' | 'old-format',
-    message = reason,
+    message: string = reason,
   ) {
     super(message);
   }
@@ -143,11 +141,7 @@ export async function encodeEnvelope(
   if (key) {
     iv = crypto.getRandomValues(new Uint8Array(12));
     data = new Uint8Array(
-      await crypto.subtle.encrypt(
-        envelopeParams(iv, envelopeContext(kind, machine, now)),
-        key,
-        packed,
-      ),
+      await crypto.subtle.encrypt(aesParams(iv, envelopeContext(kind, machine, now)), key, packed),
     );
   }
   const envelope: SyncEnvelope = {
@@ -171,13 +165,6 @@ export async function encodeEnvelope(
 function envelopeContext(kind: string, machine: MachineInfo, writtenAt: number): string {
   const { id, session = '', name, browser, app } = machine;
   return JSON.stringify(['envelope', kind, id, session, name, browser, app, writtenAt]);
-}
-
-/** Version 1 bound nothing (`undefined`). */
-function envelopeParams(iv: Bytes, context: string | undefined): AesGcmParams {
-  return context === undefined
-    ? { name: 'AES-GCM', iv }
-    : { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`tab-bat|${context}`) };
 }
 
 /** An envelope of this version, its fields checked (the tree inside is checked when unpacked). */
@@ -212,16 +199,13 @@ export async function decodeEnvelope(
     throw new SyncError('damaged');
   }
   if (!isRecord(parsed)) throw new SyncError('damaged');
-  let raw = parsed;
-  // A whole number from 1: `-1e300` would make the migration loop below run for ever.
+  const raw = parsed;
   if (raw.format !== SYNC_FORMAT || !Number.isSafeInteger(raw.version) || Number(raw.version) < 1) {
     throw new SyncError('damaged');
   }
   if (Number(raw.version) > SYNC_VERSION) throw new SyncError('newer');
-  const bound = Number(raw.version) >= 2;
-  for (let version = Number(raw.version); version < SYNC_VERSION; version++) {
-    raw = migrations[version]?.(raw) ?? raw;
-  }
+  // Version 1 (before 0.48.12) bound nothing outside its ciphertext: no longer read.
+  if (Number(raw.version) < SYNC_VERSION) throw new SyncError('old-format', t.background.oldBackup);
   if (!isEnvelope(raw)) throw new SyncError('damaged');
   const envelope = raw;
   let bytes: Bytes;
@@ -235,11 +219,9 @@ export async function decodeEnvelope(
     try {
       bytes = new Uint8Array(
         await crypto.subtle.decrypt(
-          envelopeParams(
+          aesParams(
             fromBase64(envelope.iv ?? ''),
-            bound
-              ? envelopeContext(envelope.kind, envelope.machine, envelope.writtenAt)
-              : undefined,
+            envelopeContext(envelope.kind, envelope.machine, envelope.writtenAt),
           ),
           key,
           bytes,
@@ -253,8 +235,10 @@ export async function decodeEnvelope(
   try {
     backup = parseBackup(await gunzip(bytes));
   } catch (error) {
-    // A newer backup inside an envelope this version still reads.
-    if (error instanceof Error && /newer/i.test(error.message)) throw new SyncError('newer');
+    // A newer or an older backup inside an envelope this version still reads.
+    const message = error instanceof Error ? error.message : '';
+    if (message === t.background.newerVersion) throw new SyncError('newer');
+    if (message === t.background.oldBackup) throw new SyncError('old-format', message);
     throw new SyncError('damaged');
   }
   return { machine: envelope.machine, writtenAt: envelope.writtenAt, kind: envelope.kind, backup };
@@ -443,13 +427,13 @@ export interface SealedBox {
  * 0.41) is refused too: a place could pass it off as any other file sealed with the same key.
  * It still says whether the key fits: `wrong-key` if not, `old-format` if it does, so that the
  * caller can write the file anew in the current format instead of taking the list as locked.
- * Its content is never given out. `acceptUnbound`: a file the user keeps (a backup), not a
- * place: format 1 still opens there.
+ * Its content is never given out. The same holds for a backup's sealed parts: a backup made
+ * before 0.41 is refused as a whole (decision 0072).
  */
 export async function openText(
   key: CryptoKey | undefined,
   sealed: string,
-  { context, acceptUnbound = false }: { context?: string; acceptUnbound?: boolean } = {},
+  { context }: { context?: string } = {},
 ): Promise<string> {
   const box = parseAs(sealed, isSealedBox);
   if (!box) throw new SyncError('damaged');
@@ -475,7 +459,7 @@ export async function openText(
       // Another key, another context, or changed on the way: all one to the caller.
       throw new SyncError('wrong-key');
     }
-    if (box.v === 1 && context !== undefined && !acceptUnbound) throw new SyncError('old-format');
+    if (box.v === 1 && context !== undefined) throw new SyncError('old-format');
   }
   try {
     return await gunzip(bytes);
