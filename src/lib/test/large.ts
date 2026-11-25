@@ -30,6 +30,48 @@ export async function withinBudgetAsync<T>(
   return result;
 }
 
+const WORDS = ['alpha', 'kafka', 'svelte', 'python', 'news', 'recipe', 'travel', 'music'];
+
+/**
+ * A tree of the size the tests should be measured with (CONTRIBUTING.md, "Tests"):
+ * `windows` saved windows with `tabs` saved tabs each, every fifth window named, every
+ * ninth archived; titles and addresses of a few words that repeat.
+ */
+export function largeTree(windows = 450, tabs = 25): Tree {
+  const tree = Tree.empty();
+  const entries: Parameters<Tree['insertAll']>[0][number][] = [];
+  let n = 0;
+  for (let w = 0; w < windows; w++) {
+    entries.push({
+      node: {
+        id: `w${w}`,
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 1_700_000_000_000 + w,
+        ...(w % 5 === 0 ? { name: `Project ${WORDS[w % WORDS.length]} ${w}` } : {}),
+        ...(w % 9 === 0 ? { archivedAt: 1_700_000_100_000 + w } : {}),
+      },
+      parentId: ROOT_ID,
+    });
+    for (let t = 0; t < tabs; t++, n++) {
+      entries.push({
+        node: {
+          id: `w${w}t${t}`,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://site${n % 97}.example.com/${WORDS[n % WORDS.length]}/article-${n}`,
+          title: `${WORDS[(n * 7) % WORDS.length]} Story number ${n} about ${WORDS[(n * 3) % WORDS.length]}`,
+          pinned: false,
+          active: false,
+        },
+        parentId: `w${w}`,
+      });
+    }
+  }
+  tree.insertAll(entries);
+  return tree;
+}
+
 /** The ids of the tabs `oneWindow` makes, in the order they are in. */
 export const tabIds = (count: number): NodeId[] => Array.from({ length: count }, (_, i) => `t${i}`);
 

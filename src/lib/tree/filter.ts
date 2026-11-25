@@ -23,8 +23,31 @@ export interface FilterResult {
 export interface SearchOptions {
   /** Stage 1: filler words drop out, typos count, ranked by coverage. */
   smart?: boolean;
-  /** Stage 3: the text of pages, by address, as far as it was read. */
+  /**
+   * Stage 3: the text of pages, by address, as far as it was read; in lower case
+   * (`lowerPageTexts`), as lowering thousands of page texts again on every key took long.
+   */
   pageText?: ReadonlyMap<string, string>;
+}
+
+/** Page texts as the search takes them: in lower case. */
+export function lowerPageTexts(texts: ReadonlyMap<string, string>): Map<string, string> {
+  return new Map([...texts].map(([url, text]) => [url, text.toLocaleLowerCase()]));
+}
+
+/**
+ * The searchable text of a tab or note in lower case, made once per node: nodes are never
+ * changed in place (a changed node is a new object), so the next key finds it ready.
+ */
+const lowered = new WeakMap<TreeNode, string>();
+function ownText(node: TreeNode & { type: 'tab' | 'note' }): string {
+  let text = lowered.get(node);
+  if (text === undefined) {
+    const texts = node.type === 'tab' ? [node.title, node.url, node.note ?? ''] : [node.text];
+    text = texts.join(' ').toLocaleLowerCase();
+    lowered.set(node, text);
+  }
+  return text;
 }
 
 /**
@@ -70,7 +93,7 @@ export function filterTree(
     nodes.get(id)?.children.forEach(visit);
   };
 
-  /** Searches the entries below a node; `context` is the window name. */
+  /** Searches the entries below a node; `context` is the window name in lower case. */
   const search = (id: NodeId, context: string) => {
     for (const childId of nodes.get(id)?.children ?? []) {
       const child = nodes.get(childId);
@@ -81,16 +104,13 @@ export function filterTree(
         hits.add(childId);
         continue;
       }
-      const texts =
-        child.type === 'tab'
-          ? [child.title, child.url, child.note ?? '', context]
-          : child.type === 'note'
-            ? [child.text, context]
-            : undefined;
       const score =
-        texts === undefined
-          ? 0
-          : match.score(texts, child.type === 'tab' ? pageText?.get(child.url) : undefined);
+        child.type === 'tab' || child.type === 'note'
+          ? match.scoreLower(
+              `${ownText(child)} ${context}`,
+              child.type === 'tab' ? pageText?.get(child.url) : undefined,
+            )
+          : 0;
       if (score > 0) {
         show(childId);
         hits.add(childId);
@@ -107,7 +127,7 @@ export function filterTree(
       if (node.name && matches(node.name)) {
         showAll(id);
         hits.add(id);
-      } else search(id, node.name ?? '');
+      } else search(id, (node.name ?? '').toLocaleLowerCase());
     } else if (node?.type === 'note') {
       if (matches(node.text)) {
         show(id);

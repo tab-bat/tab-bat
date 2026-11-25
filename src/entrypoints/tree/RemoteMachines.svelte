@@ -77,7 +77,8 @@
    * While searching (also in read-only lists), only what matches shows: each word of
    * the search in the title, address, note or window name. Everything shows expanded.
    */
-  const words = $derived(searchWords(client.searchText));
+  // The search as it runs (`query`), not as typed: the other trees follow with the own one.
+  const words = $derived(searchWords(client.query));
   const searching = $derived(words.length > 0);
 
   /** The windows of a tree, with their tabs in list order (archive left out). */
