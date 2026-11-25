@@ -4,6 +4,41 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.13 – 2026-11-25
+
+The maintainer's decisions on the open review findings, Labs, and no more reading of what versions before 0.48.12 wrote.
+
+Labs and the tree:
+
+- Settings → Labs: experiments you switch on or off on this device; they may change or go away.
+- Experiment "Virtual tree": only the rows near the view are in the page; a tree of 11,000 rows opens in under half a second.
+- "Skip drawing windows out of view" is now an experiment in Labs, off at first: with it, dragging the scrollbar lagged behind the mouse. A large tree stays quicker when tabs load without it.
+- Selecting the overview text at the top of the tree no longer scrolls the list to the top.
+
+Private lists:
+
+- Moving or copying entries out of a private list (or out of the private windows) into another list now asks first: they are then stored and synced without that list's key. Settings → Private windows → "Ask before entries leave a private list" turns the question back on.
+- The list choice in the quick list now asks before moving a window between private and normal windows; before, the move did nothing. "Merge with" no longer moves a window out of a private list without asking.
+- Settings: a private list whose key is not on this device says that backups and exports made here leave it out; a locked list says that its backups here keep the old key.
+
+Undo and tabs:
+
+- A tab you open yourself with the address of a saved entry no longer takes that entry over; closing the tab leaves the entry saved.
+- Undo keeps its last steps when the browser stops Tab-Bat's background after a quiet while, until the browser closes. Steps that touch private windows or private lists stay in memory only.
+
+Sync:
+
+- When a change number was already used for other content (two installations under one device ID, or a stop at the wrong moment), the change is sent again under new numbers instead of being dropped silently; the Tab-Bat server refuses such a number instead of ignoring it.
+- Sync no longer reads data a storage location holds in the form used before 0.41; list descriptions, private list descriptions and the settings file in that form are written anew, and old changes wait until a snapshot covers them.
+- Entries nested more than 200 levels deep that arrive from another device go into the window "Found again" instead of being able to break the tree view.
+- Privacy statement and help: showing a list loads the icons of its entries from their websites, also of entries added on other devices, so those sites see when the list is viewed.
+
+Older versions:
+
+- Backups and exports made by a Tab-Bat older than 0.48.12 can no longer be imported or added; Tab-Bat says so and asks for a new backup made with the current version. Nothing in the tree changes.
+- Joining a storage location or a private list with a device that runs a Tab-Bat older than 0.48.12 is refused with a message to update that device.
+- An old or newer backup inside a storage location's backup file is now recognized in every language.
+
 ## 0.48.12 – 2026-11-25
 
 Most of the remaining review findings, and a faster tree.

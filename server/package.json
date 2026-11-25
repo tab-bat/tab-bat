@@ -1,6 +1,6 @@
 {
   "name": "tab-bat-server",
-  "version": "0.48.12",
+  "version": "0.48.13",
   "private": true,
   "description": "Self-hosted server for Tab-Bat sync (lists, live)",
   "license": "AGPL-3.0-or-later",
