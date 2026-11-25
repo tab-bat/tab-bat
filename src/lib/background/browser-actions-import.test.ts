@@ -4,7 +4,9 @@
  */
 import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
-import { createBackup } from '../backup';
+import { createBackup, parseBackup } from '../backup';
+import { t as i18n } from '../i18n';
+import { generateKey, sealText } from '../sync/format';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
 import type { ListInfo } from '../tree/lists';
@@ -229,5 +231,85 @@ describe('archived windows in an imported file', () => {
     expect(t.listsCtl.lists.find((l) => l.id === 'trip')?.archiveSize).toBe(10);
     const byUrl = windowsByUrl(t);
     expect([...byUrl.values()].every((w) => w.archivedAt !== undefined)).toBe(true);
+  });
+});
+
+describe('a backup made before 0.48.12', () => {
+  const file = async (seal: (key: CryptoKey, text: string) => Promise<string>) => {
+    const { code, key } = await generateKey();
+    const content = {
+      list: { id: 'diary', name: 'Diary', private: true },
+      nodes: [
+        {
+          id: 'p',
+          type: 'window',
+          parentId: ROOT_ID,
+          children: [],
+          chromeWindowId: null,
+          createdAt: 0,
+        },
+      ],
+    };
+    const backup = {
+      ...createBackup(
+        [
+          { id: ROOT_ID, type: 'root', parentId: null, children: ['other'] },
+          {
+            id: 'other',
+            type: 'window',
+            parentId: ROOT_ID,
+            children: [],
+            chromeWindowId: null,
+            createdAt: 0,
+            listId: MAIN_LIST,
+          },
+        ] as TreeNode[],
+        1,
+        [{ id: MAIN_LIST, name: 'Main' }],
+      ),
+      sealed: [{ listId: listId('diary'), data: await seal(key, JSON.stringify(content)) }],
+    };
+    // As read from the file.
+    return { code, backup: parseBackup(JSON.stringify(backup)) };
+  };
+
+  it('a private list sealed in format 1 refuses the whole file with a clear message; nothing changes', async () => {
+    const t = await setup();
+    await t.commit.inQueue((tree) => {
+      tree.insert(
+        { id: 'mine', type: 'window', chromeWindowId: null, createdAt: 0, listId: MAIN_LIST },
+        ROOT_ID,
+      );
+    });
+    const before = JSON.stringify([...t.state.sync.tree.all()]);
+    // Format 1: sealed without a context, as before 0.41.
+    const { code, backup } = await file((key, text) => sealText(key, text));
+    for (const replace of [false, true]) {
+      const done = await t.commit.inQueueAsync(() =>
+        t.actions.addFromBackup(() => backup, 'keep', [code], { replace }),
+      );
+      expect(done).toBe(false);
+    }
+    expect(JSON.stringify([...t.state.sync.tree.all()])).toBe(before);
+    const notices = t.views.flatMap((m) => (m.type === 'notice' ? [m.message] : []));
+    expect(notices).toEqual([i18n.background.oldBackup, i18n.background.oldBackup]);
+    // The import dialog says the same when it opens the file.
+    await expect(t.actions.unsealForImport(backup, [code])).rejects.toThrow(
+      i18n.background.oldBackup,
+    );
+    // With a key that does not fit, it cannot tell: the list stays locked, as ever.
+    const other = (await generateKey()).code;
+    expect((await t.actions.unsealForImport(backup, [other])).locked).toBe(1);
+  });
+
+  it('one as 0.48.12 writes it (format 2, bound to the list) restores', async () => {
+    const t = await setup();
+    const { code, backup } = await file((key, text) => sealText(key, text, 'backup|diary'));
+    const done = await t.commit.inQueueAsync(() =>
+      t.actions.addFromBackup(() => backup, 'keep', [code]),
+    );
+    expect(done).toBe(true);
+    expect(t.state.sync.tree.root.children).toHaveLength(2);
+    expect(t.listsCtl.lists.find((l) => l.id === 'diary')?.private).toBe(true);
   });
 });

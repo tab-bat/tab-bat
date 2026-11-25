@@ -4,7 +4,7 @@
  * the next tab of a window that works through its tabs, imports. Each runs as a task in the
  * queue (or within one); the tree changes it makes are saved by the queue.
  */
-import { keyForPassphrase, openSealedList } from '../lists/sealed-backup';
+import { isOldBackup, keyForPassphrase, openSealedList } from '../lists/sealed-backup';
 import { type Task, type Undoable } from './commit';
 import { nextTab } from '../tree/next-tab';
 import { codeFromBytes, exportRaw, generateKey, keyFromCode } from '../sync/format';
@@ -1698,6 +1698,7 @@ export function createBrowserActions(bg: Background) {
    * this device; a list sealed with a passphrase (taken along when leaving it) with one of
    * the codes as its passphrase. Those nothing opens stay out (`locked`). A list taken
    * along by passphrase or in the clear becomes a new private list with a key of its own.
+   * A list sealed before 0.41 that a key fits refuses the whole backup (`isOldBackup`).
    */
   async function openPrivateLists(
     data: BackupData,
@@ -1719,8 +1720,10 @@ export function createBrowserActions(bg: Background) {
             keys.set(listId, (await generateKey()).key);
             opened = true;
             break;
-          } catch {
-            // ignore: not this passphrase; a list none opens counts as locked below.
+          } catch (error) {
+            // A backup too old to read is said as a whole, before anything changes.
+            if (isOldBackup(error)) throw error;
+            // Otherwise not this passphrase; a list none opens counts as locked below.
           }
         }
         if (!opened) locked++;
@@ -1734,8 +1737,9 @@ export function createBrowserActions(bg: Background) {
           keys.set(listId, key);
           opened = true;
           break;
-        } catch {
-          // ignore: not this key; a list none opens counts as locked below.
+        } catch (error) {
+          if (isOldBackup(error)) throw error;
+          // Otherwise not this key; a list none opens counts as locked below.
         }
       }
       if (!opened) locked++;

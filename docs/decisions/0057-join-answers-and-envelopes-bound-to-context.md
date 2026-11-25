@@ -1,6 +1,6 @@
 # 0057. Join answers and backup envelopes are bound to their context too
 
-Status: accepted; extends [0019](0019-ciphertexts-bound-to-context.md) and [0022](0022-joining-with-comparison-code.md)
+Status: accepted; extends [0019](0019-ciphertexts-bound-to-context.md) and [0022](0022-joining-with-comparison-code.md); version 1 envelopes are no longer read since [0072](0072-nothing-before-0-48-12-is-read.md)
 
 ## Context
 
@@ -10,10 +10,10 @@ Status: accepted; extends [0019](0019-ciphertexts-bound-to-context.md) and [0022
 
 - A join's answer key comes from HKDF-SHA-256 over the ECDH output, with the join's context (the text its comparison code is made from) in `info`; the same context is the answer's additional data. Such an answer says `v: 2`.
 - A request of this version says `seal: 2`. A device with the key answers a request without it as older versions did, and the new device opens an answer without `v` as before: joins between an older and a newer version keep working. An old answer is still bound to the join's own key pairs, which are made new for every join.
-- An encrypted envelope binds its outside fields (kind, the writing device with its name, browser and version, the time) as additional data; envelope version 2. Version 1 envelopes stay readable.
+- An encrypted envelope binds its outside fields (kind, the writing device with its name, browser and version, the time) as additional data; envelope version 2. Version 1 envelopes are refused as made by a Tab-Bat older than 0.48.12 ([0072](0072-nothing-before-0-48-12-is-read.md)).
 - Not bound, on purpose: the key check (older devices read it to tell whether their key fits; binding it would make them see a wrong key) and the access block of a settings file (its key is made from a password with a fresh salt for that file alone, so there is nothing to swap it with).
 
 ## Consequences
 
-- An older version cannot read a version 2 envelope; nothing reads envelopes from a storage location today, and a restore that starts doing so reads both.
+- An older version cannot read a version 2 envelope; nothing reads envelopes from a storage location today, and a restore that starts doing so reads version 2 only.
 - Keys for an offer that an older version made and stored before an update cannot derive bits; an answer made with them is made as the older version made it.
