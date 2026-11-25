@@ -17,7 +17,7 @@
  *   deletes entries, also in a list of its own that is not shared;
  * - packs reach the other devices late, twice and out of order: through a folder that a sync
  *   program copies between the devices, and through a shared place (`dav`) that fails for a
- *   while;
+ *   while, and for a while refuses snapshots only (full, or too large for it);
  * - a device is removed during the run, and one comes back with an old copy of itself;
  * - the users go on editing while a round awaits a place: a read resolves only after the next
  *   scheduled edit.
@@ -671,6 +671,8 @@ class FolderCopy extends MemoryStore {
 export class SharedPlace extends MemoryStore {
   /** Down until this step. */
   downUntil = -1;
+  /** Refusing snapshots (as too large) until this step. */
+  fullUntil = -1;
   constructor(private readonly world: World) {
     super();
   }
@@ -696,6 +698,9 @@ export class SharedPlace extends MemoryStore {
   }
   override async put(path: string, text: string) {
     this.check();
+    if (this.world.step < this.fullUntil && path.includes('/snapshots/')) {
+      throw new Error('507 Insufficient Storage');
+    }
     this.world.wrote(path, text);
     return super.put(path, text);
   }
@@ -763,12 +768,14 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
   let saved: unknown;
   const settleOne = async (device: Device) => {
     // Its last round with every place there, so that what it made is out.
-    const down = world.dav.downUntil;
+    const { downUntil, fullUntil } = world.dav;
     world.dav.downUntil = -1;
+    world.dav.fullUntil = -1;
     world.interleave = false;
     await world.round(device);
     world.interleave = true;
-    world.dav.downUntil = down;
+    world.dav.downUntil = downUntil;
+    world.dav.fullUntil = fullUntil;
   };
 
   for (world.step = 0; world.step < steps; world.step++) {
@@ -776,6 +783,10 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
     if (layer.places && !world.dav.down && rng.chance(0.05)) {
       world.dav.downUntil = world.step + 1 + rng.int(8);
       world.trace.push(`dav down until step ${world.dav.downUntil}`);
+    }
+    if (layer.places && world.step >= world.dav.fullUntil && rng.chance(0.05)) {
+      world.dav.fullUntil = world.step + 1 + rng.int(8);
+      world.trace.push(`dav refuses snapshots until step ${world.dav.fullUntil}`);
     }
     const old = devices.get(COMES_BACK_OLD);
     if (world.step === saveAt && old?.save) {
@@ -820,6 +831,7 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
   world.settling = true;
   world.interleave = false;
   world.dav.downUntil = -1;
+  world.dav.fullUntil = -1;
   const all = async () => {
     for (const device of live()) {
       world.folder.deliver(true);
