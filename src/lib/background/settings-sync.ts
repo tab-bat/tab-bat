@@ -14,6 +14,7 @@ import {
   portableKeys,
   reconcileSettings,
   syncedKey,
+  withNewer,
   type PortableGroup,
   type PortableKey,
   type SyncedSetting,
@@ -73,28 +74,38 @@ export async function syncSettingsFile(
   const config = await settingsSyncConfig.getValue();
   if (!config.own) return;
   const keys = portableKeys(config.groups);
-  const text = await store.get(path);
-  let remote: Record<string, SyncedSetting> = {};
-  if (text) {
-    try {
-      const parsed: unknown = JSON.parse(await openText(key, text, { context: 'settings' }));
-      // An object of settings; each value is checked when it is taken in.
-      if (!isRecord(parsed)) return;
-      remote = parsed as Record<string, SyncedSetting>;
-    } catch {
-      // ignore: another key or a newer Tab-Bat: leave the file alone.
-      return;
-    }
-  }
+  const remote = await readSettingsFile(store, path, key);
+  if (remote === undefined) return;
   const local = await browser.storage.local.get(keys);
   const times = { ...(await settingsTimes.getValue()) };
   const { toLocal, toSync } = reconcileSettings(keys, local, times, remote);
   await applyIncomingSettings(toLocal);
-  if (Object.keys(toSync).length > 0) {
-    await store.put(
-      path,
-      await sealText(key, JSON.stringify({ ...remote, ...toSync }), 'settings'),
-    );
+  if (Object.keys(toSync).length === 0) return;
+  // Read again right before writing: what another device wrote meanwhile stays, and a
+  // setting changed there later than here is not written over.
+  const now = await readSettingsFile(store, path, key);
+  if (now === undefined) return;
+  await store.put(path, await sealText(key, JSON.stringify(withNewer(now, toSync)), 'settings'));
+}
+
+/**
+ * The settings file opened: undefined if it is to be left alone (another key, a newer
+ * Tab-Bat), empty if there is none yet.
+ */
+async function readSettingsFile(
+  store: SyncStore,
+  path: string,
+  key: CryptoKey | undefined,
+): Promise<Record<string, SyncedSetting> | undefined> {
+  const text = await store.get(path);
+  if (!text) return {};
+  try {
+    const parsed: unknown = JSON.parse(await openText(key, text, { context: 'settings' }));
+    // An object of settings; each value is checked when it is taken in.
+    return isRecord(parsed) ? (parsed as Record<string, SyncedSetting>) : undefined;
+  } catch {
+    // ignore: another key or a newer Tab-Bat: leave the file alone.
+    return undefined;
   }
 }
 

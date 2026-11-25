@@ -28,7 +28,6 @@ import {
 import { accessKeeper, neededOrigins } from '../permissions';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
-  listDeletionAsksSetting,
   arrangeTabStripSetting,
   backupIntervalSetting,
   backupsKeptSetting,
@@ -627,15 +626,17 @@ export function startTracker(): void {
       // Deleting safely: a list with open windows here is in use.
       hasOpen: (id) => topLevelIn(state.sync.tree.map, id).some((w) => state.sync.tree.hasOpen(w)),
       onDeletionAsks: (asks) => {
-        void listDeletionAsksSetting.getValue().then(async (before) => {
-          if (JSON.stringify(before) === JSON.stringify(asks)) return;
-          await listDeletionAsksSetting.setValue(asks);
-          for (const ask of asks) {
-            if (before.some((b) => b.listId === ask.listId)) continue;
-            log('list-deletion-asked', { list: ask.listId });
-            notify(t.background.listDeletionAsk(listsCtl.listName(ask.listId), ask.deletedBy));
-          }
-        });
+        void listsCtl.takeDeletionAsks(asks).then(
+          (added) => {
+            for (const ask of added) {
+              log('list-deletion-asked', { list: ask.listId });
+              notify(t.background.listDeletionAsk(listsCtl.listName(ask.listId), ask.deletedBy));
+            }
+          },
+          // Not stored: the next round finds the asks again.
+          (error: unknown) =>
+            log('deletion-asks-error', { message: error instanceof Error ? error.name : 'error' }),
+        );
       },
       onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
       onSharedId: () => {

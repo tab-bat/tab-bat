@@ -7,7 +7,7 @@
  */
 import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
 import { checkPortable } from './portable-values';
-import { isRecord, isStamp } from './guards';
+import { isRecord, isStamp, own, setOwn } from './guards';
 import type { SyncSettings, SyncTarget } from './settings';
 
 /** The settings that may travel, by the section of the settings page they belong to. */
@@ -310,6 +310,22 @@ export async function fromSetupCode(code: string): Promise<SettingsFile> {
 export interface SyncedSetting {
   v: unknown;
   t: number;
+}
+
+/**
+ * The settings of a synced copy with those of `changes` that are not older than the copy's
+ * own: a setting changed elsewhere later stays as it is there.
+ */
+export function withNewer(
+  copy: Record<string, SyncedSetting>,
+  changes: Record<string, SyncedSetting>,
+): Record<string, SyncedSetting> {
+  const next = { ...copy };
+  for (const [key, entry] of Object.entries(changes)) {
+    const there = own(copy, key);
+    if (there === undefined || !(there.t > entry.t)) setOwn(next, key, entry);
+  }
+  return next;
 }
 
 /** The browser-sync key of a setting (the sync area holds nothing else of Tab-Bat). */

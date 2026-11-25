@@ -391,6 +391,23 @@ describe('lists controller: the lists written only by the background', () => {
     expect(await listDeletionAsksSetting.getValue()).toEqual([]);
   });
 
+  it('a deletion ask decided while the round ran is not asked again by it', async () => {
+    const t = await setup(two);
+    const deletedAt = 5;
+    const ask = { listId: listId('other'), deletedAt };
+    await listDeletionAsksSetting.setValue([ask]);
+    // The round found the ask; meanwhile the user keeps the list for all devices.
+    await t.ctl.handleMessage({ type: 'lists-keep-deleted', listId: listId('other') });
+    expect(await t.ctl.takeDeletionAsks([ask])).toEqual([]);
+    expect(await listDeletionAsksSetting.getValue()).toEqual([]);
+    // A list deleted elsewhere that is new: stored and given back to tell the user.
+    const fresh = { listId: MAIN_LIST, deletedAt: 1 };
+    expect(await t.ctl.takeDeletionAsks([ask, fresh])).toEqual([fresh]);
+    expect(await t.ctl.takeDeletionAsks([fresh])).toEqual([]);
+    expect(await listDeletionAsksSetting.getValue()).toEqual([fresh]);
+    await listDeletionAsksSetting.setValue([]);
+  });
+
   it('a list given another id keeps its status under the new one', async () => {
     const t = await setup(two);
     t.values.status = { [listId('other')]: 'passive' };
@@ -469,6 +486,44 @@ describe('lists controller: changes made on the lists as they are, not as read b
       ['other', 10],
       ['arrived', 50],
     ]);
+  });
+});
+
+describe('lists controller: the lists as the storage reports them', () => {
+  const two: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50, updatedAt: 1 },
+    { id: listId('other'), name: 'Other', archiveSize: 50, updatedAt: 1 },
+  ];
+  const rename = (name: string) => (now: ListInfo[]) =>
+    now.map((l) => (l.id === 'other' ? { ...l, name, updatedAt: 2 } : l));
+
+  it('a report of an older value written here does not bring it back over a newer one', async () => {
+    const t = await setup(two);
+    t.values.reportLists = false;
+    await t.ctl.editLists(rename('First'));
+    const first = structuredClone(t.values.lists);
+    await t.ctl.editLists(rename('Second'));
+    const second = structuredClone(t.values.lists);
+    // The storage reports both, late: the first one must not count as now.
+    t.ctl.listsChanged(first);
+    expect(t.ctl.lists.find((l) => l.id === 'other')?.name).toBe('Second');
+    t.ctl.listsChanged(second);
+    expect(t.ctl.lists.find((l) => l.id === 'other')?.name).toBe('Second');
+  });
+
+  it('a value written elsewhere is taken, also one like an older value written here', async () => {
+    const t = await setup(two);
+    t.values.reportLists = false;
+    await t.ctl.editLists(rename('First'));
+    const first = structuredClone(t.values.lists);
+    t.ctl.listsChanged(first);
+    // The settings page or another tool writes something else.
+    const outside = rename('Outside')(t.values.lists);
+    t.ctl.listsChanged(outside);
+    expect(t.ctl.lists.find((l) => l.id === 'other')?.name).toBe('Outside');
+    // ... and later the first name again: its own write was reported long ago.
+    t.ctl.listsChanged(first);
+    expect(t.ctl.lists.find((l) => l.id === 'other')?.name).toBe('First');
   });
 });
 

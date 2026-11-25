@@ -7,7 +7,7 @@
 import { createBackup, type BackupData } from '../backup';
 import { t } from '../i18n';
 import { planImportLists } from '../lists/import-lists';
-import { keptAfter } from '../lists/registry';
+import { asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
@@ -91,6 +91,9 @@ export interface ListSettings {
 }
 
 /** The lists in the extension's settings. */
+/** How many values of the lists written here wait for their report at most. */
+const WRITTEN_KEPT = 20;
+
 export const listSettings: ListSettings = {
   lists: () => listsSetting.getValue(),
   editLists: async (change) => {
@@ -168,6 +171,11 @@ export class ListsController {
    * yet: gone here, and left out of every write of the lists (see `finishDeletion`).
    */
   private readonly deleting = new Set<ListId>();
+  /**
+   * The values of the lists this background wrote and the storage has not reported back yet,
+   * oldest first: a report of an older one comes after a newer one is in `lists` already.
+   */
+  private readonly written: string[] = [];
 
   private readonly settings: ListSettings;
   private readonly keys: NonNullable<ListsDeps['keys']>;
@@ -294,6 +302,20 @@ export class ListsController {
       !this.parked.has(id)
       ? id
       : PRIVATE_LIST;
+  }
+
+  /**
+   * The lists deleted elsewhere that a round found still in use here, stored as the questions
+   * to the user: on the asks and lists as they are now, so that a decision made while the
+   * round ran is not asked again. Gives the asks that are new.
+   */
+  async takeDeletionAsks(found: readonly DeletionAsk[]): Promise<DeletionAsk[]> {
+    let before: readonly DeletionAsk[] = [];
+    const next = await editValue(listDeletionAsksSetting, (now) => {
+      before = now;
+      return asksStill(found, this.lists, now);
+    });
+    return next.filter((ask) => !before.some((b) => b.listId === ask.listId));
   }
 
   /** A list deleted elsewhere was decided on: the question goes. */
@@ -742,7 +764,11 @@ export class ListsController {
     const before = this.lists;
     const after = edit(before);
     this.lists = after;
-    await this.settings.editLists(edit);
+    await this.settings.editLists((now) => {
+      const next = edit(now);
+      if (next !== now) this.noteWritten(JSON.stringify(next));
+      return next;
+    });
     return { before, after };
   }
 
@@ -807,8 +833,23 @@ export class ListsController {
     await this.settings.setRekeyed(rest);
   }
 
+  /** A value of the lists written to the storage, to tell its report from another's write. */
+  private noteWritten(text: string): void {
+    this.written.push(text);
+    // Reports that never come (the storage did not change after all) do not pile up.
+    if (this.written.length > WRITTEN_KEPT) this.written.shift();
+  }
+
   /** The lists changed in the settings (renamed, archive size) or by the background. */
   listsChanged(changed: ListInfo[]): void {
+    // A value this background wrote: if a newer one followed it, the lists here are newer
+    // already, and taking it would bring back the older one for a moment.
+    const at = this.written.indexOf(JSON.stringify(changed));
+    if (at >= 0) {
+      const older = at < this.written.length - 1;
+      this.written.splice(0, at + 1);
+      if (older) return;
+    }
     // A list being deleted stays gone, even if a value with it is reported.
     const value = withoutReserved(changed).filter((list) => !this.deleting.has(list.id));
     // Changed from outside the background (an older settings page, another tool): out to
