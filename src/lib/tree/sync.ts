@@ -519,6 +519,9 @@ export class TreeSync {
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
     // window became a saved or archived one. Such windows are matched by all their tabs.
+    // Never a private window: the browser does not restore those, so one open now was open
+    // before (an extension update), and a saved window of a list that opens privately whose
+    // tabs it shares by half would take in its other tabs, stored in that list from then on.
     const saved = this.tree
       .childrenOf(ROOT_ID)
       .filter((n): n is WindowNode => n.type === 'window' && !used.nodes.has(n.id))
@@ -527,7 +530,11 @@ export class TreeSync {
         windowNodeId: n.id,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
-    this.matchRestoredWindows(windows, saved, used);
+    this.matchRestoredWindows(
+      windows.filter((w) => !w.incognito),
+      saved,
+      used,
+    );
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);
   }

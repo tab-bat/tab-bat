@@ -1760,6 +1760,45 @@ describe('a private list that opens privately', () => {
     });
     expect((sync.tree.get(node.id) as WindowNode).chromeWindowId).toBe(2);
   });
+
+  it('after an extension update, a private window is not linked to a saved window of it', () => {
+    const sync = new TreeSync(Tree.empty(), opts);
+    sync.tree.insert(
+      { id: 'saved', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('diary') },
+      ROOT_ID,
+    );
+    for (const n of [1, 2]) {
+      sync.tree.insert(
+        {
+          id: `s${n}`,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${n}`,
+          title: `${n}`,
+          pinned: false,
+          active: false,
+        },
+        'saved',
+      );
+    }
+    // The session's memory is empty: a new session, with a private window of the private
+    // windows open that shares half of its tabs with the saved one.
+    sync.reconcile(
+      [
+        {
+          ...win(7, [70, 71]),
+          incognito: true,
+          tabs: [
+            tab(70, 7, { url: 'https://example.com/1' }),
+            tab(71, 7, { url: 'https://else.example' }),
+          ],
+        },
+      ],
+      { newSession: true },
+    );
+    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
+    expect(sync.tree.childrenOf('saved').map((n) => n.id)).toEqual(['s1', 's2']);
+  });
 });
 
 describe('the archive keeps no empty windows', () => {
