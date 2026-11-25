@@ -146,11 +146,25 @@ class Refused extends Error {
   }
 }
 
+/** The HTTP server, and how to stop it with its live connections. */
+export interface TabBatServer extends Server {
+  /**
+   * Stops: no new connections, the live ones are told (1001) and closed, idle ones at once,
+   * and what is still running is cut after `graceMs`. Resolves when nothing is left, so that
+   * the store can be closed then. `server.close()` alone would wait for the WebSockets, which
+   * end only when it has closed.
+   */
+  shutdown(graceMs?: number): Promise<void>;
+}
+
+/** How long a stop waits for requests still running. */
+const STOP_GRACE_MS = 2_000;
+
 export function createTabBatServer(
   store: Store,
   token: string,
   options: ServerOptions = {},
-): Server {
+): TabBatServer {
   const listeners = new Map<string, Set<WebSocket>>();
 
   const allowed = (given: unknown): boolean => {
@@ -418,6 +432,23 @@ export function createTabBatServer(
     live.close();
   });
 
+  let stopping: Promise<void> | undefined;
+  const shutdown = (graceMs = STOP_GRACE_MS) =>
+    (stopping ??= new Promise<void>((done) => {
+      clearInterval(ping);
+      const cut = setTimeout(() => {
+        for (const ws of live.clients) ws.terminate();
+        server.closeAllConnections();
+      }, graceMs);
+      server.close(() => {
+        clearTimeout(cut);
+        done();
+      });
+      // Going away: the devices connect again when the server is back.
+      for (const ws of live.clients) ws.close(1001, 'stopping');
+      server.closeIdleConnections();
+    }));
+
   function tell(room: string, last: number, file = false) {
     const message = JSON.stringify(file ? { room, last, file: true } : { room, last });
     for (const ws of listeners.get(room) ?? []) ws.send(message);
@@ -443,7 +474,7 @@ export function createTabBatServer(
     return { member, events };
   }
 
-  return server;
+  return Object.assign(server, { shutdown });
 }
 
 /** The address of a request, or nothing if it is none (`//`, `http://[`). */

@@ -34,16 +34,32 @@ try {
 const server = createTabBatServer(store, token, {
   ...(maxDataBytes === undefined ? {} : { maxDataBytes }),
 });
-server.listen(port, () =>
-  console.log(`Tab-Bat server ${VERSION} on port ${port}, data in ${file}`),
-);
+// Not listening is the end: a process without its port would run on, unseen, and a
+// supervisor (`restart: unless-stopped`) would never start it again.
+server.on('error', (error: NodeJS.ErrnoException) => {
+  // Once listening, an error of the socket (too many open files) is written down only.
+  if (server.listening) return void console.error('Server:', error.message);
+  console.error(
+    error.code === 'EADDRINUSE'
+      ? `Port ${port} is in use: another server, or a second start of this one.`
+      : `Cannot listen on port ${port}: ${error.message}`,
+  );
+  store.close();
+  process.exit(1);
+});
+server.listen(port, () => {
+  const address = server.address();
+  const at = address && typeof address === 'object' ? address.port : port;
+  console.log(`Tab-Bat server ${VERSION} on port ${at}, data in ${file}`);
+});
 
-// A safety net: what was not caught is written down, the server goes on.
+// A safety net: what was not caught is written down, the server goes on. Requests and
+// sockets catch their own errors; ending here would let one bad request stop the server.
 process.on('uncaughtException', (error) => console.error('Unexpected error:', error));
 process.on('unhandledRejection', (error) => console.error('Unexpected error:', error));
 
 const stop = () => {
-  server.close(() => {
+  void server.shutdown().then(() => {
     store.close();
     process.exit(0);
   });
