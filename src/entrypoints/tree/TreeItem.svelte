@@ -636,7 +636,7 @@
                             ? t.treeItem.openRemainingTabsAndFocus
                             : t.treeItem.bringWindowToFront
                       }`}
-          tabindex={client.focusId === id ? 0 : -1}
+          tabindex={client.tabStopId === id ? 0 : -1}
           aria-level={level}
           aria-selected={selected}
           aria-expanded={collapsible ? !node.collapsed : undefined}

@@ -109,6 +109,7 @@ Rule 2, and the browser item of the checklist (9).
 - **Firefox rejects `chrome://newtab`.** Map new-tab pages to each browser's own.
 - **Setting a window's size and position separately** with mixed screen scaling stretched windows across screens. Set state and bounds in one call.
 - **Global shortcuts swallowing keys.** Tree shortcuts caught Enter on buttons and Tab never left the tree. Ignore shortcuts while a button, select, link or menu has focus.
+- **A roving tabindex with no tab stop.** Only the focused row had `tabindex=0`, and no row was focused before the first click: Tab went past the whole tree. Exactly one row is always a tab stop (`tabStopRow`). (test: `tests/browser/keyboard.test.mjs`, `src/lib/tree/selection.test.ts`)
 - **A startup race in the view.** The active tab was reported before the view had its node, which showed "no active tab known". Requests to show something remember the target and apply it after the next update; only explicit requests report "not found".
 
 ## Tests and code

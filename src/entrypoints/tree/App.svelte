@@ -512,7 +512,13 @@
       hidden={shownCount === 0}
       onfocusin={(event) => {
         // Came by keyboard (Tab): the focus shows at once, not only after an arrow key.
-        if ((event.target as HTMLElement).matches(':focus-visible')) client.showFocus = true;
+        const target = event.target as HTMLElement;
+        if (target.matches(':focus-visible')) client.showFocus = true;
+        // The row Tab reached becomes the keyboard's row, so that the keys act on it.
+        const rowId = target.matches('.main')
+          ? target.closest<HTMLElement>('.row')?.dataset.id
+          : undefined;
+        if (rowId !== undefined && client.focusId !== rowId) client.focusId = rowId;
       }}
     >
       {#if client.showListHeads && !client.panel}
