@@ -83,9 +83,10 @@ describe('hardening', () => {
   });
 
   it('health tells the version and what the server can do', async () => {
-    const { limits, ...body } = await (await fetch(`${base}/v1/health`)).json();
+    const { limits, release, ...body } = await (await fetch(`${base}/v1/health`)).json();
     assert.deepEqual(body, { ok: true, version: VERSION, features: FEATURES });
     assert.equal(typeof limits, 'object');
+    assert.equal(typeof release, 'string');
     assert.ok(FEATURES.includes('prune') && FEATURES.includes('auth-message'));
   });
 
@@ -388,6 +389,7 @@ describe('hardening', () => {
         env: {
           token: TOKEN,
           port: 8787,
+          host: '127.0.0.1',
           file: './data/tab-bat.sqlite',
           maxFileBytes: 4 * 1024 * 1024,
           maxBodyBytes: 8 * 1024 * 1024,
@@ -399,6 +401,7 @@ describe('hardening', () => {
         env: {
           token: TOKEN,
           port: 9000,
+          host: '127.0.0.1',
           file: '/d/x.sqlite',
           maxFileBytes: 4 * 1024 * 1024,
           maxBodyBytes: 8 * 1024 * 1024,

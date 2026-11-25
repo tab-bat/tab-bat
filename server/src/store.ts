@@ -291,6 +291,22 @@ export class Store {
     return Number(this.db.prepare('DELETE FROM events WHERE room = ?').run(room).changes);
   }
 
+  /**
+   * A copy of the database in a new file, consistent while the server writes (`VACUUM INTO`):
+   * copying the file alone would miss what is still in its `-wal` file. The copy gets an id of
+   * its own: put back in place, its positions are behind what the devices have read, and by
+   * the new id they know to read from the start.
+   */
+  backup(file: string): void {
+    this.db.prepare('VACUUM INTO ?').run(file);
+    const copy = new DatabaseSync(file);
+    try {
+      copy.prepare("UPDATE meta SET value = ? WHERE name = 'id'").run(randomUUID());
+    } finally {
+      copy.close();
+    }
+  }
+
   /** Gives the space of deleted data back to the disk. */
   compact(): void {
     this.db.exec('VACUUM');

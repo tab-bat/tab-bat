@@ -7,6 +7,8 @@
 export interface ServerEnv {
   token: string;
   port: number;
+  /** The address it listens on: this computer only, unless set (the Docker image: all). */
+  host: string;
   file: string;
   /** Above this size of the data, writing is refused; none if not set. */
   maxDataBytes?: number;
@@ -82,6 +84,7 @@ export function readEnv(
     env: {
       token,
       port,
+      host: env.HOST?.trim() || '127.0.0.1',
       file: env.DATA || './data/tab-bat.sqlite',
       maxFileBytes,
       maxBodyBytes,

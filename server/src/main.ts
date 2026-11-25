@@ -4,6 +4,7 @@
  *   TAB_BAT_TOKEN   the access token the installations enter (required, at least 16 characters,
  *                   not just a few different ones)
  *   PORT            where it listens (default 8787)
+ *   HOST            the address it listens on (default 127.0.0.1; the Docker image: 0.0.0.0)
  *   DATA            the SQLite file (default ./data/tab-bat.sqlite)
  *   MAX_DATA_MB     optional: above this size of the data in use, writing is refused (507)
  *   MAX_FILE_MB     one file or event at most (default 4)
@@ -14,7 +15,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { readEnv } from './env.ts';
-import { createTabBatServer, VERSION } from './server.ts';
+import { createTabBatServer, RELEASE, VERSION } from './server.ts';
 import { Store, StoreError } from './store.ts';
 
 const settings = readEnv(process.env);
@@ -22,7 +23,7 @@ if (!settings.ok) {
   for (const error of settings.errors) console.error(error);
   process.exit(1);
 }
-const { token, port, file, maxDataBytes, maxFileBytes, maxBodyBytes } = settings.env;
+const { token, port, host, file, maxDataBytes, maxFileBytes, maxBodyBytes } = settings.env;
 mkdirSync(dirname(file), { recursive: true });
 
 let store: Store;
@@ -51,10 +52,12 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   store.close();
   process.exit(1);
 });
-server.listen(port, () => {
+server.listen(port, host, () => {
   const address = server.address();
   const at = address && typeof address === 'object' ? address.port : port;
-  console.log(`Tab-Bat server ${VERSION} on port ${at}, data in ${file}`);
+  console.log(
+    `Tab-Bat server ${RELEASE} (protocol ${VERSION}) on ${host} port ${at}, data in ${file}`,
+  );
 });
 
 // A safety net: what was not caught is written down, the server goes on. Requests and

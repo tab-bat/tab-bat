@@ -1,0 +1,173 @@
+/**
+ * Running the server: the address it listens on, answers no cache keeps, the token only as
+ * `Bearer`, a cap on connections without a token, refused tokens in the log, the release in
+ * health, and a backup next to the running server.
+ */
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { WebSocket } from 'ws';
+import { readEnv } from '../src/env.ts';
+import { createTabBatServer, RELEASE, releaseOf } from '../src/server.ts';
+import { Store } from '../src/store.ts';
+
+const TOKEN = 'test-token-0123456789';
+const SERVER = join(import.meta.dirname, '..');
+const dir = () => mkdtempSync(join(tmpdir(), 'tbs-op-'));
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+describe('operation', () => {
+  let base = '';
+  let store: Store;
+  let server: ReturnType<typeof createTabBatServer>;
+  const errors: string[] = [];
+  const log = console.error;
+
+  before(async () => {
+    console.error = (...args: unknown[]) => errors.push(args.map(String).join(' '));
+    store = new Store(join(dir(), 'db.sqlite'));
+    server = createTabBatServer(store, TOKEN, {
+      maxPending: 2,
+      refusedLogMs: 100,
+      authTimeoutMs: 2_000,
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  after(async () => {
+    console.error = log;
+    await server.shutdown();
+    store.close();
+  });
+
+  it('listens on this computer only unless HOST says otherwise', () => {
+    const plain = readEnv({ TAB_BAT_TOKEN: TOKEN });
+    assert.ok(plain.ok && plain.env.host === '127.0.0.1');
+    const all = readEnv({ TAB_BAT_TOKEN: TOKEN, HOST: ' 0.0.0.0 ' });
+    assert.ok(all.ok && all.env.host === '0.0.0.0');
+    assert.match(readFileSync(join(SERVER, 'Dockerfile'), 'utf8'), /HOST=0\.0\.0\.0/);
+  });
+
+  it('health tells the release', async () => {
+    const health = (await (await fetch(`${base}/v1/health`)).json()) as { release: string };
+    const pkg = JSON.parse(readFileSync(join(SERVER, 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    assert.equal(health.release, pkg.version);
+    assert.equal(RELEASE, pkg.version);
+    assert.equal(releaseOf({ version: 3 }), 'unknown');
+    assert.equal(releaseOf(null), 'unknown');
+    assert.equal(releaseOf('1.0.0'), 'unknown');
+  });
+
+  it('no answer may be kept by a cache', async () => {
+    store.put('lists/c/meta.json', 'M');
+    for (const [path, token] of [
+      ['/v1/health', ''],
+      ['/v1/files/lists/c/meta.json', TOKEN],
+      ['/v1/list/lists', TOKEN],
+      ['/v1/files/lists/c/meta.json', ''],
+    ] as const) {
+      const answer = await fetch(base + path, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      await answer.arrayBuffer();
+      assert.equal(answer.headers.get('cache-control'), 'no-store', path);
+    }
+  });
+
+  it('takes the token as `Bearer <token>` only', async () => {
+    for (const header of [TOKEN, `bearer ${TOKEN}`, `Bearer  ${TOKEN}`, `Basic ${TOKEN}`]) {
+      const answer = await fetch(`${base}/v1/list`, { headers: { Authorization: header } });
+      assert.equal(answer.status, 401, header);
+    }
+    const right = await fetch(`${base}/v1/list`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    assert.equal(right.status, 200);
+  });
+
+  it('writes refused tokens to the log, counted, once per time', async () => {
+    await pause(150);
+    errors.length = 0;
+    for (let i = 0; i < 3; i++) {
+      await (await fetch(`${base}/v1/list`, { headers: { Authorization: 'Bearer wrong' } })).text();
+    }
+    const ws = new WebSocket(`${base.replace('http', 'ws')}/v1/live`);
+    ws.on('error', () => undefined);
+    await new Promise((done) => ws.on('open', done));
+    ws.send(JSON.stringify({ token: 'wrong', rooms: [] }));
+    await new Promise((done) => ws.on('close', done));
+    assert.deepEqual(errors, []);
+    await pause(200);
+    assert.deepEqual(errors, ['Refused 4 request(s) without the right token.']);
+  });
+
+  it('turns away connections beyond the cap of those without a token', async () => {
+    const open = (): Promise<{ ws: WebSocket; opened: boolean }> =>
+      new Promise((done) => {
+        const ws = new WebSocket(`${base.replace('http', 'ws')}/v1/live`);
+        ws.on('error', () => done({ ws, opened: false }));
+        ws.on('open', () => done({ ws, opened: true }));
+      });
+    const first = await open();
+    const second = await open();
+    assert.ok(first.opened && second.opened);
+    const third = await open();
+    assert.equal(third.opened, false, 'a third without its token is refused');
+    // One sends its token: room for another.
+    first.ws.send(JSON.stringify({ token: TOKEN, rooms: [] }));
+    await pause(50);
+    const fourth = await open();
+    assert.equal(fourth.opened, true);
+    // One that leaves without a token frees its place, too.
+    const left = new Promise((done) => second.ws.on('close', done));
+    second.ws.close();
+    await left;
+    await pause(50);
+    const fifth = await open();
+    assert.equal(fifth.opened, true);
+    for (const each of [first, second, third, fourth, fifth]) each.ws.terminate();
+    await pause(50);
+  });
+});
+
+describe('backup on the command line', () => {
+  it('copies the data to a new file while the store is open, and never over a file', () => {
+    const folder = dir();
+    const file = join(folder, 'db.sqlite');
+    const store = new Store(file);
+    try {
+      store.addEvents('l1', 'a', [{ seq: 1, data: 'x' }]);
+      store.put('lists/l1/meta.json', 'M');
+      const target = join(folder, 'copy.sqlite');
+      const run = spawnSync(process.execPath, ['src/cli.ts', 'backup', target], {
+        env: { ...process.env, DATA: file },
+        cwd: SERVER,
+        encoding: 'utf8',
+      });
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /Backed up/);
+      const copy = new Store(target);
+      assert.equal(copy.lastSeq('l1', 'a'), 1);
+      assert.equal(copy.get('lists/l1/meta.json')?.data, 'M');
+      assert.notEqual(copy.id, store.id, 'put back, the copy is another database');
+      copy.close();
+
+      const taken = join(folder, 'taken.sqlite');
+      writeFileSync(taken, 'older');
+      const again = spawnSync(process.execPath, ['src/cli.ts', 'backup', taken], {
+        env: { ...process.env, DATA: file },
+        cwd: SERVER,
+        encoding: 'utf8',
+      });
+      assert.equal(again.status, 1);
+      assert.match(again.stderr, /exists already/);
+      assert.equal(readFileSync(taken, 'utf8'), 'older');
+    } finally {
+      store.close();
+    }
+  });
+});

@@ -7,7 +7,8 @@ RUN npm ci --omit=dev && mkdir /data && chown node:node /data
 RUN printf '#!/bin/sh\nexec node /app/src/cli.ts "$@"\n' > /usr/local/bin/tab-bat-server \
   && chmod +x /usr/local/bin/tab-bat-server
 COPY src ./src
-ENV PORT=8787 DATA=/data/tab-bat.sqlite NODE_ENV=production
+# All addresses inside the container; which reach it is set by `-p` (see README.md).
+ENV PORT=8787 HOST=0.0.0.0 DATA=/data/tab-bat.sqlite NODE_ENV=production
 VOLUME /data
 EXPOSE 8787
 USER node

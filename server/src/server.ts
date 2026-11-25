@@ -22,11 +22,25 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_BODY_MB, DEFAULT_FILE_MB } from './env.ts';
 import { MAX_SEQ, type Store } from './store.ts';
 
 export const VERSION = '1';
+/** The server's release (its `package.json`), for reports; the protocol is `VERSION`. */
+export const RELEASE = releaseOf(
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')),
+);
+
+/** The version in a `package.json`, if it has one as text. */
+export function releaseOf(pkg: unknown): string {
+  const version: unknown =
+    pkg && typeof pkg === 'object' && Object.hasOwn(pkg, 'version')
+      ? (pkg as { version: unknown }).version
+      : undefined;
+  return typeof version === 'string' ? version : 'unknown';
+}
 /** What this server can do beyond version 1; installations look here. */
 export const FEATURES = ['prune', 'auth-message', 'limits'];
 /** Events in one page; a page also ends past the body limit in bytes of data. */
@@ -40,6 +54,12 @@ const MAX_MESSAGE = 64 * 1024;
 const MAX_ROOMS = 1000;
 const AUTH_TIMEOUT_MS = 5_000;
 const PING_MS = 25_000;
+/** Connections waiting for their token at once; more are turned away (503). */
+const MAX_PENDING = 100;
+/** How long a refused connection has to finish closing before it is cut. */
+const CLOSE_WAIT_MS = 1_000;
+/** How often refused tokens are written to the log, at most. */
+const REFUSED_LOG_MS = 60_000;
 /**
  * Characters of a file path. Tab-Bat's are short (a root, a list id, a file name); the bound
  * keeps a made-up one below SQLite's limit for patterns, which would make a request fail.
@@ -63,7 +83,7 @@ export const ROUTES = [
     path: /^\/v1\/health$/,
     open: true,
     about:
-      'no token; whether it runs, its version, features, limits {file, body, event, batch, pageEvents, pageBytes}',
+      'no token; whether it runs, its version, release, features, limits {file, body, event, batch, pageEvents, pageBytes}',
   },
   { name: 'getFile', method: 'GET', path: FILE, about: 'a file (404 if none)' },
   { name: 'putFile', method: 'PUT', path: FILE, about: 'writes a file (text)' },
@@ -145,6 +165,10 @@ export interface ServerOptions {
   authTimeoutMs?: number;
   /** How often connections are pinged, and closed when they did not answer. */
   pingMs?: number;
+  /** Connections without their token yet, at most (tests make it small). */
+  maxPending?: number;
+  /** How often refused tokens are written to the log, at most. */
+  refusedLogMs?: number;
 }
 
 /** A request the server turns down with a status and a code. */
@@ -198,6 +222,19 @@ export function createTabBatServer(
     return a.length === b.length && timingSafeEqual(a, b);
   };
 
+  // Requests and connections turned away for their token: counted, and written to the log
+  // once a minute at most, so that whoever runs the server sees somebody trying.
+  let refusedCount = 0;
+  let refusedLog: ReturnType<typeof setTimeout> | undefined;
+  const refused = () => {
+    refusedCount++;
+    refusedLog ??= setTimeout(() => {
+      console.error(`Refused ${refusedCount} request(s) without the right token.`);
+      refusedCount = 0;
+      refusedLog = undefined;
+    }, options.refusedLogMs ?? REFUSED_LOG_MS).unref();
+  };
+
   const server = createServer((request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (response.headersSent) return void response.end();
@@ -223,6 +260,8 @@ export function createTabBatServer(
     response.setHeader('Access-Control-Allow-Origin', '*');
     response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     response.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, DELETE, OPTIONS');
+    // List files and events: no proxy or cache keeps a copy, whatever it is set to do.
+    response.setHeader('Cache-Control', 'no-store');
     if (request.method === 'OPTIONS') return void response.writeHead(204).end();
 
     const url = parse(request.url);
@@ -244,8 +283,12 @@ export function createTabBatServer(
     }
 
     if (!found || !('open' in found.route)) {
-      const bearer = request.headers.authorization?.replace(/^Bearer /, '');
-      if (!allowed(bearer)) return send(response, 401, { error: 'token' });
+      // `Bearer <token>`, nothing else: a bare token is not taken either.
+      const bearer = /^Bearer (.+)$/s.exec(request.headers.authorization ?? '')?.[1];
+      if (!allowed(bearer)) {
+        refused();
+        return send(response, 401, { error: 'token' });
+      }
     }
     if (!found) return send(response, 404, { error: 'unknown' });
     return handlers[found.route.name]({ params: found.params, url, request, response });
@@ -260,7 +303,13 @@ export function createTabBatServer(
 
   const handlers: Record<RouteName, (call: Call) => void | Promise<void>> = {
     health: ({ response }) =>
-      send(response, 200, { ok: true, version: VERSION, features: FEATURES, limits }),
+      send(response, 200, {
+        ok: true,
+        version: VERSION,
+        release: RELEASE,
+        features: FEATURES,
+        limits,
+      }),
 
     getFile: ({ params, response }) => {
       const found = store.get(fileOf(params[0]!));
@@ -382,15 +431,35 @@ export function createTabBatServer(
   live.on('error', (error) => console.error('WebSocket:', error.message));
   const alive = new WeakSet<WebSocket>();
 
+  /** Connections that have not sent their token yet: each costs, none is known. */
+  let pending = 0;
+
   server.on('upgrade', (request, socket, head) => {
     socket.on('error', () => socket.destroy());
     const url = parse(request.url);
     if (!url || url.pathname !== LIVE_PATH) return void socket.destroy();
+    if (pending >= (options.maxPending ?? MAX_PENDING)) {
+      // Busy: a device tries again later, as after any lost connection.
+      return void socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+    }
     live.handleUpgrade(request, socket, head, (ws) => connected(ws));
   });
 
   function connected(ws: WebSocket) {
     let authorized = false;
+    pending++;
+    let counted = true;
+    const settled = () => {
+      if (counted) pending--;
+      counted = false;
+    };
+    /** Closes for a missing or wrong token; one that does not finish the closing is cut. */
+    const refuse = () => {
+      settled();
+      refused();
+      ws.close(4401, 'token');
+      setTimeout(() => ws.terminate(), CLOSE_WAIT_MS).unref();
+    };
     // A broken frame, a message too big: \`ws\` closes that connection itself (1002, 1009), the
     // server goes on. Without a listener, the error would end the process.
     ws.on('error', () => undefined);
@@ -398,10 +467,7 @@ export function createTabBatServer(
     ws.on('pong', () => alive.add(ws));
     const rooms = new Set<string>();
     // The first message has to bring the token.
-    const waiting = setTimeout(
-      () => ws.close(4401, 'token'),
-      options.authTimeoutMs ?? AUTH_TIMEOUT_MS,
-    );
+    const waiting = setTimeout(refuse, options.authTimeoutMs ?? AUTH_TIMEOUT_MS);
 
     ws.on('message', (data, binary) => {
       alive.add(ws);
@@ -413,8 +479,12 @@ export function createTabBatServer(
         // ignore: not a message of Tab-Bat: treated as none below.
       }
       if (!authorized) {
-        if (!allowed(message?.token)) return void ws.close(4401, 'token');
+        if (!allowed(message?.token)) {
+          clearTimeout(waiting);
+          return refuse();
+        }
         authorized = true;
+        settled();
         clearTimeout(waiting);
       }
       if (!Array.isArray(message?.rooms)) return;
@@ -431,6 +501,7 @@ export function createTabBatServer(
     });
     ws.on('close', () => {
       clearTimeout(waiting);
+      settled();
       leave();
     });
 

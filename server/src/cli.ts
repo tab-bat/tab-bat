@@ -5,6 +5,7 @@
  *   tab-bat-server delete-list <id>      a list with its events
  *   tab-bat-server delete-device <id>    a device's note and its backups
  *   tab-bat-server compact               gives the space of deleted data back to the disk
+ *   tab-bat-server backup <file>         a copy of the data to a new file, while it runs
  *
  * Deleting asks first; `--yes` skips the question. The data file is DATA, as for the server.
  */
@@ -37,12 +38,15 @@ function usage(): never {
   delete-list <id>      Delete a list with its events
   delete-device <id>    Delete a device's note and backups
   compact               Give the space of deleted data back to the disk
+  backup <file>         Copy the data to a new file (also while the server runs)
 
 Deleting asks first; --yes skips the question. File: DATA (now ${file}).`);
   process.exit(command ? 1 : 0);
 }
 
-if (!['stats', 'delete-list', 'delete-device', 'compact'].includes(command ?? '')) usage();
+if (!['stats', 'delete-list', 'delete-device', 'compact', 'backup'].includes(command ?? '')) {
+  usage();
+}
 // A wrong DATA must not make an empty database and show empty statistics.
 if (!existsSync(file)) {
   console.error(`No file ${file}. DATA points to the server's file.`);
@@ -94,6 +98,18 @@ try {
       const done = deleteDevice(store, id);
       store.compact();
       console.log(`Deleted: device ${id}, ${done.backups} backup files.`);
+      break;
+    }
+    case 'backup': {
+      if (!id) usage();
+      // A copy never replaces a file: an older backup stays as it is.
+      if (existsSync(id)) {
+        console.error(`${id} exists already. Name a new file.`);
+        process.exitCode = 1;
+        break;
+      }
+      store.backup(id);
+      console.log(`Backed up: ${file} to ${id} (${kb(statSync(id).size)}).`);
       break;
     }
     case 'compact': {

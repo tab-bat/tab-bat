@@ -16,8 +16,10 @@ Private lists protect reading, not deleting. Therefore:
 - Only enter the token on your own devices, do not pass it on
 - Use a random token, for example `openssl rand -base64 32` (the server does not start with
   fewer than 16 characters or with too few different ones)
-- Limit the requests per address at the reverse proxy (rate limit), so that nobody can try
-  out the token
+- The random token is the protection: 16 or more random characters cannot be tried out. The
+  server writes to its log, at most once a minute, how many requests it refused for a wrong
+  token, so that you see somebody trying. A rate limit at the reverse proxy adds to it, but
+  plain Caddy (below) has none built in
 
 ## Starting
 
@@ -57,6 +59,10 @@ npm ci --omit=dev
 npm start
 ```
 
+Without Docker the server listens on this computer only (`127.0.0.1`), for the reverse proxy
+on the same machine. `HOST=0.0.0.0` opens it to the network, in plain HTTP: the token would
+then travel unencrypted, so do that only behind a proxy with HTTPS.
+
 `npm start` reads the `.env` by itself (it does not go into the repository). With Docker, the
 same file works like this: `docker run --env-file .env …`.
 
@@ -64,6 +70,7 @@ same file works like this: `docker run --env-file .env …`.
 | --------------- | ----------------------------------------------------------------------- |
 | `TAB_BAT_TOKEN` | Access token that you enter in Tab-Bat (at least 16 characters, random) |
 | `PORT`          | Port, default `8787`                                                    |
+| `HOST`          | Address it listens on, default `127.0.0.1` (Docker image: `0.0.0.0`)    |
 | `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)        |
 | `MAX_DATA_MB`   | Optional: from this much data on, the server accepts nothing more (507) |
 | `MAX_FILE_MB`   | One file (snapshot, backup) or one pack at most, default `4`            |
@@ -97,9 +104,13 @@ does not end up in a proxy's access log.
 ## Backing up
 
 Everything is in one SQLite file (`/data/tab-bat.sqlite`). For a backup while it is running:
-`sqlite3 tab-bat.sqlite ".backup backup.sqlite"`. If the file is damaged, the server does not
-start and says so; then copy the backup in its place. If the server is lost, nothing is lost:
-every installation has the complete tree and uploads it again.
+`docker exec tab-bat tab-bat-server backup /data/backup-2026-01-01.sqlite` (without Docker:
+`npm run admin -- backup <file>`). Copying the `.sqlite` file alone is not enough while the
+server runs: the newest writes are still in the `-wal` file next to it. A backup gets a
+database id of its own, so that devices can tell it from the database they knew once it is put
+back. If the file is damaged, the server does not start and says so; then stop the server and
+copy the backup in its place. If the server is lost, nothing is lost: every installation has
+the complete tree and uploads it again.
 
 ## Administration
 
@@ -111,6 +122,7 @@ docker exec -it tab-bat tab-bat-server stats
 docker exec -it tab-bat tab-bat-server delete-list <id>
 docker exec -it tab-bat tab-bat-server delete-device <id>
 docker exec -it tab-bat tab-bat-server compact
+docker exec -it tab-bat tab-bat-server backup <file>
 ```
 
 - `stats`: lists with events and size, devices with their last write, backups per device
@@ -120,6 +132,8 @@ docker exec -it tab-bat tab-bat-server compact
   content)
 - `compact`: gives the space of deleted data back to the disk (the file only shrinks then;
   `delete-list` and `delete-device` do it by themselves)
+- `backup`: a copy of the data to a new file, also while the server runs (an existing file is
+  never overwritten)
 
 Deleting asks first; `--yes` skips the question. Without Docker: `npm run admin -- stats`
 (with `DATA` as for the server; if the file does not exist, the tool aborts).
