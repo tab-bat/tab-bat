@@ -470,8 +470,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         current.sent[place.id] = 0;
         current.clearPending = current.clearPending?.filter((id) => id !== place.id);
         deps.log('list-place-cleared', { list: list.id });
-      } catch {
-        // ignore: not now: the place stays due and the next round tries again.
+      } catch (error) {
+        // Not now: the place stays due (neither read nor written for this list) and the next
+        // round tries again; said, so that a place that never empties does not go unnoticed.
+        deps.log('list-place-clear-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
+        placeError(place.id, error);
       }
     }
     await store(current);

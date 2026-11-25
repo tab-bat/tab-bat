@@ -188,18 +188,58 @@ describe('a pack is written once', () => {
     const store = new MemoryStore();
     const log = new FileLog(store);
     const list = listId('11111111-2222-3333-4444-555555555555');
-    await log.append(list, deviceId('a'), [{ seq: 1, data: 'first' }]);
+    await log.append(list, deviceId('a'), [{ seq: 1, data: '["first"]' }]);
     const path = `lists/${list}/events/a/0000000001.json`;
     const offline = Object.assign(Object.create(store) as MemoryStore, {
       stat: () => Promise.reject(new Error('offline')),
     });
     await expect(
-      new FileLog(offline).append(list, deviceId('a'), [{ seq: 1, data: 'other' }]),
+      new FileLog(offline).append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]),
     ).rejects.toThrow('offline');
-    expect(store.files.get(path)).toBe('first');
+    expect(store.files.get(path)).toBe('["first"]');
     // Known to be there: left as it is.
-    await log.append(list, deviceId('a'), [{ seq: 1, data: 'other' }]);
-    expect(store.files.get(path)).toBe('first');
+    await log.append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]);
+    expect(store.files.get(path)).toBe('["first"]');
+  });
+
+  it('an upload of its own that was cut off goes there again; a whole pack is left', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await b.round();
+    // The next pack arrives in part, and the upload fails.
+    const put = folder.put.bind(folder);
+    folder.put = async (path, text) => {
+      await put(path, text.slice(0, Math.floor(text.length / 2)));
+      throw new Error('connection reset');
+    };
+    a.tree.insert(tab('t1', 'Hotel'), 'w');
+    await expect(a.round()).rejects.toThrow('connection reset');
+    expect(a.record.packs.map((pack) => pack.seq)).toEqual([2]);
+    folder.put = put;
+    await a.round();
+    await b.round();
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:Hotel']]]);
+    // A whole pack of that number (written before a stop) is never written over.
+    const path = `lists/s/events/a/0000000003.json`;
+    folder.files.set(path, '[]');
+    await places[0]!.log.append(listId('s'), deviceId('a'), [{ seq: 3, data: '[{"x":1}]' }]);
+    expect(folder.files.get(path)).toBe('[]');
+    // Not known whether it is cut off (it cannot be read): nothing is written.
+    folder.files.set(path, '[{');
+    const offline = Object.assign(Object.create(folder) as MemoryStore, {
+      get: () => Promise.reject(new Error('offline')),
+    });
+    await expect(
+      new FileLog(offline).append(listId('s'), deviceId('a'), [{ seq: 3, data: '[]' }]),
+    ).rejects.toThrow('offline');
+    expect(folder.files.get(path)).toBe('[{');
   });
 });
 
@@ -536,6 +576,47 @@ describe('a new key for a list', () => {
     await fresh.round();
     expect(listView(fresh.tree, listId('s')).has('t1')).toBe(true);
     expect(listView(fresh.tree, listId('s')).has('t2')).toBe(true);
+  });
+
+  it('a place emptied after the change gets nothing sealed with the old key', async () => {
+    const one = new MemoryStore();
+    const two = new MemoryStore();
+    const placeOne = { id: placeId('one'), log: new FileLog(one) };
+    const placeTwo = { id: placeId('two'), log: new FileLog(two) };
+    const a = new Device('a', [placeOne, placeTwo], keyed('old'));
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    // Place two is away for a while: packs sealed with the old key wait for it here.
+    a.places.pop();
+    for (const id of ['t1', 't2']) {
+      a.tree.insert(tab(id), 'w');
+      const clock = clockFor(a.record);
+      const pulled = await pull(a.record, a.places, a.seal, clock);
+      const { events } = exchange(a.record, a.tree, clock, pulled);
+      await push(a.record, a.places, a.seal, events, [placeId('one'), placeId('two')]);
+    }
+    expect(a.record.packs.length).toBeGreaterThan(0);
+    // The new key: the place in the round is emptied; two is emptied when it is back.
+    await placeOne.log.clear(listId('s'));
+    a.seal = keyed('new');
+    await restart(a.record, a.seal);
+    await a.round();
+    await placeTwo.log.clear(listId('s'));
+    a.places.push(placeTwo);
+    a.tree.insert(tab('t3'), 'w');
+    await a.round();
+    // Everything in both places opens with the new key, and a new device gets it all.
+    for (const store of [one, two]) {
+      const packs = [...store.files].filter(([path]) => path.includes('/events/'));
+      expect(packs.length).toBeGreaterThan(0);
+      for (const [, data] of packs) await expect(keyed('new').open(data)).resolves.toBeDefined();
+    }
+    const fresh = new Device('b', [placeTwo], keyed('new'));
+    await fresh.round();
+    expect(shape(listView(fresh.tree, listId('s')), 'w')).toEqual(['t1:t1', 't2:t2', 't3:t3']);
   });
 });
 

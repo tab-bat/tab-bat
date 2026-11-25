@@ -130,8 +130,27 @@ export class FileLog implements EventLog {
       const path = `${eventsFolder(listId)}/${member}/${fileOf(pack.seq)}`;
       // Written once: a pack already there is never written over. Not known whether it is
       // there (the location does not answer): the error goes up, and the push is tried again.
-      if (await this.store.stat(path)) continue;
+      // Only a file that is no pack at all (an upload cut off: not even JSON) is written
+      // again: else every reader would wait at it until this device's next snapshot.
+      if ((await this.store.stat(path)) && !(await this.cutOff(path))) continue;
       await this.store.put(path, pack.data);
+    }
+  }
+
+  /**
+   * Whether a file there is cut off: present, but not a whole text of JSON (every pack is
+   * one, sealed or not). A file that cannot be read is not known to be cut off: the error
+   * goes up. One that is gone meanwhile is not written over either (it is not known why).
+   */
+  private async cutOff(path: string): Promise<boolean> {
+    const text = await this.store.get(path);
+    if (text === undefined) return false;
+    try {
+      JSON.parse(text);
+      return false;
+    } catch {
+      // ignore: not JSON: cut off, so the pack goes there again.
+      return true;
     }
   }
 

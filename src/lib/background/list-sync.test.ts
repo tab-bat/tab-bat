@@ -311,6 +311,27 @@ describe('a new key empties every place, also one away at the time', () => {
       await expect(openText(key, two.files.get(p)!, { context })).resolves.toBeDefined();
     }
   });
+
+  it('a place that cannot be emptied is said, every round, and stays to be emptied', async () => {
+    const a = setup({ secret: true });
+    await saveListKey(LIST, (await generateKey()).key);
+    const two = new MemoryStore();
+    const second: ListPlace = { id: placeId('two'), store: two, log: new FileLog(two) };
+    await a.sync.round([a.place, second], undefined, device);
+    const oldFiles = [...two.files.keys()].filter((p) => p.includes('/events/'));
+    two.delete = () => Promise.reject(new Error('403 Forbidden'));
+    await saveListKey(LIST, (await generateKey()).key);
+    a.rekeyed.add(LIST);
+    const both = [placeId('folder'), placeId('two')];
+    for (let round = 0; round < 2; round++) {
+      a.logged.length = 0;
+      await a.sync.round([a.place, second], undefined, device, both);
+      expect(a.sync.placeErrors().get('two')).toBe('403 Forbidden');
+      expect(a.logged).toContain('list-place-clear-error');
+      // Neither read nor written with the new key until it is emptied.
+      expect([...two.files.keys()].filter((p) => p.includes('/events/'))).toEqual(oldFiles);
+    }
+  });
 });
 
 describe('the same device id twice', () => {
