@@ -12,7 +12,7 @@ import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
 import { PRIVATE_LIST } from '@/lib/tree/types';
-import { TreeClient } from './tree-client.svelte';
+import { setVirtualRows, TreeClient } from './tree-client.svelte';
 import { listId } from '../../lib/tree/test-tree';
 
 /** The background's end of the connection: what the view sent, and a way to answer. */
@@ -204,5 +204,66 @@ describe('TreeClient', () => {
       listId: PRIVATE_LIST,
       reopen: true,
     });
+  });
+
+  it('reads which experiments are on before it says they are known, and follows changes', async () => {
+    vi.useRealTimers();
+    await browser.storage.local.set({ labs: { virtualTree: true, gone: true } });
+    const client = new TreeClient();
+    expect(client.labsKnown).toBe(false);
+    client.watchSettings();
+    await vi.waitFor(() => expect(client.labsKnown).toBe(true));
+    expect(client.labs).toEqual({ skipOffscreen: false, virtualTree: true });
+    await browser.storage.local.set({ labs: { skipOffscreen: true } });
+    await vi.waitFor(() =>
+      expect(client.labs).toEqual({ skipOffscreen: true, virtualTree: false }),
+    );
+  });
+
+  it('with the virtual tree, a row not in the page is brought there to take the focus', async () => {
+    const focus = vi.fn();
+    const row = { querySelector: () => ({ focus }), getBoundingClientRect: () => ({ top: 5 }) };
+    let drawn = false;
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (drawn && selector.includes('"a"') ? row : null),
+      querySelectorAll: () => [],
+    });
+    const materialize = vi.fn((id: string) => {
+      drawn = id === 'a';
+      return drawn;
+    });
+    setVirtualRows({ materialize, rowTop: () => undefined });
+    try {
+      const { client, background, tree } = connectedView();
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.focusRow('a');
+      await Promise.resolve();
+      expect(materialize).toHaveBeenCalledWith('a');
+      expect(focus).toHaveBeenCalled();
+      // A row that is no row of the tree stays away.
+      drawn = false;
+      client.focusRow('nothing');
+      await Promise.resolve();
+      expect(materialize).toHaveBeenLastCalledWith('nothing');
+    } finally {
+      setVirtualRows(undefined);
+    }
+  });
+
+  it('with the virtual tree, the next open window is found by where its rows would be', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('v', { chromeWindowId: 2 });
+    tree.tab('b', 'v', { chromeTabId: 20, active: true });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    // Window w is above the middle of the view, v far below it: down goes to v.
+    const rowTop = vi.fn((id: string) => (id === 'a' || id === 'w' ? 100 : 5000));
+    setVirtualRows({ materialize: () => false, rowTop });
+    try {
+      client.jumpToOpenWindow(1);
+      expect(rowTop).toHaveBeenCalledWith('a');
+      expect([...client.selection]).toEqual(['b']);
+    } finally {
+      setVirtualRows(undefined);
+    }
   });
 });

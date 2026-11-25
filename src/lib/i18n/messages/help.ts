@@ -267,6 +267,10 @@ export default defineMessages({
     bugsText:
       'If Tab-Bat behaves oddly, “Save diagnostic log …” in the ⋯ menu helps. The file contains the latest events with identifiers, but no page titles or addresses.',
 
+    labsHeading: 'Labs',
+    labsText:
+      'Settings → Labs has experiments: new ways of doing something, switched on or off on this device only. Each says what it changes and whether it is on at first. An experiment may change or go away in a later version; one that proves itself becomes a normal part of Tab-Bat. If something behaves oddly while one is on, switch it off and say so in a bug report.',
+
     shortcutsHeading: 'Keyboard shortcuts',
     settings: 'Settings …',
   },
@@ -526,6 +530,10 @@ export default defineMessages({
     bugsHeading: 'Fehler melden',
     bugsText:
       'Verhält sich Tab-Bat seltsam, hilft „Diagnose-Protokoll speichern …“ im Menü ⋯. Die Datei enthält die letzten Ereignisse mit Kennungen, aber keine Seitentitel oder Adressen.',
+
+    labsHeading: 'Labor',
+    labsText:
+      'Unter Einstellungen → Labor gibt es Experimente: neue Wege, etwas zu tun, nur auf diesem Gerät ein- oder ausgeschaltet. Jedes sagt, was es ändert und ob es anfangs an ist. Ein Experiment kann sich in einer späteren Version ändern oder wegfallen; eines, das sich bewährt, wird ein normaler Teil von Tab-Bat. Verhält sich etwas seltsam, während eines an ist, schalte es aus und schreib es in eine Fehlermeldung.',
 
     shortcutsHeading: 'Tastenkürzel',
     settings: 'Einstellungen …',

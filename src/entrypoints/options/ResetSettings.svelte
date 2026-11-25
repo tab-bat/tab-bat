@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { resetPortable } from '@/lib/settings';
+  import { editValue, labsSetting, resetPortable } from '@/lib/settings';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { t } from '@/lib/i18n';
   import { PORTABLE_GROUP_IDS, portableKeys, type PortableGroup } from '@/lib/portable-settings';
@@ -8,25 +8,31 @@
 
   /**
    * Back to the defaults, per section of the settings page. The list, the sync (its
-   * access and key) and things of this computer (window places) are not touched.
+   * access and key) and things of this computer (window places) are not touched. Labs
+   * stays on this device (it does not travel) but is reset like the others.
    */
-  let chosen = $state<PortableGroup[]>([]);
+  type Part = PortableGroup | 'labs';
+  const PARTS: Part[] = [...PORTABLE_GROUP_IDS, 'labs'];
+  const partTitle = (part: Part) => (part === 'labs' ? t.options.labs : groupTitle(part));
+  let chosen = $state<Part[]>([]);
   let message = $state<string | undefined>();
 
-  function toggle(group: PortableGroup, on: boolean) {
+  function toggle(group: Part, on: boolean) {
     chosen = on ? [...chosen, group] : chosen.filter((g) => g !== group);
     message = undefined;
   }
 
   async function reset() {
-    const names = chosen.map((group) => groupTitle(group)).join(', ');
+    const names = chosen.map(partTitle).join(', ');
     const yes = await confirmAction({
       title: t.options.resetConfirm(names),
       action: t.options.resetAction,
       danger: true,
     });
     if (!yes) return;
-    await resetPortable(portableKeys(chosen));
+    await resetPortable(portableKeys(chosen.filter((part) => part !== 'labs')));
+    // Every experiment back to its default: no choice stored.
+    if (chosen.includes('labs')) await editValue(labsSetting, () => ({}));
     message = t.options.resetDone;
     chosen = [];
   }
@@ -35,7 +41,7 @@
 <Section id="reset-settings" title={t.options.resetSettings}>
   <p class="intro">{t.options.resetIntro}</p>
   <div class="groups">
-    {#each PORTABLE_GROUP_IDS as group (group)}
+    {#each PARTS as group (group)}
       <label>
         <input
           type="checkbox"
@@ -43,12 +49,12 @@
           checked={chosen.includes(group)}
           onchange={(event) => toggle(group, event.currentTarget.checked)}
         />
-        {groupTitle(group)}
+        {partTitle(group)}
       </label>
     {/each}
   </div>
   <div class="buttons">
-    <button class="btn" type="button" onclick={() => (chosen = [...PORTABLE_GROUP_IDS])}
+    <button class="btn" type="button" onclick={() => (chosen = [...PARTS])}
       >{t.options.resetAll}</button
     >
     <button

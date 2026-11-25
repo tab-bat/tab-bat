@@ -20,6 +20,8 @@
   import { isMac } from '@/lib/platform';
   import TreeItem from './TreeItem.svelte';
   import type { TreeClient } from './tree-client.svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import type { EntryRow } from '@/lib/tree/virtual-rows';
 
   let {
     client,
@@ -29,6 +31,7 @@
     concealed = false,
     last = false,
     listBadge,
+    flat,
   }: {
     client: TreeClient;
     id: NodeId;
@@ -40,6 +43,12 @@
     last?: boolean;
     /** The name of the list a window is in, shown next to it (in the archive). */
     listBadge?: string;
+    /**
+     * A row of the virtual tree (Settings → Labs): drawn alone, without its children, which
+     * are rows of their own; with its tree lines, its place among its siblings, and whether
+     * the mark of a drop after an expanded entry above goes below it.
+     */
+    flat?: { row: EntryRow; dropAfter: boolean; measure: Attachment<HTMLElement> };
   } = $props();
 
   const node = $derived(client.nodes.get(id));
@@ -158,7 +167,14 @@
    * change while searching) then re-runs the parts of a row that read them only where the
    * value changed, not in all of thousands of rows.
    */
-  const hiddenHere = $derived(concealed || client.searchHides(id));
+  const hiddenHere = $derived(!flat && (concealed || client.searchHides(id)));
+  /** In the virtual tree: a row inside an open window has the window's tint. */
+  const inOpenWindow = $derived.by(() => {
+    const windowId = flat?.row.windowId;
+    if (windowId === undefined || windowId === id) return false;
+    const window = client.nodes.get(windowId);
+    return window?.type === 'window' && window.closingSince === undefined && isOpen(window);
+  });
   const expanded = $derived(node !== undefined && client.expandedNow(node));
   const searchHit = $derived(client.inContext && client.filter?.hits.has(id) === true);
   const currentSearchHit = $derived(client.inContext && client.currentHit === id);
@@ -527,7 +543,9 @@
     class:last
     class:saved={!open && browserEntry}
     class:window-item={node.type === 'window'}
-    style:contain-intrinsic-size={node.type === 'window' ? `auto ${heightGuess}px` : undefined}
+    style:contain-intrinsic-size={node.type === 'window' && client.labs.skipOffscreen && !flat
+      ? `auto ${heightGuess}px`
+      : undefined}
     class:open-window={open && node.type === 'window'}
     class:section-item={isSection}
     class:top-item={node.parentId === ROOT_ID && node.type !== 'window'}
@@ -535,7 +553,20 @@
     class:no-toggle={!collapsible}
     class:drop-after-block={dropAfterBlock}
     class:dragging-block={client.dragIds.includes(id)}
+    class:flat={flat !== undefined}
+    data-window={flat?.row.windowId}
+    class:in-open-window={inOpenWindow}
+    style:--indent={flat ? `${(level - 1) * 1.05}rem` : undefined}
+    {@attach flat?.measure}
   >
+    {#if flat && level > 1}
+      <!-- The tree lines of the levels above, and the row's own with its connector. -->
+      {#each flat.row.guides as on, column (column)}
+        {#if on}<span class="guide" style:left="{0.9 + column * 1.05}rem"></span>{/if}
+      {/each}
+      <span class="guide own" class:end={last} style:left="{0.9 + (level - 2) * 1.05}rem"></span>
+      <span class="connector" style:left="{0.9 + (level - 2) * 1.05}rem"></span>
+    {/if}
     <!-- The click only covers Shift+click (see onRowClick); keys are handled for the whole tree in keyboard.ts. -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
@@ -553,7 +584,7 @@
       class:focused={client.showFocus && client.focusId === id}
       class:dragging={client.dragIds.includes(id)}
       class:drop-before={dropPosition === 'before'}
-      class:drop-after={dropPosition === 'after' && !dropAfterBlock}
+      class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat?.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
       style:--section-color={(node.type === 'separator' || node.type === 'group') && node.color
         ? `var(--color-${node.color})`
@@ -654,7 +685,9 @@
           aria-level={level}
           aria-selected={selected}
           aria-expanded={collapsible ? !node.collapsed : undefined}
-          aria-owns={node.children.length > 0 && childrenBuilt ? `group-${id}` : undefined}
+          aria-owns={!flat && node.children.length > 0 && childrenBuilt ? `group-${id}` : undefined}
+          aria-setsize={flat?.row.setsize}
+          aria-posinset={flat?.row.posinset}
           onclick={onMainClick}
           ondblclick={onMainDblclick}
         >
@@ -906,7 +939,7 @@
       </span>
     </div>
 
-    {#if node.children.length > 0 && childrenBuilt}
+    {#if !flat && node.children.length > 0 && childrenBuilt}
       <ul role="group" id="group-{id}" hidden={!childrenShown}>
         {#each node.children as childId (childId)}
           <TreeItem
@@ -1085,10 +1118,84 @@
     margin: 0.3rem -0.5rem 0;
     padding: 0.1rem 0.5rem;
     /*
-     * With thousands of rows, the browser drew, hit-tested and laid out all of them for
-     * every change; windows out of view are now skipped until they come into view.
+     * A change inside a window is laid out inside it: with thousands of rows, the browser
+     * otherwise laid out the whole list again for each tab that loaded. Unlike
+     * `content-visibility` this keeps every height real, so the scrollbar stays exact.
      */
+    contain: layout style;
+  }
+
+  /*
+   * With thousands of rows, the browser drew, hit-tested and laid out all of them for
+   * every change; windows out of view are skipped until they come into view. An experiment
+   * (Settings → Labs, off at first): the estimated heights make the scrollbar lag behind
+   * the mouse while it is dragged, the more the faster.
+   */
+  :global(main.skip-offscreen) .window-item:not(.flat) {
     content-visibility: auto;
+  }
+
+  /*
+   * The virtual tree: each row is an item of its own in one flat list, indented by its
+   * level. Gaps above windows, notes and sections are padding, not margin, so that a row's
+   * measured height is all the room it takes.
+   */
+  li.flat {
+    margin: 0 -0.5rem;
+    padding: 0 0.5rem 0 calc(0.5rem + var(--indent));
+  }
+
+  li.flat.window-item,
+  li.flat.top-item {
+    padding-top: 0.4rem;
+  }
+
+  li.flat.section-item {
+    padding-top: 0.8rem;
+  }
+
+  li.flat.open-window {
+    background: linear-gradient(transparent 0.3rem, var(--open-bg) 0.3rem);
+  }
+
+  li.flat.in-open-window {
+    background: var(--open-bg);
+  }
+
+  li.flat.in-open-window .toggle {
+    color: var(--accent);
+  }
+
+  .guide,
+  .connector {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .guide {
+    top: 0;
+    bottom: 0;
+    border-left: 1px dotted var(--tree-line);
+  }
+
+  .guide.own.end {
+    bottom: auto;
+    height: 0.8rem;
+  }
+
+  .connector {
+    top: 0.8rem;
+    width: 0.45rem;
+    border-top: 1px dotted var(--tree-line);
+  }
+
+  li.leaf > .connector {
+    width: 1.25rem;
+  }
+
+  li.in-open-window > .guide,
+  li.in-open-window > .connector {
+    border-color: var(--accent);
   }
 
   /* An open window has a faint tint behind it and its tabs. */

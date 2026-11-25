@@ -9,6 +9,7 @@ import type { ListInfo } from './tree/lists';
 import type { IncomingJoin, OutgoingJoin } from './background/list-join';
 import type { DeviceId } from './guards';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
+import type { LabChoices } from './labs';
 
 export { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE };
 
@@ -556,3 +557,9 @@ export const serverSetting = storage.defineItem<ServerConfig>('local:rooms', { f
 export const followActiveTabSetting = storage.defineItem<boolean>('local:roomsMirrorActive', {
   fallback: false,
 });
+
+/**
+ * Labs: the experiments switched on or off by hand on this device (see `labs.ts`). Read
+ * through `labsOf`, which checks it and fills in the defaults. Not portable: it stays here.
+ */
+export const labsSetting = storage.defineItem<LabChoices>('local:labs', { fallback: {} });

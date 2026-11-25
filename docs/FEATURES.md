@@ -464,6 +464,13 @@ Settings → Docking: off (default), "Tab-Bat only" (the tree window sits at the
 
 The ? button (or ?) opens the help: states, controls, search, quick list, private windows, tab by tab, groups, notes and sections, lists and devices, copy and paste, safety net (with the Tabs Outliner import), bug reports and all keyboard shortcuts, with links to each part at the top. It follows the click mode, and the settings sections that need it link to their part of the help.
 
+### Labs
+
+Settings → Labs (last on the page) has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back.
+
+- **Skip drawing windows out of view** (off at first): the browser skips laying out and drawing windows out of view (`content-visibility`). A large tree changes and searches faster; dragging the scrollbar can lag behind the mouse, the more the faster you drag.
+- **Virtual tree** (off at first): only the rows near the view are in the page, so a very large tree opens at once (about 0.4 s instead of about 9 s with 11,000 rows). The keyboard, the search, the sticky window head, jumps and drag and drop work as without it; not finished: a dragged entry dims only its own row, and the archive is still drawn whole. Not in the side panel.
+
 ## 12. Privacy and permissions
 
 ### What is stored where

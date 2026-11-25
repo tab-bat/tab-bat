@@ -59,8 +59,10 @@ import {
   nextOnCloseKnownSetting,
   listsSetting,
   listStatusSetting,
+  labsSetting,
   type ListStatus,
 } from '@/lib/settings';
+import { labsOf, type Labs } from '@/lib/labs';
 import {
   closeOrDeleteMessages,
   confirmOpenMessages,
@@ -431,9 +433,23 @@ export class TreeClient {
     listsSetting.watch((value) => (this.lists = value));
   }
 
+  /**
+   * The experiments switched on (Settings → Labs), and whether they are known yet: the
+   * tree is drawn only then, so that a large tree is not first drawn whole and then again.
+   */
+  labs = $state<Labs>(labsOf(undefined));
+  labsKnown = $state(false);
+
   /** Loads the settings and follows changes made on the settings page. */
   watchSettings(): void {
     this.watchLists();
+    void labsSetting
+      .getValue()
+      .then((value) => (this.labs = labsOf(value)))
+      // ignore: not readable: the experiments keep their defaults.
+      .catch(() => undefined)
+      .finally(() => (this.labsKnown = true));
+    labsSetting.watch((value) => (this.labs = labsOf(value)));
     void listStatusSetting.getValue().then((value) => (this.listStatus = value));
     void collapsedListsSetting.getValue().then((value) => (this.collapsedLists = value));
     void privateMoveNoAskSetting.getValue().then((value) => (this.acrossNoAsk = value));
@@ -714,9 +730,7 @@ export class TreeClient {
     if (id === undefined) return;
     this.focusId = id;
     this.showFocus = show;
-    queueMicrotask(() =>
-      document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"] .main`)?.focus(),
-    );
+    queueMicrotask(() => rowElement(id)?.querySelector<HTMLElement>('.main')?.focus());
   }
 
   // --- Actions on rows --------------------------------------------------------------------
@@ -924,12 +938,10 @@ export class TreeClient {
     // window) lies above the middle of the list. A window whose title is above but whose
     // active tab is far below still counts as ahead.
     const middle = window.innerHeight / 2;
-    const rowOf = (id: NodeId) =>
-      document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
     let before = 0;
     for (const id of windows) {
-      const row = rowOf(jumpTarget(this.nodes, id)) ?? rowOf(id);
-      if (row && row.getBoundingClientRect().top >= middle) break;
+      const top = rowTop(jumpTarget(this.nodes, id)) ?? rowTop(id);
+      if (top !== undefined && top >= middle) break;
       before++;
     }
     const next = nextOpenWindow(windows, direction, {
@@ -1112,7 +1124,7 @@ export class TreeClient {
     this.select(id);
     // The rows appear once the background confirms the expanding; wait for them.
     const scroll = (tries: number) => {
-      const row = document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
+      const row = rowElement(id);
       // Rows stay in the page while hidden; wait until it is really shown.
       if (row && row.getBoundingClientRect().height > 0) {
         placeRow(id);
@@ -1356,8 +1368,40 @@ function topLevelOf(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId): NodeId | 
   return undefined;
 }
 
-function rowElement(id: NodeId): HTMLElement | null {
+/**
+ * The virtual tree (Settings → Labs) has only the rows near the view in the page; it brings
+ * a row into the page when asked, and tells where a row is that is not.
+ */
+export interface VirtualRows {
+  /** Puts the row into the page (at its place, wherever that is); whether it is a row. */
+  materialize(id: NodeId): boolean;
+  /** Where the row's top is, from the top of the view (estimated if it is not drawn). */
+  rowTop(id: NodeId): number | undefined;
+}
+
+let virtualRows: VirtualRows | undefined;
+
+/** The virtual tree, while it is shown. */
+export function setVirtualRows(rows: VirtualRows | undefined): void {
+  virtualRows = rows;
+}
+
+function findRow(id: NodeId): HTMLElement | null {
   return document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
+}
+
+/** The row of an entry in the page; the virtual tree puts it there first if needed. */
+function rowElement(id: NodeId): HTMLElement | null {
+  const row = findRow(id);
+  if (row || !virtualRows?.materialize(id)) return row;
+  return findRow(id);
+}
+
+/** Where a row's top is in the view, without bringing it into the page. */
+function rowTop(id: NodeId): number | undefined {
+  const row = findRow(id);
+  if (row) return row.getBoundingClientRect().top;
+  return virtualRows?.rowTop(id);
 }
 
 /** Scrolls a row into view, if it is not in view already. */

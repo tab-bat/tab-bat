@@ -1,5 +1,6 @@
 import type { ChangeWarning } from '../../portable-settings';
 import { defineMessages } from '../define';
+import type { LabId } from '../../labs';
 
 const plural = (count: number, one: string, many: string) =>
   count === 1 ? `1 ${one}` : `${count} ${many}`;
@@ -588,6 +589,21 @@ export default defineMessages({
       'Tab-Bat first creates an automatic backup; Undo in the Tab-Bat window brings everything back.',
     deleting: 'Deleting …',
     deleted: 'Deleted. Undo in the Tab-Bat window (Ctrl+Z).',
+
+    labs: 'Labs',
+    labsIntro:
+      'Experiments, each switched on or off on this device only. They may change or go away in a later version.',
+    labsOnAtFirst: 'On at first.',
+    labsNames: {
+      skipOffscreen: 'Skip drawing windows out of view',
+      virtualTree: 'Virtual tree',
+    } as Record<LabId, string>,
+    labsHints: {
+      skipOffscreen:
+        'A large tree changes and searches faster. Dragging the scrollbar can lag behind the mouse, the more the faster you drag.',
+      virtualTree:
+        'Only the rows near the view are in the page, so a very large tree opens at once. Not finished: a dragged entry dims only its own row, and the archive is still drawn whole.',
+    } as Record<LabId, string>,
   },
   de: {
     title: 'Tab-Bat – Einstellungen',
@@ -1173,5 +1189,20 @@ export default defineMessages({
       'Vorher legt Tab-Bat ein automatisches Backup an; Rückgängig im Tab-Bat-Fenster holt alles zurück.',
     deleting: 'Lösche …',
     deleted: 'Gelöscht. Rückgängig geht im Tab-Bat-Fenster (Strg+Z).',
+
+    labs: 'Labor',
+    labsIntro:
+      'Experimente, jedes nur auf diesem Gerät ein- oder ausgeschaltet. Sie können sich in einer späteren Version ändern oder wegfallen.',
+    labsOnAtFirst: 'Anfangs an.',
+    labsNames: {
+      skipOffscreen: 'Fenster außer Sicht nicht zeichnen',
+      virtualTree: 'Virtueller Baum',
+    },
+    labsHints: {
+      skipOffscreen:
+        'Ein großer Baum ändert sich und sucht schneller. Der Scrollbalken kann beim Ziehen hinter der Maus zurückbleiben, je schneller, desto mehr.',
+      virtualTree:
+        'Nur die Zeilen nahe der Ansicht sind in der Seite, so öffnet sich auch ein sehr großer Baum sofort. Noch nicht fertig: Ein gezogener Eintrag wird nur in seiner eigenen Zeile blass, und das Archiv wird noch ganz gezeichnet.',
+    },
   },
 });
