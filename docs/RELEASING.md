@@ -102,6 +102,6 @@ Once, before the repository is switched to public (decision [0037](decisions/003
 node scripts/check-publish.mjs --range HEAD
 ```
 
-Decide then about each finding: a path allowance in `src/lib/publish-check.ts`, or a new first commit while the repository is still private (0037 wants one clean first commit). Known now: an empty stray file named like a piece of a command line in the first commits, deleted later.
+Then start again from one clean first commit while the repository is still private (0037), as the maintainer decided: the current files squashed into one commit, checked again with the full range, every file of the old main present (compare `git ls-files` before and after) and all checks green. Known now: an empty stray file named like a piece of a command line in the first commits, deleted later; the squash removes it. Tidy the GitHub issues in the same step (close what is done, merge duplicates, move what waits to "After launch").
 
 Right after switching to public: turn on private vulnerability reporting (repository Settings → Advanced Security → "Private vulnerability reporting" → Enable), which `SECURITY.md` points to. GitHub offers it for public repositories only.
