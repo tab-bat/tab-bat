@@ -230,7 +230,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('Y'),
-      ' redoes it.',
+      ' redoes it. The last steps are kept until the browser closes.',
     ] as HelpPart[],
     backupsText:
       'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake. A backup into the download folder also survives a new browser, a storage location also the loss of the device. Settings → Backup shows what you are protected against.',
@@ -490,7 +490,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('Y'),
-      ' stellt sie wieder her.',
+      ' stellt sie wieder her. Die letzten Schritte bleiben, bis der Browser schließt.',
     ],
     backupsText:
       'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen. Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts. Einstellungen → Backup zeigt, wogegen du geschützt bist.',

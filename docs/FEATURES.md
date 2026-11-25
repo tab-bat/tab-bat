@@ -137,7 +137,7 @@ Select two tabs, then "Show side by side" shows them in Chrome's split view. In 
 ### Undo and redo
 
 - Ctrl+Z (or the Undo button in the toolbar) takes back almost every change: deleting, closing, moving, merging, importing, cleaning up, collapsing all, even deleting everything. Ctrl+Y or Ctrl+Shift+Z (or the Redo button) redoes it. The buttons' tooltips name the step.
-- Undo lives in memory; for older states use [backups](#9-backups-import-and-export).
+- Undo keeps the last 30 steps until the browser closes, also when the browser stops Tab-Bat's background while it is quiet. Steps that touch a private list or the private windows are kept in memory only: after such a stop, undo goes back only as far as the step after the newest of them. For older states use [backups](#9-backups-import-and-export).
 
 ### Collapse and expand
 

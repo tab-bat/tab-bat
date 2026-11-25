@@ -1,6 +1,6 @@
 # 0010. Undo and redo
 
-Status: accepted
+Status: accepted; "only in the background's memory" superseded by [0064](0064-undo-steps-outlast-the-background-sleeping.md)
 
 ## Context
 
