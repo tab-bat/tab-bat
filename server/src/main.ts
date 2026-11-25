@@ -6,6 +6,8 @@
  *   PORT            where it listens (default 8787)
  *   DATA            the SQLite file (default ./data/tab-bat.sqlite)
  *   MAX_DATA_MB     optional: above this size of the data in use, writing is refused (507)
+ *   MAX_FILE_MB     one file or event at most (default 4)
+ *   MAX_BODY_MB     one request at most, and about one page of events (default 8)
  *
  * A value that does not fit stops the server with a message (`env.ts`).
  */
@@ -20,7 +22,7 @@ if (!settings.ok) {
   for (const error of settings.errors) console.error(error);
   process.exit(1);
 }
-const { token, port, file, maxDataBytes } = settings.env;
+const { token, port, file, maxDataBytes, maxFileBytes, maxBodyBytes } = settings.env;
 mkdirSync(dirname(file), { recursive: true });
 
 let store: Store;
@@ -32,6 +34,8 @@ try {
   process.exit(1);
 }
 const server = createTabBatServer(store, token, {
+  maxFileBytes,
+  maxBodyBytes,
   ...(maxDataBytes === undefined ? {} : { maxDataBytes }),
 });
 // Not listening is the end: a process without its port would run on, unseen, and a

@@ -83,8 +83,9 @@ describe('hardening', () => {
   });
 
   it('health tells the version and what the server can do', async () => {
-    const body = await (await fetch(`${base}/v1/health`)).json();
+    const { limits, ...body } = await (await fetch(`${base}/v1/health`)).json();
     assert.deepEqual(body, { ok: true, version: VERSION, features: FEATURES });
+    assert.equal(typeof limits, 'object');
     assert.ok(FEATURES.includes('prune') && FEATURES.includes('auth-message'));
   });
 
@@ -384,12 +385,25 @@ describe('hardening', () => {
       const base = { TAB_BAT_TOKEN: TOKEN };
       assert.deepEqual(readEnv(base), {
         ok: true,
-        env: { token: TOKEN, port: 8787, file: './data/tab-bat.sqlite' },
+        env: {
+          token: TOKEN,
+          port: 8787,
+          file: './data/tab-bat.sqlite',
+          maxFileBytes: 4 * 1024 * 1024,
+          maxBodyBytes: 8 * 1024 * 1024,
+        },
       });
       const set = readEnv({ ...base, PORT: '9000', DATA: '/d/x.sqlite', MAX_DATA_MB: '2' });
       assert.deepEqual(set, {
         ok: true,
-        env: { token: TOKEN, port: 9000, file: '/d/x.sqlite', maxDataBytes: 2 * 1024 * 1024 },
+        env: {
+          token: TOKEN,
+          port: 9000,
+          file: '/d/x.sqlite',
+          maxFileBytes: 4 * 1024 * 1024,
+          maxBodyBytes: 8 * 1024 * 1024,
+          maxDataBytes: 2 * 1024 * 1024,
+        },
       });
       // 0 or empty: no limit, as before.
       assert.equal(readEnv({ ...base, MAX_DATA_MB: '0' }).ok, true);

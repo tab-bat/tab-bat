@@ -66,13 +66,19 @@ same file works like this: `docker run --env-file .env …`.
 | `PORT`          | Port, default `8787`                                                    |
 | `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)        |
 | `MAX_DATA_MB`   | Optional: from this much data on, the server accepts nothing more (507) |
+| `MAX_FILE_MB`   | One file (snapshot, backup) or one pack at most, default `4`            |
+| `MAX_BODY_MB`   | One request at most, default `8` (not below `MAX_FILE_MB`)              |
 
 A value that does not fit (`MAX_DATA_MB=500MB`, a `PORT` that is not a number) stops the server
 with a message. The limit counts the data in use: what devices tidy up or you delete makes room
 again at once; `compact` (below) also gives the space back to the disk.
 
-Whether it is running: `curl http://localhost:8787/v1/health` shows version and capabilities,
-without a token. The Docker image checks this itself (`HEALTHCHECK`).
+What is larger than `MAX_FILE_MB` or `MAX_BODY_MB` is refused (413, with the limit); raise them
+if Tab-Bat reports a list or backup too large for the server (up to 256 each). A page of events
+the server sends is cut at about `MAX_BODY_MB` as well.
+
+Whether it is running: `curl http://localhost:8787/v1/health` shows version, capabilities and
+limits, without a token. The Docker image checks this itself (`HEALTHCHECK`).
 
 ## HTTPS
 

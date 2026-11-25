@@ -183,14 +183,27 @@ export class Store {
     return this.lastPos(room);
   }
 
-  events(room: string, after: number, limit: number): StoredEvent[] {
-    return this.db
+  /**
+   * A page of a room's events after a position: at most `limit` of them, and no more once
+   * their data reach `maxChars` (the first always comes, however large). Read row by row, so
+   * that a room of large events is never in memory at once.
+   */
+  events(room: string, after: number, limit: number, maxChars = Infinity): StoredEvent[] {
+    const rows = this.db
       .prepare(
         'SELECT pos, member, seq, data FROM events WHERE room = ? AND pos > ? ' +
           // Numbers no client uses (taken by an older server) would break the reading.
           'AND seq BETWEEN 1 AND ? ORDER BY pos LIMIT ?',
       )
-      .all(room, after, MAX_SEQ, limit) as unknown as StoredEvent[];
+      .iterate(room, after, MAX_SEQ, limit) as unknown as Iterable<StoredEvent>;
+    const page: StoredEvent[] = [];
+    let chars = 0;
+    for (const row of rows) {
+      if (page.length > 0 && chars + row.data.length > maxChars) break;
+      chars += row.data.length;
+      page.push(row);
+    }
+    return page;
   }
 
   lastPos(room: string): number {

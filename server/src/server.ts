@@ -16,23 +16,23 @@
  *                                            in the address is not taken (proxy logs keep it).
  *
  * Errors are {error: <code>}: 400 for what is malformed, 401 without the token, 404 for an
- * unknown route, 409 for a taken path, 413 for too much, 507 when the optional limit for the
+ * unknown route, 409 for a taken path, 413 {error: 'too large', limit} for too much (the limit
+ * in bytes, for a body; in characters, for the data of one event), 507 when the optional limit for the
  * data is reached, 500 {error: 'server'} for the server's own (the details go to stderr only).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { DEFAULT_BODY_MB, DEFAULT_FILE_MB } from './env.ts';
 import { MAX_SEQ, type Store } from './store.ts';
 
 export const VERSION = '1';
 /** What this server can do beyond version 1; installations look here. */
-export const FEATURES = ['prune', 'auth-message'];
-const MAX_BODY = 8 * 1024 * 1024;
-const MAX_FILE = 4 * 1024 * 1024;
+export const FEATURES = ['prune', 'auth-message', 'limits'];
+/** Events in one page; a page also ends past the body limit in bytes of data. */
 const PAGE = 500;
-/** Events per request and the size of one; the body limit applies as well. */
+/** Events per request; the body limit applies as well. */
 const MAX_BATCH = 5000;
-const MAX_EVENT = MAX_FILE;
 /** Room and member ids: what Tab-Bat makes (UUIDs), with room to spare. */
 const ID = /^[\w-]{1,64}$/;
 /** The WebSocket: size of a message, rooms per connection, time to send the token. */
@@ -62,7 +62,8 @@ export const ROUTES = [
     method: 'GET',
     path: /^\/v1\/health$/,
     open: true,
-    about: 'no token; whether it runs, its version, features',
+    about:
+      'no token; whether it runs, its version, features, limits {file, body, event, batch, pageEvents, pageBytes}',
   },
   { name: 'getFile', method: 'GET', path: FILE, about: 'a file (404 if none)' },
   { name: 'putFile', method: 'PUT', path: FILE, about: 'writes a file (text)' },
@@ -89,7 +90,8 @@ export const ROUTES = [
     name: 'getEvents',
     method: 'GET',
     path: /^\/v1\/rooms\/([\w-]{1,64})\/events$/,
-    about: '?after=n → {events: [{pos, member, seq, data}], last}',
+    about:
+      '?after=n → {events: [{pos, member, seq, data}], last}; a page ends at pageEvents, or once its data pass pageBytes',
   },
   {
     name: 'pruneEvents',
@@ -131,6 +133,13 @@ interface Call {
 export interface ServerOptions {
   /** Above this size of the data file, writing is refused with 507 (MAX_DATA_MB). */
   maxDataBytes?: number;
+  /** One file, and the data of one event, at most (MAX_FILE_MB); larger is a 413. */
+  maxFileBytes?: number;
+  /**
+   * One request body at most (MAX_BODY_MB); larger is a 413. A page of events ends once its
+   * data pass this, so that an answer stays about this size (one event always goes).
+   */
+  maxBodyBytes?: number;
   /** How long a WebSocket has to send its token (tests make it short). */
   authTimeoutMs?: number;
   /** How often connections are pinged, and closed when they did not answer. */
@@ -140,9 +149,12 @@ export interface ServerOptions {
 /** A request the server turns down with a status and a code. */
 class Refused extends Error {
   status: number;
-  constructor(status: number, code: string) {
+  /** More for the caller, beside the code (the limit of a 413). */
+  extra: Record<string, unknown>;
+  constructor(status: number, code: string, extra: Record<string, unknown> = {}) {
     super(code);
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -166,6 +178,17 @@ export function createTabBatServer(
   options: ServerOptions = {},
 ): TabBatServer {
   const listeners = new Map<string, Set<WebSocket>>();
+  const maxFile = options.maxFileBytes ?? DEFAULT_FILE_MB * 1024 * 1024;
+  const maxBody = options.maxBodyBytes ?? DEFAULT_BODY_MB * 1024 * 1024;
+  /** What installations size their requests by; reported in health. */
+  const limits = {
+    file: maxFile,
+    body: maxBody,
+    event: maxFile,
+    batch: MAX_BATCH,
+    pageEvents: PAGE,
+    pageBytes: maxBody,
+  };
 
   const allowed = (given: unknown): boolean => {
     if (typeof given !== 'string' || !given) return false;
@@ -177,7 +200,9 @@ export function createTabBatServer(
   const server = createServer((request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (response.headersSent) return void response.end();
-      if (error instanceof Refused) return send(response, error.status, { error: error.message });
+      if (error instanceof Refused) {
+        return send(response, error.status, { error: error.message, ...error.extra });
+      }
       // The caller learns nothing of the inside; whoever runs the server finds it in the log.
       console.error(`${request.method} ${pathOnly(request.url)}:`, error);
       send(response, 500, { error: 'server' });
@@ -234,7 +259,7 @@ export function createTabBatServer(
 
   const handlers: Record<RouteName, (call: Call) => void | Promise<void>> = {
     health: ({ response }) =>
-      send(response, 200, { ok: true, version: VERSION, features: FEATURES }),
+      send(response, 200, { ok: true, version: VERSION, features: FEATURES, limits }),
 
     getFile: ({ params, response }) => {
       const found = store.get(fileOf(params[0]!));
@@ -249,7 +274,7 @@ export function createTabBatServer(
     putFile: async ({ params, request, response }) => {
       const file = fileOf(params[0]!);
       checkSpace();
-      const body = await read(request, MAX_FILE);
+      const body = await read(request, maxFile);
       store.put(file, body);
       // A file of a list changed (its description, a request to join): its devices look.
       const room = roomOf(file);
@@ -275,7 +300,7 @@ export function createTabBatServer(
     },
 
     move: async ({ request, response }) => {
-      const body = await json(request);
+      const body = await json(request, maxBody);
       if (typeof body.from !== 'string' || typeof body.to !== 'string') {
         return send(response, 400, { error: 'path' });
       }
@@ -301,7 +326,7 @@ export function createTabBatServer(
 
     postEvents: async ({ params, request, response }) => {
       const room = params[0]!;
-      const body = await json(request);
+      const body = await json(request, maxBody);
       const batch = goodBatch(body);
       if (!batch) return send(response, 400, { error: 'events' });
       checkSpace();
@@ -313,12 +338,12 @@ export function createTabBatServer(
     getEvents: ({ params, url, response }) => {
       const room = params[0]!;
       const after = Number(url.searchParams.get('after') ?? 0);
-      const events = store.events(room, Number.isSafeInteger(after) ? after : 0, PAGE);
+      const events = store.events(room, Number.isSafeInteger(after) ? after : 0, PAGE, maxBody);
       send(response, 200, { events, last: store.lastPos(room) });
     },
 
     pruneEvents: async ({ params, request, response }) => {
-      const { upTo } = await json(request);
+      const { upTo } = await json(request, maxBody);
       if (!upTo || typeof upTo !== 'object' || Array.isArray(upTo)) {
         return send(response, 400, { error: 'upTo' });
       }
@@ -468,7 +493,9 @@ export function createTabBatServer(
       if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1 || seq > MAX_SEQ) {
         return undefined;
       }
-      if (typeof data !== 'string' || data.length > MAX_EVENT) return undefined;
+      if (typeof data !== 'string') return undefined;
+      // Too large is said as such: the installation can then send it in another way.
+      if (data.length > maxFile) throw new Refused(413, 'too large', { limit: maxFile });
       events.push({ seq, data });
     }
     return { member, events };
@@ -525,7 +552,7 @@ function read(request: IncomingMessage, limit: number): Promise<string> {
       size += chunk.length;
       if (size > limit) {
         chunks.length = 0;
-        fail(new Refused(413, 'too large'));
+        fail(new Refused(413, 'too large', { limit }));
       } else {
         chunks.push(chunk);
       }
@@ -538,8 +565,8 @@ function read(request: IncomingMessage, limit: number): Promise<string> {
 }
 
 /** The body as a JSON object; anything else is a 400. */
-async function json(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const text = await read(request, MAX_BODY);
+async function json(request: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
+  const text = await read(request, limit);
   let value: unknown;
   try {
     value = JSON.parse(text);

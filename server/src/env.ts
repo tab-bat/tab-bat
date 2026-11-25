@@ -10,6 +10,27 @@ export interface ServerEnv {
   file: string;
   /** Above this size of the data, writing is refused; none if not set. */
   maxDataBytes?: number;
+  /** One file (snapshot, backup, description) and one event at most (MAX_FILE_MB). */
+  maxFileBytes: number;
+  /** One request body at most, and about one page of events (MAX_BODY_MB). */
+  maxBodyBytes: number;
+}
+
+/** The defaults of the size limits, in MB. */
+export const DEFAULT_FILE_MB = 4;
+export const DEFAULT_BODY_MB = 8;
+/**
+ * The highest limit for a file or a body: a page of events is one JSON text of about the body
+ * limit, and V8's strings end at about 512 MB.
+ */
+const MAX_LIMIT_MB = 256;
+const MB = 1024 * 1024;
+
+/** A number of megabytes from a setting: the number, undefined if empty, NaN if no number. */
+function megabytes(text: string | undefined): number | undefined {
+  const trimmed = text?.trim() ?? '';
+  if (trimmed === '') return undefined;
+  return /^\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : NaN;
 }
 
 /** The settings, or what is wrong with them (one message per mistake). */
@@ -31,17 +52,29 @@ export function readEnv(
   if (!Number.isInteger(port) || port > 65535) {
     errors.push(`PORT must be a number from 0 to 65535, not "${env.PORT}".`);
   }
-  const maxText = env.MAX_DATA_MB?.trim() ?? '';
+  const dataMb = megabytes(env.MAX_DATA_MB);
   let maxDataBytes: number | undefined;
-  if (maxText !== '') {
-    const mb = /^\d+(\.\d+)?$/.test(maxText) ? Number(maxText) : NaN;
-    if (!Number.isFinite(mb)) {
+  if (dataMb !== undefined && !Number.isFinite(dataMb)) {
+    errors.push(`MAX_DATA_MB must be a number of megabytes (like 500), not "${env.MAX_DATA_MB}".`);
+  } else if (dataMb !== undefined && dataMb > 0) {
+    maxDataBytes = dataMb * MB;
+  }
+  let limitsFit = true;
+  const limit = (name: 'MAX_FILE_MB' | 'MAX_BODY_MB', fallback: number): number => {
+    const mb = megabytes(env[name]) ?? fallback;
+    if (!(mb >= 1 && mb <= MAX_LIMIT_MB)) {
+      limitsFit = false;
       errors.push(
-        `MAX_DATA_MB must be a number of megabytes (like 500), not "${env.MAX_DATA_MB}".`,
+        `${name} must be a number of megabytes from 1 to ${MAX_LIMIT_MB}, not "${env[name]}".`,
       );
-    } else if (mb > 0) {
-      maxDataBytes = mb * 1024 * 1024;
     }
+    return Math.floor(mb * MB);
+  };
+  const maxFileBytes = limit('MAX_FILE_MB', DEFAULT_FILE_MB);
+  const maxBodyBytes = limit('MAX_BODY_MB', DEFAULT_BODY_MB);
+  // A request carries one event at least, and an event may be as large as a file.
+  if (limitsFit && maxBodyBytes < maxFileBytes) {
+    errors.push('MAX_BODY_MB must not be smaller than MAX_FILE_MB.');
   }
   if (errors.length > 0) return { ok: false, errors };
   return {
@@ -50,6 +83,8 @@ export function readEnv(
       token,
       port,
       file: env.DATA || './data/tab-bat.sqlite',
+      maxFileBytes,
+      maxBodyBytes,
       ...(maxDataBytes === undefined ? {} : { maxDataBytes }),
     },
   };
