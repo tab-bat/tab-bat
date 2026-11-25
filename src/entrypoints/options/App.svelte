@@ -81,7 +81,6 @@
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { COMMANDS } from '@/lib/tree-window';
-  import { isFirefox } from '@/lib/platform';
 
   /** Each language by its own name, so that one finds it in any language. */
   const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', de: 'Deutsch' };
