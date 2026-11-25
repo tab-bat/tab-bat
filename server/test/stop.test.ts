@@ -5,13 +5,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { Agent, createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
+import { readEnv } from '../src/env.ts';
 import { createTabBatServer } from '../src/server.ts';
+import { startServer } from '../src/start.ts';
 import { Store } from '../src/store.ts';
 
 const TOKEN = 'test-token-0123456789';
@@ -174,5 +176,78 @@ describe('next to a running server', () => {
     } finally {
       reopened.close();
     }
+  });
+});
+
+describe('startServer', () => {
+  const settings = (env: Record<string, string>) => {
+    const read = readEnv({ TAB_BAT_TOKEN: TOKEN, DATA: join(dir(), 'db.sqlite'), ...env });
+    assert.ok(read.ok);
+    return read.env;
+  };
+  /** Runs `work` with the console's lines collected. */
+  const quietly = async <T>(work: (lines: string[]) => Promise<T>): Promise<T> => {
+    const lines: string[] = [];
+    const { log, error } = console;
+    console.log = (...args: unknown[]) => lines.push(args.map(String).join(' '));
+    console.error = console.log;
+    try {
+      return await work(lines);
+    } finally {
+      Object.assign(console, { log, error });
+    }
+  };
+
+  it('listens, says where, and stops with 0 after closing the store', async () => {
+    await quietly(async (lines) => {
+      const codes: number[] = [];
+      const started = startServer(settings({ PORT: '0' }), (code) => codes.push(code));
+      assert.ok(started);
+      await new Promise((done) => started.server.once('listening', done));
+      await new Promise((done) => setImmediate(done));
+      assert.match(lines.join('\n'), /on 127\.0\.0\.1 port \d+, data in/);
+      // An error once listening is written down; the server goes on.
+      started.server.emit('error', new Error('too many open files'));
+      assert.equal(started.server.listening, true);
+      assert.ok(lines.some((line) => /Server: too many open files/.test(line)));
+      await started.stop();
+      assert.deepEqual(codes, [0]);
+    });
+  });
+
+  it('a port in use or an address it cannot have ends with 1 and a message', async () => {
+    const taken = createServer();
+    await new Promise<void>((done) => taken.listen(0, '127.0.0.1', done));
+    const port = String((taken.address() as AddressInfo).port);
+    try {
+      await quietly(async (lines) => {
+        const envs: Record<string, string>[] = [
+          { PORT: port },
+          { PORT: '0', HOST: 'no-such-host.invalid' },
+        ];
+        for (const env of envs) {
+          const exited = new Promise<number>((done) => {
+            assert.ok(startServer(settings(env), done));
+          });
+          assert.equal(await exited, 1);
+        }
+        assert.match(lines[0]!, /is in use/);
+        assert.match(lines[1]!, /Cannot listen on no-such-host\.invalid/);
+      });
+    } finally {
+      taken.close();
+    }
+  });
+
+  it('a broken data file ends with 1 and the message', async () => {
+    const file = join(dir(), 'broken.sqlite');
+    writeFileSync(file, 'not a database at all '.repeat(100));
+    await quietly(async (lines) => {
+      const codes: number[] = [];
+      const started = startServer(settings({ DATA: file }), (code) => codes.push(code));
+      assert.equal(started, undefined);
+      assert.deepEqual(codes, [1]);
+      assert.match(lines[0]!, /cannot be opened as a database/);
+    });
   });
 });

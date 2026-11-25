@@ -170,4 +170,31 @@ describe('backup on the command line', () => {
       store.close();
     }
   });
+
+  it('shows its commands, and asks before deleting: y or yes only', () => {
+    const cli = (args: string[], input = '', data = join(dir(), 'none.sqlite')) =>
+      spawnSync(process.execPath, ['src/cli.ts', ...args], {
+        env: { ...process.env, DATA: data },
+        cwd: SERVER,
+        encoding: 'utf8',
+        input,
+      });
+    const help = cli([]);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /backup <file>/);
+    assert.equal(cli(['nothing']).status, 1);
+    assert.equal(cli(['backup']).status, 1, 'backup needs a file');
+
+    const file = join(dir(), 'db.sqlite');
+    const store = new Store(file);
+    store.addEvents('l1', 'a', [{ seq: 1, data: 'x' }]);
+    store.close();
+    for (const answer of ['ja', 'j', 'n', '']) {
+      const run = cli(['delete-list', 'l1'], `${answer}\n`, file);
+      assert.equal(run.status, 0, run.stderr);
+      assert.doesNotMatch(run.stdout, /Deleted/, answer);
+    }
+    const yes = cli(['delete-list', 'l1'], 'Yes\n', file);
+    assert.match(yes.stdout, /Deleted: list l1, 1 events/);
+  });
 });
