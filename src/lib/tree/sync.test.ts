@@ -1144,6 +1144,30 @@ describe('TreeSync', () => {
       expect(sync.nodeOfTab(10)).toBeDefined();
     });
 
+    it('takes back a note of a tab that went to another page since, without splitting it', () => {
+      const sync = newSync();
+      sync.syncWindow(win(1, [10, 11]));
+      sync.tree.takeChanges();
+      const node = sync.nodeOfTab(10)!;
+      sync.tree.update<TabNode>(node.id, { note: 'read later' });
+      const { previous } = sync.tree.takeChanges();
+      // The tab navigates.
+      const moved = { ...win(1, [10, 11]) };
+      moved.tabs[0] = tab(10, 1, { url: 'https://example.com/next', title: 'Next' });
+      sync.syncWindow(moved);
+      sync.tree.takeChanges();
+
+      sync.undo(previous);
+      sync.reconcile([moved]);
+      expect(shape(sync)).toEqual([[1, [10, 11]]]);
+      const back = sync.tree.require(node.id) as TabNode;
+      expect([back.note, back.url, back.chromeTabId]).toEqual([
+        undefined,
+        'https://example.com/next',
+        10,
+      ]);
+    });
+
     /** A step on a saved window of `main`, then its list changed by something else. */
     const movedSince = (to: ListId) => {
       const sync = newSync();

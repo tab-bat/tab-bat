@@ -172,6 +172,36 @@ export const UNLIMITED_ARCHIVE = -1;
 export const DEFAULT_ARCHIVE_SIZE = 20;
 
 /**
+ * An earlier version of a node with what the browser has of it now, if it is the same open
+ * tab: undo takes back what the user changed, never where the tab went since (its address,
+ * title, icon, pinned, in front). With the old address, the next reconcile took it for
+ * another page and split it in two.
+ */
+function withBrowserPart(earlier: TreeNode | null, now: TreeNode | undefined): TreeNode | null {
+  if (earlier?.type !== 'tab' || now?.type !== 'tab') return earlier;
+  if (earlier.chromeTabId === null || earlier.chromeTabId !== now.chromeTabId) return earlier;
+  const next: TabNode = { ...earlier };
+  for (const key of BROWSER_TAB_FIELDS) {
+    if (now[key] === undefined) delete next[key];
+    else Object.assign(next, { [key]: now[key] });
+  }
+  return next;
+}
+
+/** The fields of an open tab that the browser decides (see `updateTabProps`). */
+const BROWSER_TAB_FIELDS = [
+  'url',
+  'title',
+  'favIconUrl',
+  'pinned',
+  'active',
+  'lastAccessed',
+  'splitViewId',
+  'audible',
+  'muted',
+] as const satisfies readonly (keyof TabNode)[];
+
+/**
  * Keeps the tree in line with the windows and tabs that are open in the browser.
  *
  * It only works on plain data and never calls browser APIs itself, so the background
@@ -357,7 +387,7 @@ export class TreeSync {
         if (current === undefined || !reclaimed.has(current)) continue;
         adjusted.set(id, null);
       } else {
-        adjusted.set(id, node);
+        adjusted.set(id, withBrowserPart(node, this.tree.get(id)));
       }
     }
     // The list each entry has to be in after the undo, and where those there now are.
