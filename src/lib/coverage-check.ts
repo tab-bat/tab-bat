@@ -231,6 +231,12 @@ export function changedLinesCovered(file: FileCoverage, lines: readonly number[]
   return percent(covered.length, executable.length);
 }
 
+/**
+ * Percentage points a file may lie under its baseline: V8 counts a few branches differently
+ * on Windows and Linux, so the same code measures a little apart (0.3 points seen in CI).
+ */
+export const BASELINE_SLACK = 1;
+
 const format = (file: { lines: number; branches: number }) =>
   `${file.lines} % lines, ${file.branches} % branches`;
 
@@ -273,7 +279,10 @@ export function coverageProblems(
   for (const [path, before] of byPath) {
     const file = coverage.get(path);
     if (!file) continue;
-    if (file.lines < before.lines || file.branches < before.branches)
+    if (
+      file.lines < before.lines - BASELINE_SLACK ||
+      file.branches < before.branches - BASELINE_SLACK
+    )
       problems.push(`${path}: ${format(file)}, fell below the baseline (${format(before)})`);
   }
   return problems;

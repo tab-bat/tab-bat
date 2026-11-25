@@ -292,6 +292,16 @@ describe('coverageProblems', () => {
     ]);
   });
 
+  it('lets a file lie a little under its baseline, as the platforms measure apart', () => {
+    const coverage = new Map([[path, lines(5, [1, 0])]]);
+    expect(
+      coverageProblems(coverage, new Map(), { [path]: { lines: 50.9, branches: 50.9 } }),
+    ).toEqual([]);
+    expect(
+      coverageProblems(coverage, new Map(), { [path]: { lines: 51.1, branches: 50 } }),
+    ).toHaveLength(1);
+  });
+
   it('ignores files out of scope and names files in scope that were not measured', () => {
     const changes = new Map([
       ['README.md', changed([1])],
