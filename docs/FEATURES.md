@@ -288,7 +288,7 @@ Type `tb`, a space, then the search. The browser suggests matching open and save
 ### Lists
 
 - Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Every window belongs to one list. The first list is "My list" until you rename it.
-- "New list" creates one; "Take the open windows into it" moves the currently open windows there.
+- "New list" creates one; "Take the open windows into it" moves the currently open windows of normal lists there. Private windows and the windows of private lists stay where they are.
 - Windows opened from a window of a list stay in that list. New windows the browser opens on its own (at start, from other programs) go to the default list, marked with a dot in the settings.
 - Move windows to another list by dragging them onto its head (Ctrl copies), or in the quick list popup.
 - Lists, their names and archive sizes travel with the storage location; whether a list is active, collapsed or hidden is per device.

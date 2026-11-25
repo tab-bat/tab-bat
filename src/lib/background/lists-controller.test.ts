@@ -296,6 +296,33 @@ describe('lists controller: private windows never into a normal list', () => {
     expect((await t.stored()).has('incognito')).toBe(false);
   });
 
+  it('taking the open windows into a private list leaves another private list and the private windows', async () => {
+    const diary = {
+      id: listId('diary'),
+      name: 'Diary',
+      private: true,
+      openPrivately: true,
+      archiveSize: 50,
+    };
+    const vault = { id: listId('vault'), name: 'Vault', private: true, archiveSize: 50 };
+    const other = { id: listId('other'), name: 'Other', private: true, archiveSize: 50 };
+    const t = await setup([...lists, diary, vault, other]);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'incognito', PRIVATE_LIST, 4);
+      addWindow(t.sync().tree, 'secret-open', SECRET, 5);
+      addWindow(t.sync().tree, 'other-open', listId('other'), 7);
+      addWindow(t.sync().tree, 'mine', MAIN_LIST, 6);
+    });
+    // Into a list that opens privately: the private windows and another such list stay.
+    await t.step(async () => t.ctl.takeOpen(listId('diary')));
+    expect(listOfNode(t.sync(), 'incognito')).toBe(PRIVATE_LIST);
+    expect(listOfNode(t.sync(), 'secret-open')).toBe(SECRET);
+    // Into a private list with normal windows: another private list stays, a normal one comes.
+    await t.step(async () => t.ctl.takeOpen(listId('vault')));
+    expect(listOfNode(t.sync(), 'other-open')).toBe('other');
+    expect(listOfNode(t.sync(), 'mine')).toBe('vault');
+  });
+
   it('a deletion that fails leaves the list as it was, entries included', async () => {
     const t = await setup(lists);
     await t.step(async () => {

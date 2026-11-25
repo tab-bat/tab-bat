@@ -1022,14 +1022,17 @@ export class ListsController {
     for (const windowId of closing) void this.deps.closeWindow?.(windowId);
   }
 
-  /** Takes the open windows into a list (a new one); private ones stay. */
+  /**
+   * Takes the open windows of normal lists into a list (a new one). The private windows and
+   * the windows of private lists stay where they are: one private list's entries never go
+   * into another one (other key, other members), and the private windows are not stored.
+   */
   takeOpen(listId: ListId): void {
     const sync = this.sync;
     for (const node of sync.tree.childrenOf(ROOT_ID)) {
       if (node.type !== 'window' || node.chromeWindowId === null) continue;
-      // Private windows and private lists stay where they are.
       const from = node.listId ?? MAIN_LIST;
-      if (this.keptPrivate(from) && !this.keptPrivate(listId)) continue;
+      if (from === listId || this.keptPrivate(from)) continue;
       if (this.privately(from) !== this.privately(listId)) continue;
       // Asked for on the settings page: normal windows may go into a private list.
       this.deps.commit.allowCrossing('take-open');
