@@ -6,7 +6,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import { createBackup, parseBackup } from '../backup';
 import { t as i18n } from '../i18n';
-import { generateKey, sealText } from '../sync/format';
+import { generateKey, keyFromPassphrase, sealText, toBase64 } from '../sync/format';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
 import type { ListInfo } from '../tree/lists';
@@ -300,6 +300,30 @@ describe('a backup made before 0.48.12', () => {
     // With a key that does not fit, it cannot tell: the list stays locked, as ever.
     const other = (await generateKey()).code;
     expect((await t.actions.unsealForImport(backup, [other])).locked).toBe(1);
+  });
+
+  it('a copy taken along with a passphrase, sealed in format 1, is refused the same way', async () => {
+    const t = await setup();
+    const salt = new Uint8Array(16).fill(3);
+    const key = await keyFromPassphrase('correct horse', salt, 100_000);
+    const content = { list: { id: 'diary', name: 'Diary', private: true }, nodes: [] };
+    const backup = parseBackup(
+      JSON.stringify({
+        ...createBackup([{ id: ROOT_ID, type: 'root', parentId: null, children: [] }], 1, []),
+        sealed: [
+          {
+            listId: 'diary',
+            data: await sealText(key, JSON.stringify(content)),
+            passphrase: { salt: toBase64(salt), rounds: 100_000 },
+          },
+        ],
+      }),
+    );
+    // A wrong passphrase first: tried on, the right one then says it is too old.
+    await expect(
+      t.actions.unsealForImport(backup, ['wrong horse', 'correct horse']),
+    ).rejects.toThrow(i18n.background.oldBackup);
+    expect((await t.actions.unsealForImport(backup, ['wrong horse'])).locked).toBe(1);
   });
 
   it('one as 0.48.12 writes it (format 2, bound to the list) restores', async () => {
