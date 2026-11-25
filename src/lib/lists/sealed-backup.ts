@@ -74,6 +74,15 @@ export async function sealPrivateLists(
 }
 
 /**
+ * The private lists that a backup leaves out: those whose key is not here (see
+ * `sealPrivateLists`), so that the export can say so instead of looking complete.
+ */
+export function privateListsLeftOut(backup: BackupData, lists: readonly ListInfo[]): ListInfo[] {
+  const sealed = new Set((backup.sealed ?? []).map((entry) => entry.listId));
+  return lists.filter((list) => list.private && !sealed.has(list.id));
+}
+
+/**
  * The backup with one sealed list opened into it (its entries after the others, its list
  * as private). Throws if the key does not fit.
  */

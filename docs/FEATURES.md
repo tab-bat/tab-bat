@@ -391,7 +391,7 @@ Settings → Backup → "Also into the download folder": never (default), daily 
 
 ### Export and import
 
-- ⋯ → "Export" (or Settings → Backup → "Export as a file …") saves all lists as a JSON file. Private lists stay encrypted with their own key.
+- ⋯ → "Export" (or Settings → Backup → "Export as a file …") saves all lists as a JSON file. Private lists stay encrypted with their own key; a private list whose key is not on this device is left out, and the export says so.
 - ⋯ → "Import (Tab-Bat or Tabs Outliner) …" reads Tab-Bat exports and backups, Tabs Outliner exports (made there with "Export to file") and bookmark files. A dialog lists the windows with a filter and select all/none; choose the list to import into, or "Each into its list (made if missing)". For encrypted private lists in the file, enter their keys (or leave empty to use the keys on this device).
 - Imports only add saved windows; nothing is overwritten. Archived windows in the file stay archived as far as the archive of their list keeps them; the older rest come in as saved windows, and the import says so. A list made from the file takes its archive size along. Windows that already exist (same tabs) in the list they go into are not added twice but get what they lack (notes, stars, position); a twin in another list does not count. Windows open right now are linked to the imported ones, never across a private list.
 - From Tabs Outliner, groups become sections, and notes, separators and nesting come along.

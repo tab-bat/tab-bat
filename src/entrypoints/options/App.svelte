@@ -72,7 +72,7 @@
     type ThemePreset,
   } from '@/lib/themes';
   import { downloadJson, fileTimestamp } from '@/lib/download';
-  import { exportFromBackground } from '@/lib/export';
+  import { exportFromBackground, leftOutOfExport } from '@/lib/export';
   import { when } from './time';
   import { countWindowsAndTabs, readSavedNodes } from '@/lib/storage/read';
   import Shortcuts from '../tree/Shortcuts.svelte';
@@ -350,6 +350,8 @@
 
   /** The export got no answer from the background (said under the button). */
   let exportFailed = $state(false);
+  /** Private lists the export left out, as their key is not here (said under the button). */
+  let exportLeftOut = $state(0);
 
   /** Saves the whole tree as a file, like "Export" in the tree window's menu. */
   async function exportAll() {
@@ -359,6 +361,7 @@
     exportFailed = !backup;
     if (!backup) return;
     downloadJson(backup, `tab-bat-${fileTimestamp(new Date(backup.createdAt))}.json`);
+    exportLeftOut = await leftOutOfExport(backup);
   }
 
   /** Deletes all windows and tabs after asking; the tree window can undo it. */
@@ -881,6 +884,8 @@
       </div>
       {#if exportFailed}
         <p class="message error">{t.dialogs.exportFailed}</p>
+      {:else if exportLeftOut > 0}
+        <p class="message" role="status">{t.dialogs.exportLeftOut(exportLeftOut)}</p>
       {/if}
     </Section>
     <SyncSettings level={2} />

@@ -7,6 +7,7 @@ import {
   keyForPassphrase,
   onlyList,
   openSealedList,
+  privateListsLeftOut,
   sealPrivateLists,
   sealWithPassphrase,
 } from './sealed-backup';
@@ -57,6 +58,17 @@ const lists = [
 ];
 
 describe('private lists in backups', () => {
+  it('names the private lists left out as their key is not here', async () => {
+    const { key } = await generateKey();
+    const all = [...lists, { id: listId('locked'), name: 'Locked', private: true }];
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, all),
+      [listId('secret'), listId('locked')],
+      async (id) => (id === listId('secret') ? key : undefined),
+    );
+    expect(privateListsLeftOut(sealed, all).map((l) => l.id)).toEqual(['locked']);
+  });
+
   it('a backup without a root is refused, never given back in the clear', async () => {
     const { key } = await generateKey();
     const backup = createBackup(nodes, 1, lists);

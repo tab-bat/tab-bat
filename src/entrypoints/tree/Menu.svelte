@@ -3,7 +3,7 @@
   import { intlLocale, t } from '@/lib/i18n';
   import { downloadJson, downloadText, fileTimestamp } from '@/lib/download';
   import { toBookmarksHtml } from '@/lib/import/bookmarks';
-  import { exportFromBackground } from '@/lib/export';
+  import { exportFromBackground, leftOutOfExport } from '@/lib/export';
   import { readBackup } from '@/lib/storage/read';
   import { backupIntervalSetting } from '@/lib/settings';
   import ImportDialog from './ImportDialog.svelte';
@@ -41,6 +41,8 @@
       return;
     }
     downloadJson(backup, `tab-bat-${fileTimestamp(new Date(backup.createdAt))}.json`);
+    const leftOut = await leftOutOfExport(backup);
+    if (leftOut > 0) client.notice = t.dialogs.exportLeftOut(leftOut);
   }
 
   /** The tree as a bookmark file; private lists stay out, as they are sealed. */

@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { createBackup } from './backup';
-import { exportFromBackground } from './export';
+import { exportFromBackground, leftOutOfExport } from './export';
+import { listsSetting } from './settings';
+import { listId } from './tree/test-tree';
 import { ROOT_ID } from './tree/types';
 
 const backup = createBackup([{ id: ROOT_ID, type: 'root', parentId: null, children: [] }], 1);
@@ -32,6 +34,15 @@ function background(...replies: unknown[]) {
 const notThere = new Error('Receiving end does not exist');
 
 describe('the export', () => {
+  it('counts the private lists it leaves out', async () => {
+    await listsSetting.setValue([
+      { id: listId('main'), name: 'Main' },
+      { id: listId('locked'), name: 'Locked', private: true },
+    ]);
+    expect(await leftOutOfExport(backup)).toBe(1);
+    await listsSetting.removeValue();
+  });
+
   it('gives what the background answers', async () => {
     background({ ok: true, value: backup });
     expect(await exportNow()).toEqual(backup);
