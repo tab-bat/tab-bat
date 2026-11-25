@@ -266,6 +266,14 @@ describe('TreeSync', () => {
     expect(node.bounds).toEqual(bounds);
   });
 
+  it('keeps the Firefox container of a tab, also when the browser no longer says it', () => {
+    const sync = newSync();
+    sync.syncWindow({ ...win(1, []), tabs: [tab(10, 1, { container: 'firefox-container-4' })] });
+    expect(sync.nodeOfTab(10)).toMatchObject({ container: 'firefox-container-4' });
+    sync.tabUpdated(tab(10, 1, { title: 'Again' }));
+    expect(sync.nodeOfTab(10)).toMatchObject({ container: 'firefox-container-4' });
+  });
+
   it('follows sound and muting of an open tab, and forgets both when it is saved', () => {
     const sync = newSync();
     sync.syncWindow(win(1, [10]));

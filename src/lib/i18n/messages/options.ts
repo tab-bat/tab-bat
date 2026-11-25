@@ -261,6 +261,9 @@ export default defineMessages({
     openWarningHint:
       '0 never asks. Very large windows can also be set to “Open tabs one by one only” (right-click).',
     newTabLegend: 'Ctrl+T puts the new tab',
+    containers: 'Open saved tabs in their Firefox container',
+    containersHint:
+      'A tab in a container (Work, Banking) opens there again, with its logins. Only on this device: other devices open it without a container. Firefox asks for the right to pass containers (it reads no cookies).',
     newTabBelowChoice: 'Below the current tab',
     newTabBelowHint: 'In the tree, and right next to it in the tab strip.',
     newTabEndChoice: 'At the end of the window',
@@ -840,6 +843,9 @@ export default defineMessages({
     openWarningHint:
       '0 fragt nie. Sehr große Fenster lassen sich außerdem auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
     newTabLegend: 'Strg+T setzt den neuen Tab',
+    containers: 'Gespeicherte Tabs in ihrem Firefox-Container öffnen',
+    containersHint:
+      'Ein Tab in einem Container (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Nur auf diesem Gerät: Andere Geräte öffnen ihn ohne Container. Firefox fragt nach dem Recht, Container zu übergeben (Cookies liest Tab-Bat nicht).',
     newTabBelowChoice: 'Unter den aktuellen Tab',
     newTabBelowHint: 'Im Baum, und in der Tab-Leiste direkt daneben.',
     newTabEndChoice: 'Ans Ende des Fensters',

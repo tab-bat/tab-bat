@@ -134,8 +134,10 @@ export default defineConfig({
     // "tb" and a space in the address bar searches the tree; needs no permission.
     omnibox: { keyword: 'tb' },
     optional_host_permissions: ['<all_urls>'],
-    // A backup into the download folder now and then, only when switched on.
-    optional_permissions: ['downloads'],
+    // A backup into the download folder now and then, only when switched on. Firefox: saved
+    // tabs open in their container again, only when switched on (passing a container needs
+    // `cookies`; Firefox grants it without asking, and it reads no cookies).
+    optional_permissions: ['downloads', ...(browser === 'firefox' ? ['cookies'] : [])],
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {

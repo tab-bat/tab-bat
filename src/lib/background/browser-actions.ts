@@ -1348,6 +1348,25 @@ export function createBrowserActions(bg: Background) {
   }
 
   /**
+   * The container a saved tab opens in again (Firefox): its own, unless it goes into a private
+   * window, which has none, or the user has not allowed opening tabs in containers (the
+   * permission `cookies`, which Firefox asks for to pass a container).
+   */
+  async function containerToOpen(
+    tabNode: TabNode,
+    privateWindow: boolean,
+  ): Promise<string | undefined> {
+    // Chrome has no containers and never holds this permission (an entry from a Firefox
+    // backup opens without it there).
+    if (privateWindow || !tabNode.container) return undefined;
+    const allowed = await browser.permissions
+      .contains({ permissions: ['cookies'] })
+      // ignore: unknown counts as not allowed: the tab opens without its container.
+      .catch(() => false);
+    return allowed ? tabNode.container : undefined;
+  }
+
+  /**
    * Opens a saved tab node and links it. If the browser refuses the URL, a placeholder
    * page opens in its place, which keeps the window complete and explains the problem; not
    * in a private window (see `tabOpening`): there such a tab stays saved, and its title goes
@@ -1360,19 +1379,30 @@ export function createBrowserActions(bg: Background) {
     staySaved: string[] = [],
   ): Promise<{ tab: BrowserTab; placeholder: boolean } | undefined> {
     const privateWindow = await intoPrivateWindow(tabNode, windowId);
+    // Firefox: into its container again, if the user allowed it (see `containerToOpen`).
+    const container = await containerToOpen(tabNode, privateWindow);
     // A blank new tab opens as this browser's own (Firefox refuses chrome://newtab).
-    const create = async (url: string) => {
+    const create = async (url: string, cookieStoreId?: string) => {
       state.openingSaved++;
       try {
-        return toBrowserTab(
-          await browser.tabs.create({
-            windowId,
-            index,
-            url: isNewTabPage(url) ? undefined : url,
-            pinned: tabNode.pinned,
-            active: false,
-          }),
-        );
+        const properties: Browser.tabs.CreateProperties = {
+          windowId,
+          index,
+          url: isNewTabPage(url) ? undefined : url,
+          pinned: tabNode.pinned,
+          active: false,
+        };
+        if (cookieStoreId === undefined) return toBrowserTab(await browser.tabs.create(properties));
+        try {
+          // Firefox's own property, which Chrome's typings do not know.
+          const inContainer = { ...properties, cookieStoreId } as Browser.tabs.CreateProperties;
+          return toBrowserTab(await browser.tabs.create(inContainer));
+        } catch (error) {
+          // The container was removed meanwhile: the tab opens without it, and its entry
+          // keeps the container it had.
+          console.warn('Tab-Bat: container refused', errorForLog(error));
+          return toBrowserTab(await browser.tabs.create(properties));
+        }
       } finally {
         state.openingSaved--;
       }
@@ -1398,7 +1428,7 @@ export function createBrowserActions(bg: Background) {
       }
     } else {
       try {
-        tab = await create(tabNode.url);
+        tab = await create(tabNode.url, container);
       } catch (error) {
         console.warn('Tab-Bat: could not open a tab', errorForLog(error));
         if (privateWindow) {

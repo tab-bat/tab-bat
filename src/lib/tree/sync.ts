@@ -52,6 +52,8 @@ export interface BrowserTab {
   /** Plays sound, and is muted. */
   audible?: boolean;
   muted?: boolean;
+  /** Firefox: the container it lives in (see `container.ts`). */
+  container?: string;
 }
 
 /** A tab group of a browser window. */
@@ -2198,6 +2200,7 @@ export class TreeSync {
         pinned: tab.pinned,
         active: tab.active,
         ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
+        ...(tab.container ? { container: tab.container } : {}),
         ...splitOf(tab),
       },
       parentId,
@@ -2215,6 +2218,9 @@ export class TreeSync {
       pinned: tab.pinned,
       active: tab.active,
       ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
+      // A tab never changes its container. One opened without it (the container was removed,
+      // or the access to open into containers is off) keeps the one it had: it is not lost.
+      ...(tab.container ? { container: tab.container } : {}),
       splitViewId: splitOf(tab).splitViewId,
       audible: tab.audible || undefined,
       muted: tab.muted || undefined,

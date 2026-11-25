@@ -2,6 +2,7 @@
  * Windows and tabs of the browser as the tree sees them (out of the tracker, tested
  * on their own): Tab-Bat's own pages left out, placeholders as the tab they stand for.
  */
+import { containerOf } from '../tree/container';
 import type { Browser } from 'wxt/browser';
 import { placeholderTarget } from '../placeholder';
 import type { BrowserGroup, BrowserTab, BrowserWindow } from '../tree/sync';
@@ -55,5 +56,7 @@ export function toBrowserTab(tab: Browser.tabs.Tab): BrowserTab | undefined {
     splitViewId: (tab as { splitViewId?: number }).splitViewId,
     audible: tab.audible,
     muted: tab.mutedInfo?.muted,
+    // Firefox only; never the store of a private window or the default one.
+    container: containerOf((tab as { cookieStoreId?: string }).cookieStoreId),
   };
 }

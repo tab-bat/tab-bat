@@ -342,3 +342,60 @@ describe('a private list read only on this device', () => {
     expect(JSON.stringify([...t.state.sync.tree.all()])).toContain(MARKER);
   });
 });
+
+describe('Firefox containers', () => {
+  /** A saved window with a tab in container 2, and whether opening into containers is allowed. */
+  async function containerTab(allowed: boolean, lists = LISTS, listId: ListId = MAIN_LIST) {
+    const t = await testBackground({ lists });
+    await normalWindow(t);
+    const fake = fakeChrome(t);
+    vi.spyOn(browser.permissions, 'contains').mockResolvedValue(allowed as never);
+    await savedWindow(t, 'w', listId, { work: 'https://example.com/work' });
+    t.commit.enqueue(
+      () => void t.state.sync.tree.update<TabNode>('work', { container: 'firefox-container-2' }),
+    );
+    await t.settle();
+    return { t, fake };
+  }
+  const containers = (fake: { created: Browser.tabs.CreateProperties[] }) =>
+    fake.created.map((props) => (props as { cookieStoreId?: string }).cookieStoreId);
+
+  it('a saved tab opens in its container again, and keeps it', async () => {
+    const { t, fake } = await containerTab(true);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(containers(fake)).toEqual(['firefox-container-2']);
+    expect(tabNode(t, 'work').container).toBe('firefox-container-2');
+  });
+
+  it('without the permission to open into containers, it opens without, and keeps it', async () => {
+    const { t, fake } = await containerTab(false);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(containers(fake)).toEqual([undefined]);
+    expect(tabNode(t, 'work').chromeTabId).not.toBeNull();
+    expect(tabNode(t, 'work').container).toBe('firefox-container-2');
+  });
+
+  it('a container removed meanwhile: the tab opens without it, and keeps it', async () => {
+    const { t, fake } = await containerTab(true);
+    const create = vi.mocked(browser.tabs.create);
+    const plain = create.getMockImplementation()!;
+    create.mockImplementation(((props: Browser.tabs.CreateProperties) =>
+      'cookieStoreId' in props
+        ? Promise.reject(new Error('No cookie store'))
+        : (plain as (p: Browser.tabs.CreateProperties) => unknown)(props)) as never);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(fake.created.map((props) => props.url)).toEqual(['https://example.com/work']);
+    expect(tabNode(t, 'work').chromeTabId).not.toBeNull();
+    expect(tabNode(t, 'work').container).toBe('firefox-container-2');
+  });
+
+  it('never into a private window: those have no containers', async () => {
+    const { t, fake } = await containerTab(true, LISTS, SECRET);
+    t.commit.enqueue(() => t.actions.restore('w'));
+    await t.settle();
+    expect(containers(fake).filter(Boolean)).toEqual([]);
+  });
+});

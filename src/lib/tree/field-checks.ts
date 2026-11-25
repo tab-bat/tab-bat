@@ -3,6 +3,7 @@
  * for what comes in from a shared list. A value of the wrong type is left out.
  */
 import { MAX_STAMP, MAX_TEXT_LENGTH } from '../limits';
+import { isContainerId } from './container';
 import { SECTION_COLORS, type DeviceField, type TreeNode } from './types';
 
 type Check = (value: unknown) => boolean;
@@ -80,6 +81,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
     openAtClose: isBoolean,
     note: isText,
     favoriteAt: isTime,
+    container: isContainerId,
   },
   note: { text: isText },
   separator: { text: isText, color: isColor, favoriteAt: isTime },

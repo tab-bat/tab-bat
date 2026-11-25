@@ -80,6 +80,7 @@
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { COMMANDS } from '@/lib/tree-window';
+  import { isFirefox } from '@/lib/platform';
 
   /** Each language by its own name, so that one finds it in any language. */
   const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', de: 'Deutsch' };
@@ -223,6 +224,29 @@
       // ignore: not removed: the access stays, no download is made while off.
       await browser.permissions.remove({ permissions: ['downloads'] }).catch(() => false);
     }
+  }
+
+  /**
+   * Firefox: saved tabs open in their container again. The permission is the switch: Firefox
+   * wants `cookies` to pass a container to a new tab.
+   */
+  let containers = $state(false);
+  if (isFirefox) {
+    void browser.permissions
+      .contains({ permissions: ['cookies'] })
+      .then((on) => (containers = on))
+      // ignore: unknown shows as off; switching it on asks again.
+      .catch(() => undefined);
+  }
+  async function chooseContainers(input: HTMLInputElement) {
+    const on = input.checked;
+    const done = on
+      ? // ignore: refused counts as not granted: the box goes back.
+        await browser.permissions.request({ permissions: ['cookies'] }).catch(() => false)
+      : // ignore: not given back: tabs keep opening in their containers; the box says so.
+        await browser.permissions.remove({ permissions: ['cookies'] }).catch(() => false);
+    containers = done ? on : !on;
+    input.checked = containers;
   }
 
   let quickListPopup = $state(quickListPopupSetting.fallback);
@@ -502,6 +526,17 @@
         {t.options.arrangeTabStrip}
         <span class="hint">{t.options.arrangeTabStripHint}</span>
       </label>
+      {#if isFirefox}
+        <label>
+          <input
+            type="checkbox"
+            checked={containers}
+            onchange={(event) => void chooseContainers(event.currentTarget)}
+          />
+          {t.options.containers}
+          <span class="hint">{t.options.containersHint}</span>
+        </label>
+      {/if}
       <label>
         <input
           type="checkbox"
