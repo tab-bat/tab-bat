@@ -1,7 +1,7 @@
 {
   "name": "tab-bat",
   "description": "Manage windows and tabs as a tree",
-  "version": "0.48.9",
+  "version": "0.48.10",
   "private": true,
   "type": "module",
   "scripts": {
