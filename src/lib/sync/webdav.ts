@@ -3,10 +3,8 @@
  * servers. Files only below the address the user gave; Basic auth with an app password.
  */
 
-import { pathParts, type StoreEntry, type SyncStore } from './store';
-
-/** How long one request may take before the place counts as not answering. */
-const REQUEST_TIMEOUT_MS = 30_000;
+import { REQUEST_TIMEOUT_MS } from '../limits';
+import { boundedText, isEntryName, pathParts, type StoreEntry, type SyncStore } from './store';
 
 export type DavEntry = StoreEntry;
 
@@ -67,7 +65,7 @@ export class WebDav implements SyncStore {
   /** The text of a file, or undefined if there is none. */
   async get(path: string): Promise<string | undefined> {
     const response = await this.request('GET', path, { ok: [404] });
-    return response.status === 404 ? undefined : response.text();
+    return response.status === 404 ? undefined : boundedText(response);
   }
 
   async put(path: string, text: string): Promise<void> {
@@ -105,7 +103,7 @@ export class WebDav implements SyncStore {
       ok: [404],
     });
     if (response.status === 404) return [];
-    return parseMultistatus(await response.text(), this.url(path));
+    return parseMultistatus(await boundedText(response), this.url(path));
   }
 
   /** A file's date and tag, or undefined if there is none. */
@@ -118,7 +116,7 @@ export class WebDav implements SyncStore {
     if (response.status === 404) return undefined;
     // Depth 0 answers with the file itself; read it as the only entry of its folder.
     const folder = this.url(path.split('/').slice(0, -1).join('/')) + '/';
-    return parseMultistatus(await response.text(), folder)[0];
+    return parseMultistatus(await boundedText(response), folder)[0];
   }
 
   /** Whether the address and the login work (by listing the top folder). */
@@ -152,12 +150,22 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
   );
   for (const [, body = ''] of responses) {
     const href = unescapeXml(tag('href', body)?.[1]?.trim() ?? '');
-    const path = decodeURIComponent(new URL(href, folderUrl).pathname).replace(/\/$/, '');
+    let path: string;
+    try {
+      path = decodeURIComponent(new URL(href, folderUrl).pathname).replace(/\/$/, '');
+    } catch {
+      // ignore: an address that cannot be read names no entry: passed over.
+      continue;
+    }
     if (!href || path === folderPath) continue;
+    const name = path.split('/').pop() ?? '';
+    // A name that is no name in a folder (`..`, with a slash once decoded) is passed over:
+    // further paths are built from it.
+    if (!isEntryName(name)) continue;
     const modified = tag('getlastmodified', body)?.[1]?.trim();
     const etag = tag('getetag', body)?.[1]?.trim();
     entries.push({
-      name: path.split('/').pop() ?? '',
+      name,
       folder: tag('collection', body) !== null,
       ...(modified ? { modified: Date.parse(modified) } : {}),
       ...(etag ? { etag: unescapeXml(etag) } : {}),

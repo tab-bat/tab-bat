@@ -15,6 +15,7 @@
  *
  * Everything here is pure: no browser, no storage.
  */
+import { MAX_AHEAD_MS } from '../limits';
 import { fieldFits } from '../tree/field-checks';
 import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
 
@@ -23,16 +24,11 @@ import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
 /** `wwwwwwwwwwwww:cccc:member`, comparable as text. */
 export type Hlc = string;
 
-/** The form of a time stamp: what `format` makes and what is taken in from elsewhere. */
-export const HLC_FORM = /^\d{13}:\d{4}:/;
-
 /**
- * How far a time from elsewhere may be ahead of this device's clock. A time further ahead
- * does not move the clock (else one stamp from the far future would make every later change
- * here lose against it, or push the clock past what a stamp can hold), and its event waits
- * until its time comes.
+ * The form of a time stamp: what `format` makes and what is taken in from elsewhere. The
+ * device part is a device's id, so a stamp is short and never a path.
  */
-export const MAX_AHEAD_MS = 24 * 60 * 60 * 1000;
+export const HLC_FORM = /^\d{13}:\d{4}:[\w-]{1,64}$/;
 
 /** Whether a time is further ahead of `now` than `MAX_AHEAD_MS`. */
 export function aheadOf(hlc: Hlc, now: number): boolean {

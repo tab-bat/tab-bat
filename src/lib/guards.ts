@@ -2,7 +2,17 @@
  * Small checks for data from outside: a storage, the server, a file, another device.
  * Typed only by a cast, a wrong shape would go on as if it were right; checked here, what
  * does not fit is left out (and the caller says so once) instead of stopping a list.
+ * The bounds come from `limits.ts`; every guard here is run against the hostile values of
+ * `test/hostile.ts` (`guards.test.ts`).
  */
+import {
+  MAX_BACKUP_NODES,
+  MAX_NODE_ID_LENGTH,
+  MAX_PACK_NUMBER,
+  MAX_STAMP,
+  MAX_TEXT_LENGTH,
+  MAX_VALUE_DEPTH,
+} from './limits';
 import { HLC_FORM, inheritedName, type RoomEvent } from './shared/crdt';
 import type { Presence } from './shared/presence';
 import type { ListMeta } from './lists/registry';
@@ -14,24 +24,69 @@ import { isListId, type TreeNode } from './tree/types';
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isString = (value: unknown): value is string => typeof value === 'string';
-const isNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
-const isStrings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every(isString);
+
+/** Text of the user (a name, a title): any text up to `MAX_TEXT_LENGTH`. */
+export const isText = (value: unknown): value is string =>
+  isString(value) && value.length <= MAX_TEXT_LENGTH;
+
+/** An entry's id: any text but the empty one, up to `MAX_NODE_ID_LENGTH`. */
+export const isNodeId = (value: unknown): value is string =>
+  isString(value) && value !== '' && value.length <= MAX_NODE_ID_LENGTH;
+
+/** A time in milliseconds as Tab-Bat writes them: a whole number from 0 to `MAX_STAMP`. */
+export const isStamp = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= MAX_STAMP;
+
+/** A pack number as it can be: a whole number from 0 to `MAX_PACK_NUMBER`. */
+export function isPackNumber(value: unknown): value is number {
+  return (
+    Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= MAX_PACK_NUMBER
+  );
+}
+
+/**
+ * A device's id as it comes from outside (a folder name, a snapshot's cursor): the same as a
+ * list id may be. A safe name (it is a path segment), never one every object inherits (it is
+ * a key of cursors) and none that means something here. Ids made here (UUIDs) always are.
+ */
+export function isDeviceId(value: unknown): value is string {
+  return isListId(value);
+}
+
+const isListIds = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length <= MAX_BACKUP_NODES && value.every(isListId);
+
+/**
+ * Whether a value nests at most `levels` deep (objects and arrays; a value that contains
+ * itself never is). A loop, not recursion: the value may be nested beyond what the stack holds.
+ */
+export function shallow(value: unknown, levels: number): boolean {
+  const seen = new Set<object>();
+  const work: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (work.length > 0) {
+    const { value: next, depth } = work.pop()!;
+    if (typeof next !== 'object' || next === null) continue;
+    if (depth >= levels || seen.has(next)) return false;
+    seen.add(next);
+    for (const child of Object.values(next)) work.push({ value: child, depth: depth + 1 });
+  }
+  return true;
+}
 
 /** A change of one node: node id, time stamp, and only fields, place or deletion. */
 export function isRoomEvent(value: unknown): value is RoomEvent {
-  if (!isRecord(value) || !isString(value.node) || value.node === '') return false;
+  if (!isRecord(value) || !isNodeId(value.node)) return false;
   if (!isString(value.hlc) || !HLC_FORM.test(value.hlc)) return false;
   if (value.fields !== undefined) {
     if (!isRecord(value.fields)) return false;
     // A field name every object has would find what objects inherit: never a field.
     if (Object.keys(value.fields).some(inheritedName)) return false;
+    if (!shallow(value.fields, MAX_VALUE_DEPTH)) return false;
   }
   if (value.place !== undefined) {
     const place = value.place;
-    if (!isRecord(place) || !isString(place.parent)) return false;
-    if (place.after !== null && !isString(place.after)) return false;
+    if (!isRecord(place) || !isNodeId(place.parent)) return false;
+    if (place.after !== null && !isNodeId(place.after)) return false;
   }
   return value.deleted === undefined || value.deleted === true;
 }
@@ -47,13 +102,15 @@ export function roomEvents(value: unknown): { events: RoomEvent[]; dropped: numb
 export function isPresence(value: unknown): value is Presence {
   return (
     isRecord(value) &&
-    isString(value.name) &&
-    isString(value.browser) &&
-    isString(value.app) &&
-    isNumber(value.seenAt) &&
-    isStrings(value.open) &&
-    (value.lists === undefined || isStrings(value.lists)) &&
-    (value.reads === undefined || isStrings(value.reads))
+    isText(value.name) &&
+    isText(value.browser) &&
+    isText(value.app) &&
+    isStamp(value.seenAt) &&
+    Array.isArray(value.open) &&
+    value.open.length <= MAX_BACKUP_NODES &&
+    value.open.every(isNodeId) &&
+    (value.lists === undefined || isListIds(value.lists)) &&
+    (value.reads === undefined || isListIds(value.reads))
   );
 }
 
@@ -62,7 +119,7 @@ export function isPresence(value: unknown): value is Presence {
  * (their `seenAt`) it is removed.
  */
 export function isRemovedNote(value: unknown): value is { removed: number } {
-  return isRecord(value) && isNumber(value.removed) && value.seenAt === undefined;
+  return isRecord(value) && isStamp(value.removed) && value.seenAt === undefined;
 }
 
 /** A list's description (`meta.json`, `secret.json`). */
@@ -71,14 +128,14 @@ export function isListMeta(value: unknown): value is ListMeta {
     isRecord(value) &&
     // Never the private windows, never a path.
     isListId(value.id) &&
-    isString(value.name) &&
-    isNumber(value.updatedAt) &&
-    (value.archiveSize === undefined || isNumber(value.archiveSize)) &&
+    isText(value.name) &&
+    isStamp(value.updatedAt) &&
+    (value.archiveSize === undefined || isPackNumber(value.archiveSize)) &&
     (value.private === undefined || typeof value.private === 'boolean') &&
     (value.openPrivately === undefined || typeof value.openPrivately === 'boolean') &&
-    (value.deletedAt === undefined || isNumber(value.deletedAt)) &&
-    (value.deletedBy === undefined || isString(value.deletedBy)) &&
-    (value.madePublicAt === undefined || isNumber(value.madePublicAt))
+    (value.deletedAt === undefined || isStamp(value.deletedAt)) &&
+    (value.deletedBy === undefined || isText(value.deletedBy)) &&
+    (value.madePublicAt === undefined || isStamp(value.madePublicAt))
   );
 }
 
@@ -86,9 +143,10 @@ export function isListMeta(value: unknown): value is ListMeta {
 export function isSealedBox(value: unknown): value is SealedBox {
   return (
     isRecord(value) &&
-    typeof value.v === 'number' &&
+    isPackNumber(value.v) &&
     isString(value.d) &&
-    (value.iv === undefined || isString(value.iv))
+    // A nonce is 12 bytes in Base64.
+    (value.iv === undefined || (isString(value.iv) && value.iv.length <= 64))
   );
 }
 
@@ -101,11 +159,15 @@ export function isSnapshotFile(value: unknown): value is SnapshotFile {
     isRecord(value) &&
     value.v === 1 &&
     isString(value.data) &&
-    isNumber(value.at) &&
-    (value.member === undefined || isString(value.member)) &&
+    isStamp(value.at) &&
+    (value.member === undefined || isDeviceId(value.member)) &&
     isRecord(value.cursor) &&
-    Object.values(value.cursor).every(
-      (seq) => typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0,
+    // Keys become paths when tidying (`events/<device>/…`): device ids only, besides the
+    // server's position, which is no pack number.
+    Object.entries(value.cursor).every(([key, seq]) =>
+      key === '@pos'
+        ? Number.isSafeInteger(seq) && (seq as number) >= 0
+        : isDeviceId(key) && isPackNumber(seq),
     )
   );
 }
@@ -116,14 +178,16 @@ export function isSnapshotFile(value: unknown): value is SnapshotFile {
  */
 export function isSealedContent(value: unknown): value is SealedContent {
   const isNode = (node: unknown): node is TreeNode =>
-    isRecord(node) && isString(node.id) && Array.isArray(node.children);
+    isRecord(node) && isNodeId(node.id) && Array.isArray(node.children);
   return (
     isRecord(value) &&
     Array.isArray(value.nodes) &&
+    value.nodes.length <= MAX_BACKUP_NODES &&
     value.nodes.every(isNode) &&
     isRecord(value.list) &&
-    isString(value.list.id) &&
-    isString(value.list.name)
+    // An id that is no list id gets a new one on import: not refused here.
+    isNodeId(value.list.id) &&
+    isText(value.list.name)
   );
 }
 

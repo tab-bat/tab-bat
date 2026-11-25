@@ -8,8 +8,9 @@
  * version (older ones through `migrations`) and says "newer Tab-Bat" for anything above,
  * instead of guessing. The backup inside is checked the same way (`parseBackup`).
  */
+import { MAX_CODE_BYTES, MAX_UNPACKED_BYTES } from '../limits';
 import { parseBackup, type BackupData } from '../backup';
-import { isRecord, isSealedBox } from '../guards';
+import { isRecord, isSealedBox, isStamp, isText, parseAs } from '../guards';
 
 /** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -65,20 +66,16 @@ export function gzipText(text: string): Promise<Bytes> {
 }
 
 /** Unpacks text packed with `gzipText`; `limit` in bytes unpacked (codes are small). */
-export function gunzipText(bytes: Bytes, limit = CODE_LIMIT): Promise<string> {
+export function gunzipText(bytes: Bytes, limit = MAX_CODE_BYTES): Promise<string> {
   return gunzip(bytes, limit);
 }
-
-/** Unpacked at most: a few kilobytes can unpack to gigabytes. */
-export const CODE_LIMIT = 20 * 1024 * 1024;
-const DATA_LIMIT = 512 * 1024 * 1024;
 
 async function gzip(text: string): Promise<Bytes> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-async function gunzip(bytes: Bytes, limit = DATA_LIMIT): Promise<string> {
+async function gunzip(bytes: Bytes, limit = MAX_UNPACKED_BYTES): Promise<string> {
   const reader = new Blob([bytes])
     .stream()
     .pipeThrough(new DecompressionStream('gzip'))
@@ -154,6 +151,26 @@ export async function encodeEnvelope(
   return JSON.stringify(envelope);
 }
 
+/** An envelope of this version, its fields checked (the tree inside is checked when unpacked). */
+function isEnvelope(
+  value: Record<string, unknown>,
+): value is Record<string, unknown> & SyncEnvelope {
+  const machine = value.machine;
+  return (
+    isRecord(machine) &&
+    isText(machine.id) &&
+    (machine.session === undefined || isText(machine.session)) &&
+    isText(machine.name) &&
+    isText(machine.browser) &&
+    isText(machine.app) &&
+    isStamp(value.writtenAt) &&
+    (value.kind === 'state' || value.kind === 'backup') &&
+    (value.encryption === 'none' || value.encryption === 'aes-gcm') &&
+    (value.iv === undefined || (typeof value.iv === 'string' && value.iv.length <= 64)) &&
+    typeof value.data === 'string'
+  );
+}
+
 /** Reads an envelope: who wrote it, when, and the tree. Throws a `SyncError` if it cannot. */
 export async function decodeEnvelope(
   text: string,
@@ -167,15 +184,22 @@ export async function decodeEnvelope(
   }
   if (!isRecord(parsed)) throw new SyncError('damaged');
   let raw = parsed;
-  if (raw.format !== SYNC_FORMAT || typeof raw.version !== 'number') {
+  // A whole number from 1: `-1e300` would make the migration loop below run for ever.
+  if (raw.format !== SYNC_FORMAT || !Number.isSafeInteger(raw.version) || Number(raw.version) < 1) {
     throw new SyncError('damaged');
   }
-  if (raw.version > SYNC_VERSION) throw new SyncError('newer');
-  for (let version = raw.version; version < SYNC_VERSION; version++) {
+  if (Number(raw.version) > SYNC_VERSION) throw new SyncError('newer');
+  for (let version = Number(raw.version); version < SYNC_VERSION; version++) {
     raw = migrations[version]?.(raw) ?? raw;
   }
-  const envelope = raw as unknown as SyncEnvelope;
-  let bytes = fromBase64(envelope.data);
+  if (!isEnvelope(raw)) throw new SyncError('damaged');
+  const envelope = raw;
+  let bytes: Bytes;
+  try {
+    bytes = fromBase64(envelope.data);
+  } catch {
+    throw new SyncError('damaged');
+  }
   if (envelope.encryption === 'aes-gcm') {
     if (!key) throw new SyncError('needs-key');
     try {
@@ -385,22 +409,34 @@ export async function openText(
   sealed: string,
   { context }: { context?: string } = {},
 ): Promise<string> {
-  const box: unknown = JSON.parse(sealed);
-  if (!isSealedBox(box)) throw new SyncError('damaged');
+  const box = parseAs(sealed, isSealedBox);
+  if (!box) throw new SyncError('damaged');
   if (box.v !== 1 && box.v !== 2) throw new SyncError('newer');
   // Format 2 opens only for what it was made for; format 1 has no such binding.
   if (box.v === 2 && context === undefined) throw new SyncError('wrong-key');
   if (key && !box.iv) throw new SyncError('wrong-key');
-  let bytes = fromBase64(box.d);
-  if (box.iv) {
-    if (!key) throw new SyncError('needs-key');
-    bytes = new Uint8Array(
-      await crypto.subtle.decrypt(
-        aesParams(fromBase64(box.iv), box.v === 2 ? context : undefined),
-        key,
-        bytes,
-      ),
-    );
+  let bytes: Bytes;
+  let iv: Bytes | undefined;
+  try {
+    bytes = fromBase64(box.d);
+    iv = box.iv ? fromBase64(box.iv) : undefined;
+  } catch {
+    throw new SyncError('damaged');
   }
-  return gunzip(bytes);
+  if (iv) {
+    if (!key) throw new SyncError('needs-key');
+    try {
+      bytes = new Uint8Array(
+        await crypto.subtle.decrypt(aesParams(iv, box.v === 2 ? context : undefined), key, bytes),
+      );
+    } catch {
+      // Another key, another context, or changed on the way: all one to the caller.
+      throw new SyncError('wrong-key');
+    }
+  }
+  try {
+    return await gunzip(bytes);
+  } catch {
+    throw new SyncError('damaged');
+  }
 }

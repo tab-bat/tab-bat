@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPackNumber, ServerError, TabBatServer } from './server-client';
+import { isPackNumber } from '../guards';
+import { ServerError, TabBatServer } from './server-client';
 
 const answer = (body: unknown) =>
   vi.stubGlobal(

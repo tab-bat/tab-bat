@@ -7,6 +7,7 @@
  *     lists/<list>/snapshots/<device>.json        a device's whole state, now and then
  */
 import type { SyncStore } from '../sync/store';
+import { isDeviceId, isPackNumber } from '../guards';
 import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
@@ -55,7 +56,9 @@ async function readSnapshotFiles(
   const found: { member: string; data: string }[] = [];
   // ignore: not read: no snapshot from here; callers then wait and tidy nothing away.
   for (const entry of await store.list(snapshotsFolder(listId)).catch(() => [])) {
-    if (entry.folder || !entry.name.endsWith('.json')) continue;
+    // Only devices' snapshots: the name is a device's id, used as a key and in paths.
+    if (entry.folder || !isDeviceId(entry.name.slice(0, -'.json'.length))) continue;
+    if (!entry.name.endsWith('.json')) continue;
     // ignore: not read: as if there were none; callers then wait and tidy nothing away.
     const data = await store.get(`${snapshotsFolder(listId)}/${entry.name}`).catch(() => undefined);
     if (data !== undefined) found.push({ member: entry.name.slice(0, -'.json'.length), data });
@@ -63,7 +66,32 @@ async function readSnapshotFiles(
   return found;
 }
 const fileOf = (seq: number) => `${String(seq).padStart(10, '0')}.json`;
-const seqOf = (name: string) => (/^\d+\.json$/.test(name) ? Number(name.slice(0, -5)) : NaN);
+
+/**
+ * The number of a pack file (`0000000042.json`), or undefined for any other name. Only pack
+ * numbers as they can be: a file `99999999999999999999.json` would set a device's count
+ * to 1e20, where adding one changes nothing, and its packs would no longer be written.
+ */
+export function parsePackName(name: string): number | undefined {
+  if (!/^\d{1,10}\.json$/.test(name)) return undefined;
+  const seq = Number(name.slice(0, -'.json'.length));
+  return isPackNumber(seq) ? seq : undefined;
+}
+
+/** The pack numbers among the names of a folder. */
+const packNumbers = (entries: { name: string }[]) =>
+  entries.flatMap((entry) => parsePackName(entry.name) ?? []);
+
+/** The highest of some numbers, or 0: a loop, as `Math.max(...many)` overflows the stack. */
+function highest(numbers: number[]): number {
+  let max = 0;
+  for (const number of numbers) if (number > max) max = number;
+  return max;
+}
+
+/** How far a cursor reached for a device; only its own entries count. */
+const reached = (cursor: LogCursor, member: string) =>
+  Object.hasOwn(cursor, member) ? cursor[member]! : 0;
 
 /** Events as files in a folder or on WebDAV. */
 export class FileLog implements EventLog {
@@ -73,12 +101,12 @@ export class FileLog implements EventLog {
     const next: LogCursor = { ...cursor };
     const packs: Pack[] = [];
     for (const device of await this.store.list(eventsFolder(listId))) {
-      if (!device.folder) continue;
+      // A folder whose name is no device's id is none Tab-Bat wrote: passed over.
+      if (!device.folder || !isDeviceId(device.name)) continue;
       const member = device.name;
-      const after = cursor[member] ?? 0;
-      const numbers = (await this.store.list(`${eventsFolder(listId)}/${member}`))
-        .map((entry) => seqOf(entry.name))
-        .filter((seq) => Number.isFinite(seq) && seq > after)
+      const after = reached(cursor, member);
+      const numbers = packNumbers(await this.store.list(`${eventsFolder(listId)}/${member}`))
+        .filter((seq) => seq > after)
         .sort((a, b) => a - b);
       for (const seq of numbers) {
         const data = await this.store.get(`${eventsFolder(listId)}/${member}/${fileOf(seq)}`);
@@ -104,10 +132,7 @@ export class FileLog implements EventLog {
   }
 
   async lastSeq(listId: ListId, member: string) {
-    const numbers = (await this.store.list(`${eventsFolder(listId)}/${member}`))
-      .map((entry) => seqOf(entry.name))
-      .filter(Number.isFinite);
-    return numbers.length > 0 ? Math.max(...numbers) : 0;
+    return highest(packNumbers(await this.store.list(`${eventsFolder(listId)}/${member}`)));
   }
 
   async clear(listId: ListId) {
@@ -126,11 +151,13 @@ export class FileLog implements EventLog {
 
   async prune(listId: ListId, upTo: Record<string, number>) {
     for (const [member, seq] of Object.entries(upTo)) {
-      // ignore: not read: nothing is pruned for this device now.
-      const numbers = (await this.store.list(`${eventsFolder(listId)}/${member}`).catch(() => []))
-        .map((entry) => seqOf(entry.name))
-        .filter(Number.isFinite);
-      const newest = Math.max(0, ...numbers);
+      // Names become paths: only devices' ids.
+      if (!isDeviceId(member)) continue;
+      const numbers = packNumbers(
+        // ignore: not read: nothing is pruned for this device now.
+        await this.store.list(`${eventsFolder(listId)}/${member}`).catch(() => []),
+      );
+      const newest = highest(numbers);
       for (const number of numbers) {
         if (number > seq || number >= newest) continue;
         await this.store.delete(`${eventsFolder(listId)}/${member}/${fileOf(number)}`);
@@ -176,17 +203,20 @@ export class ServerLog implements EventLog {
         pos = 0;
         page = await this.server.events(listId, pos);
       }
+      const start = pos;
       for (const event of page.events) {
         packs.push({ member: event.member, seq: event.seq, data: event.data, pos: event.pos });
         pos = event.pos;
         // Also per member, for what a snapshot covers.
-        seen[event.member] = Math.max(seen[event.member] ?? 0, event.seq);
+        seen[event.member] = Math.max(reached(seen, event.member), event.seq);
       }
-      if (page.events.length === 0 || pos >= page.last) break;
+      // A page that does not move on (a server that keeps answering the same) ends the read:
+      // else the round would read for ever.
+      if (page.events.length === 0 || pos >= page.last || pos <= start) break;
     }
     const next: LogCursor = { ...cursor, [POS]: pos };
     for (const [member, seq] of Object.entries(seen)) {
-      next[member] = Math.max(next[member] ?? 0, seq);
+      next[member] = Math.max(reached(next, member), seq);
     }
     return { packs, cursor: next };
   }

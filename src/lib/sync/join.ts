@@ -16,14 +16,11 @@
  * key before it sees the offer (the hash in the request), so that nobody in between can try
  * keys until the six digits match.
  */
+import { JOIN_AHEAD_MS, JOIN_MAX_AGE_MS } from '../limits';
 import { parseAs } from '../guards';
 import { fromBase64, toBase64 } from './format';
 
 export const JOIN_FOLDER = '_join';
-/** Requests older than this are left alone (and cleared away). */
-export const JOIN_MAX_AGE_MS = 30 * 60 * 1000;
-/** How far ahead of this device's clock a request may be stamped: clocks differ a little. */
-const JOIN_AHEAD_MS = 60 * 1000;
 
 /**
  * Whether a join's folder is past its time and may be cleared away, for both kinds of join.

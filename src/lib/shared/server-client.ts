@@ -3,12 +3,9 @@
  * joining with a confirmation works the same as with WebDAV), events of rooms, and the
  * WebSocket address for "there is something new". See `server/src/server.ts`.
  */
-import { isRecord } from '../guards';
-import { pathParts, type StoreEntry, type SyncStore } from '../sync/store';
-import { SAFE_NAME } from '../tree/types';
-
-/** How long one request may take before the server counts as not answering. */
-const REQUEST_TIMEOUT_MS = 30_000;
+import { REQUEST_TIMEOUT_MS } from '../limits';
+import { isDeviceId, isPackNumber, isRecord } from '../guards';
+import { boundedText, pathParts, type StoreEntry, type SyncStore } from '../sync/store';
 
 export class ServerError extends Error {
   constructor(
@@ -95,7 +92,7 @@ export class TabBatServer implements SyncStore {
 
   async get(path: string): Promise<string | undefined> {
     const response = await this.call(`/v1/files/${TabBatServer.encode(path)}`, {}, [404]);
-    return response.status === 404 ? undefined : response.text();
+    return response.status === 404 ? undefined : boundedText(response);
   }
 
   async put(path: string, text: string): Promise<void> {
@@ -155,7 +152,8 @@ export class TabBatServer implements SyncStore {
 
   async events(room: string, after: number): Promise<{ events: ServerEvent[]; last: number }> {
     const response = await this.call(`/v1/rooms/${encodeURIComponent(room)}/events?after=${after}`);
-    const body = (await response.json()) as { events?: unknown; last?: unknown };
+    const answer: unknown = await response.json();
+    const body: Record<string, unknown> = isRecord(answer) ? answer : {};
     // Only events as they can be: one that is not is left out, never thrown, so that
     // the list goes on syncing.
     const events = (Array.isArray(body.events) ? body.events : []).filter(isServerEvent);
@@ -186,7 +184,8 @@ export class TabBatServer implements SyncStore {
     );
     // Only a sensible number: `1e300 + 1` is `1e300`, every further pack would take
     // the same number and be dropped. Anything else counts as nothing stored.
-    const seq = ((await response.json()) as { seq?: unknown }).seq;
+    const answer: unknown = await response.json();
+    const seq = isRecord(answer) ? answer.seq : undefined;
     return isPackNumber(seq) ? seq : 0;
   }
 
@@ -219,11 +218,6 @@ export class TabBatServer implements SyncStore {
   }
 }
 
-/** A pack number as it can be: a whole number from 0 to 2^31. */
-export function isPackNumber(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 2 ** 31;
-}
-
 /** An entry of a folder listing; one that is not is left out. */
 function isStoreEntry(value: unknown): value is StoreEntry {
   return (
@@ -241,8 +235,7 @@ function isServerEvent(value: unknown): value is ServerEvent {
   const event = value as Record<string, unknown>;
   return (
     Number.isSafeInteger(event.pos) &&
-    typeof event.member === 'string' &&
-    SAFE_NAME.test(event.member) &&
+    isDeviceId(event.member) &&
     isPackNumber(event.seq) &&
     event.seq >= 1 &&
     typeof event.data === 'string'

@@ -8,10 +8,11 @@
  * a join are held in the join's state here, not saved. The steps on the files are those of
  * the list join (`join-steps.ts`).
  */
+import { JOIN_MAX_AGE_MS } from '../limits';
 import { t } from '../i18n';
 import { parseKeyCheck } from './connect';
 import { fromBase64, importRaw, keyMatches } from './format';
-import { compareCode, JOIN_FOLDER, JOIN_MAX_AGE_MS, newJoinKeys, type JoinRequest } from './join';
+import { compareCode, JOIN_FOLDER, newJoinKeys, type JoinRequest } from './join';
 import {
   answersIn,
   firstOffer,

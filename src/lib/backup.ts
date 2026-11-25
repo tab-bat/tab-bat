@@ -1,3 +1,4 @@
+import { MAX_FILE_BYTES, MAX_PASSPHRASE_ROUNDS, MIN_PASSPHRASE_ROUNDS } from './limits';
 import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
@@ -94,17 +95,28 @@ export function createBackup(
 /** Root first, then depth first; nodes no parent lists come last, as they were. */
 function inTreeOrder(nodes: TreeNode[]): TreeNode[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  const ordered = depthFirst(byId, [ROOT_ID]);
+  const seen = new Set(ordered.map((node) => node.id));
+  return [...ordered, ...nodes.filter((node) => !seen.has(node.id))];
+}
+
+/**
+ * The nodes from `start` down, each before its children, each once: a loop, not recursion,
+ * so that a deep tree from a file cannot overflow the stack.
+ */
+function depthFirst(byId: ReadonlyMap<NodeId, TreeNode>, start: readonly NodeId[]): TreeNode[] {
   const ordered: TreeNode[] = [];
   const seen = new Set<NodeId>();
-  const visit = (id: NodeId) => {
+  const stack = [...start].reverse();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
     const node = byId.get(id);
-    if (!node || seen.has(id)) return;
+    if (!node || seen.has(id)) continue;
     seen.add(id);
     ordered.push(node);
-    node.children.forEach(visit);
-  };
-  visit(ROOT_ID);
-  return [...ordered, ...nodes.filter((node) => !seen.has(node.id))];
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!);
+  }
+  return ordered;
 }
 
 export function summarize(nodes: TreeNode[]): BackupSummary {
@@ -135,6 +147,18 @@ export interface ImportWindow {
 }
 
 /**
+ * The text of a file the user picked (to import, or settings). One larger than
+ * `MAX_FILE_BYTES` is refused before it is read: it is read whole, and no file Tab-Bat or
+ * Tabs Outliner writes comes near.
+ */
+export function readPickedFile(file: Pick<Blob, 'size' | 'text'>): Promise<string> {
+  if (file.size > MAX_FILE_BYTES) {
+    return Promise.reject(new Error(t.background.fileTooLarge(MAX_FILE_BYTES / 1024 / 1024)));
+  }
+  return file.text();
+}
+
+/**
  * Reads a file to import: a Tab-Bat export, a Tabs Outliner export or a bookmark file.
  * Throws an error with a readable message if it is none of them.
  */
@@ -156,11 +180,7 @@ export function readImportFile(text: string): ImportFile {
 /** The top-level windows of a backup with what the user needs to choose between them. */
 export function listWindows(backup: BackupData): ImportWindow[] {
   const byId = new Map(backup.nodes.map((node) => [node.id, node]));
-  const descendants = (id: NodeId): TreeNode[] =>
-    (byId.get(id)?.children ?? []).flatMap((childId) => {
-      const child = byId.get(childId);
-      return child ? [child, ...descendants(childId)] : [];
-    });
+  const descendants = (id: NodeId): TreeNode[] => depthFirst(byId, byId.get(id)?.children ?? []);
   const root = byId.get(ROOT_ID);
   const open = new Set(backup.wasOpen);
   return (root?.children ?? []).flatMap((id) => {
@@ -203,13 +223,8 @@ export function selectWindows(backup: BackupData, windowIds: Iterable<NodeId>): 
     return windows.length === 0 || windows.some((other) => selected.has(other));
   });
   const keep: TreeNode[] = [{ ...root, children: keepTop }];
-  const collect = (id: NodeId) => {
-    const node = byId.get(id);
-    if (!node) return;
-    keep.push(node);
-    node.children.forEach(collect);
-  };
-  keep[0]!.children.forEach(collect);
+  // A loop, not a spread: a spread of very many arguments overflows the stack.
+  for (const node of depthFirst(byId, keep[0]!.children)) keep.push(node);
   return { ...backup, nodes: keep };
 }
 
@@ -284,7 +299,7 @@ function passphraseOf(
   const rounds = value.rounds;
   // Not so few that it is easy to guess, not so many that opening the file hangs.
   if (typeof rounds !== 'number' || !Number.isInteger(rounds)) return undefined;
-  if (rounds < 100_000 || rounds > 10_000_000) return undefined;
+  if (rounds < MIN_PASSPHRASE_ROUNDS || rounds > MAX_PASSPHRASE_ROUNDS) return undefined;
   return { passphrase: { salt: value.salt, rounds } };
 }
 

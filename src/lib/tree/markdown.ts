@@ -1,6 +1,8 @@
+import { isRecord } from '../guards';
 import { t } from '../i18n';
+import { MAX_BACKUP_NODES, MAX_DEPTH, MAX_TEXT_LENGTH } from '../limits';
 import { autoWindowLabel, tabsOf } from './labels';
-import { ROOT_ID, type NodeId, type SectionColor, type TreeNode } from './types';
+import { SECTION_COLORS, ROOT_ID, type NodeId, type SectionColor, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -37,6 +39,68 @@ export interface PastedItem {
   pinned?: boolean;
   color?: SectionColor;
   children: PastedItem[];
+}
+
+const KINDS = new Set<string>(['window', 'tab', 'note', 'separator', 'group']);
+const COLORS = new Set<string>(SECTION_COLORS);
+/** A text as it may be kept: cut to `MAX_TEXT_LENGTH`; anything else is none. */
+const textOf = (value: unknown) =>
+  typeof value === 'string' ? value.slice(0, MAX_TEXT_LENGTH) : undefined;
+
+/** One item without what is below it, of a known kind with fields of the right type. */
+function cleanItem(raw: unknown): PastedItem | undefined {
+  if (!isRecord(raw)) return undefined;
+  const kind = raw.kind;
+  if (typeof kind !== 'string' || !KINDS.has(kind)) return undefined;
+  const url = textOf(raw.url);
+  if (kind === 'tab' && !url) return undefined;
+  const text = textOf(raw.text);
+  const note = textOf(raw.note);
+  const color = textOf(raw.color);
+  return {
+    kind: kind as PastedItem['kind'],
+    ...(text !== undefined ? { text } : {}),
+    ...(url ? { url } : {}),
+    ...(note ? { note } : {}),
+    ...(raw.section === true ? { section: true } : {}),
+    ...(raw.pinned === true ? { pinned: true } : {}),
+    ...(color && COLORS.has(color) ? { color: color as SectionColor } : {}),
+    children: [],
+  };
+}
+
+/**
+ * Items to paste as they may be: of a known kind, texts cut to `MAX_TEXT_LENGTH`, at most
+ * `MAX_BACKUP_NODES` in all (the rest is left out), none deeper than `MAX_DEPTH` (deeper ones
+ * are lifted to that depth, after the item they hung below). `accept` can refuse an item,
+ * with what is below it. A loop, not recursion: items come from a code, a drop, the
+ * clipboard or a view's message, and could be nested a hundred thousand deep.
+ */
+export function cleanItems(
+  raw: unknown,
+  accept: (item: PastedItem) => boolean = () => true,
+): PastedItem[] {
+  const top: PastedItem[] = [];
+  if (!Array.isArray(raw)) return top;
+  const work = raw.map((value: unknown) => ({ value, into: top, depth: 1 })).reverse();
+  for (let count = 0; work.length > 0 && count < MAX_BACKUP_NODES;) {
+    const { value, into, depth } = work.pop()!;
+    const item = cleanItem(value);
+    if (!item || !accept(item)) continue;
+    count++;
+    into.push(item);
+    const children = (value as { children?: unknown }).children;
+    if (!Array.isArray(children)) continue;
+    const below = depth < MAX_DEPTH;
+    for (let i = children.length - 1; i >= 0; i--) {
+      work.push({
+        value: children[i],
+        into: below ? item.children : into,
+        depth: below ? depth + 1 : depth,
+      });
+    }
+  }
+  return top;
 }
 
 const escapeTitle = (text: string) => text.replace(/([\\[\]])/g, '\\$1');
@@ -225,5 +289,6 @@ export function parseMarkdown(markdown: string): PastedItem[] {
     if (indent === 0) stack = [];
     note = item.kind === 'note' ? { item, indent: stack.length > 0 ? indent : -1 } : undefined;
   }
-  return top;
+  // Indented one step more per line, a paste can nest as deep as it has lines.
+  return cleanItems(top);
 }

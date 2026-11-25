@@ -1,15 +1,9 @@
+import { JOIN_MAX_AGE_MS } from '../limits';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { t } from '../i18n';
 import { exportRaw, generateKey, makeKeyCheck, toBase64 } from './format';
-import {
-  commitTo,
-  JOIN_MAX_AGE_MS,
-  newJoinKeys,
-  openSecret,
-  publicKeyText,
-  sealSecret,
-} from './join';
+import { commitTo, newJoinKeys, openSecret, publicKeyText, sealSecret } from './join';
 import {
   approveStorageJoin,
   confirmStorageJoin,

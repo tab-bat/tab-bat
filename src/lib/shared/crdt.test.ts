@@ -1,3 +1,4 @@
+import { MAX_AHEAD_MS } from '../limits';
 import { describe, expect, it } from 'vitest';
 import { Tree } from '../tree/tree';
 import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
@@ -6,7 +7,6 @@ import {
   aheadOf,
   applyEvents,
   Clock,
-  MAX_AHEAD_MS,
   diffEvents,
   emptyState,
   materialize,

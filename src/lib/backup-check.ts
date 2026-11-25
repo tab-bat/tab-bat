@@ -5,14 +5,14 @@
  * each of the right type (a wrong one is left out); what hangs nowhere is kept instead of
  * dropped, with what hangs below it: windows and sections on the top level, anything else
  * in a window "found again"; a kind of node from a newer version becomes a tab
- * (if it has an address) or a note. Throws "damaged" for what cannot be read at all.
+ * (if it has an address) or a note; texts longer than `MAX_TEXT_LENGTH` are cut, entries
+ * deeper than `MAX_DEPTH` lifted. Throws "damaged" for what cannot be read at all.
  */
+import { isNodeId } from './guards';
+import { MAX_BACKUP_NODES, MAX_DEPTH, MAX_TEXT_LENGTH } from './limits';
 import { t } from './i18n';
 import { COMMON, FIELDS, isString } from './tree/field-checks';
 import { ROOT_ID, type NodeId, type TreeNode } from './tree/types';
-
-/** More than this is no backup Tab-Bat wrote (and would freeze the background). */
-export const MAX_BACKUP_NODES = 200_000;
 
 const KINDS = new Set(Object.keys(FIELDS));
 
@@ -20,8 +20,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** One node as Tab-Bat keeps it: known kind, known fields of the right type, not linked. */
-function cleanNode(raw: Record<string, unknown>): TreeNode {
+/** A text cut to `MAX_TEXT_LENGTH` (anything else as it is): kept, not left out. */
+const cut = (value: unknown) =>
+  typeof value === 'string' && value.length > MAX_TEXT_LENGTH
+    ? value.slice(0, MAX_TEXT_LENGTH)
+    : value;
+
+/**
+ * One node as Tab-Bat keeps it: known kind, known fields of the right type, not linked.
+ * `counts.cut` counts the texts that were too long and are cut.
+ */
+function cleanNode(raw: Record<string, unknown>, counts: { cut: number }): TreeNode {
   let type = raw.type as string;
   // A kind of a newer version (or of another program): kept as a tab or a note.
   if (!KINDS.has(type) || type === 'root') {
@@ -29,7 +38,10 @@ function cleanNode(raw: Record<string, unknown>): TreeNode {
   }
   const node: Record<string, unknown> = { id: raw.id, type, parentId: null, children: [] };
   for (const [field, check] of Object.entries({ ...COMMON, ...FIELDS[type as TreeNode['type']] })) {
-    if (field in raw && check(raw[field])) node[field] = raw[field];
+    if (!Object.hasOwn(raw, field)) continue;
+    const value = cut(raw[field]);
+    if (value !== raw[field]) counts.cut++;
+    if (check(value)) node[field] = value;
   }
   switch (type) {
     case 'window':
@@ -48,7 +60,7 @@ function cleanNode(raw: Record<string, unknown>): TreeNode {
       node.color ??= 'grey';
       break;
     case 'note':
-      node.text ??= [raw.text, raw.name, raw.title, raw.type].find(isString) ?? '';
+      node.text ??= cut([raw.text, raw.name, raw.title, raw.type].find(isString) ?? '');
       break;
   }
   return node as unknown as TreeNode;
@@ -80,8 +92,9 @@ export function normalizeNodes(
   const byId = new Map<NodeId, TreeNode>();
   const listed = new Map<NodeId, NodeId[]>();
   const wasOpen = new Set<NodeId>();
+  const counts = { cut: 0 };
   for (const item of raw) {
-    if (!isRecord(item) || !isString(item.id) || !isString(item.type)) {
+    if (!isRecord(item) || !isNodeId(item.id) || !isString(item.type)) {
       fixed++;
       continue;
     }
@@ -93,7 +106,7 @@ export function normalizeNodes(
     const isRoot = id === ROOT_ID;
     const clean: TreeNode = isRoot
       ? { id: ROOT_ID, type: 'root', parentId: null, children: [] }
-      : cleanNode(item);
+      : cleanNode(item, counts);
     byId.set(id, clean);
     // Tab-Bat writes the browser's id of an open window, Tabs Outliner's converter a 0.
     if (clean.type === 'window' && typeof item.chromeWindowId === 'number') wasOpen.add(id);
@@ -112,18 +125,29 @@ export function normalizeNodes(
   /** Nodes inside a window: only there may tabs be. */
   const inWindow = new Set<NodeId>();
   /** Each node once, as the child of the first placed node that names it, from `start` down. */
+  /** How deep each placed node is (the root 0): deeper than `MAX_DEPTH` is lifted. */
+  const depth = new Map<NodeId, number>([[ROOT_ID, 0]]);
   const placeBelow = (start: NodeId) => {
     const queue: NodeId[] = [start];
-    while (queue.length > 0) {
-      const parentId = queue.shift()!;
+    // An index instead of `shift`, which copies the whole queue each time.
+    for (let next = 0; next < queue.length; next++) {
+      const parentId = queue[next]!;
       const parent = byId.get(parentId)!;
       const insideWindow = parent.type === 'window' || inWindow.has(parentId);
+      const childDepth = depth.get(parentId)! + 1;
       for (const childId of listed.get(parentId) ?? []) {
         const child = byId.get(childId);
-        if (!child || placed.has(childId) || !fits(parent, child, insideWindow)) {
+        if (
+          !child ||
+          placed.has(childId) ||
+          !fits(parent, child, insideWindow) ||
+          // Too deep: hangs nowhere, so it is lifted below (with what hangs below it).
+          childDepth > MAX_DEPTH
+        ) {
           fixed++;
           continue;
         }
+        depth.set(childId, childDepth);
         placed.add(childId);
         if (insideWindow) inWindow.add(childId);
         parent.children.push(childId);
@@ -150,6 +174,7 @@ export function normalizeNodes(
           name: rescueName,
         };
         byId.set(rescue.id, rescue);
+        depth.set(rescue.id, 1);
         root.children.push(rescue.id);
       }
       return rescue;
@@ -170,13 +195,14 @@ export function normalizeNodes(
       const parent = onTop ? root : rescueWindow();
       parent.children.push(stray.id);
       stray.parentId = parent.id;
+      depth.set(stray.id, depth.get(parent.id)! + 1);
       placed.add(stray.id);
       if (!onTop) inWindow.add(stray.id);
       // Its own children that hang nowhere either stay below it, as far as they fit there.
       placeBelow(stray.id);
     }
   }
-  return { nodes: [...byId.values()], fixed, wasOpen };
+  return { nodes: [...byId.values()], fixed: fixed + counts.cut, wasOpen };
 }
 
 /** Whether a node may hang below another (as `canContain`, without the browser parts). */

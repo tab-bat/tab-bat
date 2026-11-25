@@ -12,9 +12,10 @@
  * Each side computes only with what it noted itself (see `sync/join.ts`); the steps on the
  * files are those of the storage join (`sync/join-steps.ts`).
  */
+import { JOIN_MAX_AGE_MS } from '../limits';
 import { listFolder } from '../lists/event-log';
 import { fromBase64, importRaw, toBase64, exportRaw } from '../sync/format';
-import { compareCode, JOIN_MAX_AGE_MS, newJoinKeys, publicKeyText } from '../sync/join';
+import { compareCode, newJoinKeys, publicKeyText } from '../sync/join';
 import {
   answersIn,
   firstOffer,

@@ -10,7 +10,8 @@
  * only hold folders become sections. Bookmarks outside any folder go into one window.
  */
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
-import { decodeEntities } from '../html-entities';
+import { decodeEntities, forwardSearch, stripTags } from '../html-entities';
+import { MAX_DEPTH } from '../limits';
 import type { ListInfo } from '../tree/lists';
 import { windowLabel } from '../tree/labels';
 import { keptPrivateIds } from '../tree/private-list';
@@ -177,21 +178,73 @@ function addedAt(tag: string): number | undefined {
   return Number.isFinite(value) && value > 0 ? value * 1000 : undefined;
 }
 
+/** One token of a bookmark file at a position, and where the next one may start. */
+type Token =
+  | { kind: 'folder'; tag: string; title: string; end: number }
+  | { kind: 'bookmark'; tag: string; title: string; end: number }
+  | { kind: 'note'; text: string; end: number }
+  | { kind: 'list' | 'end-list'; end: number };
+
+/**
+ * The tokens of a bookmark file, in one pass: `<DT><H3 …>title</H3>`, `<DT><A …>title</A>`,
+ * `<DD>note`, `<DL …>`, `</DL>`; anything else is passed over. A file is outside data: one
+ * pattern for all, as before, took hours for a few megabytes of opening tags without their
+ * closing ones, as each scanned to the end of the file.
+ */
+function* tokens(text: string): Generator<Token> {
+  const nextTagEnd = forwardSearch(text, />/g);
+  const nextH3 = forwardSearch(text, /<\/H3>/gi);
+  const nextA = forwardSearch(text, /<\/A>/gi);
+  const at = (pattern: RegExp, index: number) => {
+    pattern.lastIndex = index;
+    return pattern.exec(text);
+  };
+  for (let index = text.indexOf('<'); index !== -1;) {
+    let end: number | undefined;
+    const item = at(/<DT>\s*<(H3|A(?=\s))/iy, index);
+    if (item) {
+      const tagEnd = nextTagEnd(index + item[0].length);
+      const folder = item[1]!.toUpperCase() === 'H3';
+      const close = tagEnd && (folder ? nextH3 : nextA)(tagEnd.index + 1);
+      if (tagEnd && close) {
+        const tag = text.slice(index + item[0].length, tagEnd.index);
+        const title = text.slice(tagEnd.index + 1, close.index);
+        end = close.index + close[0].length;
+        yield { kind: folder ? 'folder' : 'bookmark', tag, title, end };
+      }
+    } else if (at(/<DD>/iy, index)) {
+      const next = text.indexOf('<', index + 4);
+      end = next === -1 ? text.length : next;
+      yield { kind: 'note', text: text.slice(index + 4, end), end };
+    } else if (at(/<DL/iy, index)) {
+      const tagEnd = nextTagEnd(index + 3);
+      if (tagEnd) {
+        end = tagEnd.index + 1;
+        yield { kind: 'list', end };
+      }
+    } else if (at(/<\/DL>/iy, index)) {
+      end = index + 5;
+      yield { kind: 'end-list', end };
+    }
+    index = text.indexOf('<', end ?? index + 1);
+  }
+}
+
 /** The folders and bookmarks of a bookmark file; read token by token, never as a page. */
 export function parseBookmarks(text: string): Folder {
   const root: Folder = { title: '', children: [] };
   const stack: Folder[] = [root];
+  /** Lists opened deeper than `MAX_DEPTH`: their content stays in the folder at that depth. */
+  let tooDeep = 0;
   /** A folder heading waits for its list (`<DL>`). */
   let pending: Folder | undefined;
   let last: Bookmark | undefined;
-  const tokens =
-    /<DT>\s*<H3([^>]*)>([\s\S]*?)<\/H3>|<DT>\s*<A(\s[^>]*)>([\s\S]*?)<\/A>|<DD>([^<]*)|<DL[^>]*>|<\/DL>/gi;
-  for (const match of text.matchAll(tokens)) {
+  for (const token of tokens(text)) {
     const current = stack.at(-1)!;
-    if (match[2] !== undefined) {
-      const tag = match[1] ?? '';
+    if (token.kind === 'folder') {
+      const tag = token.tag;
       pending = {
-        title: decode(match[2]),
+        title: decode(token.title),
         added: addedAt(tag),
         ...(attribute(tag, UNNAMED) === 'true' ? { unnamed: true } : {}),
         ...(attribute(tag, ARCHIVE) === 'true' ? { archive: true } : {}),
@@ -199,20 +252,22 @@ export function parseBookmarks(text: string): Folder {
       };
       current.children.push(pending);
       last = undefined;
-    } else if (match[4] !== undefined) {
-      const tag = match[3] ?? '';
+    } else if (token.kind === 'bookmark') {
+      const tag = token.tag;
       const url = decode(attribute(tag, 'HREF') ?? '');
-      last = { url, title: decode(match[4].replace(/<[^>]*>/g, '')), added: addedAt(tag) };
+      last = { url, title: decode(stripTags(token.title)), added: addedAt(tag) };
       current.children.push(last);
-    } else if (match[5] !== undefined) {
-      const note = decode(match[5]);
+    } else if (token.kind === 'note') {
+      const note = decode(token.text);
       if (last && note) last.note = note;
-    } else if (match[0].startsWith('</')) {
-      if (stack.length > 1) stack.pop();
+    } else if (token.kind === 'end-list') {
+      if (tooDeep > 0) tooDeep--;
+      else if (stack.length > 1) stack.pop();
       last = undefined;
     } else {
       // `<DL>`: the list of the folder just named, or the file's top list.
-      if (pending) stack.push(pending);
+      if (pending && stack.length <= MAX_DEPTH) stack.push(pending);
+      else if (pending) tooDeep++;
       pending = undefined;
       last = undefined;
     }

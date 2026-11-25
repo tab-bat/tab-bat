@@ -3,8 +3,9 @@
  * another program. They become tabs at the drop mark: open ones in a window that is open
  * in the browser, saved ones elsewhere. What the drop carries is read here.
  */
-import { decodeEntities } from '../html-entities';
-import type { PastedItem } from './markdown';
+import { decodeEntities, forwardSearch, stripTags } from '../html-entities';
+import { MAX_DROP_HTML_LENGTH } from '../limits';
+import { cleanItems, type PastedItem } from './markdown';
 import { windowOf } from './rules';
 import type { NodeId, TreeNode } from './types';
 
@@ -36,14 +37,36 @@ export function droppableUrl(url: string): boolean {
 /** The texts of the links in a piece of HTML, by address. */
 function linkTitles(html: string): Map<string, string> {
   const titles = new Map<string, string>();
-  for (const match of html.matchAll(/<a\s[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi)) {
-    const url = decodeEntities(match[2]!);
-    const text = decodeEntities(match[3]!.replace(/<[^>]*>/g, ''))
+  // The page a link is dragged from writes this HTML: read only a sensible amount, and in
+  // one pass (a pattern over the whole text took seconds for a few kilobytes made for it).
+  if (html.length > MAX_DROP_HTML_LENGTH) return titles;
+  const nextTagEnd = forwardSearch(html, />/g);
+  const nextClose = forwardSearch(html, /<\/a\s*>/gi);
+  const opening = /<a\s/gi;
+  for (let open = opening.exec(html); open; open = opening.exec(html)) {
+    const tagEnd = nextTagEnd(open.index);
+    if (!tagEnd) break;
+    const close = nextClose(tagEnd.index);
+    if (!close) break;
+    const url = hrefOf(html.slice(open.index, tagEnd.index));
+    const text = decodeEntities(stripTags(html.slice(tagEnd.index + 1, close.index)))
       .replace(/\s+/g, ' ')
       .trim();
-    if (text && !titles.has(url)) titles.set(url, text);
+    if (url !== undefined && text && !titles.has(url)) titles.set(url, text);
+    opening.lastIndex = close.index + close[0].length;
   }
   return titles;
+}
+
+/** The address of a link's opening tag, by its first `href` in quotes. */
+function hrefOf(tag: string): string | undefined {
+  const name = /\shref\s*=\s*/i.exec(tag);
+  if (!name) return undefined;
+  const at = name.index + name[0].length;
+  const quote = tag[at];
+  if (quote !== '"' && quote !== "'") return undefined;
+  const end = tag.indexOf(quote, at + 1);
+  return end === -1 ? undefined : decodeEntities(tag.slice(at + 1, end));
 }
 
 /** The links of a drop as saved tabs, each address once, in their order. */
@@ -77,7 +100,8 @@ export function droppedLinks(data: DroppedData): PastedItem[] {
     const text = title && title !== url ? title : titles.get(url);
     items.push({ kind: 'tab', url, text: text || url, children: [] });
   }
-  return items;
+  // A drop of a long list of addresses: no more than a paste may hold.
+  return cleanItems(items);
 }
 
 /**

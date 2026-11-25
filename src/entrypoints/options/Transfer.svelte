@@ -1,5 +1,6 @@
 <script lang="ts">
   import { settingsSyncConfig, type SettingsSyncConfig } from '@/lib/background/settings-sync';
+  import { readPickedFile } from '@/lib/backup';
   import { downloadJson, fileTimestamp } from '@/lib/download';
   import { t } from '@/lib/i18n';
   import {
@@ -136,7 +137,7 @@
     input.value = '';
     if (!file) return;
     try {
-      await preview(parseSettingsFile(await file.text()));
+      await preview(parseSettingsFile(await readPickedFile(file)));
     } catch (error) {
       inMessage = { text: reason(error), error: true };
     }
@@ -188,10 +189,16 @@
     ) {
       return;
     }
-    const permission = url
-      ? // ignore: refused counts as not granted: applying says so.
-        browser.permissions.request({ origins: [WebDav.originOf(url)] }).catch(() => false)
-      : Promise.resolve(true);
+    let permission: Promise<boolean>;
+    try {
+      permission = url
+        ? // ignore: refused counts as not granted: applying says so.
+          browser.permissions.request({ origins: [WebDav.originOf(url)] }).catch(() => false)
+        : Promise.resolve(true);
+    } catch {
+      // ignore: an address from the file that cannot be read gets no access: applying says so.
+      permission = Promise.resolve(false);
+    }
     void finishApply(permission);
   }
 

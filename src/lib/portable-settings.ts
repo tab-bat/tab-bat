@@ -7,7 +7,7 @@
  */
 import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
 import { checkPortable } from './portable-values';
-import { isRecord } from './guards';
+import { isRecord, isStamp } from './guards';
 import type { SyncSettings, SyncTarget } from './settings';
 
 /** The settings that may travel, by the section of the settings page they belong to. */
@@ -176,15 +176,20 @@ export function parseSettingsFile(text: string): SettingsFile {
   } catch {
     throw new SettingsFileError('not-settings');
   }
-  if (!isRecord(raw) || raw.format !== SETTINGS_FORMAT || typeof raw.version !== 'number') {
+  if (
+    !isRecord(raw) ||
+    raw.format !== SETTINGS_FORMAT ||
+    !Number.isSafeInteger(raw.version) ||
+    Number(raw.version) < 1
+  ) {
     throw new SettingsFileError('not-settings');
   }
-  const version = raw.version;
+  const version = Number(raw.version);
   if (version > SETTINGS_VERSION) throw new SettingsFileError('newer');
   return {
     format: SETTINGS_FORMAT,
     version,
-    createdAt: Number(raw.createdAt) || 0,
+    createdAt: isStamp(raw.createdAt) ? raw.createdAt : 0,
     settings: pickPortable(isRecord(raw.settings) ? raw.settings : {}),
     // Only the three texts of an encrypted access; anything else is no access.
     ...(isRecord(raw.access) &&
