@@ -20,6 +20,29 @@ export const isMac = detectMac();
  */
 export const isFirefox = import.meta.env.BROWSER === 'firefox';
 
+/**
+ * What the browser offers where browsers differ beyond Chrome and Firefox: other Chromium
+ * browsers (Edge, Brave, Vivaldi, Opera) run the Chrome build but may lack an API. Decided
+ * by the APIs present, never by the browser's name.
+ */
+export interface BrowserFeatures {
+  /** Chrome's side panel, Firefox's sidebar, or neither. */
+  panel: 'side-panel' | 'sidebar' | 'none';
+  /** Chrome's split view: two tabs side by side. */
+  splitView: boolean;
+}
+
+export function browserFeatures(api: {
+  sidePanel?: unknown;
+  sidebarAction?: unknown;
+  tabs?: object;
+}): BrowserFeatures {
+  return {
+    panel: api.sidePanel ? 'side-panel' : api.sidebarAction ? 'sidebar' : 'none',
+    splitView: api.tabs !== undefined && 'createSplit' in api.tabs,
+  };
+}
+
 /** Chrome keeps the icons of pages and gives them to extensions (`_favicon`). */
 export const hasFaviconStore = import.meta.env.BROWSER === 'chrome';
 

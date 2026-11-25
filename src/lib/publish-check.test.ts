@@ -6,6 +6,7 @@ import {
   findTerms,
   forbiddenPath,
   parseTerms,
+  packageZipProblems,
   sourcesZipProblems,
   zipEntries,
 } from './publish-check';
@@ -68,6 +69,20 @@ describe('the sources zip for addons.mozilla.org', () => {
     ]) {
       expect(sourcesZipProblems([name], tracked), name).toEqual([`${name}: never in the sources`]);
     }
+  });
+});
+
+describe('the licence files in an extension package', () => {
+  it('are all there, or each missing one is named', () => {
+    expect(
+      packageZipProblems(
+        zipEntries(zipOf(['manifest.json', 'LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt'])),
+      ),
+    ).toEqual([]);
+    expect(packageZipProblems(['manifest.json', 'NOTICE', 'docs/LICENSE'])).toEqual([
+      'LICENSE: missing',
+      'THIRD-PARTY-LICENSES.txt: missing',
+    ]);
   });
 });
 

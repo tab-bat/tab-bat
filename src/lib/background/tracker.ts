@@ -414,7 +414,11 @@ export function startTracker(): void {
   browser.commands?.onCommand.addListener((command, tab) => {
     // The side panel may only open right on the key press, so before anything else.
     if (command === COMMANDS.sidePanel) {
-      openSidePanel(tab?.windowId);
+      if (!openSidePanel(tab?.windowId)) {
+        // A browser without a side panel for extensions: say so in the tree window.
+        void showTreeWindow();
+        toTreeWindow(notice(t.background.sidePanelUnavailable));
+      }
       return;
     }
     log('command', { command });

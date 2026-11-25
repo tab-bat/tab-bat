@@ -24,7 +24,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - A tab opened from another tab (a link, "open in new tab") appears below it as a child tab. Children can be collapsed with their parent.
 - Tab and Shift+Tab indent an entry below the one above or outdent it. "Flatten hierarchy" in the context menu of a window, group or tab moves all nested tabs to one level.
 - Deleting a tab moves its children up one level; with Shift (or "Delete with child tabs") they are deleted too.
-- Ctrl+T puts a new blank tab at the end of the window, as the browser does (default), or below the current tab, in the tree and right next to it in the tab strip (Settings → Usage). The shortcut "New tab, alternative behavior" (suggested Alt+Shift+T) does the other one. Links always go below their page.
+- Ctrl+T puts a new blank tab at the end of the window, as the browser does (default), or below the current tab, in the tree and right next to it in the tab strip (Settings → Usage). The shortcut "New tab, alternative behavior" (Alt+Shift+T in Firefox; in Chrome not set until you choose a key) does the other one. Links always go below their page.
 - Optionally, dragging a tab in the browser's tab strip takes the tabs below it in the tree along (Settings → Usage → "Tabs below a dragged tab come along"; off by default: they stay and take its place in the tree).
 
 ### Tab groups
@@ -187,20 +187,20 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 
 On a Mac: Home/End are ⌘↑/⌘↓, Alt+Home/End are ⌥⌘←/→, Alt+Page Up/Down are ⌥⌘↑/↓, Alt+Shift+Home/End are ⌥⇧⌘←/→, copying while dragging uses ⌥.
 
-Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts):
+Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts: in Chrome at chrome://extensions/shortcuts, in Firefox in about:addons → the gear menu → "Manage Extension Shortcuts"):
 
-| Default     | Action                                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------ |
-| Alt+Shift+Q | Open Tab-Bat                                                                                                 |
-| Alt+Shift+F | Quick list                                                                                                   |
-| Alt+Shift+S | The current window in the side panel                                                                         |
-| Alt+Shift+T | New tab, alternative behavior (Chrome does not assign it by itself: set it in chrome://extensions/shortcuts) |
-| (not set)   | Close all windows and keep them                                                                              |
-| (not set)   | Close all windows and quit the browser                                                                       |
-| (not set)   | Close window and keep it                                                                                     |
-| (not set)   | Close tab and keep it                                                                                        |
-| (not set)   | Close private windows                                                                                        |
-| (not set)   | Keep private windows in a list                                                                               |
+| Default     | Action                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Alt+Shift+Q | Open Tab-Bat                                                                                                                |
+| Alt+Shift+F | Quick list                                                                                                                  |
+| Alt+Shift+S | The current window in the side panel                                                                                        |
+| Alt+Shift+T | New tab, alternative behavior (Firefox only; Chrome keeps this key for itself: choose one in chrome://extensions/shortcuts) |
+| (not set)   | Close all windows and keep them                                                                                             |
+| (not set)   | Close all windows and quit the browser                                                                                      |
+| (not set)   | Close window and keep it                                                                                                    |
+| (not set)   | Close tab and keep it                                                                                                       |
+| (not set)   | Close private windows                                                                                                       |
+| (not set)   | Keep private windows in a list                                                                                              |
 
 In Firefox the tab strip's context menu also offers "New tab below".
 
@@ -419,7 +419,7 @@ Settings → Start over → "Delete all windows and tabs …" removes all window
 
 ### Moving to the store version (Chrome)
 
-A development build has another extension identity than the store version, which therefore starts empty. To move: note the keys of private lists, save the settings file (with storage location access if used), export everything, install the store version, load the settings and import the export (each list into its own list), check, then remove the old build. With a storage location, connecting the same one with its key also brings the lists over. Firefox keeps the same identity in every build.
+A development build has another extension identity than the store version, which therefore starts empty; Firefox keeps the same identity in every build. The steps to move lists, private list keys, settings and backups over are in the [README](../README.md#moving-from-this-build-to-the-store-version), the one place they are kept.
 
 ## 10. Clean-up
 
@@ -454,7 +454,7 @@ Settings → Appearance → Colors: like the system (default; light or dark), Li
 
 ### Side panel
 
-Alt+Shift+S (or the browser's side panel menu) shows the current window in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser; moving to another window takes the panel along. It shows only the current window, not the whole tree, and offers to open Tab-Bat for all windows.
+Alt+Shift+S (or the browser's side panel menu) shows the current window in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser; moving to another window takes the panel along. It shows only the current window, not the whole tree, and offers to open Tab-Bat for all windows. In a browser without a side panel for extensions (some Chromium browsers), the shortcut opens the tree window instead and says so.
 
 ### Docking (Chrome only)
 
@@ -473,7 +473,7 @@ The ? button (or ?) opens the help: states, controls, search, quick list, privat
 - Private windows never reach the database, storage locations, backups, exports, the diagnostic log, the page search, the address bar suggestions or caches (their favicons are never fetched over the network). Only an explicit action changes that: "Keep" into a list, or a private list that opens privately.
 - Everything coming from outside (files, storage locations, the server, other devices, the clipboard, dropped links) is checked before use; unsafe addresses open only through the [placeholder page](#placeholder-page). Following another device's active tab only goes to http(s) addresses.
 - Copy with structure, Markdown copies and bookmark exports are not encrypted.
-- Tab-Bat has no account and no analytics; in Firefox it declares that it collects no data.
+- Tab-Bat has no account and no analytics. In Firefox it declares that it needs no data, and that tabs' addresses and titles go to a storage location only when you connect one. The whole statement is in [PRIVACY.md](PRIVACY.md).
 
 ### Diagnostic log
 
@@ -492,16 +492,18 @@ Asked for at the moment of use, and given back when no longer needed:
 - A local folder: the browser's own folder permission, when you choose it.
 - Private windows: allowed by you in the browser's extension details, not requested by Tab-Bat.
 
-The address bar keyword `tb` needs no permission.
+The address bar keyword `tb` needs no permission. The justification of each permission, as given to the stores, is in [PRIVACY.md](PRIVACY.md#permissions).
 
 ## 13. Browser differences
 
+Supported are Chrome and Firefox. Edge, Brave, Vivaldi, Opera and other Chromium browsers run the Chrome version and should work, but are not tested; where one lacks a feature (the side panel, split view), Tab-Bat leaves it out or says so. The [README](../README.md#browsers-and-systems) lists what is tested on which system.
+
 |                                          | Chrome (and Chromium browsers)                                           | Firefox (140 or newer)                                                                     |
 | ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Side panel                               | Side panel                                                               | Sidebar                                                                                    |
+| Side panel                               | Side panel (a browser without one says so on the shortcut)               | Sidebar                                                                                    |
 | Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                          |
 | Docking                                  | Yes                                                                      | No                                                                                         |
-| Side by side (split view)                | Yes                                                                      | No                                                                                         |
+| Side by side (split view)                | Yes, where the browser has split view                                    | No                                                                                         |
 | Favicons                                 | From the browser's icon cache, then the page                             | From the page only                                                                         |
 | Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                              |
 | Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                |

@@ -1,0 +1,37 @@
+Tab-Bat
+Copyright (C) the Tab-Bat contributors
+
+Tab-Bat, the browser extension and the Tab-Bat server, is free software: you can
+redistribute it and/or modify it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. See the file LICENSE.
+
+Tab-Bat is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+
+Additional terms under section 7 of the GNU Affero General Public License
+-------------------------------------------------------------------------
+
+The following additional terms apply to Tab-Bat and to every work based on it.
+
+1. Name and icon (section 7, paragraph e). The license does not grant any right to use the
+   name "Tab-Bat" or the Tab-Bat icon (assets/icon.svg and the images rendered from it in
+   public/icon/) as a name, trademark or logo. You may say truthfully that your work is
+   based on Tab-Bat.
+
+2. Marking modified versions (section 7, paragraph c). If you convey a modified version, or
+   offer it to others over a network, give it a name and an icon of its own, so that nobody
+   takes it for Tab-Bat. You may keep this notice and the copyright notices.
+
+These are terms of the kinds listed in section 7, paragraphs c and e, not additional
+permissions; keep this notice with every copy of the work and of works based on it.
+
+
+Code from other projects
+------------------------
+
+The extension packages contain code from other projects under their own licenses; their
+notices are in THIRD-PARTY-LICENSES.txt in each package. The Tab-Bat server image contains
+the package "ws" (MIT), with its license in THIRD-PARTY-LICENSES.txt in the image.

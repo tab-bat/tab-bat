@@ -63,3 +63,6 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0057 | [Join answers and backup envelopes are bound to their context too](0057-join-answers-and-envelopes-bound-to-context.md)                |
 | 0058 | [Undo applies a step to the entries as they are now](0058-undo-applies-a-step-to-the-state-as-it-is.md)                                |
 | 0059 | [A pack with events left out is not counted as read](0059-a-pack-with-events-left-out-is-not-read.md)                                  |
+| 0060 | [AGPL for extension and server, name and icon kept, contributions with a sign-off](0060-licence-notice-and-contributions.md)           |
+| 0061 | [One privacy statement everywhere; Firefox declares the sync as optional data](0061-privacy-statement-and-data-declarations.md)        |
+| 0062 | [Supported: Chrome and Firefox; other Chromium browsers by the APIs they have](0062-supported-browsers-and-systems.md)                 |

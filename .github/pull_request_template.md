@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- What changes for users, and why. Link the issue: "Fixes #12". -->
+<!-- What changes for users, and why. Link the issue: "Fixes #12". Each commit is signed off (`git commit -s`, see CONTRIBUTING.md → "Licence of contributions"). -->
 
 ## Checklist
 
@@ -29,7 +29,7 @@ Each item is a question; for "no" or "does not apply", say why in one line. Deta
 **Texts and records**
 
 - [ ] 12. **Help and texts:** help, hints, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary (English is enough, the maintainers help with other languages)
-- [ ] 13. **Outside texts:** store and website texts, the store's data declarations, the README and the screenshots checked
+- [ ] 13. **Outside texts:** store and website texts, the store's data declarations, the privacy policy (`docs/PRIVACY.md`), the README and the screenshots checked
 - [ ] 14. **Records:** a decision record for a lasting decision, a PITFALLS line with its test for a bug that teaches something general, a line in the changelog
 
 - [ ] All checks pass (`docs/RELEASING.md`, step 1)

@@ -8,6 +8,10 @@ Thanks for helping. This file says how work is done here; the README says how to
 - For anything larger than a small fix, open an issue first and describe what you want to change and why.
 - [docs/FEATURES.md](docs/FEATURES.md) describes what Tab-Bat can do.
 
+## Licence of contributions
+
+Tab-Bat is licensed under the [AGPL-3.0-or-later](LICENSE), with the terms for its name and icon in [NOTICE](NOTICE). Contributions come in under the same licence, with the [Developer Certificate of Origin](https://developercertificate.org/): sign off each commit (`git commit -s`, which adds a `Signed-off-by:` line with your name and address) to certify that you wrote it or may give it under this licence. There is no contributor licence agreement. Why: [decision 0060](docs/decisions/0060-licence-notice-and-contributions.md). Security problems are reported privately, see [SECURITY.md](SECURITY.md).
+
 ## Principles
 
 1. **No data loss.** Every change is saved at once. When in doubt, keep an entry as saved instead of deleting it. Anything that deletes in bulk takes a backup first and is one undo step. ([0003](docs/decisions/0003-keep-when-in-doubt.md))
@@ -62,7 +66,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 **Texts and records**
 
 12. **Help and texts:** do the help (`src/lib/i18n/messages/help.ts`), hints, tooltips, empty states, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary? English is enough: the maintainers add or help with the other languages the app offers.
-13. **Outside texts:** were the store and website texts, the store's data declarations, the README and the screenshots checked? Does the change deserve a line in the "what's new" notes for users?
+13. **Outside texts:** were the store and website texts, the store's data declarations, the privacy policy (`docs/PRIVACY.md`), the README and the screenshots checked? Does the change deserve a line in the "what's new" notes for users?
 14. **Records:** is there a decision record for a lasting decision, a PITFALLS line with its test for a bug that teaches something general, and a line in the changelog?
 
 ## Code

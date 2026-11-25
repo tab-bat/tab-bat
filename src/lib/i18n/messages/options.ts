@@ -271,7 +271,7 @@ export default defineMessages({
     newTabOtherKey: (key: string) =>
       `The shortcut “New tab, alternative behavior” (${key}) does the other one: below when Ctrl+T goes to the end, and the other way round.`,
     newTabOtherUnset:
-      'The shortcut “New tab, alternative behavior” does the other one: below when Ctrl+T goes to the end, and the other way round. It is not set yet, as Chrome does not give Alt+Shift+T to extensions by itself; set it at chrome://extensions/shortcuts (copy the address into the address bar).',
+      'The shortcut “New tab, alternative behavior” does the other one: below when Ctrl+T goes to the end, and the other way round. It is not set yet: choose a key at chrome://extensions/shortcuts (copy the address into the address bar).',
     newTabCopyAddress: 'Copy address',
     arrangeTabStrip: 'Tabs below a dragged tab come along',
     arrangeTabStripHint:
@@ -854,7 +854,7 @@ export default defineMessages({
     newTabOtherKey: (key: string) =>
       `Das Kürzel „Neuer Tab, Alternativverhalten“ (${key}) macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt.`,
     newTabOtherUnset:
-      'Das Kürzel „Neuer Tab, Alternativverhalten“ macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt. Es ist noch nicht belegt, weil Chrome Erweiterungen Alt+Umschalt+T nicht von sich aus gibt; belege es unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
+      'Das Kürzel „Neuer Tab, Alternativverhalten“ macht das jeweils andere: darunter, wenn Strg+T ans Ende setzt, und umgekehrt. Es ist noch nicht belegt: wähle eine Taste unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
     newTabCopyAddress: 'Adresse kopieren',
     arrangeTabStrip: 'Unter-Tabs ziehen in der Tab-Leiste mit',
     arrangeTabStripHint:
