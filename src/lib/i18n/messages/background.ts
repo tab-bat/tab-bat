@@ -85,6 +85,10 @@ export default defineMessages({
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    syncedTabsNotOpened: (count: number) =>
+      `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window; open them from the tree.`,
+    syncedCloseKept: (count: number) =>
+      `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open; once you close them, they are gone here too.`,
     quoted: (title: string) => `“${title}”`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
@@ -137,7 +141,7 @@ export default defineMessages({
         ? '1 archived window came in as a saved window: more than the archive keeps'
         : `${count} archived windows came in as saved windows: more than the archive keeps`,
     listPacksWaiting:
-      'Some changes from other devices cannot be read yet (not fully arrived, or damaged). Tab-Bat tries again with every round.',
+      'Some changes from other devices cannot be read yet (not fully arrived, damaged, or from a newer version of Tab-Bat: then update it here). Tab-Bat tries again with every round.',
     saveFailed: (reason: string) =>
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
@@ -280,6 +284,10 @@ export default defineMessages({
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    syncedTabsNotOpened: (count: number) =>
+      `${count} Tabs sind von einem anderen Gerät in ein hier offenes Fenster gekommen: zu viele, um sie auf einmal zu öffnen. Sie sind im Fenster gespeichert; öffne sie aus dem Baum.`,
+    syncedCloseKept: (count: number) =>
+      `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen; sobald du sie schließt, sind sie auch hier weg.`,
     quoted: (title: string) => `„${title}“`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>
@@ -333,7 +341,7 @@ export default defineMessages({
         ? '1 archiviertes Fenster als gespeichertes Fenster übernommen: mehr, als das Archiv behält'
         : `${count} archivierte Fenster als gespeicherte Fenster übernommen: mehr, als das Archiv behält`,
     listPacksWaiting:
-      'Einige Änderungen anderer Geräte lassen sich noch nicht lesen (noch nicht ganz angekommen oder beschädigt). Tab-Bat versucht es mit jeder Runde wieder.',
+      'Einige Änderungen anderer Geräte lassen sich noch nicht lesen (noch nicht ganz angekommen, beschädigt oder von einer neueren Version von Tab-Bat: dann hier aktualisieren). Tab-Bat versucht es mit jeder Runde wieder.',
     saveFailed: (reason: string) =>
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',

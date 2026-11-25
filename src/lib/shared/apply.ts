@@ -78,6 +78,17 @@ function holdsOpen(tree: Tree, id: NodeId): boolean {
   return false;
 }
 
+/**
+ * The changes of kind Tab-Bat makes to an entry, and so takes from elsewhere: a note of just
+ * "---" becomes a separator. Any other is no change a device sends, and would cut an open
+ * tab or window from the browser.
+ */
+const TYPE_CHANGES: ReadonlySet<string> = new Set(['note>separator']);
+
+/** Whether an entry of kind `from` here may become one of kind `to` from elsewhere. */
+export const typeChangeTaken = (from: TreeNode['type'], to: TreeNode['type']): boolean =>
+  TYPE_CHANGES.has(`${from}>${to}`);
+
 export interface Applied {
   /** What to close in the browser: deleted elsewhere, open here. */
   close: { windows: number[]; tabs: number[] };
@@ -136,7 +147,11 @@ export function applyShared(
     if (!local) continue;
     const patch: Record<string, unknown> = {};
     const openHere = holdsOpen(tree, node.id);
-    for (const key of SHARED_FIELDS[node.type]) {
+    // Another kind there than here, by a change Tab-Bat never makes (a tab into a note, a
+    // window into a group): not taken, nor its fields; what is here stays as it is (an open
+    // tab keeps its link to the browser), and goes out again as it is here.
+    const otherKind = node.type !== local.type && !typeChangeTaken(local.type, node.type);
+    for (const key of otherKind ? [] : SHARED_FIELDS[node.type]) {
       if (key === 'type' || !changedThere(node.id, 'fields', key)) continue;
       // Open here is not in the archive: it goes back to the room as not archived.
       if (key === 'archivedAt' && openHere) continue;
@@ -145,7 +160,7 @@ export function applyShared(
         setOwn(patch, key, value);
       }
     }
-    if (node.type !== local.type && changedThere(node.id, 'fields', 'type')) {
+    if (node.type !== local.type && !otherKind && changedThere(node.id, 'fields', 'type')) {
       tree.changeType({ ...(newNode(node) as TreeNode), parentId: null, children: [] });
     } else if (Object.keys(patch).length > 0) {
       tree.update(node.id, patch);

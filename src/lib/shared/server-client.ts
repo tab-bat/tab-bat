@@ -45,6 +45,9 @@ export class TabBatServer implements SyncStore {
       headers: { Authorization: `Bearer ${this.token}`, ...(init.headers ?? {}) },
       cache: 'no-store',
       credentials: 'omit',
+      // The server never sends one elsewhere: a redirect (a proxy, someone in between) is
+      // an error, not followed with the token.
+      redirect: 'error',
     });
     if (!response.ok && !ok.includes(response.status)) {
       throw new ServerError(response.status, `${init.method ?? 'GET'} ${path}: ${response.status}`);
@@ -66,26 +69,42 @@ export class TabBatServer implements SyncStore {
     return features;
   }
 
-  private known: Promise<string[]> | undefined;
+  private known: Promise<Health> | undefined;
 
-  /** What the server can, from its health answer; asked once (again with `fresh`). */
-  features(fresh = false): Promise<string[]> {
+  /**
+   * The health answer, asked once (again with `fresh`). A server that speaks another version
+   * of the protocol than this installation knows is refused: what it answers may mean
+   * something else.
+   */
+  private health(fresh = false): Promise<Health> {
     if (fresh || !this.known) {
       this.known = fetch(`${this.base}/v1/health`, {
         cache: 'no-store',
+        redirect: 'error',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      }).then(async (health) => {
-        if (!health.ok) throw new ServerError(health.status, 'health');
-        // ignore: no list of features: an older server, none assumed.
-        const body = (await health.json().catch(() => ({}))) as { features?: unknown };
-        return Array.isArray(body.features)
-          ? body.features.filter((item): item is string => typeof item === 'string')
-          : [];
+      }).then(async (answer) => {
+        if (!answer.ok) throw new ServerError(answer.status, 'health');
+        // ignore: no readable answer: an older server, nothing assumed.
+        const body: unknown = await answer.json().catch(() => ({}));
+        return parseHealth(body);
       });
       // A failed answer is asked again next time.
       this.known.catch(() => (this.known = undefined));
     }
     return this.known;
+  }
+
+  /** What the server can, from its health answer; an older server gives none. */
+  async features(fresh = false): Promise<string[]> {
+    return (await this.health(fresh)).features;
+  }
+
+  /**
+   * How many characters one request may carry, as the server says; an older server says
+   * nothing (then it takes 8 MiB).
+   */
+  async bodyLimit(): Promise<number | undefined> {
+    return (await this.health()).body;
   }
 
   // --- Files ------------------------------------------------------------------------------
@@ -150,7 +169,10 @@ export class TabBatServer implements SyncStore {
     return last as number;
   }
 
-  async events(room: string, after: number): Promise<{ events: ServerEvent[]; last: number }> {
+  async events(
+    room: string,
+    after: number,
+  ): Promise<{ events: ServerEvent[]; last: number; db?: string }> {
     const response = await this.call(`/v1/rooms/${encodeURIComponent(room)}/events?after=${after}`);
     const answer: unknown = await response.json();
     const body: Record<string, unknown> = isRecord(answer) ? answer : {};
@@ -158,7 +180,9 @@ export class TabBatServer implements SyncStore {
     // the list goes on syncing.
     const events = (Array.isArray(body.events) ? body.events : []).filter(isServerEvent);
     const last = Number.isSafeInteger(body.last) ? (body.last as number) : after;
-    return { events, last };
+    // The id of its database, as a short text: another one makes the reader start again.
+    const db = typeof body.db === 'string' && body.db.length <= 128 ? body.db : undefined;
+    return { events, last, ...(db !== undefined ? { db } : {}) };
   }
 
   /**
@@ -216,6 +240,33 @@ export class TabBatServer implements SyncStore {
   liveKey(): string {
     return `${this.base}|${this.token}`;
   }
+}
+
+/** The versions of the server's protocol this installation speaks. */
+const SERVER_VERSIONS: ReadonlySet<string> = new Set(['1']);
+
+/** What the health answer says, checked. */
+interface Health {
+  features: string[];
+  /** Characters one request may carry (`limits.body`), when said. */
+  body?: number;
+}
+
+/** The health answer, checked; throws for a protocol version this installation does not know. */
+export function parseHealth(body: unknown): Health {
+  const answer = isRecord(body) ? body : {};
+  if (answer.version !== undefined && !SERVER_VERSIONS.has(String(answer.version))) {
+    throw new ServerError(0, `server-version ${String(answer.version).slice(0, 16)}`);
+  }
+  const features = Array.isArray(answer.features)
+    ? answer.features.filter((item): item is string => typeof item === 'string').slice(0, 100)
+    : [];
+  const limits = isRecord(answer.limits) ? answer.limits : {};
+  const limit = limits.body;
+  // Only a sensible size: at least 64 KiB, at most what one download may be.
+  const sensible =
+    Number.isSafeInteger(limit) && (limit as number) >= 65_536 && (limit as number) <= 2 ** 31;
+  return { features, ...(sensible ? { body: limit as number } : {}) };
 }
 
 /** An entry of a folder listing; one that is not is left out. */

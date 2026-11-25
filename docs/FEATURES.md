@@ -322,6 +322,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 - Settings → Devices lists the devices with their active lists, the storage locations they use and when they were last seen. Devices not seen for a month are greyed out; "Remove …" removes one, also for the other devices (its lists stay; it comes back if used again).
 - A copied browser profile is noticed and gets a new device identity.
 - A window open on several devices follows along: tabs opened, closed, moved or sent to another address on one device do the same on the other. The row shows "Open on … too (mirrored)". Optionally the tab in front follows too ("The tab in front follows along, too" under Settings → Storage location, for every storage location; off by default; switch it on on every device that should take part).
+- What another device makes this browser do by itself is bounded by the number from which opening asks first (Settings, 50 by default): more new tabs at once stay saved in the window, with a notice. Windows and tabs deleted on another device close here after a backup; more tabs at once stay open (once closed, they are gone here too).
 
 ## 7. Private windows and private lists
 

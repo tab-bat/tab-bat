@@ -327,6 +327,8 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     FileLog: 'reads listings: names checked by isDeviceId and parsePackName (event-log.test.ts)',
     ServerLog: 'reads pages already checked by the server client (event-log.test.ts)',
     MemoryStore: 'a store for tests',
+    databaseMark: 'a number for a database id the server client already checked as a short text',
+    postParts: 'cuts packs written here into parts; reads nothing from outside',
   },
 };
 

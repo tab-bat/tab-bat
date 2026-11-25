@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { isSnapshotFile, parseAs } from '../guards';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb } from '../lists/record-store';
 import type { RoomEvent } from '../shared/crdt';
@@ -310,6 +311,27 @@ describe('a new key empties every place, also one away at the time', () => {
       await expect(openText(key, two.files.get(p)!, { context })).resolves.toBeDefined();
     }
   });
+
+  it('a place that cannot be emptied is said, every round, and stays to be emptied', async () => {
+    const a = setup({ secret: true });
+    await saveListKey(LIST, (await generateKey()).key);
+    const two = new MemoryStore();
+    const second: ListPlace = { id: placeId('two'), store: two, log: new FileLog(two) };
+    await a.sync.round([a.place, second], undefined, device);
+    const oldFiles = [...two.files.keys()].filter((p) => p.includes('/events/'));
+    two.delete = () => Promise.reject(new Error('403 Forbidden'));
+    await saveListKey(LIST, (await generateKey()).key);
+    a.rekeyed.add(LIST);
+    const both = [placeId('folder'), placeId('two')];
+    for (let round = 0; round < 2; round++) {
+      a.logged.length = 0;
+      await a.sync.round([a.place, second], undefined, device, both);
+      expect(a.sync.placeErrors().get('two')).toBe('403 Forbidden');
+      expect(a.logged).toContain('list-place-clear-error');
+      // Neither read nor written with the new key until it is emptied.
+      expect([...two.files.keys()].filter((p) => p.includes('/events/'))).toEqual(oldFiles);
+    }
+  });
 });
 
 describe('the same device id twice', () => {
@@ -445,13 +467,21 @@ describe('an event that does not fit is left out, the list goes on', () => {
       { kind: 'not an event' },
     ];
     a.store.files.set(
-      `lists/${LIST}/events/x/${String(1).padStart(10, '0')}.json`,
+      `lists/${LIST}/events/newer/${String(1).padStart(10, '0')}.json`,
       await sealText(undefined, JSON.stringify(events)),
     );
     await a.sync.round([a.place], undefined, device);
     const tab = a.tree.get('t');
     expect(tab?.type === 'tab' && tab.title).toBe('New');
-    expect(a.sync.waiting()).toEqual([]);
+    // But the pack is not counted as read: it waits, said, for a version that reads it all,
+    // and this device's snapshot does not claim it (else tidying up would take it away).
+    expect(a.sync.waiting()).toEqual([LIST]);
+    expect(a.logged).toContain('list-pack-waiting');
+    expect(a.logged).toContain('list-events-dropped');
+    const snapshot = [...a.store.files].find(([path]) => path.includes('/snapshots/'));
+    const file = parseAs(snapshot![1], isSnapshotFile);
+    expect(file).toBeDefined();
+    expect(Object.hasOwn(file!.cursor, 'newer')).toBe(false);
   });
 });
 

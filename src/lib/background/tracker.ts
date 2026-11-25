@@ -642,14 +642,8 @@ export function startTracker(): void {
       inQueueSaved: (step) => commit.inQueueSaved(step),
       follow: (applied) => {
         actions.mirrorRoom(applied.mirror);
-        // Deleted elsewhere: closed here as well.
-        for (const id of applied.close.windows) {
-          void gone(browser.windows.remove(id));
-        }
-        if (applied.close.tabs.length > 0) {
-          for (const id of applied.close.tabs) state.quietTabs.add(id);
-          void gone(browser.tabs.remove(applied.close.tabs));
-        }
+        // Deleted elsewhere: closed here as well, after a backup, and only so many at once.
+        actions.closeDeletedElsewhere(applied.close);
       },
       lists: () => listsCtl.lists,
       editLists: (change) => listsCtl.editLists(change),

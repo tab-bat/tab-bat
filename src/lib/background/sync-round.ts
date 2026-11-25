@@ -173,42 +173,71 @@ export async function syncRound(
   const backupNow = async () => (made ??= await deps.backup());
   let backedUp = false;
   const places: ListPlace[] = [];
+  /**
+   * One step of a place besides the lists (its backup, the join requests, the settings): one
+   * that fails is said and logged, and the place still takes part in the list sync. A backup
+   * too large for the place would otherwise keep the lists from it in every round, and on a
+   * full server the tidying up that frees space would never run.
+   */
+  const aside = async (
+    place: SyncTarget | 'server',
+    step: string,
+    work: () => Promise<void>,
+  ): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      errors[place] ??= message;
+      log('sync-step-error', { place, step, message });
+    }
+  };
   for (const { target, store, folder } of stores) {
     progress.stage = target;
     try {
-      // The key was changed elsewhere: nothing more with the old one.
+      // The key was changed elsewhere: nothing more with the old one. Not known (the check
+      // cannot be read): the place is left out of this round.
       if (key && !(await keyStillFits(store, folder, key, deps.checks))) {
         errors[target] = 'key-changed';
         continue;
       }
-      if (backupDue(target)) {
+    } catch (error) {
+      errors[target] = error instanceof Error ? error.message : String(error);
+      continue;
+    }
+    if (backupDue(target)) {
+      progress.stage = `backup ${target}`;
+      await aside(target, 'backup', async () => {
         // Backups of each device in a folder of their own (0.35.2; before in `<device>/backups`).
         await uploadBackup(store, `${folder}/backups/${id}`, await backupNow(), machine, key);
         placeStatus[target] = { ...placeStatus[target], lastBackup: writtenAt };
         backedUp = true;
-      }
-      await deps.noticeJoinRequests(store, folder);
-      await deps.syncSettings(store, `${folder}/settings.json`, key);
-      const inside = within(store, folder);
-      places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
-    } catch (error) {
-      errors[target] = error instanceof Error ? error.message : String(error);
+      });
     }
+    progress.stage = target;
+    await aside(target, 'joins', () => deps.noticeJoinRequests(store, folder));
+    await aside(target, 'settings', () => deps.syncSettings(store, `${folder}/settings.json`, key));
+    const inside = within(store, folder);
+    places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
   }
   if (server) {
+    let fits = false;
     try {
-      if (key && !(await keyStillFits(server.store, '', key, deps.checks))) {
-        errors.server = 'key-changed';
-      } else {
-        if (backupDue('server')) {
+      fits = !key || (await keyStillFits(server.store, '', key, deps.checks));
+      if (!fits) errors.server = 'key-changed';
+    } catch (error) {
+      errors.server = error instanceof Error ? error.message : String(error);
+    }
+    if (fits) {
+      if (backupDue('server')) {
+        progress.stage = 'backup server';
+        await aside('server', 'backup', async () => {
           await uploadBackup(server.store, `backups/${id}`, await backupNow(), machine, key);
           placeStatus.server = { ...placeStatus.server, lastBackup: writtenAt };
           backedUp = true;
-        }
-        places.push(server);
+        });
       }
-    } catch (error) {
-      errors.server = error instanceof Error ? error.message : String(error);
+      places.push(server);
     }
   }
   let read = false;

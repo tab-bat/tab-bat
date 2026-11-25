@@ -26,6 +26,8 @@ import { isNewTabPage } from '../tree/new-tab';
 import { movesToOrder, type RoomMirror } from '../shared/mirror';
 import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
+import { droppedTabsToOpen } from '../tree/dropped-links';
+import { followLimit } from '../settings';
 import { errorForLog, PRIVATE_MARK } from '../diagnostics';
 import {
   type BrowserTab,
@@ -91,6 +93,40 @@ export function createBrowserActions(bg: Background) {
   const nextOpenedAt = new Map<NodeId, number>();
   const NEXT_TOGETHER_MS = 600;
 
+  /**
+   * Windows and tabs deleted elsewhere and open here: closed in the browser (their entries
+   * wait, saved, until it did), after a pinned backup, as before any other closing that
+   * deletes. More tabs at once than opening may without asking stay open (and saved): one
+   * event per window from another participant would else close all of them, on every device.
+   * A backup that fails closes nothing. What stays open keeps its entry, waiting, saved,
+   * until the user closes it (then it goes here too, as elsewhere).
+   */
+  function closeDeletedElsewhere(close: { windows: number[]; tabs: number[] }): void {
+    if (close.windows.length === 0 && close.tabs.length === 0) return;
+    enqueue(async () => {
+      const tree = state.sync.tree;
+      const windows = new Set(close.windows);
+      const inWindows = [...tree.all()].filter(
+        (node) =>
+          node.type === 'tab' &&
+          node.chromeTabId !== null &&
+          windows.has(windowOf(tree.map, node.id)?.chromeWindowId ?? -1),
+      ).length;
+      const count = inWindows + close.tabs.length;
+      if (count > followLimit(state.openWarning)) {
+        notify(t.background.syncedCloseKept(count));
+        log('sync-close-kept', { windows: close.windows.length, tabs: count });
+        return;
+      }
+      await backup({ pinned: true });
+      for (const id of close.windows) await ignoreGone(browser.windows.remove(id));
+      if (close.tabs.length > 0) {
+        for (const id of close.tabs) state.quietTabs.add(id);
+        await ignoreGone(browser.tabs.remove(close.tabs));
+      }
+    });
+  }
+
   /** Right after the room's changes went into the tree, in the same queue. */
   function mirrorRoom(changes: RoomMirror): void {
     enqueue(async () => {
@@ -128,11 +164,20 @@ export function createBrowserActions(bg: Background) {
   }
 
   async function followRoom(changes: RoomMirror): Promise<void> {
-    // New tabs in a window open here open here too.
-    const opened = (await openAddedTabs(changes.added)).length;
-    // Addresses changed there.
+    // New tabs in a window open here open here too; more than the user lets open at once
+    // without asking stay saved (another participant chose them), said once.
+    const limit = followLimit(state.openWarning);
+    const wanted = droppedTabsToOpen(state.sync.tree.map, changes.added, 0);
+    const toOpen = droppedTabsToOpen(state.sync.tree.map, changes.added, limit);
+    if (toOpen.length < wanted.length) {
+      notify(t.background.syncedTabsNotOpened(wanted.length));
+      log('sync-tabs-not-opened', { count: wanted.length });
+    }
+    const opened = (await openAddedTabs(toOpen)).length;
+    // Addresses changed there: as many tabs follow in one round, at most.
     let navigated = 0;
     for (const id of changes.navigated) {
+      if (navigated >= limit) break;
       const node = state.sync.tree.get(id);
       if (node?.type !== 'tab' || node.chromeTabId === null) continue;
       const tabId = node.chromeTabId;
@@ -1747,6 +1792,7 @@ export function createBrowserActions(bg: Background) {
 
   return {
     mirrorRoom,
+    closeDeletedElsewhere,
     openAddedTabs,
     resumeOpening,
     followRoom,

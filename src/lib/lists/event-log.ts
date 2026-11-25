@@ -7,13 +7,19 @@
  *     lists/<list>/snapshots/<device>.json        a device's whole state, now and then
  */
 import type { SyncStore } from '../sync/store';
-import { isDeviceId, isPackNumber, type DeviceId } from '../guards';
+import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
+import { MAX_POST_CHARS } from '../limits';
 import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
 export interface LogCursor {
   [member: DeviceId]: number;
   '@pos'?: number;
+  /**
+   * Which database of the server the position counts in (a number made from its id): another
+   * one (restored, replaced) is read from the start. Kept out of snapshots.
+   */
+  '@db'?: number;
 }
 
 export interface Pack {
@@ -130,8 +136,27 @@ export class FileLog implements EventLog {
       const path = `${eventsFolder(listId)}/${member}/${fileOf(pack.seq)}`;
       // Written once: a pack already there is never written over. Not known whether it is
       // there (the location does not answer): the error goes up, and the push is tried again.
-      if (await this.store.stat(path)) continue;
+      // Only a file that is no pack at all (an upload cut off: not even JSON) is written
+      // again: else every reader would wait at it until this device's next snapshot.
+      if ((await this.store.stat(path)) && !(await this.cutOff(path))) continue;
       await this.store.put(path, pack.data);
+    }
+  }
+
+  /**
+   * Whether a file there is cut off: present, but not a whole text of JSON (every pack is
+   * one, sealed or not). A file that cannot be read is not known to be cut off: the error
+   * goes up. One that is gone meanwhile is not written over either (it is not known why).
+   */
+  private async cutOff(path: string): Promise<boolean> {
+    const text = await this.store.get(path);
+    if (text === undefined) return false;
+    try {
+      JSON.parse(text);
+      return false;
+    } catch {
+      // ignore: not JSON: cut off, so the pack goes there again.
+      return true;
     }
   }
 
@@ -178,6 +203,8 @@ export interface ServerEvents {
   ): Promise<{
     events: { pos: number; member: DeviceId; seq: number; data: string }[];
     last: number;
+    /** The id of the server's database (newer servers): another one counts anew. */
+    db?: string;
   }>;
   postEvents(
     room: string,
@@ -192,9 +219,53 @@ export interface ServerEvents {
   delete(path: string): Promise<void>;
   list(path: string): Promise<{ name: string; folder: boolean }[]>;
   pruneEvents(room: string, upTo: Record<DeviceId, number>): Promise<void>;
+  /** How many characters one request may carry, if the server says (newer servers). */
+  bodyLimit?(): Promise<number | undefined>;
+}
+
+/** A number for a database id, to keep in a cursor (FNV-1a, 32 bits). */
+export function databaseMark(id: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
 }
 
 const POS = '@pos';
+const DB = '@db';
+
+/** Packs a server takes in one request at most. */
+const POST_PACKS = 500;
+
+/**
+ * Packs in parts for the server, in order: at most `POST_PACKS` and `MAX_POST_CHARS` each; a
+ * single larger pack is a part of its own.
+ */
+export function postParts<T extends { data: string }>(
+  packs: readonly T[],
+  maxChars = MAX_POST_CHARS,
+): T[][] {
+  const parts: T[][] = [];
+  let part: T[] = [];
+  let chars = 0;
+  for (const pack of packs) {
+    if (part.length > 0 && (part.length >= POST_PACKS || chars + pack.data.length > maxChars)) {
+      parts.push(part);
+      part = [];
+      chars = 0;
+    }
+    part.push(pack);
+    chars += pack.data.length;
+  }
+  if (part.length > 0) parts.push(part);
+  return parts;
+}
+
+/** Whether a request was refused as too large (HTTP 413). */
+const tooLarge = (error: unknown): boolean =>
+  isRecord(error) && (error as { status?: unknown }).status === 413;
 
 /** Events on the Tab-Bat server: one room per list. */
 export class ServerLog implements EventLog {
@@ -204,13 +275,20 @@ export class ServerLog implements EventLog {
     let pos = cursor[POS] ?? 0;
     const packs: Pack[] = [];
     const seen = new Map<DeviceId, number>();
+    let db = cursor[DB];
+    let first = true;
     for (;;) {
       let page = await this.server.events(listId, pos);
-      // The server counts from the start again (a new database): read it all again.
-      if (pos > page.last) {
+      const mark = page.db === undefined ? undefined : databaseMark(page.db);
+      // The server counts from the start again (a new database, or one restored from a
+      // backup, which says so by its id): read it all again.
+      const another = first && mark !== undefined && db !== undefined && mark !== db;
+      if (pos > 0 && (pos > page.last || another)) {
         pos = 0;
         page = await this.server.events(listId, pos);
       }
+      first = false;
+      if (page.db !== undefined) db = databaseMark(page.db);
       const start = pos;
       for (const event of page.events) {
         packs.push({ member: event.member, seq: event.seq, data: event.data, pos: event.pos });
@@ -222,7 +300,7 @@ export class ServerLog implements EventLog {
       // else the round would read for ever.
       if (page.events.length === 0 || pos >= page.last || pos <= start) break;
     }
-    const next: LogCursor = { ...cursor, [POS]: pos };
+    const next: LogCursor = { ...cursor, [POS]: pos, ...(db !== undefined ? { [DB]: db } : {}) };
     for (const [member, seq] of seen) {
       next[member] = Math.max(reached(next, member), seq);
     }
@@ -230,10 +308,23 @@ export class ServerLog implements EventLog {
   }
 
   async append(listId: ListId, member: DeviceId, packs: { seq: number; data: string }[]) {
-    // In parts: a server takes at most a few thousand at once; a device back after a
-    // long time may have more.
-    for (let i = 0; i < packs.length; i += 500) {
-      await this.server.postEvents(listId, member, packs.slice(i, i + 500));
+    // In parts, in order: a server takes a few thousand packs and some megabytes at once; a
+    // device back after a long time may have more. A part refused as too large (413) goes
+    // again in halves, down to single packs.
+    // A server that says how much it takes: half of it (room for the request around them).
+    const limit = await this.server.bodyLimit?.();
+    const maxChars = limit ? Math.min(MAX_POST_CHARS, Math.floor(limit / 2)) : MAX_POST_CHARS;
+    for (const part of postParts(packs, maxChars)) await this.post(listId, member, part);
+  }
+
+  private async post(listId: ListId, member: DeviceId, part: { seq: number; data: string }[]) {
+    try {
+      await this.server.postEvents(listId, member, part);
+    } catch (error) {
+      if (!tooLarge(error) || part.length < 2) throw error;
+      const half = Math.ceil(part.length / 2);
+      await this.post(listId, member, part.slice(0, half));
+      await this.post(listId, member, part.slice(half));
     }
   }
 

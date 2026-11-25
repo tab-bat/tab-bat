@@ -137,6 +137,31 @@ describe('taking in the room', () => {
     expect((b.tree.get('w') as WindowNode).name).toBe('Office');
   });
 
+  it('another kind from elsewhere is not taken: an open tab stays a tab, and goes out again', () => {
+    const a = new Computer('a');
+    const b = new Computer('b');
+    a.tree.insert({ id: 'w', type: 'window', chromeWindowId: 1, createdAt: 1 }, ROOT_ID);
+    a.tree.insert(tab('t', { chromeTabId: 10, title: 'Hotel' }), 'w');
+    a.tree.insert({ id: 'n', type: 'note', text: 'old' }, 'w');
+    b.receive(a.send());
+    // B (or someone with the storage key) turns the tab into a note, and the note into a
+    // separator (which Tab-Bat itself does with a note of "---").
+    const hlc = (n: number) => `${String(Date.now() + n).padStart(13, '0')}:0000:b`;
+    const events: RoomEvent[] = [
+      { node: 't', hlc: hlc(1), fields: { type: 'note', text: 'taken over' } },
+      { node: 'n', hlc: hlc(2), fields: { type: 'separator', text: null } },
+    ];
+    const back = a.receive(events);
+    const t = a.tree.get('t') as TabNode;
+    expect(t).toMatchObject({ type: 'tab', chromeTabId: 10, title: 'Hotel' });
+    expect('text' in t).toBe(false);
+    expect(a.tree.get('n')?.type).toBe('separator');
+    // What is here goes out again, newer: the others get the tab back.
+    expect(back.some((event) => event.node === 't' && event.fields?.type === 'tab')).toBe(true);
+    b.receive([...events, ...back]);
+    expect(b.tree.get('t')?.type).toBe('tab');
+  });
+
   it('keeps a change here that was not sent yet, next to one from elsewhere', () => {
     const a = new Computer('a');
     const b = new Computer('b');

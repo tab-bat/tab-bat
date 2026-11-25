@@ -47,6 +47,19 @@ export const MAX_FILE_BYTES = 256 * MIB;
 /** Bytes of one file downloaded from a storage location or the server. */
 export const MAX_DOWNLOAD_BYTES = 64 * MIB;
 
+/**
+ * Characters of one pack as this device writes it (sealed). A pack is the same file in every
+ * place, so this is below what any of them takes for one file (the Tab-Bat server: 4 MiB per
+ * file and event); more events go into several packs with numbers in a row.
+ */
+export const MAX_PACK_CHARS = 1 * MIB;
+
+/**
+ * Characters of the packs sent to the server in one request (it takes 8 MiB by default); a
+ * single larger pack goes alone. A server that takes less answers 413: then halved.
+ */
+export const MAX_POST_CHARS = 4 * MIB;
+
 /** Bytes a backup or device file may unpack to: a few kilobytes can unpack to gigabytes. */
 export const MAX_UNPACKED_BYTES = 512 * MIB;
 
@@ -84,6 +97,15 @@ export const MAX_PASSPHRASE_ROUNDS = 10_000_000;
  * until its time comes.
  */
 export const MAX_AHEAD_MS = DAY_MS;
+
+/**
+ * A time from elsewhere that decides something here (a list's description, a removed
+ * device's mark): one further ahead than `MAX_AHEAD_MS` counts as `now`, so that a made-up
+ * stamp cannot win every later decision. Within the bound it is taken as it is (clocks
+ * differ a little).
+ */
+export const notFarAhead = (stamp: number, now: number): number =>
+  stamp > now + MAX_AHEAD_MS ? now : stamp;
 
 /** Events held because their time is too far ahead, at most, per list. */
 export const MAX_HELD_AHEAD = 1000;

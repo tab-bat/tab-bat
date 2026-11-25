@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { asksStill, listsAfterRound, mergeLists, type ListMeta } from './registry';
+import { MAX_AHEAD_MS } from '../limits';
+import { asksStill, boundedMeta, listsAfterRound, mergeLists, type ListMeta } from './registry';
 import { listId } from '../tree/test-tree';
 import type { ListId } from '../tree/types';
 
@@ -9,6 +10,20 @@ const meta = (
   updatedAt: number,
   deletedAt?: number,
 ): [ListId, ListMeta] => [id, { id, name, updatedAt, ...(deletedAt ? { deletedAt } : {}) }];
+
+describe('a description from far ahead', () => {
+  const NOW = 1_000_000;
+  it('counts as made now; within the bound it is taken as it is', () => {
+    const [, within] = meta(listId('a'), 'A', NOW + MAX_AHEAD_MS, NOW + MAX_AHEAD_MS);
+    expect(boundedMeta(within, NOW)).toBeUndefined();
+    const [, far] = meta(listId('a'), 'A', NOW + MAX_AHEAD_MS + 1, NOW + 2 * MAX_AHEAD_MS);
+    expect(boundedMeta(far, NOW)).toEqual({ ...far, updatedAt: NOW, deletedAt: NOW });
+    const [, renamed] = meta(listId('a'), 'A', NOW + 3 * MAX_AHEAD_MS);
+    expect(boundedMeta(renamed, NOW)).toEqual({ id: renamed.id, name: 'A', updatedAt: NOW });
+    const [, deletedFar] = meta(listId('a'), 'A', NOW, NOW + 3 * MAX_AHEAD_MS);
+    expect(boundedMeta(deletedFar, NOW)?.deletedAt).toBe(NOW);
+  });
+});
 
 describe('lists across devices', () => {
   it('writes what is new here, takes newer names, adds lists from elsewhere', () => {

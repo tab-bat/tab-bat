@@ -93,6 +93,14 @@ export const privateCloseSetting = storage.defineItem<PrivateCloseMode>('local:p
 export const OPEN_WARNING_DEFAULT = 50;
 export const MAX_OPEN_WARNING = 10_000;
 
+/**
+ * How many tabs a change from another device opens, or sends to another address, at once at
+ * most: from where opening asks first, or that default where the user never wants to be
+ * asked (that is about the user's own opening, not someone else's).
+ */
+export const followLimit = (openWarning: number): number =>
+  openWarning > 0 ? openWarning : OPEN_WARNING_DEFAULT;
+
 export const openWarningSetting = storage.defineItem<number>('local:openWarningTabs', {
   fallback: OPEN_WARNING_DEFAULT,
 });

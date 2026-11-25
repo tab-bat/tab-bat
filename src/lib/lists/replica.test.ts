@@ -1,9 +1,10 @@
-import { MAX_AHEAD_MS, MAX_HELD_AHEAD } from '../limits';
+import { MAX_AHEAD_MS, MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore, ServerLog, type LogCursor } from './event-log';
 import { listView, mergeList } from './list-tree';
 import {
   clockFor,
+  EventsLeftOut,
   exchange,
   newListRecord,
   pull,
@@ -11,6 +12,7 @@ import {
   push,
   restart,
   snapshotDue,
+  snapshotPlaces,
   WAIT_AT_MOST_MS,
   writeSnapshots,
   type ListRecord,
@@ -186,18 +188,176 @@ describe('a pack is written once', () => {
     const store = new MemoryStore();
     const log = new FileLog(store);
     const list = listId('11111111-2222-3333-4444-555555555555');
-    await log.append(list, deviceId('a'), [{ seq: 1, data: 'first' }]);
+    await log.append(list, deviceId('a'), [{ seq: 1, data: '["first"]' }]);
     const path = `lists/${list}/events/a/0000000001.json`;
     const offline = Object.assign(Object.create(store) as MemoryStore, {
       stat: () => Promise.reject(new Error('offline')),
     });
     await expect(
-      new FileLog(offline).append(list, deviceId('a'), [{ seq: 1, data: 'other' }]),
+      new FileLog(offline).append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]),
     ).rejects.toThrow('offline');
-    expect(store.files.get(path)).toBe('first');
+    expect(store.files.get(path)).toBe('["first"]');
     // Known to be there: left as it is.
-    await log.append(list, deviceId('a'), [{ seq: 1, data: 'other' }]);
-    expect(store.files.get(path)).toBe('first');
+    await log.append(list, deviceId('a'), [{ seq: 1, data: '["other"]' }]);
+    expect(store.files.get(path)).toBe('["first"]');
+  });
+
+  it('an upload of its own that was cut off goes there again; a whole pack is left', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await b.round();
+    // The next pack arrives in part, and the upload fails.
+    const put = folder.put.bind(folder);
+    folder.put = async (path, text) => {
+      await put(path, text.slice(0, Math.floor(text.length / 2)));
+      throw new Error('connection reset');
+    };
+    a.tree.insert(tab('t1', 'Hotel'), 'w');
+    await expect(a.round()).rejects.toThrow('connection reset');
+    expect(a.record.packs.map((pack) => pack.seq)).toEqual([2]);
+    folder.put = put;
+    await a.round();
+    await b.round();
+    expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:Hotel']]]);
+    // A whole pack of that number (written before a stop) is never written over.
+    const path = `lists/s/events/a/0000000003.json`;
+    folder.files.set(path, '[]');
+    await places[0]!.log.append(listId('s'), deviceId('a'), [{ seq: 3, data: '[{"x":1}]' }]);
+    expect(folder.files.get(path)).toBe('[]');
+    // Not known whether it is cut off (it cannot be read): nothing is written.
+    folder.files.set(path, '[{');
+    const offline = Object.assign(Object.create(folder) as MemoryStore, {
+      get: () => Promise.reject(new Error('offline')),
+    });
+    await expect(
+      new FileLog(offline).append(listId('s'), deviceId('a'), [{ seq: 3, data: '[]' }]),
+    ).rejects.toThrow('offline');
+    expect(folder.files.get(path)).toBe('[{');
+  });
+});
+
+describe('packs small enough for every place', () => {
+  it('many changes at once go out as several packs in a row, and arrive whole', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    // Some 3 MiB of titles: more than one pack holds.
+    const ids = Array.from({ length: 300 }, (_, i) => `t${i}`);
+    for (const id of ids) a.tree.insert(tab(id, `${id} ${'x'.repeat(10_000)}`), 'w');
+    await a.round();
+    const packs = [...folder.files].filter(([path]) => path.includes('/events/a/'));
+    expect(packs.length).toBeGreaterThan(2);
+    for (const [, data] of packs) expect(data.length).toBeLessThanOrEqual(MAX_PACK_CHARS);
+    await b.round();
+    expect(listView(b.tree, listId('s')).get('w')?.children).toEqual(ids);
+    // The whole state for a place that lost everything goes in parts too.
+    folder.files.clear();
+    await a.round();
+    const again = [...folder.files].filter(([path]) => path.includes('/events/a/'));
+    expect(again.length).toBeGreaterThan(2);
+    const c = new Device('c', places);
+    await c.round();
+    expect(listView(c.tree, listId('s')).get('w')?.children).toEqual(ids);
+  });
+
+  it('a single event larger than a pack holds is a pack of its own', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('big', 'x'.repeat(MAX_PACK_CHARS + 10)), 'w');
+    a.tree.insert(tab('small'), 'w');
+    await a.round();
+    const sizes = [...folder.files]
+      .filter(([path]) => path.includes('/events/a/'))
+      .map(([, data]) => data.length);
+    expect(sizes.some((size) => size > MAX_PACK_CHARS)).toBe(true);
+    expect(sizes.length).toBeGreaterThan(1);
+  });
+});
+
+describe('a pack with events this version leaves out', () => {
+  /** Opens like `plain`, but leaves out tabs titled "future" (as an older version would). */
+  const picky: Seal = {
+    seal: plain.seal,
+    open: async (data: string) => {
+      const events = JSON.parse(data) as RoomEvent[];
+      const fit = events.filter((event) => event.fields?.title !== 'future');
+      if (fit.length < events.length) throw new EventsLeftOut(fit, events.length - fit.length);
+      return fit;
+    },
+  };
+
+  it('takes in what fits, but is not counted as read, also not through a snapshot', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places, picky);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await b.round();
+    expect(b.record.cursors[placeId('folder')]?.[deviceId('a')]).toBe(1);
+    a.tree.insert(tab('t1', 'future'), 'w');
+    a.tree.insert(tab('t2', 'Hotel'), 'w');
+    await a.round();
+    const waits: string[] = [];
+    await pull(b.record, places, picky, clockFor(b.record), (_place, why) =>
+      waits.push(`${why.member}@${why.at}:${why.reason}`),
+    );
+    expect(waits).toEqual(['a@2:left-out']);
+    exchange(b.record, b.tree, clockFor(b.record), true);
+    // What fits came in; the pack is not claimed.
+    expect(listView(b.tree, listId('s')).has('t2')).toBe(true);
+    expect(b.record.cursors[placeId('folder')]?.[deviceId('a')]).toBe(1);
+    // A's snapshot reaches past it, but leaves the same out here: it covers nothing.
+    a.record.packsSince = 50;
+    await a.round();
+    await b.round();
+    expect(b.record.cursors[placeId('folder')]?.[deviceId('a')]).toBe(1);
+    // B's own snapshot claims only what it read; tidying up keeps the pack for a reader that
+    // can read it, though A's snapshot opens (in part) and counts.
+    b.record.packsSince = 50;
+    await b.round();
+    await pruneCovered(listId('s'), places, [deviceId('a'), deviceId('b')], picky);
+    const left = [...folder.files.keys()].filter((path) => path.includes('/events/a/'));
+    expect(left.some((path) => path.endsWith('0000000002.json'))).toBe(true);
+    expect(left.some((path) => path.endsWith('0000000001.json'))).toBe(false);
+  });
+
+  it('a snapshot with events left out is no start: a new device reads the packs instead', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1', 'future'), 'w');
+    a.tree.insert(tab('t2', 'Hotel'), 'w');
+    a.record.packsSince = 50;
+    await a.round();
+    const c = new Device('c', places, picky);
+    await c.round();
+    expect(listView(c.tree, listId('s')).has('t2')).toBe(true);
+    expect(c.record.cursors[placeId('folder')]?.[deviceId('a')] ?? 0).toBe(0);
   });
 });
 
@@ -465,6 +625,47 @@ describe('a new key for a list', () => {
     expect(listView(fresh.tree, listId('s')).has('t1')).toBe(true);
     expect(listView(fresh.tree, listId('s')).has('t2')).toBe(true);
   });
+
+  it('a place emptied after the change gets nothing sealed with the old key', async () => {
+    const one = new MemoryStore();
+    const two = new MemoryStore();
+    const placeOne = { id: placeId('one'), log: new FileLog(one) };
+    const placeTwo = { id: placeId('two'), log: new FileLog(two) };
+    const a = new Device('a', [placeOne, placeTwo], keyed('old'));
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    // Place two is away for a while: packs sealed with the old key wait for it here.
+    a.places.pop();
+    for (const id of ['t1', 't2']) {
+      a.tree.insert(tab(id), 'w');
+      const clock = clockFor(a.record);
+      const pulled = await pull(a.record, a.places, a.seal, clock);
+      const { events } = exchange(a.record, a.tree, clock, pulled);
+      await push(a.record, a.places, a.seal, events, [placeId('one'), placeId('two')]);
+    }
+    expect(a.record.packs.length).toBeGreaterThan(0);
+    // The new key: the place in the round is emptied; two is emptied when it is back.
+    await placeOne.log.clear(listId('s'));
+    a.seal = keyed('new');
+    await restart(a.record, a.seal);
+    await a.round();
+    await placeTwo.log.clear(listId('s'));
+    a.places.push(placeTwo);
+    a.tree.insert(tab('t3'), 'w');
+    await a.round();
+    // Everything in both places opens with the new key, and a new device gets it all.
+    for (const store of [one, two]) {
+      const packs = [...store.files].filter(([path]) => path.includes('/events/'));
+      expect(packs.length).toBeGreaterThan(0);
+      for (const [, data] of packs) await expect(keyed('new').open(data)).resolves.toBeDefined();
+    }
+    const fresh = new Device('b', [placeTwo], keyed('new'));
+    await fresh.round();
+    expect(shape(listView(fresh.tree, listId('s')), 'w')).toEqual(['t1:t1', 't2:t2', 't3:t3']);
+  });
 });
 
 /**
@@ -499,13 +700,18 @@ const records: Layer = {
         const { applied, events } = exchange(record, tree, clock, pulled);
         if (applied) closeInBrowser(tree, applied.close);
         await push(record, places, plain, events, undefined, skip);
-        if (snapshotDue(record, Date.now()) || world.rng.chance(0.15)) {
-          try {
-            await writeSnapshots(record, places, plain, Date.now());
-            await pruneCovered(SHARED_LIST, places, [...world.members].map(deviceId), plain);
-          } catch {
-            // ignore: a place that is down: snapshots and tidying up wait for the next round.
-          }
+        // As the sync does: each place on its own, in any order (a place that is down may come
+        // first), tidying up only where the snapshot was written.
+        const due = world.rng.chance(0.15) ? places : snapshotPlaces(record, places, Date.now());
+        if (due.length > 0) {
+          const written = await writeSnapshots(
+            record,
+            world.rng.shuffle(due),
+            plain,
+            Date.now(),
+            skip,
+          );
+          await pruneCovered(SHARED_LIST, written, [...world.members].map(deviceId), plain);
         }
       },
       record: () => Promise.resolve(record),
@@ -660,6 +866,26 @@ describe('snapshots bound to their reach', () => {
     const c = new Device('c', places, sealed);
     await c.round();
     expect(shape(listView(c.tree, listId('s')))).toEqual([['w', ['t0:t0', 't1:t1', 't2:t2']]]);
+  });
+
+  it('a snapshot of the old form (no device, its cursor bound to nothing) counts for no tidying', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    for (let i = 0; i < 3; i++) {
+      a.tree.insert(tab(`t${i}`), 'w');
+      await a.round();
+    }
+    const path = 'lists/s/snapshots/a.json';
+    // Whoever can write to the place puts one there, claiming everything is covered.
+    folder.files.set(path, JSON.stringify({ v: 1, at: 5, cursor: { a: 999 }, data: '[]' }));
+    await pruneCovered(listId('s'), places, [deviceId('a')], plain);
+    await pruneCovered(listId('s'), places, [deviceId('a')]);
+    expect([...folder.files.keys()].filter((p) => p.includes('/events/a/'))).toHaveLength(3);
   });
 });
 

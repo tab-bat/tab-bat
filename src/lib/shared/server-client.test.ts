@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPackNumber } from '../guards';
-import { ServerError, TabBatServer } from './server-client';
+import { parseHealth, ServerError, TabBatServer } from './server-client';
 import { deviceId } from '../tree/test-tree';
 
 const answer = (body: unknown) =>
@@ -98,6 +98,8 @@ describe('the server client: requests and failures', () => {
     expect(calls[0]!.headers.Authorization).toBe('Bearer geheim');
     const init = vi.mocked(fetch).mock.calls[0]![1]!;
     expect(init.credentials).toBe('omit');
+    // A redirect is an error, never followed with the token.
+    expect(init.redirect).toBe('error');
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -184,6 +186,29 @@ describe('the server client: requests and failures', () => {
     expect(calls[0]!.headers.Authorization).toBeUndefined();
     serve(() => ({ status: 200, body: 'kein json' }));
     expect(await s.features(true)).toEqual([]);
+  });
+
+  it('health: the limit of a request, if sensible; a protocol version not known here is refused', async () => {
+    serve(() => ({
+      status: 200,
+      body: { version: '1', features: ['limits'], limits: { body: 8_388_608, file: 4_194_304 } },
+    }));
+    const s = server();
+    expect(await s.bodyLimit()).toBe(8_388_608);
+    expect(await s.features()).toEqual(['limits']);
+    expect(parseHealth({ limits: { body: 10 } }).body).toBeUndefined();
+    expect(parseHealth({ limits: { body: 1e300 } }).body).toBeUndefined();
+    expect(parseHealth({ limits: 'lots' })).toEqual({ features: [] });
+    expect(parseHealth({ version: 1 }).features).toEqual([]);
+    serve(() => ({ status: 200, body: { version: '2', features: [] } }));
+    await expect(server().features()).rejects.toThrow('server-version 2');
+  });
+
+  it('events: the id of the database, if it is a short text', async () => {
+    serve(() => ({ status: 200, body: { events: [], last: 0, db: 'abc' } }));
+    expect((await server().events('room', 0)).db).toBe('abc');
+    serve(() => ({ status: 200, body: { events: [], last: 0, db: 'x'.repeat(200) } }));
+    expect((await server().events('room', 0)).db).toBeUndefined();
   });
 
   it('check: the health answer and a listing with the token', async () => {

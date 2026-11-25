@@ -10,9 +10,16 @@ import { localNode } from '../shared/apply';
 import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
 import type { RoomMirror } from '../shared/mirror';
 import type { Applied } from '../shared/apply';
+import { notFarAhead } from '../limits';
 import { listFolder } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
-import { listsAfterRound, mergeLists, type DeletionAsk, type ListMeta } from '../lists/registry';
+import {
+  boundedMeta,
+  listsAfterRound,
+  mergeLists,
+  type DeletionAsk,
+  type ListMeta,
+} from '../lists/registry';
 import type { ListActivity } from '../lists/usage';
 import {
   editValue,
@@ -40,13 +47,14 @@ import { keyStore } from '../sync/keystore';
 import {
   changedHere,
   clockFor,
+  EventsLeftOut,
   exchange,
   newListRecord,
   pull,
   pruneCovered,
   push,
   restart,
-  snapshotDue,
+  snapshotPlaces,
   SNAPSHOT_AFTER_PACKS,
   writeSnapshots,
   type ListRecord,
@@ -278,6 +286,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         .map((l) => l.id),
     );
     let pending: { id: string; key: CryptoKey }[] | undefined;
+    const now = Date.now();
+    /** Times far ahead counted as now: the description goes back there as it counts here. */
+    const bound = (meta: ListMeta, place: ListPlace): ListMeta => {
+      const bounded = boundedMeta(meta, now);
+      if (!bounded) return meta;
+      deps.log('list-meta-ahead', { list: meta.id.slice(0, 8), place: place.id });
+      seenIn.get(meta.id)?.set(place.id, -1);
+      return bounded;
+    };
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
     let opener = false;
@@ -317,6 +334,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (!meta || meta.id !== entry.name) continue;
         if (!seenIn.has(meta.id)) seenIn.set(meta.id, new Map());
         seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
+        meta = bound(meta, place);
         if (!meta.private && privateHere.has(meta.id)) {
           const mark = await madePublic(place, meta.id);
           if (mark === UNKNOWN) {
@@ -379,6 +397,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
                 }
               : { ...opened, id: meta.id, updatedAt: meta.updatedAt, private: true };
         }
+        meta = bound(meta, place);
         const known = metas.get(meta.id);
         if (!known || meta.updatedAt > known.updatedAt) metas.set(meta.id, meta);
       }
@@ -473,8 +492,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         current.sent[place.id] = 0;
         current.clearPending = current.clearPending?.filter((id) => id !== place.id);
         deps.log('list-place-cleared', { list: list.id });
-      } catch {
-        // ignore: not now: the place stays due and the next round tries again.
+      } catch (error) {
+        // Not now: the place stays due (neither read nor written for this list) and the next
+        // round tries again; said, so that a place that never empties does not go unnoticed.
+        deps.log('list-place-clear-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
+        placeError(place.id, error);
       }
     }
     await store(current);
@@ -520,9 +545,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     seal: async (events: RoomEvent[], context?: string) =>
       sealText(key, JSON.stringify(events), context),
     open: async (data: string, context?: string) => {
-      // Events that do not fit are left out, said once per round.
+      // Events that do not fit are left out, said once per round; the pack then does not
+      // count as read (`EventsLeftOut`), so that nothing claims what was left out.
       const { events, dropped } = roomEvents(JSON.parse(await openText(key, data, { context })));
-      if (dropped > 0) droppedEvents += dropped;
+      if (dropped > 0) {
+        droppedEvents += dropped;
+        throw new EventsLeftOut(events, dropped);
+      }
       return events;
     },
   });
@@ -893,21 +922,27 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             changed = true;
           }
         }
-        // Now and then the whole state as a snapshot; what all devices have then goes.
-        if (snapshotDue(current, Date.now())) {
-          // Not written: said, and nothing tidied away this round.
-          const written = await writeSnapshots(current, ready, seal, Date.now()).then(
-            () => true,
-            (error: unknown) => {
+        // Now and then the whole state as a snapshot; what all devices have then goes. Each
+        // place on its own: one that fails is said and left out, the others still get the
+        // snapshot, and tidying up follows only where it was written.
+        const snapshotTo = snapshotPlaces(current, ready, Date.now());
+        if (snapshotTo.length > 0) {
+          const written = await writeSnapshots(
+            current,
+            snapshotTo,
+            seal,
+            Date.now(),
+            (place, error) => {
               deps.log('list-snapshot-error', {
                 list: list.id.slice(0, 8),
+                place,
                 message: error instanceof Error ? error.name : 'error',
               });
-              return false;
+              placeError(place, error);
             },
           );
-          if (written) {
-            await pruneCovered(list.id, ready, readersOf(devices, list.id, member), seal);
+          if (written.length > 0) {
+            await pruneCovered(list.id, written, readersOf(devices, list.id, member), seal);
           }
         }
         // Left or deleted meanwhile: its record goes, it is not written back.
@@ -1157,8 +1192,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
         // Removed on another device: not waited for here either, and not shown.
         const mark = parseAs(plain, isRemovedNote);
-        if (mark && id !== self.id && mark.removed > (removed[id] ?? -Infinity)) {
-          removed[id] = mark.removed;
+        if (!mark || id === self.id) continue;
+        // A mark from far ahead counts as made now, and goes back there so: else it would
+        // hide the device for good, and the others would pass over its gaps.
+        const upTo = notFarAhead(mark.removed, now);
+        if (upTo !== mark.removed) {
+          deps.log('device-mark-ahead', { place: place.id });
+          await finishRemoval(place, id, upTo, key);
+        }
+        if (upTo > (removed[id] ?? -Infinity)) {
+          removed[id] = upTo;
           learned = true;
         }
       }

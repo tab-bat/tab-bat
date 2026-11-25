@@ -5,6 +5,7 @@
  * Pure: the caller reads and writes the descriptions.
  */
 import type { ListInfo } from '../tree/lists';
+import { notFarAhead } from '../limits';
 import { isListId, type ListId } from '../tree/types';
 
 export interface ListMeta {
@@ -33,6 +34,21 @@ export interface ListMeta {
    * turn a private list public.
    */
   madePublicAt?: number;
+}
+
+/**
+ * A description read from a place, its times bounded: a change or deletion stamped further
+ * ahead than `MAX_AHEAD_MS` counts as made now (`notFarAhead`). Else a description from the
+ * far future would win every later rename, and a deletion mark from there could never be
+ * answered with "keep". Gives `undefined` when nothing was ahead; then the description is
+ * taken as it is. A bounded one is written back by the caller, so that the place holds it
+ * as it counts here and it does not move on with every round.
+ */
+export function boundedMeta(meta: ListMeta, now: number): ListMeta | undefined {
+  const updatedAt = notFarAhead(meta.updatedAt, now);
+  const deletedAt = meta.deletedAt === undefined ? undefined : notFarAhead(meta.deletedAt, now);
+  if (updatedAt === meta.updatedAt && deletedAt === meta.deletedAt) return undefined;
+  return { ...meta, updatedAt, ...(deletedAt !== undefined ? { deletedAt } : {}) };
 }
 
 /** A list deleted elsewhere that this device still uses: kept until the user decides. */

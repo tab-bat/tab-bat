@@ -5,7 +5,7 @@
  *
  * No browser in here: the tree, the places (`EventLog`) and sealing come from outside.
  */
-import { MAX_HELD_AHEAD } from '../limits';
+import { MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
   applyEvents,
@@ -51,6 +51,8 @@ export interface ListRecord {
   /** When this device last wrote its snapshot, and how many packs came since. */
   snapshotAt?: number;
   packsSince?: number;
+  /** Places where writing the last snapshot failed: they get it in the next round. */
+  snapshotOwed?: PlaceId[];
   /**
    * Places still to be emptied after a new key: a place not in the round of the
    * change is emptied when it is back, and until then neither read nor written.
@@ -111,8 +113,40 @@ export interface Place {
 export interface Seal {
   /** `context`: what it is (a pack, a snapshot), bound to it. */
   seal(events: RoomEvent[], context?: string): Promise<string>;
-  /** Throws if the pack cannot be opened (another key, or made for something else). */
+  /**
+   * Throws if the pack cannot be opened (another key, or made for something else), and with
+   * `EventsLeftOut` if it opened but some of its events do not fit.
+   */
   open(data: string, context?: string): Promise<RoomEvent[]>;
+}
+
+/**
+ * A pack or snapshot that opened, but with events this version does not take (a newer
+ * version's, or damaged): `events` are those that fit. They are taken in, but the pack is
+ * not counted as read: the cursor stays before it, so that no snapshot of this device claims
+ * what it left out, and tidying up keeps it for a version that can read it.
+ */
+export class EventsLeftOut extends Error {
+  constructor(
+    readonly events: RoomEvent[],
+    readonly dropped: number,
+  ) {
+    super('events-left-out');
+  }
+}
+
+/** Opens a pack or snapshot; `whole` is false when events were left out. Throws otherwise. */
+async function openSome(
+  seal: Seal,
+  data: string,
+  context: string,
+): Promise<{ events: RoomEvent[]; whole: boolean }> {
+  try {
+    return { events: await seal.open(data, context), whole: true };
+  } catch (error) {
+    if (error instanceof EventsLeftOut) return { events: error.events, whole: false };
+    throw error;
+  }
 }
 
 /**
@@ -247,11 +281,8 @@ async function pullPlace(
       // With their own times: nothing deleted comes back, nothing newer is overwritten.
       const events = everything(record);
       if (events.length > 0) {
-        record.seq = Math.max(record.seq, there) + 1;
-        record.packs.push({
-          seq: record.seq,
-          data: await seal.seal(events, packContext(record, record.member, record.seq)),
-        });
+        record.seq = Math.max(record.seq, there);
+        await sealPacks(record, events, seal);
         wholeStateWritten(record);
       }
     }
@@ -273,12 +304,12 @@ async function pullPlace(
   const pastBound = (member: DeviceId) =>
     gone.has(member) ||
     (waitedSince[member] !== undefined && now - waitedSince[member] >= WAIT_AT_MOST_MS);
-  const open = async (pack: Pack): Promise<RoomEvent[]> =>
-    seal.open(pack.data, packContext(record, pack.member, pack.seq));
+  const open = (pack: Pack) =>
+    openSome(seal, pack.data, packContext(record, pack.member, pack.seq));
   const takeAnyway = async (pack: Pack) => {
     if (!pastBound(pack.member)) return;
     try {
-      if (takeIn(record, await open(pack), clock)) pulled = true;
+      if (takeIn(record, (await open(pack)).events, clock)) pulled = true;
     } catch {
       // ignore: does not open (yet): it stays held like the one waited at.
     }
@@ -317,7 +348,7 @@ async function pullPlace(
       return;
     }
     try {
-      const events = await open(pack);
+      const { events, whole } = await open(pack);
       // Its own pack read again changes nothing: then nothing came in.
       if (takeIn(record, events, clock) || !own) {
         pulled = true;
@@ -325,6 +356,12 @@ async function pullPlace(
       }
       // Its own pack it had not noted: its number counts as used.
       if (own) record.seq = Math.max(record.seq, pack.seq);
+      // What fits is in; the rest is not, so the pack is not counted as read: it waits like
+      // one that does not open, until a version that reads it, or past the bound.
+      if (!whole) {
+        block(pack, pack.seq, 'unreadable', 'left-out');
+        return;
+      }
     } catch (error) {
       // Why, for the diagnostic log: another key, a newer format, or damaged.
       const reason =
@@ -363,6 +400,7 @@ async function pullPlace(
     const first = Math.min(...waits.map((pack) => pack.pos ?? Infinity));
     next['@pos'] = Number.isFinite(first) ? Math.min(cursor['@pos'], first - 1) : cursor['@pos'];
   }
+  if (cursor['@db'] !== undefined) next['@db'] = cursor['@db'];
   record.cursors[place.id] = next;
   // Since when each device waits here, for the bound; a device no longer waiting is dropped.
   const since: Record<string, number> = {};
@@ -399,14 +437,16 @@ async function fillFromSnapshot(
   for (const file of files) {
     const covers = [...blocked].filter(([member, at]) => (file.cursor[member] ?? 0) >= at);
     if (covers.length === 0) continue;
-    let events: RoomEvent[];
+    let opened: { events: RoomEvent[]; whole: boolean };
     try {
-      events = await seal.open(file.data, snapshotContext(record.listId, file));
+      opened = await openSome(seal, file.data, snapshotContext(record.listId, file));
     } catch {
       // ignore: another key or damaged: the next snapshot, or the device keeps waiting.
       continue;
     }
-    takeIn(record, events, clock);
+    takeIn(record, opened.events, clock);
+    // Events left out: what fits is in, but it covers no gap (it would claim the rest).
+    if (!opened.whole) continue;
     filled = true;
     for (const [member] of covers) {
       done[member] = Math.max(done[member] ?? 0, file.cursor[member] ?? 0);
@@ -553,12 +593,7 @@ export async function push(
   },
 ): Promise<void> {
   if (events.length > 0) {
-    record.seq += 1;
-    record.packs.push({
-      seq: record.seq,
-      data: await seal.seal(events, packContext(record, record.member, record.seq)),
-    });
-    record.packsSince = (record.packsSince ?? 0) + 1;
+    record.packsSince = (record.packsSince ?? 0) + (await sealPacks(record, events, seal));
   }
   const behindGap = places.some((place) => {
     const sent = record.sent[place.id] ?? 0;
@@ -568,11 +603,7 @@ export async function push(
   if (behindGap) {
     const all = everything(record);
     if (all.length > 0) {
-      record.seq += 1;
-      record.packs.push({
-        seq: record.seq,
-        data: await seal.seal(all, packContext(record, record.member, record.seq)),
-      });
+      await sealPacks(record, all, seal);
       wholeStateWritten(record);
     }
   }
@@ -608,11 +639,7 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   delete record.waitingSince;
   const events = everything(record);
   if (events.length > 0) {
-    record.seq += 1;
-    record.packs.push({
-      seq: record.seq,
-      data: await seal.seal(events, packContext(record, record.member, record.seq)),
-    });
+    await sealPacks(record, events, seal);
     wholeStateWritten(record);
   }
 }
@@ -624,6 +651,31 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
  */
 function wholeStateWritten(record: ListRecord): void {
   record.packsSince = Math.max(record.packsSince ?? 0, SNAPSHOT_AFTER_PACKS);
+}
+
+/**
+ * Seals events as this device's next packs, kept in the record until every place has them:
+ * one pack, or, sealed larger than `MAX_PACK_CHARS` (the whole state of a big list, a large
+ * import), several with numbers in a row, each small enough for every place. A single event
+ * larger than that is a pack of its own. Gives how many packs it made.
+ */
+async function sealPacks(record: ListRecord, events: RoomEvent[], seal: Seal): Promise<number> {
+  const parts: RoomEvent[][] = [events];
+  let made = 0;
+  while (parts.length > 0) {
+    const part = parts.shift()!;
+    const seq = record.seq + 1;
+    const data = await seal.seal(part, packContext(record, record.member, seq));
+    if (data.length > MAX_PACK_CHARS && part.length > 1) {
+      const half = Math.ceil(part.length / 2);
+      parts.unshift(part.slice(0, half), part.slice(half));
+      continue;
+    }
+    record.seq = seq;
+    record.packs.push({ seq, data });
+    made++;
+  }
+  return made;
 }
 
 /** What a pack is: of this list, of this device, with this number. */
@@ -675,30 +727,72 @@ export function snapshotDue(record: ListRecord, now: number): boolean {
   return since > 0 && now - (record.snapshotAt ?? 0) >= SNAPSHOT_EVERY_MS;
 }
 
-/** Writes this device's snapshot into every place. */
-export async function writeSnapshots(
+/**
+ * The places that get this device's snapshot this round: every one when it is due, else
+ * those where writing it failed before (`snapshotOwed`), so that the readers waiting at a
+ * gap there do not wait a day for the next one.
+ */
+export function snapshotPlaces<P extends Place>(
   record: ListRecord,
-  places: readonly Place[],
+  places: readonly P[],
+  now: number,
+): P[] {
+  if (snapshotDue(record, now)) return [...places];
+  const owed = new Set(record.snapshotOwed ?? []);
+  return places.filter((place) => owed.has(place.id));
+}
+
+/**
+ * Writes this device's snapshot into the places given. A place that fails is left out (said
+ * through `onPlaceError`, and noted in `snapshotOwed` for the next round); the others still
+ * get theirs. Gives the places it went into: only there may tidying up follow.
+ */
+export async function writeSnapshots<P extends Place>(
+  record: ListRecord,
+  places: readonly P[],
   seal: Seal,
   now: number,
-): Promise<void> {
+  onPlaceError: (place: PlaceId, error: unknown) => void = (_place, error) => {
+    throw error;
+  },
+): Promise<P[]> {
+  const due = snapshotDue(record, now);
   const events = everything(record);
+  const written: P[] = [];
+  const owed = new Set(record.snapshotOwed ?? []);
   for (const place of places) {
-    const read = record.cursors[place.id] ?? {};
-    const sent = record.sent[place.id] ?? 0;
-    const cursor: LogCursor = {
-      ...read,
-      // Its own packs are in the state up to what it sent, unless some from before this
-      // record are not read yet: then only as far as it read them without a gap.
-      [record.member]: record.ownBefore ? Math.min(sent, read[record.member] ?? 0) : sent,
-    };
-    const head = { v: 1 as const, at: now, member: record.member, cursor };
-    const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
-    const file: SnapshotFile = { ...head, data };
-    await place.log.writeSnapshot(record.listId, record.member, JSON.stringify(file));
+    try {
+      const read = record.cursors[place.id] ?? {};
+      const sent = record.sent[place.id] ?? 0;
+      const cursor: LogCursor = {
+        ...read,
+        // Its own packs are in the state up to what it sent, unless some from before this
+        // record are not read yet: then only as far as it read them without a gap.
+        [record.member]: record.ownBefore ? Math.min(sent, read[record.member] ?? 0) : sent,
+      };
+      // Which database of the server this device read stays here: older versions take only
+      // device ids and the position in a snapshot's cursor.
+      delete cursor['@db'];
+      const head = { v: 1 as const, at: now, member: record.member, cursor };
+      const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
+      const file: SnapshotFile = { ...head, data };
+      await place.log.writeSnapshot(record.listId, record.member, JSON.stringify(file));
+      written.push(place);
+      owed.delete(place.id);
+    } catch (error) {
+      owed.add(place.id);
+      onPlaceError(place.id, error);
+    }
   }
-  record.snapshotAt = now;
-  record.packsSince = 0;
+  if (owed.size > 0) record.snapshotOwed = [...owed];
+  else delete record.snapshotOwed;
+  // Only a snapshot that was due starts the count again: one written only where it was
+  // owed leaves the other places' snapshots as old as they are.
+  if (due) {
+    record.snapshotAt = now;
+    record.packsSince = 0;
+  }
+  return written;
 }
 
 /**
@@ -718,12 +812,12 @@ export async function pruneCovered(
     for (const { member, data } of await place.log.readSnapshots(listId).catch(() => [])) {
       const file = parseSnapshot(data);
       if (!file) continue;
-      // Only a snapshot that opens as what it claims counts: a place cannot make tidying up
-      // delete events by changing a cursor. One from before (no device) counts as is.
-      if (seal && file.member !== undefined) {
-        if (file.member !== member) continue;
-        const opens = await seal
-          .open(file.data, snapshotContext(listId, file))
+      // Only a snapshot that names its device and opens as what it claims counts: a place
+      // cannot make tidying up delete events by changing a cursor. One of the old form (no
+      // device) has a cursor nothing binds: it counts for nothing (no version writes it now).
+      if (file.member !== member) continue;
+      if (seal) {
+        const opens = await openSome(seal, file.data, snapshotContext(listId, file))
           .then(() => true)
           // ignore: does not open as what it claims: not counted, so nothing is tidied by it.
           .catch(() => false);
@@ -759,14 +853,18 @@ async function startFromSnapshot(
     .filter((file): file is SnapshotFile => file !== undefined)
     .sort((a, b) => b.at - a.at);
   for (const file of files) {
+    let opened: { events: RoomEvent[]; whole: boolean };
     try {
-      const events = await seal.open(file.data, snapshotContext(record.listId, file));
-      takeIn(record, events, clock);
-      record.cursors[place.id] = { ...file.cursor };
-      return true;
+      opened = await openSome(seal, file.data, snapshotContext(record.listId, file));
     } catch {
       // ignore: another key: the next one, or all events after all.
+      continue;
     }
+    // Events left out: not a start (its cursor would claim them); all events instead.
+    if (!opened.whole) continue;
+    takeIn(record, opened.events, clock);
+    record.cursors[place.id] = { ...file.cursor };
+    return true;
   }
   return false;
 }
