@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { errorForLog } from '../diagnostics';
 import type { RemoteTree } from './sync-engine';
 import { localNode } from '../shared/apply';
 import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
@@ -197,7 +198,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let listErrors = new Map<ListId, string>();
   const placeError = (place: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    if (!placeErrors.has(place)) deps.log('list-place-error', { place, message });
+    if (!placeErrors.has(place)) {
+      deps.log('list-place-error', { place, message: errorForLog(error) });
+    }
     placeErrors.set(place, message);
   };
   /** Lists with packs that wait, from the last round. */
@@ -209,7 +212,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let lockedIds = new Set<ListId>();
   const passive = new Map<ListId, RemoteTree>();
   let devices: RoomMember[] = [];
-  let written: { open: string[]; seenAt: number; name: string } | undefined;
+  let written:
+    { open: string[]; seenAt: number; name: string; lists: ListId[]; reads: ListId[] } | undefined;
   /**
    * Every place set up, as last given: a round with only some of them (the quick one
    * with the server) does not make the others disappear for removing a device or joining.
@@ -1078,15 +1082,17 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
       }
     }
-    if (presenceDue(written, { open, name: self.name }, now)) {
+    const active = lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id);
+    const reads = [...reading];
+    if (presenceDue(written, { open, name: self.name, lists: active, reads }, now)) {
       const note: Presence = {
         name: self.name,
         browser: self.browser,
         app: self.app,
         seenAt: now,
         open,
-        lists: lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id),
-        reads: [...reading],
+        lists: active,
+        reads,
       };
       const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
       // Noted before it is written: stopped in between (an update, a place that
@@ -1101,7 +1107,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           placeError(place.id, error);
         }
       }
-      written = { open, seenAt: now, name: self.name };
+      written = { open, seenAt: now, name: self.name, lists: active, reads };
     }
     /** Removed devices: up to which of its notes (their own time) each counts as removed. */
     const removed = { ...(await removedDevicesSetting.getValue()) };

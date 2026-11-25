@@ -380,6 +380,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
     openAtClose: ['flag'],
     note: ['text'],
     favoriteAt: ['time'],
+    container: [],
   },
   note: { text: ['text'] },
   separator: { text: ['text'], color: [], favoriteAt: ['time'] },

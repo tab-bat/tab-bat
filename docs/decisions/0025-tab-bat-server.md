@@ -21,4 +21,5 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 ## Consequences
 
 - Whoever has the token can delete everything on the server; the README says so and recommends a proxy for rate limits.
+- The server learns which lists each device holds: the WebSocket hello names every list id of the device, also of hidden, locked and private lists, so that it can announce their changes. Besides that it sees what any storage location sees (see 0020).
 - New endpoints must be safe to ignore for older servers, and the client says when a server is older.

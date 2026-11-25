@@ -231,6 +231,36 @@ describe('a private window of a saved list that opens privately', () => {
   });
 });
 
+describe('closing private windows from a view', () => {
+  it('closes only a private window or tab, never a normal one a view names by mistake', async () => {
+    const t = await testBackground();
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    t.events.tabCreated(t.browserModel.addTab(1, 10, 'https://example.com/normal'));
+    t.browserModel.open(2, true);
+    t.events.windowCreated({ id: 2, incognito: true });
+    t.events.tabCreated(t.browserModel.addTab(2, 20, 'https://example.com/private'));
+    await t.settle();
+    const windows = vi.spyOn(browser.windows, 'remove').mockResolvedValue(undefined);
+    const tabs = vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined);
+    vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) =>
+      Promise.resolve({ id, windowId: id === 10 ? 1 : 2 })) as never);
+
+    await t.fromView({ type: 'private-close', windowId: 1 });
+    await t.fromView({ type: 'private-close', tabId: 10 });
+    expect(windows).not.toHaveBeenCalled();
+    expect(tabs).not.toHaveBeenCalled();
+
+    await t.fromView({ type: 'private-close', tabId: 20 });
+    await t.fromView({ type: 'private-close', windowId: 2 });
+    expect(tabs).toHaveBeenCalledWith(20);
+    expect(windows).toHaveBeenCalledWith(2);
+    windows.mockClear();
+    await t.fromView({ type: 'private-close' });
+    expect(windows.mock.calls).toEqual([[2]]);
+  });
+});
+
 describe('the diagnostic file', () => {
   it('has none of the nodes of an open private window', async () => {
     const t = await testBackground();

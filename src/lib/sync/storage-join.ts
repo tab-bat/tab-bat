@@ -14,6 +14,7 @@ import { parseKeyCheck } from './connect';
 import { fromBase64, importRaw, keyMatches } from './format';
 import { compareCode, JOIN_FOLDER, newJoinKeys, type JoinRequest } from './join';
 import {
+  answerContext,
   answersIn,
   firstOffer,
   newRequest,
@@ -104,7 +105,13 @@ export async function followStorageJoin(
   // Not confirmed here yet: an answer may be there, but it is not even opened. Whoever can
   // write to the storage location could have made the offer and the answer.
   if (!join.confirmed) return { state: 'waiting', join: next };
-  for await (const secret of answersIn([store], join.path, join.keys, offer.pub)) {
+  for await (const secret of answersIn(
+    [store],
+    join.path,
+    join.keys,
+    offer.pub,
+    codeContext(join.path),
+  )) {
     // ignore: not a key: refused right below as the wrong key.
     const key = await importRaw(fromBase64(secret.key)).catch(() => undefined);
     const check = parseKeyCheck(checkText);
@@ -221,7 +228,8 @@ export async function approveStorageJoin(
   secret: { key: string; keyCheck: string; encryption: 'key' | 'passphrase' } | undefined,
 ): Promise<'sent' | 'not-ready' | 'gone'> {
   if (!secret || !join.keys || !join.revealPub || !join.code) return 'not-ready';
-  const put = await putAnswer([join.store], join.path, join.keys, join.revealPub, secret);
+  const context = answerContext(join.request.seal, codeContext(join.path));
+  const put = await putAnswer([join.store], join.path, join.keys, join.revealPub, secret, context);
   return put ? 'sent' : 'gone';
 }
 

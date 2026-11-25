@@ -17,7 +17,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - Hovering an entry shows its buttons: for a window "Name window", close and delete; for a tab close and delete; a star for favorites.
 - The toolbar shows an overview: open windows, all windows and all tabs in the tree (without the archive). Its tooltip shows the version.
 - A window's header row stays visible at the top while you scroll through its tabs and leads back to the window row. An expanded window taller than the view gets buttons to jump to its active tab (A) and to its last tab.
-- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Icons that are too light or too dark for the theme get a subtle backing.
+- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Loading an icon from the page contacts its site, also for saved tabs that came from another device by sync; tabs of private windows and of lists that open privately only show icons that need no network. Icons that are too light or too dark for the theme get a subtle backing.
 
 ### Nested tabs
 
@@ -399,7 +399,7 @@ Settings → Backup → "Also into the download folder": never (default), daily 
 
 ### Bookmarks
 
-⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported. Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
+⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported, nor tabs whose address would run code (`javascript:` and the like). Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
 
 ### Settings file and setup code
 
@@ -407,7 +407,7 @@ Settings → "Take settings along (advanced)":
 
 - **Sync automatically**: through the browser's own sync (Chrome to Chrome, Firefox to Firefox) or through Tab-Bat's storage locations (also between Chrome and Firefox), per section of the settings. Per setting, the one changed last wins. Passwords and keys never go through the browser's sync.
 - **As a file or setup code** (TBS-…): all settings, optionally with the access to the storage locations (address, login, key) encrypted with a password of at least 8 characters.
-- **Take over from another device**: from a file or a setup code, with a preview of what changes.
+- **Take over from another device**: from a file or a setup code, with a preview of what changes; changes that delete something, drop a question, suggest deleting sooner or keep the text of pages are marked, and taking over the access says which storage location and key of this device it replaces.
 - Nothing about this device goes along (window positions, device name).
 - "Reset settings" sets chosen sections back to the defaults; lists, storage locations and window positions stay.
 
@@ -485,6 +485,7 @@ Asked for at the moment of use, and given back when no longer needed:
 - Access to a WebDAV or Tab-Bat server address: in the click that connects.
 - Access to all pages: when "Also search the text of pages" is switched on.
 - Downloads: when the backup into the download folder is switched on.
+- Firefox: cookies, when "Open saved tabs in their Firefox container" is switched on. Firefox needs it to open a tab in a container and grants it without asking; Tab-Bat reads no cookies.
 - A local folder: the browser's own folder permission, when you choose it.
 - Private windows: allowed by you in the browser's extension details, not requested by Tab-Bat.
 
@@ -492,17 +493,18 @@ The address bar keyword `tb` needs no permission.
 
 ## 13. Browser differences
 
-|                                          | Chrome (and Chromium browsers)                                           | Firefox (140 or newer)                            |
-| ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
-| Side panel                               | Side panel                                                               | Sidebar                                           |
-| Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup |
-| Docking                                  | Yes                                                                      | No                                                |
-| Side by side (split view)                | Yes                                                                      | No                                                |
-| Favicons                                 | From the browser's icon cache, then the page                             | From the page only                                |
-| Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)     |
-| Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                       |
-| Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                    |
-| "New tab below" in the tab strip menu    | No (Chrome does not allow it)                                            | Yes                                               |
-| Extension identity                       | Store version differs from development builds                            | Same in every build                               |
+|                                          | Chrome (and Chromium browsers)                                           | Firefox (140 or newer)                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Side panel                               | Side panel                                                               | Sidebar                                                                                    |
+| Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                          |
+| Docking                                  | Yes                                                                      | No                                                                                         |
+| Side by side (split view)                | Yes                                                                      | No                                                                                         |
+| Favicons                                 | From the browser's icon cache, then the page                             | From the page only                                                                         |
+| Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                              |
+| Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                |
+| Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                                                             |
+| "New tab below" in the tab strip menu    | No (Chrome does not allow it)                                            | Yes                                                                                        |
+| Containers                               | None                                                                     | A tab's container is kept; saved tabs open in it again when switched on (this device only) |
+| Extension identity                       | Store version differs from development builds                            | Same in every build                                                                        |
 
 On Linux with Wayland, the window manager decides where windows appear: restored windows, the tree window and the quick list may open in the middle or on the active screen, and docking does not work. Starting the browser through XWayland (`--ozone-platform=x11`) brings the positions back.

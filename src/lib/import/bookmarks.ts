@@ -4,7 +4,9 @@
  *
  * Out: lists, sections, windows and groups become folders, tabs bookmarks, a tab's note
  * its description. Sub-tabs follow their tab (bookmarks have no children), notes and lines
- * inside windows stay behind. Private lists never go into this file: it is not sealed.
+ * inside windows stay behind. Private lists never go into this file: it is not sealed. Tabs
+ * whose address runs code (`javascript:` and the like, see `bookmarkableUrl`) stay behind too:
+ * a browser would import them as bookmarklets.
  *
  * In: a folder with bookmarks becomes a window, a folder in it a tab group; folders that
  * only hold folders become sections. Bookmarks outside any folder go into one window.
@@ -14,6 +16,7 @@ import { decodeEntities, forwardSearch, stripTags } from '../html-entities';
 import { MAX_DEPTH } from '../limits';
 import type { ListInfo } from '../tree/lists';
 import { windowLabel } from '../tree/labels';
+import { bookmarkableUrl } from '../tree/openable';
 import { keptPrivateIds } from '../tree/private-list';
 import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
 
@@ -63,7 +66,7 @@ export function toBookmarksHtml(backup: BackupData, labels: BookmarksLabels): st
         folder(depth, node.title ?? '', (d) => entries(id, d));
         continue;
       }
-      if (node.type === 'tab') {
+      if (node.type === 'tab' && bookmarkableUrl(node.url)) {
         line(
           depth,
           `<DT><A HREF="${escapeHtml(node.url)}" ADD_DATE="${added}">${escapeHtml(node.title || node.url)}</A>`,
@@ -280,9 +283,6 @@ export function parseBookmarks(text: string): Folder {
   return root;
 }
 
-/** Addresses that are no page to keep: bookmarklets, Firefox's smart folders. */
-const SKIPPED = /^(javascript|data|place):/i;
-
 export interface BookmarksImport {
   backup: BackupData;
   /** Bookmarks left out (bookmarklets and the like). */
@@ -305,7 +305,8 @@ export function convertBookmarks(text: string, now = Date.now()): BookmarksImpor
     return node;
   };
   const addTab = (bookmark: Bookmark, parentId: NodeId) => {
-    if (SKIPPED.test(bookmark.url) || bookmark.url === '') {
+    // Only pages: bookmarklets, `data:` and Firefox's smart folders stay out.
+    if (!bookmarkableUrl(bookmark.url)) {
       skipped++;
       return;
     }

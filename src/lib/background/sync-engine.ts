@@ -12,6 +12,7 @@
  * The places are WebDAV, a local folder and the Tab-Bat server, side by side, with
  * the same key.
  */
+import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
 import { settingsTimes, syncSettingsFile } from './settings-sync';
 import type { BackupData } from '../backup';
@@ -379,7 +380,7 @@ export function startSyncEngine({
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const stage = progress.stage;
-        log('sync-error', { message, stage });
+        log('sync-error', { message: errorForLog(error), stage });
         await status({ error: stage ? `${stage}: ${message}` : message });
       }
     })().finally(() => (running = undefined));

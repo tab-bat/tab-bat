@@ -1,6 +1,6 @@
 # 0022. Joining with commitment and a comparison code
 
-Status: accepted; its confirmation part is replaced by [0045](0045-both-sides-confirm-the-comparison-code.md)
+Status: accepted; its confirmation part is replaced by [0045](0045-both-sides-confirm-the-comparison-code.md); the answer is bound to the join by [0057](0057-join-answers-and-envelopes-bound-to-context.md)
 
 ## Context
 

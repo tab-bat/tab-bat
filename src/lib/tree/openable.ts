@@ -65,6 +65,24 @@ export function browserPageUrl(url: string): boolean {
   return scheme === 'about:' || (scheme !== undefined && BROWSER_PAGES.has(scheme));
 }
 
+/**
+ * Whether an address goes into a bookmark file, or comes in from one: pages of any kind,
+ * also those that open only as the placeholder page. Not what runs code or makes up its
+ * content from the address (`javascript:`, `data:`, `blob:`, `vbscript:`), which a browser
+ * imports from a bookmark file as a bookmarklet, nor Firefox's smart folders (`place:`).
+ * Decided by the parsed scheme and a list of what is taken, not by a text prefix.
+ */
+export function bookmarkableUrl(url: string): boolean {
+  const scheme = parse(url)?.protocol.toLowerCase();
+  if (scheme === undefined) return false;
+  return (
+    OPEN.has(scheme) ||
+    scheme === 'about:' ||
+    BROWSER_PAGES.has(scheme) ||
+    EXTENSION_PAGES.has(scheme)
+  );
+}
+
 /** Whether a tab that is open may be sent to an address by itself (following a list). */
 export function followableUrl(url: string): boolean {
   try {

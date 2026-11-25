@@ -159,6 +159,12 @@ export interface TabNode extends BaseNode {
    */
   favoriteAt?: number;
   /**
+   * Firefox: the container the tab lives in (`firefox-container-3`, see `container.ts`), so
+   * that it opens there again. Of this browser profile: kept in its backups, but not sent to
+   * other devices, where the same id may be another container.
+   */
+  container?: string;
+  /**
    * Chrome's split view: open tabs shown side by side share this id. Of this device
    * only, like being open: it does not go to other devices.
    */

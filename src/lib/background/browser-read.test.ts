@@ -33,6 +33,15 @@ describe('the browser as the tree sees it', () => {
     });
   });
 
+  it('the Firefox container of a tab, never the default or a private one', () => {
+    const inStore = (cookieStoreId: string) =>
+      toBrowserTab(tab({ cookieStoreId } as Partial<Browser.tabs.Tab>))?.container;
+    expect(inStore('firefox-container-3')).toBe('firefox-container-3');
+    expect(inStore('firefox-default')).toBeUndefined();
+    expect(inStore('firefox-private')).toBeUndefined();
+    expect(toBrowserTab(tab({}))?.container).toBeUndefined();
+  });
+
   it('sound and muting', () => {
     expect(toBrowserTab(tab({ audible: true, mutedInfo: { muted: true } }))).toMatchObject({
       audible: true,

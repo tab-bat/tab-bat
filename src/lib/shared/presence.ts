@@ -102,15 +102,29 @@ export function openElsewhere(members: readonly RoomMember[], now: number): Map<
   return result;
 }
 
+/** What a note says that is written again as soon as it changes. */
+interface NoteContent {
+  open: readonly NodeId[];
+  name: string;
+  /** The lists active and read here; a list left must not stay in the note for minutes. */
+  lists?: readonly string[];
+  reads?: readonly string[];
+}
+
+const sameSet = (a: readonly string[] = [], b: readonly string[] = []) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
 /** Whether a member's note has to be written again. */
 export function presenceDue(
-  written: { open: readonly NodeId[]; seenAt: number; name: string } | undefined,
-  now: { open: readonly NodeId[]; name: string },
+  written: (NoteContent & { seenAt: number }) | undefined,
+  now: NoteContent,
   time: number,
 ): boolean {
   if (!written || written.name !== now.name) return true;
   const same =
-    written.open.length === now.open.length && written.open.every((id) => now.open.includes(id));
+    sameSet(written.open, now.open) &&
+    sameSet(written.lists, now.lists) &&
+    sameSet(written.reads, now.reads);
   return !same || time - written.seenAt >= PRESENCE_AGAIN_MS;
 }
 

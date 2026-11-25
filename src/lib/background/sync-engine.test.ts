@@ -248,7 +248,8 @@ describe('when rounds run', () => {
     });
     const engine = start();
     await settle();
-    expect(log).toHaveBeenCalledWith('sync-error', { message: 'timeout', stage: 'lists' });
+    // The log keeps the kind of the error, not its text; the notice shows the text.
+    expect(log).toHaveBeenCalledWith('sync-error', { message: 'Error', stage: 'lists' });
     expect((await syncStatusSetting.getValue()).error).toBe('lists: timeout');
     // Without a step: the message alone. And the engine goes on.
     syncRound.mockImplementation((_deps, _settings, _quick, progress) => {

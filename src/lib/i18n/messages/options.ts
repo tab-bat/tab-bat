@@ -1,3 +1,4 @@
+import type { ChangeWarning } from '../../portable-settings';
 import { defineMessages } from '../define';
 
 const plural = (count: number, one: string, many: string) =>
@@ -123,7 +124,7 @@ export default defineMessages({
     syncEncryptionHints: {
       key: 'The storage location sees nothing but scrambled data. You get the key once; enter it on your other devices (a password manager is the best place for it).',
       passphrase:
-        'Like the key, but made from a passphrase you choose: a long password, best of several words. Only as strong as the passphrase.',
+        'Like the key, but made from a passphrase you choose: a long password, best of several words. Only as strong as the passphrase: whoever runs the storage location can try passphrases as often as they like.',
       none: 'The storage location can read your tabs (every address you had open).',
     } as Record<'key' | 'passphrase' | 'none', string>,
     syncCode: 'Key of your other devices',
@@ -260,6 +261,9 @@ export default defineMessages({
     openWarningHint:
       '0 never asks. Very large windows can also be set to “Open tabs one by one only” (right-click).',
     newTabLegend: 'Ctrl+T puts the new tab',
+    containers: 'Open saved tabs in their Firefox container',
+    containersHint:
+      'A tab in a container (Work, Banking) opens there again, with its logins. Only on this device: other devices open it without a container. Firefox asks for the right to pass containers (it reads no cookies).',
     newTabBelowChoice: 'Below the current tab',
     newTabBelowHint: 'In the tree, and right next to it in the tab strip.',
     newTabEndChoice: 'At the end of the window',
@@ -541,7 +545,16 @@ export default defineMessages({
     transferNoChanges: 'The settings are the same as here.',
     transferChanges: (count: number) =>
       count === 1 ? '1 setting changes:' : `${count} settings change:`,
-    transferLoses: 'smaller: what is beyond it is deleted',
+    transferWarnings: {
+      loses: 'smaller: what is beyond it is deleted',
+      'asks-less': 'no question any more before this',
+      'cleans-up-sooner': 'suggests deleting saved tabs sooner',
+      'reads-pages': 'keeps the text of pages for the search',
+    } as Record<ChangeWarning, string>,
+    transferReplacesAccess: (where: string | undefined) =>
+      where
+        ? `This device then stops syncing with ${where} and uses the storage location and key from the file instead.`
+        : 'The key of this device is then replaced by the one from the file.',
     transferHasAccess: 'It contains the access to the storage locations. Enter its password:',
     transferApply: 'Take over',
     transferApplied: 'Taken over.',
@@ -693,7 +706,7 @@ export default defineMessages({
     syncEncryptionHints: {
       key: 'Der Speicherort sieht nur unlesbare Daten. Du bekommst einmal den Schlüssel und gibst ihn auf deinen anderen Geräten ein (am besten im Passwortmanager aufheben).',
       passphrase:
-        'Wie der Schlüssel, aber aus einer selbst gewählten Passphrase: einem langen Passwort, am besten aus mehreren Wörtern. Nur so stark wie die Passphrase.',
+        'Wie der Schlüssel, aber aus einer selbst gewählten Passphrase: einem langen Passwort, am besten aus mehreren Wörtern. Nur so stark wie die Passphrase: Wer den Speicherort betreibt, kann beliebig oft Passphrasen ausprobieren.',
       none: 'Der Speicherort kann deine Tabs lesen (jede Adresse, die du offen hattest).',
     },
     syncCode: 'Schlüssel deiner anderen Geräte',
@@ -830,6 +843,9 @@ export default defineMessages({
     openWarningHint:
       '0 fragt nie. Sehr große Fenster lassen sich außerdem auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
     newTabLegend: 'Strg+T setzt den neuen Tab',
+    containers: 'Gespeicherte Tabs in ihrem Firefox-Container öffnen',
+    containersHint:
+      'Ein Tab in einem Container (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Nur auf diesem Gerät: Andere Geräte öffnen ihn ohne Container. Firefox fragt nach dem Recht, Container zu übergeben (Cookies liest Tab-Bat nicht).',
     newTabBelowChoice: 'Unter den aktuellen Tab',
     newTabBelowHint: 'Im Baum, und in der Tab-Leiste direkt daneben.',
     newTabEndChoice: 'Ans Ende des Fensters',
@@ -1114,7 +1130,16 @@ export default defineMessages({
     transferNoChanges: 'Die Einstellungen sind dieselben wie hier.',
     transferChanges: (count: number) =>
       count === 1 ? '1 Einstellung ändert sich:' : `${count} Einstellungen ändern sich:`,
-    transferLoses: 'kleiner: was darüber hinausgeht, wird gelöscht',
+    transferWarnings: {
+      loses: 'kleiner: was darüber hinausgeht, wird gelöscht',
+      'asks-less': 'fragt vorher nicht mehr nach',
+      'cleans-up-sooner': 'schlägt früher vor, gespeicherte Tabs zu löschen',
+      'reads-pages': 'speichert den Text der Seiten für die Suche',
+    },
+    transferReplacesAccess: (where: string | undefined) =>
+      where
+        ? `Dieses Gerät gleicht dann nicht mehr mit ${where} ab, sondern mit dem Speicherort und Schlüssel aus der Datei.`
+        : 'Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt.',
     transferHasAccess: 'Darin ist der Zugang zu den Speicherorten. Gib sein Passwort ein:',
     transferApply: 'Übernehmen',
     transferApplied: 'Übernommen.',

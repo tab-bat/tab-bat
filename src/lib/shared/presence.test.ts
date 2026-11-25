@@ -64,6 +64,14 @@ describe('presence', () => {
     expect(presenceDue(written, { open: ['w1', 'w2'], name: 'A' }, PRESENCE_AGAIN_MS)).toBe(true);
   });
 
+  it('writes again at once when a list is left or no longer read', () => {
+    const written = { open: [], seenAt: 0, name: 'A', lists: ['l1', 'l2'], reads: ['l1', 'l2'] };
+    const now = { open: [], name: 'A', lists: ['l2', 'l1'], reads: ['l2', 'l1'] };
+    expect(presenceDue(written, now, 10)).toBe(false);
+    expect(presenceDue(written, { ...now, lists: ['l1'] }, 10)).toBe(true);
+    expect(presenceDue(written, { ...now, reads: ['l1'] }, 10)).toBe(true);
+  });
+
   it('a snapshot gives a new member the same tree', () => {
     const tree = Tree.empty();
     tree.insert(

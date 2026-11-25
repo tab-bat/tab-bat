@@ -4,6 +4,7 @@
  * their tabs when asked. What is private is in the private list (never stored); this part
  * only knows their ids, and which saved window a private one was opened from.
  */
+import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
 import { t } from '../i18n';
@@ -12,7 +13,7 @@ import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
-import { canOpenPrivately, ignoreGone } from './browser-io';
+import { canOpenPrivately, gone, ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 
@@ -199,11 +200,20 @@ export function createPrivateWindowsController(
       );
   }
 
+  /**
+   * Closes a private tab, a private window, or all private windows. A view names the id; one
+   * that is not of a private window is left alone, so that a mistake in a view never closes
+   * a normal window or tab.
+   */
   async function closePrivate(windowId?: number, tabId?: number): Promise<void> {
+    await idsLoaded;
     if (tabId !== undefined) {
+      const tab = await gone(browser.tabs.get(tabId));
+      if (!isPrivate(tab?.windowId)) return;
       state.quietTabs.add(tabId);
       return ignoreGone(browser.tabs.remove(tabId));
     }
+    if (windowId !== undefined && !isPrivate(windowId)) return;
     const ids = windowId !== undefined ? [windowId] : [...privateWindowIds];
     await Promise.all(ids.map((id) => ignoreGone(browser.windows.remove(id))));
   }
@@ -255,7 +265,7 @@ export function createPrivateWindowsController(
         url: tabs.map((tab) => tab.url),
       });
     } catch (error) {
-      console.warn('Tab-Bat: private window refused', error);
+      console.warn('Tab-Bat: private window refused', errorForLog(error));
       return notify(t.background.privateNotAllowed);
     }
     if (created?.id === undefined) return;

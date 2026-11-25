@@ -108,16 +108,33 @@ export function settingsChanges(
 }
 
 /**
- * A change that throws something away once taken over: a smaller archive cuts it,
- * fewer backups delete the oldest. Said in the preview before taking over.
+ * What taking over a change does that the user should see before: `loses` throws something
+ * away (a smaller archive cuts it, fewer backups delete the oldest); `asks-less` drops a
+ * question (private windows go without "keep its tabs?", many tabs open without asking);
+ * `cleans-up-sooner` suggests deleting saved tabs where it did not, or younger ones;
+ * `reads-pages` starts keeping the text of pages for the search. Settings come from files,
+ * setup codes and the browser's sync, which someone else may have made. `from` is the value
+ * in effect here (set or default).
  */
-export function loses(key: string, from: unknown, to: unknown): boolean {
-  if (typeof from !== 'number' || typeof to !== 'number') return false;
+export type ChangeWarning = 'loses' | 'asks-less' | 'cleans-up-sooner' | 'reads-pages';
+
+export function changeWarning(key: string, from: unknown, to: unknown): ChangeWarning | undefined {
+  if (key === 'privateClose')
+    return to === 'discard' && from !== 'discard' ? 'asks-less' : undefined;
+  if (key === 'searchPageText') return to === true && from !== true ? 'reads-pages' : undefined;
+  if (typeof from !== 'number' || typeof to !== 'number') return undefined;
   // Unlimited (-1) counts as more than any number.
   const size = (value: number) => (value < 0 ? Infinity : value);
-  if (key === 'archiveSize') return size(to) < size(from);
-  if (key === 'backupsKept') return to < from;
-  return false;
+  if (key === 'archiveSize') return size(to) < size(from) ? 'loses' : undefined;
+  if (key === 'backupsKept') return to < from ? 'loses' : undefined;
+  // 0: never asks.
+  if (key === 'openWarningTabs') return to === 0 && from !== 0 ? 'asks-less' : undefined;
+  // 0: never suggests.
+  if (key === 'cleanupInterval') {
+    return from === 0 && to !== 0 ? 'cleans-up-sooner' : undefined;
+  }
+  if (key === 'cleanupAge') return to < from ? 'cleans-up-sooner' : undefined;
+  return undefined;
 }
 
 // --- Files and setup codes ----------------------------------------------------------------

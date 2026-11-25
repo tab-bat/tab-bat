@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { t } from '../i18n';
 import { exportRaw, generateKey, makeKeyCheck, toBase64 } from './format';
-import { commitTo, newJoinKeys, openSecret, publicKeyText, sealSecret } from './join';
+import { commitTo, JOIN_SEAL, newJoinKeys, openSecret, publicKeyText, sealSecret } from './join';
 import {
   approveStorageJoin,
   confirmStorageJoin,
@@ -57,6 +57,8 @@ async function intruder() {
 }
 
 const file = (join: { path: string }, name: string) => `${join.path}/${name}`;
+/** What a join's code and answer are bound to. */
+const context = (join: { path: string }) => `tab-bat-storage-join:${join.path}`;
 
 /** Replaces the hash in a request file (as someone who can write there could). */
 function swapRequest(store: MemoryStore, join: { path: string }, commit: string) {
@@ -81,6 +83,8 @@ describe('joining a storage location', () => {
     await findStorageJoins([store], FOLDER, [theirs]);
     expect(theirs.code).toBe(mine.code);
     expect(await approveStorageJoin(theirs, secret)).toBe('sent');
+    // Bound to this join: the request said its device reads such answers.
+    expect(JSON.parse(store.files.get(file(mine, 'answer.json'))!).v).toBe(JOIN_SEAL);
     const saved: CryptoKey[] = [];
     const done = await followStorageJoin(store, confirmStorageJoin(mine), checkText, (got) => {
       saved.push(got);
@@ -111,7 +115,7 @@ describe('joining a storage location', () => {
     // An answer sealed by the later offer's keys is not taken.
     store.files.set(
       file(mine, 'answer.json'),
-      JSON.stringify(await sealSecret(other.keys, mine.ownPub, secret)),
+      JSON.stringify(await sealSecret(other.keys, mine.ownPub, secret, context(mine))),
     );
     const next = await followStorageJoin(store, confirmStorageJoin(mine), checkText, () => {
       throw new Error('must not save');
@@ -156,9 +160,11 @@ describe('joining a storage location', () => {
     expect(theirs.code).toBe(mine.code);
     expect(await approveStorageJoin(theirs, secret)).toBe('sent');
     const answer = JSON.parse(store.files.get(file(mine, 'answer.json'))!);
-    await expect(openSecret(other.keys, theirs.revealPub!, answer)).rejects.toThrow();
+    await expect(
+      openSecret(other.keys, theirs.revealPub!, answer, context(mine)),
+    ).rejects.toThrow();
     const offerPub = JSON.parse(store.files.get(file(mine, 'offer.json'))!).pub;
-    await expect(openSecret(other.keys, offerPub, answer)).rejects.toThrow();
+    await expect(openSecret(other.keys, offerPub, answer, context(mine))).rejects.toThrow();
     // The new device still gets it.
     const done = await followStorageJoin(store, confirmStorageJoin(mine), checkText, () =>
       Promise.resolve(),
@@ -291,7 +297,7 @@ describe('joining a storage location', () => {
     expect(mine.code).toMatch(/^\d{3} \d{3}$/);
     store.files.set(
       file(mine, 'answer.json'),
-      JSON.stringify(await sealSecret(other.keys, mine.ownPub, forged.secret)),
+      JSON.stringify(await sealSecret(other.keys, mine.ownPub, forged.secret, context(mine))),
     );
     for (let round = 0; round < 3; round++) {
       mine = await step(store, mine, forged.checkText);

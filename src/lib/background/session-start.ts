@@ -2,6 +2,7 @@
  * The start of the background, the part that matches the loaded tree with the browser's
  * windows (out of the tracker, so that its order can be tested).
  */
+import { errorForLog } from '../diagnostics';
 import type { BrowserWindow, TreeSync } from '../tree/sync';
 import { ROOT_ID } from '../tree/types';
 import type { Commit } from './commit';
@@ -40,7 +41,7 @@ export async function matchSession(deps: SessionStartDeps): Promise<SessionStart
   // failed backup is said, and does not stop the start.
   if (newSession) {
     await commit.backup().catch((error: unknown) => {
-      deps.log('backup-error', { message: error instanceof Error ? error.name : 'error' });
+      deps.log('backup-error', { message: errorForLog(error) });
       deps.backupFailed(error);
     });
   }

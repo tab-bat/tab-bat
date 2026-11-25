@@ -12,6 +12,7 @@ import {
   makeKeyCheck,
   SyncError,
   SYNC_VERSION,
+  toBase64,
 } from './format';
 
 beforeAll(() => setLocale('en'));
@@ -70,6 +71,55 @@ describe('sync envelopes', () => {
     expect(await reason(decodeEnvelope(text))).toBe('needs-key');
     expect(await reason(decodeEnvelope(text, (await generateKey()).key))).toBe('wrong-key');
     expect(await keyFromCode('TBK-1234')).toBeUndefined();
+  });
+
+  it('who wrote it, when and what kind are bound to the encrypted envelope', async () => {
+    const { key } = await generateKey();
+    const text = await encodeEnvelope(createBackup(nodes), {
+      kind: 'backup',
+      machine,
+      key,
+      now: 9,
+    });
+    const envelope = JSON.parse(text);
+    expect(envelope.version).toBe(2);
+    const changed = [
+      { ...envelope, writtenAt: 10 },
+      { ...envelope, kind: 'state' },
+      { ...envelope, machine: { ...machine, id: 'someone-else' } },
+      { ...envelope, machine: { ...machine, name: 'Other' } },
+    ];
+    for (const other of changed) {
+      expect(await reason(decodeEnvelope(JSON.stringify(other), key))).toBe('wrong-key');
+    }
+    // Its ciphertext does not open as a sealed text either, which has the same build.
+    const { openText } = await import('./format');
+    const asText = JSON.stringify({ v: 1, iv: envelope.iv, d: envelope.data });
+    await expect(openText(key, asText)).rejects.toThrow('wrong-key');
+  });
+
+  it('envelopes of version 1, not bound, stay readable', async () => {
+    const { key } = await generateKey();
+    const { gzipText } = await import('./format');
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        await gzipText(JSON.stringify(createBackup(nodes))),
+      ),
+    );
+    const old = JSON.stringify({
+      format: 'tab-bat-sync',
+      version: 1,
+      kind: 'backup',
+      machine,
+      writtenAt: 9,
+      encryption: 'aes-gcm',
+      iv: toBase64(iv),
+      data: toBase64(data),
+    });
+    expect((await decodeEnvelope(old, key)).backup.nodes).toHaveLength(3);
   });
 
   it('checks a passphrase against the key check', async () => {

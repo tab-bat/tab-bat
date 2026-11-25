@@ -190,6 +190,24 @@ export function describeMessage(message: Record<string, unknown>): Record<string
   return out;
 }
 
+/**
+ * An error as the log keeps it: its kind (`TypeError`, `TimeoutError`) and, from a storage
+ * location or the server, the HTTP status or the reason (`wrong-key`). Never its text: a
+ * WebDAV error names the folder the user chose and a status text the server chose, and a
+ * browser's refusal can name the address of a tab. The text stays for the notice on screen.
+ */
+export function errorForLog(error: unknown): string {
+  if (!(error instanceof Error)) return 'error';
+  const name = /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';
+  const { status, reason } = error as { status?: unknown; reason?: unknown };
+  const parts = [name];
+  if (typeof status === 'number' && Number.isInteger(status) && status >= 0 && status < 1000) {
+    parts.push(String(status));
+  }
+  if (typeof reason === 'string' && /^[a-z-]{1,32}$/.test(reason)) parts.push(reason);
+  return parts.join(' ');
+}
+
 /** Entries saved by older versions that still carry text: left out when loading. */
 export function cleanOldEntries(entries: DiagnosticEntry[]): DiagnosticEntry[] {
   return entries.map((entry) =>

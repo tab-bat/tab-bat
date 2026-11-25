@@ -229,7 +229,7 @@ describe("settings through the browser's sync", () => {
     startSettingsSync(log);
     await settle();
     expect(log).toHaveBeenCalledWith('settings-sync-error', {
-      message: 'Error: QUOTA_BYTES quota exceeded',
+      message: 'Error',
     });
     get.mockRestore();
     await fakeBrowser.storage.local.set({ motion: 'short' });

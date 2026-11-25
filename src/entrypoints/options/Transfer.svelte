@@ -12,7 +12,7 @@
     PORTABLE_GROUP_IDS,
     portableKeys,
     settingsChanges,
-    loses,
+    changeWarning,
     SettingsFileError,
     toSetupCode,
     type PortableGroup,
@@ -160,10 +160,25 @@
   /** The sync access, opened with its password before taking over. */
   let opened = $state<SyncAccess | undefined>();
 
+  /**
+   * What taking over the access replaces here: the storage location this device syncs with
+   * (`where`), or only its key. Undefined when there is nothing to replace.
+   */
+  let replacing = $state<{ where: string | undefined } | undefined>();
+
   async function unlock() {
     if (!incoming) return;
     try {
       opened = await openAccess(incoming, inPassword);
+      const own = await syncSetting.getValue();
+      const targets = connectedTargets(own);
+      const where =
+        targets.includes('webdav') && own.url
+          ? own.url
+          : targets.includes('local')
+            ? t.options.syncLocalShort
+            : undefined;
+      replacing = where !== undefined || (await loadSyncKey()) ? { where } : undefined;
       inMessage = undefined;
     } catch (error) {
       inMessage = { text: reason(error), error: true };
@@ -347,9 +362,13 @@
               <li>
                 {groupTitles[change.group]}: <code>{change.key}</code>
                 {show(change.from)} → <strong>{show(change.to)}</strong>
-                {#if loses(change.key, change.from, change.to)}
-                  <!-- Throws something away once taken over. -->
-                  <span class="loses">{t.options.transferLoses}</span>
+                {#if changeWarning(change.key, change.from, change.to)}
+                  <!-- Throws something away, asks less, deletes sooner or reads more. -->
+                  <span class="loses"
+                    >{t.options.transferWarnings[
+                      changeWarning(change.key, change.from, change.to)!
+                    ]}</span
+                  >
                 {/if}
               </li>
             {/each}
@@ -373,6 +392,9 @@
               opened.sync.encryption === 'none' ? 'none' : opened.key ? 'key' : 'missing',
             )}
           </p>
+          {#if replacing}
+            <p><strong>{t.options.transferReplacesAccess(replacing.where)}</strong></p>
+          {/if}
         {/if}
         <div class="buttons">
           <button

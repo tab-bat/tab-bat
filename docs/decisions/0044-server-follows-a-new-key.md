@@ -22,3 +22,4 @@ When the key changed on a device, the local folder and WebDAV followed it, but a
 
 - On the server, `_removed/` holds what was set aside, as in a folder; it is tidied after 30 days like there.
 - A server not reachable while the key changes stays at "key changed" until the key is changed again with it reachable.
+- Files sealed with the old key stay readable for whoever still has that key: other devices' daily backups until they rotate out, and what was set aside into `_removed/` for its 30 days. A new key protects what is written from then on, not what is already there.
