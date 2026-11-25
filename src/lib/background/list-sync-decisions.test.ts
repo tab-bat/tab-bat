@@ -598,7 +598,7 @@ describe('a place that fails', () => {
     expect(a.sync.placeErrors().has('good')).toBe(false);
     expect(a.log).toHaveBeenCalledWith('list-place-error', {
       place: 'bad',
-      message: '507 Insufficient Storage',
+      message: 'Error',
     });
     // Writing again next round: noted no longer.
     bad.put = MemoryStore.prototype.put.bind(bad);

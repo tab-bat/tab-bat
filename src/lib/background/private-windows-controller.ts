@@ -4,6 +4,7 @@
  * their tabs when asked. What is private is in the private list (never stored); this part
  * only knows their ids, and which saved window a private one was opened from.
  */
+import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
 import { t } from '../i18n';
@@ -264,7 +265,7 @@ export function createPrivateWindowsController(
         url: tabs.map((tab) => tab.url),
       });
     } catch (error) {
-      console.warn('Tab-Bat: private window refused', error);
+      console.warn('Tab-Bat: private window refused', errorForLog(error));
       return notify(t.background.privateNotAllowed);
     }
     if (created?.id === undefined) return;

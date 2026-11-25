@@ -26,7 +26,7 @@ import { isNewTabPage } from '../tree/new-tab';
 import { movesToOrder, type RoomMirror } from '../shared/mirror';
 import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
-import { PRIVATE_MARK } from '../diagnostics';
+import { errorForLog, PRIVATE_MARK } from '../diagnostics';
 import {
   type BrowserTab,
   type DropPosition,
@@ -478,7 +478,7 @@ export function createBrowserActions(bg: Background) {
         });
       }
     } catch (error) {
-      console.warn('Tab-Bat: could not group tabs', error);
+      console.warn('Tab-Bat: could not group tabs', errorForLog(error));
       notify(t.background.groupingRefused);
     }
     // Let the tree follow wherever the browser put the tabs.
@@ -700,7 +700,7 @@ export function createBrowserActions(bg: Background) {
         });
       }
     } catch (error) {
-      console.warn('Tab-Bat: could not move tabs', error);
+      console.warn('Tab-Bat: could not move tabs', errorForLog(error));
       notify(t.background.movingRefused);
       // Let the tree follow the browser again.
       for (const window of await readAllWindows()) state.sync.syncWindow(window);
@@ -1323,7 +1323,7 @@ export function createBrowserActions(bg: Background) {
         try {
           created = await browser.windows.create({ focused: true, ...extra, ...bounds });
         } catch (error) {
-          console.warn('Tab-Bat: window position rejected', bounds, error);
+          console.warn('Tab-Bat: window position rejected', bounds, errorForLog(error));
         }
       }
       created ??= await browser.windows.create({ focused: true, ...extra });
@@ -1400,7 +1400,7 @@ export function createBrowserActions(bg: Background) {
       try {
         tab = await create(tabNode.url);
       } catch (error) {
-        console.warn('Tab-Bat: could not open a tab', error);
+        console.warn('Tab-Bat: could not open a tab', errorForLog(error));
         if (privateWindow) {
           staySaved.push(tabNode.title);
           return undefined;
@@ -1490,7 +1490,7 @@ export function createBrowserActions(bg: Background) {
       try {
         await createWindowAt(undefined, { incognito: true, url: urls });
       } catch (error) {
-        console.warn('Tab-Bat: private window refused', error);
+        console.warn('Tab-Bat: private window refused', errorForLog(error));
         return notify(t.background.privateNotAllowed);
       }
       const left = tabs.filter((tab) => !canOpenPrivately(tab.url)).map((tab) => tab.title);

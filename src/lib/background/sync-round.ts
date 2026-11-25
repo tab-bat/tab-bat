@@ -4,6 +4,7 @@
  * and the status says how it went. The engine around it keeps the timing, the alarms and the
  * live connection to the server.
  */
+import { errorForLog } from '../diagnostics';
 import type { BackupData } from '../backup';
 import { t } from '../i18n';
 import { FileLog } from '../lists/event-log';
@@ -141,10 +142,12 @@ export async function syncRound(
     // A place that cannot be reached stops only itself, not the others (0.37.1).
     const opened = await deps.openStore(settings, target).catch((error: unknown) => ({
       error: error instanceof Error ? error.message : String(error),
+      kind: errorForLog(error),
     }));
     if ('error' in opened) {
       errors[target] = opened.error;
-      log('sync-place-error', { target, message: opened.error });
+      // A reason this code gave (`no-folder`) or the kind of an error, never its text.
+      log('sync-place-error', { target, message: 'kind' in opened ? opened.kind : opened.error });
     } else stores.push({ target, ...opened });
   }
 
@@ -237,7 +240,7 @@ export async function syncRound(
     }
   } catch (error) {
     errors.lists = error instanceof Error ? error.message : String(error);
-    log('lists-error', { message: errors.lists });
+    log('lists-error', { message: errorForLog(error) });
   }
   progress.stage = 'status';
   deps.onRemotes(lists.passive());

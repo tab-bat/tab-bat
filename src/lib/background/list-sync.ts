@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { errorForLog } from '../diagnostics';
 import type { RemoteTree } from './sync-engine';
 import { localNode } from '../shared/apply';
 import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
@@ -197,7 +198,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let listErrors = new Map<ListId, string>();
   const placeError = (place: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    if (!placeErrors.has(place)) deps.log('list-place-error', { place, message });
+    if (!placeErrors.has(place)) {
+      deps.log('list-place-error', { place, message: errorForLog(error) });
+    }
     placeErrors.set(place, message);
   };
   /** Lists with packs that wait, from the last round. */
@@ -210,8 +213,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   const passive = new Map<ListId, RemoteTree>();
   let devices: RoomMember[] = [];
   let written:
-    | { open: string[]; seenAt: number; name: string; lists: ListId[]; reads: ListId[] }
-    | undefined;
+    { open: string[]; seenAt: number; name: string; lists: ListId[]; reads: ListId[] } | undefined;
   /**
    * Every place set up, as last given: a round with only some of them (the quick one
    * with the server) does not make the others disappear for removing a device or joining.

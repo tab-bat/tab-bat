@@ -6,6 +6,7 @@ import {
   scrubPrivate,
   cleanOldEntries,
   describeMessage,
+  errorForLog,
   type DiagnosticEntry,
   type DiagnosticsFile,
 } from '../diagnostics';
@@ -215,7 +216,7 @@ export function startTracker(): void {
     await downloadBackup(data).catch(async (error: unknown) => {
       // Said, and tried again with the next backup.
       const message = error instanceof Error ? error.message : String(error);
-      log('download-backup-error', { message });
+      log('download-backup-error', { message: errorForLog(error) });
       await downloadBackupErrorSetting.setValue(message);
       notify(t.background.downloadBackupFailed(message));
     });
@@ -520,7 +521,7 @@ export function startTracker(): void {
     } catch (error) {
       // Data of a newer Tab-Bat, or a database that does not open: said, and nothing else
       // runs on it.
-      log('db-error', { message: error instanceof Error ? error.name : 'error' });
+      log('db-error', { message: errorForLog(error) });
       startNotice = TreeStore.isNewer(error) ? t.background.dbNewer : t.background.dbFailed;
       throw error;
     }

@@ -17,7 +17,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - Hovering an entry shows its buttons: for a window "Name window", close and delete; for a tab close and delete; a star for favorites.
 - The toolbar shows an overview: open windows, all windows and all tabs in the tree (without the archive). Its tooltip shows the version.
 - A window's header row stays visible at the top while you scroll through its tabs and leads back to the window row. An expanded window taller than the view gets buttons to jump to its active tab (A) and to its last tab.
-- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Icons that are too light or too dark for the theme get a subtle backing.
+- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Loading an icon from the page contacts its site, also for saved tabs that came from another device by sync; tabs of private windows and of lists that open privately only show icons that need no network. Icons that are too light or too dark for the theme get a subtle backing.
 
 ### Nested tabs
 

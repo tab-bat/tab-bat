@@ -3,6 +3,7 @@
  * Firefox to Firefox with a Firefox account. Only the portable settings of the chosen
  * groups, never secrets; per setting the one changed last wins (`reconcileSettings`).
  */
+import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
 import { openText, sealText } from '../sync/format';
 import { checkPortable } from '../portable-values';
@@ -130,7 +131,7 @@ export function startSettingsSync(log: (kind: string, data?: Record<string, unkn
     timer = setTimeout(() => {
       running = (running ?? Promise.resolve())
         .then(reconcile)
-        .catch((error: unknown) => log('settings-sync-error', { message: String(error) }));
+        .catch((error: unknown) => log('settings-sync-error', { message: errorForLog(error) }));
     }, delay);
   }
 

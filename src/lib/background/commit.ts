@@ -4,6 +4,7 @@
  * of the database: the private list. Steps that can be taken back go onto the undo
  * list; a backup is made when one is due.
  */
+import { errorForLog } from '../diagnostics';
 import type { BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import { t } from '../i18n';
@@ -228,7 +229,7 @@ export class Commit {
     try {
       this.deps.broadcast(message);
     } catch (error) {
-      this.deps.log('broadcast-error', { message: error instanceof Error ? error.name : 'error' });
+      this.deps.log('broadcast-error', { message: errorForLog(error) });
     }
   }
 
@@ -238,7 +239,7 @@ export class Commit {
 
   private failed(error: unknown): void {
     if (this.deps.onError) this.deps.onError(error);
-    else console.error('Tab-Bat:', error);
+    else console.error('Tab-Bat:', errorForLog(error));
   }
 
   /**
@@ -254,7 +255,7 @@ export class Commit {
             // What the task changed before it threw is saved all the same, but as no step
             // (and not as part of the next task's step either).
             this.failed(error);
-            this.deps.log('task-error', { message: error instanceof Error ? error.name : 'error' });
+            this.deps.log('task-error', { message: errorForLog(error) });
             return undefined;
           });
         await this.flush(undoable ?? undefined);
@@ -404,7 +405,7 @@ export class Commit {
 
   /** Kept, and written with the next change; said once, until it works again. */
   private saveFailed(error: unknown): void {
-    this.deps.log('save-error', { message: error instanceof Error ? error.name : 'error' });
+    this.deps.log('save-error', { message: errorForLog(error) });
     if (!this.saveFailing) this.notify(t.background.saveFailed(errorText(error)));
     this.saveFailing = true;
   }
@@ -462,7 +463,7 @@ export class Commit {
       } catch (error) {
         // Not again with every change: in a while.
         this.backupRetryAt = this.deps.now() + BACKUP_RETRY_MS;
-        this.deps.log('backup-error', { message: error instanceof Error ? error.name : 'error' });
+        this.deps.log('backup-error', { message: errorForLog(error) });
         this.notify(t.background.backupFailed(errorText(error)));
       }
     }
@@ -508,7 +509,7 @@ export class Commit {
     try {
       await this.backup({ pinned: true });
     } catch (error) {
-      this.deps.log('backup-error', { message: error instanceof Error ? error.name : 'error' });
+      this.deps.log('backup-error', { message: errorForLog(error) });
       this.notify(t.background.backupFailedNothingDeleted(errorText(error)));
       return undefined;
     }

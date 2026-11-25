@@ -5,7 +5,10 @@ import {
   describeNode,
   describeTree,
   DiagnosticLog,
+  errorForLog,
 } from './diagnostics';
+import { SyncError } from './sync/format';
+import { DavError } from './sync/webdav';
 import type { TreeNode, ListId } from './tree/types';
 import { listId } from './tree/test-tree';
 
@@ -34,6 +37,23 @@ const messages: Record<string, unknown>[] = [
 ];
 
 describe('the diagnostic log keeps no text', () => {
+  it('of an error only its kind, the HTTP status or the reason', () => {
+    expect(errorForLog(new DavError(404, `PUT /My ${SECRET} folder/x.json: 404 ${SECRET}`))).toBe(
+      'Error 404',
+    );
+    expect(errorForLog(new SyncError('wrong-key'))).toBe('Error wrong-key');
+    expect(errorForLog(new TypeError(`Failed to open https://${SECRET}.example`))).toBe(
+      'TypeError',
+    );
+    expect(errorForLog(new DOMException(SECRET, 'TimeoutError'))).toBe('TimeoutError');
+    const odd = new Error(SECRET);
+    odd.name = `${SECRET} name`;
+    Object.assign(odd, { status: SECRET, reason: `${SECRET} reason` });
+    expect(errorForLog(odd)).toBe('Error');
+    expect(errorForLog(SECRET)).toBe('error');
+    expect(errorForLog(undefined)).toBe('error');
+  });
+
   it('no title, address, note or name of any message', () => {
     for (const message of messages) {
       expect(JSON.stringify(describeMessage(message))).not.toContain(SECRET);
