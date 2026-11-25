@@ -473,7 +473,7 @@ The ? button (or ?) opens the help: states, controls, search, quick list, privat
 - Private windows never reach the database, storage locations, backups, exports, the diagnostic log, the page search, the address bar suggestions or caches (their favicons are never fetched over the network). Only an explicit action changes that: "Keep" into a list, or a private list that opens privately.
 - Everything coming from outside (files, storage locations, the server, other devices, the clipboard, dropped links) is checked before use; unsafe addresses open only through the [placeholder page](#placeholder-page). Following another device's active tab only goes to http(s) addresses.
 - Copy with structure, Markdown copies and bookmark exports are not encrypted.
-- Tab-Bat has no account and no analytics; in Firefox it declares that it collects no data.
+- Tab-Bat has no account and no analytics. In Firefox it declares that it needs no data, and that tabs' addresses and titles go to a storage location only when you connect one. The whole statement is in [PRIVACY.md](PRIVACY.md).
 
 ### Diagnostic log
 
@@ -492,7 +492,7 @@ Asked for at the moment of use, and given back when no longer needed:
 - A local folder: the browser's own folder permission, when you choose it.
 - Private windows: allowed by you in the browser's extension details, not requested by Tab-Bat.
 
-The address bar keyword `tb` needs no permission.
+The address bar keyword `tb` needs no permission. The justification of each permission, as given to the stores, is in [PRIVACY.md](PRIVACY.md#permissions).
 
 ## 13. Browser differences
 

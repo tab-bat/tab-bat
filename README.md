@@ -1,6 +1,8 @@
 # Tab-Bat
 
-An open-source browser extension that manages windows and tabs as a tree: open and saved windows, tab hierarchies, notes, sections, Chrome's tab groups, search, favorites with a quick list, undo and redo. Everything stays local in the browser.
+An open-source browser extension that manages windows and tabs as a tree: open and saved windows, tab hierarchies, notes, sections, Chrome's tab groups, search, favorites with a quick list, undo and redo.
+
+Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics. Details: [Privacy](docs/PRIVACY.md).
 
 The interface is available in English and German and follows the browser's language.
 

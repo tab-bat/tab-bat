@@ -50,6 +50,8 @@ It changes one line at a time (a guard of the review findings or of a critical o
 
 Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: interruptions, awaits, failures, deleting, lists, sinks, data from outside, other participants, browsers, tests and the coverage of the changed files, siblings of fixes, help and texts, store and website texts, records. Decide which changes are worth a line in the "what's new" notes for users.
 
+The manifest (`data_collection_permissions` and the permissions in `wxt.config.ts`), the README, [PRIVACY.md](PRIVACY.md) and the stores' forms (Chrome Web Store privacy practices, Firefox Add-ons data declaration) say the same; a new permission or a new place that sends data updates all of them ([0061](decisions/0061-privacy-statement-and-data-declarations.md)).
+
 ## 3. Version and lockfile
 
 Bump `version` in `package.json`, then update the lockfile without touching `node_modules`:

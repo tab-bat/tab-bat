@@ -66,7 +66,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 **Texts and records**
 
 12. **Help and texts:** do the help (`src/lib/i18n/messages/help.ts`), hints, tooltips, empty states, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary? English is enough: the maintainers add or help with the other languages the app offers.
-13. **Outside texts:** were the store and website texts, the store's data declarations, the README and the screenshots checked? Does the change deserve a line in the "what's new" notes for users?
+13. **Outside texts:** were the store and website texts, the store's data declarations, the privacy policy (`docs/PRIVACY.md`), the README and the screenshots checked? Does the change deserve a line in the "what's new" notes for users?
 14. **Records:** is there a decision record for a lasting decision, a PITFALLS line with its test for a bug that teaches something general, and a line in the changelog?
 
 ## Code

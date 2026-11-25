@@ -64,3 +64,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0058 | [Undo applies a step to the entries as they are now](0058-undo-applies-a-step-to-the-state-as-it-is.md)                                |
 | 0059 | [A pack with events left out is not counted as read](0059-a-pack-with-events-left-out-is-not-read.md)                                  |
 | 0060 | [AGPL for extension and server, name and icon kept, contributions with a sign-off](0060-licence-notice-and-contributions.md)           |
+| 0061 | [One privacy statement everywhere; Firefox declares the sync as optional data](0061-privacy-statement-and-data-declarations.md)        |

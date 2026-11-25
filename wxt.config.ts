@@ -213,8 +213,12 @@ export default defineConfig({
               id: GECKO_ID,
               // Tab groups for extensions came with Firefox 139, the data consent setting with 140.
               strict_min_version: '140.0',
-              // Tab-Bat sends nothing anywhere.
-              data_collection_permissions: { required: ['none'] },
+              // Without a storage location everything stays in the browser; with one, the
+              // lists go, end-to-end encrypted by default, only to the place the user set up.
+              // Nothing goes to the developer, no analytics. Nothing is needed to use
+              // Tab-Bat; tabs' addresses and titles reach a WebDAV or Tab-Bat server only
+              // when the user connects one (docs/PRIVACY.md, decision 0061).
+              data_collection_permissions: { required: ['none'], optional: ['browsingActivity'] },
             },
           },
         }
