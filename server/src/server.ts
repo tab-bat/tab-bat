@@ -16,7 +16,7 @@
  *                                            in the address is not taken (proxy logs keep it).
  *
  * Errors are {error: <code>}: 400 for what is malformed, 401 without the token, 404 for an
- * unknown route, 409 for a taken path, 413 {error: 'too large', limit} for too much (the limit
+ * unknown route, 409 for a taken path or event number, 413 {error: 'too large', limit} for too much (the limit
  * in bytes, for a body; in characters, for the data of one event), 507 when the optional limit for the
  * data is reached, 500 {error: 'server'} for the server's own (the details go to stderr only).
  */
@@ -25,7 +25,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { DEFAULT_BODY_MB, DEFAULT_FILE_MB } from './env.ts';
-import { MAX_SEQ, type Store } from './store.ts';
+import { MAX_SEQ, NumberTaken, type Store } from './store.ts';
 
 export const VERSION = '1';
 /** The server's release (its `package.json`), for reports; the protocol is `VERSION`. */
@@ -105,7 +105,8 @@ export const ROUTES = [
     name: 'postEvents',
     method: 'POST',
     path: /^\/v1\/rooms\/([\w-]{1,64})\/events$/,
-    about: '{member, batch: [{seq, data}]} → {last}',
+    about:
+      '{member, batch: [{seq, data}]} → {last}; 409 {error: taken, seq, last} if a number is there with other content (nothing stored)',
   },
   {
     name: 'getEvents',
@@ -382,7 +383,19 @@ export function createTabBatServer(
       const batch = goodBatch(body);
       if (!batch) return send(response, 400, { error: 'events' });
       checkSpace();
-      const last = store.addEvents(room, batch.member, batch.events);
+      let last: number;
+      try {
+        last = store.addEvents(room, batch.member, batch.events);
+      } catch (error) {
+        // A number of this member already there with other content: nothing was stored; the
+        // member learns its last number and sends again under new ones.
+        if (!(error instanceof NumberTaken)) throw error;
+        return send(response, 409, {
+          error: 'taken',
+          seq: error.seq,
+          last: store.lastSeq(room, batch.member),
+        });
+      }
       tell(room, last);
       send(response, 200, { last });
     },

@@ -10,6 +10,7 @@
  */
 import { own, setOwn } from '../guards';
 import { t } from '../i18n';
+import { MAX_DEPTH } from '../limits';
 import { listOf } from '../tree/lists';
 import { canContain } from '../tree/rules';
 import { Tree, type NewNode } from '../tree/tree';
@@ -372,6 +373,43 @@ export function applyShared(
     for (const id of order) next.push(id, ...(following.get(id) ?? []));
     if (!same(next, parent.children)) tree.reorderChildren(parentId, next);
   }
+  liftTooDeep(tree, rescueWindow);
   applied.mirror.added = added;
   return applied;
+}
+
+/**
+ * Entries deeper than `MAX_DEPTH` below the root (a chain thousands deep from elsewhere) go
+ * into their list's window "found again", with what hangs below them, as a backup does with
+ * them (`normalizeNodes`): never dropped, and nothing that walks the tree (the view's
+ * recursive code) has to go deeper. Here they move in the tree as it is, so that what is open
+ * stays linked, and the lift goes out from here as a move. What is open, or holds something
+ * open, stays where it is.
+ */
+function liftTooDeep(tree: Tree, rescueWindow: (of: NodeId) => NodeId): void {
+  // What is open or holds something open, once for the whole tree: asked per node, a chain
+  // of thousands would be walked once for each of them.
+  const holdsOpen = new Set<NodeId>();
+  for (const node of tree.all()) {
+    if (!isOpen(node)) continue;
+    for (let at: NodeId | null = node.id; at !== null && !holdsOpen.has(at);) {
+      holdsOpen.add(at);
+      at = tree.get(at)?.parentId ?? null;
+    }
+  }
+  const stack = (tree.get(ROOT_ID)?.children ?? []).map((id) => ({ id, depth: 1 }));
+  while (stack.length > 0) {
+    const at = stack.pop()!;
+    const node = tree.get(at.id);
+    if (!node) continue;
+    let depth = at.depth;
+    if (depth > MAX_DEPTH && !holdsOpen.has(node.id)) {
+      const rescue = rescueWindow(node.id);
+      if (canContain(tree.map, rescue, node)) {
+        tree.move(node.id, rescue);
+        depth = 2;
+      }
+    }
+    for (const child of node.children) stack.push({ id: child, depth: depth + 1 });
+  }
 }

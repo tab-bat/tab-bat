@@ -33,7 +33,10 @@ export interface Pack {
 export interface EventLog {
   /** Packs of a list written since the cursor, and the cursor after them. */
   read(listId: ListId, cursor: LogCursor): Promise<{ packs: Pack[]; cursor: LogCursor }>;
-  /** Writes packs of this device (numbered by it; writing one twice keeps one). */
+  /**
+   * Writes packs of this device (numbered by it; writing one twice keeps one). A number there
+   * with other content throws `PackTaken`; the packs before it may be written.
+   */
   append(listId: ListId, member: DeviceId, packs: { seq: number; data: string }[]): Promise<void>;
   /** The highest number this device wrote, to go on from (after a reinstall). */
   lastSeq(listId: ListId, member: DeviceId): Promise<number>;
@@ -44,6 +47,18 @@ export interface EventLog {
   readSnapshots(listId: ListId): Promise<{ member: DeviceId; data: string }[]>;
   /** Removes events up to a number per member, never a member's newest. */
   prune(listId: ListId, upTo: Record<DeviceId, number>): Promise<void>;
+}
+
+/**
+ * A number of this device is already there with other content (a pack written before a stop
+ * the record does not know of, or a copy of this device elsewhere): the pack is not written,
+ * and the caller sends what it has again under new numbers (`push`). A pack there is never
+ * written over; one with the same content is a pack sent again, and harmless.
+ */
+export class PackTaken extends Error {
+  constructor(readonly seq: number) {
+    super('pack-taken');
+  }
 }
 
 /**
@@ -138,25 +153,31 @@ export class FileLog implements EventLog {
       // there (the location does not answer): the error goes up, and the push is tried again.
       // Only a file that is no pack at all (an upload cut off: not even JSON) is written
       // again: else every reader would wait at it until this device's next snapshot.
-      if ((await this.store.stat(path)) && !(await this.cutOff(path))) continue;
+      if (await this.store.stat(path)) {
+        const there = await this.found(path, pack.data);
+        if (there === 'same') continue;
+        if (there === 'other') throw new PackTaken(pack.seq);
+      }
       await this.store.put(path, pack.data);
     }
   }
 
   /**
-   * Whether a file there is cut off: present, but not a whole text of JSON (every pack is
-   * one, sealed or not). A file that cannot be read is not known to be cut off: the error
-   * goes up. One that is gone meanwhile is not written over either (it is not known why).
+   * What a file there is, against the pack for its number: the same pack (sent before), a
+   * file cut off (present, but not a whole text of JSON: every pack is one, sealed or not), or
+   * another pack under this number. A file that cannot be read is not known: the error goes
+   * up. One that is gone meanwhile counts as the same and is not written over either (it is
+   * not known why).
    */
-  private async cutOff(path: string): Promise<boolean> {
+  private async found(path: string, data: string): Promise<'same' | 'cut-off' | 'other'> {
     const text = await this.store.get(path);
-    if (text === undefined) return false;
+    if (text === undefined || text === data) return 'same';
     try {
       JSON.parse(text);
-      return false;
+      return 'other';
     } catch {
       // ignore: not JSON: cut off, so the pack goes there again.
-      return true;
+      return 'cut-off';
     }
   }
 
@@ -263,9 +284,9 @@ export function postParts<T extends { data: string }>(
   return parts;
 }
 
-/** Whether a request was refused as too large (HTTP 413). */
-const tooLarge = (error: unknown): boolean =>
-  isRecord(error) && (error as { status?: unknown }).status === 413;
+/** Whether a request was refused with an HTTP status (413: too large, 409: number taken). */
+const refusedAs = (error: unknown, status: number): boolean =>
+  isRecord(error) && (error as { status?: unknown }).status === status;
 
 /** Events on the Tab-Bat server: one room per list. */
 export class ServerLog implements EventLog {
@@ -321,7 +342,10 @@ export class ServerLog implements EventLog {
     try {
       await this.server.postEvents(listId, member, part);
     } catch (error) {
-      if (!tooLarge(error) || part.length < 2) throw error;
+      // A number of the part is there with other content; the server stored none of the part.
+      // Its first number: the one taken is not below it.
+      if (refusedAs(error, 409)) throw new PackTaken(part[0]!.seq);
+      if (!refusedAs(error, 413) || part.length < 2) throw error;
       const half = Math.ceil(part.length / 2);
       await this.post(listId, member, part.slice(0, half));
       await this.post(listId, member, part.slice(half));

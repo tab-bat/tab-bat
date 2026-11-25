@@ -163,11 +163,25 @@ describe('sealed texts bound to what they are', () => {
     await expect(openText(key, secret, { context: 'pack|A|dev|3' })).rejects.toThrow();
   });
 
-  it('texts of format 1 stay readable, with or without a context asked for', async () => {
+  it('encrypted texts of format 1 are refused where a context is asked for', async () => {
     const { openText, sealText } = await import('./format');
     const { key } = await generateKey();
+    const { key: other } = await generateKey();
     const old = await sealText(key, 'old');
     expect(JSON.parse(old).v).toBe(1);
-    expect(await openText(key, old, { context: 'pack|A|dev|1' })).toBe('old');
+    // The key fits, the form is old: refused, and said so (the caller writes it anew).
+    await expect(openText(key, old, { context: 'pack|A|dev|1' })).rejects.toMatchObject({
+      reason: 'old-format',
+    });
+    // Another key: as for any other text.
+    await expect(openText(other, old, { context: 'pack|A|dev|1' })).rejects.toMatchObject({
+      reason: 'wrong-key',
+    });
+    // Without a context asked for, and in a file the user keeps (a backup), it still opens.
+    expect(await openText(key, old)).toBe('old');
+    expect(await openText(key, old, { context: 'backup|A', acceptUnbound: true })).toBe('old');
+    // Not encrypted (no key set): no binding to refuse.
+    const plain = await sealText(undefined, 'plain');
+    expect(await openText(undefined, plain, { context: 'pack|A|dev|1' })).toBe('plain');
   });
 });

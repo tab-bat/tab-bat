@@ -149,6 +149,20 @@ describe("settings in Tab-Bat's own sync", () => {
       expect((await fakeBrowser.storage.local.get('motion')).motion).toBe('off');
     }
   });
+
+  it('a file sealed with this key in the form before 0.41 is not read, and written anew', async () => {
+    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsTimes.setValue({ motion: 300 });
+    await fakeBrowser.storage.local.set({ motion: 'off' });
+    const { key } = await generateKey();
+    const store = new MemoryStore();
+    // Format 1: bound to nothing, so not taken in, however new it says it is.
+    store.files.set(PATH, await sealText(key, JSON.stringify({ motion: { v: 'short', t: 900 } })));
+    await syncSettingsFile(store, PATH, key);
+    expect((await fakeBrowser.storage.local.get('motion')).motion).toBe('off');
+    expect(JSON.parse(store.files.get(PATH)!).v).toBe(2);
+    expect(await fileIn(store, key)).toEqual({ motion: { v: 'off', t: 300 } });
+  });
 });
 
 describe("settings through the browser's sync", () => {

@@ -329,6 +329,7 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     MemoryStore: 'a store for tests',
     databaseMark: 'a number for a database id the server client already checked as a short text',
     postParts: 'cuts packs written here into parts; reads nothing from outside',
+    PackTaken: 'an error a place gives for a number taken; reads nothing from outside',
   },
 };
 

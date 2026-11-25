@@ -213,7 +213,7 @@ export default defineMessages({
     listsDeleteText:
       'Deleting a list deletes it on all devices; if another device may still use it, Tab-Bat says so and offers to hide it only here. A device that uses a list deleted elsewhere keeps it and asks: keep it (it comes back everywhere) or delete it there as well.',
     storageText:
-      'A storage location (a folder synced by your cloud, WebDAV or a Tab-Bat server, Settings → Storage location) keeps your lists outside the browser, encrypted with a key only your devices have, and syncs them between your devices. The icon in Tab-Bat’s toolbar shows when it last synced, or a “!” when something went wrong.',
+      'A storage location (a folder synced by your cloud, WebDAV or a Tab-Bat server, Settings → Storage location) keeps your lists outside the browser, encrypted with a key only your devices have, and syncs them between your devices. The icon in Tab-Bat’s toolbar shows when it last synced, or a “!” when something went wrong. Showing a list loads the icons of its entries from their websites, also of entries added on other devices: those sites see that, and when, the list is viewed here.',
     devicesText:
       'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied.',
     privateListsText:
@@ -473,7 +473,7 @@ export default defineMessages({
     listsDeleteText:
       'Löschen löscht eine Liste auf allen Geräten; nutzt ein anderes Gerät sie vielleicht noch, sagt Tab-Bat das und bietet an, sie nur hier auszublenden. Ein Gerät, das eine anderswo gelöschte Liste nutzt, behält sie und fragt: behalten (sie kommt überall zurück) oder auch dort löschen.',
     storageText:
-      'Ein Speicherort (ein Ordner, den deine Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, Einstellungen → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Symbol in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde, oder ein „!“, wenn etwas schiefging.',
+      'Ein Speicherort (ein Ordner, den deine Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, Einstellungen → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Symbol in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde, oder ein „!“, wenn etwas schiefging. Wird eine Liste angezeigt, lädt Tab-Bat die Symbole ihrer Einträge von deren Websites, auch für Einträge von anderen Geräten: Diese Websites sehen, dass und wann die Liste hier angesehen wird.',
     devicesText:
       'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen.',
     privateListsText:

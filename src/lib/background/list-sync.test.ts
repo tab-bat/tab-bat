@@ -6,7 +6,7 @@ import { recordDb } from '../lists/record-store';
 import type { RoomEvent } from '../shared/crdt';
 import type { ListStatus } from '../settings';
 import { generateKey, openText, sealText } from '../sync/format';
-import { saveListKey } from '../sync/keystore';
+import { loadListKey, saveListKey } from '../sync/keystore';
 import { lockedListsSetting } from '../settings';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
@@ -241,6 +241,23 @@ describe('a private list goes only by its own key', () => {
     expect(a.deleted).toEqual([]);
     expect(a.lists().map((l) => l.id)).toEqual([LIST]);
     expect(await lockedListsSetting.getValue()).toEqual([LIST]);
+  });
+
+  it('its key here, sealed in the form before 0.41: not locked, and written anew', async () => {
+    const a = await privateDevice();
+    const own = (await loadListKey(LIST))!;
+    const context = { context: `secret|${LIST}` };
+    const current = await openText(own, a.store.files.get(secret)!, context);
+    // Format 1, bound to nothing: no longer read, however it came there.
+    a.store.files.set(secret, await sealText(own, current));
+    await a.sync.round([a.place], undefined, device);
+    expect(a.deleted).toEqual([]);
+    expect(await lockedListsSetting.getValue()).toEqual([]);
+    expect(a.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
+    expect(JSON.parse(a.store.files.get(secret)!).v).toBe(2);
+    expect(JSON.parse(await openText(own, a.store.files.get(secret)!, context))).toEqual(
+      JSON.parse(current),
+    );
   });
 
   it('a public description without proof of the list key: stays private, nothing in the clear', async () => {
