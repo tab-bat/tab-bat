@@ -148,6 +148,23 @@ describe('menuFor', () => {
     expect(items).toContain(text.open);
   });
 
+  // It sent its move directly, past the question before leaving a private list.
+  it('"Merge with" merges through the view, which asks first where needed', () => {
+    const tree = new TestTree();
+    tree.window('w');
+    tree.window('other');
+    const merged: NodeId[][] = [];
+    const client = new Proxy(stubClient(tree.nodes), {
+      get: (target, key: string) =>
+        key === 'mergeWindows'
+          ? (ids: NodeId[]) => merged.push(ids)
+          : (target as Record<string, unknown>)[key],
+    }) as MenuClient;
+    const [item] = menuFor(client, { nodeId: 'w' }, options('merge')).flat();
+    item!.run!();
+    expect(merged).toEqual([['other', 'w']]);
+  });
+
   it('shows the choices instead of the entries, with a way back', () => {
     const tree = new TestTree();
     tree.window('w');

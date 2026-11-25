@@ -264,9 +264,43 @@ describe('TreeClient', () => {
     });
 
     it('merging a window of a private list into one of a normal list', () => {
-      const { client } = inVault();
+      const { client, background } = inVault();
       client.mergeWindows(['m', 'w']);
       expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'] });
+      client.confirmAcross!.run();
+      expect(background.sent.at(-1)).toEqual({
+        type: 'move',
+        nodeId: 'w',
+        targetId: 'm',
+        position: 'inside',
+        leave: true,
+      });
+    });
+
+    it('no merge between private and normal windows, nor without windows', () => {
+      const { client, background, tree } = inVault();
+      tree.window('o', { listId: OPENS });
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.mergeWindows(['m', 'o']);
+      client.mergeWindows(['a', 'mt']);
+      expect(client.confirmAcross).toBeUndefined();
+      expect(background.sent).toEqual([]);
+    });
+
+    it('the questions switched off in the settings are followed, also in the quick list', async () => {
+      vi.useRealTimers();
+      const { privateLeaveNoAskSetting, privateMoveNoAskSetting } = await import('@/lib/settings');
+      await privateLeaveNoAskSetting.setValue(true);
+      await privateMoveNoAskSetting.setValue(true);
+      const { client, background } = inVault();
+      client.watchLists();
+      await vi.waitFor(() => {
+        client.lists = lists;
+        client.confirmAcross = undefined;
+        client.moveToList(['w'], MAIN);
+        expect(client.confirmAcross).toBeUndefined();
+        expect(background.sent.at(-1)).toMatchObject({ type: 'move-to-list', leave: true });
+      });
     });
 
     it('one question when the move also goes between private and normal windows', () => {
