@@ -35,7 +35,8 @@ export default defineMessages({
     duplicatesOpen: 'open',
     duplicatesSaved: 'saved',
     duplicatesMarked: 'note or favourite: stays',
-    duplicatesKeep: 'Keep this one',
+    duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
+      `Keep copy ${copy} of ${copies}, in ${where}, ${state}`,
     duplicatesKeepNone: 'Keep none: remove all (with a note or favourite mark they stay)',
     duplicatesUndo: (count: number) =>
       count === 1 ? 'Remove 1 duplicate tab' : `Remove ${count} duplicate tabs`,
@@ -61,7 +62,7 @@ export default defineMessages({
     cleanupUndatedExplain:
       'Nobody knows when these were used last, for example after an import from an older export. Not selected at first; “Keep” starts counting from today.',
     cleanupHint:
-      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open tabs are never suggested.',
+      '“Keep” leaves the selected tabs saved and suggests them again only when they are this old once more, counted from today. Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open tabs are never suggested.',
     cleanupKeep: (count: number) => `Keep (${count})`,
     cleanupKeepTitle: 'Not suggested again until they are old once more, counted from today',
     cleanupDelete: (count: number) => `Delete (${count})`,
@@ -196,7 +197,8 @@ export default defineMessages({
     duplicatesOpen: 'offen',
     duplicatesSaved: 'gespeichert',
     duplicatesMarked: 'Notiz oder Favorit: bleibt',
-    duplicatesKeep: 'Diesen behalten',
+    duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
+      `Kopie ${copy} von ${copies} behalten, in ${where}, ${state}`,
     duplicatesKeepNone:
       'Keinen behalten: alle entfernen (mit Notiz oder Favoritenmarke bleiben sie)',
     duplicatesUndo: (count: number) =>
@@ -223,7 +225,7 @@ export default defineMessages({
     cleanupUndatedExplain:
       'Bei diesen weiß niemand, wann sie zuletzt benutzt wurden, etwa nach einem Import aus einem älteren Export. Zunächst nicht ausgewählt; „Behalten“ lässt die Zeit ab heute laufen.',
     cleanupHint:
-      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Tabs werden nie vorgeschlagen.',
+      '„Behalten“ lässt die ausgewählten Tabs gespeichert und schlägt sie erst wieder vor, wenn sie erneut so alt sind, gerechnet ab heute. Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Tabs werden nie vorgeschlagen.',
     cleanupKeep: (count: number) => `Behalten (${count})`,
     cleanupKeepTitle: 'Erst wieder vorschlagen, wenn sie erneut so alt sind, gerechnet ab heute',
     cleanupDelete: (count: number) => `Löschen (${count})`,
