@@ -21,7 +21,15 @@ import {
   type TabNode,
   type TreeNode,
 } from '../tree/types';
-import { ofNewerVersion, project, SHARED_FIELDS, type Projection, type SharedNode } from './crdt';
+import {
+  ofNewerVersion,
+  project,
+  SHARED_FIELDS,
+  sharedFields,
+  siblingIndex,
+  type Projection,
+  type SharedNode,
+} from './crdt';
 import type { RoomMirror } from './mirror';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -66,6 +74,14 @@ export function localNode(shared: SharedNode): TreeNode {
   } as TreeNode;
 }
 
+/** Whether `id` is `ancestor` or below it: a walk up, as deep as the tree, not as wide. */
+function isAtOrBelow(tree: Tree, id: NodeId, ancestor: NodeId): boolean {
+  for (let at: NodeId | null = id; at !== null; at = tree.get(at)?.parentId ?? null) {
+    if (at === ancestor) return true;
+  }
+  return false;
+}
+
 /** Whether a node, anything below it or the window it is in is open in this browser. */
 function holdsOpen(tree: Tree, id: NodeId): boolean {
   const node = tree.get(id);
@@ -97,9 +113,19 @@ export function applyShared(
     pending: [],
     mirror: { added: [], navigated: [], activated: [] },
   };
+  // The shared tree does not change here: each node is projected once, its place looked up
+  // in an index (a parent may have thousands of children).
+  const indexOf = siblingIndex();
+  const projected = new Map<NodeId, Projection>();
   const projectShared = (node: SharedNode): Projection => {
-    const parent = node.parentId === null ? undefined : shared.get(node.parentId);
-    return project(node as unknown as TreeNode, parent?.children ?? []);
+    let projection = projected.get(node.id);
+    if (!projection) {
+      const parent = node.parentId === null ? undefined : shared.get(node.parentId);
+      const siblings = parent?.children ?? [];
+      projection = project(node as unknown as TreeNode, siblings, indexOf(siblings, node.id));
+      projected.set(node.id, projection);
+    }
+    return projection;
   };
   const changedThere = (id: NodeId, part: 'fields' | 'place', key?: string): boolean => {
     const before = known.get(id);
@@ -114,19 +140,30 @@ export function applyShared(
   const newer = ofNewerVersion(shared);
   // New nodes, parents first.
   const added: NodeId[] = [];
-  const visit = (id: NodeId) => {
-    for (const childId of shared.get(id)?.children ?? []) {
-      if (newer.has(childId)) continue;
-      const child = shared.get(childId)!;
-      if (!tree.get(childId) && !known.has(childId)) {
-        const parent = tree.get(child.parentId ?? ROOT_ID) ? child.parentId! : ROOT_ID;
-        tree.insert(newNode(child), parent);
-        added.push(childId);
-      }
-      visit(childId);
-    }
+  // Depth first with a stack of its own: a tree from elsewhere may be any depth.
+  const toVisit: NodeId[] = [];
+  const below = (id: NodeId) => {
+    const children = shared.get(id)?.children ?? [];
+    for (let i = children.length - 1; i >= 0; i--) toVisit.push(children[i]!);
   };
-  visit(ROOT_ID);
+  below(ROOT_ID);
+  // Inserted at once, so that thousands below one parent are not one new list each.
+  const isAdded = new Set<NodeId>();
+  const inserts: { node: NewNode; parentId: NodeId }[] = [];
+  while (toVisit.length > 0) {
+    const childId = toVisit.pop()!;
+    if (newer.has(childId)) continue;
+    const child = shared.get(childId)!;
+    if (!tree.get(childId) && !known.has(childId)) {
+      const there = child.parentId ?? ROOT_ID;
+      const parentId = tree.get(there) || isAdded.has(there) ? there : ROOT_ID;
+      inserts.push({ node: newNode(child), parentId });
+      added.push(childId);
+      isAdded.add(childId);
+    }
+    below(childId);
+  }
+  tree.insertAll(inserts);
 
   // Fields and places changed there.
   const reorder = new Set<NodeId>();
@@ -135,15 +172,14 @@ export function applyShared(
     const local = tree.get(node.id);
     if (!local) continue;
     const patch: Record<string, unknown> = {};
-    const openHere = holdsOpen(tree, node.id);
     for (const key of SHARED_FIELDS[node.type]) {
       if (key === 'type' || !changedThere(node.id, 'fields', key)) continue;
-      // Open here is not in the archive: it goes back to the room as not archived.
-      if (key === 'archivedAt' && openHere) continue;
       const value = own(node, key) ?? undefined;
-      if (!same(own(local as unknown as Record<string, unknown>, key), value)) {
-        setOwn(patch, key, value);
-      }
+      if (same(own(local as unknown as Record<string, unknown>, key), value)) continue;
+      // Open here is not in the archive: it goes back to the room as not archived. Asked only
+      // here: it walks what is below the node.
+      if (key === 'archivedAt' && holdsOpen(tree, node.id)) continue;
+      setOwn(patch, key, value);
     }
     if (node.type !== local.type && changedThere(node.id, 'fields', 'type')) {
       tree.changeType({ ...(newNode(node) as TreeNode), parentId: null, children: [] });
@@ -153,11 +189,11 @@ export function applyShared(
       if ('url' in patch && isOpen(local)) applied.mirror.navigated.push(node.id);
       if ('activeTab' in patch && isOpen(local)) applied.mirror.activated.push(node.id);
     }
-    if (added.includes(node.id) || changedThere(node.id, 'place')) {
+    if (isAdded.has(node.id) || changedThere(node.id, 'place')) {
       const parentId = tree.get(node.parentId ?? ROOT_ID) ? node.parentId! : ROOT_ID;
-      const inside =
-        parentId === node.id || tree.descendantsOf(node.id).some((d) => d.id === parentId);
-      if (local.parentId !== parentId && !inside) tree.move(node.id, parentId);
+      if (local.parentId !== parentId && !isAtOrBelow(tree, parentId, node.id)) {
+        tree.move(node.id, parentId);
+      }
       reorder.add(tree.get(node.id)!.parentId!);
     }
   }
@@ -166,8 +202,7 @@ export function applyShared(
   const changedHere = (node: TreeNode): boolean => {
     const before = known.get(node.id);
     if (!before) return true;
-    const parent = node.parentId === null ? undefined : tree.get(node.parentId);
-    return !same(project(node, parent?.children ?? []).fields, before.fields);
+    return !same(sharedFields(node), before.fields);
   };
   /** Deleted there and not changed here: goes. Anything else below it stays. */
   const goesToo = (node: TreeNode) =>
@@ -227,50 +262,57 @@ export function applyShared(
       }
       return undefined;
     };
-    const visit = (id: NodeId) => {
-      for (const childId of [...(tree.get(id)?.children ?? [])]) {
-        const child = tree.get(childId);
-        if (!child) continue;
-        if (goesToo(child)) {
-          visit(childId);
-          continue;
-        }
-        if (tree.hasOpen(childId)) {
-          const beside = windowCloses ? undefined : besideDoomed(child);
-          if (beside) {
-            tree.move(childId, beside.parent, beside.index);
-            continue;
-          }
-          const rescue = rescueWindow(doomed);
-          if (!canContain(tree.map, rescue, child)) {
-            visit(childId);
-            continue;
-          }
-          saveClosed(childId);
-          tree.move(childId, rescue);
-          continue;
-        }
-        const there = shared.get(childId)?.parentId;
-        const target =
-          there && tree.get(there) && !inside.has(there) && canContain(tree.map, there, child)
-            ? there
-            : rescueWindow(doomed);
-        if (!canContain(tree.map, target, child)) {
-          visit(childId);
-          continue;
-        }
-        tree.move(childId, target);
-      }
-    };
+    // Depth first, with a stack of its own: what goes may be any depth. Each node's children
+    // as they are when it is reached.
+    const stack: { ids: NodeId[]; next: number }[] = [];
+    const visit = (id: NodeId) => stack.push({ ids: [...(tree.get(id)?.children ?? [])], next: 0 });
     visit(doomed);
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      if (frame.next >= frame.ids.length) {
+        stack.pop();
+        continue;
+      }
+      const childId = frame.ids[frame.next++]!;
+      const child = tree.get(childId);
+      if (!child) continue;
+      if (goesToo(child)) {
+        visit(childId);
+        continue;
+      }
+      if (tree.hasOpen(childId)) {
+        const beside = windowCloses ? undefined : besideDoomed(child);
+        if (beside) {
+          tree.move(childId, beside.parent, beside.index);
+          continue;
+        }
+        const rescue = rescueWindow(doomed);
+        if (!canContain(tree.map, rescue, child)) {
+          visit(childId);
+          continue;
+        }
+        saveClosed(childId);
+        tree.move(childId, rescue);
+        continue;
+      }
+      const there = shared.get(childId)?.parentId;
+      const target =
+        there && tree.get(there) && !inside.has(there) && canContain(tree.map, there, child)
+          ? there
+          : rescueWindow(doomed);
+      if (!canContain(tree.map, target, child)) {
+        visit(childId);
+        continue;
+      }
+      tree.move(childId, target);
+    }
   };
+  const pending = new Set<NodeId>();
   for (const [id, before] of known) {
     if (shared.has(id)) continue;
     const local = tree.get(id);
-    if (!local || applied.pending.includes(id)) continue;
-    const parent = local.parentId === null ? undefined : tree.get(local.parentId);
-    const now = project(local, parent?.children ?? []);
-    if (!same(now.fields, before.fields)) continue;
+    if (!local || pending.has(id)) continue;
+    if (!same(sharedFields(local), before.fields)) continue;
     liftSurvivors(id);
     const subtree = [local, ...tree.descendantsOf(id)];
     const open = subtree.filter((node) => isOpen(node));
@@ -286,16 +328,18 @@ export function applyShared(
           applied.close.tabs.push(node.chromeTabId);
       }
     }
-    applied.pending.push(...subtree.map((node) => node.id));
+    for (const node of subtree) {
+      applied.pending.push(node.id);
+      pending.add(node.id);
+    }
   }
 
   // Siblings in the shared order; nodes only here keep their place after them.
   for (const parentId of reorder) {
     const parent = tree.get(parentId);
     if (!parent) continue;
-    const order = (shared.get(parentId)?.children ?? []).filter((id) =>
-      parent.children.includes(id),
-    );
+    const here = new Set(parent.children);
+    const order = (shared.get(parentId)?.children ?? []).filter((id) => here.has(id));
     // A node only here stays right after the shared node it follows now.
     const inShared = new Set(order);
     const following = new Map<NodeId | null, NodeId[]>();
@@ -305,7 +349,9 @@ export function applyShared(
         anchor = id;
         continue;
       }
-      following.set(anchor, [...(following.get(anchor) ?? []), id]);
+      const after = following.get(anchor);
+      if (after) after.push(id);
+      else following.set(anchor, [id]);
     }
     const next = [...(following.get(null) ?? [])];
     for (const id of order) next.push(id, ...(following.get(id) ?? []));

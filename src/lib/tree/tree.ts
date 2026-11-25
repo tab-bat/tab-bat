@@ -136,6 +136,39 @@ export class Tree {
     return created;
   }
 
+  /**
+   * Inserts new nodes, each appended below its parent, which is in the tree or comes earlier
+   * in `entries`. The same as `insert` for each in turn, but each parent gets its new list of
+   * children once: thousands below one parent take linear time, not quadratic. Checks all
+   * before it changes anything.
+   */
+  insertAll(entries: readonly { node: NewNode; parentId: NodeId }[]): void {
+    const coming = new Set<NodeId>();
+    for (const { node, parentId } of entries) {
+      if (this.nodes.has(node.id) || coming.has(node.id)) {
+        throw new Error(`Node ${node.id} already exists`);
+      }
+      if (!this.nodes.has(parentId) && !coming.has(parentId)) {
+        throw new Error(`Unknown node ${parentId}`);
+      }
+      coming.add(node.id);
+    }
+    const appended = new Map<NodeId, NodeId[]>();
+    for (const { node, parentId } of entries) {
+      const created = { ...node, parentId, children: [] as NodeId[] };
+      this.remember(created.id);
+      this.nodes.set(created.id, created as TreeNode);
+      this.upserted.add(created.id);
+      const below = appended.get(parentId);
+      if (below) below.push(created.id);
+      else appended.set(parentId, [created.id]);
+    }
+    for (const [parentId, ids] of appended) {
+      const parent = this.require(parentId);
+      this.setChildren(parent, [...parent.children, ...ids]);
+    }
+  }
+
   /** Changes properties of a node. Returns false if nothing actually changed. */
   update<T extends TreeNode>(
     id: NodeId,

@@ -44,9 +44,13 @@ export function withoutForeign(
   const mine = listView(tree, listId);
   const out = new Set<NodeId>();
   const takeOut = (id: NodeId) => {
-    if (out.has(id)) return;
-    out.add(id);
-    for (const child of shared.get(id)?.children ?? []) takeOut(child);
+    const stack = [id];
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      if (out.has(at)) continue;
+      out.add(at);
+      for (const child of shared.get(at)?.children ?? []) stack.push(child);
+    }
   };
   for (const id of shared.keys()) {
     if (id !== ROOT_ID && tree.get(id) && !mine.has(id)) takeOut(id);
@@ -86,8 +90,9 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
    */
   const skipped = new Set<NodeId>();
   const skip = (id: NodeId) => {
-    skipped.add(id);
-    for (const child of sub.get(id)?.children ?? []) skip(child);
+    for (const node of [id, ...sub.descendantsOf(id).map((below) => below.id)]) {
+      skipped.add(node);
+    }
   };
 
   // Gone from the list: removed (the outermost ones; their children go with them).
@@ -100,47 +105,61 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
     }
   }
 
-  // New and changed nodes, parents first.
-  const visit = (parentId: NodeId) => {
-    for (const childId of sub.require(parentId).children) {
-      const wanted = sub.require(childId);
-      const parent = parentId === ROOT_ID ? ROOT_ID : parentId;
-      const current = tree.get(childId);
-      if (current && !before.has(childId)) {
-        skip(childId);
-        continue;
-      }
-      if (!current) {
-        const fields = fieldsOf(wanted);
-        if (parent === ROOT_ID) fields.listId = listId;
-        tree.insert(fields as unknown as NewNode, parent);
+  // New and changed nodes, parents first: depth first, with a stack of its own (a list from
+  // elsewhere may be any depth).
+  const toVisit: [NodeId, NodeId][] = [];
+  const below = (parentId: NodeId) => {
+    const children = sub.require(parentId).children;
+    for (let i = children.length - 1; i >= 0; i--) toVisit.push([children[i]!, parentId]);
+  };
+  below(ROOT_ID);
+  // New nodes wait and go in together until something else changes the tree: thousands
+  // new below one parent are not one new list of children each.
+  const inserts: { node: NewNode; parentId: NodeId }[] = [];
+  const insertWaiting = () => {
+    tree.insertAll(inserts);
+    inserts.length = 0;
+  };
+  while (toVisit.length > 0) {
+    const [childId, parentId] = toVisit.pop()!;
+    const wanted = sub.require(childId);
+    const parent = parentId === ROOT_ID ? ROOT_ID : parentId;
+    const current = tree.get(childId);
+    if (current && !before.has(childId)) {
+      skip(childId);
+      continue;
+    }
+    if (!current) {
+      const fields = fieldsOf(wanted);
+      if (parent === ROOT_ID) fields.listId = listId;
+      inserts.push({ node: fields as unknown as NewNode, parentId: parent });
+      changes++;
+    } else {
+      insertWaiting();
+      if (current.type !== wanted.type) {
+        tree.changeType({ ...wanted, parentId: current.parentId, children: current.children });
         changes++;
       } else {
-        if (current.type !== wanted.type) {
-          tree.changeType({ ...wanted, parentId: current.parentId, children: current.children });
-          changes++;
-        } else {
-          const want = fieldsOf(wanted);
-          const have = fieldsOf(current);
-          const patch: Record<string, unknown> = {};
-          for (const key of new Set([...Object.keys(want), ...Object.keys(have)])) {
-            if (!same(own(want, key), own(have, key))) setOwn(patch, key, own(want, key));
-          }
-          if (Object.keys(patch).length > 0 && tree.update(childId, patch)) changes++;
+        const want = fieldsOf(wanted);
+        const have = fieldsOf(current);
+        const patch: Record<string, unknown> = {};
+        for (const key of new Set([...Object.keys(want), ...Object.keys(have)])) {
+          if (!same(own(want, key), own(have, key))) setOwn(patch, key, own(want, key));
         }
-        if (current.parentId !== parent) {
-          tree.move(childId, parent);
-          changes++;
-        }
-        if (parent === ROOT_ID && tree.require(childId).listId !== listId) {
-          tree.update(childId, { listId });
-          changes++;
-        }
+        if (Object.keys(patch).length > 0 && tree.update(childId, patch)) changes++;
       }
-      visit(childId);
+      if (current.parentId !== parent) {
+        tree.move(childId, parent);
+        changes++;
+      }
+      if (parent === ROOT_ID && tree.require(childId).listId !== listId) {
+        tree.update(childId, { listId });
+        changes++;
+      }
     }
-  };
-  visit(ROOT_ID);
+    below(childId);
+  }
+  insertWaiting();
 
   // Order: below each node as in the list's tree; on the top level within the list's places.
   for (const node of sub.all()) {
@@ -155,7 +174,8 @@ export function mergeList(tree: Tree, listId: ListId, sub: Tree): number {
   const slots = top.flatMap((id, i) =>
     sub.get(id) && sub.get(id)!.parentId === ROOT_ID && !skipped.has(id) ? [i] : [],
   );
-  const wanted = sub.root.children.filter((id) => top.includes(id) && !skipped.has(id));
+  const onTop = new Set(top);
+  const wanted = sub.root.children.filter((id) => onTop.has(id) && !skipped.has(id));
   if (slots.length === wanted.length) {
     const next = [...top];
     slots.forEach((slot, i) => (next[slot] = wanted[i]!));
