@@ -1,6 +1,6 @@
 <script lang="ts">
   import { isFirefox } from '@/lib/platform';
-  import { menuKeys } from '@/lib/ui/menu-keys';
+  import { menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
   import type { TreeClient } from './tree-client.svelte';
@@ -72,6 +72,20 @@
     if (target && !menu?.contains(event.target as Node)) close();
   }
 
+  /**
+   * Where the page stood when the menu opened. The scroll event of scrolling just before
+   * the right-click (the row brought into view) can come after the menu opened; it does
+   * not close the menu, only scrolling after it opened does.
+   */
+  let openedAt: ScrollSpot | undefined;
+  $effect.pre(() => {
+    openedAt = target ? { x: window.scrollX, y: window.scrollY } : undefined;
+  });
+
+  function onWindowScroll() {
+    if (target && scrolledSince(openedAt, { x: window.scrollX, y: window.scrollY })) close();
+  }
+
   function onWindowKeydown(event: KeyboardEvent) {
     if (target && event.key === 'Escape') close();
   }
@@ -85,7 +99,7 @@
   onpointerdown={onWindowPointerDown}
   onkeydown={onWindowKeydown}
   onblur={close}
-  onscroll={close}
+  onscroll={onWindowScroll}
 />
 
 {#if target && shown.length > 0}
