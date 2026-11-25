@@ -465,6 +465,15 @@ export class Session {
 
   /** Headless Chrome reports odd screens; a fixed one, and no setup at the top. */
   async fixWorker() {
+    // A new profile: the install handler sets `setupPending` on its own time; cleared before
+    // that lands, the setup would come back at the top of some test runs and not of others.
+    await waitFor(
+      () =>
+        this.inWorker(() =>
+          chrome.storage.local.get('setupPending').then((v) => 'setupPending' in v),
+        ),
+      { timeout: 5000, every: 50 },
+    );
     await this.inWorker((area) => {
       chrome.system.display.getInfo = async () => [
         { id: '1', isPrimary: true, dpiX: 96, bounds: area, workArea: area },

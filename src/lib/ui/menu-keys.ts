@@ -23,6 +23,21 @@ export function menuItems(menu: HTMLElement): HTMLElement[] {
   );
 }
 
+/** Where the page was scrolled to. */
+export interface ScrollSpot {
+  x: number;
+  y: number;
+}
+
+/**
+ * Whether the page really moved since a menu opened. A scroll event can arrive a frame
+ * after the scrolling that caused it, so one that comes just after the menu opened may
+ * belong to scrolling from before; only a changed position closes the menu.
+ */
+export function scrolledSince(opened: ScrollSpot | undefined, now: ScrollSpot): boolean {
+  return opened === undefined || opened.x !== now.x || opened.y !== now.y;
+}
+
 /** Which entry a key goes to from `current` (index), or undefined for keys menus ignore. */
 export function nextIndex(key: string, current: number, count: number): number | undefined {
   if (count === 0) return undefined;
