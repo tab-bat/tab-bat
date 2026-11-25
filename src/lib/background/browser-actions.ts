@@ -25,7 +25,7 @@ import { windowOf } from '../tree/rules';
 import { isNewTabPage } from '../tree/new-tab';
 import { movesToOrder, type RoomMirror } from '../shared/mirror';
 import { listOf } from '../tree/lists';
-import { neverStored } from '../tree/private-list';
+import { neverStored, privateListsLeft } from '../tree/private-list';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { followLimit } from '../settings';
 import { errorForLog, PRIVATE_MARK } from '../diagnostics';
@@ -557,6 +557,18 @@ export function createBrowserActions(bg: Background) {
       (id) =>
         state.sync.tree.get(id) && privately(listOf(state.sync.tree.map, id)) !== privately(to),
     );
+  }
+
+  /**
+   * Whether entries, moved or copied into the list `to`, would leave a private list (see
+   * `privateListsLeft`): then stored and synced without its key. Only with the user's yes,
+   * which the views ask for (`leave`); without it the move or copy does not happen.
+   */
+  function leavesPrivate(nodeIds: readonly NodeId[], to: ListId): boolean {
+    const from = nodeIds
+      .filter((id) => state.sync.tree.get(id))
+      .map((id) => listOf(state.sync.tree.map, id));
+    return privateListsLeft(listsCtl.lists, from, to).length > 0;
   }
 
   /**
@@ -1444,6 +1456,8 @@ export function createBrowserActions(bg: Background) {
     // A blank new tab opens as this browser's own (Firefox refuses chrome://newtab).
     const create = async (url: string, cookieStoreId?: string) => {
       state.openingSaved++;
+      // The browser may report the tab before it is linked below, or its address late.
+      state.sync.expectTab(tabNode.id);
       try {
         const properties: Browser.tabs.CreateProperties = {
           windowId,
@@ -1814,6 +1828,7 @@ export function createBrowserActions(bg: Background) {
     applyGroups,
     updateBrowserGroup,
     crossesPrivate,
+    leavesPrivate,
     allowUserMove,
     moveAcross,
     keepSplits,

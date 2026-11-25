@@ -288,6 +288,16 @@ export class ListsController {
     return keptPrivate(this.lists, id);
   }
 
+  /**
+   * Whether undo steps kept from before a restart may name this list (see `undo-session.ts`):
+   * a list here, loaded, and not private.
+   */
+  usableForUndo(id: ListId): boolean {
+    return (
+      this.lists.some((l) => l.id === id) && this.statusOf(id) === 'active' && !this.keptPrivate(id)
+    );
+  }
+
   /** The lists kept private now, the private windows among them. */
   keptPrivateIds(): Set<ListId> {
     return keptPrivateIds(this.lists);

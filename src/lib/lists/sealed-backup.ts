@@ -24,6 +24,25 @@ export interface SealedContent {
 }
 
 /**
+ * The private lists that backups and exports made here leave out (see `sealPrivateLists`):
+ * those whose key is not on this device. A key that cannot be read is unknown, not missing:
+ * such a list is not named.
+ */
+export async function privateListsWithoutKey(
+  lists: readonly ListInfo[],
+  keyOf: (id: ListId) => Promise<CryptoKey | undefined>,
+): Promise<ListId[]> {
+  const without: ListId[] = [];
+  for (const list of lists) {
+    if (!list.private) continue;
+    // ignore: not readable: unknown, so it is not said to be missing.
+    const key = await keyOf(list.id).catch(() => null);
+    if (key === undefined) without.push(list.id);
+  }
+  return without;
+}
+
+/**
  * The backup with every private list sealed with its key. A private list whose key is not
  * here is left out entirely, never in the clear, and named in `missing`: the backup says
  * that it is not complete.

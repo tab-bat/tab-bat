@@ -11,6 +11,7 @@ import {
   pageServer,
   removeTempDirs,
   settled,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -250,6 +251,20 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
       place,
       'in its old place',
     );
+  });
+
+  // Chrome stops a quiet background after 30 seconds; the undo steps were in its memory only.
+  // Last: after a stop with the settings page open, the tree window opens on waking, and a
+  // window opened after that was missing from the tree as the test's page read it.
+  await t.test('delete a tab, the background sleeps, undo: back in its old place', async () => {
+    const w = await makeWindow('asleep');
+    await s.send({ type: 'delete', nodeId: w.tab('c').id });
+    await waitFor(async () => !(await w.stripNow()).includes('c'));
+    // The view stays open: closing it would be a step of its own (a tab closed).
+    await sleep(300);
+    assert.ok(await s.stopWorker(), 'the background is stopped');
+    await s.send({ type: 'undo' });
+    await asBefore(w);
   });
 
   assert.deepEqual(s.errors, []);

@@ -89,6 +89,7 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
 import { startSyncEngine, type RemoteTree } from './sync-engine';
+import { UNDO_SESSION_KEY } from './undo-session';
 import { createViewMessages } from './view-messages';
 import { newDeviceId, type DeviceId } from '../guards';
 
@@ -224,6 +225,9 @@ export function startTracker(): void {
       await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes });
     },
     readSession: readPrivateSession,
+    keepUndo: async (steps) => {
+      await browser.storage.session?.set({ [UNDO_SESSION_KEY]: steps });
+    },
   });
   const enqueue = commit.enqueue.bind(commit);
 
@@ -343,7 +347,11 @@ export function startTracker(): void {
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
-  listsSetting.watch((value) => listsCtl.listsChanged(value));
+  listsSetting.watch((value) => {
+    listsCtl.listsChanged(value);
+    // A list made private: its steps leave the session's memory with the next save, now.
+    enqueue(() => undefined);
+  });
   listStatusSetting.watch((value) => listsCtl.statusChanged(value));
   defaultListSetting.watch((value) => (listsCtl.defaultList = value));
 
@@ -619,6 +627,13 @@ export function startTracker(): void {
       matchFailed: () => startNotices.push(t.background.startNotMatched),
     });
     if (matched && !newSession) {
+      // Woken in the same browser session: the undo steps from before it slept.
+      const steps = await unknownOnError(
+        browser.storage.session?.get(UNDO_SESSION_KEY).then((all) => all?.[UNDO_SESSION_KEY]) ??
+          Promise.resolve(undefined),
+      );
+      if (isKnown(steps)) commit.restoreSteps(steps, (id) => listsCtl.usableForUndo(id));
+      else log('undo-session-unread', {});
       // A saved window it was opening when it stopped.
       await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
       setTimeout(

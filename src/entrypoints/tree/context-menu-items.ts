@@ -360,7 +360,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     return [
       mergeTargets.map((w) => ({
         label: `${windowLabel(client.nodes, w, client.windowLabel)}${isOpen(w) ? '' : text.savedSuffix}`,
-        run: () => send({ type: 'move', nodeId, targetId: w.id, position: 'inside' }),
+        run: () => client.mergeWindows([w.id, nodeId]),
       })),
       [back],
     ];

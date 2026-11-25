@@ -106,11 +106,24 @@ export function closeOrDeleteMessages(nodes: Nodes, ids: NodeId[]): FromViewMess
   });
 }
 
-/** Merges the windows among the nodes into the first of them. */
-export function mergeMessages(nodes: Nodes, ids: NodeId[]): FromViewMessage[] {
+/** The windows among the nodes: the first, into which the others merge. */
+export function mergeParts(
+  nodes: Nodes,
+  ids: NodeId[],
+): { target: NodeId; sources: NodeId[] } | undefined {
   const [target, ...sources] = ids.filter((id) => nodes.get(id)?.type === 'window');
-  if (target === undefined) return [];
-  return sources.map((nodeId) => ({ type: 'move', nodeId, targetId: target, position: 'inside' }));
+  return target === undefined ? undefined : { target, sources };
+}
+
+/** Merges the windows among the nodes into the first of them; see moveMessages. */
+export function mergeMessages(
+  nodes: Nodes,
+  ids: NodeId[],
+  { leave = false }: { leave?: boolean } = {},
+): FromViewMessage[] {
+  const parts = mergeParts(nodes, ids);
+  if (!parts) return [];
+  return moveMessages(parts.sources, parts.target, 'inside', { leave });
 }
 
 /**
@@ -128,12 +141,19 @@ export function movingIds(
   return position === 'after' ? [...moving].reverse() : moving;
 }
 
-/** The moves for `movingIds`; `reopen` when they go between private and normal windows. */
+/**
+ * The moves for `movingIds`; `reopen` when they go between private and normal windows,
+ * `leave` when the user agreed that they leave a private list.
+ */
 export function moveMessages(
   ordered: NodeId[],
   targetId: NodeId,
   position: DropPosition,
-  { alone = false, reopen = false }: { alone?: boolean; reopen?: boolean } = {},
+  {
+    alone = false,
+    reopen = false,
+    leave = false,
+  }: { alone?: boolean; reopen?: boolean; leave?: boolean } = {},
 ): FromViewMessage[] {
   return ordered.map((nodeId) => ({
     type: 'move',
@@ -142,6 +162,7 @@ export function moveMessages(
     position,
     ...(alone ? { alone } : {}),
     ...(reopen ? { reopen } : {}),
+    ...(leave ? { leave } : {}),
   }));
 }
 
@@ -151,12 +172,14 @@ export function copyMessages(
   ids: NodeId[],
   targetId: NodeId,
   position: DropPosition,
+  { leave = false }: { leave?: boolean } = {},
 ): FromViewMessage[] {
   return movingIds(nodes, ids, targetId, position).map((nodeId) => ({
     type: 'copy',
     nodeId,
     targetId,
     position,
+    ...(leave ? { leave } : {}),
   }));
 }
 

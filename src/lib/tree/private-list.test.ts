@@ -7,6 +7,7 @@ import {
   listPrivacy,
   opensPrivately,
   PrivateFilter,
+  privateListsLeft,
   putBack,
   stoppedOpeningPrivately,
 } from './private-list';
@@ -172,6 +173,33 @@ describe('the three senses of private', () => {
     expect(privacy.keptPrivate(listId('a'))).toBe(false);
     now = [{ id: listId('a'), name: 'A', private: true }];
     expect(privacy.keptPrivate(listId('a'))).toBe(true);
+  });
+});
+
+describe('privateListsLeft: the private lists a move or copy leaves', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const C = listId('c');
+  const lists: ListInfo[] = [
+    { id: A, name: 'A' },
+    { id: B, name: 'B', private: true },
+    { id: C, name: 'C', private: true, openPrivately: true },
+  ];
+
+  it('out of a private list, also one whose windows are normal windows, into a normal list', () => {
+    expect(privateListsLeft(lists, [B, B, A, C], A)).toEqual([B, C]);
+  });
+
+  it('out of one private list into another, and out of the private windows', () => {
+    expect(privateListsLeft(lists, [B], C)).toEqual([B]);
+    expect(privateListsLeft(lists, [PRIVATE_LIST], C)).toEqual([PRIVATE_LIST]);
+    expect(privateListsLeft(lists, [PRIVATE_LIST], A)).toEqual([PRIVATE_LIST]);
+  });
+
+  it('nothing within a list, out of a normal list, or into the private windows', () => {
+    expect(privateListsLeft(lists, [B], B)).toEqual([]);
+    expect(privateListsLeft(lists, [A, MAIN_LIST], B)).toEqual([]);
+    expect(privateListsLeft(lists, [B, C], PRIVATE_LIST)).toEqual([]);
   });
 });
 

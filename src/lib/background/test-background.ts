@@ -31,6 +31,7 @@ import { createListSync, type Device, type ListPlace, type ListSync } from './li
 import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
+import { UNDO_SESSION_KEY } from './undo-session';
 import { createViewMessages } from './view-messages';
 import { deviceId, placeId } from '../tree/test-tree';
 
@@ -297,6 +298,7 @@ export async function testBackground({
     keptPrivate: () => listsCtl.keptPrivateIds(),
     backupIntervalMs: () => backupIntervalMs,
     keepInSession: (nodes) => keepInSession({ privateList: nodes }),
+    keepUndo: (steps) => keepInSession({ [UNDO_SESSION_KEY]: steps }),
     onError:
       onError ??
       ((error) => {
@@ -408,6 +410,7 @@ export async function testBackground({
         backupFailed: () => undefined,
         matchFailed: () => undefined,
       });
+      commit.restoreSteps(kept.session[UNDO_SESSION_KEY], (id) => listsCtl.usableForUndo(id));
       await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
       await listsCtl.applyListStatus();
     });

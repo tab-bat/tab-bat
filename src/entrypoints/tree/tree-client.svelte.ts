@@ -52,10 +52,11 @@ import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers, sectionOf } from '@/lib/tree/sections';
 import { remoteHits, searchWords } from '@/lib/tree/remote-search';
 import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
-import { keptPrivate, opensPrivately } from '@/lib/tree/private-list';
+import { keptPrivate, opensPrivately, privateListsLeft } from '@/lib/tree/private-list';
 import {
   collapsedListsSetting,
   privateMoveNoAskSetting,
+  privateLeaveNoAskSetting,
   nextOnCloseKnownSetting,
   listsSetting,
   listStatusSetting,
@@ -70,6 +71,7 @@ import {
   favoriteMessages,
   lockChange,
   mergeMessages,
+  mergeParts,
   moveMessages,
   movingIds,
   openManyMessages,
@@ -112,6 +114,32 @@ const HEARTBEAT_INTERVAL_MS = 20_000;
 
 const ARCHIVE_OPEN_KEY = 'tab-bat:archive-open';
 const FOLLOW_ACTIVE_KEY = 'tab-bat:follow-active';
+
+/** What the user agreed to for a move or copy, as the background wants it said. */
+interface MoveAnswer {
+  /** Between private and normal windows: open entries close and open again. */
+  reopen: boolean;
+  /** Out of a private list into another. */
+  leave: boolean;
+}
+
+/** A move or copy waiting for the user's yes: one question for all its reasons. */
+export interface MoveQuestion {
+  /** Into private windows (from normal ones), or out of them. */
+  toPrivate: boolean;
+  /** Into or out of the private windows, which keep nothing. */
+  ephemeral: boolean;
+  /** Between private and normal windows: open entries close and open again. */
+  reload: boolean;
+  /** Saved entries into the private windows, without a reload. */
+  keptNowhere: boolean;
+  /** The names of the private lists the entries leave. */
+  leaving: string[];
+  /** Whether they leave the private windows for a list that stores them. */
+  leavingPrivateWindows: boolean;
+  copy: boolean;
+  run: () => void;
+}
 
 /**
  * The tree view's copy of the tree. It is filled and kept current by the background
@@ -179,12 +207,19 @@ export class TreeClient {
   /** Entries dropped on a list's head go to the end of that list. */
   moveToList(nodeIds: NodeId[], listId: ListId, copy = false): void {
     if (nodeIds.length === 0) return;
-    if (copy) {
-      this.send({ type: 'move-to-list', nodeIds, listId, copy });
-      return;
-    }
-    this.acrossOrNot(nodeIds, listId, (reopen) =>
-      this.send({ type: 'move-to-list', nodeIds, listId, ...(reopen ? { reopen } : {}) }),
+    this.acrossOrNot(
+      nodeIds,
+      listId,
+      ({ reopen, leave }) =>
+        this.send({
+          type: 'move-to-list',
+          nodeIds,
+          listId,
+          ...(copy ? { copy } : {}),
+          ...(reopen ? { reopen } : {}),
+          ...(leave ? { leave } : {}),
+        }),
+      { copy },
     );
   }
   partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
@@ -371,15 +406,12 @@ export class TreeClient {
   quickListOpen = $state(false);
   /** A request that would open many tabs at once, waiting for the user's answer. */
   confirmOpen = $state<{ count: number; request: ConfirmableMessage } | undefined>();
-  /**
-   * A move waiting for the user's yes: between private and normal windows (`reload`: open
-   * entries close and open again), or into the private windows, which keep nothing (`ephemeral`).
-   */
-  confirmAcross = $state<
-    { toPrivate: boolean; ephemeral: boolean; reload: boolean; run: () => void } | undefined
-  >();
-  /** Whether that question is switched off. */
+  /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
+  confirmAcross = $state<MoveQuestion | undefined>();
+  /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
+  /** Whether the question about leaving a private list is switched off. */
+  private leaveNoAsk = false;
   /** Tab by tab was used once: no hint when locking. */
   private nextOnCloseKnown = false;
 
@@ -398,25 +430,42 @@ export class TreeClient {
   }
 
   /**
-   * Runs a move, or first asks if it goes between private and normal windows; `run`
-   * gets whether the entries have to close and open again.
+   * Runs a move or copy into the list `to`, or first asks, once for all its reasons: when it
+   * goes between private and normal windows, into the private windows, or out of a private
+   * list. `run` gets whether the entries have to close and open again (`reopen`) and whether
+   * they leave a private list (`leave`), as the background wants both said.
    */
-  private acrossOrNot(ids: NodeId[], to: ListId, run: (reopen: boolean) => void): void {
+  private acrossOrNot(
+    ids: NodeId[],
+    to: ListId,
+    run: (answer: MoveAnswer) => void,
+    { copy = false }: { copy?: boolean } = {},
+  ): void {
+    const from = ids.map((id) => listOf(this.nodes, id));
     const toPrivate = this.opensPrivately(to);
-    const across = ids.some((id) => this.opensPrivately(listOf(this.nodes, id)) !== toPrivate);
+    // A copy is a new saved entry: nothing closes or opens again.
+    const across = !copy && from.some((list) => this.opensPrivately(list) !== toPrivate);
     // From a saved list that opens privately into the private windows: nothing to reopen,
     // but saved entries become ones kept nowhere. Asked all the same.
-    const intoKeptNowhere =
-      to === PRIVATE_LIST && ids.some((id) => listOf(this.nodes, id) !== PRIVATE_LIST);
-    if (!across && intoKeptNowhere && !this.acrossNoAsk) {
-      this.confirmAcross = { toPrivate, ephemeral: true, reload: false, run: () => run(false) };
-      return;
-    }
-    if (!across) return run(false);
-    if (this.acrossNoAsk) return run(true);
-    const ephemeral =
-      to === PRIVATE_LIST || ids.some((id) => listOf(this.nodes, id) === PRIVATE_LIST);
-    this.confirmAcross = { toPrivate, ephemeral, reload: true, run: () => run(true) };
+    const keptNowhere =
+      !copy && !across && to === PRIVATE_LIST && from.some((list) => list !== PRIVATE_LIST);
+    const left = privateListsLeft(this.lists, from, to);
+    const answer: MoveAnswer = { reopen: across, leave: left.length > 0 };
+    const askMove = (across || keptNowhere) && !this.acrossNoAsk;
+    const askLeave = answer.leave && !this.leaveNoAsk;
+    if (!askMove && !askLeave) return run(answer);
+    this.confirmAcross = {
+      toPrivate,
+      ephemeral: keptNowhere || (across && (to === PRIVATE_LIST || from.includes(PRIVATE_LIST))),
+      reload: across,
+      keptNowhere,
+      leaving: left
+        .filter((id) => id !== PRIVATE_LIST)
+        .map((id) => this.listLabel(this.lists.find((l) => l.id === id) ?? { id, name: '' })),
+      leavingPrivateWindows: left.includes(PRIVATE_LIST),
+      copy,
+      run: () => run(answer),
+    };
   }
   /** The browser window used last (not the tree window), from its active tab. */
   readonly currentWindowId = $derived.by(() => {
@@ -425,10 +474,17 @@ export class TreeClient {
   });
   private port: Browser.runtime.Port | undefined;
 
-  /** The lists, also for the quick list popup: which are private. */
+  /**
+   * The lists, also for the quick list popup: which are private, and whether a move between
+   * them is asked about.
+   */
   watchLists(): void {
     void listsSetting.getValue().then((value) => (this.lists = value));
     listsSetting.watch((value) => (this.lists = value));
+    void privateMoveNoAskSetting.getValue().then((value) => (this.acrossNoAsk = value));
+    privateMoveNoAskSetting.watch((value) => (this.acrossNoAsk = value));
+    void privateLeaveNoAskSetting.getValue().then((value) => (this.leaveNoAsk = value));
+    privateLeaveNoAskSetting.watch((value) => (this.leaveNoAsk = value));
   }
 
   /** Loads the settings and follows changes made on the settings page. */
@@ -436,10 +492,8 @@ export class TreeClient {
     this.watchLists();
     void listStatusSetting.getValue().then((value) => (this.listStatus = value));
     void collapsedListsSetting.getValue().then((value) => (this.collapsedLists = value));
-    void privateMoveNoAskSetting.getValue().then((value) => (this.acrossNoAsk = value));
     void nextOnCloseKnownSetting.getValue().then((value) => (this.nextOnCloseKnown = value));
     nextOnCloseKnownSetting.watch((value) => (this.nextOnCloseKnown = value));
-    privateMoveNoAskSetting.watch((value) => (this.acrossNoAsk = value));
     listStatusSetting.watch((value) => (this.listStatus = value));
     collapsedListsSetting.watch((value) => (this.collapsedLists = value));
     void clickModeSetting.getValue().then((mode) => (this.clickMode = mode));
@@ -1132,7 +1186,21 @@ export class TreeClient {
 
   /** Merges the windows among the nodes into the first of them. */
   mergeWindows(ids: NodeId[]): void {
-    this.sendBatch(t.tree.undoMergeWindows, mergeMessages(this.nodes, ids));
+    const parts = mergeParts(this.nodes, ids);
+    if (!parts) return;
+    const into = listOf(this.nodes, parts.target);
+    // The browser cannot move tabs between private and normal windows: such windows do
+    // not merge (the background refuses it too).
+    const sources = parts.sources.filter(
+      (id) => this.opensPrivately(listOf(this.nodes, id)) === this.opensPrivately(into),
+    );
+    if (sources.length === 0) return;
+    this.acrossOrNot(sources, into, ({ leave }) =>
+      this.sendBatch(
+        t.tree.undoMergeWindows,
+        mergeMessages(this.nodes, [parts.target, ...sources], { leave }),
+      ),
+    );
   }
 
   /**
@@ -1146,14 +1214,26 @@ export class TreeClient {
     { alone = false }: { alone?: boolean } = {},
   ): void {
     const ordered = movingIds(this.nodes, ids, targetId, position, { alone });
-    this.acrossOrNot(ordered, listAt(this.nodes, targetId), (reopen) =>
-      this.sendBatch(t.tree.undoMove, moveMessages(ordered, targetId, position, { alone, reopen })),
+    this.acrossOrNot(ordered, listAt(this.nodes, targetId), (answer) =>
+      this.sendBatch(
+        t.tree.undoMove,
+        moveMessages(ordered, targetId, position, { alone, ...answer }),
+      ),
     );
   }
 
   /** Copies nodes next to or into a target as saved entries (Ctrl+drag). */
   copyMany(ids: NodeId[], targetId: NodeId, position: DropPosition): void {
-    this.sendBatch(t.tree.undoCopy, copyMessages(this.nodes, ids, targetId, position));
+    this.acrossOrNot(
+      movingIds(this.nodes, ids, targetId, position),
+      listAt(this.nodes, targetId),
+      ({ leave }) =>
+        this.sendBatch(
+          t.tree.undoCopy,
+          copyMessages(this.nodes, ids, targetId, position, { leave }),
+        ),
+      { copy: true },
+    );
   }
 
   /**

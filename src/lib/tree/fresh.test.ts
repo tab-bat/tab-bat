@@ -118,6 +118,14 @@ describe('windows and tabs opened by another program', () => {
     expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]', '-[a,b,c]']);
   });
 
+  it('the other saved tabs of a taken-on window stop catching tabs once the window is not new', () => {
+    const { sync, clock } = setup();
+    openOneByOne(sync, ['a', 'b']);
+    clock.now = 60_000;
+    sync.syncWindow({ id: 7, tabs: [tab(70, 7, 'a'), tab(71, 7, 'b'), tab(72, 7, 'c')] });
+    expect(shape(sync)).toEqual(['Vacation[a,b,c°,d°,c]']);
+  });
+
   it('can be undone', () => {
     const { sync } = setup();
     openOneByOne(sync, ['a', 'b', 'c', 'd']);
@@ -125,5 +133,55 @@ describe('windows and tabs opened by another program', () => {
     sync.undo(sync.tree.takeChanges().previous);
 
     expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]']);
+  });
+});
+
+describe('a tab opened by hand never takes a saved entry', () => {
+  /** An open window 1 with tab a and a saved entry "later" kept in it. */
+  function withSavedEntry() {
+    const clock = { now: 0 };
+    let counter = 0;
+    const sync = new TreeSync(Tree.empty(), { newId: () => `n${++counter}`, now: () => clock.now });
+    sync.reconcile([{ id: 1, tabs: [tab(10, 1, 'a'), tab(11, 1, 'later')] }]);
+    const later = sync.nodeOfTab(11)!.id;
+    sync.saveTab(later);
+    clock.now = 60_000;
+    return { sync, clock, later };
+  }
+
+  it('the same address opened by hand is a tab of its own; closing it keeps the entry', () => {
+    const { sync, later } = withSavedEntry();
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, 'a'), tab(12, 1, 'later')] });
+    expect(sync.nodeOfTab(12)?.id).not.toBe(later);
+    sync.tabRemoved(12);
+    expect(sync.tree.get(later)).toMatchObject({
+      chromeTabId: null,
+      url: 'https://example.com/later',
+    });
+  });
+
+  it('also when the browser reports its address only later', () => {
+    const { sync, later } = withSavedEntry();
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, 'a'), tab(12, 1, 'new', { url: 'about:blank' })] });
+    sync.tabUpdated(tab(12, 1, 'later'));
+    expect(sync.nodeOfTab(12)?.id).not.toBe(later);
+    sync.tabRemoved(12);
+    expect(sync.tree.get(later)).toMatchObject({ chromeTabId: null });
+  });
+
+  it('a tab Tab-Bat opens for the entry takes it, also with its address late', () => {
+    const { sync, later } = withSavedEntry();
+    sync.expectTab(later);
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, 'a'), tab(12, 1, 'new', { url: 'about:blank' })] });
+    sync.tabUpdated(tab(12, 1, 'later'));
+    expect(sync.nodeOfTab(12)?.id).toBe(later);
+  });
+
+  it('only for a short while after Tab-Bat began to open it', () => {
+    const { sync, clock, later } = withSavedEntry();
+    sync.expectTab(later);
+    clock.now += 60_000;
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, 'a'), tab(12, 1, 'later')] });
+    expect(sync.nodeOfTab(12)?.id).not.toBe(later);
   });
 });

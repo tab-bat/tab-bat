@@ -5,6 +5,7 @@
   import QuickList from '../tree/QuickList.svelte';
   import Icon from '../tree/Icon.svelte';
   import ConfirmOpen from '../tree/ConfirmOpen.svelte';
+  import ConfirmAcross from '../tree/ConfirmAcross.svelte';
   import { TreeClient } from '../tree/tree-client.svelte';
 
   const client = new TreeClient();
@@ -97,6 +98,8 @@
           onchange={(event) => {
             const value = event.currentTarget.value;
             const list = client.activeLists.find((l) => l.id === value);
+            // Shows the list the window is in until the move is done (it may be asked first).
+            event.currentTarget.value = current?.listId ?? client.activeLists[0]?.id ?? '';
             if (current && list) client.moveToList([current.id], list.id);
           }}
         >
@@ -174,6 +177,7 @@
 </div>
 
 <ConfirmOpen {client} onDone={() => setTimeout(() => window.close(), 300)} />
+<ConfirmAcross {client} />
 
 <style>
   :global(body) {

@@ -16,6 +16,7 @@ import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
+import { undoForSession, undoFromSession, type StoredUndo } from './undo-session';
 
 /** A step that `undo` can take back, as returned by a task. */
 export interface Undoable {
@@ -112,6 +113,11 @@ export interface CommitDeps {
    * it, only the private windows.
    */
   keptPrivate?: () => ReadonlySet<ListId>;
+  /**
+   * The last undo and redo steps into the session's memory, so that they outlast the
+   * background going to sleep (see `undo-session.ts`); throws if that fails.
+   */
+  keepUndo?: (steps: StoredUndo) => Promise<void>;
   /** A task or the queue failed. */
   onError?: (error: unknown) => void;
   /** Runs `retry` in `ms` (a timer); without it, a failed save waits for the next change. */
@@ -197,6 +203,10 @@ export class Commit {
   private sessionUnread = false;
   /** Nodes the session held that the tree does not have: written along until the next start. */
   private sessionExtra: TreeNode[] = [];
+  /** The undo and redo steps changed since the session's memory got them (`keepUndo`). */
+  private undoBehind = false;
+  /** The lists kept private when the steps went into the session's memory last. */
+  private undoPrivateSeen = '';
   /** Waiting for the next successful save (`whenSaved`). */
   private savedWaiters: (() => Promise<void> | void)[] = [];
   /** What runs after backups (the download folder), one after another, outside the queue. */
@@ -485,6 +495,47 @@ export class Commit {
     this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
     await this.keepPrivateInSession();
     await this.savedOk();
+    await this.keepUndoInSession();
+  }
+
+  /**
+   * The undo and redo steps into the session's memory (see `undo-session.ts`) when they
+   * changed, or when the lists kept private did (a step of a list made private since leaves
+   * it). A failed write is logged and tried again with the next save: undo itself works on
+   * from memory, and the session's memory is only for after a restart.
+   */
+  private async keepUndoInSession(): Promise<void> {
+    const keep = this.deps.keepUndo;
+    if (!keep) return;
+    const kept = this.keptPrivateNow();
+    const seen = [...kept].sort().join(' ');
+    if (!this.undoBehind && seen === this.undoPrivateSeen) return;
+    const stored = undoForSession(this.undoSteps, this.redoSteps, (id) => kept.has(id));
+    this.undoBehind = false;
+    this.undoPrivateSeen = seen;
+    try {
+      await keep(stored);
+    } catch (error) {
+      this.deps.log('undo-session-error', { message: errorForLog(error) });
+      this.undoBehind = true;
+    }
+  }
+
+  /**
+   * The steps the session's memory kept from before the background slept (see
+   * `undo-session.ts`), each stack cut where a step names a list not `usable` here now.
+   * Only at the start, before any step of this run.
+   */
+  restoreSteps(value: unknown, usable: (listId: ListId) => boolean): void {
+    if (this.undoSteps.length > 0 || this.redoSteps.length > 0) return;
+    const { undo, redo } = undoFromSession(value, usable, UNDO_STEPS_KEPT);
+    this.undoSteps.push(...undo);
+    this.redoSteps.push(...redo);
+    // Written again with the next save: what was left out goes from there too.
+    this.undoBehind = true;
+    if (undo.length + redo.length === 0) return;
+    this.deps.log('undo-restored', { undo: undo.length, redo: redo.length });
+    this.tell(this.undoState());
   }
 
   /** A save went through: what waited for it runs, and a failure before is over. */
@@ -562,8 +613,9 @@ export class Commit {
     );
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     if (changes.upserts.length === 0 && changes.deletes.length === 0) {
-      // Nothing to save; the private list may still wait for the session's memory.
+      // Nothing to save; the private list and the steps may still wait for the session's memory.
       await this.keepPrivateInSession();
+      await this.keepUndoInSession();
       return;
     }
     if (undoable) {
@@ -586,6 +638,7 @@ export class Commit {
       });
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();
       if (kind === 'step') this.redoSteps.length = 0;
+      this.undoBehind = true;
     }
     // Saved first, then the views are told: nothing between taking the changes and saving
     // them may throw them away.
@@ -601,6 +654,8 @@ export class Commit {
     this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
     if (!ok) return;
     await this.savedOk();
+    // After the save: a step goes there only once its changes are in the database.
+    await this.keepUndoInSession();
     this.deps.saved?.();
     if (this.backupDue()) {
       try {
@@ -712,6 +767,7 @@ export class Commit {
   taken(kind: 'undo' | 'redo', step: UndoStep): void {
     const steps = kind === 'undo' ? this.undoSteps : this.redoSteps;
     if (steps.at(-1) === step) steps.pop();
+    this.undoBehind = true;
     this.tell(this.undoState());
   }
 
@@ -723,6 +779,9 @@ export class Commit {
     if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;
     this.undoSteps.length = 0;
     this.redoSteps.length = 0;
+    // Forgotten in the session's memory too, at once: a restart must not bring them back.
+    this.undoBehind = true;
+    void this.keepUndoInSession();
     this.tell(this.undoState());
   }
 }

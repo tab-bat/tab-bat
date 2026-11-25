@@ -152,6 +152,7 @@ const SAFE_FIELDS = new Set([
   'favorite',
   'confirmed',
   'reopen',
+  'leave',
   'withChildren',
   'skipNext',
   'replace',

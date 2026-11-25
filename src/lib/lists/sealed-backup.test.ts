@@ -7,6 +7,7 @@ import {
   keyForPassphrase,
   onlyList,
   openSealedList,
+  privateListsWithoutKey,
   sealPrivateLists,
   sealWithPassphrase,
 } from './sealed-backup';
@@ -261,5 +262,24 @@ describe('the copy taken along when leaving a private list', () => {
       salt: 'AA==',
       rounds: 600_000,
     });
+  });
+});
+
+describe('the private lists backups and exports leave out here', () => {
+  it('those whose key is not on this device; a key not readable is unknown', async () => {
+    const key = (await generateKey()).key;
+    const lists = [
+      { id: listId('main'), name: 'Main' },
+      { id: listId('keyed'), name: 'Keyed', private: true },
+      { id: listId('keyless'), name: 'Keyless', private: true },
+      { id: listId('unreadable'), name: 'Unreadable', private: true },
+    ];
+    const keyOf = (id: string) =>
+      id === 'keyed'
+        ? Promise.resolve(key)
+        : id === 'unreadable'
+          ? Promise.reject(new Error('store closed'))
+          : Promise.resolve(undefined);
+    expect(await privateListsWithoutKey(lists, keyOf)).toEqual(['keyless']);
   });
 });

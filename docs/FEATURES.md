@@ -52,7 +52,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 ### Open, saved and archive
 
 - **Open**: the window or tab is open in the browser. Open windows have a lightly colored background, open tabs colored icons.
-- **Saved**: closed in the browser but kept in the tree, in gray text with a gray icon. Opening it reopens it in its place.
+- **Saved**: closed in the browser but kept in the tree, in gray text with a gray icon. Opening it reopens it in its place. A tab you open yourself with the same address stays a tab of its own: the saved entry stays saved, also when that tab closes.
 - **Archive**: unnamed windows you close in the browser go to the archive at the end of each list, set apart on a grey ground with a fixed heading. Each list keeps the last 20 closed windows by default; the size is set per list (Settings → Lists → "More …" → Archive: a number up to 500, "Keep all windows" or "No archive"). Making an archive smaller asks first, takes a backup, and can be undone; if the backup fails, nothing is deleted and the archive keeps its size. A smaller size set on another device takes the same way here (backup first, undoable). "Clear archive" at the archive heading deletes all archived windows (undoable).
 - A window stays saved (not archived) when you close it in the browser if it is named, a favorite, set to open one by one only, or contains notes. A tab with a note or a star stays saved when it or its window is closed. If a window held both saved and open tabs, its saved entries stay and its open tabs go to the archive as a window of their own.
 - The archive never deletes what you chose to keep: a window you named, starred or set to open one by one only, or one with a note or a tab with a note or star in it. Naming, starring or setting one by one only takes a window out of the archive; such windows do not count toward the archive size.
@@ -137,7 +137,7 @@ Select two tabs, then "Show side by side" shows them in Chrome's split view. In 
 ### Undo and redo
 
 - Ctrl+Z (or the Undo button in the toolbar) takes back almost every change: deleting, closing, moving, merging, importing, cleaning up, collapsing all, even deleting everything. Ctrl+Y or Ctrl+Shift+Z (or the Redo button) redoes it. The buttons' tooltips name the step.
-- Undo lives in memory; for older states use [backups](#9-backups-import-and-export).
+- Undo keeps the last 30 steps until the browser closes, also when the browser stops Tab-Bat's background while it is quiet. Steps that touch a private list or the private windows are kept in memory only: after such a stop, undo goes back only as far as the step after the newest of them. For older states use [backups](#9-backups-import-and-export).
 
 ### Collapse and expand
 
@@ -338,7 +338,8 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 - A list can be made private (Settings → Lists → "More …" → "Private …" → "Make private"). It gets its own key: only devices with that key see it, others not even its name. Backups keep it encrypted with this key. "Show key", "New key" and "Make public again" are there too. A new key replaces the old one on this device, so older backups then open only with the old key written down. When a list that opens privately stops doing so (made public again, or "open in private windows" switched off, also on another device), its open private windows close, saved in it, and a notice says so.
 - Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list's key (TBK-…), under "Join a private list". Joining needs a storage location. The list appears after the next sync, read only at first.
-- If the key of a private list is changed on another device, the list is locked here: its entries stay but nothing syncs until the new key is entered, or the list is left.
+- If the key of a private list is changed on another device, the list is locked here: its entries stay but nothing syncs until the new key is entered, or the list is left. Backups and exports made here keep it sealed with the key it had before; the settings say so next to the list.
+- A private list whose key is not on this device is left out of backups and exports made here (never in the clear); the settings say so next to the list, and the export's notice counts such lists.
 - "Leave …" removes the list and its key from this device only; other devices keep it. Before that it offers to take a copy along as a file: sealed with a passphrase (recommended; importing it needs only the passphrase), not encrypted (with a warning), or none. The passphrase needs at least 8 characters; the file gets a neutral name (`tab-bat-private-list-…json`). With a copy, the list goes only once you confirm that the file is saved. Imported again, the copy becomes a new private list with a key of its own. The dialog also shows the list's key, which the automatic backups need.
 - "Open in the browser privately": its windows open as private windows (no browser history; logins and cookies end with the window), while the list itself is saved, encrypted, and goes to your devices that have its key. "New private windows go into" chooses whether new private windows go to "Private windows" (never saved) or to such a list.
 - Encryption does not protect against someone at your unlocked device.
@@ -346,6 +347,8 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 ### Moving between private and normal
 
 The browser cannot move tabs between private and normal windows. Moving an entry between a private and a normal list closes open tabs and opens them again as the other kind, so they reload; out of a private window, the private session (logins, cookies) does not come along. Tab-Bat asks first. It also asks, without a reload, before entries leave a saved list that opens privately for the private windows, which are never saved. Neither question comes once "Understood, do not ask again" was chosen (Settings → Private windows → "Ask before a window goes between private and normal").
+
+Moving or copying entries out of a private list (or out of the private windows) into another list asks too, by dragging, "Merge with", the list in the quick list or a list's head: from then on they are stored and synced with the list they go to, without the key of the private list they left. Into the private windows nothing is stored, so that has only the question above. A move with several reasons asks once. "Understood, do not ask again" switches it off; Settings → Private windows → "Ask before entries leave a private list" switches it on again.
 
 ## 8. Storage locations and sync
 

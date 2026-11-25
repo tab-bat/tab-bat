@@ -1,6 +1,6 @@
 # 0020. Private lists with their own key
 
-Status: accepted; the copy taken along when leaving is superseded by [0038](0038-copy-when-leaving-a-private-list.md)
+Status: accepted; the copy taken along when leaving is superseded by [0038](0038-copy-when-leaving-a-private-list.md); moving entries out asks first, see [0063](0063-leaving-a-private-list-asks.md)
 
 ## Context
 

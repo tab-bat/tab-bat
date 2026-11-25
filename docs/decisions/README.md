@@ -66,5 +66,7 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0060 | [AGPL for extension and server, name and icon kept, contributions with a sign-off](0060-licence-notice-and-contributions.md)           |
 | 0061 | [One privacy statement everywhere; Firefox declares the sync as optional data](0061-privacy-statement-and-data-declarations.md)        |
 | 0062 | [Supported: Chrome and Firefox; other Chromium browsers by the APIs they have](0062-supported-browsers-and-systems.md)                 |
+| 0063 | [Moving or copying out of a private list asks first](0063-leaving-a-private-list-asks.md)                                              |
+| 0064 | [Undo steps outlast the background sleeping](0064-undo-steps-outlast-the-background-sleeping.md)                                       |
 | 0066 | [A pack number taken by another pack: sent again under new numbers](0066-a-taken-pack-number-is-sent-again-under-new-numbers.md)       |
 | 0067 | [Entries from another device deeper than the bound are lifted](0067-synced-entries-deeper-than-the-bound-are-lifted.md)                |

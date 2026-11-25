@@ -217,7 +217,7 @@ export default defineMessages({
     devicesText:
       'Each browser profile that uses the storage location counts as a device; Settings → Devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied.',
     privateListsText:
-      'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows. The storage location still sees that a private list exists, when it changes, how much it holds and which devices use it; its name and entries stay sealed. Older backups keep a list made private as it was until they are replaced.',
+      'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows. The storage location still sees that a private list exists, when it changes, how much it holds and which devices use it; its name and entries stay sealed. Older backups keep a list made private as it was until they are replaced. Moving or copying entries out of a private list into another asks first: there they are stored without its key.',
 
     safetyHeading: 'Safety net',
     undoText: [
@@ -230,7 +230,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('Y'),
-      ' redoes it.',
+      ' redoes it. The last steps are kept until the browser closes.',
     ] as HelpPart[],
     backupsText:
       'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake. A backup into the download folder also survives a new browser, a storage location also the loss of the device. Settings → Backup shows what you are protected against.',
@@ -477,7 +477,7 @@ export default defineMessages({
     devicesText:
       'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen.',
     privateListsText:
-      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden.',
+      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden. Einträge aus einer privaten Liste in eine andere zu verschieben oder zu kopieren, fragt vorher: Dort werden sie ohne ihren Schlüssel gespeichert.',
 
     safetyHeading: 'Sicherheitsnetz',
     undoText: [
@@ -490,7 +490,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('Y'),
-      ' stellt sie wieder her.',
+      ' stellt sie wieder her. Die letzten Schritte bleiben, bis der Browser schließt.',
     ],
     backupsText:
       'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen. Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts. Einstellungen → Backup zeigt, wogegen du geschützt bist.',

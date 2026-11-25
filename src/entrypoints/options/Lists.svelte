@@ -32,6 +32,8 @@
   import { leaveCopyFileName, leaveWithCopy } from '@/lib/lists/leave';
   import type { BackupData } from '@/lib/backup';
   import { inviteCode, type IncomingJoin, type OutgoingJoin } from '@/lib/background/list-join';
+  import { privateListsWithoutKey } from '@/lib/lists/sealed-backup';
+  import { loadListKey } from '@/lib/sync/keystore';
 
   /**
    * The lists: name, how each is loaded on this computer (active, read only, not
@@ -54,6 +56,13 @@
   let locked = $state<string[]>([]);
   void lockedListsSetting.getValue().then((value) => (locked = value));
   lockedListsSetting.watch((value) => (locked = value));
+  /** Private lists whose key is not on this device: backups and exports here leave them out. */
+  let keyless = $state<ListId[]>([]);
+  $effect(() => {
+    // Again when the lists or the locked ones change (a key entered, a list joined or left).
+    void locked;
+    void privateListsWithoutKey(lists, loadListKey).then((ids) => (keyless = ids));
+  });
   void hiddenListsSetting.getValue().then((value) => (hidden = value));
   hiddenListsSetting.watch((value) => (hidden = value));
   const shown = $derived(lists.filter((list) => !hidden.includes(list.id)));
@@ -548,6 +557,15 @@
         <!-- Its key no longer fits here: kept, but not synced; what to do next. -->
         <li class="panel">
           <p class="message error">{t.options.listLocked}</p>
+          {#if !keyless.includes(list.id)}
+            <p class="hint">{t.options.listLockedBackups}</p>
+          {/if}
+        </li>
+      {/if}
+      {#if keyless.includes(list.id)}
+        <!-- Never in the clear: without its key here, backups and exports go without it. -->
+        <li class="panel">
+          <p class="message error">{t.options.listWithoutKey}</p>
         </li>
       {/if}
       {#if privateOpen === list.id}
