@@ -20,6 +20,13 @@ export default defineMessages({
     acrossNoAsk: 'Understood, do not ask again',
     acrossButton: 'Move and reload',
     keptNowhereButton: 'Move',
+    leaveTitle: (copy: boolean): string =>
+      copy ? 'Copy out of a private list?' : 'Move out of a private list?',
+    leaveText: (names: readonly string[], copy: boolean) =>
+      `${copy ? 'The copies leave' : 'These entries leave'} the private ${names.length === 1 ? 'list' : 'lists'} ${names.map((name) => `“${name}”`).join(', ')}: from then on they are stored and synced with the list they go to, without the key of the private list.`,
+    leavePrivateWindowsText: (copy: boolean) =>
+      `${copy ? 'The copies leave' : 'These entries leave'} the private windows, which keep nothing: from then on they are stored and synced with the list they go to.`,
+    leaveButton: (copy: boolean): string => (copy ? 'Copy' : 'Move'),
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
@@ -186,6 +193,13 @@ export default defineMessages({
     acrossNoAsk: 'Verstanden, nicht mehr fragen',
     acrossButton: 'Verschieben und neu laden',
     keptNowhereButton: 'Verschieben',
+    leaveTitle: (copy: boolean): string =>
+      copy ? 'Aus einer privaten Liste kopieren?' : 'Aus einer privaten Liste verschieben?',
+    leaveText: (names: readonly string[], copy: boolean) =>
+      `${copy ? 'Die Kopien verlassen' : 'Diese Einträge verlassen'} die ${names.length === 1 ? 'private Liste' : 'privaten Listen'} ${names.map((name) => `„${name}“`).join(', ')}: Ab dann werden sie mit der Liste gespeichert und abgeglichen, in die sie kommen, ohne den Schlüssel der privaten Liste.`,
+    leavePrivateWindowsText: (copy: boolean) =>
+      `${copy ? 'Die Kopien verlassen' : 'Diese Einträge verlassen'} die privaten Fenster, die nichts behalten: Ab dann werden sie mit der Liste gespeichert und abgeglichen, in die sie kommen.`,
+    leaveButton: (copy: boolean): string => (copy ? 'Kopieren' : 'Verschieben'),
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',

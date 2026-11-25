@@ -19,6 +19,7 @@
     partialWindowSetting,
     moveIntoSavedSetting,
     privateMoveNoAskSetting,
+    privateLeaveNoAskSetting,
     type MoveIntoSavedMode,
     dockModeSetting,
     quickListPopupSetting,
@@ -274,6 +275,10 @@
   let privateMoveNoAsk = $state(false);
   void privateMoveNoAskSetting.getValue().then((value) => (privateMoveNoAsk = value));
   privateMoveNoAskSetting.watch((value) => (privateMoveNoAsk = value));
+  /** The question when entries leave a private list, off or on. */
+  let privateLeaveNoAsk = $state(false);
+  void privateLeaveNoAskSetting.getValue().then((value) => (privateLeaveNoAsk = value));
+  privateLeaveNoAskSetting.watch((value) => (privateLeaveNoAsk = value));
   let moveIntoSaved = $state<MoveIntoSavedMode>(moveIntoSavedSetting.fallback);
   void moveIntoSavedSetting.getValue().then((mode) => (moveIntoSaved = mode));
   moveIntoSavedSetting.watch((mode) => (moveIntoSaved = mode));
@@ -830,6 +835,18 @@
         />
         {t.options.privateMoveAsk}
         <span class="hint">{t.options.privateMoveAskHint}</span>
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={!privateLeaveNoAsk}
+          onchange={(event) =>
+            save(
+              privateLeaveNoAskSetting.setValue((privateLeaveNoAsk = !event.currentTarget.checked)),
+            )}
+        />
+        {t.options.privateLeaveAsk}
+        <span class="hint">{t.options.privateLeaveAskHint}</span>
       </label>
     </Section>
 

@@ -245,6 +245,9 @@ export default defineMessages({
     privateMoveAsk: 'Ask before a window goes between private and normal',
     privateMoveAskHint:
       'When a window is moved from a private list into a normal one or back. Off after “Understood, do not ask again”.',
+    privateLeaveAsk: 'Ask before entries leave a private list',
+    privateLeaveAskHint:
+      'When entries are moved or copied out of a private list or the private windows into another list, where they are stored without that list’s key. Off after “Understood, do not ask again”.',
     protectionLead: 'Protected against:',
     protectionMistake: 'A mistake',
     protectionReinstall: 'Reinstalling the browser',
@@ -828,6 +831,9 @@ export default defineMessages({
     privateMoveAsk: 'Fragen, bevor ein Fenster zwischen privat und normal wechselt',
     privateMoveAskHint:
       'Wenn ein Fenster aus einer privaten Liste in eine normale kommt oder umgekehrt. Aus nach „Verstanden, nicht mehr fragen“.',
+    privateLeaveAsk: 'Fragen, bevor Einträge eine private Liste verlassen',
+    privateLeaveAskHint:
+      'Wenn Einträge aus einer privaten Liste oder den privaten Fenstern in eine andere Liste verschoben oder kopiert werden, wo sie ohne den Schlüssel dieser Liste gespeichert werden. Aus nach „Verstanden, nicht mehr fragen“.',
     protectionLead: 'Geschützt gegen:',
     protectionMistake: 'Versehen',
     protectionReinstall: 'Neuinstallation des Browsers',

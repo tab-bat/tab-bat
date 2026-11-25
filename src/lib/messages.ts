@@ -235,6 +235,8 @@ export type FromViewMessage =
       alone?: boolean;
       /** Between private and normal windows: closed and opened again in the other kind. */
       reopen?: boolean;
+      /** Out of a private list into another: the user agreed (see privateListsLeft). */
+      leave?: boolean;
     }
   /** A new browser window whose entry goes into a list. */
   | { type: 'new-window-in-list'; listId: ListId }
@@ -246,9 +248,18 @@ export type FromViewMessage =
       copy?: boolean;
       /** Between private and normal windows: closed and opened again in the other kind. */
       reopen?: boolean;
+      /** Out of a private list into another: the user agreed (see privateListsLeft). */
+      leave?: boolean;
     }
   /** Copies a node with everything below it to a place, as saved entries. */
-  | { type: 'copy'; nodeId: NodeId; targetId: NodeId; position: DropPosition };
+  | {
+      type: 'copy';
+      nodeId: NodeId;
+      targetId: NodeId;
+      position: DropPosition;
+      /** Out of a private list into another: the user agreed (see privateListsLeft). */
+      leave?: boolean;
+    };
 
 /** What the settings page asks the background about sync. */
 export type SettingsSyncMessage =

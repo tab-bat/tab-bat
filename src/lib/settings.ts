@@ -522,6 +522,11 @@ export const privateMoveNoAskSetting = storage.defineItem<boolean>('local:privat
   fallback: false,
 });
 
+/** Moving or copying out of a private list into another is asked about each time unless this is set. */
+export const privateLeaveNoAskSetting = storage.defineItem<boolean>('local:privateLeaveNoAsk', {
+  fallback: false,
+});
+
 /**
  * The setup in a few steps: asked for after installing (not after an update) and
  * from the settings; it shows at the top of Tab-Bat until done or skipped.

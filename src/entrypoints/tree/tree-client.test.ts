@@ -205,4 +205,109 @@ describe('TreeClient', () => {
       reopen: true,
     });
   });
+
+  describe('moving or copying out of a private list asks first', () => {
+    const VAULT = listId('vault');
+    const MAIN = listId('main');
+    const OPENS = listId('opens');
+    const lists = [
+      { id: MAIN, name: 'Main' },
+      { id: VAULT, name: 'Vault', private: true },
+      { id: OPENS, name: 'Opens', private: true, openPrivately: true },
+    ];
+    function inVault() {
+      const view = connectedView();
+      view.tree.nodes.get('w')!.listId = VAULT;
+      view.tree.window('m', { listId: MAIN });
+      view.tree.tab('mt', 'm');
+      view.background.receive({ type: 'snapshot', nodes: [...view.tree.nodes.values()] });
+      view.client.lists = lists;
+      return view;
+    }
+
+    it('a move to the end of a normal list: asked, then sent as agreed', () => {
+      const { client, background } = inVault();
+      client.moveToList(['w'], MAIN);
+      expect(background.sent).toEqual([]);
+      expect(client.confirmAcross).toMatchObject({
+        reload: false,
+        keptNowhere: false,
+        leaving: ['Vault'],
+        leavingPrivateWindows: false,
+        copy: false,
+      });
+      client.confirmAcross!.run();
+      expect(background.sent).toEqual([
+        { type: 'move-to-list', nodeIds: ['w'], listId: MAIN, leave: true },
+      ]);
+    });
+
+    it('a copy into a normal list, and a drag and a Ctrl+drag', () => {
+      const { client, background } = inVault();
+      client.moveToList(['w'], MAIN, true);
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'], copy: true });
+      client.confirmAcross!.run();
+      expect(background.sent.at(-1)).toEqual({
+        type: 'move-to-list',
+        nodeIds: ['w'],
+        listId: MAIN,
+        copy: true,
+        leave: true,
+      });
+      client.confirmAcross = undefined;
+      client.moveMany(['a'], 'mt', 'after');
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'], copy: false });
+      client.copyMany(['a'], 'mt', 'after');
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'], copy: true });
+      client.confirmAcross!.run();
+      expect(JSON.stringify(background.sent.at(-1))).toContain('"leave":true');
+    });
+
+    it('merging a window of a private list into one of a normal list', () => {
+      const { client } = inVault();
+      client.mergeWindows(['m', 'w']);
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'] });
+    });
+
+    it('one question when the move also goes between private and normal windows', () => {
+      const { client, background, tree } = connectedView();
+      tree.nodes.get('w')!.listId = OPENS;
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.lists = lists;
+      client.moveToList(['w'], MAIN);
+      expect(client.confirmAcross).toMatchObject({ reload: true, leaving: ['Opens'] });
+      client.confirmAcross!.run();
+      expect(background.sent).toEqual([
+        { type: 'move-to-list', nodeIds: ['w'], listId: MAIN, reopen: true, leave: true },
+      ]);
+    });
+
+    it('out of the private windows into a list that opens privately: they are stored then', () => {
+      const { client, background, tree } = connectedView();
+      tree.nodes.get('w')!.listId = PRIVATE_LIST;
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.lists = lists;
+      client.moveToList(['w'], OPENS);
+      expect(client.confirmAcross).toMatchObject({
+        reload: false,
+        leaving: [],
+        leavingPrivateWindows: true,
+      });
+    });
+
+    it('not within the list, and not once switched off', () => {
+      const { client, background } = inVault();
+      client.moveMany(['a'], 'w', 'inside');
+      expect(client.confirmAcross).toBeUndefined();
+      (client as unknown as { leaveNoAsk: boolean }).leaveNoAsk = true;
+      client.moveToList(['w'], MAIN);
+      expect(client.confirmAcross).toBeUndefined();
+      expect(background.sent.at(-1)).toEqual({
+        type: 'move-to-list',
+        nodeIds: ['w'],
+        listId: MAIN,
+        leave: true,
+      });
+    });
+  });
 });

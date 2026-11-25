@@ -8,6 +8,7 @@ import { LOCALES, setLocale, type Locale } from './locale';
  */
 const QUOTES: [string, () => string, () => string][] = [
   ['the private move setting', () => t.options.privateMoveAskHint, () => t.dialogs.acrossNoAsk],
+  ['the private leave setting', () => t.options.privateLeaveAskHint, () => t.dialogs.acrossNoAsk],
   ['the import help', () => t.help.importText, () => t.dialogs.import],
   ['the import help', () => t.help.importText, () => t.dialogs.linkOpenWindows],
   ['the bookmarks help', () => t.help.bookmarksText, () => t.dialogs.import],

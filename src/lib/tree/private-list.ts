@@ -68,6 +68,26 @@ export function listPrivacy(lists: () => readonly ListInfo[]): ListPrivacy {
 }
 
 /**
+ * The private lists (`keptPrivate`) that entries leave by going, moved or copied, into the
+ * list `to`: the lists they are in (`from`) that are kept private and are not `to`, each once.
+ * Out of such a list, entries are stored and synced with the list they go to, without the
+ * key of the one they left: the user is asked first. Into the private windows nothing is
+ * stored, so going there leaves nothing in that sense (that move has its own question).
+ */
+export function privateListsLeft(
+  lists: readonly ListInfo[],
+  from: Iterable<ListId>,
+  to: ListId,
+): ListId[] {
+  if (neverStored(to)) return [];
+  const left = new Set<ListId>();
+  for (const listId of from) {
+    if (listId !== to && keptPrivate(lists, listId)) left.add(listId);
+  }
+  return [...left];
+}
+
+/**
  * The lists whose windows were private windows before a change of the lists and are not
  * any more (made public, or set to open in normal windows), and that are still there.
  */

@@ -51,6 +51,7 @@ export function createViewMessages(
     applyGroups,
     updateBrowserGroup,
     crossesPrivate,
+    leavesPrivate,
     allowUserMove,
     moveAcross,
     splitTabs,
@@ -389,13 +390,15 @@ export function createViewMessages(
     undo: async () => takeBack('undo'),
     redo: async () => takeBack('redo'),
     move: async (message) => {
-      if (crossesPrivate([message.nodeId], listAt(state.sync.tree.map, message.targetId))) {
+      const to = listAt(state.sync.tree.map, message.targetId);
+      if (!message.leave && leavesPrivate([message.nodeId], to)) return;
+      if (crossesPrivate([message.nodeId], to)) {
         if (!message.reopen) return;
         return moveAcross(message.nodeId, () =>
           move(message.nodeId, message.targetId, message.position, message.alone),
         );
       }
-      allowUserMove([message.nodeId], listAt(state.sync.tree.map, message.targetId));
+      allowUserMove([message.nodeId], to);
       return move(message.nodeId, message.targetId, message.position, message.alone);
     },
     'new-window-in-list': async (message) => {
@@ -422,6 +425,7 @@ export function createViewMessages(
       return;
     },
     'move-to-list': async (message) => {
+      if (!message.leave && leavesPrivate(message.nodeIds, message.listId)) return;
       if (message.copy) {
         // Copies as saved entries at the end of that list; also out of the private
         // windows into a normal list.
@@ -466,6 +470,8 @@ export function createViewMessages(
       return { label: t.background.move };
     },
     copy: async (message) => {
+      const to = listAt(state.sync.tree.map, message.targetId);
+      if (!message.leave && leavesPrivate([message.nodeId], to)) return;
       if (!state.sync.copy(message.nodeId, message.targetId, message.position)) return;
       return { label: t.background.copied };
     },

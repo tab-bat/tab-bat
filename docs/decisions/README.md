@@ -66,3 +66,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0060 | [AGPL for extension and server, name and icon kept, contributions with a sign-off](0060-licence-notice-and-contributions.md)           |
 | 0061 | [One privacy statement everywhere; Firefox declares the sync as optional data](0061-privacy-statement-and-data-declarations.md)        |
 | 0062 | [Supported: Chrome and Firefox; other Chromium browsers by the APIs they have](0062-supported-browsers-and-systems.md)                 |
+| 0063 | [Moving or copying out of a private list asks first](0063-leaving-a-private-list-asks.md)                                              |

@@ -347,6 +347,8 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 The browser cannot move tabs between private and normal windows. Moving an entry between a private and a normal list closes open tabs and opens them again as the other kind, so they reload; out of a private window, the private session (logins, cookies) does not come along. Tab-Bat asks first. It also asks, without a reload, before entries leave a saved list that opens privately for the private windows, which are never saved. Neither question comes once "Understood, do not ask again" was chosen (Settings → Private windows → "Ask before a window goes between private and normal").
 
+Moving or copying entries out of a private list (or out of the private windows) into another list asks too, by dragging, "Merge with", the list in the quick list or a list's head: from then on they are stored and synced with the list they go to, without the key of the private list they left. Into the private windows nothing is stored, so that has only the question above. A move with several reasons asks once. "Understood, do not ask again" switches it off; Settings → Private windows → "Ask before entries leave a private list" switches it on again.
+
 ## 8. Storage locations and sync
 
 ### Storage locations

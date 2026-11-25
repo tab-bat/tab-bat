@@ -75,7 +75,7 @@ describe('the paths that may cross between private and normal', () => {
   it("the user's move out of a private list with normal windows, and its undo and redo", async () => {
     const t = await testBackground({ lists: LISTS });
     await savedWindow(t, 'w', VAULT);
-    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: MAIN_LIST });
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: MAIN_LIST, leave: true });
     expect(listNow(t, 'w')).toBe(MAIN_LIST);
     await t.fromView({ type: 'undo' });
     expect(listNow(t, 'w')).toBe(VAULT);
@@ -100,7 +100,16 @@ describe('the paths that may cross between private and normal', () => {
     // Not confirmed: nothing moves.
     await t.fromView({ type: 'move-to-list', nodeIds: ['d'], listId: MAIN_LIST });
     expect(listNow(t, 'd')).toBe(DIARY);
+    // Confirmed as a reload only: it leaves the private list without the user's yes to that.
     await t.fromView({ type: 'move-to-list', nodeIds: ['d'], listId: MAIN_LIST, reopen: true });
+    expect(listNow(t, 'd')).toBe(DIARY);
+    await t.fromView({
+      type: 'move-to-list',
+      nodeIds: ['d'],
+      listId: MAIN_LIST,
+      reopen: true,
+      leave: true,
+    });
     expect(listNow(t, 'd')).toBe(MAIN_LIST);
     expect(refused(t)).toEqual([]);
   });
@@ -121,7 +130,7 @@ describe('the paths that may cross between private and normal', () => {
     await t.lists.handleMessage({ type: 'lists-take-open', listId: VAULT });
     await t.settle();
     // Only window 2 should be in the vault for this test: window 1 back by the user's move.
-    await t.fromView({ type: 'move-to-list', nodeIds: [m], listId: MAIN_LIST });
+    await t.fromView({ type: 'move-to-list', nodeIds: [m], listId: MAIN_LIST, leave: true });
     expect([listNow(t, m), listNow(t, v)]).toEqual([MAIN_LIST, VAULT]);
 
     const moved = t.browserModel.windows.get(1)!.tabs.pop()!;
@@ -130,6 +139,53 @@ describe('the paths that may cross between private and normal', () => {
     await t.settle();
     expect(listNow(t, t.state.sync.nodeOfTab(11)!.id)).toBe(VAULT);
     expect(refused(t)).toEqual([]);
+  });
+});
+
+describe("leaving a private list needs the user's yes", () => {
+  it('a move, a move to the end of a list and a copy out of a private list: only with `leave`', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'v', VAULT);
+    await savedWindow(t, 'm', MAIN_LIST);
+    const stored = async () => (await t.store.loadNodes()).map((n) => n.id).sort();
+    const before = await stored();
+
+    await t.fromView({ type: 'move', nodeId: 'v-tab', targetId: 'm-tab', position: 'after' });
+    await t.fromView({ type: 'move-to-list', nodeIds: ['v'], listId: MAIN_LIST });
+    await t.fromView({ type: 'move-to-list', nodeIds: ['v'], listId: MAIN_LIST, copy: true });
+    await t.fromView({ type: 'copy', nodeId: 'v-tab', targetId: 'm-tab', position: 'after' });
+    expect(listNow(t, 'v-tab')).toBe(VAULT);
+    expect(t.state.sync.tree.descendantsOf('m')).toHaveLength(1);
+    expect(t.state.sync.tree.root.children).toHaveLength(2);
+    expect(await stored()).toEqual(before);
+
+    await t.fromView({
+      type: 'copy',
+      nodeId: 'v-tab',
+      targetId: 'm-tab',
+      position: 'after',
+      leave: true,
+    });
+    expect(t.state.sync.tree.descendantsOf('m')).toHaveLength(2);
+    await t.fromView({
+      type: 'move',
+      nodeId: 'v-tab',
+      targetId: 'm-tab',
+      position: 'after',
+      leave: true,
+    });
+    expect(listNow(t, 'v-tab')).toBe(MAIN_LIST);
+  });
+
+  it('out of one private list into another, and out of the private windows into a stored list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'v', VAULT);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['v'], listId: DIARY, reopen: true });
+    expect(listNow(t, 'v')).toBe(VAULT);
+    // Within the list and into the private windows (kept nowhere): no such question.
+    await savedWindow(t, 'v2', VAULT);
+    await t.fromView({ type: 'move', nodeId: 'v2-tab', targetId: 'v-tab', position: 'after' });
+    expect(t.state.sync.tree.descendantsOf('v')).toHaveLength(2);
   });
 });
 

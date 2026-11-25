@@ -1,14 +1,16 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
-  import { privateMoveNoAskSetting } from '@/lib/settings';
+  import { privateLeaveNoAskSetting, privateMoveNoAskSetting } from '@/lib/settings';
   import type { TreeClient } from './tree-client.svelte';
 
   /**
    * Asks before entries move between private and normal windows: the browser cannot
    * move tabs there, so they close and open again in the other kind of window. Also asks,
-   * without a reload, before saved entries move into the private windows, which keep nothing.
+   * without a reload, before saved entries move into the private windows, which keep nothing,
+   * and before entries are moved or copied out of a private list. One question for all
+   * the reasons a move has.
    */
-  let { client }: { client: TreeClient } = $props();
+  let { client }: { client: Pick<TreeClient, 'confirmAcross'> } = $props();
 
   let dialog = $state<HTMLDialogElement>();
   let noAsk = $state(false);
@@ -25,7 +27,13 @@
     client.confirmAcross = undefined;
     dialog?.close();
     if (!go || !pending) return;
-    if (noAsk) void privateMoveNoAskSetting.setValue(true);
+    if (noAsk) {
+      // Switches off the questions this one stood for; both come back in the settings.
+      if (pending.reload || pending.keptNowhere) void privateMoveNoAskSetting.setValue(true);
+      if (pending.leaving.length > 0 || pending.leavingPrivateWindows) {
+        void privateLeaveNoAskSetting.setValue(true);
+      }
+    }
     pending.run();
   }
 </script>
@@ -34,11 +42,23 @@
   {#if client.confirmAcross}
     {@const ask = client.confirmAcross}
     <h2 id="confirmacross-title">
-      {ask.reload ? t.dialogs.acrossTitle(ask.toPrivate) : t.dialogs.keptNowhereTitle}
+      {ask.reload
+        ? t.dialogs.acrossTitle(ask.toPrivate)
+        : ask.keptNowhere
+          ? t.dialogs.keptNowhereTitle
+          : t.dialogs.leaveTitle(ask.copy)}
     </h2>
-    <p>
-      {ask.reload ? t.dialogs.acrossText(ask.toPrivate, ask.ephemeral) : t.dialogs.keptNowhereText}
-    </p>
+    {#if ask.reload}
+      <p>{t.dialogs.acrossText(ask.toPrivate, ask.ephemeral)}</p>
+    {:else if ask.keptNowhere}
+      <p>{t.dialogs.keptNowhereText}</p>
+    {/if}
+    {#if ask.leaving.length > 0}
+      <p>{t.dialogs.leaveText(ask.leaving, ask.copy)}</p>
+    {/if}
+    {#if ask.leavingPrivateWindows}
+      <p>{t.dialogs.leavePrivateWindowsText(ask.copy)}</p>
+    {/if}
     <label class="no-ask">
       <input type="checkbox" bind:checked={noAsk} />
       {t.dialogs.acrossNoAsk}
@@ -48,7 +68,11 @@
       <!-- The dialog opens on its answer: nothing is lost. -->
       <!-- svelte-ignore a11y_autofocus -->
       <button type="button" class="btn btn-primary" autofocus onclick={() => answer(true)}
-        >{ask.reload ? t.dialogs.acrossButton : t.dialogs.keptNowhereButton}</button
+        >{ask.reload
+          ? t.dialogs.acrossButton
+          : ask.keptNowhere
+            ? t.dialogs.keptNowhereButton
+            : t.dialogs.leaveButton(ask.copy)}</button
       >
     </div>
   {/if}
