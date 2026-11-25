@@ -20,6 +20,23 @@
     else dialog.scrollTop = 0;
   }
 
+  /** The parts in the order they come, for the contents at the top. */
+  const contents = $derived<[HelpPart, string][]>([
+    ['states', t.help.statesHeading],
+    ['controls', t.help.controlsHeading],
+    ['search', t.help.searchHeading],
+    ['quick-list', t.help.quickListHeading],
+    ['private', t.help.privateHeading],
+    ['tab-by-tab', t.help.tabByTabHeading],
+    ['groups', t.help.groupsHeading],
+    ['notes', t.help.notesHeading],
+    ['lists', t.help.listsHeading],
+    ['copy', t.help.copyHeading],
+    ['safety', t.help.safetyHeading],
+    ['bugs', t.help.bugsHeading],
+    ['shortcuts', t.help.shortcutsHeading],
+  ]);
+
   function openSettings() {
     dialog.close();
     void browser.runtime.openOptionsPage();
@@ -54,6 +71,18 @@
       onclick={() => dialog.close()}><Icon name="close" /></button
     >
   </header>
+
+  <nav class="contents" aria-label={t.help.contents}>
+    {#each contents as [part, heading] (part)}
+      <a
+        href="#help-{part}"
+        onclick={(event) => {
+          event.preventDefault();
+          open(part);
+        }}>{heading}</a
+      >
+    {/each}
+  </nav>
 
   <h3 id="help-states">{t.help.statesHeading}</h3>
   <dl>
@@ -94,11 +123,6 @@
     <li>{@render rich(t.help.lastOpenItem)}</li>
     <li>{@render rich(t.help.splitItem)}</li>
     <li>{@render rich(t.help.soundItem)}</li>
-    <li>{t.help.privateText}</li>
-    <li>
-      <span class="icon" title={t.help.quickList}><Icon name="quick-list" /></span>{t.help
-        .quickListText}
-    </li>
     <li>{@render rich(t.help.sidePanelItem)}</li>
     <li>{t.help.buttonsHint}</li>
     <li>
@@ -116,12 +140,34 @@
         .collapseAllText}
     </li>
     <li>{t.help.closeAllText}</li>
+    <li>{t.help.placeholderItem}</li>
+  </ul>
+
+  <h3 id="help-search">{t.help.searchHeading}</h3>
+  <ul>
+    <li>{@render rich(t.help.searchText)}</li>
     <li>
       <span class="icon" title={t.help.searchModes}><Icon name="search-context" /></span>{t.help
         .searchModesText}
     </li>
+    <li>{t.help.searchWordsText}</li>
+    <li>{t.help.searchPageTextText}</li>
     <li>{@render rich(t.help.omniboxItem)}</li>
-    <li>{t.help.placeholderItem}</li>
+  </ul>
+
+  <h3 id="help-quick-list">{t.help.quickListHeading}</h3>
+  <ul>
+    <li>
+      <span class="icon" title={t.help.quickList}><Icon name="quick-list" /></span>{t.help
+        .quickListText}
+    </li>
+    <li>{t.help.quickListIconText}</li>
+  </ul>
+
+  <h3 id="help-private">{t.help.privateHeading}</h3>
+  <ul>
+    <li>{t.help.privateText}</li>
+    <li>{t.help.privateKeepText}</li>
   </ul>
 
   <h3 id="help-tab-by-tab">{t.help.tabByTabHeading}</h3>
@@ -159,6 +205,7 @@
     <li>{@render rich(t.help.undoText)}</li>
     <li>{t.help.backupsText}</li>
     <li>{t.help.bookmarksText}</li>
+    <li>{t.help.importText}</li>
   </ul>
 
   <h3 id="help-bugs">{t.help.bugsHeading}</h3>
@@ -225,6 +272,21 @@
   h2 {
     margin: 0;
     font-size: 1.15rem;
+  }
+
+  /* The parts as links in a few wrapping lines: in a narrow panel the help is long. */
+  .contents {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.8rem;
+    font-size: 0.9em;
+  }
+
+  .contents a {
+    display: inline-block;
+    min-height: 24px;
+    padding: 0.15rem 0;
+    color: inherit;
   }
 
   h3 {

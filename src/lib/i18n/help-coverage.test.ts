@@ -9,7 +9,7 @@ import { t } from './index';
  * docs/FEATURES.md names the part of the help that covers it. A new section or chapter is
  * unknown here, so this test fails until someone decides.
  *
- * Known gaps (issue 41) are listed, not failed: each is an `it.todo`, and a ratchet test fails
+ * Known gaps are listed, not failed: each is an `it.todo`, and a ratchet test fails
  * when a gap has been closed, so that the list only gets shorter.
  */
 
@@ -38,10 +38,13 @@ const NO_HELP_NEEDED: Record<string, string> = {
   'transfer-sync': 'inside "transfer"',
   'transfer-out': 'inside "transfer"',
   'transfer-in': 'inside "transfer"',
+  appearance: 'theme, colors, labels and language: each option shows what it changes',
+  startup: 'one checkbox whose hint says what it does',
+  transfer: 'for moving settings by hand; its introduction and each part explain the steps',
 };
 
-/** Sections that still lack the link (issue 41); "transfer" is the same kind, found with this test. */
-const SECTION_GAPS = ['appearance', 'startup', 'search', 'transfer'];
+/** Sections that still lack the link; a ratchet like the gaps below. */
+const SECTION_GAPS: string[] = [];
 
 describe('every section of the settings is decided', () => {
   const ids = sectionIds();
@@ -74,7 +77,7 @@ describe('every section of the settings is decided', () => {
     expect(SECTION_GAPS.filter((id) => Object.hasOwn(HELP_FOR_SECTION, id))).toEqual([]);
   });
 
-  for (const id of SECTION_GAPS) it.todo(`the settings section "${id}" links to the help (#41)`);
+  for (const id of SECTION_GAPS) it.todo(`the settings section "${id}" links to the help`);
 });
 
 // --- docs/FEATURES.md ------------------------------------------------------------------------
@@ -91,9 +94,9 @@ const CHAPTERS: Record<string, HelpPart | { none: string }> = {
   'The tree and its states': 'states',
   'Working with the tree': 'controls',
   'Opening and closing': 'controls',
-  'Finding things': 'controls',
+  'Finding things': 'search',
   'Lists and devices': 'lists',
-  'Private windows and private lists': 'lists',
+  'Private windows and private lists': 'private',
   'Storage locations and sync': 'lists',
   'Backups, import and export': 'safety',
   'Clean-up': 'states',
@@ -103,14 +106,18 @@ const CHAPTERS: Record<string, HelpPart | { none: string }> = {
 };
 
 /**
- * Sections of FEATURES.md the help does not mention yet (issue 41): the words that would show
- * it does. A ratchet: once the help has them, the test says to take the entry out.
+ * Sections of FEATURES.md the help does not mention yet: the words that would show it does.
+ * A ratchet: once the help has them, the test says to take the entry out.
  */
-const FEATURE_GAPS: { heading: string; mentioned: RegExp }[] = [
+const FEATURE_GAPS: { heading: string; mentioned: RegExp }[] = [];
+
+/** Sections of FEATURES.md the help covers, by the words that show it; they must stay. */
+const FEATURES_COVERED: { heading: string; mentioned: RegExp }[] = [
   { heading: 'Search in your own words', mentioned: /own words/i },
   { heading: 'Search the text of pages', mentioned: /text of (the )?pages|page text/i },
   { heading: 'Export and import', mentioned: /Outliner/i },
   { heading: 'Open, saved and archive', mentioned: /link open windows/i },
+  { heading: 'Quick list', mentioned: /quick list at the toolbar icon/i },
 ];
 
 /** Everything the English help says, as one text. */
@@ -150,7 +157,7 @@ describe('every chapter of docs/FEATURES.md has a part of the help', () => {
   });
 });
 
-describe('what the help does not mention yet (issue 41)', () => {
+describe('what the help mentions', () => {
   const help = helpText();
 
   it('the gaps name sections that exist', () => {
@@ -162,5 +169,12 @@ describe('what the help does not mention yet (issue 41)', () => {
     expect(closed.map((gap) => gap.heading)).toEqual([]);
   });
 
-  for (const { heading } of FEATURE_GAPS) it.todo(`the help covers "${heading}" (#41)`);
+  for (const { heading } of FEATURE_GAPS) it.todo(`the help covers "${heading}"`);
+
+  it('what the help covers stays in it', () => {
+    for (const { heading, mentioned } of FEATURES_COVERED) {
+      expect(headings, heading).toContain(heading);
+      expect(help, heading).toMatch(mentioned);
+    }
+  });
 });

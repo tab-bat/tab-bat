@@ -227,6 +227,32 @@ export default defineMessages({
     bookmarksText:
       '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported.',
 
+    importText:
+      '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups, and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
+
+    contents: 'Contents',
+    searchHeading: 'Search',
+    searchText: [
+      kbd('Ctrl'),
+      '+',
+      kbd('F'),
+      ' or ',
+      kbd('/'),
+      ' goes to the search. It finds tabs by title, address, note and window name, also in read-only lists; every word has to match.',
+    ] as HelpPart[],
+    searchWordsText:
+      '“Search in your own words” (Settings → Search, off at first): filler words like “the tab where I read …” drop out, small typos count, not every word has to match, and the best matches come first.',
+    searchPageTextText:
+      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. It needs access to all pages, which the browser asks for when you switch it on; switched off, the text is deleted and the access given back. Never in private windows.',
+
+    quickListHeading: 'Quick list',
+    quickListIconText:
+      'With “Show the quick list at the toolbar icon” (Settings → Usage), the icon and the shortcut open it as a small window at the toolbar, where you can also name the current window, mark it as a favorite or choose its list. Otherwise the icon opens Tab-Bat, and the shortcut shows the quick list inside it.',
+
+    privateHeading: 'Private windows',
+    privateKeepText:
+      'With “Offer to keep a private window when it closes” (Settings → Private windows), a notice offers to keep its addresses as a saved window; otherwise a closed private window is gone. Nothing from a private window is stored, synced, backed up or searched by page text unless you take it into a list.',
+
     bugsHeading: 'Reporting bugs',
     bugsText:
       'If Tab-Bat behaves oddly, “Save diagnostic log …” in the ⋯ menu helps. The file contains the latest events with identifiers, but no page titles or addresses.',
@@ -450,6 +476,32 @@ export default defineMessages({
       'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen. Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts. Einstellungen → Backup zeigt, wogegen du geschützt bist.',
     bookmarksText:
       '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert.',
+
+    importText:
+      '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
+
+    contents: 'Inhalt',
+    searchHeading: 'Suche',
+    searchText: [
+      kbd('Strg'),
+      '+',
+      kbd('F'),
+      ' oder ',
+      kbd('/'),
+      ' springt in die Suche. Sie findet Tabs nach Titel, Adresse, Notiz und Fenstername, auch in schreibgeschützten Listen; jedes Wort muss passen.',
+    ],
+    searchWordsText:
+      '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs aus): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen, nicht jedes Wort muss passen, und die besten Treffer kommen zuerst.',
+    searchPageTextText:
+      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Gefunden werden nur Seiten, die seitdem offen waren; Seiten werden nie abgerufen. Dafür braucht es Zugriff auf alle Seiten, den der Browser beim Einschalten erfragt; ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben. Nie in privaten Fenstern.',
+
+    quickListHeading: 'Schnellwahl',
+    quickListIconText:
+      'Mit „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Bedienung) öffnen das Symbol und das Tastenkürzel sie als kleines Fenster an der Symbolleiste; dort kannst du auch das aktuelle Fenster benennen, als Favorit markieren oder seine Liste wählen. Sonst öffnet das Symbol Tab-Bat, und das Tastenkürzel zeigt die Schnellwahl darin.',
+
+    privateHeading: 'Private Fenster',
+    privateKeepText:
+      'Mit „Beim Schließen eines privaten Fensters anbieten, es zu übernehmen“ (Einstellungen → Private Fenster) bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu behalten; sonst ist ein geschlossenes privates Fenster weg. Nichts aus einem privaten Fenster wird gespeichert, abgeglichen, gesichert oder im Seitentext durchsucht, solange du es nicht in eine Liste übernimmst.',
 
     bugsHeading: 'Fehler melden',
     bugsText:

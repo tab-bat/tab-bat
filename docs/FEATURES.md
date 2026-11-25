@@ -460,7 +460,7 @@ Settings → Docking: off (default), "Tab-Bat only" (the tree window sits at the
 
 ### Help
 
-The ? button (or ?) opens the help: states, controls, groups, notes and sections, copy and paste, tab by tab, lists and devices, safety net, bug reports and all keyboard shortcuts. It follows the click mode, and each settings section links to its part of the help.
+The ? button (or ?) opens the help: states, controls, search, quick list, private windows, tab by tab, groups, notes and sections, lists and devices, copy and paste, safety net (with the Tabs Outliner import), bug reports and all keyboard shortcuts, with links to each part at the top. It follows the click mode, and the settings sections that need it link to their part of the help.
 
 ## 12. Privacy and permissions
 
