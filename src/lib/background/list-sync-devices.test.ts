@@ -14,7 +14,7 @@ import {
   SHARED_LIST,
   type Layer,
 } from '../test/nothing-lost';
-import { listId, deviceId } from '../tree/test-tree';
+import { listId, deviceId, placeId } from '../tree/test-tree';
 import type { ListStatus } from '../settings';
 import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
@@ -72,7 +72,7 @@ function device(name: string, place: ListPlace, lists: ListInfo[], namespace: st
 
 function setup({ secret = false } = {}) {
   const store = new MemoryStore();
-  const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
+  const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
   run++;
   const a = device(
     'A',
@@ -182,8 +182,8 @@ const syncing: Layer = {
     let settings: Record<string, unknown> = {};
     const folder = world.folder.copy(name);
     const places: ListPlace[] = [
-      { id: 'folder', store: folder, log: new FileLog(folder) },
-      { id: 'dav', store: world.dav, log: new FileLog(world.dav) },
+      { id: placeId('folder'), store: folder, log: new FileLog(folder) },
+      { id: placeId('dav'), store: world.dav, log: new FileLog(world.dav) },
     ];
     const make = () =>
       createListSync({

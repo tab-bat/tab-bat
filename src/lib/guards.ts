@@ -201,6 +201,25 @@ export function isSealedContent(value: unknown): value is SealedContent {
   );
 }
 
+/**
+ * A property of an object, but only its own: a name every object inherits (`constructor`,
+ * `__proto__`) finds nothing instead of what objects inherit.
+ */
+export function own<T>(object: Readonly<Partial<Record<string, T>>>, key: string): T | undefined {
+  return Object.hasOwn(object, key) ? object[key] : undefined;
+}
+
+/**
+ * Sets a property under a name that may come from outside. A name every object inherits is
+ * refused (false): set, it would change the object's prototype or hide what it inherits.
+ */
+export function setOwn<T>(object: Partial<Record<string, T>>, key: string, value: T): boolean {
+  if (inheritedName(key)) return false;
+  // eslint-disable-next-line tab-bat/no-string-key-lookup -- the name was checked just above.
+  object[key] = value;
+  return true;
+}
+
 /** JSON of a given shape, or undefined (not JSON, or another shape). */
 export function parseAs<T>(text: string, guard: (value: unknown) => value is T): T | undefined {
   try {

@@ -3,6 +3,7 @@
  * used outside tests.
  */
 import type { DeviceId } from '../guards';
+import type { PlaceId } from '../lists/replica';
 import {
   ROOT_ID,
   type GroupNode,
@@ -20,6 +21,9 @@ import {
  * (the private windows', made-up ones), so this does not check.
  */
 export const listId = (id: string): ListId => id as ListId;
+
+/** A place id for a test, as it is (see `listId`). */
+export const placeId = (id: string): PlaceId => id as PlaceId;
 
 /** A device id for a test, as it is (see `listId`). */
 export const deviceId = (id: string): DeviceId => id as DeviceId;

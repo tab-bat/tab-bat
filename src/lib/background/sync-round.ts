@@ -7,6 +7,7 @@
 import type { BackupData } from '../backup';
 import { t } from '../i18n';
 import { FileLog } from '../lists/event-log';
+import { placeIdOf, type PlaceId } from '../lists/replica';
 import {
   syncTargets,
   type PlaceStatus,
@@ -186,7 +187,7 @@ export async function syncRound(
       await deps.noticeJoinRequests(store, folder);
       await deps.syncSettings(store, `${folder}/settings.json`, key);
       const inside = within(store, folder);
-      places.push({ id: target, store: inside, log: new FileLog(inside) });
+      places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
     } catch (error) {
       errors[target] = error instanceof Error ? error.message : String(error);
     }
@@ -213,10 +214,10 @@ export async function syncRound(
     // Every place set up, also one left out of this round (quick, or not reachable): what
     // it lacks is kept for it.
     // The server counts when it is on and allowed: there, or not reachable right now.
-    const configured: string[] = [
+    const configured: PlaceId[] = [
       ...syncTargets(settings),
-      ...(server || serverError.message !== undefined ? ['server'] : []),
-    ];
+      ...(server || serverError.message !== undefined ? (['server'] as const) : []),
+    ].map(placeIdOf);
     await lists.round(places, key, machine, configured);
     read = places.length > 0;
     // Packs that wait (a gap, one that does not open): said, not hidden.

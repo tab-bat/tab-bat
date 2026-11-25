@@ -26,6 +26,7 @@ import { isOpen, type ListId, type NodeId } from '../tree/types';
 import type { EventLog, LogCursor, Pack } from './event-log';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
+import type { SyncTarget } from '../settings';
 import { isDeviceId, isSnapshotFile, parseAs, type DeviceId } from '../guards';
 
 export interface ListRecord {
@@ -36,11 +37,11 @@ export interface ListRecord {
   state: RoomState;
   known: Map<NodeId, Projection>;
   /** Per place: how far it was read. */
-  cursors: Record<string, LogCursor>;
+  cursors: Record<PlaceId, LogCursor>;
   /** Packs written here, kept until every place has them. */
   packs: { seq: number; data: string }[];
   /** Per place: the highest of this device's packs it has. */
-  sent: Record<string, number>;
+  sent: Record<PlaceId, number>;
   /** Not yet taken into the tree (new here). */
   fresh: boolean;
   /** Deleted there, open here: kept until the browser closed them (0.30.1). */
@@ -54,7 +55,7 @@ export interface ListRecord {
    * Places still to be emptied after a new key: a place not in the round of the
    * change is emptied when it is back, and until then neither read nor written.
    */
-  clearPending?: string[];
+  clearPending?: PlaceId[];
   /**
    * Which one-time snapshot this record has had (1: after 0.42.1, for the gaps whole-state
    * packs of 0.41/0.42 left without one).
@@ -71,7 +72,7 @@ export interface ListRecord {
    * Per place and device: since when its packs wait (a gap, one that does not open). After
    * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
    */
-  waitingSince?: Record<string, Record<DeviceId, number>>;
+  waitingSince?: Record<PlaceId, Record<DeviceId, number>>;
   /**
    * Events read whose time is further ahead of this device's clock than `MAX_AHEAD_MS`: not
    * in the state yet, taken in once their time comes (at most `MAX_HELD_AHEAD`).
@@ -94,8 +95,16 @@ export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
   };
 }
 
+/**
+ * A place's id: the storage location it is (`local`, `webdav`) or the server. It keys a
+ * record's cursors and what was sent; made only by `placeIdOf`, from the places set up here.
+ */
+export type PlaceId = string & { readonly __brand: 'PlaceId' };
+
+export const placeIdOf = (target: SyncTarget | 'server'): PlaceId => target as PlaceId;
+
 export interface Place {
-  id: string;
+  id: PlaceId;
   log: EventLog;
 }
 
@@ -537,7 +546,7 @@ export async function push(
   places: readonly Place[],
   seal: Seal,
   events: RoomEvent[],
-  configured: readonly string[] = places.map((place) => place.id),
+  configured: readonly PlaceId[] = places.map((place) => place.id),
   /** A place failed: left out, its packs kept for the next round. */
   onPlaceError: (place: string, error: unknown) => void = (_place, error) => {
     throw error;

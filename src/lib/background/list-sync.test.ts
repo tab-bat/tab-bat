@@ -11,7 +11,7 @@ import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type ListId } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
-import { listId, deviceId } from '../tree/test-tree';
+import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const LIST = listId('list-sync');
 const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
@@ -46,7 +46,7 @@ function setup({ secret = false } = {}) {
   let failNextExchange = false;
   const logged: string[] = [];
   const place: ListPlace = {
-    id: 'folder',
+    id: placeId('folder'),
     store,
     log: {
       ...log,
@@ -286,17 +286,17 @@ describe('a new key empties every place, also one away at the time', () => {
     const a = setup({ secret: true });
     await saveListKey(LIST, (await generateKey()).key);
     const two = new MemoryStore();
-    const second: ListPlace = { id: 'two', store: two, log: new FileLog(two) };
+    const second: ListPlace = { id: placeId('two'), store: two, log: new FileLog(two) };
     await a.sync.round([a.place, second], undefined, device);
     const oldFiles = [...two.files.keys()].filter((p) => p.includes('/events/'));
     expect(oldFiles.length).toBeGreaterThan(0);
     // A new key, and a round without the second place.
     await saveListKey(LIST, (await generateKey()).key);
     a.rekeyed.add(LIST);
-    await a.sync.round([a.place], undefined, device, ['folder', 'two']);
+    await a.sync.round([a.place], undefined, device, [placeId('folder'), placeId('two')]);
     expect([...two.files.keys()].filter((p) => p.includes('/events/'))).toEqual(oldFiles);
     // Back: emptied, and the new state is there.
-    await a.sync.round([a.place, second], undefined, device, ['folder', 'two']);
+    await a.sync.round([a.place, second], undefined, device, [placeId('folder'), placeId('two')]);
     const now = [...two.files.keys()].filter((p) => p.includes('/events/'));
     expect(now.some((p) => oldFiles.includes(p) && two.files.get(p) === undefined)).toBe(false);
     expect(now.length).toBeGreaterThan(0);
@@ -393,7 +393,11 @@ describe('the device list over several places', () => {
   it('a round with only one place keeps the devices of the other, with where each is', async () => {
     const a = setup();
     const server = new MemoryStore();
-    const serverPlace: ListPlace = { id: 'server', store: server, log: new FileLog(server) };
+    const serverPlace: ListPlace = {
+      id: placeId('server'),
+      store: server,
+      log: new FileLog(server),
+    };
     const note = (name: string) =>
       sealText(
         undefined,
@@ -402,7 +406,7 @@ describe('the device list over several places', () => {
     a.store.files.set('devices/only-folder.json', await note('Work'));
     server.files.set('devices/on-both.json', await note('Laptop'));
     a.store.files.set('devices/on-both.json', await note('Laptop'));
-    const configured = ['folder', 'server'];
+    const configured = [placeId('folder'), placeId('server')];
     await a.sync.round([a.place, serverPlace], undefined, device, configured);
     const where = () =>
       Object.fromEntries(a.sync.devices().map((d) => [d.member, [...(d.places ?? [])].sort()]));

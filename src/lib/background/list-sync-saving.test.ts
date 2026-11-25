@@ -12,7 +12,7 @@ import { Tree } from '../tree/tree';
 import { ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
 import { Commit } from './commit';
 import { createListSync, type ListPlace, type ListSync } from './list-sync';
-import { listId, deviceId } from '../tree/test-tree';
+import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const LIST = listId('list-saving');
 let run = 0;
@@ -184,7 +184,7 @@ const title = (d: Device, id: string) => {
 /** A and B share the list; B then adds a window and renames A's tab. */
 async function sharedThenChangedOnB() {
   const store = new MemoryStore();
-  const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
+  const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
   const a = device('A');
   await a.edit((tree) => addWindow(tree, 'w', 'Hotel'));
   await a.round([place]);
@@ -263,7 +263,7 @@ describe('a list that leaves this device and comes back while the background run
     const log = new FileLog(store);
     const hook: { whileReading?: () => void } = {};
     const place: ListPlace = {
-      id: 'folder',
+      id: placeId('folder'),
       store,
       log: {
         ...log,
@@ -349,7 +349,7 @@ describe('a round and the lists changed here meanwhile', () => {
 
   it('a list deleted or renamed here while the round deletes another stays as the user left it', async () => {
     const store = new MemoryStore();
-    const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
+    const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
     const two: ListInfo = { id: listId('two'), name: 'Two', updatedAt: 1 };
     const three: ListInfo = { id: listId('three'), name: 'Three', updatedAt: 1 };
     const a = device('A', [{ id: LIST, name: 'Holiday' }, OTHER]);
@@ -393,7 +393,7 @@ describe('a round and the lists changed here meanwhile', () => {
       }
     }
     const store = new Refusing();
-    const place: ListPlace = { id: 'folder', store, log: new FileLog(store) };
+    const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
     const a = device('A', [{ id: LIST, name: 'Holiday' }, OTHER]);
     await a.edit((tree) => addWindow(tree, 'w', 'Hotel'));
     await a.round([place]);

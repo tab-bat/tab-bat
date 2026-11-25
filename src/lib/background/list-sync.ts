@@ -50,6 +50,7 @@ import {
   writeSnapshots,
   type ListRecord,
   type Place,
+  type PlaceId,
   type Seal,
 } from '../lists/replica';
 import type { ListStatus } from '../settings';
@@ -147,7 +148,7 @@ export interface ListSync {
     places: ListPlace[],
     key: CryptoKey | undefined,
     device: Device,
-    configured?: readonly string[],
+    configured?: readonly PlaceId[],
   ): Promise<boolean>;
   /** Lists whose packs wait in the last round (a gap, or one that does not open). */
   waiting(): ListId[];
@@ -213,10 +214,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * Every place set up, as last given: a round with only some of them (the quick one
    * with the server) does not make the others disappear for removing a device or joining.
    */
-  const knownPlaces = new Map<string, ListPlace>();
+  const knownPlaces = new Map<PlaceId, ListPlace>();
   let lastPlaces: ListPlace[] = [];
   /** The device notes found in each place, from the last round that read it. */
-  const notesByPlace = new Map<string, Map<DeviceId, Presence>>();
+  const notesByPlace = new Map<PlaceId, Map<DeviceId, Presence>>();
   let lastSelf: Device | undefined;
   /** The storage key of the last round, for removing a device between rounds. */
   let lastKey: CryptoKey | undefined;
@@ -526,7 +527,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     places: ListPlace[],
     key: CryptoKey | undefined,
     self: Device,
-    configured: readonly string[] = places.map((place) => place.id),
+    configured: readonly PlaceId[] = places.map((place) => place.id),
   ): Promise<boolean> {
     for (const id of [...knownPlaces.keys()]) {
       if (!configured.includes(id)) knownPlaces.delete(id);
@@ -630,7 +631,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const writeMeta = async (
       meta: ListMeta,
       targets: readonly ListPlace[],
-    ): Promise<string[] | null> => {
+    ): Promise<PlaceId[] | null> => {
       let secret: string | undefined;
       let open: ListMeta = meta;
       if (meta.private) {
@@ -661,7 +662,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (own) secret = await publicMark(own, meta.id, meta.updatedAt);
       }
       const text = await sealText(key, JSON.stringify(open), `meta|${meta.id}`);
-      const done: string[] = [];
+      const done: PlaceId[] = [];
       for (const place of targets) {
         try {
           // WebDAV wants the folder first (409 otherwise).
@@ -683,7 +684,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
      * the record, its description still alive in a place would make it arrive again, and the
      * deletion would never go out. Kept, the next round writes the mark again.
      */
-    const markedEverywhere = (id: ListId, wrote: string[] | null, targets: readonly ListPlace[]) =>
+    const markedEverywhere = (id: ListId, wrote: PlaceId[] | null, targets: readonly ListPlace[]) =>
       wrote === null || (allPlacesHere && unread(id).size === 0 && wrote.length === targets.length);
     /** The places whose description of a list was read: only there is one written. */
     const readFor = (id: ListId, targets: readonly ListPlace[]) =>

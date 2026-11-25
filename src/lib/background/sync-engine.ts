@@ -35,6 +35,7 @@ import { browserName, defaultMachineName } from '../sync/machine-label';
 import { type SyncStore } from '../sync/store';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
+import { placeIdOf } from '../lists/replica';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
@@ -235,7 +236,7 @@ export function startSyncEngine({
       const there = await unknownOnError(api.get('keycheck.json'));
       if (there !== UNKNOWN && !there) await api.put('keycheck.json', check);
     }
-    return { id: 'server', store: api, log: new ServerLog(api) };
+    return { id: placeIdOf('server'), store: api, log: new ServerLog(api) };
   }
 
   /** Requests to join: a notice once each; old ones are cleared away. */

@@ -13,7 +13,7 @@ import {
   uploadBackup,
   type RoundDeps,
 } from './sync-round';
-import { deviceId } from '../tree/test-tree';
+import { deviceId, placeId } from '../tree/test-tree';
 
 const DAY = BACKUP_EVERY_MS;
 const ROOT: TreeNode[] = [{ id: ROOT_ID, type: 'root', parentId: null, children: [] }];
@@ -87,7 +87,7 @@ function setup({ server = false } = {}) {
         ? Promise.reject(new Error('offline'))
         : Promise.resolve(
             server
-              ? ({ id: 'server', store: stores.server, log: {} } as unknown as ListPlace)
+              ? ({ id: placeId('server'), store: stores.server, log: {} } as unknown as ListPlace)
               : undefined,
           ),
     loadKey: () => Promise.resolve(key),

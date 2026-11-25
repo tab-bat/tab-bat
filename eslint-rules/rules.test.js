@@ -82,3 +82,65 @@ tester.run('JSON.parse cast', restricted, {
     },
   ],
 });
+
+// Type-aware: the key's type decides.
+const typed = new RuleTester({
+  languageOptions: {
+    parser: ts.parser,
+    parserOptions: {
+      projectService: { allowDefaultProject: ['*.ts'] },
+      tsconfigRootDir: import.meta.dirname,
+    },
+  },
+});
+const head = [
+  'declare const table: Record<string, number>;',
+  'declare const key: string;',
+  "type Id = string & { readonly __brand: 'Id' };",
+  'declare const id: Id;',
+  "declare const known: 'a' | 'b';",
+  'declare const list: number[];',
+  'declare const map: Map<string, number>;',
+  'declare const text: string;',
+  'declare const ok: boolean;',
+  '',
+].join('\n');
+const at = (code) => ({ code: head + code, filename: 'file.ts' });
+const bad = (code) => ({ ...at(code), errors: [{ messageId: 'lookup' }] });
+
+typed.run('no-string-key-lookup', plugin.rules['no-string-key-lookup'], {
+  valid: [
+    // Keys that cannot be any name.
+    at('table[known];'),
+    at("table['a'];"),
+    at('table[id];'),
+    at('table[id] = 1;'),
+    at('list[0];'),
+    at('text[0];'),
+    at('map.get(key);'),
+    at('id in table;'),
+    at('key in Object.prototype;'),
+    at('function f<K extends keyof typeof table & string>(k: K) { return table[k]; }'),
+    // Right behind Object.hasOwn on the same object and key.
+    at('Object.hasOwn(table, key) && table[key];'),
+    at('Object.hasOwn(table, key) ? table[key] : undefined;'),
+    at('if (Object.hasOwn(table, key)) { table[key] = 2; }'),
+    at('if (ok && Object.hasOwn(table, key)) table[key];'),
+    // Not a computed lookup.
+    at('table.key;'),
+  ],
+  invalid: [
+    bad('table[key];'),
+    bad('table[key] = 1;'),
+    bad('key in table;'),
+    bad('table[`x-${key}`];'),
+    bad('declare const either: string | number;\ntable[either];'),
+    // A check of another object or key, or one that does not hold where the lookup is.
+    bad('declare const other: Record<string, number>;\nObject.hasOwn(other, key) && table[key];'),
+    bad('declare const k2: string;\nObject.hasOwn(table, k2) && table[key];'),
+    bad('table[key] && Object.hasOwn(table, key);'),
+    bad('Object.hasOwn(table, key) ? 0 : table[key];'),
+    bad('if (Object.hasOwn(table, key)) {} else { table[key]; }'),
+    bad('Object.hasOwn(table, key) || table[key];'),
+  ],
+});

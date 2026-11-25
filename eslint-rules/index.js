@@ -3,10 +3,11 @@
  * and `server/eslint.config.js`.
  */
 import noSilentCatch from './no-silent-catch.js';
+import noStringKeyLookup from './no-string-key-lookup.js';
 
 export default {
   meta: { name: 'tab-bat' },
-  rules: { 'no-silent-catch': noSilentCatch },
+  rules: { 'no-silent-catch': noSilentCatch, 'no-string-key-lookup': noStringKeyLookup },
 };
 
 /**

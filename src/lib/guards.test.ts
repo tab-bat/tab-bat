@@ -6,13 +6,35 @@ import {
   isSealedBox,
   isSealedContent,
   isSnapshotFile,
+  own,
   parseAs,
   roomEvents,
+  setOwn,
 } from './guards';
 import { applyEvents, emptyState, materialize } from './shared/crdt';
 import { isJoinAnswer, isJoinOffer, isJoinRequest, isJoinReveal } from './sync/join';
 
 const at = (n: number) => `${String(n).padStart(13, '0')}:0000:dev`;
+
+describe('names from outside on plain objects', () => {
+  it('own finds only own properties, never what every object inherits', () => {
+    const table: Record<string, number> = { a: 1 };
+    expect(own(table, 'a')).toBe(1);
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'b']) {
+      expect(own(table, name)).toBeUndefined();
+    }
+  });
+
+  it('setOwn sets a name, and refuses one every object inherits', () => {
+    const table: Record<string, number> = {};
+    expect(setOwn(table, 'a', 1)).toBe(true);
+    for (const name of ['constructor', '__proto__', 'toString']) {
+      expect(setOwn(table, name, 2)).toBe(false);
+    }
+    expect(table).toEqual({ a: 1 });
+    expect(Object.getPrototypeOf(table)).toBe(Object.prototype);
+  });
+});
 
 describe('files read back are checked, not cast', () => {
   it('a sealed box: format, data, and a nonce only as text', () => {

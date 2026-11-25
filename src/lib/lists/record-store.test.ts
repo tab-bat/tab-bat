@@ -14,7 +14,7 @@ import {
 import type { RoomEvent } from '../shared/crdt';
 import { Tree } from '../tree/tree';
 import { ROOT_ID } from '../tree/types';
-import { listId, deviceId } from '../tree/test-tree';
+import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const plain: Seal = {
   seal: async (events: RoomEvent[]) => JSON.stringify(events),
@@ -50,14 +50,14 @@ describe('the sync records of lists', () => {
       'w',
     );
     const record = newListRecord(listId('rs'), deviceId('dev-a'));
-    const places = [{ id: 'folder', log: new FileLog(new MemoryStore()) }];
+    const places = [{ id: placeId('folder'), log: new FileLog(new MemoryStore()) }];
     const clock = clockFor(record);
     const pulled = await pull(record, places, plain, clock);
     const { events } = exchange(record, tree, clock, pulled);
     // One place set up but not there: the pack is kept.
-    await push(record, places, plain, events, ['folder', 'away']);
+    await push(record, places, plain, events, [placeId('folder'), placeId('away')]);
     record.pending = ['t'];
-    record.clearPending = ['old'];
+    record.clearPending = [placeId('old')];
     expect(record.state.size).toBeGreaterThan(0);
     expect(record.known.size).toBeGreaterThan(0);
     expect(record.packs.length).toBe(1);

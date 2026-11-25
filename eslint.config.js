@@ -44,7 +44,8 @@ export default ts.config(
   },
   // With the types: promises not forgotten, switches complete. Only these rules,
   // not all of recommendedTypeChecked: the rest finds nothing here that is a real fault.
-  // And Tab-Bat's own: no silent catch, no `JSON.parse(...) as T` (CONTRIBUTING.md, rules 4, 6).
+  // And Tab-Bat's own: no silent catch, no `JSON.parse(...) as T`, no lookup of a name that may
+  // be any text on a plain object (CONTRIBUTING.md, rules 4, 6).
   {
     files: ['src/**/*.ts', 'src/**/*.svelte'],
     ignores: ['**/*.test.ts'],
@@ -58,6 +59,7 @@ export default ts.config(
     plugins: { 'tab-bat': tabBat },
     rules: {
       'tab-bat/no-silent-catch': 'error',
+      'tab-bat/no-string-key-lookup': 'error',
       'no-restricted-syntax': ['error', JSON_PARSE_CAST],
       '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],

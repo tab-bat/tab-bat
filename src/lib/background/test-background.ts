@@ -32,7 +32,7 @@ import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { createViewMessages } from './view-messages';
-import { deviceId } from '../tree/test-tree';
+import { deviceId, placeId } from '../tree/test-tree';
 
 type Tab = Browser.tabs.Tab;
 
@@ -110,7 +110,7 @@ export class CountedStore extends MemoryStore {
 /** A storage location for the lists' sync, in memory, its writes counted. */
 export function countedPlace(): ListPlace & { store: CountedStore } {
   const store = new CountedStore();
-  return { id: 'folder', store, log: new FileLog(store) };
+  return { id: placeId('folder'), store, log: new FileLog(store) };
 }
 
 /**

@@ -21,7 +21,7 @@ import { Tree } from '../tree/tree';
 import { ROOT_ID, type TabNode, type ListId } from '../tree/types';
 import { inviteCode } from './list-join';
 import { createListSync, type ListPlace } from './list-sync';
-import { listId, deviceId } from '../tree/test-tree';
+import { listId, deviceId, placeId } from '../tree/test-tree';
 
 /** A list id as invitation codes have them. */
 const LIST = listId('11111111-2222-3333-4444-555555555555');
@@ -32,7 +32,7 @@ beforeEach(() => {
   run++;
 });
 
-function placeOn(store: MemoryStore, id = 'folder'): ListPlace {
+function placeOn(store: MemoryStore, id = placeId('folder')): ListPlace {
   return { id, store, log: new FileLog(store) };
 }
 
@@ -224,7 +224,7 @@ describe('a key entered for a private list', () => {
       ),
     );
     await b.keys.addPendingListKey((await generateKey()).key);
-    await b.round([unreadable, placeOn(other, 'other')]);
+    await b.round([unreadable, placeOn(other, placeId('other'))]);
     expect(await b.keys.pendingListKeys()).toHaveLength(1);
     expect(b.log).not.toHaveBeenCalledWith('list-key-wrong', expect.anything());
   });
@@ -590,7 +590,7 @@ describe('a place that fails', () => {
     const bad = refusing((path) => path.startsWith('lists/'));
     const a = device('A', [{ id: LIST, name: 'Holiday' }]);
     withTab(a);
-    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    await a.round([placeOn(good, placeId('good')), placeOn(bad, placeId('bad'))]);
     expect(good.files.has(meta())).toBe(true);
     expect([...good.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
     expect([...bad.files.keys()].some((p) => p.startsWith('lists/'))).toBe(false);
@@ -602,7 +602,7 @@ describe('a place that fails', () => {
     });
     // Writing again next round: noted no longer.
     bad.put = MemoryStore.prototype.put.bind(bad);
-    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    await a.round([placeOn(good, placeId('good')), placeOn(bad, placeId('bad'))]);
     expect(a.sync.placeErrors().size).toBe(0);
     expect([...bad.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
   });
@@ -617,9 +617,9 @@ describe('a place that fails', () => {
     const bad = refusing((path) => path.startsWith('lists/'));
     const a = device('A', [{ id: LIST, name: 'Holiday' }]);
     withTab(a);
-    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    await a.round([placeOn(good, placeId('good')), placeOn(bad, placeId('bad'))]);
     bad.put = MemoryStore.prototype.put.bind(bad);
-    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    await a.round([placeOn(good, placeId('good')), placeOn(bad, placeId('bad'))]);
     expect([...bad.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
     expect(bad.files.has(meta())).toBe(true);
   });
@@ -629,11 +629,11 @@ describe('a place that fails', () => {
     const two = new MemoryStore();
     const a = device('A', [{ id: LIST, name: 'Holiday' }]);
     withTab(a);
-    await a.round([placeOn(one, 'one')]);
-    await a.round([placeOn(one, 'one'), placeOn(two, 'two')]);
+    await a.round([placeOn(one, placeId('one'))]);
+    await a.round([placeOn(one, placeId('one')), placeOn(two, placeId('two'))]);
     expect([...two.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
     const b = device('B');
-    await b.round([placeOn(two, 'two')]);
+    await b.round([placeOn(two, placeId('two'))]);
     expect(b.lists().map((l) => l.id)).toEqual([LIST]);
   });
 
@@ -647,7 +647,7 @@ describe('a place that fails', () => {
     const bad = refusing((path) => path.endsWith('/meta.json'));
     const a = device('A', [{ id: LIST, name: 'Holiday' }]);
     withTab(a);
-    await a.round([placeOn(good, 'good'), placeOn(bad, 'bad')]);
+    await a.round([placeOn(good, placeId('good')), placeOn(bad, placeId('bad'))]);
     expect(bad.files.has(meta())).toBe(false);
     expect(a.log).toHaveBeenCalledWith('list-place-error', expect.anything());
     expect(a.sync.placeErrors().get('bad')).toBe('507 Insufficient Storage');
@@ -733,7 +733,7 @@ describe('snapshots', () => {
   async function withOldDevice() {
     const one = new MemoryStore();
     const two = new MemoryStore();
-    const places = [placeOn(one, 'one'), placeOn(two, 'two')];
+    const places = [placeOn(one, placeId('one')), placeOn(two, placeId('two'))];
     const a = device('A', [{ id: LIST, name: 'Holiday' }]);
     withTab(a);
     const b = device('B');

@@ -24,7 +24,7 @@ import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
-import { listId, deviceId } from '../tree/test-tree';
+import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const SECRET = listId('list-secret');
 let run = 0;
@@ -529,7 +529,7 @@ describe('lists controller: leaving a list during a sync round', () => {
     const log = new FileLog(files);
     let whileReading: (() => void) | undefined;
     const place: ListPlace = {
-      id: 'folder',
+      id: placeId('folder'),
       store: files,
       log: {
         read: async (listId, cursor) => {
@@ -928,7 +928,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
     await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
     const files = new MemoryStore();
     const log = new FileLog(files);
-    const place: ListPlace = { id: 'folder', store: files, log };
+    const place: ListPlace = { id: placeId('folder'), store: files, log };
     // Wired as the background wires it.
     const listSync = createListSync({
       inQueue: (step) => t.commit.inQueue(step),
@@ -1057,7 +1057,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
   function listSyncOf(t: Awaited<ReturnType<typeof setup>>, lists: () => ListInfo[]) {
     const files = new MemoryStore();
     const log = new FileLog(files);
-    const place: ListPlace = { id: 'folder', store: files, log };
+    const place: ListPlace = { id: placeId('folder'), store: files, log };
     const listSync = createListSync({
       inQueue: (step) => t.commit.inQueue(step),
       inQueueSaved: (step) => t.commit.inQueueSaved(step),
