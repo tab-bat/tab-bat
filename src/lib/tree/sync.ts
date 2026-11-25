@@ -172,6 +172,31 @@ export const UNLIMITED_ARCHIVE = -1;
 export const DEFAULT_ARCHIVE_SIZE = 20;
 
 /**
+ * What undo puts back for a node, from its version before the step, right after it and now:
+ * the fields the step changed as they were before it, every other field as it is now. A node
+ * the step made or removed, or one gone since, gets its whole earlier version (or none).
+ */
+export function fieldsUndone(
+  before: TreeNode | null,
+  after: TreeNode | null,
+  now: TreeNode | undefined,
+): TreeNode | null {
+  if (before === null || after === null || now === undefined || now.type !== before.type) {
+    return before;
+  }
+  const next = new Map(Object.entries(now));
+  const fields = new Map(Object.entries(before));
+  const then = new Map(Object.entries(after));
+  for (const key of new Set([...fields.keys(), ...then.keys()])) {
+    const value = fields.get(key);
+    if (JSON.stringify(value) === JSON.stringify(then.get(key))) continue;
+    if (value === undefined) next.delete(key);
+    else next.set(key, value);
+  }
+  return Object.fromEntries(next) as unknown as TreeNode;
+}
+
+/**
  * An earlier version of a node with what the browser has of it now, if it is the same open
  * tab: undo takes back what the user changed, never where the tab went since (its address,
  * title, icon, pinned, in front). With the old address, the next reconcile took it for
@@ -317,13 +342,27 @@ export class TreeSync {
    * each node was in right after the step: an entry whose list changed since, by something
    * that was not this step (a list taken over the open windows, the confirmed move), stays
    * in the list it is in now; undo changes an entry's list only to take back the step's own
-   * move.
+   * move. `after.nodes`: each node right after the step: of a node still there, only the
+   * fields the step changed go back, so that what changed since (from another device, from
+   * the browser) stays.
    */
   undo(
     previous: Map<NodeId, TreeNode | null>,
     lists: ReadonlyMap<NodeId, ListId> = new Map(),
-    listsAfter: ReadonlyMap<NodeId, ListId> = new Map(),
+    after: {
+      lists?: ReadonlyMap<NodeId, ListId>;
+      nodes?: ReadonlyMap<NodeId, TreeNode | null>;
+    } = {},
   ): void {
+    const listsAfter = after.lists ?? new Map<NodeId, ListId>();
+    previous = new Map(
+      [...previous].map(([id, before]) => [
+        id,
+        after.nodes?.has(id)
+          ? fieldsUndone(before, after.nodes.get(id) ?? null, this.tree.get(id))
+          : before,
+      ]),
+    );
     /** The browser id a node is linked to, as `tab:12`, or undefined. */
     const browserKey = (node: TreeNode | null | undefined): string | undefined => {
       if (node?.type === 'tab' && node.chromeTabId !== null) return `tab:${node.chromeTabId}`;

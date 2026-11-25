@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { TreeSync, UNLIMITED_ARCHIVE, type BrowserTab, type BrowserWindow } from './sync';
+import {
+  fieldsUndone,
+  TreeSync,
+  UNLIMITED_ARCHIVE,
+  type BrowserTab,
+  type BrowserWindow,
+} from './sync';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
 import { ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
@@ -1168,6 +1174,28 @@ describe('TreeSync', () => {
       ]);
     });
 
+    it('puts back only the fields the step changed', () => {
+      const before = {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        parentId: ROOT_ID,
+        children: [],
+      } as WindowNode;
+      const after = { ...before, name: 'Named' };
+      const now = { ...after, note: 'from elsewhere', children: ['t'] };
+      expect(fieldsUndone(before, after, now)).toEqual({
+        ...before,
+        note: 'from elsewhere',
+        children: ['t'],
+      });
+      // Made or removed by the step, or gone since: the earlier version as it is.
+      expect(fieldsUndone(null, after, now)).toBeNull();
+      expect(fieldsUndone(before, null, now)).toBe(before);
+      expect(fieldsUndone(before, after, undefined)).toBe(before);
+    });
+
     /** A step on a saved window of `main`, then its list changed by something else. */
     const movedSince = (to: ListId) => {
       const sync = newSync();
@@ -1200,7 +1228,7 @@ describe('TreeSync', () => {
     it('keeps an entry in the list something else moved it to since the step', () => {
       for (const to of [listId('private'), listId('work')]) {
         const { sync, step, after } = movedSince(to);
-        sync.undo(step.previous, step.lists, after);
+        sync.undo(step.previous, step.lists, { lists: after });
         const w = sync.tree.require('w') as WindowNode;
         expect([w.name, w.listId]).toEqual([undefined, to]);
       }
@@ -1217,7 +1245,7 @@ describe('TreeSync', () => {
       sync.tree.takeChanges();
       sync.tree.update('w', { listId: work });
       const step = sync.tree.takeChanges();
-      sync.undo(step.previous, step.lists, new Map([['w', work]]));
+      sync.undo(step.previous, step.lists, { lists: new Map([['w', work]]) });
       expect((sync.tree.require('w') as WindowNode).listId).toBe(main);
     });
 
@@ -1230,7 +1258,7 @@ describe('TreeSync', () => {
       const after = new Map([['w', main] as const]);
       sync.tree.update('w', { listId: listId('work') });
       sync.tree.takeChanges();
-      sync.undo(step.previous, step.lists, after);
+      sync.undo(step.previous, step.lists, { lists: after });
       expect(sync.tree.require('t').parentId).not.toBe('w');
       expect(listOfNode(sync, 't')).toBe(main);
       expect((sync.tree.require('w') as WindowNode).listId).toBe(listId('work'));

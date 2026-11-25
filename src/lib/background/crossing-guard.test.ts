@@ -198,6 +198,33 @@ describe('undo keeps an entry in the list it is in now', () => {
   });
 });
 
+describe('undo and redo take back only what the step changed', () => {
+  it('a note that came from elsewhere meanwhile stays, through undo and redo', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await t.fromView({ type: 'rename', nodeId: 'w', name: 'Renamed' });
+    // As a sync round brings it: no step.
+    t.commit.enqueue(() => void t.state.sync.tree.update('w-tab', { note: 'from elsewhere' }));
+    t.commit.enqueue(() => void t.state.sync.tree.update('w', { note: 'window note' }));
+    await t.settle();
+    await t.fromView({ type: 'undo' });
+    const node = () => t.state.sync.tree.require('w');
+    expect(node().type === 'window' && [node().name, node().note]).toEqual([
+      undefined,
+      'window note',
+    ]);
+    t.commit.enqueue(() => void t.state.sync.tree.update('w', { note: 'changed again' }));
+    await t.settle();
+    await t.fromView({ type: 'redo' });
+    expect(node().type === 'window' && [node().name, node().note]).toEqual([
+      'Renamed',
+      'changed again',
+    ]);
+    const tab = t.state.sync.tree.require('w-tab');
+    expect(tab.type === 'tab' && tab.note).toBe('from elsewhere');
+  });
+});
+
 describe('every other change that would cross is put back', () => {
   it("a change of an entry's list from elsewhere (as the sync makes it)", async () => {
     const t = await testBackground({ lists: LISTS });

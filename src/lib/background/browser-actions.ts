@@ -802,7 +802,10 @@ export function createBrowserActions(bg: Background) {
     });
     // A step that crossed between private and normal with leave may cross back; no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
-    state.sync.undo(step.previous, step.lists, step.listsAfter);
+    state.sync.undo(step.previous, step.lists, {
+      lists: step.listsAfter,
+      nodes: step.nodesAfter,
+    });
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
     // Groups as they were: the browser follows the tree before the tree follows the browser.

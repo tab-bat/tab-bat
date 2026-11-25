@@ -39,6 +39,11 @@ export interface UndoStep extends Undoable {
    * something else since, and stays where it is.
    */
   listsAfter: ReadonlyMap<NodeId, ListId>;
+  /**
+   * Each node right after the step (null: removed by it): undo takes back only the fields
+   * the step changed, and keeps what changed since (sync, the browser).
+   */
+  nodesAfter: ReadonlyMap<NodeId, TreeNode | null>;
   /** The step moved entries between private and normal with leave: taking it back may too. */
   crossing?: CrossingPath;
 }
@@ -478,6 +483,10 @@ export class Commit {
             sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
           ),
         ),
+        nodesAfter: new Map<NodeId, TreeNode | null>([
+          ...changes.deletes.map((id) => [id, null] as const),
+          ...changes.upserts.map((node) => [node.id, node] as const),
+        ]),
         ...(crossing ? { crossing } : {}),
       });
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();
