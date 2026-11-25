@@ -705,9 +705,20 @@ export class TreeSync {
       .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
     for (const tab of this.tree.descendantsOf(openId)) {
       if (tab.type !== 'tab' || tab.chromeTabId === null) continue;
-      const index = unused.findIndex((n) => n.url === tab.url);
+      // Not a twin whose note is another one: both notes stay, each with its entry.
+      const index = unused.findIndex(
+        (n) => n.url === tab.url && (!n.note || !tab.note || n.note === tab.note),
+      );
       if (index === -1) continue;
       const target = unused.splice(index, 1)[0]!;
+      // What the user put on the open tab and the saved one lacks goes along.
+      const marks: Partial<TabNode> = {};
+      if (!target.note && tab.note) marks.note = tab.note;
+      if (target.favoriteAt === undefined && tab.favoriteAt !== undefined) {
+        marks.favoriteAt = tab.favoriteAt;
+      }
+      if (target.keptAt === undefined && tab.keptAt !== undefined) marks.keptAt = tab.keptAt;
+      if (Object.keys(marks).length > 0) this.tree.update<TabNode>(target.id, marks);
       const browserTab: BrowserTab = {
         id: tab.chromeTabId,
         windowId: chromeWindowId,
