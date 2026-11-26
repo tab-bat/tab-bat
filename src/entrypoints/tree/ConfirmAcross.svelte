@@ -13,12 +13,16 @@
   let { client }: { client: Pick<TreeClient, 'confirmAcross'> } = $props();
 
   let dialog = $state<HTMLDialogElement>();
+  let cancelButton = $state<HTMLButtonElement>();
   let noAsk = $state(false);
 
   $effect(() => {
     if (client.confirmAcross && dialog && !dialog.open) {
       noAsk = false;
       dialog.showModal();
+      // On "Cancel", not on the yes: a key still held or repeated from the press that opened
+      // this question (Enter placing entries) must not answer it. Yes needs a move of the focus.
+      queueMicrotask(() => cancelButton?.focus());
     }
   });
 
@@ -64,10 +68,10 @@
       {t.dialogs.acrossNoAsk}
     </label>
     <div class="actions">
-      <button class="btn" type="button" onclick={() => answer(false)}>{t.common.cancel}</button>
-      <!-- The dialog opens on its answer: nothing is lost. -->
-      <!-- svelte-ignore a11y_autofocus -->
-      <button type="button" class="btn btn-primary" autofocus onclick={() => answer(true)}
+      <button class="btn" type="button" bind:this={cancelButton} onclick={() => answer(false)}
+        >{t.common.cancel}</button
+      >
+      <button type="button" class="btn btn-primary" onclick={() => answer(true)}
         >{ask.reload
           ? t.dialogs.acrossButton
           : ask.keptNowhere

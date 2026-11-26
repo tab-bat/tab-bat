@@ -312,7 +312,7 @@
       : list.private
         ? t.options.listNewKey
         : t.options.listMakePrivate;
-    if (!(await confirmAction({ title: label(list), text: question, action }))) return;
+    if (!(await confirmAction({ title: label(list), text: question, action, danger: !on }))) return;
     try {
       const code = await ask<string | undefined>({
         type: 'lists-private',

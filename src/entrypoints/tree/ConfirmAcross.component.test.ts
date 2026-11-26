@@ -4,6 +4,7 @@
  * it switches off.
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { privateLeaveNoAskSetting, privateMoveNoAskSetting } from '@/lib/settings';
@@ -41,6 +42,21 @@ async function noAsk() {
 
 describe('the question before a move between private and normal', () => {
   beforeEach(() => fakeBrowser.reset());
+
+  it.each([
+    ['into private windows', { toPrivate: true, reload: true }],
+    ['kept nowhere', { keptNowhere: true }],
+    ['out of a private list', { leaving: ['Vault'] }],
+    ['out of the private windows', { leavingPrivateWindows: true }],
+  ])('%s: opens on Cancel, so a held or repeated Enter does not answer yes', async (_, fields) => {
+    const { ask, run } = question(fields);
+    show(ask);
+    await tick();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+    // What the browser does with Enter on the focused button: a click.
+    await fireEvent.click(document.activeElement as HTMLElement);
+    expect(run).not.toHaveBeenCalled();
+  });
 
   it('into private windows: says the tabs reload; "do not ask again" ends only that question', async () => {
     const { ask, run } = question({ toPrivate: true, reload: true, ephemeral: true });
