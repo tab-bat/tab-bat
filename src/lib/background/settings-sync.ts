@@ -11,12 +11,14 @@ import { openText, sealText, SyncError } from '../sync/format';
 import { checkPortable } from '../portable-values';
 import { isRecord, own } from '../guards';
 import type { SyncStore } from '../sync/store';
+import { effectivePortableSettings } from '../settings';
 import {
   PORTABLE_GROUP_IDS,
   isPortableKey,
   portableKeys,
   reconcileSettings,
   syncedKey,
+  takenUnasked,
   withNewer,
   type PortableGroup,
   type PortableKey,
@@ -83,7 +85,8 @@ export async function syncSettingsFile(
   const local = await browser.storage.local.get(keys);
   const times = { ...(await settingsTimes.getValue()) };
   const { toLocal, toSync } = reconcileSettings(keys, local, times, remote);
-  await applyIncomingSettings(toLocal);
+  // What a settings file would be shown with a warning for is not taken in unasked.
+  await applyIncomingSettings(takenUnasked(await effectivePortableSettings(), toLocal));
   if (Object.keys(toSync).length === 0) return;
   // Read again right before writing: what another device wrote meanwhile stays, and a
   // setting changed there later than here is not written over.

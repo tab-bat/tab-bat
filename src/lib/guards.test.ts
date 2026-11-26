@@ -197,15 +197,17 @@ describe('data from outside is checked', () => {
       updatedAt: 2,
     });
     expect(parseAs('not json', isListMeta)).toBeUndefined();
-    expect(isJoinRequest({ id: 'r', commit: 'c', name: 'n', browser: 'b', createdAt: 1 })).toBe(
-      true,
-    );
-    expect(isJoinRequest({ id: 'r', commit: 5, name: 'n', browser: 'b', createdAt: 1 })).toBe(
-      false,
-    );
-    expect(isJoinOffer({ pub: 'p', name: 'n', createdAt: 1 })).toBe(true);
-    expect(isJoinOffer({ pub: 'p', name: 'n' })).toBe(false);
+    const commit = 'c'.repeat(64);
+    const pub = `${'p'.repeat(87)}=`;
+    const request = { id: 'r', commit, name: 'n', browser: 'b', createdAt: 1 };
+    expect(isJoinRequest(request)).toBe(true);
+    expect(isJoinRequest({ ...request, commit: 5 })).toBe(false);
+    expect(isJoinRequest({ ...request, commit: 'c' })).toBe(false);
+    expect(isJoinOffer({ pub, name: 'n', createdAt: 1 })).toBe(true);
+    expect(isJoinOffer({ pub, name: 'n' })).toBe(false);
+    expect(isJoinOffer({ pub: 'p', name: 'n', createdAt: 1 })).toBe(false);
     expect(isJoinReveal({ pub: {} })).toBe(false);
-    expect(isJoinAnswer({ iv: 'i', data: 'd' })).toBe(true);
+    expect(isJoinAnswer({ iv: 'i'.repeat(16), data: 'd' })).toBe(true);
+    expect(isJoinAnswer({ iv: 'i', data: 'd' })).toBe(false);
   });
 });

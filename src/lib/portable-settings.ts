@@ -112,7 +112,8 @@ export function settingsChanges(
 
 /**
  * What taking over a change does that the user should see before: `loses` throws something
- * away (a smaller archive cuts it, fewer backups delete the oldest); `asks-less` drops a
+ * away (fewer backups delete the oldest; the size of the archive belongs to each list and
+ * does not travel); `asks-less` drops a
  * question (private windows go without "keep its tabs?", many tabs open without asking);
  * `cleans-up-sooner` suggests deleting saved tabs where it did not, or younger ones;
  * `reads-pages` starts keeping the text of pages for the search. Settings come from files,
@@ -126,9 +127,6 @@ export function changeWarning(key: string, from: unknown, to: unknown): ChangeWa
     return to === 'discard' && from !== 'discard' ? 'asks-less' : undefined;
   if (key === 'searchPageText') return to === true && from !== true ? 'reads-pages' : undefined;
   if (typeof from !== 'number' || typeof to !== 'number') return undefined;
-  // Unlimited (-1) counts as more than any number.
-  const size = (value: number) => (value < 0 ? Infinity : value);
-  if (key === 'archiveSize') return size(to) < size(from) ? 'loses' : undefined;
   if (key === 'backupsKept') return to < from ? 'loses' : undefined;
   // 0: never asks.
   if (key === 'openWarningTabs') return to === 0 && from !== 0 ? 'asks-less' : undefined;
@@ -138,6 +136,26 @@ export function changeWarning(key: string, from: unknown, to: unknown): ChangeWa
   }
   if (key === 'cleanupAge') return to < from ? 'cleans-up-sooner' : undefined;
   return undefined;
+}
+
+/**
+ * Of the settings a storage location brings, those this device takes in by itself: all but
+ * the changes a settings file would be shown with a warning for. Nobody is there to see a
+ * warning when a sync round runs, and whoever holds the storage key (or a device of one's own
+ * set up otherwise on purpose) could so drop a question here or have something deleted. Such
+ * a setting stays as it is on this device until it is changed here; changes in the other
+ * direction (asking again, keeping more) are taken as every other setting. `effective`: the
+ * values in effect here (set or default).
+ */
+export function takenUnasked<T extends { v: unknown }>(
+  effective: Record<string, unknown>,
+  incoming: Record<string, T>,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(incoming).filter(
+      ([key, entry]) => changeWarning(key, own(effective, key), entry.v) === undefined,
+    ),
+  );
 }
 
 // --- Files and setup codes ----------------------------------------------------------------

@@ -54,6 +54,62 @@ describe('reading the server', () => {
     const read = await new ServerLog(server).read(listId('l'), {});
     expect(read.cursor).toEqual({ '@pos': 1, a: 1 });
   });
+
+  /** A server that hands out `total` events, two per page. */
+  function inPages(total: number, data = 'x') {
+    const asked: number[] = [];
+    const server = {
+      events: (_room: string, after: number) => {
+        asked.push(after);
+        const events = [after + 1, after + 2]
+          .filter((pos) => pos <= total)
+          .map((pos) => ({ pos, member: deviceId('a'), seq: pos, data }));
+        return Promise.resolve({ events, last: total, db: 'one' });
+      },
+    } as unknown as ServerEvents;
+    return { server, asked };
+  }
+
+  it('one read ends after a number of packs; the next goes on from there, nothing left out', async () => {
+    const { server, asked } = inPages(11);
+    const log = new ServerLog(server, { packs: 4, chars: 1_000 });
+    const first = await log.read(listId('l'), {});
+    expect(first.packs.map((pack) => pack.seq)).toEqual([1, 2, 3, 4]);
+    // The cursor claims what was handed on, not what the server says it has.
+    expect(first.cursor).toMatchObject({ '@pos': 4, a: 4 });
+    expect(asked).toEqual([0, 2]);
+    const second = await log.read(listId('l'), first.cursor);
+    const third = await log.read(listId('l'), second.cursor);
+    expect([...second.packs, ...third.packs].map((pack) => pack.seq)).toEqual([
+      5, 6, 7, 8, 9, 10, 11,
+    ]);
+    expect(third.cursor).toMatchObject({ '@pos': 11, a: 11 });
+    expect((await log.read(listId('l'), third.cursor)).packs).toEqual([]);
+  });
+
+  it('one read ends after a number of characters as well', async () => {
+    const { server } = inPages(11, 'x'.repeat(100));
+    const read = await new ServerLog(server, { packs: 1_000, chars: 250 }).read(listId('l'), {});
+    expect(read.packs).toHaveLength(4);
+    expect(read.cursor['@pos']).toBe(4);
+  });
+
+  it('a server whose positions rise without an end does not hold a read for ever', async () => {
+    let asked = 0;
+    const server = {
+      events: (_room: string, after: number) => {
+        asked++;
+        const events = [{ pos: after + 1, member: deviceId('a'), seq: after + 1, data: 'x' }];
+        return Promise.resolve({ events, last: after + 100 });
+      },
+    } as unknown as ServerEvents;
+    const read = await new ServerLog(server, { packs: 50, chars: 1_000_000 }).read(listId('l'), {});
+    expect(read.packs).toHaveLength(50);
+    expect(asked).toBe(50);
+    // With the bounds as they are: a whole log of an ordinary size in one read.
+    const whole = await new ServerLog(inPages(500).server).read(listId('l'), {});
+    expect(whole.packs).toHaveLength(500);
+  });
 });
 
 describe('packs sent to the server', () => {

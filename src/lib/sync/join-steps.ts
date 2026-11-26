@@ -18,6 +18,7 @@ import {
   JOIN_OLDER,
   JOIN_SEAL,
   joinExpired,
+  joinName,
   newJoinKeys,
   publicKeyText,
   revealMatches,
@@ -53,8 +54,8 @@ export async function newRequest(
   const request: JoinRequest = {
     id: crypto.randomUUID(),
     commit: await commitTo(ownPub),
-    name: self.name,
-    browser: self.browser,
+    name: joinName(self.name),
+    browser: joinName(self.browser),
     createdAt: now,
     seal: JOIN_SEAL,
   };
@@ -147,9 +148,8 @@ export async function readRequest(
   // Not read now: neither there nor gone; the caller keeps what it knows of it.
   if (text === UNKNOWN) return UNKNOWN;
   const request = parse(text, isJoinRequest);
-  if (typeof request?.commit !== 'string' || typeof request.createdAt !== 'number') {
-    return undefined;
-  }
+  // The folder is named by the request's id: one that names another join is not this one's.
+  if (!request || request.id !== path.slice(path.lastIndexOf('/') + 1)) return undefined;
   if (joinExpired(request, now)) return 'expired';
   // ignore: unknown whether it was answered: the request is shown; answering again is harmless.
   if (await store.stat(`${path}/answer.json`).catch(() => undefined)) return undefined;
@@ -167,7 +167,7 @@ export async function putOffer(
   name: string,
   now: number,
 ): Promise<void> {
-  const offer: JoinOffer = { pub: await publicKeyText(keys), name, createdAt: now };
+  const offer: JoinOffer = { pub: await publicKeyText(keys), name: joinName(name), createdAt: now };
   const { put, failure } = await whereRequestIs(stores, path, (store) =>
     store.put(`${path}/offer.json`, JSON.stringify(offer)),
   );

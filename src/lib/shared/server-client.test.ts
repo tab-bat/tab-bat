@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPackNumber } from '../guards';
-import { parseHealth, ServerError, TabBatServer } from './server-client';
+import { MAX_DOWNLOAD_BYTES } from '../limits';
+import { isEntryName } from '../sync/store';
+import { HOSTILE } from '../test/hostile';
+import { pageLimit, parseHealth, ServerError, TabBatServer } from './server-client';
 import { deviceId } from '../tree/test-tree';
 
 const answer = (body: unknown) =>
@@ -61,6 +66,103 @@ describe('what the server says is checked', () => {
       await expect(server.postEvents('r', deviceId('m'), []), JSON.stringify(body)).rejects.toThrow(
         ServerError,
       );
+    }
+  });
+
+  it('names in a listing are checked as for every kind of place', async () => {
+    const names = HOSTILE.map((hostile) => hostile.value).filter(
+      (value): value is string => typeof value === 'string' && value.length < 1_000,
+    );
+    answer({ entries: names.map((name) => ({ name, folder: true })) });
+    const listed = (await server.list('lists')).map((entry) => entry.name);
+    expect(listed).toEqual(names.filter(isEntryName));
+    for (const bad of ['..', '.', '../x', 'a/b', 'a\\b', 'a\u0000b', '']) {
+      expect(names, JSON.stringify(bad)).toContain(bad);
+      expect(listed, JSON.stringify(bad)).not.toContain(bad);
+    }
+    expect(listed).toContain('__proto__');
+  });
+});
+
+describe('no answer of the server is read without a bound', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const MIB = 1024 * 1024;
+  /** Every answer says it is `size` bytes long; health answers as usual. */
+  const announce = (size: number, health: unknown = {}) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/v1/health')
+          ? new Response(JSON.stringify(health))
+          : new Response('{"entries":[],"events":[],"last":1,"seq":1}', {
+              headers: { 'Content-Length': String(size) },
+            }),
+      ),
+    );
+  /** Every answer is valid JSON of more than `size` bytes, without saying so first. */
+  const send = (size: number) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(`{"last":1,"seq":1,"pad":"${'x'.repeat(size)}"}`)),
+    );
+  const fresh = () => new TabBatServer('https://example.test', 'token');
+
+  it('a short answer above a megabyte is refused: a position, a number', async () => {
+    send(MIB);
+    await expect(fresh().postEvents('r', deviceId('m'), [])).rejects.toThrow('damaged');
+    await expect(fresh().lastSeq('r', deviceId('m'))).rejects.toThrow('damaged');
+    announce(MIB + 1);
+    await expect(fresh().postEvents('r', deviceId('m'), [])).rejects.toThrow('damaged');
+    await expect(fresh().lastSeq('r', deviceId('m'))).rejects.toThrow('damaged');
+    announce(MIB);
+    expect(await fresh().postEvents('r', deviceId('m'), [])).toBe(1);
+    expect(await fresh().lastSeq('r', deviceId('m'))).toBe(1);
+  });
+
+  it('a health answer above a megabyte counts as none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(`{"features":["limits"],"pad":"${'x'.repeat(MIB)}"}`)),
+    );
+    expect(await fresh().features()).toEqual([]);
+  });
+
+  it('a listing and a page of events above what a file may be are refused', async () => {
+    announce(MAX_DOWNLOAD_BYTES + 1);
+    await expect(fresh().list('lists')).rejects.toThrow('damaged');
+    await expect(fresh().events('r', 0)).rejects.toThrow('damaged');
+    announce(MAX_DOWNLOAD_BYTES);
+    expect(await fresh().list('lists')).toEqual([]);
+    expect(await fresh().events('r', 0)).toEqual({ events: [], last: 1 });
+  });
+
+  it('a page of events may be as large as the server says its pages get, with an end', async () => {
+    expect(pageLimit(undefined)).toBe(MAX_DOWNLOAD_BYTES);
+    expect(pageLimit(8 * MIB)).toBe(MAX_DOWNLOAD_BYTES);
+    expect(pageLimit(64 * MIB)).toBe(256 * MIB);
+    expect(pageLimit(2 ** 31)).toBe(512 * MIB);
+    // A server set up for requests of 64 MB: its pages are read, up to four times that.
+    const health = { version: 1, limits: { body: 64 * MIB } };
+    announce(256 * MIB, health);
+    expect(await fresh().events('r', 0)).toEqual({ events: [], last: 1 });
+    announce(256 * MIB + 1, health);
+    await expect(fresh().events('r', 0)).rejects.toThrow('damaged');
+    // Without a health answer the bound is the one for a file.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/v1/health')
+          ? new Response('no', { status: 500 })
+          : new Response('{"events":[],"last":2}'),
+      ),
+    );
+    expect(await fresh().events('r', 0)).toEqual({ events: [], last: 2 });
+  });
+
+  it('the clients of the places read answers only through the bounded readers', () => {
+    for (const file of ['shared/server-client.ts', 'sync/webdav.ts']) {
+      const source = readFileSync(join(import.meta.dirname, '..', file), 'utf8');
+      expect(source, file).not.toMatch(/\.(json|text|arrayBuffer|blob|bytes)\(\)/);
     }
   });
 });

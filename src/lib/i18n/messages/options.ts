@@ -356,7 +356,7 @@ export default defineMessages({
       'Through Tab-Bat’s sync (WebDAV, folder, Tab-Bat server; also between Chrome and Firefox)',
     transferSyncGroups: 'These parts of the settings:',
     transferSyncIntro:
-      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. They are encrypted with Tab-Bat’s key; passwords and keys never go along.',
+      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. A change that drops a question, deletes sooner or more, or keeps the text of pages is not taken over by itself: set it on each device. They are encrypted with Tab-Bat’s key; passwords and keys never go along.',
     transferOut: 'As a file or setup code',
     transferOutIntro:
       'All settings, as a file or as one line of text to paste on the other device.',
@@ -975,7 +975,7 @@ export default defineMessages({
       'Über den Abgleich von Tab-Bat (WebDAV, Ordner, Tab-Bat-Server; auch zwischen Chrome und Firefox)',
     transferSyncGroups: 'Diese Bereiche:',
     transferSyncIntro:
-      'Die gewählten Einstellungen gehen zu deinen anderen Installationen, die denselben Speicherort nutzen; pro Einstellung gewinnt die zuletzt geänderte. Sie sind mit dem Schlüssel von Tab-Bat verschlüsselt; Passwörter und Schlüssel gehen nie mit.',
+      'Die gewählten Einstellungen gehen zu deinen anderen Installationen, die denselben Speicherort nutzen; pro Einstellung gewinnt die zuletzt geänderte. Eine Änderung, die eine Nachfrage abschaltet, früher oder mehr löscht oder den Text von Seiten speichert, wird nicht von selbst übernommen: Stelle sie auf jedem Gerät ein. Sie sind mit dem Schlüssel von Tab-Bat verschlüsselt; Passwörter und Schlüssel gehen nie mit.',
     transferOut: 'Als Datei oder Einrichtungscode',
     transferOutIntro:
       'Alle Einstellungen, als Datei oder als eine Zeile Text, die du auf dem anderen Gerät einfügst.',

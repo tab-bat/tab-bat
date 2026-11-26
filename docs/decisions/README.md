@@ -82,3 +82,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0090 | [The virtual list keeps its height while the scrollbar is dragged](0090-the-virtual-list-keeps-its-height-while-the-scrollbar-is-dragged.md)                            |
 | 0106 | [A backup of the server is put back by a command, as a new database](0106-a-server-backup-is-put-back-by-a-command.md)                                                  |
 | 0107 | [The publish check for contributions: no terms without the secret, the address a warning, nothing that matched in the log](0107-the-publish-check-for-contributions.md) |
+| 0108 | [Settings from a storage location that would need a look are not taken in unasked](0108-settings-from-a-storage-location-that-need-a-look-stay.md)                      |
