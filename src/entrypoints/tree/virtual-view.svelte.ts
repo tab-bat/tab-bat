@@ -31,6 +31,8 @@ export class VirtualView<R extends { key: string }> {
   #measured = $state(0);
   /** The part of the list drawn (the view with the margin), in the list's own heights. */
   #view = $state({ top: 0, bottom: 2 * OVERSCAN + 1000 });
+  /** While the scrollbar is dragged: the list's height then, which it keeps until the end. */
+  #held = $state<number | undefined>();
   #pending = false;
   #widen: ReturnType<typeof setTimeout> | undefined;
   #width: number | undefined;
@@ -69,7 +71,7 @@ export class VirtualView<R extends { key: string }> {
   /** What goes into the page: the rows near the view, those `kept`, gaps for the others. */
   items(kept: Iterable<number>): VirtualItem[] {
     const rows = this.#rows();
-    return virtualItems(this.starts, this.range, kept, (index) => rows[index]!.key);
+    return virtualItems(this.starts, this.range, kept, (index) => rows[index]!.key, this.#held);
   }
 
   /** Measures a drawn row: its height is kept for when it is out of the page again. */
@@ -88,18 +90,48 @@ export class VirtualView<R extends { key: string }> {
     return list && start !== undefined ? list.getBoundingClientRect().top + start : undefined;
   }
 
-  /** Follows the view (scrolling, the window's size) until the returned function is called. */
+  /**
+   * Follows the view (scrolling, the window's size) until the returned function is called,
+   * and keeps the list's height while the page's scrollbar is dragged.
+   */
   start(): () => void {
     const update = () => this.update();
     update();
+    const hold = (event: PointerEvent) => this.#hold(event);
+    const release = () => {
+      if (this.#held !== undefined) this.#held = undefined;
+    };
+    // Also a release the page did not see: the wheel, a key, the window losing the focus
+    // (listened to on the window itself: an element's blur may come while rows are drawn).
+    const ends = ['pointerup', 'pointercancel', 'wheel', 'keydown'] as const;
     window.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
+    window.addEventListener('pointerdown', hold, { capture: true, passive: true });
+    for (const type of ends)
+      window.addEventListener(type, release, { capture: true, passive: true });
+    window.addEventListener('blur', release);
     return () => {
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
+      window.removeEventListener('pointerdown', hold, { capture: true });
+      for (const type of ends) window.removeEventListener(type, release, { capture: true });
+      window.removeEventListener('blur', release);
       clearTimeout(this.#widen);
       this.#observer.disconnect();
     };
+  }
+
+  /**
+   * A press on the page's scrollbar (right of the page's content): the list keeps its height until the button is let go. Chrome drags the thumb by
+   * the pointer's steps, and a page that changed its height in between (a row measured
+   * taller than its estimate, anywhere) moved the thumb away from the pointer: the more
+   * rows were measured on the way, the further it fell behind. Rows go on being measured
+   * and placed; the gap at the end of the list makes up for them until the release.
+   */
+  #hold(event: PointerEvent): void {
+    const onScrollbar = event.button === 0 && event.clientX >= document.documentElement.clientWidth;
+    const held = onScrollbar ? this.starts[this.starts.length - 1] : undefined;
+    if (held !== this.#held) this.#held = held;
   }
 
   /** Looks where the view is now, in the next frame. */

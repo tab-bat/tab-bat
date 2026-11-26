@@ -233,6 +233,42 @@ describe('heights and what is drawn', () => {
     });
   });
 
+  it('while the scrollbar is dragged, keeps the height held: the gap at the end makes up', () => {
+    const keys = (i: number) => `r${i}`;
+    // Held at 60; rows measured since made the list 75 tall.
+    const taller = Float64Array.from([0, 10, 25, 40, 50, 65, 75]);
+    const items = virtualItems(taller, { from: 1, to: 3 }, [], keys, 60);
+    expect(items.at(-1)).toEqual({ gap: true, key: 'gap:1', height: 35 - 15 });
+    // Measured smaller: the gap grows.
+    const smaller = Float64Array.from([0, 10, 20, 30, 40, 45, 50]);
+    expect(virtualItems(smaller, { from: 0, to: 2 }, [], keys, 60).at(-1)).toEqual({
+      gap: true,
+      key: 'gap:0',
+      height: 30 + 10,
+    });
+    // The last row drawn: a gap of its own after it.
+    expect(virtualItems(smaller, { from: 4, to: 6 }, [], keys, 60).at(-1)).toEqual({
+      gap: true,
+      key: 'gap:1',
+      height: 10,
+    });
+    // More than the gap can give: never below 0; and nothing to add without a gap.
+    expect(virtualItems(taller, { from: 4, to: 5 }, [], keys, 60).at(-1)).toEqual({
+      gap: true,
+      key: 'gap:1',
+      height: 0,
+    });
+    expect(virtualItems(taller, { from: 4, to: 6 }, [], keys, 60).at(-1)).toEqual({
+      gap: false,
+      key: 'r5',
+      index: 5,
+    });
+    // An empty list held at a height: one gap of it.
+    expect(virtualItems(new Float64Array(1), { from: 0, to: 0 }, [], keys, 30)).toEqual([
+      { gap: true, key: 'gap:0', height: 30 },
+    ]);
+  });
+
   it('finds the end of an entry’s block', () => {
     expect(blockEnd(rows, 0)).toBe(2);
     expect(blockEnd(rows, 1)).toBe(1);

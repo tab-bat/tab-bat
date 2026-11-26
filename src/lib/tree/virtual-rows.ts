@@ -8,7 +8,9 @@
  * the mouse while it was dragged): every row drawn once keeps its measured height, a row
  * never drawn counts with the height measured for its kind (rows of one kind are nearly all
  * the same height), and these estimates are fixed once measured, so the total height hardly
- * changes while scrolling. What is left is corrected by the browser's scroll anchoring.
+ * changes while scrolling. What is left is corrected by the browser's scroll anchoring;
+ * while the scrollbar is dragged, the list keeps its height (`virtualItems`, `total`), since
+ * any change of it then moved the thumb away from the pointer.
  */
 import type { ListId, NodeId, TreeNode } from './types';
 
@@ -264,12 +266,18 @@ export type VirtualItem =
  * What goes into the page: the rows of the range and the rows that must be there wherever
  * they are (the focus, the row being renamed, rows being dragged), with a gap of the right
  * height wherever rows are left out.
+ *
+ * `total`, while the scrollbar is dragged: the height the list keeps, whatever rows are
+ * measured meanwhile. The gap at the end makes up the difference (as far as it can: a gap
+ * is never below 0). Chrome lets the thumb fall behind the pointer whenever the page's
+ * height changes during the drag, even by a few pixels far below the view.
  */
 export function virtualItems(
   starts: Float64Array,
   range: { from: number; to: number },
   kept: Iterable<number>,
   keyOf: (index: number) => string,
+  total?: number,
 ): VirtualItem[] {
   const count = starts.length - 1;
   const indices = new Set<number>();
@@ -289,6 +297,10 @@ export function virtualItems(
   if (next < count) {
     items.push({ gap: true, key: `gap:${gaps}`, height: starts[count]! - starts[next]! });
   }
+  const extra = total === undefined ? 0 : total - (starts[count] ?? 0);
+  const last = items.at(-1);
+  if (last?.gap) last.height = Math.max(0, last.height + extra);
+  else if (extra > 0) items.push({ gap: true, key: `gap:${gaps}`, height: extra });
   return items;
 }
 

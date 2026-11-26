@@ -150,6 +150,66 @@ describe('the drawn part of a virtual list', () => {
     stop();
   });
 
+  it('keeps the list’s height while the scrollbar is dragged, until the button is let go', async () => {
+    const { list } = fakeList();
+    const virtual = view(list);
+    const stop = virtual.start();
+    await settle();
+    Object.defineProperty(document.documentElement, 'clientWidth', {
+      value: 485,
+      configurable: true,
+    });
+    const press = (x: number, button = 0) =>
+      window.dispatchEvent(new PointerEvent('pointerdown', { clientX: x, button }));
+    const row = document.createElement('li');
+    list.append(row);
+    virtual.measure(rows[0]!)(row);
+    // The first row measured sets the estimate of its kind: as guessed.
+    measured(row, ROW);
+    /** The list's height as drawn: the gaps, and the rows at their heights. */
+    const drawn = () =>
+      virtual
+        .items([])
+        .reduce(
+          (sum, item) =>
+            sum +
+            (item.gap
+              ? item.height
+              : virtual.starts[item.index + 1]! - virtual.starts[item.index]!),
+          0,
+        );
+    const rowsTotal = () => virtual.starts[rows.length]!;
+    expect(drawn()).toBe(ROW * rows.length);
+
+    // A press in the list, or with another button: the list follows its rows.
+    press(100);
+    measured(row, 30);
+    expect(drawn()).toBe(rowsTotal());
+    press(490, 2);
+    measured(row, 40);
+    expect(drawn()).toBe(ROW * rows.length + 20);
+
+    // On the scrollbar: a row measured taller takes its height from the gap at the end.
+    press(490);
+    measured(row, 55);
+    expect(rowsTotal()).toBe(ROW * rows.length + 35);
+    expect(drawn()).toBe(ROW * rows.length + 20);
+    // Let go: the list is as tall as its rows again.
+    window.dispatchEvent(new PointerEvent('pointerup'));
+    expect(drawn()).toBe(rowsTotal());
+    // The wheel ends a hold as well (a release the page did not see).
+    press(490);
+    measured(row, 20);
+    expect(drawn()).toBe(ROW * rows.length + 35);
+    window.dispatchEvent(new WheelEvent('wheel'));
+    expect(drawn()).toBe(ROW * rows.length);
+    // Stopped: a press on the scrollbar holds nothing any more.
+    stop();
+    press(490);
+    measured(row, 60);
+    expect(drawn()).toBe(rowsTotal());
+  });
+
   it('without its list, follows nothing and knows no place', async () => {
     const virtual = view(undefined);
     const stop = virtual.start();
