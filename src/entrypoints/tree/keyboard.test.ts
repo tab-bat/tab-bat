@@ -167,6 +167,8 @@ describe('which keys the tree takes', () => {
     ctrlKey: mods.ctrl ?? false,
     metaKey: mods.meta ?? false,
     shiftKey: mods.shift ?? false,
+    isComposing: false,
+    keyCode: 0,
   });
 
   it('text fields, dialogs and the context menu keep their keys', () => {
@@ -204,6 +206,15 @@ describe('which keys the tree takes', () => {
     const quickList = { ...free, quickListOpen: true };
     expect(routeKey(key('f', { ctrl: true }), row, quickList)).toBe('none');
     expect(routeKey(key('Enter'), row, quickList)).toBe('none');
+  });
+
+  it('a key of an input method composing a word goes nowhere, Ctrl+F included', () => {
+    expect(routeKey({ ...key('Enter'), isComposing: true }, row, free)).toBe('none');
+    expect(routeKey({ ...key('Escape'), isComposing: true }, null, free)).toBe('none');
+    expect(routeKey({ ...key('f', { ctrl: true }), isComposing: true }, row, free)).toBe('none');
+    // The key that ends a composition where it is reported after it.
+    expect(routeKey({ ...key('Enter'), keyCode: 229 }, row, free)).toBe('none');
+    expect(routeKey({ ...key('Enter'), keyCode: 13 }, row, free)).toBe('tree');
   });
 
   it('Ctrl+V belongs to a text field or a dialog, else to the list', () => {

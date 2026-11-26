@@ -443,7 +443,9 @@ describe('lists from and to other devices', () => {
         {
           id: `d${i}`,
           type: 'tab',
-          chromeTabId: null,
+          // The last one open: what holds something open is not lifted on A, so the chain
+          // leaves A as deep as it is.
+          chromeTabId: i === DEEP - 1 ? 7 : null,
           url: `https://example.com/${i}`,
           title: `Deep ${i}`,
           pinned: false,

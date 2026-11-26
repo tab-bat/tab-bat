@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { FirstPress } from '@/lib/ui/first-press';
+  import { composing } from '@/lib/ui/composing';
 
   /** Every press in the page, before a row handles it: a double-click is for its first. */
   const firstPress = new FirstPress();
@@ -305,12 +306,15 @@
   const clickHint = $derived(client.clickMode === 'double' ? t.treeItem.doubleClick : '');
 
   function onNameKeydown(event: KeyboardEvent) {
+    // A key of the input method (Enter picks the candidate): the name is still being written.
+    if (composing(event)) return;
     if (event.key === 'Enter') client.finishRename(true);
     else if (event.key === 'Escape') client.finishRename(false);
   }
 
   /** Notes have several lines: Enter adds one, Ctrl+Enter saves. */
   function onNoteKeydown(event: KeyboardEvent) {
+    if (composing(event)) return;
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) client.finishRename(true);
     else if (event.key === 'Escape') client.finishRename(false);
   }

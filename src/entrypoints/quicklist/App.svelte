@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { composing } from '@/lib/ui/composing';
   import { t } from '@/lib/i18n';
   import { autoWindowLabel, tabsOf } from '@/lib/tree/labels';
   import { PRIVATE_LIST, type TabNode, type WindowNode } from '@/lib/tree/types';
@@ -67,6 +68,8 @@
         aria-label={t.quickList.nameWindow}
         title={t.quickList.nameWindowHint}
         onkeydown={(event) => {
+          // A key of the input method: the name is still being written.
+          if (composing(event)) return;
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape' && event.currentTarget.value !== (current?.name ?? '')) {
             event.currentTarget.value = current?.name ?? '';

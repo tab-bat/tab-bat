@@ -1,6 +1,7 @@
 import { canMove } from '@/lib/tree/rules';
 import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection';
 import { isMac } from '@/lib/platform';
+import { composing } from '@/lib/ui/composing';
 import { ROOT_ID, type NodeId } from '@/lib/tree/types';
 import type { TreeClient } from './tree-client.svelte';
 
@@ -38,16 +39,20 @@ export function ownsKey(target: KeyTarget, owners: KeyOwners): boolean {
 }
 
 /**
- * Where a key press goes: nowhere while the quick list is open (it handles its own keys);
+ * Where a key press goes: nowhere while the quick list is open (it handles its own keys)
+ * or while an input method composes a word (the key is the input method's);
  * Ctrl+F to the search from anywhere; undo and redo unless the target owns the key
  * (`ownsKey`); the tree's own shortcuts only when no control has the focus either.
  */
 export function routeKey(
-  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+  event: Pick<
+    KeyboardEvent,
+    'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'isComposing' | 'keyCode'
+  >,
   target: KeyTarget,
   owners: KeyOwners,
 ): 'none' | 'search' | 'undo' | 'redo' | 'tree' {
-  if (owners.quickListOpen) return 'none';
+  if (owners.quickListOpen || composing(event)) return 'none';
   const ctrl = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (ctrl && key === 'f') return 'search';

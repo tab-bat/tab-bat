@@ -50,6 +50,35 @@ describe('renaming in a row', () => {
     expect(client.renamingId).toBeUndefined();
   });
 
+  it('Enter and Escape of an input method composing the name leave the field open', async () => {
+    const { client, sent } = view();
+    render(TreeItem, { client, id: 'w' });
+    client.startRename('w');
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Window name' });
+    await fireEvent.input(input, { target: { value: 'しごと' } });
+    // Enter picks the candidate, Escape drops it: neither ends the rename.
+    await fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    await fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    // Where the key is reported after the composition's end, only its code marks it.
+    await fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(renames(sent)).toEqual([]);
+    expect(client.renamingId).toBe('w');
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(renames(sent)).toEqual([{ type: 'rename', nodeId: 'w', name: 'しごと' }]);
+  });
+
+  it('a note: Ctrl+Enter and Escape of an input method neither save nor drop it', async () => {
+    const { client, sent } = view();
+    render(TreeItem, { client, id: 'n' });
+    client.startRename('n');
+    const area = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    await fireEvent.input(area, { target: { value: 'メモ' } });
+    await fireEvent.keyDown(area, { key: 'Enter', ctrlKey: true, isComposing: true });
+    await fireEvent.keyDown(area, { key: 'Escape', isComposing: true });
+    expect(renames(sent)).toEqual([]);
+    expect(client.renamingId).toBe('n');
+  });
+
   it('leaving the field saves what was typed', async () => {
     const { client, sent } = view();
     render(TreeItem, { client, id: 'w' });

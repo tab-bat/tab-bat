@@ -80,3 +80,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0088 | [Saved tabs of private lists load no icons from their sites](0088-saved-tabs-of-private-lists-load-no-icons-from-their-sites.md)             |
 | 0089 | [A dialog steps aside to show an entry in the tree](0089-a-dialog-steps-aside-to-show-an-entry-in-the-tree.md)                               |
 | 0090 | [The virtual list keeps its height while the scrollbar is dragged](0090-the-virtual-list-keeps-its-height-while-the-scrollbar-is-dragged.md) |
+| 0097 | [A list shown read only is made sound like a backup](0097-read-only-lists-are-bounded-like-a-backup.md)                                      |

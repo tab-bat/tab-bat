@@ -11,6 +11,7 @@
   import { isListId, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '@/lib/tree/types';
   import { flushSync } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { composing } from '@/lib/ui/composing';
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
   import { own } from '@/lib/guards';
@@ -351,7 +352,7 @@
   });
 
   function onKeydown(event: KeyboardEvent) {
-    if (selected.size === 0) return;
+    if (selected.size === 0 || composing(event)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
