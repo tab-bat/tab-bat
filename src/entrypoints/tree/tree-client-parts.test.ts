@@ -1,0 +1,187 @@
+/**
+ * The tree view's client with its selection and search parts: what the components read and
+ * set on the client reaches the parts, and what the parts hold shows on the client.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
+import { searchPageTextSetting, searchWordsSetting } from '@/lib/settings';
+import { TestTree } from '@/lib/tree/test-tree';
+import { TreeClient } from './tree-client.svelte';
+
+/** A view connected to a fake background, with the tree already there. */
+function connectedView() {
+  const listeners: ((message: ToViewMessage) => void)[] = [];
+  const sent: FromViewMessage[] = [];
+  const port = {
+    name: 'tree-view',
+    postMessage: (message: FromViewMessage) => sent.push(message),
+    onMessage: { addListener: (l: (message: ToViewMessage) => void) => listeners.push(l) },
+    onDisconnect: { addListener: () => undefined },
+    disconnect: () => undefined,
+  };
+  vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
+  const client = new TreeClient();
+  client.connect();
+  const tree = new TestTree();
+  tree.window('w', { chromeWindowId: 1 });
+  tree.tab('a', 'w', { chromeTabId: 10, title: 'Apple', splitViewId: 3 });
+  tree.tab('b', 'w', { chromeTabId: 11, title: 'Banana', splitViewId: 3, collapsed: true });
+  tree.tab('c', 'b', { title: 'Cherry' });
+  tree.window('v');
+  tree.tab('d', 'v', { title: 'Apricot' });
+  const receive = (message: ToViewMessage) => listeners.forEach((l) => l(message));
+  receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+  return { client, sent, receive };
+}
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  vi.useFakeTimers();
+  vi.stubGlobal('location', { search: '' });
+  vi.stubGlobal('window', {
+    scrollY: 0,
+    innerHeight: 800,
+    scrollTo: () => undefined,
+    scrollBy: () => undefined,
+  });
+  vi.stubGlobal('document', { querySelector: () => null, querySelectorAll: () => [] });
+  vi.stubGlobal('CSS', { escape: (text: string) => text });
+  vi.stubGlobal('queueMicrotask', () => undefined);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('the selection on the client', () => {
+  it('selects, focuses and clears through the client', () => {
+    const { client } = connectedView();
+    expect(client.order).toEqual(['w', 'a', 'b', 'v', 'd']);
+    expect(client.tabStopId).toBe('w');
+    client.select('a');
+    client.select('d', { range: true });
+    expect([...client.selection]).toEqual(['a', 'b', 'v', 'd']);
+    expect(client.anchorId).toBe('a');
+    expect(client.focusId).toBe('d');
+    expect(client.targetsFor('a')).toEqual(['a', 'b', 'v']);
+    expect(client.selectedFor('a')).toEqual(['a', 'b', 'v']);
+    expect(client.splitPartners('a')).toEqual(['b']);
+    client.selectAll(['w'], { add: true });
+    expect(client.selection.has('w')).toBe(true);
+    client.clearSelection();
+    expect(client.selection.size).toBe(0);
+    expect(client.anchorId).toBeUndefined();
+  });
+
+  it('what the components set reaches the selection', () => {
+    const { client } = connectedView();
+    client.anchorId = 'a';
+    client.focusId = 'b';
+    client.showFocus = true;
+    client.dragIds = ['a'];
+    client.dragAlone = true;
+    client.dropTarget = { id: 'd', position: 'after' };
+    expect(client.anchorId).toBe('a');
+    expect(client.focusId).toBe('b');
+    expect(client.showFocus).toBe(true);
+    expect(client.dragIds).toEqual(['a']);
+    expect(client.dragAlone).toBe(true);
+    expect(client.dropTarget).toEqual({ id: 'd', position: 'after' });
+    expect(client.tabStopId).toBe('b');
+  });
+
+  it('a deleted node leaves the selection', () => {
+    const { client, receive } = connectedView();
+    client.select('d');
+    receive({ type: 'patch', upserts: [], deletes: ['d'] });
+    expect(client.selection.size).toBe(0);
+    expect(client.focusId).toBeUndefined();
+  });
+
+  it('moving without dragging: a notice to cancel, and the entries go to the mark', () => {
+    const { client, sent } = connectedView();
+    client.startMoving([]);
+    expect(client.moveIds).toEqual([]);
+    client.startMoving(['c']);
+    expect(client.moveIds).toEqual(['c']);
+    expect(client.dragIds).toEqual(['c']);
+    expect(client.noticeAction).toBeDefined();
+    client.noticeAction!.run();
+    expect(client.moveIds).toEqual([]);
+    expect(client.notice).toBeUndefined();
+    client.cancelMoving();
+    client.startMoving(['c']);
+    client.dropTarget = { id: 'd', position: 'after' };
+    client.finishMoving();
+    expect(sent.at(-1)).toMatchObject({ type: 'move', nodeId: 'c', targetId: 'd' });
+    // From the keyboard: next to the focus.
+    client.startMoving(['c']);
+    client.focusId = 'd';
+    client.finishMoving('focus');
+    expect(sent.at(-1)).toMatchObject({ type: 'move', nodeId: 'c', targetId: 'd' });
+    // Nowhere to go: nothing is sent.
+    const count = sent.length;
+    client.startMoving(['c']);
+    client.finishMoving();
+    expect(sent.length).toBe(count);
+  });
+});
+
+describe('the search on the client', () => {
+  it('follows the field, and goes through the matches', async () => {
+    const { client } = connectedView();
+    client.setSearch('ap');
+    expect(client.searchText).toBe('ap');
+    expect(client.query).toBe('');
+    vi.advanceTimersByTime(1000);
+    expect(client.query).toBe('ap');
+    expect(client.hitOrder).toEqual(['a', 'd']);
+    expect(client.allHits).toEqual(['a', 'd']);
+    expect(client.remoteHitOrder).toEqual([]);
+    expect(client.searchHides('b')).toBe(true);
+    client.goToHit(1);
+    expect(client.currentHit).toBe('a');
+    client.goToHit(1, { keepFocus: true });
+    expect(client.currentHit).toBe('d');
+    expect(client.focusId).toBe('d');
+    client.currentHit = undefined;
+    expect(client.currentHit).toBeUndefined();
+    // In the whole list: nothing hidden, collapsed stays collapsed without a match below.
+    client.setSearchMode('context');
+    expect(client.searchMode).toBe('context');
+    expect(client.inContext).toBe(true);
+    expect(client.searchHides('b')).toBe(false);
+    expect(client.expandedNow(client.nodes.get('b')!)).toBe(false);
+    client.searchMode = 'filter';
+    expect(client.inContext).toBe(false);
+    // No matches: nowhere to go.
+    client.setSearch('zzz', { now: true });
+    client.goToHit(1);
+    expect(client.currentHit).toBeUndefined();
+    expect(client.filter?.hits.size).toBe(0);
+  });
+
+  it('searching in words and page texts follows the settings', async () => {
+    vi.useRealTimers();
+    const { client } = connectedView();
+    await searchWordsSetting.setValue(true);
+    await searchPageTextSetting.setValue(true);
+    client.watchSettings();
+    await vi.waitFor(() => expect(client.searchWords && client.searchPageText).toBe(true));
+    // Switched on the settings page meanwhile.
+    await searchWordsSetting.setValue(false);
+    await searchPageTextSetting.setValue(false);
+    await vi.waitFor(() => expect(client.searchWords || client.searchPageText).toBe(false));
+    client.searchWords = true;
+    expect(client.searchWords).toBe(true);
+    client.searchWords = false;
+    expect(client.searchWords).toBe(false);
+    client.searchPageText = false;
+    expect(client.searchPageText).toBe(false);
+  });
+});
