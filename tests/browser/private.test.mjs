@@ -129,27 +129,39 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     priv,
     pages.url(`${secret}-3`),
   );
-  await sleep(1500);
+  // Loaded, and seen by Tab-Bat, before it closes.
+  assert.ok(
+    await waitFor(async () => {
+      const tab = await s.run((id) => chrome.tabs.get(id), second);
+      const seen = await s.viewNodes();
+      return tab.status === 'complete' && seen.some((n) => n.chromeTabId === second);
+    }),
+    'the second private tab loaded and in the tree',
+  );
   await s.run((id) => chrome.tabs.remove(id), second);
 
   await t.test('"take in open windows" leaves the private window out', async () => {
     const list = { id: crypto.randomUUID(), name: 'New' };
-    const lists = (await s.storage('lists')).lists ?? [{ id: 'main', name: '' }];
-    await s.setStorage({ lists: [...lists, list] });
-    await sleep(500);
+    await s.ask({ type: 'lists-edit', edit: { kind: 'create', ...list, archiveSize: 50 } });
     await s.ask({ type: 'lists-take-open', listId: list.id });
-    await sleep(800);
-    const nodes = await s.nodes();
-    assert.ok(
-      nodes.some((n) => n.type === 'window' && n.chromeWindowId === normal && n.listId === list.id),
-      'the normal window is in the list',
-    );
+    const nodes = await waitFor(async () => {
+      const now = await s.nodes();
+      return now.some(
+        (n) => n.type === 'window' && n.chromeWindowId === normal && n.listId === list.id,
+      )
+        ? now
+        : undefined;
+    });
+    assert.ok(nodes, 'the normal window is in the list');
     assert.ok(!JSON.stringify(nodes).includes(secret), 'the private one is not');
   });
 
   // Close the private window too, then everything that saves: backup, storage, page text.
   await s.run((id) => chrome.windows.remove(id), priv);
-  await sleep(3000);
+  assert.ok(
+    await waitFor(async () => !(await s.viewNodes()).some((n) => n.chromeWindowId === priv)),
+    'the private window left the tree',
+  );
   await s.send({ type: 'backup-now' });
   await s.ask({ type: 'sync-now' }).catch(() => undefined);
   await s.send({ type: 'sync-now' });
@@ -181,20 +193,16 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
 
   await t.test('a private window of a list that opens privately is saved when closed', async () => {
     // As in the settings: a list, made private (a key), set to open privately.
-    const lists = (await s.storage('lists')).lists;
-    await s.setStorage({
-      lists: [...lists, { id: 'vault', name: 'Vault' }],
-      openWarningTabs: 2,
+    await s.setStorage({ openWarningTabs: 2 });
+    await s.ask({
+      type: 'lists-edit',
+      edit: { kind: 'create', id: 'vault', name: 'Vault', archiveSize: 50 },
     });
-    await sleep(500);
     await s.ask({ type: 'lists-private', listId: 'vault', private: true });
-    const made = (await s.storage('lists')).lists;
-    await s.setStorage({
-      lists: made.map((l) =>
-        l.id === 'vault' ? { ...l, openPrivately: true, updatedAt: Date.now() } : l,
-      ),
+    await s.ask({
+      type: 'lists-edit',
+      edit: { kind: 'open-privately', listId: 'vault', on: true },
     });
-    await sleep(500);
     await s.send({
       type: 'import',
       target: 'keep',
@@ -276,6 +284,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
         async () => (await s.nodes()).find((n) => n.id === win.id)?.chromeWindowId,
       );
       assert.ok(opened, 'opened');
+      // A fixed wait: the tab that cannot open privately must not open anywhere meanwhile.
       await sleep(2000);
       const tabs = await s.run(() =>
         chrome.tabs.query({}).then((all) => all.map((tab) => ({ ...tab, url: tab.url ?? '' }))),
@@ -296,7 +305,12 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
         }
       }
       await s.run((id) => chrome.windows.remove(id), opened);
-      await sleep(3000);
+      assert.ok(
+        await waitFor(
+          async () => (await s.nodes()).find((n) => n.id === win.id)?.chromeWindowId === null,
+        ),
+        'saved again',
+      );
     },
   );
 
@@ -365,7 +379,12 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
           ),
       );
       await tree.close();
-      await sleep(3000);
+      assert.ok(
+        await waitFor(async () =>
+          (await s.nodes()).some((n) => n.name === 'Vault window' && n.chromeWindowId === null),
+        ),
+        'saved again',
+      );
     },
   );
 
@@ -374,9 +393,10 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     async () => {
       // The language switch before reloaded the page this test sends from.
       await s.closeViews();
-      const lists = (await s.storage('lists')).lists;
-      await s.setStorage({ lists: [...lists, { id: 'diary', name: 'Diary' }] });
-      await sleep(500);
+      await s.ask({
+        type: 'lists-edit',
+        edit: { kind: 'create', id: 'diary', name: 'Diary', archiveSize: 50 },
+      });
       await s.ask({ type: 'lists-private', listId: 'diary', private: true });
       await s.send({
         type: 'import',
@@ -416,6 +436,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
 
       // A wrong passphrase opens nothing; the right one alone brings it back.
       await s.send({ type: 'import', target: 'keep', data: sealed, keys: ['wrong'] });
+      // A fixed wait: nothing may come in meanwhile.
       await sleep(1500);
       assert.ok(!(await s.nodes()).some((n) => n.name === 'Diary window'), 'not with a wrong one');
       // First opened, to choose its windows (as the import dialog does), then imported.
@@ -451,10 +472,12 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     assert.deepEqual(placesWith(last, secret), [], 'also after closing');
     await s.close();
     s = undefined;
-    await sleep(500);
-    const control = filesContaining(profile, plain);
-    t.diagnostic(`files with the normal address: ${control.length}`);
-    assert.ok(control.length > 0, 'the normal address is found in the profile');
+    const control = await waitFor(async () => {
+      const files = filesContaining(profile, plain);
+      return files.length > 0 ? files : undefined;
+    });
+    t.diagnostic(`files with the normal address: ${control?.length}`);
+    assert.ok(control?.length > 0, 'the normal address is found in the profile');
     assert.deepEqual(filesContaining(profile, secret), []);
     // The saved tab of the private list is in the extension's own database, and nowhere else
     // (the browser's history, sessions, favicons).

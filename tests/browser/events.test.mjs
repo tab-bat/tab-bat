@@ -12,7 +12,6 @@ import {
   pageServer,
   removeTempDirs,
   settled,
-  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -134,7 +133,6 @@ test(
         w3,
         w2,
       );
-      await sleep(500);
       assert.deepEqual(await settled(s), []);
     });
 

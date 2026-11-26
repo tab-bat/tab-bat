@@ -13,11 +13,12 @@ import {
   descendants,
   extensionCopy,
   filesBelow,
+  lastRound,
   launch,
   pageServer,
   readable,
   removeTempDirs,
-  sleep,
+  rounds,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -63,14 +64,12 @@ after(async () => {
   removeTempDirs();
 });
 
-async function rounds() {
-  await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-  await sleep(700);
-}
+/** A round on each profile, waited for until both ended. */
+const bothRounds = () => rounds([a, b], 'webdav');
 async function arrives(on, check, timeout = 30000) {
   return waitFor(
     async () => {
-      await rounds();
+      await bothRounds();
       return check(await on.nodes());
     },
     { timeout, every: 500 },
@@ -98,7 +97,7 @@ test('two profiles against one folder', { timeout: 240000 }, async (t) => {
 
   await t.test('a new window arrives', async () => {
     const lists = await waitFor(async () => {
-      await rounds();
+      await bothRounds();
       const now = (await a.storage('lists')).lists;
       return now && !now.some((l) => l.id === 'main') ? now : undefined;
     });
@@ -109,7 +108,7 @@ test('two profiles against one folder', { timeout: 240000 }, async (t) => {
     listOfA = lists[0].id;
     assert.ok(
       await waitFor(async () => {
-        await rounds();
+        await bothRounds();
         return ((await b.storage('lists')).lists ?? []).some((l) => l.id === listOfA);
       }),
       'B knows the list of A',
@@ -227,19 +226,32 @@ test('two profiles against one folder', { timeout: 240000 }, async (t) => {
       };
       const before = await content();
       assert.ok(before.length >= 4);
-      for (const offset of [400, 2000]) {
+      // Unloaded early in B's round (at its first request to the folder) and later (at its
+      // fourth), each request slowed down.
+      for (const requests of [1, 4]) {
         dav.state.delay = 600;
+        const started = dav.state.requests;
+        const roundBefore = await lastRound(b, 'webdav');
         await b.send({ type: 'sync-now' });
-        await sleep(offset);
+        assert.ok(
+          await waitFor(async () => dav.state.requests >= started + requests, { every: 20 }),
+          `B's round reached request ${requests}`,
+        );
         const { listStatus = {} } = await b.storage('listStatus');
         await b.setStorage({ listStatus: { ...listStatus, [listOfA]: 'unloaded' } });
-        await sleep(12000);
+        assert.ok(
+          await waitFor(async () => (await lastRound(b, 'webdav')) > roundBefore, {
+            timeout: 60000,
+          }),
+          "B's slow round ended",
+        );
         dav.state.delay = 0;
+        // Rounds on both for a while: nothing may go from A meanwhile.
         await arrives(a, async () => false, 4000);
         assert.deepEqual(
           await content(),
           before,
-          `after unloading at ${offset} ms everything is there on A`,
+          `after unloading at request ${requests} everything is there on A`,
         );
         await b.setStorage({ listStatus: { ...listStatus, [listOfA]: 'active' } });
         assert.ok(

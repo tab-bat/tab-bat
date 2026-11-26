@@ -143,7 +143,8 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     const w = await makeWindow('asleep');
     await s.send({ type: 'delete', nodeId: w.tab('c').id });
     await waitFor(async () => !(await w.stripNow()).includes('c'));
-    // The view stays open: closing it would be a step of its own (a tab closed).
+    // The view stays open: closing it would be a step of its own (a tab closed). A fixed
+    // wait: no tree window may open meanwhile.
     await sleep(300);
     assert.deepEqual(views(), ['/options.html'], 'no tree window before the stop');
     assert.ok(await s.stopWorker(), 'the background is stopped');

@@ -116,6 +116,7 @@ test('a late scroll event does not close the context menu; scrolling does', asyn
   await tree.click('.tree .row', { button: 'right' });
   await tree.waitForSelector('.context-menu');
   await tree.evaluate(() => window.dispatchEvent(new Event('scroll')));
+  // A fixed wait: the menu must not close meanwhile.
   await sleep(100);
   assert.ok(await menuOpen(), 'a scroll event without movement leaves the menu open');
   await tree.evaluate(() => {

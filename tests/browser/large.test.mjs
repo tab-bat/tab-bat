@@ -67,6 +67,7 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
       WINDOWS * (TABS + 1),
     { timeout: 120000, every: 500 },
   );
+  // A fixed wait: what the first rendering leaves to do is not counted; nothing marks its end.
   await sleep(2000);
   await longTasks();
 
@@ -75,6 +76,7 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
       (urls) => chrome.windows.create({ url: urls, focused: false }).then((window) => window.id),
       Array.from({ length: 10 }, (_, i) => pages.url(`large-${i}`)),
     );
+    // A fixed wait: the tabs open and load, and long tasks are counted meanwhile.
     await sleep(3000);
     for (let i = 0; i < 5; i++) {
       await s.run(
@@ -85,12 +87,14 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
         windowId,
         pages.url(`large-next-${i}`),
       );
+      // At the pace of a user: long tasks are counted meanwhile.
       await sleep(500);
     }
     await s.run(async (id) => {
       const tabs = await chrome.tabs.query({ windowId: id });
       for (const tab of tabs.slice(1)) await chrome.tabs.remove(tab.id);
     }, windowId);
+    // A fixed wait: the closing tabs may make no long tasks in this time either.
     await sleep(3000);
     const long = await longTasks();
     // On the shared CI machines the times swing by seconds from run to run (a single task of
