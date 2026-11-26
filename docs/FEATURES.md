@@ -437,6 +437,7 @@ A development build has another extension identity than the store version, which
 - ⋯ → "Clean up …" → "Duplicate tabs" finds the same address more than once within a list; each list is compared on its own, and the private windows (saved nowhere) not at all. The part after # never counts; the part after ? counts only with "Addresses that differ after ? are different".
 - Per address, pick the one to keep ("Keep this one"), or "Keep none" to remove all. The default keeps an entry in a window that stays (saved, named or favorite) before one in an open unnamed window, then open before saved, with a note or favorite before without. Entries with a note or a favorite mark always stay. Open duplicates are closed.
 - Both clean-ups make a backup first and are one undo step; if that backup fails, nothing is deleted.
+- Every entry in both clean-ups (a window, a tab, each copy of a duplicate) has a "Show in the tree" button: it selects the entry in the tree and scrolls to it, unfolding its window, section, list or the archive if needed. The browser's own window or tab is not brought to the front. Meanwhile the clean-up waits at the bottom of the tree: "Back to clean-up" brings it back with your choice, "End clean-up" (×) closes it.
 
 ## 11. Appearance and windows
 

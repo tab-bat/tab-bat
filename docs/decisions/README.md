@@ -78,3 +78,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0086 | [Firefox asks for the data consent together with the address](0086-firefox-asks-the-data-consent-with-the-address.md)                  |
 | 0087 | [`scripting` is asked for with the page search](0087-scripting-asked-with-the-page-search.md)                                          |
 | 0088 | [Saved tabs of private lists load no icons from their sites](0088-saved-tabs-of-private-lists-load-no-icons-from-their-sites.md)       |
+| 0089 | [A dialog steps aside to show an entry in the tree](0089-a-dialog-steps-aside-to-show-an-entry-in-the-tree.md)                         |

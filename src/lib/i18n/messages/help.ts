@@ -32,6 +32,8 @@ export default defineMessages({
       '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time; delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Entries with a note or a favorite mark always stay.',
     cleanupDuplicatesText:
       'The second tab of “Clean up …”, “Duplicate tabs”, finds the same address more than once within a list. The part after # never counts, the part after ? if you like; private windows are left out. It keeps one of each (“Keep none” deletes them all): one in a window that stays (saved, named or favorite) first, then open before saved, with a note or favorite before without.',
+    cleanupShowText:
+      'The “Show in the tree” button next to an entry shows it in the tree, with everything around it; “Back to clean-up” at the bottom brings the list back, with your choice.',
 
     controlsHeading: 'Controls',
     clickItem: (click: string): HelpPart[] => [
@@ -297,6 +299,8 @@ export default defineMessages({
       '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast; du löschst oder behältst sie. Tab-Bat schlägt das auch ab und zu vor (siehe Einstellungen). Einträge mit Notiz oder Favoritenmarke bleiben immer.',
     cleanupDuplicatesText:
       'Der zweite Reiter von „Aufräumen …“, „Doppelte Tabs“, findet dieselbe Adresse mehrfach in einer Liste. Was nach # kommt, zählt nie, was nach ? kommt, wahlweise; private Fenster bleiben außen vor. Es bleibt je eine („Keinen behalten“ löscht alle): zuerst eine in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), dann offen vor gespeichert, mit Notiz oder Favorit vor ohne.',
+    cleanupShowText:
+      'Der Knopf „Im Baum zeigen“ neben einem Eintrag zeigt ihn im Baum, mit allem, was ihn umgibt; „Zurück zum Aufräumen“ unten bringt die Liste wieder, mit deiner Auswahl.',
 
     controlsHeading: 'Bedienung',
     clickItem: (click: string): HelpPart[] => [

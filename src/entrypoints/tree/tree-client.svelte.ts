@@ -40,6 +40,7 @@ import {
 import { tick } from 'svelte';
 import {
   jumpTarget,
+  revealPlan,
   nextOpenWindow,
   openWindows,
   windowJumpTarget,
@@ -49,7 +50,7 @@ import {
 import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
-import { sectionMembers, sectionOf } from '@/lib/tree/sections';
+import { sectionMembers } from '@/lib/tree/sections';
 import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
 import { keptPrivate, opensPrivately, privateListsLeft } from '@/lib/tree/private-list';
 import {
@@ -345,15 +346,19 @@ export class TreeClient {
   /** The active tab of the browser window used last, and whether the list follows it. */
   activeTabId = $state<NodeId | undefined>();
   followActive = $state(readFlag(FOLLOW_ACTIVE_KEY));
+  /** The lists hidden behind their collapsed head, if heads are shown. */
+  private readonly hiddenLists: ReadonlySet<ListId> | undefined = $derived(
+    // A plain lookup set, made anew with each change: no reactivity needed inside.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    this.showListHeads ? new Set(this.collapsedLists) : undefined,
+  );
   /** All rows of the view from top to bottom, as the keyboard and range selection see them. */
   readonly order: NodeId[] = $derived(
     visibleOrder(this.nodes, {
       visible: this.filter?.visible,
       archiveOpen: this.archiveOpen,
       inContext: this.searchMode === 'context',
-      // A plain lookup set, made anew with each change: no reactivity needed inside.
-      // eslint-disable-next-line svelte/prefer-svelte-reactivity
-      hiddenLists: this.showListHeads ? new Set(this.collapsedLists) : undefined,
+      hiddenLists: this.hiddenLists,
     }),
   );
 
@@ -1110,24 +1115,19 @@ export class TreeClient {
     id: NodeId,
     { keepFocus = false, remember = true }: { keepFocus?: boolean; remember?: boolean } = {},
   ): void {
+    const plan = revealPlan(this.nodes, id, {
+      archiveOpen: this.archiveOpen,
+      hiddenLists: this.hiddenLists,
+    });
+    // Gone meanwhile (for example deleted on another device): nothing to show.
+    if (!plan) return;
     if (remember) this.rememberSpot();
     if (this.filter && !this.filter.visible.has(id)) this.setSearch('', { now: true });
-    let top: NodeId = id;
-    for (let n = this.nodes.get(id); n && n.parentId !== null;) {
-      const parent = this.nodes.get(n.parentId);
-      if (parent && parent.type !== 'root' && parent.collapsed) {
-        this.send({ type: 'set-collapsed', nodeId: parent.id, collapsed: false });
-      }
-      if (parent?.type === 'root') top = n.id;
-      n = parent;
+    for (const nodeId of plan.unfold) {
+      this.send({ type: 'set-collapsed', nodeId, collapsed: false });
     }
-    const section = sectionOf(this.nodes, top);
-    if (section?.collapsed)
-      this.send({ type: 'set-collapsed', nodeId: section.id, collapsed: false });
-    const window = this.nodes.get(top);
-    if (window?.type === 'window' && window.archivedAt !== undefined && !this.archiveOpen) {
-      this.toggleArchive();
-    }
+    if (plan.openArchive) this.toggleArchive();
+    if (plan.openList !== undefined) this.toggleList(plan.openList);
     this.select(id);
     // The rows appear once the background confirms the expanding; wait for them.
     const scroll = (tries: number) => {

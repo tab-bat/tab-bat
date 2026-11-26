@@ -72,6 +72,13 @@ export default defineMessages({
       '“Keep” leaves the selected tabs saved and suggests them again only when they are this old once more, counted from today. Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open tabs are never suggested.',
     cleanupKeep: (count: number) => `Keep (${count})`,
     cleanupKeepTitle: 'Not suggested again until they are old once more, counted from today',
+    cleanupShowTitle: 'Show in the tree',
+    cleanupShowIn: (name: string) => `Show “${name}” in the tree`,
+    duplicatesShow: (copy: number, copies: number, where: string) =>
+      `Show copy ${copy} of ${copies}, in ${where}, in the tree`,
+    cleanupAway: 'Clean-up waits, with your choice.',
+    cleanupBack: 'Back to clean-up',
+    cleanupEnd: 'End clean-up',
     cleanupDelete: (count: number) => `Delete (${count})`,
     cleanupUndo: (count: number) => (count === 1 ? 'Clean up 1 tab' : `Clean up ${count} tabs`),
     cleanupSuggestion: (count: number) =>
@@ -245,6 +252,13 @@ export default defineMessages({
       '„Behalten“ lässt die ausgewählten Tabs gespeichert und schlägt sie erst wieder vor, wenn sie erneut so alt sind, gerechnet ab heute. Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Tabs werden nie vorgeschlagen.',
     cleanupKeep: (count: number) => `Behalten (${count})`,
     cleanupKeepTitle: 'Erst wieder vorschlagen, wenn sie erneut so alt sind, gerechnet ab heute',
+    cleanupShowTitle: 'Im Baum zeigen',
+    cleanupShowIn: (name: string) => `„${name}“ im Baum zeigen`,
+    duplicatesShow: (copy: number, copies: number, where: string) =>
+      `Kopie ${copy} von ${copies}, in ${where}, im Baum zeigen`,
+    cleanupAway: 'Das Aufräumen wartet, mit deiner Auswahl.',
+    cleanupBack: 'Zurück zum Aufräumen',
+    cleanupEnd: 'Aufräumen beenden',
     cleanupDelete: (count: number) => `Löschen (${count})`,
     cleanupUndo: (count: number) => (count === 1 ? '1 Tab aufgeräumt' : `${count} Tabs aufgeräumt`),
     cleanupSuggestion: (count: number) =>

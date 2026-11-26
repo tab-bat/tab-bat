@@ -5,12 +5,22 @@
   import { cleanupCandidates, cleanupPlan, tabCount, type CleanupWindow } from '@/lib/tree/cleanup';
   import { duplicatesToRemove, findDuplicates, KEEP_NONE } from '@/lib/tree/duplicates';
   import type { NodeId } from '@/lib/tree/types';
+  import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
   let { client }: { client: TreeClient } = $props();
 
   let dialog: HTMLDialogElement;
   let isOpen = $state(false);
+  /**
+   * While an entry is shown in the tree: the dialog is closed, as it would cover the tree,
+   * but its contents stay (choice, open groups, scroll position) until "Back to clean-up".
+   */
+  let away = $state(false);
+  /** The button that showed an entry, for the focus on the way back; and where the list was. */
+  let showButton: HTMLElement | undefined;
+  let listScroll = 0;
+  let list = $state<HTMLElement>();
   let age = $state(cleanupAgeSetting.fallback);
   /** The moment the list was made, so that it does not shift while one looks at it. */
   let now = $state(Date.now());
@@ -77,8 +87,37 @@
 
   const dateFormat = new Intl.DateTimeFormat(intlLocale(), { dateStyle: 'medium' });
 
+  /**
+   * Shows an entry in the tree, with its parents unfolded. The dialog steps aside (it is
+   * modal and would cover the tree) and comes back as it was with "Back to clean-up".
+   * The browser's own window or tab is not brought to the front: the tree is the context.
+   */
+  function showInTree(id: NodeId, button: HTMLElement) {
+    showButton = button;
+    listScroll = list?.scrollTop ?? 0;
+    away = true;
+    dialog.close();
+    client.reveal(id);
+  }
+
+  /** Brings the dialog back with everything as it was before showing an entry. */
+  function back() {
+    away = false;
+    dialog.showModal();
+    if (list) list.scrollTop = listScroll;
+    if (showButton?.isConnected) showButton.focus();
+  }
+
+  /** Ends a clean-up that waits while an entry is shown. */
+  function end() {
+    away = false;
+    isOpen = false;
+  }
+
   /** Opens the list: old tabs selected, except in named windows; undated ones not. */
   export async function open(): Promise<void> {
+    // A clean-up that waits comes back as it was, rather than starting over.
+    if (away) return back();
     age = await cleanupAgeSetting.getValue();
     now = Date.now();
     isOpen = true;
@@ -153,6 +192,20 @@
   }
 </script>
 
+{#snippet showButtonFor(id: NodeId, label: string)}
+  <button
+    type="button"
+    class="btn-icon show"
+    title={t.dialogs.cleanupShowTitle}
+    aria-label={label}
+    onclick={(event) => {
+      // Some browsers would also open or close the group on a click inside its summary.
+      event.preventDefault();
+      showInTree(id, event.currentTarget);
+    }}><Icon name="locate" /></button
+  >
+{/snippet}
+
 {#snippet windowList(windows: CleanupWindow[])}
   {#each windows as window (window.id)}
     {@const state = windowState(window)}
@@ -172,6 +225,7 @@
             ? ` · ${t.dialogs.cleanupLastUsed(dateFormat.format(lastOf(window)))}`
             : ''}{window.whole ? ` · ${t.dialogs.cleanupWhole}` : ''}
         </span>
+        {@render showButtonFor(window.id, t.dialogs.cleanupShowIn(window.label))}
       </summary>
       <ul>
         {#each window.tabs as tab (tab.id)}
@@ -187,6 +241,7 @@
                 <span class="muted date">{dateFormat.format(tab.lastUsed)}</span>
               {/if}
             </label>
+            {@render showButtonFor(tab.id, t.dialogs.cleanupShowIn(tab.title || tab.url))}
           </li>
         {/each}
       </ul>
@@ -194,7 +249,14 @@
   {/each}
 {/snippet}
 
-<dialog aria-labelledby="cleanup-title" bind:this={dialog} onclose={() => (isOpen = false)}>
+<dialog
+  aria-labelledby="cleanup-title"
+  bind:this={dialog}
+  onclose={() => {
+    // Stepping aside to show an entry keeps everything for the way back.
+    if (!away) isOpen = false;
+  }}
+>
   {#if isOpen}
     <h2 id="cleanup-title">{t.dialogs.cleanupTitle}</h2>
     <!-- Two toggle buttons: what the list below shows. -->
@@ -215,7 +277,7 @@
           {t.dialogs.duplicatesWithQuery}
         </label>
       </p>
-      <div class="list">
+      <div class="list" bind:this={list}>
         {#if duplicates.length === 0}
           <p class="muted">{t.dialogs.duplicatesNothing}</p>
         {:else}
@@ -264,6 +326,10 @@
                       <span class="title">{tab.windowLabel}</span>
                       <span class="muted date">{copyState(tab)}</span>
                     </label>
+                    {@render showButtonFor(
+                      tab.id,
+                      t.dialogs.duplicatesShow(index + 1, group.tabs.length, tab.windowLabel),
+                    )}
                   </li>
                 {/each}
                 <li>
@@ -306,7 +372,7 @@
         </label>
       </p>
 
-      <div class="list">
+      <div class="list" bind:this={list}>
         {#if candidates.old.length === 0}
           <p class="muted">{t.dialogs.cleanupNothing}</p>
         {:else}
@@ -351,6 +417,21 @@
     {/if}
   {/if}
 </dialog>
+
+<!-- While an entry is shown in the tree, the clean-up waits down here. -->
+{#if away}
+  <div class="away" role="region" aria-label={t.dialogs.cleanupTitle}>
+    <span class="muted">{t.dialogs.cleanupAway}</span>
+    <button class="btn btn-primary" type="button" onclick={back}>{t.dialogs.cleanupBack}</button>
+    <button
+      class="btn-icon"
+      type="button"
+      title={t.dialogs.cleanupEnd}
+      aria-label={t.dialogs.cleanupEnd}
+      onclick={end}><Icon name="close" /></button
+    >
+  </div>
+{/if}
 
 <style>
   dialog {
@@ -473,10 +554,53 @@
     list-style: none;
   }
 
-  li label {
+  li {
     display: flex;
     align-items: center;
+    gap: 0.2rem;
+  }
+
+  li label {
+    display: flex;
+    flex: 1;
+    align-items: center;
     gap: 0.4rem;
+    min-width: 0;
+  }
+
+  .show {
+    flex: none;
+    margin-left: auto;
+    color: var(--text-muted);
+  }
+
+  .show:hover,
+  .show:focus-visible {
+    color: var(--text);
+  }
+
+  /* Below a notice (z-index 6), which may come and go meanwhile. */
+  .away {
+    animation: tab-bat-appear var(--motion) ease-out;
+    position: fixed;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    left: 0.75rem;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+  }
+
+  .away span {
+    flex: 1;
+    min-width: 8rem;
   }
 
   .title {

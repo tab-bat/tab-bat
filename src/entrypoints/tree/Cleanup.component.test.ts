@@ -92,3 +92,111 @@ describe('clean-up: Keep', () => {
     expect(document.querySelector('dialog')!.open).toBe(false);
   });
 });
+
+describe('clean-up: show an entry in the tree', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** A collapsed window with old tabs, so that showing a tab has to unfold it; two copies. */
+  async function openFolded() {
+    const tree = new TestTree();
+    tree.window('plain', { chromeWindowId: null, collapsed: true });
+    tree.tab('old-1', 'plain', { chromeTabId: null, lastAccessed: OLD, title: 'Old one' });
+    tree.tab('old-2', 'plain', { chromeTabId: null, lastAccessed: OLD, title: 'Old two' });
+    tree.window('dup', { chromeWindowId: null, name: 'Copies' });
+    tree.tab('copy-1', 'dup', { chromeTabId: null, url: 'https://same.example/', title: 'Same' });
+    tree.tab('copy-2', 'dup', { chromeTabId: null, url: 'https://same.example/', title: 'Same' });
+    const { client, sent } = connectedView(tree.nodes);
+    const { component } = render(Cleanup, { client });
+    await component.open();
+    await screen.findByRole('heading', { name: 'Clean up' });
+    return { client, sent, component };
+  }
+
+  const showOldOne = () => screen.getByRole('button', { name: 'Show “Old one” in the tree' });
+  const oldTwo = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /^Old two/ });
+
+  it('selects the tab and unfolds its window; Back brings the dialog with its choice', async () => {
+    const { client, sent } = await openFolded();
+    document.querySelector('details')!.open = true;
+    // A choice made before: one tab taken out.
+    await fireEvent.click(oldTwo());
+    sent.length = 0;
+    expect(showOldOne().title).toBe('Show in the tree');
+    await fireEvent.click(showOldOne());
+
+    expect(document.querySelector('dialog')!.open).toBe(false);
+    expect([...client.selection]).toEqual(['old-1']);
+    // Only the window is unfolded: the browser's own tab is not brought to the front.
+    expect(sent).toEqual([{ type: 'set-collapsed', nodeId: 'plain', collapsed: false }]);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to clean-up' }));
+    expect(document.querySelector('dialog')!.open).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Back to clean-up' })).toBeNull();
+    // The window's tabs are still shown, the choice is as it was, the focus is back.
+    expect(document.querySelector('details')!.open).toBe(true);
+    expect(oldTwo().checked).toBe(false);
+    expect(document.activeElement).toBe(showOldOne());
+    sent.length = 0;
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep (1)' }));
+    expect(sent).toEqual([{ type: 'keep-tabs', nodeIds: ['old-1'] }]);
+  });
+
+  // That its group does not open or close is checked in the browser test: happy-dom toggles
+  // a details element on any click inside its summary.
+  it('a window row shows the window', async () => {
+    const { client } = await openFolded();
+    const [showWindow] = screen.getAllByRole('button', { name: /^Show “.*” in the tree$/ });
+    await fireEvent.click(showWindow!);
+    expect([...client.selection]).toEqual(['plain']);
+  });
+
+  it('works for each copy of a duplicate and comes back to the duplicates', async () => {
+    const { client } = await openFolded();
+    await fireEvent.click(screen.getByRole('button', { name: 'Duplicate tabs' }));
+    for (const details of document.querySelectorAll('details')) details.open = true;
+    const keepSecond = () =>
+      screen.getByRole<HTMLInputElement>('radio', { name: /^Keep copy 2 of 2/ });
+    await fireEvent.click(keepSecond());
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Show copy 2 of 2, in Copies, in the tree' }),
+    );
+    expect([...client.selection]).toEqual(['copy-2']);
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to clean-up' }));
+    const tab = screen.getByRole('button', { name: 'Duplicate tabs' });
+    expect(tab.getAttribute('aria-pressed')).toBe('true');
+    expect(keepSecond().checked).toBe(true);
+  });
+
+  it('opening the clean-up again while it waits brings it back as it was', async () => {
+    const { component } = await openFolded();
+    document.querySelector('details')!.open = true;
+    await fireEvent.click(oldTwo());
+    await fireEvent.click(showOldOne());
+    await component.open();
+    expect(document.querySelector('dialog')!.open).toBe(true);
+    expect(oldTwo().checked).toBe(false);
+  });
+
+  it('End clean-up closes it for good: nothing is sent, the next one starts over', async () => {
+    const { component, sent } = await openFolded();
+    document.querySelector('details')!.open = true;
+    await fireEvent.click(oldTwo());
+    await fireEvent.click(showOldOne());
+    sent.length = 0;
+    await fireEvent.click(screen.getByRole('button', { name: 'End clean-up' }));
+    expect(screen.queryByRole('button', { name: 'Back to clean-up' })).toBeNull();
+    expect(document.querySelector('dialog')!.open).toBe(false);
+    expect(sent).toEqual([]);
+    await component.open();
+    document.querySelector('details')!.open = true;
+    expect(oldTwo().checked).toBe(true);
+  });
+});

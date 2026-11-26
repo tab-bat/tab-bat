@@ -4,8 +4,10 @@ import {
   jumpTarget,
   nextOpenWindow,
   openWindows,
+  revealPlan,
   windowJumpTarget,
 } from './navigation';
+import { listId } from './test-tree';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
 
 /** A small tree: section "S", open window w1 (saved a, open b with child c), saved w2, open w3. */
@@ -94,6 +96,46 @@ describe('collapsing and expanding all', () => {
   it('works on section headings that have entries', () => {
     expect(collapseChanges(sample(), 'sections', true)).toEqual(['s']);
     expect(collapseChanges(sample(), 'sections', false)).toEqual([]);
+  });
+});
+
+describe('revealPlan', () => {
+  const view = { archiveOpen: false };
+
+  it('unfolds every collapsed parent, innermost first', () => {
+    // c sits in the collapsed tab b, in the collapsed window w1; the section is open.
+    expect(revealPlan(sample(), 'c', view)).toEqual({ unfold: ['b', 'w1'], openArchive: false });
+  });
+
+  it('leaves alone what shows already', () => {
+    expect(revealPlan(sample(), 'e', view)).toEqual({ unfold: [], openArchive: false });
+    // A window does not unfold itself, only what is above it.
+    expect(revealPlan(sample(), 'w1', view)).toEqual({ unfold: [], openArchive: false });
+  });
+
+  it('opens a collapsed section above the window', () => {
+    const nodes = sample();
+    nodes.set('s', { ...nodes.get('s')!, collapsed: true });
+    expect(revealPlan(nodes, 'd', view)?.unfold).toEqual(['s']);
+    expect(revealPlan(nodes, 'a', view)?.unfold).toEqual(['w1', 's']);
+  });
+
+  it('opens the archive only when it is closed', () => {
+    expect(revealPlan(sample(), 'x', view)?.openArchive).toBe(true);
+    expect(revealPlan(sample(), 'x', { archiveOpen: true })?.openArchive).toBe(false);
+  });
+
+  it('opens a collapsed list head, and only that of the entry', () => {
+    const nodes = sample();
+    nodes.set('w3', { ...nodes.get('w3')!, listId: listId('work') });
+    const hiddenLists = new Set([listId('work')]);
+    expect(revealPlan(nodes, 'e', { ...view, hiddenLists })?.openList).toBe('work');
+    expect(revealPlan(nodes, 'd', { ...view, hiddenLists })?.openList).toBeUndefined();
+  });
+
+  it('has nothing to reveal for an entry that is gone, or the root', () => {
+    expect(revealPlan(sample(), 'gone', view)).toBeUndefined();
+    expect(revealPlan(sample(), ROOT_ID, view)).toBeUndefined();
   });
 });
 

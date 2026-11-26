@@ -186,6 +186,37 @@ describe('TreeClient', () => {
     expect([...client.selection]).toEqual(['b']);
   });
 
+  it('showing an entry opens what hides it: parents, the archive and a collapsed list', () => {
+    const { client, background, tree } = connectedView();
+    const work = listId('work');
+    tree.window('old', { chromeWindowId: null, archivedAt: 1, listId: work, collapsed: true });
+    tree.tab('deep', 'old', { chromeTabId: null });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [
+      { id: listId('main'), name: 'Main' },
+      { id: work, name: 'Work' },
+    ];
+    client.collapsedLists = [work];
+    client.archiveOpen = false;
+    background.sent.length = 0;
+
+    client.reveal('deep');
+    expect(background.sent).toEqual([{ type: 'set-collapsed', nodeId: 'old', collapsed: false }]);
+    expect(client.archiveOpen).toBe(true);
+    expect(client.collapsedLists).toEqual([]);
+    expect([...client.selection]).toEqual(['deep']);
+  });
+
+  it('showing an entry that is gone does nothing', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.select('a');
+    background.sent.length = 0;
+    client.reveal('gone');
+    expect(background.sent).toEqual([]);
+    expect([...client.selection]).toEqual(['a']);
+  });
+
   it('sends what the view asks for through the port', () => {
     const { client, background } = connectedView();
     client.showActive();

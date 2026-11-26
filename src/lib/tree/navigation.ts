@@ -1,5 +1,6 @@
-import { sectionMembers } from './sections';
-import { ROOT_ID, type NodeId, type TreeNode } from './types';
+import { listOf } from './lists';
+import { sectionMembers, sectionOf } from './sections';
+import { ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -115,4 +116,43 @@ export function collapseChanges(nodes: Nodes, scope: CollapseScope, collapsed: b
     }
   }
   return changes;
+}
+
+/** What has to open so that an entry shows in the tree. */
+export interface RevealPlan {
+  /** Collapsed parents (innermost first), then a collapsed section above the entry. */
+  unfold: NodeId[];
+  /** Whether the entry lies in the archive while the archive is closed. */
+  openArchive: boolean;
+  /** The entry's list, if its head is collapsed. */
+  openList?: ListId;
+}
+
+/**
+ * What hides an entry and has to open to show it: its collapsed parents, the collapsed
+ * section its window is in, the closed archive and a collapsed list head. Undefined if the
+ * entry is not in the tree (any more).
+ */
+export function revealPlan(
+  nodes: Nodes,
+  id: NodeId,
+  view: { archiveOpen: boolean; hiddenLists?: ReadonlySet<ListId> },
+): RevealPlan | undefined {
+  const node = nodes.get(id);
+  if (!node || node.type === 'root') return undefined;
+  const unfold: NodeId[] = [];
+  let top: NodeId = id;
+  for (let n: TreeNode | undefined = node; n && n.parentId !== null;) {
+    const parent = nodes.get(n.parentId);
+    if (parent && parent.type !== 'root' && parent.collapsed) unfold.push(parent.id);
+    if (parent?.type === 'root') top = n.id;
+    n = parent;
+  }
+  const section = sectionOf(nodes, top);
+  if (section?.collapsed) unfold.push(section.id);
+  const window = nodes.get(top);
+  const openArchive =
+    window?.type === 'window' && window.archivedAt !== undefined && !view.archiveOpen;
+  const list = listOf(nodes, top);
+  return { unfold, openArchive, ...(view.hiddenLists?.has(list) ? { openList: list } : {}) };
 }
