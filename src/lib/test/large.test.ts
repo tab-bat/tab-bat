@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   allowedMs,
+  BUSY_MARGIN,
   expectInBudget,
   machineUnit,
   MOST_STRETCH,
@@ -22,8 +23,8 @@ describe('allowedMs', () => {
   });
 
   it('stretched by how much slower the machine is now', () => {
-    expect(allowedMs(400, UNIT_MS * 3)).toBe(1200);
-    expect(allowedMs(1000, UNIT_MS * 1.5)).toBe(1500);
+    expect(allowedMs(400, UNIT_MS * 3)).toBe(1200 * BUSY_MARGIN);
+    expect(allowedMs(1000, UNIT_MS * 1.5)).toBe(1500 * BUSY_MARGIN);
   });
 
   it('never more than the bound, whatever the machine says', () => {
@@ -50,7 +51,11 @@ describe('expectInBudget', () => {
 
   it('the same step on a machine twice as slow now passes', () => {
     expect(() => expectInBudget('step', 400, 450, () => UNIT_MS * 2)).not.toThrow();
-    expect(() => expectInBudget('step', 400, 800, () => UNIT_MS * 2)).toThrow(/800 ms on this/);
+    const allowed = 800 * BUSY_MARGIN;
+    expect(() => expectInBudget('step', 400, allowed - 1, () => UNIT_MS * 2)).not.toThrow();
+    expect(() => expectInBudget('step', 400, allowed, () => UNIT_MS * 2)).toThrow(
+      new RegExp(`${allowed} ms on this`),
+    );
   });
 
   it('work that grew a hundredfold fails on any machine', () => {

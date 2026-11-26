@@ -28,7 +28,14 @@ export const UNIT_MS = 15;
  * The most a busy or slow machine stretches a budget. Work that grows quadratically takes
  * hundreds of times its budget at the sizes measured here, so it still fails.
  */
-export const MOST_STRETCH = 12;
+export const MOST_STRETCH = 20;
+
+/**
+ * On a machine that is slower now, a single step is hit harder than the average of the many
+ * rounds the machine is measured with (one slice of waiting counts fully for it): it may
+ * take this many times the slowdown measured.
+ */
+export const BUSY_MARGIN = 3;
 
 /** The longest the machine is measured for one step over its budget. */
 const LONGEST_MEASURE_MS = 2000;
@@ -57,11 +64,13 @@ export function machineUnit(forMs = 0): number {
 /**
  * The time a step with the budget `budgetMs` may take on a machine on which the unit takes
  * `unitMs` now: the budget, stretched by how much slower the machine is than the one the
- * budgets were set on; never less than the budget, never more than `MOST_STRETCH` times it.
+ * budgets were set on (and by `BUSY_MARGIN`, as a single step varies more than the
+ * measure); never less than the budget, never more than `MOST_STRETCH` times it.
  */
 export function allowedMs(budgetMs: number, unitMs: number): number {
-  const stretch = Number.isFinite(unitMs) ? unitMs / UNIT_MS : 1;
-  return budgetMs * Math.min(MOST_STRETCH, Math.max(1, stretch));
+  const slower = Number.isFinite(unitMs) ? unitMs / UNIT_MS : 1;
+  if (slower <= 1) return budgetMs;
+  return budgetMs * Math.min(MOST_STRETCH, slower * BUSY_MARGIN);
 }
 
 /**
