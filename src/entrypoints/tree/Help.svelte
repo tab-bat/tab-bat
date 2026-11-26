@@ -219,7 +219,7 @@
   <p>{t.help.labsText}</p>
 
   <h3 id="help-shortcuts">{t.help.shortcutsHeading}</h3>
-  <Shortcuts />
+  <Shortcuts heading="h4" />
 
   <div class="actions">
     <button type="button" onclick={openSettings}>{t.help.settings}</button>

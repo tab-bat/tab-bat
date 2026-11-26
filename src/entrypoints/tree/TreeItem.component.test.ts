@@ -83,3 +83,21 @@ describe('renaming in a row', () => {
     expect(renames(sent)).toEqual([]);
   });
 });
+
+describe('the arrow of a window row', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('names the window, by its name or else by what the row shows', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.window('v', { chromeWindowId: 2, collapsed: true });
+    tree.tab('b', 'v', { chromeTabId: 20, title: 'Mail' });
+    const { client } = connectedView(tree.nodes);
+    render(TreeItem, { client, id: 'w' });
+    render(TreeItem, { client, id: 'v' });
+    expect(screen.getByRole('button', { name: 'Collapse window “Work”' })).toBeTruthy();
+    const unnamed = screen.getByRole('button', { name: /^Expand window “.+”$/ });
+    expect(unnamed.getAttribute('aria-label')).not.toBe('Expand window “”');
+  });
+});

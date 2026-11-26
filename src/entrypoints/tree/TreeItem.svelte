@@ -625,7 +625,11 @@
           type="button"
           class="toggle"
           class:collapsed={node.collapsed}
-          aria-label={node.collapsed ? t.treeItem.expand : t.treeItem.collapse}
+          aria-label={node.type === 'window'
+            ? t.treeItem.toggleWindow(!!node.collapsed, node.name || autoLabel)
+            : node.collapsed
+              ? t.treeItem.expand
+              : t.treeItem.collapse}
           aria-expanded={!node.collapsed}
           onclick={toggleCollapsed}
         >

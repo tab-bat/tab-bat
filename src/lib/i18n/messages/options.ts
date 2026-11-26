@@ -96,7 +96,7 @@ export default defineMessages({
     storageIntro:
       'Where your lists live outside this browser: needed for several devices, and they survive a reinstall. Each storage location gets a backup a day.',
     storageIntroKinds:
-      'A folder works with any cloud’s sync program, WebDAV with Nextcloud and most NAS; the Tab-Bat server is the fastest, it tells your devices at once.',
+      'Which one? A local folder if a cloud program already syncs one (OneDrive, Dropbox, Google Drive; not in Firefox). WebDAV if you have Nextcloud, ownCloud or a NAS. A Tab-Bat server if you run one yourself: it tells your devices at once. Several side by side work too.',
     keyHeading: 'Key that encrypts the storage location',
     keyIntro:
       'Everything in the storage location is encrypted with a key that only your devices have. Write the key down: without it nothing in the storage location can be read again.',
@@ -594,7 +594,6 @@ export default defineMessages({
     keepBackupsHint:
       'The newest ones; besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
     shortcuts: 'Keyboard shortcuts',
-    shortcutsIntro: 'In the tree, while not typing in an input field:',
 
     startOver: 'Start over',
     startOverIntro:
@@ -712,7 +711,7 @@ export default defineMessages({
     storageIntro:
       'Wo deine Listen außerhalb dieses Browsers liegen: nötig für mehrere Geräte, und sie überstehen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag.',
     storageIntroKinds:
-      'Ein Ordner geht mit dem Sync-Programm jeder Cloud, WebDAV mit Nextcloud und den meisten NAS; der Tab-Bat-Server ist der schnellste, er sagt deinen Geräten sofort Bescheid.',
+      'Welcher? Ein lokaler Ordner, wenn ein Cloud-Programm schon einen abgleicht (OneDrive, Dropbox, Google Drive; nicht in Firefox). WebDAV, wenn du Nextcloud, ownCloud oder ein NAS hast. Ein Tab-Bat-Server, wenn du selbst einen betreibst: Er sagt deinen Geräten sofort Bescheid. Mehrere nebeneinander gehen auch.',
     keyHeading: 'Schlüssel, der den Speicherort verschlüsselt',
     keyIntro:
       'Alles im Speicherort ist mit einem Schlüssel verschlüsselt, den nur deine Geräte haben. Schreib dir den Schlüssel auf: Ohne ihn lässt sich nichts im Speicherort wieder lesen.',
@@ -1213,7 +1212,6 @@ export default defineMessages({
     keepBackupsHint:
       'Die neuesten; dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
     shortcuts: 'Tastenkürzel',
-    shortcutsIntro: 'Im Baum, solange nicht in ein Eingabefeld getippt wird:',
 
     startOver: 'Neu anfangen',
     startOverIntro:

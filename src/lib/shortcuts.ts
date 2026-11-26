@@ -1,4 +1,5 @@
 import { t } from '@/lib/i18n';
+import { own } from '@/lib/guards';
 import { isMac } from '@/lib/platform';
 
 /** A keyboard shortcut: alternative key combinations, each a list of keys, and its action. */
@@ -9,7 +10,8 @@ export interface Shortcut {
 
 /**
  * The keyboard shortcuts of the tree view, as shown in the help and on the settings page,
- * in the interface language.
+ * in the interface language. The shortcuts that work anywhere in the browser are the
+ * browser's to assign: `browserShortcuts` lists them as the browser reports them.
  */
 export function shortcuts(mac = isMac): Shortcut[] {
   const s = t.shortcuts;
@@ -78,9 +80,6 @@ export function shortcuts(mac = isMac): Shortcut[] {
     { keys: [[shift, del]], action: s.deleteWithChildren },
     { keys: [['F2']], action: s.rename },
     { keys: [['F']], action: s.favorite },
-    { keys: [[alt, shift, 'F']], action: s.quickList },
-    { keys: [[alt, shift, 'Q']], action: s.openTree },
-    { keys: [[alt, shift, 'S']], action: s.sidePanel },
     { keys: [['N'], [s.keys.insert]], action: s.insertNote },
     { keys: [[shift, 'N']], action: s.insertSeparator },
     { keys: [[ctrl, enter]], action: s.saveNote },
@@ -129,4 +128,90 @@ export function shortcuts(mac = isMac): Shortcut[] {
     },
     { keys: [['?']], action: s.help },
   ];
+}
+
+/** A command as `commands.getAll()` reports it. */
+export interface BrowserCommand {
+  name?: string;
+  shortcut?: string;
+  description?: string;
+}
+
+/** A shortcut that works anywhere in the browser; no keys when none is set. */
+export interface BrowserShortcut {
+  name: string;
+  keys: string[];
+  action: string;
+}
+
+/** Modifier symbols a Mac writes in front of the key, without a "+" ("⇧⌥F"). */
+const MAC_SYMBOLS = /^[⌘⌥⇧⌃]+/;
+
+/**
+ * The keys of a shortcut as the browser writes it ("Alt+Shift+F", on a Mac "⇧⌥F"), with the
+ * key names of the interface. Empty when no key is set.
+ */
+export function shortcutKeys(shortcut: string | undefined, mac = isMac): string[] {
+  const text = shortcut?.trim() ?? '';
+  if (!text) return [];
+  const { ctrl, shift, home, end, pageUp, pageDown, insert, delete: del, space } = t.shortcuts.keys;
+  const names: Record<string, string> = {
+    // Firefox writes Ctrl for ⌘ on a Mac, and MacCtrl for the Control key there.
+    Ctrl: ctrl,
+    Command: '⌘',
+    MacCtrl: '⌃',
+    Alt: mac ? '⌥' : 'Alt',
+    Option: '⌥',
+    Shift: shift,
+    // Chrome writes the keys in the browser's language (German: "Alt+Umschalttaste+Q"); other
+    // languages' names stay as the browser wrote them.
+    Strg: ctrl,
+    Umschalttaste: shift,
+    Home: home,
+    End: end,
+    PageUp: pageUp,
+    PageDown: pageDown,
+    Insert: insert,
+    Delete: del,
+    Space: space,
+    Up: '↑',
+    Down: '↓',
+    Left: '←',
+    Right: '→',
+    Comma: ',',
+    Period: '.',
+  };
+  const symbols = MAC_SYMBOLS.exec(text)?.[0] ?? '';
+  const parts =
+    text.includes('+') && text.length > 1
+      ? text.split('+')
+      : [...symbols, ...(text.slice(symbols.length) ? [text.slice(symbols.length)] : [])];
+  return parts.map((part) => own(names, part.trim()) ?? part.trim()).filter(Boolean);
+}
+
+/**
+ * Tab-Bat's shortcuts anywhere in the browser, from what `commands.getAll()` reports: what is
+ * really set, also "not set", in the order of the texts. A command without a text of its own
+ * (the browser's "activate the extension") shows only when a key is set for it.
+ */
+export function browserShortcuts(
+  commands: readonly BrowserCommand[],
+  mac = isMac,
+): BrowserShortcut[] {
+  const texts = t.shortcuts.commands;
+  const order = Object.keys(texts);
+  const rank = (name: string) => {
+    const index = order.indexOf(name);
+    return index < 0 ? order.length : index;
+  };
+  return commands
+    .flatMap((command): BrowserShortcut[] => {
+      const name = command.name ?? '';
+      const keys = shortcutKeys(command.shortcut, mac);
+      const text = own(texts, name);
+      if (text) return [{ name, keys, action: text }];
+      if (!keys.length) return [];
+      return [{ name, keys, action: command.description?.trim() || t.shortcuts.toolbarButton }];
+    })
+    .sort((a, b) => rank(a.name) - rank(b.name));
 }

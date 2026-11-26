@@ -25,6 +25,11 @@ export default defineMessages({
     doubleClick: 'Double-click: ',
     expand: 'Expand',
     collapse: 'Collapse',
+    /** The arrow in front of a window row, naming the window for a screen reader. */
+    toggleWindow: (collapsed: boolean, name: string) =>
+      name
+        ? `${collapsed ? 'Expand' : 'Collapse'} window “${name}”`
+        : `${collapsed ? 'Expand' : 'Collapse'} window`,
     notePlaceholder: 'Note (Ctrl+Enter to save)',
     note: 'Note',
     groupNamePlaceholder: 'Group name (optional)',
@@ -77,6 +82,10 @@ export default defineMessages({
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',
     collapse: 'Zuklappen',
+    toggleWindow: (collapsed: boolean, name: string) =>
+      name
+        ? `Fenster „${name}“ ${collapsed ? 'aufklappen' : 'zuklappen'}`
+        : `Fenster ${collapsed ? 'aufklappen' : 'zuklappen'}`,
     notePlaceholder: 'Notiz (Strg+Enter speichert)',
     note: 'Notiz',
     groupNamePlaceholder: 'Name der Gruppe (optional)',
