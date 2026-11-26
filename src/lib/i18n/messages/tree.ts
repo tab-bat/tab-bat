@@ -24,6 +24,11 @@ export default defineMessages({
     searchLabel: 'Search tabs and windows',
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
     closeNotice: 'Close notice',
+    settingsWaiting: (count: number) =>
+      count === 1
+        ? 'A setting from another device waits for you: it was not taken over by itself.'
+        : `${count} settings from another device wait for you: they were not taken over by themselves.`,
+    settingsWaitingShow: 'Show',
     connecting: 'Connecting …',
     nothingFound: 'Nothing found.',
     noWindowsBefore: 'No windows. Press ',
@@ -128,6 +133,11 @@ export default defineMessages({
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,
     closeNotice: 'Hinweis schließen',
+    settingsWaiting: (count: number) =>
+      count === 1
+        ? 'Eine Einstellung von einem anderen Gerät wartet auf dich: Sie wurde nicht von selbst übernommen.'
+        : `${count} Einstellungen von einem anderen Gerät warten auf dich: Sie wurden nicht von selbst übernommen.`,
+    settingsWaitingShow: 'Anzeigen',
     connecting: 'Verbinde …',
     nothingFound: 'Nichts gefunden.',
     noWindowsBefore: 'Keine Fenster. Mit ',

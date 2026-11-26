@@ -85,6 +85,8 @@ import type { ListActivity } from '../lists/usage';
 import { recordStore } from '../lists/record-store';
 import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
+import { keepOwnSettings, takeWaitingSettings } from './settings-sync';
+import { picksOf } from '../settings-waiting';
 import { openBackupEnvelope } from '../sync/backup-envelope';
 import { loadSyncKey } from '../sync/keystore';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -773,6 +775,13 @@ export function startTracker(): void {
     // Needs neither the tree nor the sync: the file, and the storage key on this device.
     if (message?.type === 'import-envelope') {
       return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
+    }
+    // Settings from another device that wait: neither the tree nor the sync.
+    if (message?.type === 'settings-take') {
+      return answer(() => takeWaitingSettings(picksOf(message.picks)));
+    }
+    if (message?.type === 'settings-keep') {
+      return answer(() => keepOwnSettings(picksOf(message.picks)));
     }
     if (!state.syncEngine) return;
     const engine = state.syncEngine;

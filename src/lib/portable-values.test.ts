@@ -9,7 +9,7 @@ import {
   portableKeys,
   reconcileSettings,
   SETTINGS_FORMAT,
-  takenUnasked,
+  splitIncoming,
 } from './portable-settings';
 import { checkPortable } from './portable-values';
 import { effectivePortableSettings, PORTABLE_ITEM_KEYS } from './settings';
@@ -126,7 +126,15 @@ describe('portable settings only with values that fit', () => {
       cleanupAge: { v: 400, t: 9 },
       motion: { v: 'off', t: 9 },
     };
-    expect(Object.keys(takenUnasked(effective, incoming))).toEqual(['cleanupAge', 'motion']);
+    const { taken, held } = splitIncoming(effective, incoming);
+    expect(Object.keys(taken)).toEqual(['cleanupAge', 'motion']);
+    // The others wait for the user.
+    expect(Object.keys(held)).toEqual([
+      'privateClose',
+      'openWarningTabs',
+      'backupsKept',
+      'searchPageText',
+    ]);
     // The other direction is taken like every other setting.
     const back = {
       privateClose: { v: 'ask', t: 9 },
@@ -134,10 +142,14 @@ describe('portable settings only with values that fit', () => {
       backupsKept: { v: 40, t: 9 },
     };
     expect(
-      takenUnasked({ privateClose: 'discard', openWarningTabs: 0, backupsKept: 20 }, back),
-    ).toEqual(back);
-    // A name every object has is not read as a value in effect.
-    expect(takenUnasked({}, { toString: { v: 1, t: 1 } })).toEqual({ toString: { v: 1, t: 1 } });
+      splitIncoming({ privateClose: 'discard', openWarningTabs: 0, backupsKept: 20 }, back),
+    ).toEqual({ taken: back, held: {} });
+    // A name every object has is not read as a value in effect, nor set on either side.
+    const named = Object.fromEntries([
+      ['toString', { v: 1, t: 1 }],
+      ['__proto__', { v: 1, t: 1 }],
+    ]);
+    expect(splitIncoming({}, named)).toEqual({ taken: {}, held: {} });
   });
 });
 

@@ -35,6 +35,7 @@ const NO_HELP_NEEDED: Record<string, string> = {
   'sync-local': 'inside "sync", which links to the help',
   server: 'inside "sync", which links to the help',
   'sync-key': 'inside "sync", which links to the help',
+  'transfer-waiting': 'inside "transfer"',
   'transfer-sync': 'inside "transfer"',
   'transfer-out': 'inside "transfer"',
   'transfer-in': 'inside "transfer"',

@@ -50,6 +50,21 @@ export function editValue<T>(item: StoredValue<T>, change: (now: T) => T): Promi
   return step;
 }
 
+/**
+ * Changes from another device that wait for the user (decision 0108): only settings, with
+ * their time and the device's name. Read through `waitingOf` (`settings-waiting.ts`).
+ */
+export const settingsWaiting = storage.defineItem<Record<string, unknown>>(
+  'local:settingsWaiting',
+  { fallback: {} },
+);
+
+/** Changes the user chose not to take ("keep mine"): the time of each. Read through `refusedOf`. */
+export const settingsRefused = storage.defineItem<Record<string, unknown>>(
+  'local:settingsRefused',
+  { fallback: {} },
+);
+
 export const MAX_ARCHIVE_SIZE = 500;
 
 /**

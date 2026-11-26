@@ -5,6 +5,7 @@ import type { DeviceId } from './guards';
 import type { LeaveCopyMade } from './lists/leave';
 import type { PrivateWindow } from './private-windows';
 import type { ListStatus } from './settings';
+import type { WaitingPick } from './settings-waiting';
 import type { BackupInfo } from './storage/db';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
@@ -310,7 +311,13 @@ export type SettingsSyncMessage =
   | { type: 'import-envelope'; text: string; code?: string }
   /** The devices using the places, and taking an old one out. */
   | { type: 'devices' }
-  | { type: 'devices-remove'; id: DeviceId };
+  | { type: 'devices-remove'; id: DeviceId }
+  /**
+   * Settings from another device that wait (decision 0108): taking the picked ones over, or
+   * keeping this device's values. Each pick names the time of the value the user saw.
+   */
+  | { type: 'settings-take'; picks: WaitingPick[] }
+  | { type: 'settings-keep'; picks: WaitingPick[] };
 
 /** The answer to a `SettingsSyncMessage`. */
 export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: string };

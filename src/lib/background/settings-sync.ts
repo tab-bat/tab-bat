@@ -10,7 +10,7 @@ import { browser } from 'wxt/browser';
 import { openText, sealText, SyncError } from '../sync/format';
 import { checkPortable } from '../portable-values';
 import { isRecord, own } from '../guards';
-import { editValue } from '../settings';
+import { editValue, settingsRefused, settingsWaiting } from '../settings';
 import type { SyncStore } from '../sync/store';
 import { effectivePortableSettings } from '../settings';
 import {
@@ -18,13 +18,23 @@ import {
   isPortableKey,
   portableKeys,
   reconcileSettings,
+  splitIncoming,
   syncedKey,
-  takenUnasked,
   withNewer,
   type PortableGroup,
   type PortableKey,
   type SyncedSetting,
 } from '../portable-settings';
+import {
+  picked,
+  refusedOf,
+  stillWaiting,
+  waitingOf,
+  withHeld,
+  withoutDone,
+  withRefused,
+  type WaitingPick,
+} from '../settings-waiting';
 
 /** Whether settings go through Tab-Bat's own sync, which groups. */
 export interface SettingsSyncConfig {
@@ -72,6 +82,57 @@ export async function applyIncomingSettings(incoming: Record<string, SyncedSetti
 }
 
 /**
+ * Keeps changes a round held back for the user: a newer one replaces one waiting, one
+ * refused is not offered again. Then those that no longer wait go.
+ */
+export async function holdIncomingSettings(held: Record<string, SyncedSetting>): Promise<void> {
+  if (Object.keys(held).length > 0) {
+    const refused = refusedOf(await settingsRefused.getValue());
+    await editValue(settingsWaiting, (now) => withHeld(waitingOf(now), refused, held));
+  }
+  await pruneWaitingSettings();
+}
+
+/**
+ * Takes out what no longer waits: a change in effect here already, a setting changed here
+ * since, a refused one. Each reads the state as it is right before the edit.
+ */
+export async function pruneWaitingSettings(): Promise<void> {
+  if (Object.keys(waitingOf(await settingsWaiting.getValue())).length === 0) return;
+  const effective = await effectivePortableSettings();
+  const times = await settingsTimes.getValue();
+  const refused = refusedOf(await settingsRefused.getValue());
+  await editValue(settingsWaiting, (now) =>
+    stillWaiting(waitingOf(now), effective, times, refused),
+  );
+}
+
+/**
+ * "Take over": the picked changes, as they still wait, go in with their time (a setting
+ * changed here since stays as it is). The value first; that it waits goes last, so that a
+ * stop in between leaves it waiting, and the next look finds it in effect and lets it go.
+ */
+export async function takeWaitingSettings(picks: readonly WaitingPick[]): Promise<void> {
+  const chosen = picked(waitingOf(await settingsWaiting.getValue()), picks);
+  if (Object.keys(chosen).length === 0) return;
+  await applyIncomingSettings(chosen);
+  await editValue(settingsWaiting, (now) => withoutDone(waitingOf(now), chosen));
+}
+
+/**
+ * "Keep mine": the picked changes are refused, so that the same values are not offered
+ * again; a newer change from elsewhere is. This device's value stays, and nothing is written
+ * to the storage location: the other devices keep theirs (decision 0108). The refusal first,
+ * then the change goes from those waiting.
+ */
+export async function keepOwnSettings(picks: readonly WaitingPick[]): Promise<void> {
+  const chosen = picked(waitingOf(await settingsWaiting.getValue()), picks);
+  if (Object.keys(chosen).length === 0) return;
+  await editValue(settingsRefused, (now) => withRefused(refusedOf(now), chosen));
+  await editValue(settingsWaiting, (now) => withoutDone(waitingOf(now), chosen));
+}
+
+/**
  * The times with those of the settings just taken in. A time stored meanwhile that is
  * later stays: it is the stamp of a change made here after the value came in.
  */
@@ -92,6 +153,7 @@ export async function syncSettingsFile(
   store: SyncStore,
   path: string,
   key: CryptoKey | undefined,
+  device?: string,
 ): Promise<void> {
   const config = await settingsSyncConfig.getValue();
   if (!config.own) return;
@@ -101,14 +163,21 @@ export async function syncSettingsFile(
   const local = await browser.storage.local.get(keys);
   const times = { ...(await settingsTimes.getValue()) };
   const { toLocal, toSync } = reconcileSettings(keys, local, times, remote);
-  // What a settings file would be shown with a warning for is not taken in unasked.
-  await applyIncomingSettings(takenUnasked(await effectivePortableSettings(), toLocal));
+  // What a settings file would be shown with a warning for is not taken in unasked: it waits
+  // for the user.
+  const { taken, held } = splitIncoming(await effectivePortableSettings(), toLocal);
+  await applyIncomingSettings(taken);
+  await holdIncomingSettings(held);
   if (Object.keys(toSync).length === 0) return;
   // Read again right before writing: what another device wrote meanwhile stays, and a
   // setting changed there later than here is not written over.
   const now = await readSettingsFile(store, path, key);
   if (now === undefined) return;
-  await store.put(path, await sealText(key, JSON.stringify(withNewer(now, toSync)), 'settings'));
+  // The name of this device goes along with what changed here, to say where a change came from.
+  const named = device
+    ? Object.fromEntries(Object.entries(toSync).map(([k, entry]) => [k, { ...entry, d: device }]))
+    : toSync;
+  await store.put(path, await sealText(key, JSON.stringify(withNewer(now, named)), 'settings'));
 }
 
 /**
@@ -195,7 +264,10 @@ export function startSettingsSync(log: (kind: string, data?: Record<string, unkn
     void editValue(settingsTimes, (now) => ({
       ...now,
       ...Object.fromEntries(changed.map((key) => [key, at])),
-    })).catch((error: unknown) => log('settings-sync-error', { message: errorForLog(error) }));
+    }))
+      // A setting changed here: a change from elsewhere for it no longer waits.
+      .then(() => pruneWaitingSettings())
+      .catch((error: unknown) => log('settings-sync-error', { message: errorForLog(error) }));
   });
   void retireBrowserSync(log).catch((error: unknown) =>
     log('settings-sync-error', { message: errorForLog(error) }),
