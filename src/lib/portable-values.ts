@@ -4,7 +4,7 @@
  * or newer Tab-Bat. A value that does not fit is left out (the setting stays as it is here),
  * never stored: `backupInterval: "x"` would stop the backups without a word.
  */
-import { setOwn } from './guards';
+import { isRecord, setOwn } from './guards';
 import { LOCALES } from './i18n/locale';
 import { CLEANUP_AGES, CLEANUP_INTERVALS, parseBackupsKept, parseOpenWarning } from './settings';
 import { THEME_COLORS, THEME_PRESETS } from './themes';
@@ -21,8 +21,6 @@ const number =
   (parse: (value: unknown) => number | undefined): Check =>
   (value) =>
     typeof value === 'number' ? parse(value) : undefined;
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const PRESET_IDS = THEME_PRESETS.map((preset) => preset.id);
 const COLOR_KEYS = THEME_COLORS.map((color) => color.key as string);
@@ -30,10 +28,10 @@ const HEX = /^#[0-9a-f]{6}$/i;
 
 /** Changed colours: known presets and colours, valid values; the rest is left out. */
 const themeColors: Check = (value) => {
-  if (!isObject(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const clean: Record<string, Record<string, string>> = {};
   for (const [preset, colors] of Object.entries(value)) {
-    if (!PRESET_IDS.includes(preset as never) || !isObject(colors)) continue;
+    if (!PRESET_IDS.includes(preset as never) || !isRecord(colors)) continue;
     const kept = Object.entries(colors).filter(
       ([key, color]) => COLOR_KEYS.includes(key) && typeof color === 'string' && HEX.test(color),
     );
@@ -43,7 +41,7 @@ const themeColors: Check = (value) => {
 };
 
 const quickSort: Check = (value) =>
-  isObject(value) &&
+  isRecord(value) &&
   ['tree', 'name', 'favorite', 'used', 'tabs'].includes(value.by as string) &&
   typeof value.reversed === 'boolean' &&
   (value.grouped === undefined || typeof value.grouped === 'boolean')

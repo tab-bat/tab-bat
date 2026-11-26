@@ -4,6 +4,7 @@ import {
   MAX_PASSPHRASE_ROUNDS,
   MIN_PASSPHRASE_ROUNDS,
 } from './limits';
+import { isRecord } from './guards';
 import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
@@ -631,8 +632,4 @@ function mergeDuplicates(
     if (members.length > 0 && members.every((member) => !tree.get(member))) tree.remove(id);
   }
   return { windows: removed, tabs, filled, differed };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

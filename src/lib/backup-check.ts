@@ -8,17 +8,13 @@
  * (if it has an address) or a note; texts longer than `MAX_TEXT_LENGTH` are cut, entries
  * deeper than `MAX_DEPTH` lifted. Throws "damaged" for what cannot be read at all.
  */
-import { isNodeId, setOwn } from './guards';
+import { isNodeId, isRecord, setOwn } from './guards';
 import { MAX_BACKUP_NODES, MAX_DEPTH, MAX_TEXT_LENGTH } from './limits';
 import { t } from './i18n';
 import { COMMON, FIELDS, isString } from './tree/field-checks';
 import { ROOT_ID, type NodeId, type TreeNode } from './tree/types';
 
 const KINDS = new Set(Object.keys(FIELDS));
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** A text cut to `MAX_TEXT_LENGTH` (anything else as it is): kept, not left out. */
 const cut = (value: unknown) =>
