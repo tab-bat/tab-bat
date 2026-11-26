@@ -41,6 +41,8 @@ export interface EntryRow {
   setsize: number;
   /** The window it is in (itself for a window), for the head that sticks and the tint. */
   windowId: NodeId | undefined;
+  /** The last row of its window's block: the block's own gap below goes under it. */
+  windowEnd: boolean;
 }
 
 export type FlatRow = ListHeadRow | EntryRow;
@@ -93,6 +95,7 @@ export function flatRows(
       posinset: place.posinset,
       setsize: place.setsize,
       windowId: inWindow,
+      windowEnd: false,
     });
     if (node.children.length === 0 || !expanded(node)) return;
     const children = node.children.filter((child) => nodes.has(child) && shown(child));
@@ -128,6 +131,11 @@ export function flatRows(
       ),
     );
   }
+  rows.forEach((row, index) => {
+    if (row.kind === 'list-head' || row.windowId === undefined) return;
+    const next = rows[index + 1];
+    row.windowEnd = next?.kind === 'list-head' || next?.windowId !== row.windowId;
+  });
   return rows;
 }
 
@@ -140,32 +148,78 @@ export const FIRST_GUESS: Record<RowKind, number> = {
   child: 26,
 };
 
+/** The gap below a window's block (0.1rem), under its last row. */
+const WINDOW_END = 1.6;
+
 /**
- * The measured heights: per row as drawn, and per kind from the first row of that kind,
- * which stands for all rows of that kind not drawn yet. A kind's estimate is never changed
- * afterwards, so that the rows not drawn keep their height.
+ * Rows of one class are taken to be of one height until measured: the kind of row, and
+ * whether the gap below a window's block goes under it.
  */
-export class RowHeights {
+const treeClass = (row: FlatRow): string =>
+  row.kind !== 'list-head' && row.windowEnd ? `${row.kind}:end` : row.kind;
+
+function treeGuess(row: FlatRow): number {
+  return FIRST_GUESS[row.kind] + (row.kind !== 'list-head' && row.windowEnd ? WINDOW_END : 0);
+}
+
+/**
+ * The measured heights: per row as drawn, and per class of rows from the first row of that
+ * class, which stands for all rows of the class not drawn yet. A class's estimate is never
+ * changed afterwards, so that the rows not drawn keep their height.
+ */
+export class RowHeights<R extends { key: string }> {
   private readonly measured = new Map<string, number>();
-  private readonly perKind = new Map<RowKind, number>();
+  private readonly perClass = new Map<string, number>();
+
+  /**
+   * @param classOf the class of a row: rows of one class are taken to be of one height
+   * @param guess the height of a row before any of its class was measured
+   */
+  constructor(
+    private readonly classOf: (row: R) => string,
+    private readonly guess: (row: R) => number,
+  ) {}
 
   /** Notes a measured height; whether anything changed. */
-  set(key: string, kind: RowKind, height: number): boolean {
+  set(row: R, height: number): boolean {
     if (!Number.isFinite(height) || height < 0) return false;
-    if (!this.perKind.has(kind) && height > 0) this.perKind.set(kind, height);
-    if (this.measured.get(key) === height) return false;
-    this.measured.set(key, height);
+    const rowClass = this.classOf(row);
+    if (!this.perClass.has(rowClass) && height > 0) this.perClass.set(rowClass, height);
+    if (this.measured.get(row.key) === height) return false;
+    this.measured.set(row.key, height);
     return true;
   }
 
-  /** The height of a row: as measured, else as measured for its kind, else the first guess. */
-  of(row: FlatRow): number {
-    return this.measured.get(row.key) ?? this.perKind.get(row.kind) ?? FIRST_GUESS[row.kind];
+  /** The height of a row: as measured, else as measured for its class, else the guess. */
+  of(row: R): number {
+    return this.measured.get(row.key) ?? this.perClass.get(this.classOf(row)) ?? this.guess(row);
+  }
+
+  /**
+   * Forgets the heights measured for rows, except those given (the rows drawn, which are
+   * measured again as they change). After the list changed its width, a row that wrapped
+   * (a long note) may be of another height now; until it is drawn again it counts as its
+   * class. Whether anything was forgotten.
+   */
+  forgetExcept(keep: ReadonlySet<string>): boolean {
+    let changed = false;
+    for (const key of this.measured.keys()) {
+      if (keep.has(key)) continue;
+      this.measured.delete(key);
+      changed = true;
+    }
+    return changed;
   }
 }
 
+/** The heights of the virtual tree's rows. */
+export const treeRowHeights = (): RowHeights<FlatRow> => new RowHeights(treeClass, treeGuess);
+
 /** Where each row starts: `starts[i]` is the top of row i, `starts[rows.length]` the total. */
-export function rowStarts(rows: readonly FlatRow[], heights: RowHeights): Float64Array {
+export function rowStarts<R extends { key: string }>(
+  rows: readonly R[],
+  heights: RowHeights<R>,
+): Float64Array {
   const starts = new Float64Array(rows.length + 1);
   for (let i = 0; i < rows.length; i++) starts[i + 1] = starts[i]! + heights.of(rows[i]!);
   return starts;
@@ -242,4 +296,18 @@ export function blockEnd(rows: readonly FlatRow[], index: number): number {
     end = i;
   }
   return end;
+}
+
+/**
+ * The rows that move with the rows being dragged: each with its block (the rows below it of
+ * a deeper level), so that a dragged entry dims with everything inside it.
+ */
+export function draggedRows(rows: readonly FlatRow[], dragged: Iterable<number>): Set<number> {
+  const indices = new Set<number>();
+  for (const index of dragged) {
+    if (index < 0 || index >= rows.length || indices.has(index)) continue;
+    const end = blockEnd(rows, index);
+    for (let i = index; i <= end; i++) indices.add(i);
+  }
+  return indices;
 }

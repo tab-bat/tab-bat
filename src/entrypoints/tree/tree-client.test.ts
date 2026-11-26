@@ -12,7 +12,7 @@ import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
 import { PRIVATE_LIST } from '@/lib/tree/types';
-import { setVirtualRows, TreeClient } from './tree-client.svelte';
+import { addVirtualRows, TreeClient } from './tree-client.svelte';
 import { listId } from '../../lib/tree/test-tree';
 
 /** The background's end of the connection: what the view sent, and a way to answer. */
@@ -402,7 +402,7 @@ describe('TreeClient', () => {
       drawn = id === 'a';
       return drawn;
     });
-    setVirtualRows({ materialize, rowTop: () => undefined });
+    const remove = addVirtualRows({ materialize, rowTop: () => undefined });
     try {
       const { client, background, tree } = connectedView();
       background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
@@ -416,7 +416,7 @@ describe('TreeClient', () => {
       await Promise.resolve();
       expect(materialize).toHaveBeenLastCalledWith('nothing');
     } finally {
-      setVirtualRows(undefined);
+      remove();
     }
   });
 
@@ -427,13 +427,48 @@ describe('TreeClient', () => {
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
     // Window w is above the middle of the view, v far below it: down goes to v.
     const rowTop = vi.fn((id: string) => (id === 'a' || id === 'w' ? 100 : 5000));
-    setVirtualRows({ materialize: () => false, rowTop });
+    // Two virtual lists (the main list and the archive): each is asked until one knows it.
+    const none = addVirtualRows({ materialize: () => false, rowTop: () => undefined });
+    const remove = addVirtualRows({ materialize: () => false, rowTop });
     try {
       client.jumpToOpenWindow(1);
       expect(rowTop).toHaveBeenCalledWith('a');
       expect([...client.selection]).toEqual(['b']);
     } finally {
-      setVirtualRows(undefined);
+      remove();
+      none();
+    }
+  });
+
+  it('with the virtual lists, a row asked for is put into the page by the list it is in', async () => {
+    const focus = vi.fn();
+    const row = { querySelector: () => ({ focus }), getBoundingClientRect: () => ({ top: 5 }) };
+    let drawn = false;
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (drawn && selector.includes('"a"') ? row : null),
+      querySelectorAll: () => [],
+    });
+    const other = vi.fn(() => false);
+    const owner = vi.fn((id: string) => (drawn = id === 'a'));
+    const removeOther = addVirtualRows({ materialize: other, rowTop: () => undefined });
+    const removeOwner = addVirtualRows({ materialize: owner, rowTop: () => undefined });
+    try {
+      const { client, background, tree } = connectedView();
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.focusRow('a');
+      await Promise.resolve();
+      expect(other).toHaveBeenCalledWith('a');
+      expect(owner).toHaveBeenCalledWith('a');
+      expect(focus).toHaveBeenCalled();
+      // Once removed, a list is asked no more.
+      removeOwner();
+      drawn = false;
+      client.focusRow('a');
+      await Promise.resolve();
+      expect(owner).toHaveBeenCalledTimes(1);
+    } finally {
+      removeOther();
+      removeOwner();
     }
   });
 });

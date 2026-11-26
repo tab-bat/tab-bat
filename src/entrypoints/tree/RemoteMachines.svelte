@@ -9,13 +9,24 @@
   import { intlLocale, t } from '@/lib/i18n';
   import { autoWindowLabel, sitesList } from '@/lib/tree/labels';
   import { isListId, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '@/lib/tree/types';
+  import { flushSync } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
   import { own } from '@/lib/guards';
   import { remoteHitKey, searchWords, tabMatches, textMatches } from '@/lib/tree/remote-search';
+  import type { Attachment } from 'svelte/attachments';
+  import {
+    machineKey,
+    REMOTE_GUESS,
+    remoteRows,
+    remoteWindowKey,
+    type RemoteRow,
+  } from '@/lib/tree/remote-rows';
+  import { RowHeights } from '@/lib/tree/virtual-rows';
   import Icon from './Icon.svelte';
-  import type { TreeClient } from './tree-client.svelte';
+  import { addVirtualRows, type TreeClient } from './tree-client.svelte';
+  import { VirtualView } from './virtual-view.svelte';
 
   /**
    * The other computers' trees, read-only, below the archive: their windows with
@@ -264,6 +275,80 @@
     if ((double && event.detail === 2) || (!double && event.detail === 1)) openRows([row]);
   }
 
+  /** The windows shown of each device (by its id): all, or what a search leaves. */
+  const shownWindows = $derived(
+    new Map(
+      client.remotes.map((remote) => [remote.machine.id, remote.error ? [] : windowsOf(remote)]),
+    ),
+  );
+
+  /*
+   * The virtual tree (Settings → Labs): the rows of all devices as one flat list, of which
+   * only those near the view are in the page, as in the own tree.
+   */
+  type FlatRow = RemoteRow<RemoteWindow, TabNode>;
+  const flatRows = $derived(
+    remoteRows<TabNode, RemoteWindow>(
+      client.remotes.flatMap((remote) => {
+        const machineId = remote.machine.id;
+        const windows = shownWindows.get(machineId) ?? [];
+        if (searching && windows.length === 0) return [];
+        const shown = (searching || open.has(machineKey(machineId))) && !remote.error;
+        return [{ machineId, windows: shown ? windows : undefined }];
+      }),
+      (key) => searching || open.has(key),
+    ),
+  );
+  /** Each row's place, by its key and by the key of the match it shows. */
+  const flatIndex = $derived.by(() => {
+    // A plain lookup, made anew with the rows: no reactivity needed inside.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const map = new Map<string, number>();
+    flatRows.forEach((row, index) => {
+      map.set(row.key, index);
+      if (row.kind === 'window') map.set(remoteHitKey(row.machineId, row.window.id), index);
+      if (row.kind === 'tab') map.set(remoteHitKey(row.machineId, row.tab.id), index);
+    });
+    return map;
+  });
+  let flatList = $state<HTMLUListElement | undefined>();
+  /** The row with the keyboard focus, and one asked for (the next match): kept in the page. */
+  let focusedRow = $state<string | undefined>();
+  let askedRow = $state<string | undefined>();
+  const flatView = new VirtualView<FlatRow>({
+    rows: () => flatRows,
+    list: () => flatList,
+    heights: new RowHeights<FlatRow>(
+      (row) => row.kind,
+      (row) => REMOTE_GUESS[row.kind],
+    ),
+  });
+  const flatItems = $derived(
+    flatView.items(
+      [focusedRow, askedRow].flatMap((key) =>
+        key === undefined ? [] : (flatIndex.get(key) ?? []),
+      ),
+    ),
+  );
+  $effect(() => {
+    if (!flatList) return;
+    const stop = flatView.start();
+    const remove = addVirtualRows({
+      materialize(key) {
+        if (!flatIndex.has(key)) return false;
+        askedRow = key;
+        flushSync();
+        return true;
+      },
+      // Read-only rows: never a target of the own tree's jumps.
+      rowTop: () => undefined,
+    });
+    return () => {
+      stop();
+      remove();
+    };
+  });
+
   function onKeydown(event: KeyboardEvent) {
     if (selected.size === 0) return;
     if (event.key === 'Enter') {
@@ -303,115 +388,172 @@
   </span>
 {/snippet}
 
+{#snippet machineHead(remote: RemoteTree, windows: RemoteWindow[])}
+  {@const key = machineKey(remote.machine.id)}
+  <div class="machine">
+    <button
+      type="button"
+      class="toggle"
+      class:collapsed={!open.has(key)}
+      aria-expanded={open.has(key)}
+      onclick={() => toggle(key)}
+    >
+      <Icon name="chevron" />
+      <span class="name">{nameOf(remote)}</span>
+      <span class="count">
+        {remote.error
+          ? (own(errors, remote.error) ?? remote.error)
+          : `${t.common.windows(windows.length)} · ${ago(remote.writtenAt)}`}
+      </span>
+    </button>
+  </div>
+{/snippet}
+
+{#snippet windowRowOf(remote: RemoteTree, window: RemoteWindow)}
+  {@const windowKey = remoteWindowKey(remote.machine.id, window.id)}
+  {@const windowRow = { machineId: remote.machine.id, nodeId: window.id, window }}
+  <div
+    class="row"
+    class:selected={selected.has(keyOf(windowRow))}
+    class:current-hit={client.currentHit === remoteHitKey(remote.machine.id, window.id)}
+    data-hit={remoteHitKey(remote.machine.id, window.id)}
+  >
+    <button
+      type="button"
+      class="chevron"
+      class:collapsed={!open.has(windowKey)}
+      aria-label={open.has(windowKey) ? t.treeItem.collapse : t.treeItem.expand}
+      onclick={() => toggle(windowKey)}
+    >
+      <Icon name="chevron" />
+    </button>
+    <button
+      type="button"
+      class="main"
+      title={remote.machine.name}
+      onclick={(event) => onRowClick(event, remote, windowRow)}
+    >
+      <span class="window-icon" class:named={window.named}>
+        <Icon name={window.named ? 'window-named' : 'window'} />
+      </span>
+      <span
+        class={window.named ? 'window-name' : 'window-auto-name'}
+        title={window.named || client.windowLabel === 'active-tab'
+          ? undefined
+          : sitesList(window.tabs)}>{window.label}</span
+      >
+      <span class="tabs">{t.common.tabs(window.tabs.length)}</span>
+    </button>
+    {@render actions(windowRow)}
+  </div>
+{/snippet}
+
+<!--
+  A tab's row. In the virtual tree (Settings → Labs) it is an item of the flat list:
+  indented as below its window, measured, with its line ending at the last tab.
+-->
+{#snippet tabRowOf(
+  remote: RemoteTree,
+  tab: TabNode,
+  flat?: { last: boolean; key: string; measure: Attachment<HTMLElement> },
+)}
+  {@const tabRow = { machineId: remote.machine.id, nodeId: tab.id, tab }}
+  {@const icon = iconOf(remote, tab)}
+  <li
+    class="row"
+    class:flat-tab={flat !== undefined}
+    class:last={flat?.last}
+    class:selected={selected.has(keyOf(tabRow))}
+    class:current-hit={client.currentHit === remoteHitKey(remote.machine.id, tab.id)}
+    data-hit={remoteHitKey(remote.machine.id, tab.id)}
+    data-row={flat?.key}
+    {@attach flat?.measure}
+  >
+    <button
+      type="button"
+      class="main"
+      title={tab.url}
+      onclick={(event) => onRowClick(event, remote, tabRow)}
+    >
+      {#if icon}
+        <img
+          class="favicon tone-{tones.get(icon) ?? 'none'}"
+          src={icon}
+          alt=""
+          loading="lazy"
+          onload={(event) => onIconLoad(event, remote, tab)}
+        />
+      {:else}
+        <span class="favicon"></span>
+      {/if}
+      {#if tab.note}<span class="note">{tab.note}</span>{/if}
+      <span class="label">{tab.title || tab.url}</span>
+    </button>
+    {@render actions(tabRow)}
+  </li>
+{/snippet}
+
 {#if client.remotes.length > 0 && !client.panel}
   <!-- Arrow keys between the rows inside; every row is a button of its own. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <section class="remotes saved" class:double={client.clickMode === 'double'} onkeydown={onKeydown}>
-    {#each client.remotes as remote (remote.machine.id)}
-      {@const key = `m:${remote.machine.id}`}
-      {@const windows = remote.error ? [] : windowsOf(remote)}
-      {#if !searching || windows.length > 0}
-        <div class="machine">
-          <button
-            type="button"
-            class="toggle"
-            class:collapsed={!open.has(key)}
-            aria-expanded={open.has(key)}
-            onclick={() => toggle(key)}
-          >
-            <Icon name="chevron" />
-            <span class="name">{nameOf(remote)}</span>
-            <span class="count">
-              {remote.error
-                ? (own(errors, remote.error) ?? remote.error)
-                : `${t.common.windows(windows.length)} · ${ago(remote.writtenAt)}`}
-            </span>
-          </button>
-        </div>
-        {#if (searching || open.has(key)) && !remote.error}
-          <ul>
-            {#each windows as window (window.id)}
-              {@const windowKey = `w:${remote.machine.id}:${window.id}`}
-              {@const windowRow = { machineId: remote.machine.id, nodeId: window.id, window }}
-              <li>
-                <div
-                  class="row"
-                  class:selected={selected.has(keyOf(windowRow))}
-                  class:current-hit={client.currentHit ===
-                    remoteHitKey(remote.machine.id, window.id)}
-                  data-hit={remoteHitKey(remote.machine.id, window.id)}
-                >
-                  <button
-                    type="button"
-                    class="chevron"
-                    class:collapsed={!open.has(windowKey)}
-                    aria-label={open.has(windowKey) ? t.treeItem.collapse : t.treeItem.expand}
-                    onclick={() => toggle(windowKey)}
-                  >
-                    <Icon name="chevron" />
-                  </button>
-                  <button
-                    type="button"
-                    class="main"
-                    title={remote.machine.name}
-                    onclick={(event) => onRowClick(event, remote, windowRow)}
-                  >
-                    <span class="window-icon" class:named={window.named}>
-                      <Icon name={window.named ? 'window-named' : 'window'} />
-                    </span>
-                    <span
-                      class={window.named ? 'window-name' : 'window-auto-name'}
-                      title={window.named || client.windowLabel === 'active-tab'
-                        ? undefined
-                        : sitesList(window.tabs)}>{window.label}</span
-                    >
-                    <span class="tabs">{t.common.tabs(window.tabs.length)}</span>
-                  </button>
-                  {@render actions(windowRow)}
-                </div>
-                {#if searching || open.has(windowKey)}
-                  <ul class="tabs-list">
-                    {#each window.tabs as tab (tab.id)}
-                      {@const tabRow = { machineId: remote.machine.id, nodeId: tab.id, tab }}
-                      {@const icon = iconOf(remote, tab)}
-                      <li
-                        class="row"
-                        class:selected={selected.has(keyOf(tabRow))}
-                        class:current-hit={client.currentHit ===
-                          remoteHitKey(remote.machine.id, tab.id)}
-                        data-hit={remoteHitKey(remote.machine.id, tab.id)}
-                      >
-                        <button
-                          type="button"
-                          class="main"
-                          title={tab.url}
-                          onclick={(event) => onRowClick(event, remote, tabRow)}
-                        >
-                          {#if icon}
-                            <img
-                              class="favicon tone-{tones.get(icon) ?? 'none'}"
-                              src={icon}
-                              alt=""
-                              loading="lazy"
-                              onload={(event) => onIconLoad(event, remote, tab)}
-                            />
-                          {:else}
-                            <span class="favicon"></span>
-                          {/if}
-                          {#if tab.note}<span class="note">{tab.note}</span>{/if}
-                          <span class="label">{tab.title || tab.url}</span>
-                        </button>
-                        {@render actions(tabRow)}
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
+    {#if client.labs.virtualTree}
+      <!-- An experiment (Settings → Labs): only the rows near the view are in the page. -->
+      <ul
+        class="flat-rows"
+        bind:this={flatList}
+        onfocusin={(event) =>
+          (focusedRow = (event.target as HTMLElement).closest<HTMLElement>('[data-row]')?.dataset
+            .row)}
+      >
+        {#each flatItems as item (item.key)}
+          {#if item.gap}
+            <li class="gap" role="none" style:height="{item.height}px"></li>
+          {:else}
+            {@const row = flatRows[item.index]!}
+            {@const remote = remoteOf(row.machineId)!}
+            {#if row.kind === 'machine'}
+              <li class="flat-machine" data-row={row.key} {@attach flatView.measure(row)}>
+                {@render machineHead(remote, shownWindows.get(row.machineId) ?? [])}
               </li>
-            {/each}
-          </ul>
+            {:else if row.kind === 'window'}
+              <li class="flat-window" data-row={row.key} {@attach flatView.measure(row)}>
+                {@render windowRowOf(remote, row.window)}
+              </li>
+            {:else}
+              {@render tabRowOf(remote, row.tab, {
+                last: row.last,
+                key: row.key,
+                measure: flatView.measure(row),
+              })}
+            {/if}
+          {/if}
+        {/each}
+      </ul>
+    {:else}
+      {#each client.remotes as remote (remote.machine.id)}
+        {@const windows = remote.error ? [] : windowsOf(remote)}
+        {#if !searching || windows.length > 0}
+          {@render machineHead(remote, windows)}
+          {#if (searching || open.has(machineKey(remote.machine.id))) && !remote.error}
+            <ul>
+              {#each windows as window (window.id)}
+                <li>
+                  {@render windowRowOf(remote, window)}
+                  {#if searching || open.has(remoteWindowKey(remote.machine.id, window.id))}
+                    <ul class="tabs-list">
+                      {#each window.tabs as tab (tab.id)}
+                        {@render tabRowOf(remote, tab)}
+                      {/each}
+                    </ul>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
         {/if}
-      {/if}
-    {/each}
+      {/each}
+    {/if}
     <p class="hint">{t.tree.remoteHint(client.clickMode === 'double')}</p>
   </section>
 {/if}
@@ -529,7 +671,25 @@
     margin-left: 0.95rem;
   }
 
-  .tabs-list > li::before {
+  /* The virtual tree: windows and tabs indented as in the nested lists above. */
+  ul.flat-rows {
+    padding: 0;
+  }
+
+  .flat-window {
+    padding-left: 1rem;
+  }
+
+  li.flat-tab {
+    margin-left: 3rem;
+  }
+
+  .gap {
+    overflow-anchor: none;
+  }
+
+  .tabs-list > li::before,
+  li.flat-tab::before {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -538,12 +698,14 @@
     content: '';
   }
 
-  .tabs-list > li:last-child::before {
+  .tabs-list > li:last-child::before,
+  li.flat-tab.last::before {
     bottom: auto;
     height: 0.8rem;
   }
 
-  .tabs-list > li::after {
+  .tabs-list > li::after,
+  li.flat-tab::after {
     position: absolute;
     top: 0.8rem;
     left: -1.6rem;

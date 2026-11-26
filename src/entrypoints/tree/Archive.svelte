@@ -6,6 +6,7 @@
   import type { NodeId, WindowNode } from '@/lib/tree/types';
   import Icon from './Icon.svelte';
   import TreeItem from './TreeItem.svelte';
+  import VirtualTree from './VirtualTree.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
   let {
@@ -38,6 +39,11 @@
         ((client.nodes.get(a) as WindowNode | undefined)?.archivedAt ?? 0),
     ),
   );
+
+  /** The virtual tree (Settings → Labs) draws the archive as it draws the list. */
+  let list = $state<HTMLUListElement | undefined>();
+  const groups = $derived([{ ids: sorted }]);
+  const shown = (id: NodeId) => !client.searchHides(id);
 
   /** Deletes every archived window, after asking; undo brings them back. */
   async function clearArchive() {
@@ -96,10 +102,16 @@
       {#if sorted.length === 0}
         <p class="hint">{t.dialogs.archiveEmptyHint}</p>
       {:else}
-        <ul class="tree">
-          {#each sorted as id (id)}
-            <TreeItem {client} {id} listBadge={badgeOf(id)} />
-          {/each}
+        <ul class="tree" class:virtual={client.labs.virtualTree} bind:this={list}>
+          {#if client.labs.virtualTree}
+            {#if list}
+              <VirtualTree {client} {list} {groups} {shown} {badgeOf} />
+            {/if}
+          {:else}
+            {#each sorted as id (id)}
+              <TreeItem {client} {id} listBadge={badgeOf(id)} />
+            {/each}
+          {/if}
         </ul>
         {#if !searching}
           <div class="footer">

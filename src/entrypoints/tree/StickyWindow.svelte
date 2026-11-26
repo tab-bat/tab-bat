@@ -34,8 +34,16 @@
   }
 
   function findWindow(): string | undefined {
-    const virtual = document.querySelector('main ul.tree.virtual');
-    if (virtual) return findInVirtual(virtual);
+    const lists = document.querySelectorAll('main ul.tree.virtual');
+    if (lists.length > 0) {
+      // The main list and the archive: the one at the edge.
+      const edge = top + HEIGHT;
+      for (const list of lists) {
+        const box = list.getBoundingClientRect();
+        if (box.top < edge && box.bottom > edge) return findInVirtual(list);
+      }
+      return undefined;
+    }
     for (const item of document.querySelectorAll<HTMLElement>('main li.window-item')) {
       const box = item.getBoundingClientRect();
       // In list order: once a window starts below the edge, so do all after it.

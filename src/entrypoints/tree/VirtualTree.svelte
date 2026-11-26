@@ -1,21 +1,19 @@
 <script lang="ts">
   import { flushSync } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import type { ListId, NodeId } from '@/lib/tree/types';
   import {
     blockEnd,
+    draggedRows,
     flatRows,
-    RowHeights,
-    rowsBetween,
-    rowStarts,
-    virtualItems,
+    treeRowHeights,
     type EntryRow,
     type FlatRow,
     type RowGroup,
   } from '@/lib/tree/virtual-rows';
   import ListHead from './ListHead.svelte';
   import TreeItem from './TreeItem.svelte';
-  import { setVirtualRows, type TreeClient } from './tree-client.svelte';
+  import { addVirtualRows, type TreeClient } from './tree-client.svelte';
+  import { VirtualView } from './virtual-view.svelte';
 
   /**
    * The virtual tree, an experiment (Settings → Labs): the rows of the tree as one flat
@@ -23,12 +21,14 @@
    * for the others, so that the scrollbar is as without it. The focused row, the one being
    * renamed and the rows being dragged stay in the page wherever they are: the keyboard,
    * the roving tab stop and a drag need them. See `virtual-rows.ts` for how heights are kept.
+   * The main list and the archive each have one.
    */
   let {
     client,
     list,
     groups,
     shown,
+    badgeOf,
   }: {
     client: TreeClient;
     /** The tree's list element, whose place in the page the rows are measured from. */
@@ -36,10 +36,9 @@
     groups: RowGroup[];
     /** Whether an entry is shown (not hidden by a filtering search or a collapsed section). */
     shown: (id: NodeId) => boolean;
+    /** The list a window is in, shown on its row (in the archive, with several lists). */
+    badgeOf?: (id: NodeId) => string | undefined;
   } = $props();
-
-  /** How far beyond the view rows are drawn, so that scrolling a little draws nothing new. */
-  const OVERSCAN = 800;
 
   const rows = $derived(flatRows(client.nodes, groups, shown, (node) => client.expandedNow(node)));
   const indexOf = $derived.by(() => {
@@ -50,33 +49,15 @@
     return map;
   });
 
-  const heights = new RowHeights();
-  /** Counts measurements that changed a height, so that the row positions follow. */
-  let measured = $state(0);
-  const starts = $derived.by(() => {
-    void measured;
-    return rowStarts(rows, heights);
+  const view = new VirtualView<FlatRow>({
+    rows: () => rows,
+    list: () => list,
+    heights: treeRowHeights(),
   });
-
-  /** The part of the list in view (with the margin), in the list's own heights. */
-  let view = $state({ top: 0, bottom: 2 * OVERSCAN + 1000 });
-  let pending = false;
-
-  function updateView() {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(() => {
-      pending = false;
-      const top = -list.getBoundingClientRect().top;
-      const next = { top: top - OVERSCAN, bottom: top + window.innerHeight + OVERSCAN };
-      if (next.top !== view.top || next.bottom !== view.bottom) view = next;
-    });
-  }
 
   /** A row asked for from outside (a jump, a reveal), kept in the page until the next one. */
   let asked = $state<NodeId | undefined>();
 
-  const range = $derived(rowsBetween(starts, view.top, view.bottom));
   const kept = $derived.by(() => {
     const ids = [
       client.focusId,
@@ -91,7 +72,14 @@
       return index === undefined ? [] : [index];
     });
   });
-  const items = $derived(virtualItems(starts, range, kept, (index) => rows[index]!.key));
+  const items = $derived(view.items(kept));
+  /** The rows being dragged, each with everything inside it: they are dimmed together. */
+  const dragged = $derived(
+    draggedRows(
+      rows,
+      client.dragIds.flatMap((id) => indexOf.get(id) ?? []),
+    ),
+  );
 
   /** A drop after an expanded entry: the mark goes below the last row of its block. */
   const dropEndIndex = $derived.by(() => {
@@ -106,28 +94,8 @@
   /** The windows under each list's head, for its count. */
   const countOf = (listId: ListId) => groups.find((group) => group.listId === listId)?.ids.length;
 
-  const observed = new WeakMap<Element, FlatRow>();
-  const observer = new ResizeObserver((entries) => {
-    let changed = false;
-    for (const entry of entries) {
-      const row = observed.get(entry.target);
-      const height = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
-      if (row && heights.set(row.key, row.kind, height)) changed = true;
-    }
-    if (changed) measured++;
-  });
-
-  /** Measures a drawn row: its height is kept for when it is out of the page again. */
-  const measure =
-    (row: FlatRow): Attachment<HTMLElement> =>
-    (element) => {
-      observed.set(element, row);
-      observer.observe(element);
-      return () => observer.unobserve(element);
-    };
-
-  $effect(() => {
-    setVirtualRows({
+  $effect(() =>
+    addVirtualRows({
       materialize(id) {
         if (!indexOf.has(id)) return false;
         asked = id;
@@ -136,23 +104,12 @@
       },
       rowTop(id) {
         const index = indexOf.get(id);
-        if (index === undefined) return undefined;
-        return list.getBoundingClientRect().top + starts[index]!;
+        return index === undefined ? undefined : view.rowTop(index);
       },
-    });
-    return () => setVirtualRows(undefined);
-  });
+    }),
+  );
 
-  $effect(() => {
-    updateView();
-    window.addEventListener('scroll', updateView, { passive: true });
-    window.addEventListener('resize', updateView);
-    return () => {
-      window.removeEventListener('scroll', updateView);
-      window.removeEventListener('resize', updateView);
-      observer.disconnect();
-    };
-  });
+  $effect(() => view.start());
 </script>
 
 {#each items as item (item.key)}
@@ -169,7 +126,7 @@
         }}
         count={countOf(row.listId) ?? 0}
         collapsed={client.collapsedLists.includes(row.listId) && !client.filter}
-        measure={measure(row)}
+        measure={view.measure(row)}
       />
     {:else}
       {@const entry = row as EntryRow}
@@ -178,7 +135,13 @@
         id={entry.id}
         level={entry.level}
         last={entry.last}
-        flat={{ row: entry, dropAfter: dropEndIndex === item.index, measure: measure(entry) }}
+        listBadge={entry.level === 1 ? badgeOf?.(entry.id) : undefined}
+        flat={{
+          row: entry,
+          dropAfter: dropEndIndex === item.index,
+          dimmed: dragged.has(item.index),
+          measure: view.measure(entry),
+        }}
       />
     {/if}
   {/if}

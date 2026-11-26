@@ -56,7 +56,13 @@
      * are rows of their own; with its tree lines, its place among its siblings, and whether
      * the mark of a drop after an expanded entry above goes below it.
      */
-    flat?: { row: EntryRow; dropAfter: boolean; measure: Attachment<HTMLElement> };
+    flat?: {
+      row: EntryRow;
+      dropAfter: boolean;
+      /** Inside an entry being dragged: dimmed with it. */
+      dimmed?: boolean;
+      measure: Attachment<HTMLElement>;
+    };
   } = $props();
 
   const node = $derived(client.nodes.get(id));
@@ -567,6 +573,7 @@
     class:flat={flat !== undefined}
     data-window={flat?.row.windowId}
     class:in-open-window={inOpenWindow}
+    class:window-end={flat?.row.windowEnd}
     style:--indent={flat ? `${(level - 1) * 1.05}rem` : undefined}
     {@attach flat?.measure}
   >
@@ -593,7 +600,7 @@
       class:hit={searchHit}
       class:current-hit={currentSearchHit}
       class:focused={client.showFocus && client.focusId === id}
-      class:dragging={client.dragIds.includes(id)}
+      class:dragging={client.dragIds.includes(id) || flat?.dimmed}
       class:drop-before={dropPosition === 'before'}
       class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat?.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
@@ -1163,6 +1170,11 @@
 
   li.flat.section-item {
     padding-top: 0.8rem;
+  }
+
+  /* The gap below a window's block, as the window item's padding without the virtual tree. */
+  li.flat.window-end {
+    padding-bottom: 0.1rem;
   }
 
   li.flat.open-window {
