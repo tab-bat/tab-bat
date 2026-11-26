@@ -624,6 +624,59 @@ describe('interrupted at every write: nothing is lost', () => {
     );
   });
 
+  // Was a bug, fixed in 0.48.19: the new key was saved first and the mark that sends the
+  // list anew last. A stop in between left the storage locations sealed with the old key
+  // for good: the list was locked there for the device that owns it.
+  it('changing the key of a private list', async () => {
+    const lists: ListInfo[] = [
+      { id: HOME, name: 'Home', archiveSize: 50 },
+      { id: SECRET, name: 'Secret', private: true, archiveSize: 50 },
+    ];
+    const { key } = await generateKey();
+    await runInterrupted(
+      {
+        lists,
+        setup: async (w) => {
+          await keyStore(w.a.namespace).saveListKey(SECRET, key);
+          await addWindow(w.a, 'h1', HOME);
+          await addWindow(w.a, 's1', SECRET, 2);
+          await w.on('a', () => w.a.round());
+        },
+        run: async (w) => {
+          const changed = await w.a.lists.handleMessage({
+            type: 'lists-private',
+            listId: SECRET,
+            private: true,
+          });
+          if (!changed.ok) throw new Error(changed.error);
+          await w.a.round();
+        },
+      },
+      async (w) => {
+        const stored = await storedIds(w.a);
+        const all = ['h1', 'h1-tab1', 's1', 's1-tab1', 's1-tab2'];
+        expect(all.filter((id) => !stored.has(id))).toEqual([]);
+        // Whatever key the list has here now: everything this device has in the place for
+        // it opens with that key, and nothing is left to send anew.
+        const now = await keyStore(w.a.namespace).loadListKey(SECRET);
+        const packs = [...w.place.store.files].filter(([path]) =>
+          path.startsWith(`lists/${SECRET}/events/${DEVICE_A.id}/`),
+        );
+        expect(packs.length).toBeGreaterThan(0);
+        const otherKey: string[] = [];
+        for (const [path, text] of packs) {
+          const number = Number(path.split('/').pop()!.slice(0, -5));
+          const context = `pack|${SECRET}|${DEVICE_A.id}|${number}`;
+          // ignore: a pack that does not open is the finding, noted by its path.
+          await openText(now, text, { context }).catch(() => otherKey.push(path));
+        }
+        expect(otherKey, 'sealed with another key than the one here').toEqual([]);
+        expect(w.aKept.rekeyed).toEqual([]);
+      },
+      { everyWrite: 'stop' },
+    );
+  });
+
   it('opening a saved window', async () => {
     await runInterrupted(
       {

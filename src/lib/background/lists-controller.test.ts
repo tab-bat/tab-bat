@@ -4,7 +4,12 @@ import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { ToViewMessage } from '../messages';
 import type { RoomEvent } from '../shared/crdt';
-import { listDeletionAsksSetting, type ListStatus } from '../settings';
+import {
+  collapsedListsSetting,
+  listDeletionAsksSetting,
+  listsRekeyedSetting,
+  type ListStatus,
+} from '../settings';
 import { TreeStore } from '../storage/db';
 import { generateKey, openText, sealText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
@@ -23,7 +28,13 @@ import {
 import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
-import { ListsController, type ListSettings } from './lists-controller';
+import {
+  listSettings,
+  ListsController,
+  withId,
+  withoutId,
+  type ListSettings,
+} from './lists-controller';
 import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const SECRET = listId('list-secret');
@@ -98,13 +109,13 @@ async function setup(lists: ListInfo[]) {
       return Promise.resolve();
     },
     collapsed: () => Promise.resolve(values.collapsed),
-    setCollapsed: (ids) => {
-      values.collapsed = ids;
+    editCollapsed: (change) => {
+      values.collapsed = change(values.collapsed);
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve(values.rekeyed),
-    setRekeyed: (ids) => {
-      values.rekeyed = ids;
+    editRekeyed: (change) => {
+      values.rekeyed = change(values.rekeyed);
       return Promise.resolve();
     },
     archiveSize: () => Promise.resolve(50),
@@ -870,9 +881,9 @@ describe('lists controller: a deletion that stops half way', () => {
         return Promise.resolve();
       },
       collapsed: () => Promise.resolve([]),
-      setCollapsed: () => Promise.resolve(),
+      editCollapsed: () => Promise.resolve(),
       rekeyed: () => Promise.resolve([]),
-      setRekeyed: () => Promise.resolve(),
+      editRekeyed: () => Promise.resolve(),
       archiveSize: () => Promise.resolve(50),
     };
     const logged: string[] = [];
@@ -1356,5 +1367,174 @@ describe('lists controller: a smaller archive', () => {
     await t.ctl.editLists(() => [{ ...one[0]!, archiveSize: 2, name: 'Renamed', updatedAt: 2 }]);
     await t.settle();
     expect(archived(t)).toHaveLength(5);
+  });
+});
+
+describe('lists controller: the marks of key changes to send', () => {
+  const OTHER = listId('list-other');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: SECRET, name: 'Secret', private: true, archiveSize: 50 },
+    { id: OTHER, name: 'Other', archiveSize: 50 },
+  ];
+
+  // Was a bug, fixed in 0.48.19: the marks were read, changed and written back whole, by
+  // the round (done) and by the settings (made private). Both read the same value, and the
+  // one written last undid the other: a list made private kept no mark, and its old packs
+  // stayed in the storage locations, sealed with the key it was meant to leave.
+  it('one mark taken away and another set at the same moment: both happen, in the storage', async () => {
+    await listsRekeyedSetting.setValue([SECRET]);
+    const done = listSettings.editRekeyed(withoutId(SECRET));
+    const made = listSettings.editRekeyed(withId(OTHER));
+    await Promise.all([done, made]);
+    expect(await listsRekeyedSetting.getValue()).toEqual([OTHER]);
+    // Nothing to change writes nothing: the same array.
+    const now = [OTHER];
+    expect(withId(OTHER)(now)).toBe(now);
+    expect(withoutId(SECRET)(now)).toBe(now);
+  });
+
+  it('a list made private while a round finishes another one: its mark stays', async () => {
+    const t = await setup(lists);
+    t.values.rekeyed = [SECRET];
+    expect(await t.ctl.rekeyedForRound()).toEqual([SECRET]);
+    const made = t.ctl.makePrivate(OTHER, true);
+    const done = t.ctl.rekeyDone(SECRET);
+    await Promise.all([made, done]);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+  });
+
+  // Was a bug, fixed in 0.48.19: a round read the marks, sealed with the key of then and
+  // took the mark away at its end, also when the key had changed again meanwhile. The
+  // places then held the old key's packs and no round sent the list anew.
+  it('the key changes again during the round: the round does not take the mark away', async () => {
+    const t = await setup(lists);
+    await t.ctl.makePrivate(SECRET, true);
+    expect(await t.ctl.rekeyedForRound()).toEqual([SECRET]);
+    // The round has loaded the key and is sending; the user changes the key once more.
+    await t.ctl.makePrivate(SECRET, true);
+    await t.ctl.rekeyDone(SECRET);
+    expect(t.values.rekeyed).toEqual([SECRET]);
+    // The next round starts from the key of now and may take it away.
+    expect(await t.ctl.rekeyedForRound()).toEqual([SECRET]);
+    await t.ctl.rekeyDone(SECRET);
+    expect(t.values.rekeyed).toEqual([]);
+  });
+
+  it('a round that ends while the key change is still being stored leaves the list marked', async () => {
+    const t = await setup(lists);
+    const made = t.ctl.makePrivate(SECRET, true);
+    // The mark is there before the key: a round reads it and finishes with the old key.
+    await Promise.resolve();
+    expect(t.values.rekeyed).toEqual([SECRET]);
+    await t.ctl.rekeyedForRound();
+    await t.ctl.rekeyDone(SECRET);
+    expect(t.values.rekeyed).toEqual([]);
+    await made;
+    expect(t.values.rekeyed).toEqual([SECRET]);
+  });
+
+  // Was a bug, fixed in 0.48.19: the mark was written last. A stop or a failure after the
+  // new key was saved left the list with a key the storage locations never got.
+  it('the new key is saved, the rest fails: the list is marked', async () => {
+    const t = await setup(lists);
+    const before = await t.keys.loadListKey(SECRET);
+    t.values.failLists = true;
+    const answer = await t.ctl.handleMessage({
+      type: 'lists-private',
+      listId: SECRET,
+      private: true,
+    });
+    await t.settle();
+    expect(answer.ok).toBe(false);
+    expect(await t.keys.loadListKey(SECRET)).not.toBe(before);
+    expect(t.values.rekeyed).toEqual([SECRET]);
+  });
+
+  it('saving the new key fails: the list is marked, and only sent once more', async () => {
+    const t = await setup(lists);
+    vi.spyOn(t.keys, 'saveListKey').mockRejectedValueOnce(new Error('quota'));
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow('quota');
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+  });
+
+  it('a renamed list stays folded, also when another list is folded at the same moment', async () => {
+    await collapsedListsSetting.setValue([SECRET]);
+    const renamed = listSettings.editCollapsed((now) =>
+      now.map((id) => (id === SECRET ? OTHER : id)),
+    );
+    const folded = listSettings.editCollapsed((now) => [...now, MAIN_LIST]);
+    await Promise.all([renamed, folded]);
+    expect(await collapsedListsSetting.getValue()).toEqual([OTHER, MAIN_LIST]);
+  });
+});
+
+describe('lists controller: a status chosen on the settings page', () => {
+  const OTHER = listId('list-other');
+  const THIRD = listId('list-third');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: OTHER, name: 'Other', archiveSize: 50 },
+    { id: THIRD, name: 'Third', archiveSize: 50 },
+  ];
+
+  // Was a bug, fixed in 0.48.19: the settings page wrote the whole status record from its
+  // own copy. A list the sync had just set to not loaded was loaded again, and a choice
+  // made before the page had read the record set every other list to active.
+  it('keeps the status another list got after the page read them', async () => {
+    const t = await setup(lists);
+    // The sync sets a list to not loaded; the page still shows all three as active.
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-status',
+      listId: OTHER,
+      status: 'passive',
+    });
+    await t.settle();
+    expect(reply.ok).toBe(true);
+    expect(t.values.status).toEqual({ [THIRD]: 'unloaded', [OTHER]: 'passive' });
+    // Active is the default and not kept.
+    await t.ctl.handleMessage({ type: 'lists-status', listId: OTHER, status: 'active' });
+    await t.settle();
+    expect(t.values.status).toEqual({ [THIRD]: 'unloaded' });
+  });
+
+  it('the list that takes new windows stops being active: another active one takes them', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.settle();
+    expect(t.ctl.defaultList).toBe(MAIN_LIST);
+    await t.ctl.handleMessage({ type: 'lists-status', listId: MAIN_LIST, status: 'passive' });
+    await t.settle();
+    expect(t.values.defaultList).toBe(THIRD);
+    expect(t.ctl.defaultList).toBe(THIRD);
+    // Not the one for new windows: they stay where they go.
+    await t.ctl.handleMessage({ type: 'lists-status', listId: OTHER, status: 'passive' });
+    expect(t.values.defaultList).toBe(THIRD);
+  });
+
+  it('no other active list: new windows keep their list', async () => {
+    const t = await setup(lists.slice(0, 1));
+    await t.ctl.handleMessage({ type: 'lists-status', listId: MAIN_LIST, status: 'passive' });
+    await t.settle();
+    expect(t.values.defaultList).toBe(MAIN_LIST);
+  });
+
+  it('a list that is gone, or a status that is none: refused, nothing stored', async () => {
+    const t = await setup(lists);
+    const gone = await t.ctl.handleMessage({
+      type: 'lists-status',
+      listId: listId('list-gone'),
+      status: 'passive',
+    });
+    const none = await t.ctl.handleMessage({
+      type: 'lists-status',
+      listId: OTHER,
+      status: 'hidden' as ListStatus,
+    });
+    expect(gone.ok).toBe(false);
+    expect(none.ok).toBe(false);
+    expect(t.values.status).toEqual({});
   });
 });

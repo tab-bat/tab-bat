@@ -4,6 +4,7 @@ import type { DiagnosticsFile } from './diagnostics';
 import type { DeviceId } from './guards';
 import type { LeaveCopyMade } from './lists/leave';
 import type { PrivateWindow } from './private-windows';
+import type { ListStatus } from './settings';
 import type { BackupInfo } from './storage/db';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
@@ -273,6 +274,8 @@ export type SettingsSyncMessage =
   | { type: 'lists-keep-deleted'; listId: ListId }
   /** Makes, renames, moves a list or changes its archive size or how it opens. */
   | { type: 'lists-edit'; edit: ListEdit }
+  /** How a list is loaded on this device: active, read only or not loaded. */
+  | { type: 'lists-status'; listId: ListId; status: ListStatus }
   /** When each list was changed last, and by which device. */
   | { type: 'list-activity' }
   /** A private list goes from this device only; the others keep it. */

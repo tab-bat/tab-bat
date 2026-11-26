@@ -44,7 +44,6 @@ import {
   downloadBackupLastSetting,
   downloadBackupSetting,
   followActiveTabSetting,
-  listsRekeyedSetting,
   listsSetting,
   listStatusSetting,
   machineIdSetting,
@@ -669,7 +668,7 @@ export function startTracker(): void {
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
-      rekeyed: () => listsRekeyedSetting.getValue(),
+      rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),

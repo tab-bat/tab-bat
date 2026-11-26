@@ -21,6 +21,7 @@ import {
   listsRekeyedSetting,
   listsSetting,
   listStatusSetting,
+  LIST_STATUSES,
   type ListStatus,
 } from '../settings';
 import type { ParkedList, TreeStore } from '../storage/db';
@@ -68,11 +69,26 @@ export type ListsChange = (now: ListInfo[]) => ListInfo[];
 /** A change of the lists' status as it is at that moment. */
 export type StatusChange = (now: Record<ListId, ListStatus>) => Record<ListId, ListStatus>;
 
+/** A change of a set of lists (the folded ones, the ones with a key change to send). */
+export type IdsChange = (now: ListId[]) => ListId[];
+
+/** The lists with one more, or as they are if it is among them. */
+export const withId =
+  (id: ListId): IdsChange =>
+  (now) =>
+    now.includes(id) ? now : [...now, id];
+
+/** The lists without one, or as they are if it is not among them. */
+export const withoutId =
+  (id: ListId): IdsChange =>
+  (now) =>
+    now.includes(id) ? now.filter((other) => other !== id) : now;
+
 /**
- * The settings the lists live in; in a test, plain values. The lists and their status are
- * changed by edits of the value as it is when the edit runs, never written back whole: a
- * copy read before an await would undo what changed meanwhile (a list arrived, renamed,
- * deleted).
+ * The settings the lists live in; in a test, plain values. The lists, their status and the
+ * marks beside them are changed by edits of the value as it is when the edit runs, never
+ * written back whole: a copy read before an await would undo what changed meanwhile (a
+ * list arrived, renamed, deleted; another list's key changed).
  */
 export interface ListSettings {
   lists(): Promise<ListInfo[]>;
@@ -82,10 +98,10 @@ export interface ListSettings {
   defaultList(): Promise<ListId>;
   setDefaultList(id: ListId): Promise<void>;
   collapsed(): Promise<ListId[]>;
-  setCollapsed(ids: ListId[]): Promise<void>;
+  editCollapsed(change: IdsChange): Promise<void>;
   /** Lists whose key changed here, not yet out. */
   rekeyed(): Promise<ListId[]>;
-  setRekeyed(ids: ListId[]): Promise<void>;
+  editRekeyed(change: IdsChange): Promise<void>;
   /** The archive size a list without one gets: the device's of before. */
   archiveSize(): Promise<number>;
 }
@@ -106,9 +122,13 @@ export const listSettings: ListSettings = {
   defaultList: () => defaultListSetting.getValue(),
   setDefaultList: (id) => defaultListSetting.setValue(id),
   collapsed: () => collapsedListsSetting.getValue(),
-  setCollapsed: (ids) => collapsedListsSetting.setValue(ids),
+  editCollapsed: async (change) => {
+    await editValue(collapsedListsSetting, change);
+  },
   rekeyed: () => listsRekeyedSetting.getValue(),
-  setRekeyed: (ids) => listsRekeyedSetting.setValue(ids),
+  editRekeyed: async (change) => {
+    await editValue(listsRekeyedSetting, change);
+  },
   archiveSize: async () => (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE,
 };
 
@@ -176,6 +196,13 @@ export class ListsController {
    * oldest first: a report of an older one comes after a newer one is in `lists` already.
    */
   private readonly written: string[] = [];
+  /**
+   * How often each list's key changed (made private, a new key, made public) while this
+   * background runs, and the counts when a round of the sync last read the marks of the
+   * key changes to send (`rekeyedForRound`, `rekeyDone`).
+   */
+  private readonly keyChanges = new Map<ListId, number>();
+  private keyChangesSeen = new Map<ListId, number>();
 
   private readonly settings: ListSettings;
   private readonly keys: NonNullable<ListsDeps['keys']>;
@@ -741,10 +768,9 @@ export class ListsController {
           : list,
       ),
     );
-    const collapsed = await this.settings.collapsed();
-    if (collapsed.includes(from)) {
-      await this.settings.setCollapsed(collapsed.map((id) => (id === from ? to : id)));
-    }
+    await this.settings.editCollapsed((now) =>
+      now.includes(from) ? now.map((id) => (id === from ? to : id)) : now,
+    );
     this.log('list-renamed', {});
   }
 
@@ -849,10 +875,39 @@ export class ListsController {
     });
   }
 
-  /** The key change of a list went out. */
+  /**
+   * A list's status as chosen on the settings page. When the list that takes new windows
+   * stops being active, another active one takes them.
+   */
+  async chooseStatus(id: ListId, value: ListStatus): Promise<void> {
+    // Not one of the three: a page of another version; nothing is stored.
+    if (!LIST_STATUSES.includes(value)) throw new TypeError('list status');
+    if (!this.lists.some((list) => list.id === id)) throw new Error(t.background.listGone);
+    await this.setStatus(id, value);
+    if (value === 'active' || this.defaultList !== id) return;
+    const other = this.lists.find((l) => l.id !== id && this.statusOf(l.id) === 'active');
+    if (!other) return;
+    await this.settings.setDefaultList(other.id);
+    this.defaultList = other.id;
+  }
+
+  /**
+   * The lists whose key change is still to go out, for a round of the sync. The key changes
+   * are counted before the read: one that ends after this is not this round's to mark done.
+   */
+  async rekeyedForRound(): Promise<ListId[]> {
+    this.keyChangesSeen = new Map(this.keyChanges);
+    return this.settings.rekeyed();
+  }
+
+  /**
+   * The key change of a list went out. Its mark goes only if the key did not change again
+   * since the round read the marks: the round may have sealed with the key of before, and
+   * the next one sends the list anew with the key of now.
+   */
   async rekeyDone(id: ListId): Promise<void> {
-    const rest = (await this.settings.rekeyed()).filter((l) => l !== id);
-    await this.settings.setRekeyed(rest);
+    if ((this.keyChanges.get(id) ?? 0) !== (this.keyChangesSeen.get(id) ?? 0)) return;
+    await this.settings.editRekeyed(withoutId(id));
   }
 
   /** A value of the lists written to the storage, to tell its report from another's write. */
@@ -989,33 +1044,43 @@ export class ListsController {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
     let code: string | undefined;
-    if (on) {
-      const generated = await generateKey();
-      await this.keys.saveListKey(listId, generated.key);
-      code = generated.code;
+    // The mark that the places are to be emptied and the list sent anew comes first: a stop
+    // after the new key is saved would else leave the places sealed with the old one for
+    // good. Marked and not changed (a stop, a failure) only sends the list once more.
+    await this.settings.editRekeyed(withId(listId));
+    try {
+      if (on) {
+        const generated = await generateKey();
+        await this.keys.saveListKey(listId, generated.key);
+        code = generated.code;
+      }
+      // Made public: its private windows close first, saved in it as they are. Left open, every
+      // page opened in them later would go into a public list.
+      if (!on && this.privately(listId)) this.closePrivateWindowsSaved(listId);
+      // Made public: the key stays here. The places get a mark sealed with it, the proof that
+      // a device holding the key made the list public; devices with the key accept nothing less.
+      // Made on the list as it is after the awaits: renamed meanwhile, it keeps its new name.
+      const at = this.now();
+      await this.changeLists((now) =>
+        now.map((l) => {
+          if (l.id !== listId) return l;
+          const next: ListInfo = { ...l, updatedAt: at };
+          if (on) next.private = true;
+          else {
+            delete next.private;
+            // Only a private list opens privately.
+            delete next.openPrivately;
+          }
+          return next;
+        }),
+      );
+    } finally {
+      // A round that read the marks before here may have sealed with the key of before, or
+      // sent the list as it was: it does not take the mark away (`rekeyDone`), and one it
+      // took away meanwhile is set again.
+      this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);
+      await this.settings.editRekeyed(withId(listId));
     }
-    // Made public: its private windows close first, saved in it as they are. Left open, every
-    // page opened in them later would go into a public list.
-    if (!on && this.privately(listId)) this.closePrivateWindowsSaved(listId);
-    // Made public: the key stays here. The places get a mark sealed with it, the proof that
-    // a device holding the key made the list public; devices with the key accept nothing less.
-    // Made on the list as it is after the awaits: renamed meanwhile, it keeps its new name.
-    const at = this.now();
-    await this.changeLists((now) =>
-      now.map((l) => {
-        if (l.id !== listId) return l;
-        const next: ListInfo = { ...l, updatedAt: at };
-        if (on) next.private = true;
-        else {
-          delete next.private;
-          // Only a private list opens privately.
-          delete next.openPrivately;
-        }
-        return next;
-      }),
-    );
-    const rekeyed = await this.settings.rekeyed();
-    if (!rekeyed.includes(listId)) await this.settings.setRekeyed([...rekeyed, listId]);
     this.log('list-private', { on });
     this.deps.changed?.();
     return code;
@@ -1076,6 +1141,8 @@ export class ListsController {
         return answer(() => this.exportLeaving(message.listId, message.copy));
       case 'lists-edit':
         return answer(() => commit.inQueueAsync(() => this.applyEdit(message.edit)));
+      case 'lists-status':
+        return answer(() => this.chooseStatus(message.listId, message.status));
       case 'lists-keep-deleted':
         // Newer than the deletion: the next round brings it back everywhere.
         return answer(async () => {

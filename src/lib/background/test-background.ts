@@ -267,9 +267,13 @@ export async function testBackground({
     defaultList: () => Promise.resolve(values.defaultList),
     setDefaultList: (id) => write('defaultList', id),
     collapsed: () => Promise.resolve([]),
-    setCollapsed: () => Promise.resolve(),
+    editCollapsed: () => Promise.resolve(),
     rekeyed: () => Promise.resolve(values.rekeyed),
-    setRekeyed: (ids) => write('rekeyed', ids),
+    editRekeyed: (change) => {
+      const next = change(values.rekeyed);
+      // As the storage: a value given back unchanged is not written.
+      return next === values.rekeyed ? Promise.resolve() : write('rekeyed', next);
+    },
     archiveSize: () => Promise.resolve(50),
   };
   const keepInSession = (items: Record<string, unknown>) => {
@@ -437,7 +441,7 @@ export async function testBackground({
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
-      rekeyed: () => settings.rekeyed(),
+      rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),

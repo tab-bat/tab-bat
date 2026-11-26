@@ -1,7 +1,7 @@
 import { RuleTester } from 'eslint';
 import ts from 'typescript-eslint';
 import { describe, it } from 'vitest';
-import plugin, { JSON_PARSE_CAST } from './index.js';
+import plugin, { JSON_PARSE_CAST, SHARED_SET_VALUE } from './index.js';
 import { builtinRules } from 'eslint/use-at-your-own-risk';
 
 RuleTester.describe = describe;
@@ -81,6 +81,32 @@ tester.run('JSON.parse cast', restricted, {
       errors: [{ message: JSON_PARSE_CAST.message }],
     },
   ],
+});
+
+tester.run('shared state written whole', restricted, {
+  valid: [
+    {
+      code: 'await editValue(listStatusSetting, (now) => ({ ...now, [id]: to }));',
+      options: [SHARED_SET_VALUE],
+    },
+    { code: 'await listStatusSetting.getValue();', options: [SHARED_SET_VALUE] },
+    // A value with one writer and no parts.
+    { code: 'await defaultListSetting.setValue(id);', options: [SHARED_SET_VALUE] },
+  ],
+  invalid: [
+    'listsSetting',
+    'listStatusSetting',
+    'listsRekeyedSetting',
+    'listJoinsSetting',
+    'listRequestsSetting',
+    'removedDevicesSetting',
+    'listDeletionAsksSetting',
+    'settingsTimes',
+  ].map((item) => ({
+    code: `await ${item}.setValue(next);`,
+    options: [SHARED_SET_VALUE],
+    errors: [{ message: SHARED_SET_VALUE.message }],
+  })),
 });
 
 // Type-aware: the key's type decides.

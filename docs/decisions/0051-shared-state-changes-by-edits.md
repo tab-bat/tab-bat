@@ -1,6 +1,6 @@
 # 0051. Shared state changes by edits, never by writing back a copy
 
-Status: accepted
+Status: accepted; [0094](0094-marks-of-work-to-do-and-the-smaller-shared-values.md) adds the smaller values beside them
 
 ## Context
 

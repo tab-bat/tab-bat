@@ -19,3 +19,15 @@ export const JSON_PARSE_CAST = {
     ':matches(TSAsExpression, TSTypeAssertion) > CallExpression.expression[callee.object.name="JSON"][callee.property.name="parse"]',
   message: 'Use parseAs(text, guard) from src/lib/guards.ts instead of JSON.parse(...) as T.',
 };
+
+/**
+ * For `no-restricted-syntax`: state that several steps change (the lists, their status, the
+ * marks and requests beside them, the settings' times) is not written back whole, in the
+ * background or on a page (rule 1). `editValue(item, (now) => next)` changes it as it is.
+ */
+export const SHARED_SET_VALUE = {
+  selector:
+    'CallExpression[callee.property.name="setValue"][callee.object.name=/^(listsSetting|listStatusSetting|listsRekeyedSetting|listJoinsSetting|listRequestsSetting|removedDevicesSetting|listDeletionAsksSetting|settingsTimes)$/]',
+  message:
+    'Shared state is changed by an edit of the value as it is: editValue(item, (now) => next), or ask the background.',
+};
