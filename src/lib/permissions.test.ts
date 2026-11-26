@@ -8,7 +8,9 @@ import {
   originsToDrop,
   removalOf,
   pageTextAccess,
+  requestQuietly,
   sendingAccess,
+  type AccessRequest,
 } from './permissions';
 
 describe('access that nothing needs any more is given back', () => {
@@ -174,6 +176,44 @@ describe('Firefox: the consent to send browsing activity', () => {
       { origins: ['http://nas:8787/*'] },
       { data_collection: ['browsingActivity'] },
     ]);
+  });
+});
+
+describe('asking quietly for access that is wanted, not required', () => {
+  it('gives the browser plain copies of the lists, never the caller’s own', async () => {
+    const origins = new Proxy(['https://dav.example/*'], {});
+    const asked: AccessRequest[] = [];
+    const granted = await requestQuietly(
+      (access) => {
+        asked.push(access);
+        expect(access.origins).not.toBe(origins);
+        return Promise.resolve(true);
+      },
+      { origins, data_collection: [] },
+    );
+    expect(granted).toBe(true);
+    expect(asked).toEqual([{ origins: ['https://dav.example/*'] }]);
+  });
+
+  it('nothing to ask for: no call', async () => {
+    let calls = 0;
+    const request = () => {
+      calls++;
+      return Promise.resolve(false);
+    };
+    expect(await requestQuietly(request, { origins: [] })).toBe(true);
+    expect(calls).toBe(0);
+  });
+
+  it('a call that throws at once, or is rejected, counts as not granted', async () => {
+    const access = { origins: ['https://dav.example/*'], permissions: ['scripting' as const] };
+    expect(
+      await requestQuietly(() => {
+        throw new TypeError('Invalid type: expected array, found object.');
+      }, access),
+    ).toBe(false);
+    expect(await requestQuietly(() => Promise.reject(new Error('no')), access)).toBe(false);
+    expect(await requestQuietly(() => Promise.resolve(false), access)).toBe(false);
   });
 });
 

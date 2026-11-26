@@ -63,7 +63,7 @@
     labsSetting,
   } from '@/lib/settings';
   import { LAB_IDS, LABS, labsOf, withLab, type LabId } from '@/lib/labs';
-  import { neededOrigins, pageTextAccess } from '@/lib/permissions';
+  import { neededOrigins, pageTextAccess, requestQuietly } from '@/lib/permissions';
   import { protection } from '@/lib/protection';
   import {
     activePreset,
@@ -160,8 +160,11 @@
   refreshPageTextUse();
 
   /** The page texts need access to all pages; the browser asks when this is switched on. */
-  /** The access the storage and the server use. */
-  let syncOrigins = $state<string[]>([]);
+  /**
+   * The access the storage and the server use. Raw, a plain array: Chrome refuses Svelte's
+   * state proxy in `permissions.request` (it throws at once, before any promise).
+   */
+  let syncOrigins = $state.raw<string[]>([]);
   /** Where copies go besides the browser, for what the backups protect against. */
   let places = $state({ localFolder: false, webdav: false, server: false });
   const readPlaces = () =>
@@ -197,13 +200,14 @@
       pageTextBlocked = false;
       void save(searchPageTextSetting.setValue((searchPageText = true)));
     } else {
+      // Saved first: switching off never waits on the browser's answers below (a question
+      // that stays open, a call it refuses).
+      void save(searchPageTextSetting.setValue((searchPageText = false)));
       // The storage and the server keep their own access: asked for in this click
       // (granted at once), so that taking back all pages does not take theirs along.
-      if (syncOrigins.length > 0) {
-        // ignore: not asked: the storage's access is checked again by the sync.
-        await browser.permissions.request({ origins: syncOrigins }).catch(() => false);
-      }
-      void save(searchPageTextSetting.setValue((searchPageText = false)));
+      await requestQuietly((access) => browser.permissions.request(access), {
+        origins: syncOrigins,
+      });
       // ignore: not removed: the access stays until it is switched off again.
       await browser.permissions.remove(pageTextAccess()).catch(() => false);
       setTimeout(refreshPageTextUse, 500);

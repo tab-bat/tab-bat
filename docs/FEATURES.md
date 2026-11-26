@@ -497,7 +497,7 @@ Always (needed to work, mostly without an install warning): tabs, tab groups, st
 Asked for at the moment of use, and given back when no longer needed:
 
 - Access to a WebDAV or Tab-Bat server address: in the click that connects.
-- Firefox: the consent to send browsing activity (tabs' addresses and titles), in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
+- Firefox: the consent Firefox calls "browsing activity" ("Surfaktivität" in German): the tabs' addresses and titles that go to the storage location, in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
 - Access to all pages and scripting (to read them), in one prompt: when "Also search the text of pages" is switched on.
 - Downloads: when the backup into the download folder is switched on.
 - Firefox: cookies, when "Open saved tabs in their Firefox container" is switched on. Firefox needs it to open a tab in a container and grants it without asking; Tab-Bat reads no cookies.
