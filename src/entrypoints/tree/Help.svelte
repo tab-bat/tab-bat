@@ -95,6 +95,7 @@
     <dd>{t.help.archiveText}</dd>
     <dt>{t.help.cleanup}</dt>
     <dd>{t.help.cleanupText}</dd>
+    <dd>{t.help.cleanupDuplicatesText}</dd>
   </dl>
 
   <h3 id="help-controls">{t.help.controlsHeading}</h3>

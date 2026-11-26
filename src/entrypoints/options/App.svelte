@@ -867,6 +867,7 @@
 
     <Section id="backups-local" title={t.options.backupHeading}>
       <p class="intro">{t.options.backupIntro}</p>
+      <p class="intro">{t.options.backupIntroKept}</p>
       <!-- What all the ways of keeping copies add up to. -->
       <div class="protection">
         <p>{t.options.protectionLead}</p>

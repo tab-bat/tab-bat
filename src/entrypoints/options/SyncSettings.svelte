@@ -592,6 +592,7 @@
   status={headStatus}
 >
   <p class="intro">{t.options.storageIntro}</p>
+  <p class="intro">{t.options.storageIntroKinds}</p>
   <p class="hint">{t.options.syncListsHint}</p>
 
   <Section
@@ -697,6 +698,7 @@
   <ServerSettings level={3} />
   <Section id="sync-key" level={3} title={t.options.keyHeading}>
     <p class="intro">{t.options.keyIntro}</p>
+    <p class="intro">{t.options.keyIntroOther}</p>
     <fieldset>
       <legend>{t.options.syncEncryption}</legend>
       {#each ['key', 'passphrase', 'none'] as const as value (value)}

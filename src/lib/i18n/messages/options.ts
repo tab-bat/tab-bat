@@ -93,13 +93,18 @@ export default defineMessages({
     storageListsShort: 'Lists',
     serverFillIn: 'Enter the address and token of the server first.',
     storageIntro:
-      'Where your lists live outside this browser: needed for several devices, and they survive a reinstall. Each storage location gets a backup a day. A folder works with any cloud’s sync program, WebDAV with Nextcloud and most NAS; the Tab-Bat server is the fastest, it tells your devices at once.',
+      'Where your lists live outside this browser: needed for several devices, and they survive a reinstall. Each storage location gets a backup a day.',
+    storageIntroKinds:
+      'A folder works with any cloud’s sync program, WebDAV with Nextcloud and most NAS; the Tab-Bat server is the fastest, it tells your devices at once.',
     keyHeading: 'Key that encrypts the storage location',
     keyIntro:
-      'Everything in the storage location is encrypted with a key that only your devices have. Write the key down: without it nothing in the storage location can be read again. Another device gets the key when you enter it there, or when you confirm that device here with a short comparison code.',
+      'Everything in the storage location is encrypted with a key that only your devices have. Write the key down: without it nothing in the storage location can be read again.',
+    keyIntroOther:
+      'Another device gets the key when you enter it there, or when you confirm that device here with a short comparison code.',
     backupHeading: 'Backup',
     backupIntro:
-      'Against slips and mistakes: Tab-Bat backs up all lists automatically in this browser, when it starts and at a fixed interval. They are in the menu ⋯ under “Automatic backups”; importing a file is there too. They go when Tab-Bat is removed: to keep them, set up a storage location.',
+      'Against slips and mistakes: Tab-Bat backs up all lists automatically in this browser, when it starts and at a fixed interval. They are in the menu ⋯ under “Automatic backups”; importing a file is there too.',
+    backupIntroKept: 'They go when Tab-Bat is removed: to keep them, set up a storage location.',
     deviceHeading: 'Devices',
     devicesNone: 'Other devices show up here once a storage location is set up.',
     syncUrl: 'WebDAV address',
@@ -698,13 +703,19 @@ export default defineMessages({
     storageListsShort: 'Listen',
     serverFillIn: 'Erst Adresse und Token des Servers eintragen.',
     storageIntro:
-      'Wo deine Listen außerhalb dieses Browsers liegen: nötig für mehrere Geräte, und sie überstehen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag. Ein Ordner geht mit dem Sync-Programm jeder Cloud, WebDAV mit Nextcloud und den meisten NAS; der Tab-Bat-Server ist der schnellste, er sagt deinen Geräten sofort Bescheid.',
+      'Wo deine Listen außerhalb dieses Browsers liegen: nötig für mehrere Geräte, und sie überstehen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag.',
+    storageIntroKinds:
+      'Ein Ordner geht mit dem Sync-Programm jeder Cloud, WebDAV mit Nextcloud und den meisten NAS; der Tab-Bat-Server ist der schnellste, er sagt deinen Geräten sofort Bescheid.',
     keyHeading: 'Schlüssel, der den Speicherort verschlüsselt',
     keyIntro:
-      'Alles im Speicherort ist mit einem Schlüssel verschlüsselt, den nur deine Geräte haben. Schreib dir den Schlüssel auf: Ohne ihn lässt sich nichts im Speicherort wieder lesen. Ein anderes Gerät bekommt den Schlüssel, indem du ihn dort eingibst oder das Gerät hier mit einem kurzen Vergleichscode bestätigst.',
+      'Alles im Speicherort ist mit einem Schlüssel verschlüsselt, den nur deine Geräte haben. Schreib dir den Schlüssel auf: Ohne ihn lässt sich nichts im Speicherort wieder lesen.',
+    keyIntroOther:
+      'Ein anderes Gerät bekommt den Schlüssel, indem du ihn dort eingibst oder das Gerät hier mit einem kurzen Vergleichscode bestätigst.',
     backupHeading: 'Backup',
     backupIntro:
-      'Gegen Versehen und Fehler: Tab-Bat sichert alle Listen automatisch in diesem Browser, beim Start und in einem festen Abstand. Sie liegen im Menü ⋯ unter „Automatische Backups“; dort geht auch der Import einer Datei. Wird Tab-Bat entfernt, sind sie weg: Um sie zu behalten, einen Speicherort einrichten.',
+      'Gegen Versehen und Fehler: Tab-Bat sichert alle Listen automatisch in diesem Browser, beim Start und in einem festen Abstand. Sie liegen im Menü ⋯ unter „Automatische Backups“; dort geht auch der Import einer Datei.',
+    backupIntroKept:
+      'Wird Tab-Bat entfernt, sind sie weg: Um sie zu behalten, einen Speicherort einrichten.',
     deviceHeading: 'Geräte',
     devicesNone: 'Andere Geräte erscheinen hier, sobald ein Speicherort eingerichtet ist.',
     syncUrl: 'WebDAV-Adresse',
