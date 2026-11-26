@@ -1,14 +1,38 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
 import { WxtVitest } from 'wxt/testing/vitest-plugin';
 import { COVERAGE_EXCLUDE } from './src/lib/coverage-check.ts';
+
+/** Component tests: `.svelte` files rendered into a page made by happy-dom (decision 0076). */
+const COMPONENT_TESTS = 'src/**/*.component.test.ts';
 
 export default defineConfig({
   // Svelte compiles the runes of `.svelte.ts` modules, so that `TreeClient` can be tested.
   plugins: [WxtVitest(), svelte({ configFile: false })],
   test: {
-    include: ['src/**/*.test.ts', 'eslint-rules/**/*.test.js'],
-    setupFiles: ['src/test/setup.ts'],
+    // WXT's fake browser first: modules read the global `browser` when they load.
+    setupFiles: ['virtual:wxt-setup', 'src/test/setup.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/*.test.ts', 'eslint-rules/**/*.test.js'],
+          exclude: [COMPONENT_TESTS],
+        },
+      },
+      {
+        extends: true,
+        // Svelte's browser code (not its server rendering), and the page emptied after each test.
+        plugins: [svelteTesting()],
+        test: {
+          name: 'components',
+          include: [COMPONENT_TESTS],
+          environment: 'happy-dom',
+        },
+      },
+    ],
     // `npm run coverage`. Per file, new and changed files are held to more by
     // scripts/check-coverage.mjs (CONTRIBUTING.md, "Tests").
     coverage: {
