@@ -4,6 +4,12 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.17 – 2026-11-26
+
+- Clean-up: every entry, in both "Old tabs" and "Duplicate tabs", has a "Show in the tree" button. It selects the entry in the tree and scrolls to it, unfolding its window; "Back to clean-up" returns to the dialog with your choice intact.
+- Showing an entry in the tree now also opens a collapsed list head.
+- Behind the scenes: private windows and private lists are now checked against WebDAV, the Tab-Bat server, the device note, the download folder, undo and a background restart.
+
 ## 0.48.16 – 2026-11-26
 
 - With "child tabs are dragged along" on, child tabs pulled along behind a tab dragged to the right keep their order in the tab strip.
