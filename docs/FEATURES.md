@@ -470,7 +470,7 @@ The ? button (or ?) opens the help: states, controls, search, quick list, privat
 
 ### Labs
 
-Settings → Labs (last on the page) has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back.
+Settings → Labs (the last section before "Start over") has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back.
 
 - **Skip drawing windows out of view** (off at first): the browser skips laying out and drawing windows out of view (`content-visibility`). A large tree changes and searches faster; dragging the scrollbar can lag behind the mouse, the more the faster you drag.
 - **Virtual tree** (off at first): only the rows near the view are in the page, in the list, the archive and the other devices' trees, so a very large tree opens at once (about 0.4 s instead of about 9 s with 11,000 rows). After a jump the rows in view come first and the rest of the margin in the frames after. The keyboard, the search, the sticky window head, jumps and drag and drop (with the list scrolling at the edge) work as without it; a dragged entry dims with everything inside it. After the window got wider or narrower, rows not drawn count with the height of their kind again until they are drawn. While the scrollbar is dragged, the list keeps its height, so that the thumb stays under the pointer. Not in the side panel.

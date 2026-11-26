@@ -95,7 +95,11 @@ test('the switches in Labs are stored here and reset', { timeout: 60000 }, async
   const sections = await page.$$eval('main section[id]', (all) =>
     all.filter((one) => !one.classList.contains('sub')).map((one) => one.id),
   );
-  assert.equal(sections.at(-1), 'labs', 'Labs is the last section of the page');
+  assert.deepEqual(
+    sections.slice(-2),
+    ['labs', 'start-over'],
+    'Labs is the last of the normal sections; the page ends with "Start over"',
+  );
   const boxes = await page.$$('#labs .body input[type="checkbox"]');
   assert.equal(boxes.length, 2);
   const states = await page.$$eval('#labs .body input[type="checkbox"]', (all) =>

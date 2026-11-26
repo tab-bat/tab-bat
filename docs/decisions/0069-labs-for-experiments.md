@@ -1,6 +1,6 @@
 # 0069. Labs: experiments the user switches on, until they graduate or go
 
-Status: accepted
+Status: accepted (where Labs sits on the page: [0103](0103-start-over-ends-the-settings-page.md))
 
 ## Context
 
@@ -8,7 +8,7 @@ Some changes cannot be judged in the test browser: whether a large tree feels fa
 
 ## Decision
 
-- The settings page has a last section, **Labs**. It holds experiments: new ways of doing something that may change or go away. Each is a switch with a one-line description of what it changes and, where known, what it may cost. The section says that they may change or go away.
+- The settings page has a last normal section, **Labs** (the red "Start over" box ends the page, see [0103](0103-start-over-ends-the-settings-page.md)). It holds experiments: new ways of doing something that may change or go away. Each is a switch with a one-line description of what it changes and, where known, what it may cost. The section says that they may change or go away.
 - An experiment is **off unless the user switches it on**. An experiment that replaces something shipped on may start on, and says "On at first".
 - Only the user's own choices are stored (`labs` in `storage.local`, read through `labsOf` in `src/lib/labs.ts`, which checks the stored value and fills in each default). An experiment dropped from the code is ignored where it is still stored.
 - Labs stays **on this device**: not in settings files, setup codes, the browser's sync or a storage location, since an experiment may behave differently on another machine. "Reset settings" offers Labs as a part of its own.

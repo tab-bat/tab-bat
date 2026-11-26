@@ -132,6 +132,47 @@ test('a late scroll event does not close the context menu; scrolling does', asyn
   assert.deepEqual(s.errors, []);
 });
 
+// The key lists of the help and the settings: the keys never broke, so in a narrow place
+// (the side panel, a small window, a zoomed page) what the keys do was squeezed or out of
+// view. German has the longer key names ("Strg", "Umschalt", "Bild↑").
+test(
+  'small windows: the key lists fit, in the help and the settings, German and English',
+  { timeout: 60000 },
+  async () => {
+    const sideways = (page, selector) =>
+      page.$eval(selector, (element) => element.scrollWidth - element.clientWidth);
+    for (const language of ['de', 'en']) {
+      await s.setStorage({ language });
+      for (const width of [320, 500]) {
+        const page = await s.browser.newPage();
+        await page.setViewport({ width, height: 700 });
+        await page.goto(`${s.base}/tree.html`);
+        await page.waitForSelector('.tree .row');
+        await page.click('.help-button');
+        await page.waitForSelector('dialog[open] [data-testid="tree-shortcuts"]');
+        const over = await sideways(page, 'dialog[open]');
+        assert.ok(over <= 0, `help at ${width} px (${language}): ${over} px out of view`);
+        // What the keys do is as wide as a few words at least, not a sliver.
+        const narrowest = await page.$$eval(
+          'dialog[open] [data-testid="tree-shortcuts"] td:last-child',
+          (cells) => Math.min(...cells.map((cell) => cell.getBoundingClientRect().width)),
+        );
+        assert.ok(narrowest >= 180, `help at ${width} px (${language}): ${narrowest} px for texts`);
+        await page.close();
+      }
+      const options = await s.browser.newPage();
+      await options.setViewport({ width: 400, height: 700 });
+      await options.goto(`${s.base}/options.html#shortcuts`);
+      await options.waitForSelector('#shortcuts [data-testid="tree-shortcuts"]');
+      const over = await sideways(options, 'html');
+      assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
+      await options.close();
+    }
+    await s.setStorage({ language: 'en' });
+    assert.deepEqual(s.errors, []);
+  },
+);
+
 test('small windows: nothing to scroll sideways, the setup keeps Next in view', async () => {
   await tree.setViewport({ width: 320, height: 600 });
   const sideways = await tree.evaluate(

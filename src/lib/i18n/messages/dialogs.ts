@@ -76,7 +76,9 @@ export default defineMessages({
     cleanupShowIn: (name: string) => `Show “${name}” in the tree`,
     duplicatesShow: (copy: number, copies: number, where: string) =>
       `Show copy ${copy} of ${copies}, in ${where}, in the tree`,
-    cleanupAway: 'Clean-up waits, with your choice.',
+    cleanupAway: 'Clean-up is paused; what you ticked is kept.',
+    cleanupAwaySaid:
+      'Clean-up is paused; what you ticked is kept. “Back to clean-up”, a button in the toolbar, brings it back.',
     cleanupBack: 'Back to clean-up',
     cleanupEnd: 'End clean-up',
     cleanupDelete: (count: number) => `Delete (${count})`,
@@ -256,7 +258,9 @@ export default defineMessages({
     cleanupShowIn: (name: string) => `„${name}“ im Baum zeigen`,
     duplicatesShow: (copy: number, copies: number, where: string) =>
       `Kopie ${copy} von ${copies}, in ${where}, im Baum zeigen`,
-    cleanupAway: 'Das Aufräumen wartet, mit deiner Auswahl.',
+    cleanupAway: 'Das Aufräumen ist unterbrochen; was du angehakt hast, bleibt.',
+    cleanupAwaySaid:
+      'Das Aufräumen ist unterbrochen; was du angehakt hast, bleibt. „Zurück zum Aufräumen“, ein Knopf in der Werkzeugleiste, holt es zurück.',
     cleanupBack: 'Zurück zum Aufräumen',
     cleanupEnd: 'Aufräumen beenden',
     cleanupDelete: (count: number) => `Löschen (${count})`,
