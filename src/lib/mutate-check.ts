@@ -105,9 +105,68 @@ export function applyMutation(source: string, guard: Guard): Mutated {
 /** What happened with one guard. */
 export type Outcome = 'caught' | 'survived' | 'broken';
 
-/** Whether a run of the tests caught the mutation: a failing run did. */
-export function outcomeOf(exitCode: number | null): Outcome {
-  return exitCode === 0 ? 'survived' : 'caught';
+/** What a run of the tests said, read from Vitest's JSON report. */
+export interface RunReport {
+  /** The messages of the tests that failed, one per test (its first). */
+  failures: string[];
+  /** Test files that could not be run at all (an import that failed, a syntax error). */
+  brokenFiles: number;
+}
+
+/**
+ * Reads Vitest's JSON report (`--reporter=json`); undefined for what is no such report (the
+ * run ended before it wrote one).
+ */
+export function parseRunReport(text: string): RunReport | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const files = (raw as { testResults?: unknown } | null)?.testResults;
+  if (!Array.isArray(files)) return undefined;
+  const report: RunReport = { failures: [], brokenFiles: 0 };
+  for (const file of files as { status?: unknown; assertionResults?: unknown }[]) {
+    const tests = Array.isArray(file.assertionResults) ? file.assertionResults : [];
+    const failed = (tests as { status?: unknown; failureMessages?: unknown }[]).filter(
+      (test) => test.status === 'failed',
+    );
+    for (const test of failed) {
+      const messages = Array.isArray(test.failureMessages) ? test.failureMessages : [];
+      report.failures.push(messages.filter(isString)[0] ?? '');
+    }
+    if (file.status === 'failed' && failed.length === 0) report.brokenFiles++;
+  }
+  return report;
+}
+
+/** The message of a test that Vitest stopped for taking too long. */
+const TIMED_OUT = /^(Error: )?(Test|Hook) timed out in \d+ ?ms/;
+
+/**
+ * Whether a run of the tests caught the mutation. A passing run did not; a run in which a
+ * test failed with something else than its timeout did. Everything else says nothing about
+ * the guard and is `broken`: a run without a report (crashed, stopped), a test file that
+ * could not be run, or only timeouts (a busy machine fails a test that way too).
+ */
+export function outcomeOf(
+  exitCode: number | null,
+  report: RunReport | undefined,
+): { outcome: Outcome; detail?: string } {
+  if (exitCode === 0) return { outcome: 'survived' };
+  if (!report) return { outcome: 'broken', detail: 'the test run ended without a report' };
+  if (report.failures.some((message) => !TIMED_OUT.test(message))) return { outcome: 'caught' };
+  if (report.failures.length > 0) {
+    return { outcome: 'broken', detail: 'tests only timed out, none failed a check' };
+  }
+  return {
+    outcome: 'broken',
+    detail:
+      report.brokenFiles > 0
+        ? 'a test file could not be run, no test failed'
+        : 'the run failed, but no test did',
+  };
 }
 
 /** The report lines and whether the list passes: every guard caught, none broken. */
