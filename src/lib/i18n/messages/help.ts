@@ -242,7 +242,7 @@ export default defineMessages({
       '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import (Tab-Bat or Tabs Outliner) …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
 
     importText:
-      '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
+      '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. It also reads the daily backup a storage location keeps for each device (in its folder “backups”, one folder per device): pick the file, and Tab-Bat opens it with the key of the storage location, or asks for the key if this device does not have it. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
 
     contents: 'Contents',
     searchHeading: 'Search',
@@ -510,7 +510,7 @@ export default defineMessages({
       '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren (Tab-Bat oder Tabs Outliner) …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, ebenso wenig Tabs, deren Adresse Code ausführen würde.',
 
     importText:
-      '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
+      '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Er liest auch das tägliche Backup, das ein Speicherort für jedes Gerät aufhebt (in seinem Ordner „backups“, ein Ordner pro Gerät): Wähle die Datei, und Tab-Bat öffnet sie mit dem Schlüssel des Speicherorts oder fragt nach ihm, wenn er auf diesem Gerät nicht liegt. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
 
     contents: 'Inhalt',
     searchHeading: 'Suche',

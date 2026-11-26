@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { largeTree, withinBudget } from '../test/large';
 import { filterTree, lowerPageTexts } from './filter';
-import { remoteHits, searchWords } from './remote-search';
+import { remoteCopy } from './remote-copy';
+import { remoteHits, searchWords, tabsBelow } from './remote-search';
 import { visibleOrder } from './selection';
 import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from './types';
 
@@ -101,5 +102,10 @@ describe('the search in the trees of other devices', () => {
       remoteHits([{ machine: { id: 'm' }, nodes: deep }], ['19999']),
     );
     expect(hits.map((hit) => hit.nodeId)).toEqual(['t19999']);
+    // The same walk draws the tree, and a copy from it walks the same way.
+    const byId = new Map(deep.map((node) => [node.id, node]));
+    expect(withinBudget('tabs below', BUDGET_MS, () => tabsBelow(byId, 'w'))).toHaveLength(20_000);
+    const copy = withinBudget('copy', BUDGET_MS, () => remoteCopy(deep, ['w'], 'Laptop', 1));
+    expect(copy.filter((node) => node.type === 'tab')).toHaveLength(20_000);
   });
 });

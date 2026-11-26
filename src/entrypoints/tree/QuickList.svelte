@@ -1,5 +1,6 @@
 <script lang="ts">
   import { menuKeys } from '@/lib/ui/menu-keys';
+  import { composing } from '@/lib/ui/composing';
   import { isGenericFavicon, loadableFavicon, storedFavicon } from '@/lib/favicon';
   import { SvelteSet } from 'svelte/reactivity';
   import { listOf } from '@/lib/tree/lists';
@@ -150,7 +151,8 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (done) return;
+    // A key of the input method (the search is being typed): not a choice.
+    if (done || composing(event)) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (order.length === 0) return;

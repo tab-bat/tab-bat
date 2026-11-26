@@ -5,6 +5,7 @@
  * loaded here not at all.
  */
 import { errorForLog } from '../diagnostics';
+import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
 import { localNode } from '../shared/apply';
 import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
@@ -944,7 +945,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             folder: `list:${list.id}`,
             machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
             writtenAt: Date.now(),
-            nodes: [...materialize(current.state).values()].map(localNode),
+            // Outside: bounded in depth as a loaded list is by its lift.
+            ...readOnlyNodes([...materialize(current.state).values()].map(localNode)),
           });
           changed = true;
         } else {

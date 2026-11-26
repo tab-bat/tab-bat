@@ -1,6 +1,7 @@
 <script lang="ts">
   import { freshRequest, helpRequestSetting } from '@/lib/help-links';
   import { freshSearch, searchRequestSetting } from '@/lib/omnibox';
+  import { composing } from '@/lib/ui/composing';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { hiddenBySections } from '@/lib/tree/sections';
@@ -111,6 +112,8 @@
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
+    // A key of the input method: the word is still being composed.
+    if (composing(event)) return;
     if (event.key === 'Enter' && client.searchText) {
       // Enter and Shift+Enter go through the matches, as in the browser's own search.
       event.preventDefault();

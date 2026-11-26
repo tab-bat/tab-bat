@@ -300,6 +300,11 @@ export type SettingsSyncMessage =
   | { type: 'export-all' }
   /** The private lists of an import file opened, to choose their windows. */
   | { type: 'import-unseal'; data: BackupData; keys: string[] }
+  /**
+   * A storage location's daily backup picked for import (an envelope): opened with the
+   * storage key on this device, or with the key typed in (`code`).
+   */
+  | { type: 'import-envelope'; text: string; code?: string }
   /** The devices using the places, and taking an old one out. */
   | { type: 'devices' }
   | { type: 'devices-remove'; id: DeviceId };

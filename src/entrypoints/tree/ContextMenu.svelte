@@ -1,5 +1,6 @@
 <script lang="ts">
   import { browserFeatures, isFirefox } from '@/lib/platform';
+  import { composing } from '@/lib/ui/composing';
   import { menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
@@ -87,7 +88,7 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent) {
-    if (target && event.key === 'Escape') close();
+    if (target && event.key === 'Escape' && !composing(event)) close();
   }
 
   function focusFirst(element: HTMLElement) {

@@ -13,6 +13,7 @@ import {
   removedDevicesSetting,
 } from '../settings';
 import type { ListStatus } from '../settings';
+import { MAX_DEPTH } from '../limits';
 import { exportRaw, generateKey, openText, sealText } from '../sync/format';
 import { commitTo, newJoinKeys, publicKeyText, type JoinRequest } from '../sync/join';
 import { keyStore } from '../sync/keystore';
@@ -430,6 +431,42 @@ describe('lists from and to other devices', () => {
     expect(b.sync.passive()[0]!.nodes.some((n) => n.type === 'tab' && n.title === 'Hotel')).toBe(
       true,
     );
+  });
+
+  it('read only here, a chain deeper than the bound from elsewhere: shown lifted, none lost', async () => {
+    const place = placeOn(new MemoryStore());
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    const DEEP = MAX_DEPTH + 100;
+    for (let i = 0; i < DEEP; i++) {
+      a.tree.insert(
+        {
+          id: `d${i}`,
+          type: 'tab',
+          // The last one open: what holds something open is not lifted on A, so the chain
+          // leaves A as deep as it is.
+          chromeTabId: i === DEEP - 1 ? 7 : null,
+          url: `https://example.com/${i}`,
+          title: `Deep ${i}`,
+          pinned: false,
+          active: false,
+        },
+        i === 0 ? 't' : `d${i - 1}`,
+      );
+    }
+    const b = device('B');
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('passive');
+    const nodes = b.sync.passive()[0]!.nodes;
+    expect(nodes.filter((n) => n.type === 'tab')).toHaveLength(DEEP + 1);
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const depthOf = (id: string) => {
+      let depth = 0;
+      for (let at = byId.get(id); at?.parentId; at = byId.get(at.parentId)) depth++;
+      return depth;
+    };
+    expect(Math.max(...nodes.map((n) => depthOf(n.id)))).toBeLessThanOrEqual(MAX_DEPTH);
   });
 
   it('not loaded here: neither read nor shown', async () => {
