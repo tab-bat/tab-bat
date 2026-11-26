@@ -66,15 +66,15 @@ then travel unencrypted, so do that only behind a proxy with HTTPS.
 `npm start` reads the `.env` by itself (it does not go into the repository). With Docker, the
 same file works like this: `docker run --env-file .env …`.
 
-| Variable        | Meaning                                                                 |
-| --------------- | ----------------------------------------------------------------------- |
-| `TAB_BAT_TOKEN` | Access token that you enter in Tab-Bat (at least 16 characters, random) |
-| `PORT`          | Port, default `8787`                                                    |
-| `HOST`          | Address it listens on, default `127.0.0.1` (Docker image: `0.0.0.0`)    |
-| `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)        |
-| `MAX_DATA_MB`   | Optional: from this much data on, the server accepts nothing more (507) |
-| `MAX_FILE_MB`   | One file (snapshot, backup) or one pack at most, default `4`            |
-| `MAX_BODY_MB`   | One request at most, default `8` (not below `MAX_FILE_MB`)              |
+| Variable        | Meaning                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `TAB_BAT_TOKEN` | Access token that you enter in Tab-Bat (at least 16 characters, random)                         |
+| `PORT`          | Port, default `8787`                                                                            |
+| `HOST`          | Address it listens on, default `127.0.0.1` (Docker image: `0.0.0.0`)                            |
+| `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)                                |
+| `MAX_DATA_MB`   | Optional: from this much data on, the server accepts nothing more (507); empty or `0`: no limit |
+| `MAX_FILE_MB`   | One file (snapshot, backup) or one pack at most, default `4`                                    |
+| `MAX_BODY_MB`   | One request at most, default `8` (not below `MAX_FILE_MB`)                                      |
 
 A value that does not fit (`MAX_DATA_MB=500MB`, a `PORT` that is not a number) stops the server
 with a message. The limit counts the data in use: what devices tidy up or you delete makes room
@@ -85,7 +85,8 @@ if Tab-Bat reports a list or backup too large for the server (up to 256 each). A
 the server sends is cut at about `MAX_BODY_MB` as well.
 
 Whether it is running: `curl http://localhost:8787/v1/health` shows version, capabilities and
-limits, without a token. The Docker image checks this itself (`HEALTHCHECK`).
+limits, without a token. The Docker image checks this itself (`HEALTHCHECK`). Web pages cannot
+read it (it sends no CORS header); Tab-Bat can, with its permission for the server's address.
 
 ## HTTPS
 

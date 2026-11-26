@@ -13,7 +13,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { deleteDevice, deleteList, stats } from './admin.ts';
-import { restore, RestoreError } from './restore.ts';
+import { restoreReport } from './restore.ts';
 import { Store, StoreError } from './store.ts';
 
 const args = process.argv.slice(2).filter((arg) => arg !== '--yes');
@@ -56,20 +56,9 @@ if (command === 'restore') {
     `Replace the data in ${file} with the backup ${id}? What is there now is kept next to it.`,
   );
   if (sure) {
-    try {
-      const done = restore(file, id);
-      console.log(`Restored: ${id} to ${file} (${kb(statSync(file).size)}).`);
-      if (done.kept) {
-        console.log(
-          `The data that was in place is kept as ${done.kept}; delete it when it is not needed.`,
-        );
-      }
-      console.log('Start the server now. The devices send what they have that the backup lacks.');
-    } catch (error) {
-      if (!(error instanceof RestoreError)) throw error;
-      console.error(error.message);
-      process.exitCode = 1;
-    }
+    const done = restoreReport(file, id);
+    for (const line of done.lines) (done.ok ? console.log : console.error)(line);
+    process.exitCode = done.ok ? 0 : 1;
   }
   process.exit();
 }

@@ -165,3 +165,27 @@ export function restore(file: string, backup: string, now = new Date()): Restore
   }
   return { id, ...(kept ? { kept } : {}) };
 }
+
+/** The restore as the command line reports it: what to print, and whether it went well. */
+export function restoreReport(
+  file: string,
+  backup: string,
+  now = new Date(),
+): { ok: boolean; lines: string[] } {
+  try {
+    const done = restore(file, backup, now);
+    return {
+      ok: true,
+      lines: [
+        `Restored: ${backup} to ${file}.`,
+        ...(done.kept
+          ? [`The data that was in place is kept as ${done.kept}; delete it when it is not needed.`]
+          : []),
+        'Start the server now. The devices send what they have that the backup lacks.',
+      ],
+    };
+  } catch (error) {
+    if (!(error instanceof RestoreError)) throw error;
+    return { ok: false, lines: [error.message] };
+  }
+}

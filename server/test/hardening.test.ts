@@ -425,8 +425,10 @@ describe('hardening', () => {
         },
       });
       // 0 or empty: no limit, as before.
-      assert.equal(readEnv({ ...base, MAX_DATA_MB: '0' }).ok, true);
-      assert.equal(readEnv({ ...base, MAX_DATA_MB: '' }).ok, true);
+      for (const none of ['0', '0.0', '', ' ']) {
+        const read = readEnv({ ...base, MAX_DATA_MB: none });
+        assert.ok(read.ok && read.env.maxDataBytes === undefined, `"${none}"`);
+      }
       for (const wrong of ['500MB', '-1', 'abc', '1e3']) {
         assert.equal(readEnv({ ...base, MAX_DATA_MB: wrong }).ok, false, wrong);
       }

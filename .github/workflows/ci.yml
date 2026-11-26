@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 # Actions are pinned by commit and the gitleaks image by digest, so that a moved tag cannot
-# change what runs here; the comment names the version. Update both together.
+# change what runs here; the comment names the version. Dependabot moves the actions' pins
+# (.github/dependabot.yml); the gitleaks image is updated by hand, tag and digest together.
 
 jobs:
   publish:

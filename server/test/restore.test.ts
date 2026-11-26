@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { inUse, restore, RestoreError } from '../src/restore.ts';
+import { inUse, restore, restoreReport, RestoreError } from '../src/restore.ts';
 import { Store } from '../src/store.ts';
 
 const SERVER = join(import.meta.dirname, '..');
@@ -227,6 +227,20 @@ describe('restoring a backup', () => {
     const first = cli(['restore', backup, '--yes'], join(dir(), 'tab-bat.sqlite'));
     assert.equal(first.status, 0, first.stderr);
     assert.doesNotMatch(first.stdout, /kept as/);
+  });
+
+  it('what the command line prints: where the old data went, or why nothing was done', () => {
+    const { file, backup } = stoppedHard();
+    const done = restoreReport(file, backup, new Date('2026-01-02T03:04:05Z'));
+    assert.equal(done.ok, true);
+    assert.equal(done.lines.length, 3);
+    assert.match(done.lines[0] ?? '', /^Restored: .* to /);
+    assert.match(done.lines[1] ?? '', /kept as .*replaced-20260102-030405;/);
+    const fresh = restoreReport(join(dir(), 'tab-bat.sqlite'), backup);
+    assert.equal(fresh.lines.length, 2);
+    const missing = restoreReport(file, join(dir(), 'none.sqlite'));
+    assert.deepEqual([missing.ok, missing.lines.length], [false, 1]);
+    assert.match(missing.lines[0] ?? '', /No file/);
   });
 
   it('the message of a broken data file names the command', () => {
