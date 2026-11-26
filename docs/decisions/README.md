@@ -1,8 +1,9 @@
 # Decisions
 
-Lasting decisions about Tab-Bat, one file each: the context, the decision, what was rejected and what follows from it. Read the ones that touch your change before you start; when a change makes or changes a lasting decision, add or update a record (copy the structure of an existing one, next free number). Records are not rewritten when a decision changes: a new record replaces it, and the old one keeps its file with the status "superseded by NNNN" and a link. Corrections and additions that do not change the decision (a clearer sentence, a new example) may be made in place. Lists that grow with the code (node types, shortcuts, settings) belong in the code and in `docs/FEATURES.md`, not in a record. Records may point to each other in both directions.
+Lasting decisions about Tab-Bat, one file each: the context, the decision, what was rejected and what follows from it. Read the ones that touch your change before you start; when a change makes or changes a lasting decision, add or update a record (copy the structure of an existing one, next free number). Numbers are not reused; a gap in the numbers is a number that was given to work that needed no record in the end, not a record that was deleted. Records are not rewritten when a decision changes: a new record replaces it, and the old one keeps its file with the status "superseded by NNNN" and a link. Corrections and additions that do not change the decision (a clearer sentence, a new example) may be made in place. Lists that grow with the code (node types, shortcuts, settings) belong in the code and in `docs/FEATURES.md`, not in a record. Records may point to each other in both directions.
 
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------                            |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0001 | [English in the repository, other languages as translations](0001-english-in-the-repository.md)                                                                         |
 | 0001 | [English in the repository, other languages as translations](0001-english-in-the-repository.md)                                                                         |
@@ -80,10 +81,10 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0037 | [Publishing: one clean first commit, a handle, a check before every push](0037-publishing.md)                                                                           |
 | 0038 | [A copy taken along when leaving a private list](0038-copy-when-leaving-a-private-list.md)                                                                              |
 | 0038 | [A copy taken along when leaving a private list](0038-copy-when-leaving-a-private-list.md)                                                                              |
-| 0039 | [No pack is passed over; a bounded fallback](0039-no-pack-passed-over.md)                                                                                               |
+| 0039 | [No pack is passed over: waiting without exceptions, a bounded fallback](0039-no-pack-passed-over.md)                                                                   |
 | 0039 | [No pack is passed over; a bounded fallback](0039-no-pack-passed-over.md)                                                                                               |
 | 0040 | [Backup fields: checked per kind of node, held to the types](0040-backup-fields.md)                                                                                     |
-| 0040 | [Backup fields: checked per kind of node, held to the types](0040-backup-fields.md)                                                                                     |
+| 0040 | [Backup fields: one checked list per kind of node, held to the types](0040-backup-fields.md)                                                                            |
 | 0041 | [Tidying up waits for the devices that read the list](0041-tidying-up-waits-for-readers.md)                                                                             |
 | 0041 | [Tidying up waits for the devices that read the list](0041-tidying-up-waits-for-readers.md)                                                                             |
 | 0042 | [A removed device leaves a mark in place of its note](0042-removed-device-leaves-a-mark.md)                                                                             |
@@ -161,6 +162,7 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0095 | [The page search leaves private lists out](0095-the-page-search-leaves-private-lists-out.md)                                                                            |
 | 0097 | [A list shown read only is made sound like a backup](0097-read-only-lists-are-bounded-like-a-backup.md)                                                                 |
 | 0098 | [The import reads a storage location's daily backup](0098-the-import-reads-a-storage-locations-daily-backup.md)                                                         |
+| 0103 | ["Start over" ends the settings page; Labs comes before it](0103-start-over-ends-the-settings-page.md)                                                                  |
 | 0106 | [A backup of the server is put back by a command, as a new database](0106-a-server-backup-is-put-back-by-a-command.md)                                                  |
 | 0107 | [The publish check for contributions: no terms without the secret, the address a warning, nothing that matched in the log](0107-the-publish-check-for-contributions.md) |
 | 0108 | [Settings from a storage location that would need a look are not taken in unasked](0108-settings-from-a-storage-location-that-need-a-look-stay.md)                      |

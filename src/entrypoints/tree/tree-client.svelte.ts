@@ -93,6 +93,7 @@ import {
 } from '@/lib/tree/types';
 import { TreeSearch, nextHit } from './tree-search.svelte';
 import { splitPartners, topLevelOf, TreeSelection } from './tree-selection.svelte';
+import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
 
 const RECONNECT_DELAY_MS = 500;
 
@@ -141,6 +142,25 @@ export interface MoveQuestion {
  */
 export class TreeClient {
   readonly nodes = new SvelteMap<NodeId, TreeNode>();
+  /**
+   * What each row reads of the selection, the focus and their like, instead of the values
+   * below themselves: a change is told to the rows it concerns, not to every row.
+   */
+  readonly rows = new RowIndex<NodeId>();
+
+  constructor() {
+    followMarks(this.rows, {
+      selected: () => this.selection,
+      focused: () => (this.showFocus ? oneKey(this.focusId) : []),
+      tabStop: () => oneKey(this.tabStopId),
+      menuTarget: () => oneKey(this.contextMenu?.nodeId),
+      dragged: () => this.dragIds,
+      dropTarget: () => oneKey(this.dropTarget?.id),
+      currentHit: () => (this.inContext ? oneKey(this.currentHit) : []),
+      renaming: () => oneKey(this.renamingId),
+    });
+  }
+
   /** True once the first snapshot arrived. Stays true while reconnecting. */
   loaded = $state(false);
   /**
@@ -1470,18 +1490,29 @@ function scrollToRow(id: NodeId): void {
  * a tab together with its window if it fits, else into the middle (see scrollDelta).
  */
 function placeRow(id: NodeId): void {
-  const row = rowElement(id);
+  let row = rowElement(id);
   if (!row) return;
+  // In the virtual tree the rows are siblings, and each names its window. That row may not
+  // be in the page: it is brought in to be measured (its place is only estimated otherwise),
+  // and then the row itself again, which may have left the page for it.
+  const flatWindow = row.closest<HTMLElement>('li.flat')?.dataset.window;
+  let windowTop: number | undefined;
+  if (flatWindow === undefined) {
+    windowTop = row
+      .closest('li.window-item')
+      ?.querySelector<HTMLElement>(':scope > .row')
+      ?.getBoundingClientRect().top;
+  } else {
+    windowTop = (flatWindow === id ? row : rowElement(flatWindow))?.getBoundingClientRect().top;
+    row = rowElement(id);
+    if (!row) return;
+  }
   const box = row.getBoundingClientRect();
-  const windowRow = row
-    .closest('li.window-item')
-    ?.querySelector<HTMLElement>(':scope > .row')
-    ?.getBoundingClientRect();
   const delta = scrollDelta({
     viewTop: document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0,
     viewBottom: window.innerHeight,
     row: { top: box.top, bottom: box.bottom },
-    windowRow: windowRow ? { top: windowRow.top } : undefined,
+    windowRow: windowTop === undefined ? undefined : { top: windowTop },
     stickyHeight: WINDOW_HEAD_HEIGHT,
   });
   window.scrollBy(0, delta);

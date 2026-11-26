@@ -73,7 +73,7 @@ export default defineMessages({
       'new-tab-other':
         'New tab, alternative behavior: below when Ctrl+T goes to the end, and the other way round',
       'save-close-all': 'Close all windows and keep them',
-      'save-close-quit': 'Close all windows and quit the browser',
+      'save-close-quit': 'Close all windows, keep them and quit',
       'save-close-window': 'Close window and keep it',
       'save-close-tab': 'Close tab and keep it',
       'close-private': 'Close private windows',
@@ -153,7 +153,7 @@ export default defineMessages({
       'new-tab-other':
         'Neuer Tab, Alternativverhalten: darunter, wenn Strg+T ans Ende setzt, und umgekehrt',
       'save-close-all': 'Alle Fenster schließen und behalten',
-      'save-close-quit': 'Alle Fenster schließen und Browser beenden',
+      'save-close-quit': 'Alle Fenster schließen, behalten und beenden',
       'save-close-window': 'Fenster schließen und behalten',
       'save-close-tab': 'Tab schließen und behalten',
       'close-private': 'Private Fenster schließen',

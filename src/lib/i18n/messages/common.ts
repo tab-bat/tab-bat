@@ -7,6 +7,7 @@ export default defineMessages({
     windows: (count: number) => (count === 1 ? '1 window' : `${count} windows`),
     tabs: (count: number) => (count === 1 ? '1 tab' : `${count} tabs`),
     close: 'Close',
+    copied: 'Copied',
     cancel: 'Cancel',
   },
   de: {
@@ -14,6 +15,7 @@ export default defineMessages({
     windows: (count: number) => `${count} Fenster`,
     tabs: (count: number) => (count === 1 ? '1 Tab' : `${count} Tabs`),
     close: 'Schließen',
+    copied: 'Kopiert',
     cancel: 'Abbrechen',
   },
 });

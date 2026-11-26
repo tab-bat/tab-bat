@@ -182,6 +182,20 @@ describe('clean-up: show an entry in the tree', () => {
     expect(keepSecond().checked).toBe(true);
   });
 
+  it('says in a status that it stepped aside and where the way back is', async () => {
+    const { component } = await openFolded();
+    document.querySelector('details')!.open = true;
+    // In the page before there is anything to say: a status that arrives with its text is
+    // not read out.
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('');
+    await fireEvent.click(showOldOne());
+    expect(status.textContent).toContain('paused');
+    expect(status.textContent).toContain('“Back to clean-up”');
+    await component.open();
+    expect(status.textContent).toBe('');
+  });
+
   it('opening the clean-up again while it waits brings it back as it was', async () => {
     const { component } = await openFolded();
     document.querySelector('details')!.open = true;

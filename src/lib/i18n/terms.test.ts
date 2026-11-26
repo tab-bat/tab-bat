@@ -195,3 +195,81 @@ describe.each(files)('%s', (file) => {
     expect(found).toEqual([]);
   });
 });
+
+/**
+ * The documents users and the stores read (the source of the store texts, the privacy
+ * policy) use the words of the glossary too. Code in backticks is left out; the README is
+ * for developers, where "code" is code.
+ */
+const DOCUMENTS = ['docs/FEATURES.md', 'docs/PRIVACY.md'];
+const DOCUMENT_EXCEPTIONS = [
+  // Program code, as in the messages.
+  'run code',
+  'remote code',
+  // The key of a storage location, where the text tells it from a private list's own key.
+  'storage key',
+  // The stores' and Firefox's own names.
+  'Firefox Add-ons',
+  'about:addons',
+  // What is stored in the browser, in the privacy policy: not a storage location.
+  "the browser's storage for this extension",
+];
+
+describe.each(DOCUMENTS)('%s', (file) => {
+  it('uses the words of the glossary', () => {
+    const own = terms.filter((term) => term.language === 'en');
+    const allowed = [
+      ...own.flatMap((term) => term.preferred),
+      ...EXCEPTIONS.en,
+      ...DOCUMENT_EXCEPTIONS,
+    ]
+      .sort((a, b) => b.length - a.length)
+      .map(
+        (word) =>
+          new RegExp(
+            `(?<![\\p{L}\\p{N}])${escape(word).replace(/ /g, '\\s+')}(?:s|es)?(?![\\p{L}\\p{N}])`,
+            'giu',
+          ),
+      );
+    const found: string[] = [];
+    readFileSync(file, 'utf8')
+      .split('\n')
+      .forEach((line, index) => {
+        const text = line.replace(/`[^`]*`/g, ' ').replace(/\]\([^)]*\)/g, '] ');
+        const masked = allowed.reduce((rest, word) => rest.replace(word, ' '), text);
+        for (const word of own.flatMap((term) => term.forbidden)) {
+          for (const match of masked.matchAll(pattern(word))) {
+            found.push(`${file}:${index + 1}: “${match[0]}” (${word})`);
+          }
+        }
+      });
+    expect(found).toEqual([]);
+  });
+});
+
+/**
+ * German addresses the user as "du", never formally. A capital "Ihr" at the start of a
+ * sentence that means "its" or "their" then reads as "your" ("Ihr Schlüssel ist nicht auf
+ * diesem Gerät"): the owner is named instead ("Der Schlüssel dieser Liste").
+ */
+const FORMAL = /(?<![\p{L}\p{N}])(?:Sie|Ihr|Ihre|Ihrer|Ihren|Ihrem|Ihres|Ihnen)(?![\p{L}\p{N}])/gu;
+/** "Sie" for things and people talked about, at the start of a text or a sentence. */
+const THIRD_PERSON = /(?:^\s*|[.:;!?…)“]\s+|\(\s*)Sie(?![\p{L}\p{N}])/gu;
+const formal = (text: string) => [...text.replace(THIRD_PERSON, ' ').matchAll(FORMAL)];
+
+describe('German texts', () => {
+  it('finds a formal address, not "Sie" for what was just named', () => {
+    const found = (text: string) => formal(text).map((match) => match[0]);
+    expect(found('Liste fehlt: Ihr Schlüssel ist nicht hier')).toEqual(['Ihr']);
+    expect(found('Bitte geben Sie den Schlüssel ein')).toEqual(['Sie']);
+    expect(found('Ihre offenen Fenster bleiben offen.')).toEqual(['Ihre']);
+    expect(found('Die Tabs bleiben. Sie sind gespeichert; gib ihren Schlüssel ein')).toEqual([]);
+  });
+
+  it.each(files)('%s never addresses the user formally', (file) => {
+    const found = literalsByLanguage(file).de.flatMap(({ text, line }) =>
+      formal(text).map((match) => `${file}:${line}: “${match[0]}” in “${text}”`),
+    );
+    expect(found).toEqual([]);
+  });
+});

@@ -76,7 +76,9 @@ export default defineMessages({
     cleanupShowIn: (name: string) => `Show “${name}” in the tree`,
     duplicatesShow: (copy: number, copies: number, where: string) =>
       `Show copy ${copy} of ${copies}, in ${where}, in the tree`,
-    cleanupAway: 'Clean-up waits, with your choice.',
+    cleanupAway: 'Clean-up is paused; what you ticked is kept.',
+    cleanupAwaySaid:
+      'Clean-up is paused; what you ticked is kept. “Back to clean-up”, a button in the toolbar, brings it back.',
     cleanupBack: 'Back to clean-up',
     cleanupEnd: 'End clean-up',
     cleanupDelete: (count: number) => `Delete (${count})`,
@@ -264,7 +266,9 @@ export default defineMessages({
     cleanupShowIn: (name: string) => `„${name}“ im Baum zeigen`,
     duplicatesShow: (copy: number, copies: number, where: string) =>
       `Kopie ${copy} von ${copies}, in ${where}, im Baum zeigen`,
-    cleanupAway: 'Das Aufräumen wartet, mit deiner Auswahl.',
+    cleanupAway: 'Das Aufräumen ist unterbrochen; was du angehakt hast, bleibt.',
+    cleanupAwaySaid:
+      'Das Aufräumen ist unterbrochen; was du angehakt hast, bleibt. „Zurück zum Aufräumen“, ein Knopf in der Werkzeugleiste, holt es zurück.',
     cleanupBack: 'Zurück zum Aufräumen',
     cleanupEnd: 'Aufräumen beenden',
     cleanupDelete: (count: number) => `Löschen (${count})`,
@@ -306,8 +310,8 @@ export default defineMessages({
       'Export fehlgeschlagen: keine Antwort vom Hintergrunddienst. Es wurde nichts gespeichert; bitte gleich noch einmal versuchen.',
     exportLeftOut: (count: number) =>
       count === 1
-        ? 'Exportiert ohne 1 private Liste: Ihr Schlüssel ist nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihren Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.'
-        : `Exportiert ohne ${count} private Listen: Ihre Schlüssel sind nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihre Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.`,
+        ? 'Exportiert ohne 1 private Liste: Der Schlüssel dieser Liste ist nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihren Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.'
+        : `Exportiert ohne ${count} private Listen: Die Schlüssel dieser Listen sind nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihre Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.`,
     backupsNoAnswer:
       'Keine Antwort vom Hintergrunddienst. Läuft eine ältere Version von Tab-Bat? Dann hilft ein Neustart des Browsers.',
     loading: 'Lade …',
@@ -357,7 +361,7 @@ export default defineMessages({
     importButton: 'Importieren',
     importKeepLists: 'Jedes in seine Liste (wird angelegt, falls sie fehlt)',
     importSealed: (count: number) =>
-      `${count === 1 ? '1 private Liste' : `${count} private Listen`} in dieser Datei, verschlüsselt. Ihre Schlüssel (TBK-…), einer pro Zeile; leer: die Schlüssel auf diesem Gerät:`,
+      `${count === 1 ? '1 private Liste' : `${count} private Listen`} in dieser Datei, verschlüsselt. Die Schlüssel dazu (TBK-…), einer pro Zeile; leer: die Schlüssel auf diesem Gerät:`,
     importPassphrase:
       'Eine private Liste, beim Verlassen mitgenommen und mit einer Passphrase versiegelt. Die Passphrase:',
     importUnseal: 'Öffnen',

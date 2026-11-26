@@ -19,6 +19,9 @@ const QUOTES: [string, () => string, () => string][] = [
   ['the quick list help', () => t.help.quickListIconText, () => t.options.quickListPopup],
   ['the private windows help', () => t.help.privateKeepText, () => t.options.privateAsk],
   ['the clean-up hint', () => t.dialogs.cleanupHint, () => t.dialogs.cleanupKeep(0)],
+  ['the paused clean-up', () => t.dialogs.cleanupAwaySaid, () => t.dialogs.cleanupBack],
+  ['the Labs hint', () => t.options.labsHints.skipOffscreen, () => t.options.labsNames.virtualTree],
+  ['the Labs help', () => t.help.labsText, () => t.options.labsNames.skipOffscreen],
 ];
 
 /** The opening and closing quotes of each language. */

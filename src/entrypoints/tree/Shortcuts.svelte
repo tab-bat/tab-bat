@@ -2,6 +2,7 @@
   import { t } from '@/lib/i18n';
   import { CHROME_SHORTCUTS_PAGE, isFirefox, isMac } from '@/lib/platform';
   import { browserShortcuts, shortcuts, type BrowserShortcut } from '@/lib/shortcuts';
+  import CopyAddress from '@/lib/ui/CopyAddress.svelte';
 
   /** The level of the two headings, one below the place's own heading. */
   let { heading = 'h3' }: { heading?: 'h3' | 'h4' } = $props();
@@ -18,72 +19,88 @@
   );
 </script>
 
+<!-- One combination stays on one line; a row with two of them may break between them. -->
 {#snippet combination(keys: string[])}
-  {#each keys as key, j (j)}
-    <!-- Macs write keys together (⌘Z), other systems with a plus (Ctrl+Z). -->
-    {#if j > 0 && !isMac}+{/if}<kbd>{key}</kbd>
-  {/each}
+  <span class="combination">
+    {#each keys as key, j (j)}
+      <!-- Macs write keys together (⌘Z), other systems with a plus (Ctrl+Z). -->
+      {#if j > 0 && !isMac}+{/if}<kbd>{key}</kbd>
+    {/each}
+  </span>
 {/snippet}
 
 <svelte:element this={heading}>{t.shortcuts.browserHeading}</svelte:element>
 {#if browserKeys === null}
   <p class="note">{t.shortcuts.browserUnknown}</p>
 {:else if browserKeys}
-  <table class="shortcuts" data-testid="browser-shortcuts">
+  <div class="fit">
+    <table class="shortcuts" data-testid="browser-shortcuts">
+      <tbody>
+        {#each browserKeys as shortcut (shortcut.name)}
+          <tr>
+            <td>
+              {#if shortcut.keys.length}
+                {@render combination(shortcut.keys)}
+              {:else}
+                <span class="unset">{t.shortcuts.notSet}</span>
+              {/if}
+            </td>
+            <td>{shortcut.action}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{/if}
+<p class="note">
+  {isFirefox ? t.shortcuts.changeFirefox : t.shortcuts.changeChrome}
+  {#if !isFirefox}
+    <!-- Extensions cannot link to the browser's shortcut page: the address to paste. -->
+    <CopyAddress address={CHROME_SHORTCUTS_PAGE} />
+  {/if}
+</p>
+
+<svelte:element this={heading}>{t.shortcuts.treeHeading}</svelte:element>
+<p class="note">{t.shortcuts.treeIntro}</p>
+<div class="fit">
+  <table class="shortcuts" data-testid="tree-shortcuts">
     <tbody>
-      {#each browserKeys as shortcut (shortcut.name)}
+      {#each shortcuts() as shortcut (shortcut.action)}
         <tr>
           <td>
-            {#if shortcut.keys.length}
-              {@render combination(shortcut.keys)}
-            {:else}
-              <span class="unset">{t.shortcuts.notSet}</span>
-            {/if}
+            {#each shortcut.keys as keys, i (i)}
+              {#if i > 0}<span class="or">/</span>{/if}
+              {@render combination(keys)}
+            {/each}
           </td>
           <td>{shortcut.action}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-{/if}
-<p class="note">
-  {isFirefox ? t.shortcuts.changeFirefox : t.shortcuts.changeChrome}
-  {#if !isFirefox}
-    <!-- Extensions cannot link to the browser's shortcut page: the address to paste. -->
-    <button
-      class="btn"
-      type="button"
-      onclick={() => void navigator.clipboard.writeText(CHROME_SHORTCUTS_PAGE)}
-      >{t.options.newTabCopyAddress}</button
-    >
-  {/if}
-</p>
-
-<svelte:element this={heading}>{t.shortcuts.treeHeading}</svelte:element>
-<p class="note">{t.shortcuts.treeIntro}</p>
-<table class="shortcuts">
-  <tbody>
-    {#each shortcuts() as shortcut (shortcut.action)}
-      <tr>
-        <td>
-          {#each shortcut.keys as keys, i (i)}
-            {#if i > 0}<span class="or">/</span>{/if}
-            {@render combination(keys)}
-          {/each}
-        </td>
-        <td>{shortcut.action}</td>
-      </tr>
-    {/each}
-  </tbody>
-</table>
+</div>
 
 <style>
+  /* The room the list has, not the window's: the help dialog is narrower than its window. */
+  .fit {
+    container-type: inline-size;
+  }
+
   td {
     padding: 0.15rem 1rem 0.15rem 0;
     vertical-align: top;
   }
 
+  /*
+   * As wide as one long combination: a row with two long ones breaks between them and
+   * leaves the room to what the keys do.
+   */
   td:first-child {
+    width: 12rem;
+  }
+
+  .combination {
+    display: inline-block;
     white-space: nowrap;
   }
 
@@ -92,13 +109,41 @@
     color: var(--text-muted);
   }
 
+  /* Plenty of room: the keys of a row stay on one line. */
+  @container (min-width: 40rem) {
+    td:first-child {
+      width: auto;
+      white-space: nowrap;
+    }
+  }
+
+  /* A narrow place (the side panel, a small window): what the keys do stands below them. */
+  @container (max-width: 26rem) {
+    table,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    td,
+    td:first-child {
+      width: auto;
+      padding-right: 0;
+    }
+
+    td:first-child {
+      padding-bottom: 0;
+    }
+
+    td:last-child {
+      padding-bottom: 0.5rem;
+    }
+  }
+
   .unset {
     color: var(--text-muted);
     font-style: italic;
-  }
-
-  .note .btn {
-    margin-left: 0.5rem;
   }
 
   kbd {

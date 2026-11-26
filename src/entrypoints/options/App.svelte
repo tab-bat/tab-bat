@@ -87,6 +87,7 @@
   import Shortcuts from '../tree/Shortcuts.svelte';
   import { t } from '@/lib/i18n';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
+  import CopyAddress from '@/lib/ui/CopyAddress.svelte';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { COMMANDS } from '@/lib/tree-window';
 
@@ -583,12 +584,7 @@
           </p>
           {#if !newTabOtherKey && !isFirefox}
             <!-- Extensions cannot link to the browser's shortcut page: the address to paste. -->
-            <button
-              class="btn"
-              type="button"
-              onclick={() => void navigator.clipboard.writeText(CHROME_SHORTCUTS_PAGE)}
-              >{t.options.newTabCopyAddress}</button
-            >
+            <CopyAddress address={CHROME_SHORTCUTS_PAGE} />
           {/if}
         {/if}
       </fieldset>
@@ -1028,19 +1024,7 @@
       <Shortcuts />
     </Section>
     <ResetSettings />
-    <Section id="start-over" title={t.options.startOver} danger>
-      <p class="intro">{t.options.startOverIntro}</p>
-      <div class="danger-actions">
-        <button class="btn" type="button" onclick={exportAll}>{t.options.exportFirst}</button>
-        <button type="button" class="btn btn-danger" onclick={clearAll}
-          >{t.options.deleteAll}</button
-        >
-      </div>
-      {#if clearStatus}
-        <p class="hint status" role="status">{clearStatus}</p>
-      {/if}
-    </Section>
-    <!-- Last on the page: experiments, see decision 0069. -->
+    <!-- The last of the normal sections: experiments, see decisions 0069 and 0103. -->
     <Section id="labs" title={t.options.labs}>
       <p class="intro">{t.options.labsIntro}</p>
       {#each LAB_IDS as id (id)}
@@ -1056,6 +1040,18 @@
           >
         </label>
       {/each}
+    </Section>
+    <Section id="start-over" title={t.options.startOver} danger>
+      <p class="intro">{t.options.startOverIntro}</p>
+      <div class="danger-actions">
+        <button class="btn" type="button" onclick={exportAll}>{t.options.exportFirst}</button>
+        <button type="button" class="btn btn-danger" onclick={clearAll}
+          >{t.options.deleteAll}</button
+        >
+      </div>
+      {#if clearStatus}
+        <p class="hint status" role="status">{clearStatus}</p>
+      {/if}
     </Section>
   {/if}
 </main>

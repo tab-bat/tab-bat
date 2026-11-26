@@ -418,6 +418,11 @@
   {/if}
 </dialog>
 
+<!--
+  Always in the page, so that a screen reader hears the text arrive: the focus is on the
+  row in the tree then, and the bar below is seen, not heard.
+-->
+<p class="sr-only" role="status">{away ? t.dialogs.cleanupAwaySaid : ''}</p>
 <!-- While an entry is shown in the tree, the clean-up waits down here. -->
 {#if away}
   <div class="away" role="region" aria-label={t.dialogs.cleanupTitle}>

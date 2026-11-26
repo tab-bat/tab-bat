@@ -90,8 +90,9 @@ read it (it sends no CORS header); Tab-Bat can, with its permission for the serv
 
 ## HTTPS
 
-Tab-Bat connects via `https://` and `wss://`. Put the server behind a reverse proxy with a
-certificate, such as Caddy:
+Use `https://` (and with it `wss://`): put the server behind a reverse proxy with a
+certificate, such as Caddy (below). Over plain `http://` Tab-Bat asks first, since the token,
+and without encryption the data, are then readable on the way.
 
 ```
 tabbat.example.com {
