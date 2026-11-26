@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applyMutation, outcomeOf, parseGuards, summarize, type Guard } from './mutate-check';
+import {
+  applyMutation,
+  outcomeOf,
+  parseGuards,
+  parseRunReport,
+  summarize,
+  type Guard,
+} from './mutate-check';
 
 const guard: Guard = {
   id: 'g',
@@ -81,10 +88,66 @@ describe('parseGuards', () => {
 });
 
 describe('outcomeOf and summarize', () => {
+  const failed = (...failures: string[]) => ({ failures, brokenFiles: 0 });
+
   it('a passing run means the mutation survived', () => {
-    expect(outcomeOf(0)).toBe('survived');
-    expect(outcomeOf(1)).toBe('caught');
-    expect(outcomeOf(null)).toBe('caught');
+    expect(outcomeOf(0, failed())).toEqual({ outcome: 'survived' });
+    expect(outcomeOf(0, undefined)).toEqual({ outcome: 'survived' });
+  });
+
+  it('a test that failed a check caught it', () => {
+    expect(outcomeOf(1, failed('AssertionError: expected 1 to be 2'))).toEqual({
+      outcome: 'caught',
+    });
+    expect(
+      outcomeOf(1, failed('Error: Test timed out in 5000ms.', 'TypeError: x is not a function')),
+    ).toEqual({ outcome: 'caught' });
+  });
+
+  it('a run that only timed out, broke or wrote no report says nothing about the guard', () => {
+    expect(outcomeOf(1, failed('Error: Test timed out in 30000ms.'))).toEqual({
+      outcome: 'broken',
+      detail: 'tests only timed out, none failed a check',
+    });
+    expect(outcomeOf(1, failed('Hook timed out in 10000ms.')).outcome).toBe('broken');
+    expect(outcomeOf(1, { failures: [], brokenFiles: 1 })).toEqual({
+      outcome: 'broken',
+      detail: 'a test file could not be run, no test failed',
+    });
+    expect(outcomeOf(1, failed())).toEqual({
+      outcome: 'broken',
+      detail: 'the run failed, but no test did',
+    });
+    expect(outcomeOf(null, undefined)).toEqual({
+      outcome: 'broken',
+      detail: 'the test run ended without a report',
+    });
+  });
+
+  it('reads the failed tests and the files that did not run from the report of Vitest', () => {
+    const report = {
+      testResults: [
+        {
+          status: 'failed',
+          assertionResults: [
+            { status: 'passed', failureMessages: [] },
+            { status: 'failed', failureMessages: ['AssertionError: a', 'second'] },
+            { status: 'failed', failureMessages: [] },
+            { status: 'failed' },
+          ],
+        },
+        { status: 'failed', message: 'Cannot find module', assertionResults: [] },
+        { status: 'failed' },
+        { status: 'passed', assertionResults: [{ status: 'passed' }] },
+      ],
+    };
+    expect(parseRunReport(JSON.stringify(report))).toEqual({
+      failures: ['AssertionError: a', '', ''],
+      brokenFiles: 2,
+    });
+    expect(parseRunReport('')).toBeUndefined();
+    expect(parseRunReport('null')).toBeUndefined();
+    expect(parseRunReport('{"testResults": 1}')).toBeUndefined();
   });
 
   it('passes only when every guard was caught', () => {

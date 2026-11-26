@@ -259,9 +259,7 @@ describe('closing saved', () => {
       label: texts.background.closed(texts.background.window),
       reopen: ['w'],
     });
-    // A private window, a window not in the tree, none at all: nothing.
-    last.mockResolvedValue({ id: 1, incognito: true } as never);
-    expect(await t.actions.saveCloseCurrent('window')).toBeUndefined();
+    // A window not in the tree, none at all: nothing.
     last.mockResolvedValue({
       id: 9,
       incognito: false,
@@ -271,6 +269,27 @@ describe('closing saved', () => {
     expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
     last.mockRejectedValue(new Error('no window'));
     expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
+  });
+
+  it('the shortcuts do nothing in a private window: it is neither saved nor closed', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+      tree.tab('pt', 'p', { chromeTabId: 30 });
+    });
+    const removeTab = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    const removeWindow = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+      id: 3,
+      incognito: true,
+      tabs: [{ id: 30, active: true }],
+    } as never);
+    expect(await t.actions.saveCloseCurrent('window')).toBeUndefined();
+    expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
+    expect(removeTab).not.toHaveBeenCalled();
+    expect(removeWindow).not.toHaveBeenCalled();
+    expect(t.state.sync.tree.get('p')).toMatchObject({ chromeWindowId: 3 });
+    expect(t.state.sync.tree.get('pt')).toMatchObject({ chromeTabId: 30 });
   });
 
   it('everything, then the browser quits once the step is saved', async () => {

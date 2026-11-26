@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectInBudget, LONG_TEST_MS } from '../test/large';
 import { nextTab, tabsInOrder } from './next-tab';
 import { Tree } from './tree';
 import { ROOT_ID } from './types';
@@ -67,12 +68,12 @@ describe('the next tab after one closes', () => {
     expect(nextTab(tree.map, 'w', 'order', 't1')).toBeUndefined();
   });
 
-  it('is quick with many tabs', () => {
+  it('is quick with many tabs', { timeout: LONG_TEST_MS }, () => {
     const tree = Tree.empty();
     tree.insert({ id: 'w', type: 'window', chromeWindowId: 1, createdAt: 0 }, ROOT_ID);
     for (let i = 0; i < 5000; i++) tree.insert(tab(`x${i}`), 'w');
     const start = performance.now();
     for (let i = 0; i < 50; i++) nextTab(tree.map, 'w', i % 2 ? 'order' : 'random', `x${i * 90}`);
-    expect(performance.now() - start).toBeLessThan(500);
+    expectInBudget('50 times the next tab', 500, performance.now() - start);
   });
 });

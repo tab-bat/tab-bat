@@ -1,12 +1,13 @@
-// Checks docs/PITFALLS.md: a line that ends in `(test: path)` names files that exist, and a
-// line added or changed after the cut-off commit must have one (the older lines are being
-// filled in as their tests are found). Runs in CI and by hand:
+// Checks docs/PITFALLS.md: a line that ends in `(test: path, "name")` names files that exist
+// and tests that are in them (a renamed or removed test is a problem), and a line added or
+// changed after the cut-off commit must have one (the older lines are being filled in as
+// their tests are found). Runs in CI and by hand:
 //
 //   npm run check:pitfalls
 //
 // Needs the history back to the cut-off commit (in CI: `fetch-depth: 0`).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { addedLines, pitfallProblems } from '../src/lib/pitfalls-check.ts';
 
 /** The commit the rule starts after: lines added or changed since need a test. */
@@ -26,11 +27,16 @@ try {
 }
 
 const lines = readFileSync(FILE, 'utf8').split('\n');
-const problems = pitfallProblems(lines, addedLines(diff), existsSync);
+/** The text of a file, or undefined when there is no such file. */
+const read = (path) =>
+  existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'utf8') : undefined;
+const problems = pitfallProblems(lines, addedLines(diff), read);
 for (const problem of problems) console.log(`${FILE}: ${problem}`);
 if (problems.length > 0) {
-  console.log(`\n${problems.length} problems: every new line names the test that holds it.`);
+  console.log(
+    `\n${problems.length} problems: every new line names the test that holds it, and the test is there.`,
+  );
   process.exit(1);
 }
 const named = lines.filter((line) => line.startsWith('- ') && /\(test: /.test(line)).length;
-console.log(`${FILE}: ${named} lines name their test, new lines have one.`);
+console.log(`${FILE}: ${named} lines name their test and it is there, new lines have one.`);

@@ -1,17 +1,34 @@
 // Mutation spot check (docs/RELEASING.md, step 1): for each guard in scripts/guards.json, the
-// line is changed (removed or flipped), the tests named for it run, and they must fail. A
-// guard whose mutation survives has no test that would notice its removal: add the test.
+// line is changed (removed or flipped), the tests named for it run, and one of them must fail
+// a check. A guard whose mutation survives has no test that would notice its removal: add the
+// test. A run that only timed out or could not start says nothing and counts as broken.
 // Every file is put back as it was, also after an error or Ctrl+C; at the end git must show
 // the same state as at the start. Minutes, not seconds: for releases, not for every push.
 //
 //   npm run mutate                  every guard
 //   npm run mutate -- --only <id>   one guard (ids are in scripts/guards.json)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { applyMutation, outcomeOf, parseGuards, summarize } from '../src/lib/mutate-check.ts';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  applyMutation,
+  outcomeOf,
+  parseGuards,
+  parseRunReport,
+  summarize,
+} from '../src/lib/mutate-check.ts';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
-const vitest = ['node_modules/vitest/vitest.mjs', 'run', '--reporter=dot'];
+// The report of each run, outside the repository: which tests failed, and with what.
+const reportDir = mkdtempSync(join(tmpdir(), 'tab-bat-mutate-'));
+const reportFile = join(reportDir, 'report.json');
+const vitest = [
+  'node_modules/vitest/vitest.mjs',
+  'run',
+  '--reporter=json',
+  `--outputFile=${reportFile}`,
+];
 
 const only = process.argv.includes('--only')
   ? process.argv[process.argv.indexOf('--only') + 1]
@@ -36,7 +53,10 @@ const originals = new Map(files.map((file) => [file, readFileSync(file)]));
 function restore() {
   for (const [file, content] of originals) writeFileSync(file, content);
 }
-process.on('exit', restore);
+process.on('exit', () => {
+  restore();
+  rmSync(reportDir, { recursive: true, force: true });
+});
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     restore();
@@ -44,13 +64,23 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   });
 }
 
-const run = (tests) =>
-  spawnSync(process.execPath, [...vitest, ...tests], {
+/** Runs the tests: the exit code, and what the report says (undefined without one). */
+function run(tests) {
+  rmSync(reportFile, { force: true });
+  const { status } = spawnSync(process.execPath, [...vitest, ...tests], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: 64 * 1024 * 1024,
     timeout: 10 * 60_000,
   });
+  let report;
+  try {
+    report = parseRunReport(readFileSync(reportFile, 'utf8'));
+  } catch {
+    // No report: the run ended before it wrote one.
+  }
+  return { status, report };
+}
 
 const results = [];
 try {
@@ -80,7 +110,8 @@ try {
       } else {
         writeFileSync(guard.file, mutated.source);
         try {
-          outcome = outcomeOf(run(guard.tests).status);
+          const result = run(guard.tests);
+          ({ outcome, detail } = outcomeOf(result.status, result.report));
         } finally {
           restore();
         }

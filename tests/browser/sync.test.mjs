@@ -351,15 +351,23 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
         ]),
       });
       await waitFor(async () => windowNamed(await a.nodes(), 'Secret window'));
-      // Rounds until B knows the list (locked) and has nothing of it.
-      const known = await waitFor(
+      // B is not told of a private list it has no key for (not even its name), so "B has
+      // nothing of it" needs a sign that B could have had it: the list is on the server
+      // (sealed, under its id), and after that both devices ended a round with the server.
+      // Without this the checks below would also hold for a B whose rounds failed.
+      const sent = await waitFor(
         async () => {
           await bothRounds();
-          return ((await b.storage('lists')).lists ?? []).some((l) => l.id === list);
+          return serverText().includes(list);
         },
-        { timeout: 6000, every: 600 },
+        { timeout: 20000, every: 600 },
       );
-      t.diagnostic(`B knows the private list: ${Boolean(known)}`);
+      assert.ok(sent, 'the private list is on the server (B could read it there)');
+      assert.ok(await bothRounds(), 'B ended a round with the server after that');
+      assert.ok(
+        !((await b.storage('lists')).lists ?? []).some((l) => l.id === list),
+        'B is not told of the list',
+      );
       assert.ok(!JSON.stringify(await b.nodes()).includes(secret), "not in B's tree");
       assert.ok(
         !Object.values(await b.allIndexedDb()).some((v) => readable(v).includes(secret)),

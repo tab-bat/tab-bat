@@ -87,6 +87,26 @@ describe('copying from elsewhere', () => {
   it('nothing from an unknown computer, and nothing out of a private list', async () => {
     const t = await testBackground({ lists });
     expect(t.actions.copyFromRemote('nobody', ['x'])).toBeUndefined();
+    // A read-only private list, shown like another computer: its entries stay in it.
+    const remote = new TestTree();
+    remote.window('rw');
+    remote.tab('rt', 'rw', { url: 'https://secret.example/' });
+    const remotes = (id: string) => [
+      { machine: { id, name: 'Diary' }, nodes: [...remote.nodes.values()] },
+    ];
+    const shown = vi.spyOn(t.lists, 'passiveRemotes');
+    shown.mockReturnValue(remotes(`list:${SECRET}`) as never);
+    const before = t.state.sync.tree.map.size;
+    expect(t.actions.copyFromRemote(`list:${SECRET}`, ['rw'])).not.toHaveProperty('label');
+    expect(t.state.sync.tree.map.size).toBe(before);
+    expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain('secret.example');
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.remoteCopyPrivate });
+    // The same entries of what is not private are copied: the refusal was for the list.
+    shown.mockReturnValue(remotes('machine-2') as never);
+    expect(t.actions.copyFromRemote('machine-2', ['rw'])).toMatchObject({
+      label: expect.any(String) as string,
+    });
+    expect(JSON.stringify([...t.state.sync.tree.all()])).toContain('secret.example');
   });
 });
 

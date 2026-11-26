@@ -5,7 +5,7 @@
  * guards of each module; a function a module exports that is neither in it nor named as no
  * guard (with why) fails the test, so that a new guard is tried as well.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as backupCheck from './backup-check';
 import * as fieldChecks from './tree/field-checks';
 import * as guards from './guards';
@@ -22,10 +22,14 @@ import {
   type FieldKind,
   type Hostile,
 } from './test/hostile';
+import { expectInBudget, LONG_TEST_MS } from './test/large';
 import { listId } from './tree/test-tree';
 
 /** Longest a guard may take on one value (generous: the slow ones took seconds or hours). */
 const TIME_BOUND_MS = 1000;
+
+// Only a budget fails these tests, not the test timeout (see `test/large.ts`).
+vi.setConfig({ testTimeout: LONG_TEST_MS });
 
 /** One guard: how to call it, a sample it takes, and the kind of each field. */
 interface Row {
@@ -432,8 +436,7 @@ async function attempt(row: Row, value: unknown, label: string, path = ''): Prom
   } catch (error) {
     if (!row.allowed?.(error)) throw new Error(`${label}: threw`, { cause: error });
   }
-  const took = performance.now() - started;
-  expect(took, `${label}: took ${Math.round(took)} ms`).toBeLessThan(TIME_BOUND_MS);
+  expectInBudget(label, TIME_BOUND_MS, performance.now() - started);
   return taken;
 }
 

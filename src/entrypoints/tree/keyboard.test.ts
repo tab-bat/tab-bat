@@ -57,6 +57,13 @@ function stubClient({ focus, selected = [] }: { focus?: NodeId; selected?: NodeI
     open: record('open'),
     openMany: record('openMany'),
     moveMany: record('moveMany'),
+    // The keys that destroy: what they ask for is recorded, nothing is done.
+    saveAndClose: record('saveAndClose'),
+    closeOrDelete: record('closeOrDelete'),
+    delete: record('delete'),
+    clearSelection: () => selection.clear(),
+    isOpen: (node: { type: string; chromeTabId?: unknown; chromeWindowId?: unknown }) =>
+      (node.chromeTabId ?? node.chromeWindowId ?? null) !== null,
     toggleFavorite: (ids: NodeId[]) => {
       calls.push(['toggleFavorite', ids]);
       return client.favoriteResult;
@@ -151,6 +158,55 @@ describe('handleTreeKey', () => {
     const leaf = stubClient({ focus: 'c' });
     handle(leaf, press('ArrowLeft'));
     expect(leaf.client.focusId).toBe('b');
+  });
+});
+
+describe('the keys that close and delete (not on a Mac)', () => {
+  it('Backspace closes open entries and keeps them saved, it never deletes', () => {
+    const open = stubClient({ focus: 'd' });
+    expect(handle(open, press('Backspace'))).toBe(true);
+    expect(open.calls).toEqual([['saveAndClose', ['d']]]);
+    // Of a selection only the open ones; the saved ones are left alone.
+    const mixed = stubClient({ focus: 'a', selected: ['a', 'd'] });
+    expect(handle(mixed, press('Backspace'))).toBe(true);
+    expect(mixed.calls).toEqual([['saveAndClose', ['d']]]);
+  });
+
+  it('Backspace on a saved entry does nothing at all', () => {
+    const saved = stubClient({ focus: 'a' });
+    expect(handle(saved, press('Backspace'))).toBe(false);
+    expect(saved.calls).toEqual([]);
+    expect(saved.client.focusId).toBe('a');
+    // Also with Shift: Backspace is never the key that deletes.
+    expect(handle(saved, press('Backspace', { shiftKey: true }))).toBe(false);
+    expect(saved.calls).toEqual([]);
+  });
+
+  it('Delete takes each selected entry and keeps what is below it', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('Delete'))).toBe(true);
+    expect(stub.calls).toEqual([['closeOrDelete', ['b']]]);
+    // The focus moves on to the next row that stays.
+    expect(stub.client.focusId).toBe('c');
+  });
+
+  it('Shift+Delete takes the entries below along', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('Delete', { shiftKey: true }))).toBe(true);
+    expect(stub.calls).toEqual([['delete', ['b'], { withChildren: true }]]);
+  });
+
+  it('Delete of the last row puts the focus on the row before', () => {
+    const stub = stubClient({ focus: 'd' });
+    expect(handle(stub, press('Delete'))).toBe(true);
+    expect(stub.calls).toEqual([['closeOrDelete', ['d']]]);
+    expect(stub.client.focusId).toBe('w2');
+  });
+
+  it('Delete without a focus and without a selection does nothing', () => {
+    const stub = stubClient();
+    expect(handle(stub, press('Delete'))).toBe(false);
+    expect(stub.calls).toEqual([]);
   });
 });
 

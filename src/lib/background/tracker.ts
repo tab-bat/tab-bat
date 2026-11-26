@@ -78,7 +78,7 @@ import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context'
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
-import { fromOwnPage } from './own-sender';
+import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
 import type { ListActivity } from '../lists/usage';
@@ -742,24 +742,25 @@ export function startTracker(): void {
     fromOwnPage(sender, browser.runtime.id, ownOrigin());
 
   // The settings page sends single requests instead of keeping a connection.
-  browser.runtime.onMessage.addListener((message: FromViewMessage, sender) => {
-    if (message?.type !== 'clear-all' || !ownPage(sender)) return;
-    log('settings', { type: message.type });
-    return new Promise<void>((resolve) => {
-      enqueue(async () => {
-        try {
-          return await actions.clearAllStep();
-        } finally {
-          resolve();
-        }
+  browser.runtime.onMessage.addListener(
+    ownMessagesOnly(ownPage, (message: FromViewMessage) => {
+      if (message?.type !== 'clear-all') return;
+      log('settings', { type: message.type });
+      return new Promise<void>((resolve) => {
+        enqueue(async () => {
+          try {
+            return await actions.clearAllStep();
+          } finally {
+            resolve();
+          }
+        });
       });
-    });
-  });
+    }),
+  );
 
   // The settings page asks for a sync round right now, and manages the other
   // computers in the target: it gets an answer to each request.
-  browser.runtime.onMessage.addListener((message: SettingsSyncMessage, sender) => {
-    if (!ownPage(sender)) return;
+  const settingsRequest = (message: SettingsSyncMessage) => {
     // Needs the tree only, not the sync: after the start, in the queue.
     if (message?.type === 'export-all') {
       return answer(() => commit.inQueueAsync(() => sealedBackup()));
@@ -787,10 +788,10 @@ export function startTracker(): void {
         void engine.now();
         return;
     }
-  });
+  };
+  browser.runtime.onMessage.addListener(ownMessagesOnly(ownPage, settingsRequest));
 
-  browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== TREE_VIEW_PORT || !ownPage(port.sender)) return;
+  const acceptView = (port: Browser.runtime.Port) => {
     views.add(port);
     port.onDisconnect.addListener(() => views.delete(port));
     port.onMessage.addListener((message: FromViewMessage) => {
@@ -844,7 +845,8 @@ export function startTracker(): void {
         forTreeWindow = [];
       }
     });
-  });
+  };
+  browser.runtime.onConnect.addListener(ownPortsOnly(TREE_VIEW_PORT, ownPage, acceptView));
 
   /** The diagnostic log with the tree as it is now, ready to be saved as a file. */
   function diagnosticsFile(): DiagnosticsFile {

@@ -38,7 +38,7 @@ Every review so far found the same kinds of mistake. These rules name them; the 
 - **Language:** everything in the repository is English: code, comments, tests, documentation, commit messages. Other languages exist only as translations of the app's texts. ([0001](docs/decisions/0001-english-in-the-repository.md))
 - **Issues and pull requests:** one pull request per change, linked to its issue ("Fixes #12"). Commit messages say what changed and why.
 - **Decisions:** a change that makes a lasting decision adds a record in `docs/decisions/`; changing a decision adds a new record that supersedes the old one. Comments explain why the code is as it is; they do not point to issues for that.
-- **Pitfalls:** a bug that teaches something general gets a line in `docs/PITFALLS.md`.
+- **Pitfalls:** a bug that teaches something general gets a line in `docs/PITFALLS.md`, ending in the test that holds it: ``(test: `path`, "name of the test")``, or `whole file` after the path when no single test is meant. `npm run check:pitfalls` looks the file and the name up, so a renamed test takes its line along.
 - **Checks:** run the checks in [docs/RELEASING.md](docs/RELEASING.md#1-checks) before you open a pull request.
 
 ## Checklist for changes
@@ -87,7 +87,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 - **Coverage:** a new or changed logic file has at least 90 % of lines and 80 % of branches covered; a changed file below that keeps its numbers in `coverage-baseline.json` and covers the lines it changes. `node scripts/check-coverage.mjs` checks this after `npm run coverage` (and `npm test` in `server/`). A guard that a fix adds has a test that fails when the guard is removed; try it, and for a critical or high finding put the guard into `scripts/guards.json`, which `npm run mutate` tries at each release.
 - A known bug not fixed yet is recorded as `it.fails` (unit) or `todo` (browser test) until it is fixed.
 - `npm run test:browser` runs the browser tests in the headless test Chrome (`npm run browsers:install` first). Stub `system.display` (headless Chrome crashes otherwise); to put the service worker to sleep, use `ServiceWorker.stopWorker`. A smoke flow (`tests/browser/firefox.test.mjs`) runs in the headless test Firefox over WebDriver BiDi, with the Firefox build as a temporary add-on ([0077](docs/decisions/0077-firefox-smoke-flow-over-webdriver-bidi.md)). Wait for what is observed (`waitFor`); a fixed `sleep` only where a test asserts that something does not happen, with a comment saying so.
-- Test with real sizes when performance matters: about 450 windows and 6000 tabs.
+- Test with real sizes when performance matters: about 450 windows and 6000 tabs. A test that measures time uses `withinBudget` or `expectInBudget` of `src/lib/test/large.ts` (a step over its budget is measured against the machine as it is at that moment, so a busy machine does not fail it and work that grew does) and sets its own test timeout (`LONG_TEST_MS`), far above the sum of its budgets.
 
 ## Texts and interface
 

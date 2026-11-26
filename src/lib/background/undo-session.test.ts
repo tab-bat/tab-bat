@@ -81,6 +81,32 @@ describe('the undo steps in the session’s memory', () => {
     expect(labels(roundTrip(stored, (id) => id !== WORK).undo)).toEqual(['c']);
   });
 
+  it('also a step whose entries only went into such a list, or only came out of it', () => {
+    // Redo would put the entries into the list that is gone, undo back into it.
+    const into = step('into', MAIN_LIST, { listsAfter: new Map([['n-into', WORK]]) });
+    const outOf = step('out', WORK, { listsAfter: new Map([['n-out', MAIN_LIST]]) });
+    const notWork = (id: ListId) => id !== WORK;
+    for (const crossing of [into, outOf]) {
+      const stored = undoForSession([step('a'), crossing, step('c')], [crossing], isVault);
+      expect(stored.undo).toHaveLength(3);
+      expect(labels(roundTrip(stored).undo)).toEqual(['a', crossing.label, 'c']);
+      const back = roundTrip(stored, notWork);
+      expect(labels(back.undo)).toEqual(['c']);
+      expect(back.redo).toEqual([]);
+    }
+  });
+
+  it('a stored step holds each node under its own id, or it is no step', () => {
+    const stored = undoForSession([step('a'), step('b')], [], isVault);
+    expect(labels(roundTrip(stored).undo)).toEqual(['a', 'b']);
+    // The node kept for "n-b" says it is another one: undo would write it over that id.
+    for (const field of ['previous', 'nodesAfter'] as const) {
+      const odd = JSON.parse(JSON.stringify(stored)) as typeof stored;
+      (odd.undo[1]![field][0]![1] as { id: string }).id = 'n-a';
+      expect(roundTrip(odd)).toEqual({ undo: [], redo: [] });
+    }
+  });
+
   it('no more steps than asked for, the newest', () => {
     const stored = undoForSession([step('a'), step('b'), step('c')], [], isVault);
     expect(labels(undoFromSession(stored, () => true, 2).undo)).toEqual(['b', 'c']);

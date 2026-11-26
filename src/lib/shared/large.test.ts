@@ -3,7 +3,7 @@
  * arriving at once. Nothing overflows the stack, and each step stays in a time budget that
  * fails on work growing quadratically with the size (`src/lib/test/large.ts`).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { listView } from '../lists/list-tree';
 import {
@@ -17,7 +17,7 @@ import {
   type Seal,
 } from '../lists/replica';
 import { MAX_DEPTH } from '../limits';
-import { oneWindow, tabIds, withinBudget, withinBudgetAsync } from '../test/large';
+import { LONG_TEST_MS, oneWindow, tabIds, withinBudget, withinBudgetAsync } from '../test/large';
 import { deviceId, listId, placeId } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
@@ -35,6 +35,9 @@ import {
 } from './crdt';
 
 const COUNT = 20_000;
+
+// Only a budget fails these tests, not the test timeout (see `test/large.ts`).
+vi.setConfig({ testTimeout: LONG_TEST_MS });
 
 /** How deep the deepest entry of a tree is (the root 0). */
 function deepest(tree: Tree): number {

@@ -3,7 +3,7 @@
  * sizes, numbers and names from outside. Each test fails without its bound (by time, a
  * thrown overflow, or a value let through).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { normalizeNodes } from './backup-check';
 import { listWindows, readImportFile, readPickedFile, selectWindows } from './backup';
 import { decodeEntities, stripTags } from './html-entities';
@@ -27,9 +27,13 @@ import { droppedLinks } from './tree/dropped-links';
 import { cleanItems, parseMarkdown, type PastedItem } from './tree/markdown';
 import { decodeShareCode } from './tree/share-code';
 import { deepChainNodes } from './test/hostile';
+import { expectInBudget, LONG_TEST_MS } from './test/large';
 import { gzipText, toBase64 } from './sync/format';
 import type { TreeNode } from './tree/types';
 import { listId, deviceId } from './tree/test-tree';
+
+// Only a budget fails these tests, not the test timeout (see `test/large.ts`).
+vi.setConfig({ testTimeout: LONG_TEST_MS });
 
 /** How long a call took, in milliseconds. */
 async function timed(run: () => unknown): Promise<number> {
@@ -110,7 +114,7 @@ describe('deep trees from outside are lifted, never dropped', () => {
     }
     data.push([2001, { data: { url: 'https://deep.example/' } }, Array(50_000).fill(0)]);
     let result: ReturnType<typeof convertTabsOutliner> | undefined;
-    expect(await timed(() => (result = convertTabsOutliner(data)))).toBeLessThan(2000);
+    expectInBudget('convert', 2000, await timed(() => (result = convertTabsOutliner(data))));
     const { nodes } = normalizeNodes(result!.backup.nodes);
     expect(nodes.filter((node) => node.type === 'tab')).toHaveLength(2001);
     expect(deepest(nodes)).toBeLessThanOrEqual(MAX_DEPTH);
@@ -165,13 +169,17 @@ describe('deep trees from outside are lifted, never dropped', () => {
 describe('patterns over outside HTML take linear time', () => {
   it('a drop of opening links without their end', async () => {
     const html = '<a href="x" '.repeat(5000);
-    expect(await timed(() => droppedLinks({ uriList: 'https://a.example/', html }))).toBeLessThan(
+    expectInBudget(
+      'links without end',
       500,
+      await timed(() => droppedLinks({ uriList: 'https://a.example/', html })),
     );
     const many = `${'<a href="https://a.example/">'.repeat(5000)}A</a>`;
-    expect(
+    expectInBudget(
+      'many links',
+      500,
       await timed(() => droppedLinks({ uriList: 'https://a.example/', html: many })),
-    ).toBeLessThan(500);
+    );
   });
 
   it('a drop still takes the titles of its links', () => {
@@ -191,16 +199,16 @@ describe('patterns over outside HTML take linear time', () => {
 
   it('20,000 folder headings without their end in a bookmark file', async () => {
     const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL>${'<DT><H3>'.repeat(20_000)}`;
-    expect(await timed(() => parseBookmarks(html))).toBeLessThan(500);
+    expectInBudget('headings', 500, await timed(() => parseBookmarks(html)));
     const links = `<DL>${'<DT><A HREF="x">'.repeat(20_000)}`;
-    expect(await timed(() => parseBookmarks(links))).toBeLessThan(500);
+    expectInBudget('links', 500, await timed(() => parseBookmarks(links)));
     const open = `<DL>${'<DT><A '.repeat(20_000)}`;
-    expect(await timed(() => parseBookmarks(open))).toBeLessThan(500);
+    expectInBudget('open tags', 500, await timed(() => parseBookmarks(open)));
   });
 
   it('tags are stripped in one pass, also from a run of "<"', async () => {
     expect(stripTags('a<b>c</b><d')).toBe('ac<d');
-    expect(await timed(() => stripTags('<'.repeat(100_000)))).toBeLessThan(200);
+    expectInBudget('stripTags', 200, await timed(() => stripTags('<'.repeat(100_000))));
   });
 
   it('a character reference named like an inherited field stays as it is', () => {
@@ -329,7 +337,7 @@ describe('numbers and names from outside', () => {
       const envelope = JSON.stringify({ format: 'tab-bat-sync', version, data: '' });
       const started = performance.now();
       await expect(decodeEnvelope(envelope)).rejects.toBeInstanceOf(SyncError);
-      expect(performance.now() - started).toBeLessThan(500);
+      expectInBudget(`version ${version}`, 500, performance.now() - started);
     }
     const created = parseSettingsFile(
       JSON.stringify({ format: SETTINGS_FORMAT, version: 1, createdAt: 1e300, settings: {} }),

@@ -238,26 +238,29 @@ export function changedLinesCovered(file: FileCoverage, lines: readonly number[]
  */
 export const BASELINE_SLACK = 1;
 
+const NOT_MEASURED = 'no coverage measured (run npm run coverage, and npm test in server/, first)';
+
 const format = (file: { lines: number; branches: number }) =>
   `${file.lines} % lines, ${file.branches} % branches`;
 
 /**
  * What breaks the rule: new and changed files in scope below the mark (unless a changed file
- * keeps its baseline and covers its changed lines), and any file below its baseline.
+ * keeps its baseline and covers its changed lines), any file below its baseline, and a file
+ * of the baseline that the reports do not have although it is still there (`exists`): not
+ * measured is not "fine" (a test run left out, as the server's).
  */
 export function coverageProblems(
   coverage: ReadonlyMap<string, FileCoverage>,
   changes: ReadonlyMap<string, ChangedFile>,
   baseline: Baseline,
+  exists: (path: string) => boolean = () => true,
 ): string[] {
   const problems: string[] = [];
   for (const [path, change] of changes) {
     if (!inScope(path)) continue;
     const file = coverage.get(path);
     if (!file) {
-      problems.push(
-        `${path}: no coverage measured (run npm run coverage, and npm test in server/, first)`,
-      );
+      problems.push(`${path}: ${NOT_MEASURED}`);
       continue;
     }
     if (meetsMark(file)) continue;
@@ -279,7 +282,11 @@ export function coverageProblems(
   const byPath = Object.entries(baseline).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [path, before] of byPath) {
     const file = coverage.get(path);
-    if (!file) continue;
+    if (!file) {
+      // A file that is gone needs no numbers; its entry goes with the next baseline.
+      if (exists(path) && !changes.has(path)) problems.push(`${path}: ${NOT_MEASURED}`);
+      continue;
+    }
     if (
       file.lines < before.lines - BASELINE_SLACK ||
       file.branches < before.branches - BASELINE_SLACK
@@ -291,14 +298,21 @@ export function coverageProblems(
 
 /**
  * The baseline after a run: every file in scope below the mark, with numbers that never fall
- * below the old baseline's (a fall is a problem to fix, not a new baseline). Sorted by path.
+ * below the old baseline's (a fall is a problem to fix, not a new baseline). A file of the
+ * old baseline that the reports do not have keeps its numbers as long as it is still there
+ * (`exists`): a run without one of the reports must not drop it. Sorted by path.
  */
-export function nextBaseline(coverage: ReadonlyMap<string, FileCoverage>, old: Baseline): Baseline {
+export function nextBaseline(
+  coverage: ReadonlyMap<string, FileCoverage>,
+  old: Baseline,
+  exists: (path: string) => boolean = () => false,
+): Baseline {
   const next: Baseline = {};
-  for (const path of [...coverage.keys()].sort()) {
-    const file = coverage.get(path) as FileCoverage;
-    if (!inScope(path) || meetsMark(file)) continue;
+  const kept = Object.keys(old).filter((path) => !coverage.has(path) && exists(path));
+  for (const path of [...coverage.keys(), ...kept].sort()) {
     const before = lookup(old, path);
+    const file = coverage.get(path) ?? before;
+    if (!file || !inScope(path) || meetsMark(file)) continue;
     // Defined, not assigned, as in `parseBaseline`.
     Object.defineProperty(next, path, {
       value: {

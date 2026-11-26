@@ -8,7 +8,8 @@
 //   node scripts/check-coverage.mjs --update-baseline     write the baseline anew, then check
 //
 // The baseline never falls: --update-baseline takes risen numbers, drops files that reached
-// the mark and adds files below it, but keeps the old number where one fell.
+// the mark and adds files below it, but keeps the old number where one fell. A file of the
+// baseline that no report has (and that is still there) is a problem, not passed over.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -40,9 +41,13 @@ if (!existsSync(CLIENT_REPORT)) {
   process.exit(1);
 }
 const coverage = fromIstanbul(JSON.parse(readFileSync(CLIENT_REPORT, 'utf8')), root);
+// Without the server's report its files have no numbers: those of the baseline are then
+// reported below as not measured, and --update-baseline keeps their entries.
 if (existsSync(SERVER_REPORT)) {
   for (const [path, file] of fromLcov(readFileSync(SERVER_REPORT, 'utf8'), 'server/'))
     coverage.set(path, file);
+} else {
+  console.log(`${SERVER_REPORT} is missing: run npm test in server/ first.`);
 }
 
 const oldBaseline = existsSync(BASELINE)
@@ -50,7 +55,7 @@ const oldBaseline = existsSync(BASELINE)
   : {};
 let baseline = oldBaseline;
 if (process.argv.includes('--update-baseline')) {
-  baseline = nextBaseline(coverage, oldBaseline);
+  baseline = nextBaseline(coverage, oldBaseline, existsSync);
   writeFileSync(BASELINE, `${JSON.stringify(baseline, null, 2)}\n`);
   console.log(`${BASELINE} written: ${Object.keys(baseline).length} files below the mark.`);
 }
@@ -64,7 +69,7 @@ if (base) {
   changes = parseDiff(git('diff', '--unified=0', '--no-color', '--no-ext-diff', from));
 }
 
-const problems = coverageProblems(coverage, changes, baseline);
+const problems = coverageProblems(coverage, changes, baseline, existsSync);
 const risen = Object.keys(baseline).filter((path) => {
   const file = coverage.get(path);
   const before = baseline[path];

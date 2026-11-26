@@ -39,6 +39,25 @@ export function firefoxPath() {
   return existsSync(exe) ? exe : undefined;
 }
 
+/**
+ * Why the Firefox flow is skipped, or false to run it. Without a test Firefox it is skipped
+ * on a developer's machine, with the reason; on CI (`CI` set, as GitHub Actions does) it is
+ * not skipped and fails at its first step, so that a failed download or a changed layout of
+ * `.browsers/` never turns the only Firefox test off behind a green run.
+ */
+export function firefoxSkip(path = firefoxPath(), env = process.env) {
+  if (path || env.CI) return false;
+  return 'no test Firefox: npm run browsers:install';
+}
+
+/** The test Firefox, or an error that says what is missing (on CI the flow must run). */
+export function requireFirefox(path = firefoxPath()) {
+  if (path) return path;
+  throw new Error(
+    'No test Firefox in .browsers/firefox, and CI is set: the Firefox flow must not be skipped here. Run `npm run browsers:install` before the browser tests.',
+  );
+}
+
 /** A copy of the Firefox build, so that a build during the run does not change it. */
 export function firefoxExtensionCopy() {
   if (!existsSync(join(FIREFOX_BUILD, 'manifest.json')))
