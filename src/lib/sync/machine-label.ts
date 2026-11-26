@@ -39,11 +39,53 @@ export function defaultMachineName(os: string | undefined, browser: string): str
   return (os && own(names, os)) || browser;
 }
 
-/** The browser Tab-Bat runs in, as shown to the other computers. */
-export function browserName(agent = navigator.userAgent): string {
-  if (/Edg\//.test(agent)) return 'Edge';
-  if (/Firefox\//.test(agent)) return 'Firefox';
-  if (/OPR\//.test(agent)) return 'Opera';
-  if ((navigator as { brave?: unknown }).brave) return 'Brave';
-  return 'Chrome';
+/** What a browser says about itself, as far as it tells extensions. */
+export interface BrowserSignals {
+  userAgent: string;
+  /** `navigator.userAgentData.brands`: Chromium browsers name themselves there. */
+  brands?: readonly { brand: string }[];
+  /** Brave adds `navigator.brave`. */
+  brave?: boolean;
+}
+
+function currentSignals(): BrowserSignals {
+  const nav = navigator as Navigator & {
+    brave?: unknown;
+    userAgentData?: { brands?: readonly { brand: string }[] };
+  };
+  return { userAgent: nav.userAgent, brands: nav.userAgentData?.brands, brave: !!nav.brave };
+}
+
+/** Browsers that name themselves in the user agent; Vivaldi only in some versions. */
+const AGENT_NAMES: [RegExp, string][] = [
+  [/Edg\//, 'Edge'],
+  [/Firefox\//, 'Firefox'],
+  [/OPR\//, 'Opera'],
+  [/Vivaldi\//, 'Vivaldi'],
+  [/YaBrowser\//, 'Yandex'],
+  [/SamsungBrowser\//, 'Samsung Internet'],
+];
+
+/** Brands every Chromium browser lists, and the made-up ones that keep sites from parsing. */
+const GENERIC_BRAND = /^chromium$|not.?a.?brand/i;
+
+/** At most this long: the name goes to the other devices. */
+const MAX_NAME = 40;
+
+/**
+ * The browser Tab-Bat runs in, as shown to the other devices: a label only, never used to
+ * decide what Tab-Bat does. Chromium browsers share Chrome's user agent; most of them say
+ * their name among the brands, and a Chromium browser that names neither Chrome nor itself
+ * (Vivaldi, for one) shows as "Chromium". Without any signal it is "Chrome".
+ */
+export function browserName(signals: BrowserSignals = currentSignals()): string {
+  const fromAgent = AGENT_NAMES.find(([pattern]) => pattern.test(signals.userAgent));
+  if (fromAgent) return fromAgent[1];
+  if (signals.brave) return 'Brave';
+  const brands = (signals.brands ?? [])
+    .map(({ brand }) => (typeof brand === 'string' ? brand.trim() : ''))
+    .filter(Boolean);
+  if (brands.length === 0 || brands.some((brand) => /chrome/i.test(brand))) return 'Chrome';
+  const named = brands.find((brand) => !GENERIC_BRAND.test(brand));
+  return named ? named.slice(0, MAX_NAME) : 'Chromium';
 }

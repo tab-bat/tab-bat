@@ -23,8 +23,8 @@ export const isFirefox = import.meta.env.BROWSER === 'firefox';
 /*
  * Browser checks outside this file are feature detection or labels, not behaviour switches:
  * `side-panel.ts` calls whichever of `sidePanel` and `sidebarAction` the browser has, and
- * `sync/machine-label.ts` reads the user agent only to name the device ("Chrome on Windows")
- * and the diagnostics only to show it. Neither changes what Tab-Bat does, so a browser that
+ * `sync/machine-label.ts` reads the user agent and its brands only to name the device
+ * ("Chrome on Windows") and the diagnostics only to show it. Neither changes what Tab-Bat does, so a browser that
  * reports itself differently gets a wrong label at worst, never different behaviour. Anything
  * that does change behaviour asks `isFirefox` or `browserFeatures` here.
  */
