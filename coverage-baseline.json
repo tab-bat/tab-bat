@@ -16,8 +16,8 @@
     "branches": 36.28
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 54.64,
-    "branches": 42.35
+    "lines": 55.94,
+    "branches": 43.41
   },
   "src/lib/background/browser-io.ts": {
     "lines": 37.93,
@@ -35,10 +35,6 @@
     "lines": 75,
     "branches": 79.16
   },
-  "src/lib/background/sync-engine.ts": {
-    "lines": 88.67,
-    "branches": 85.04
-  },
   "src/lib/background/view-messages.ts": {
     "lines": 79.44,
     "branches": 59.06
@@ -48,8 +44,8 @@
     "branches": 100
   },
   "src/lib/favicon.ts": {
-    "lines": 40.25,
-    "branches": 50
+    "lines": 41.77,
+    "branches": 53.33
   },
   "src/lib/i18n/define.ts": {
     "lines": 16.66,
@@ -72,8 +68,8 @@
     "branches": 0
   },
   "src/lib/sync/badge.ts": {
-    "lines": 53.33,
-    "branches": 60
+    "lines": 75,
+    "branches": 76.19
   },
   "src/lib/sync/store.ts": {
     "lines": 85,

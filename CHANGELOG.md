@@ -4,6 +4,19 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.16 – 2026-11-26
+
+- With "child tabs are dragged along" on, child tabs pulled along behind a tab dragged to the right keep their order in the tab strip.
+- Saved tabs of private lists no longer load their icons from their websites: they show only icons the browser already has (Chrome), or a neutral icon (Firefox) until they are open.
+- The permission to read pages (`scripting`) is no longer held all the time: it is asked for together with access to all pages when you switch on "Also search the text of pages", and given back when you switch it off. If the page search is on but the browser no longer allows reading pages (for example after this update), Settings → Search says so with an "Allow again" button. The page texts already kept stay.
+- Firefox: connecting a WebDAV location or a Tab-Bat server now also asks, in the same prompt, whether Tab-Bat may send your browsing activity (your tabs' addresses and titles) there. If you decline, it does not connect; if you take it back later, the sync there pauses with a message and nothing is deleted.
+- A Tab-Bat server that is your only storage location and cannot be used now shows why, instead of the sync looking switched off.
+- Settings → Keyboard shortcuts and the help list the shortcuts that work anywhere in the browser apart from the keys in the tree, with the keys the browser really has set ("not set" for those without one) and where to change them.
+- Storage location: a plain line says which kind fits when (local folder, WebDAV, Tab-Bat server).
+- Screen readers: the collapse arrow of a window row names its window ("Collapse window “Work”"), also for other devices' windows.
+- Devices: Chromium browsers that give their own name (Vivaldi in some versions, Yandex, Samsung Internet and others) are no longer all shown as "Chrome"; one that gives no name of its own shows as "Chromium".
+- Virtual tree (Labs): a dragged entry dims together with everything inside it; the archive and the other devices' trees also draw only the rows near the view; after a jump, the rows in view appear about twice as fast; window blocks have the same small gap below them as without it; after the window gets wider or narrower, rows out of view (such as long notes) no longer keep their old height.
+
 ## 0.48.15 – 2026-11-26
 
 - Settings → Appearance: "Like the system" on its own line, then light and dark each beside their high-contrast version; Muted, Slate, Night and the color editor are under "More colors", which is open when one of them or customized colors are in use.

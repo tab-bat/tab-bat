@@ -258,7 +258,8 @@ test(
     const nodes = await s.nodes();
     const a = nodes.find((n) => n.chromeTabId === tabs[0].id);
     assert.deepEqual(
-      nodes.filter((n) => n.parentId === a.id).map((n) => n.chromeTabId),
+      // In the order of a's children: the list of all nodes has no order of its own.
+      a.children.map((id) => nodes.find((n) => n.id === id)?.chromeTabId),
       [tabs[1].id, tabs[2].id],
       'b and c below a',
     );
