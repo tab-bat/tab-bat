@@ -345,7 +345,7 @@
                     type="button"
                     class="chevron"
                     class:collapsed={!open.has(windowKey)}
-                    aria-label={open.has(windowKey) ? t.treeItem.collapse : t.treeItem.expand}
+                    aria-label={t.treeItem.toggleWindow(!open.has(windowKey), window.label)}
                     onclick={() => toggle(windowKey)}
                   >
                     <Icon name="chevron" />
