@@ -92,7 +92,7 @@
     "branches": 66.66
   },
   "src/lib/ui/ask.svelte.ts": {
-    "lines": 0,
+    "lines": 10,
     "branches": 0
   },
   "src/lib/ui/menu-keys.ts": {

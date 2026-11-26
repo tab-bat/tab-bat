@@ -4,6 +4,12 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.18 – 2026-11-26
+
+- Fixed: switching off "Also search the text of pages" did not stick when a storage location was set up (no "Saved", on again after reloading the settings).
+- Firefox: the messages and help about sending your tabs to a storage location use Firefox's own term "browsing activity" ("Surfaktivität"), and say that it means your tabs' addresses and titles, going (encrypted by default) only to your own storage location.
+- Virtual tree (Labs): the scrollbar thumb stays under the mouse while it is dragged, also in lists with notes, sections and groups.
+
 ## 0.48.17 – 2026-11-26
 
 - Clean-up: every entry, in both "Old tabs" and "Duplicate tabs", has a "Show in the tree" button. It selects the entry in the tree and scrolls to it, unfolding its window; "Back to clean-up" returns to the dialog with your choice intact.
