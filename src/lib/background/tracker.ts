@@ -2,7 +2,6 @@ import { browser, type Browser } from 'wxt/browser';
 import { parseBackup, type BackupData } from '../backup';
 import {
   DiagnosticLog,
-  privateIdTest,
   scrubPrivate,
   cleanOldEntries,
   describeMessage,
@@ -58,9 +57,9 @@ import {
 } from '../settings';
 import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
 import { TreeStore } from '../storage/db';
-import { listOf, settleLists, topLevelIn } from '../tree/lists';
+import { settleLists, topLevelIn } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TreeNode } from '../tree/types';
+import { MAIN_LIST, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
 import {
   COMMANDS,
@@ -76,7 +75,10 @@ import { createBrowserEvents } from './browser-events';
 import { browserWindows, gone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
-import { diagnosticsFile as diagnosticsFileOf } from './diagnostics-file';
+import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
+import { privateIds, windowLinks as windowLinksOf } from './log-context';
+import { toggleQuickList } from './quick-list';
+import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
 import { fromOwnPage } from './own-sender';
 import { ownOrigin } from '../placeholder';
@@ -159,11 +161,11 @@ export function startTracker(): void {
    * private list (or a never-stored one), or a browser window or tab of a private window.
    * Asked before the tree and the parts exist: nothing is private then.
    */
-  const isPrivateId = privateIdTest(
-    () => (state.sync as TreeSync | undefined)?.tree,
-    (id) => commit.privateFilter.isHeld(state.sync.tree, id),
-    (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
-  );
+  const isPrivateId = privateIds({
+    tree: () => (state.sync as TreeSync | undefined)?.tree,
+    held: (tree, id) => commit.privateFilter.isHeld(tree, id),
+    privateWindows: () => privateWindowsRef.current,
+  });
   const diagnostics = new DiagnosticLog();
   let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
   const diagnosticsLoaded = diagnosticsItem
@@ -182,17 +184,7 @@ export function startTracker(): void {
   }
 
   /** Which browser window each open window node is linked to, for the log. */
-  function windowLinks(): Record<string, number> {
-    return Object.fromEntries(
-      state.sync.tree
-        .childrenOf(ROOT_ID)
-        .flatMap((n) =>
-          n.type === 'window' && n.chromeWindowId !== null && n.listId !== PRIVATE_LIST
-            ? [[n.id, n.chromeWindowId]]
-            : [],
-        ),
-    );
-  }
+  const windowLinks = () => windowLinksOf(state.sync.tree);
 
   /** A failed save, marked where it outlasts the background, and on the toolbar button. */
   const saveMarker = saveMark({
@@ -319,13 +311,7 @@ export function startTracker(): void {
 
   /** The other computers (sync), the other rooms and the passive lists, read only. */
   function allRemotes(): RemoteTree[] {
-    // Read-only lists from the places first; parked ones only where they are not there.
-    const synced = state.syncEngine?.remotes() ?? [];
-    const ids = new Set(synced.map((remote) => remote.machine.id));
-    return [
-      ...synced,
-      ...listsCtl.passiveRemotes().filter((remote) => !ids.has(remote.machine.id)),
-    ];
+    return allRemotesOf(state.syncEngine?.remotes() ?? [], listsCtl.passiveRemotes());
   }
 
   // --- Lists -----------------------------------------------------------------------
@@ -393,22 +379,17 @@ export function startTracker(): void {
    * window only if that window is in front (else it only comes to the front).
    */
   function openQuickList(): void {
-    const popups = [...views].filter((port) => port.sender?.url?.includes(QUICK_LIST_PAGE));
-    if (popups.length > 0) {
-      for (const port of popups)
-        port.postMessage({ type: 'close-quick-list' } satisfies ToViewMessage);
-      return;
-    }
-    const inTree = async () => {
-      const treeId = await getTreeWindowId();
-      const inFront =
-        treeId !== null && (await gone(browser.windows.get(treeId)))?.focused === true;
-      await showTreeWindow();
-      toTreeWindow({ type: 'quick-list', toggle: inFront });
-    };
-    // Firefox opens the popup only right within the handler of the shortcut.
-    if (quickListPopup) browser.action.openPopup().catch(() => void inTree());
-    else void inTree();
+    toggleQuickList({
+      popups: () => [...views].filter((port) => port.sender?.url?.includes(QUICK_LIST_PAGE)),
+      inPopup: quickListPopup,
+      openPopup: () => browser.action.openPopup(),
+      treeInFront: async () => {
+        const treeId = await getTreeWindowId();
+        return treeId !== null && (await gone(browser.windows.get(treeId)))?.focused === true;
+      },
+      showTreeWindow,
+      toTreeWindow,
+    });
   }
 
   let quickListPopup = false;
@@ -848,8 +829,7 @@ export function startTracker(): void {
       version: browser.runtime.getManifest().version,
       userAgent: navigator.userAgent,
       now: Date.now(),
-      // Private lists are left out too: a bug report goes to people without their key.
-      leftOut: (node) => listsCtl.keptPrivate(listOf(state.sync.tree.map, node.id)),
+      leftOut: inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id)),
     });
   }
 }
