@@ -356,7 +356,7 @@ export default defineMessages({
       'Through Tab-Bat’s sync (WebDAV, folder, Tab-Bat server; also between Chrome and Firefox)',
     transferSyncGroups: 'These parts of the settings:',
     transferSyncIntro:
-      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. A change that drops a question, deletes sooner or more, or keeps the text of pages is not taken over by itself: set it on each device. They are encrypted with Tab-Bat’s key; passwords and keys never go along.',
+      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. A change that drops a question, deletes sooner or more, or keeps the text of pages is not taken over by itself: it waits above, under “Settings from another device wait for you”, until you take it over or keep yours. They are encrypted with Tab-Bat’s key; passwords and keys never go along.',
     transferOut: 'As a file or setup code',
     transferOutIntro:
       'All settings, as a file or as one line of text to paste on the other device.',
@@ -565,6 +565,23 @@ export default defineMessages({
     transferCode: 'Setup code',
     transferCheck: 'Check',
     transferNoChanges: 'The settings are the same as here.',
+    waitingTitle: 'Settings from another device wait for you',
+    waitingIntro:
+      'Another device changed these settings in a way that is not taken over by itself: it drops a question, deletes sooner or more, or keeps the text of pages. Until you decide, this device keeps its own.',
+    waitingFrom: (at: string) => `changed ${at}`,
+    waitingFromDevice: (device: string, at: string) => `changed on ${device}, ${at}`,
+    waitingTake: 'Take over',
+    waitingKeep: 'Keep mine',
+    waitingTakeOne: (key: string) => `Take over ${key}`,
+    waitingKeepOne: (key: string) => `Keep mine for ${key}`,
+    waitingTakeAll: 'Take over all',
+    waitingKeepAll: 'Keep all of mine',
+    waitingTaken: (count: number) =>
+      count === 1 ? 'Taken over.' : `${count} settings taken over.`,
+    waitingKept: (count: number) =>
+      count === 1
+        ? 'Kept. The same change is not offered again; a later one is.'
+        : `${count} settings kept. The same changes are not offered again; later ones are.`,
     transferChanges: (count: number) =>
       count === 1 ? '1 setting changes:' : `${count} settings change:`,
     transferWarnings: {
@@ -975,7 +992,7 @@ export default defineMessages({
       'Über den Abgleich von Tab-Bat (WebDAV, Ordner, Tab-Bat-Server; auch zwischen Chrome und Firefox)',
     transferSyncGroups: 'Diese Bereiche:',
     transferSyncIntro:
-      'Die gewählten Einstellungen gehen zu deinen anderen Installationen, die denselben Speicherort nutzen; pro Einstellung gewinnt die zuletzt geänderte. Eine Änderung, die eine Nachfrage abschaltet, früher oder mehr löscht oder den Text von Seiten speichert, wird nicht von selbst übernommen: Stelle sie auf jedem Gerät ein. Sie sind mit dem Schlüssel von Tab-Bat verschlüsselt; Passwörter und Schlüssel gehen nie mit.',
+      'Die gewählten Einstellungen gehen zu deinen anderen Installationen, die denselben Speicherort nutzen; pro Einstellung gewinnt die zuletzt geänderte. Eine Änderung, die eine Nachfrage abschaltet, früher oder mehr löscht oder den Text von Seiten speichert, wird nicht von selbst übernommen: Sie wartet oben unter „Einstellungen von einem anderen Gerät warten auf dich“, bis du sie übernimmst oder deine behältst. Sie sind mit dem Schlüssel von Tab-Bat verschlüsselt; Passwörter und Schlüssel gehen nie mit.',
     transferOut: 'Als Datei oder Einrichtungscode',
     transferOutIntro:
       'Alle Einstellungen, als Datei oder als eine Zeile Text, die du auf dem anderen Gerät einfügst.',
@@ -1187,6 +1204,23 @@ export default defineMessages({
     transferCode: 'Einrichtungscode',
     transferCheck: 'Prüfen',
     transferNoChanges: 'Die Einstellungen sind dieselben wie hier.',
+    waitingTitle: 'Einstellungen von einem anderen Gerät warten auf dich',
+    waitingIntro:
+      'Ein anderes Gerät hat diese Einstellungen so geändert, dass sie nicht von selbst übernommen werden: Eine Nachfrage fällt weg, es wird früher oder mehr gelöscht, oder der Text von Seiten wird gespeichert. Bis du entscheidest, behält dieses Gerät seine eigenen.',
+    waitingFrom: (at: string) => `geändert ${at}`,
+    waitingFromDevice: (device: string, at: string) => `geändert auf ${device}, ${at}`,
+    waitingTake: 'Übernehmen',
+    waitingKeep: 'Meine behalten',
+    waitingTakeOne: (key: string) => `${key} übernehmen`,
+    waitingKeepOne: (key: string) => `Meine behalten für ${key}`,
+    waitingTakeAll: 'Alle übernehmen',
+    waitingKeepAll: 'Alle meine behalten',
+    waitingTaken: (count: number) =>
+      count === 1 ? 'Übernommen.' : `${count} Einstellungen übernommen.`,
+    waitingKept: (count: number) =>
+      count === 1
+        ? 'Behalten. Dieselbe Änderung wird nicht noch einmal angeboten, eine spätere schon.'
+        : `${count} Einstellungen behalten. Dieselben Änderungen werden nicht noch einmal angeboten, spätere schon.`,
     transferChanges: (count: number) =>
       count === 1 ? '1 Einstellung ändert sich:' : `${count} Einstellungen ändern sich:`,
     transferWarnings: {

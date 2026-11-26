@@ -92,8 +92,13 @@ export interface RoundDeps {
   backup(): Promise<BackupData>;
   /** Requests to join in a target: a notice once each. */
   noticeJoinRequests(store: SyncStore, folder: string): Promise<void>;
-  /** The settings that go along. */
-  syncSettings(store: SyncStore, path: string, key: CryptoKey | undefined): Promise<void>;
+  /** The settings that go along; `device`: this device's name, written with what changed here. */
+  syncSettings(
+    store: SyncStore,
+    path: string,
+    key: CryptoKey | undefined,
+    device: string,
+  ): Promise<void>;
   lists: ListSync;
   /** The read-only lists as this round read them, for the views. */
   onRemotes(remotes: RemoteTree[]): void;
@@ -221,7 +226,9 @@ export async function syncRound(
     }
     progress.stage = target;
     await aside(target, 'joins', () => deps.noticeJoinRequests(store, folder));
-    await aside(target, 'settings', () => deps.syncSettings(store, `${folder}/settings.json`, key));
+    await aside(target, 'settings', () =>
+      deps.syncSettings(store, `${folder}/settings.json`, key, machine.name),
+    );
     const inside = within(store, folder);
     places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
   }

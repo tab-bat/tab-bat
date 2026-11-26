@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
-import { searchPageTextSetting, searchWordsSetting } from '@/lib/settings';
+import { searchPageTextSetting, searchWordsSetting, settingsWaiting } from '@/lib/settings';
 import { TestTree } from '@/lib/tree/test-tree';
 import { TreeClient } from './tree-client.svelte';
 
@@ -183,5 +183,44 @@ describe('the search on the client', () => {
     expect(client.searchWords).toBe(false);
     client.searchPageText = false;
     expect(client.searchPageText).toBe(false);
+  });
+});
+
+describe('settings from another device that wait', () => {
+  it('a notice says so once per new change, with the way to the settings', async () => {
+    vi.useRealTimers();
+    const { client } = connectedView();
+    await settingsWaiting.setValue({ privateClose: { v: 'discard', t: 200 } });
+    client.watchSettings();
+    await vi.waitFor(() =>
+      expect(client.notice).toBe(
+        'A setting from another device waits for you: it was not taken over by itself.',
+      ),
+    );
+    expect(client.noticeAction?.label).toBe('Show');
+    const create = vi
+      .spyOn(browser.tabs, 'create')
+      .mockImplementation((() => Promise.resolve({})) as never);
+    vi.spyOn(browser.tabs, 'query').mockImplementation((() => Promise.resolve([])) as never);
+    client.noticeAction?.run();
+    await vi.waitFor(() =>
+      expect(create).toHaveBeenCalledWith({
+        url: expect.stringMatching(/options\.html#transfer-waiting$/) as unknown,
+      }),
+    );
+    // Closed, and the same one stored again: no new notice.
+    client.notice = undefined;
+    await settingsWaiting.setValue({
+      privateClose: { v: 'discard', t: 200 },
+      backupsKept: { v: 1, t: 100 },
+    });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(client.notice).toBeUndefined();
+    // A newer one: said again, with the count.
+    await settingsWaiting.setValue({
+      privateClose: { v: 'discard', t: 300 },
+      backupsKept: { v: 1, t: 100 },
+    });
+    await vi.waitFor(() => expect(client.notice).toMatch(/^2 settings from another device/));
   });
 });

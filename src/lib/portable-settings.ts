@@ -8,6 +8,7 @@
 import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
 import { checkPortable } from './portable-values';
 import { isRecord, isStamp, own, setOwn } from './guards';
+import { MAX_DEVICE_NAME_LENGTH } from './limits';
 import type { SyncSettings, SyncTarget } from './settings';
 
 /**
@@ -81,7 +82,10 @@ function syncedValue(
   if (!entry || typeof entry !== 'object' || typeof entry.t !== 'number') return undefined;
   if (!Number.isFinite(entry.t)) return undefined;
   const value = checkPortable(key, entry.v);
-  return value === undefined ? undefined : { v: value, t: Math.min(entry.t, now) };
+  if (value === undefined) return undefined;
+  // The device it came from, only to name it: any text, cut to a name's length.
+  const from = typeof entry.d === 'string' ? entry.d.slice(0, MAX_DEVICE_NAME_LENGTH) : undefined;
+  return { v: value, t: Math.min(entry.t, now), ...(from ? { d: from } : {}) };
 }
 
 /** JSON with the keys of objects in order, so that `{a, b}` and `{b, a}` read the same. */
@@ -95,7 +99,9 @@ function canonical(value: unknown): string {
   );
 }
 
-const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+/** Whether two values of a setting are the same (objects with their keys in any order). */
+export const sameSetting = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+const same = sameSetting;
 
 /** What taking over `incoming` would change, setting by setting. */
 export function settingsChanges(
@@ -139,23 +145,26 @@ export function changeWarning(key: string, from: unknown, to: unknown): ChangeWa
 }
 
 /**
- * Of the settings a storage location brings, those this device takes in by itself: all but
- * the changes a settings file would be shown with a warning for. Nobody is there to see a
- * warning when a sync round runs, and whoever holds the storage key (or a device of one's own
- * set up otherwise on purpose) could so drop a question here or have something deleted. Such
- * a setting stays as it is on this device until it is changed here; changes in the other
- * direction (asking again, keeping more) are taken as every other setting. `effective`: the
- * values in effect here (set or default).
+ * The settings a storage location brings, split: `taken`, those this device takes in by
+ * itself; `held`, the changes a settings file would be shown with a warning for. Nobody is
+ * there to see a warning when a sync round runs, and whoever holds the storage key (or a
+ * device of one's own set up otherwise on purpose) could so drop a question here or have
+ * something deleted. Such a setting stays as it is on this device until the user takes it
+ * over or changes it here (`settings-waiting.ts`); changes in the other direction (asking
+ * again, keeping more) are taken as every other setting. `effective`: the values in effect
+ * here (set or default).
  */
-export function takenUnasked<T extends { v: unknown }>(
+export function splitIncoming<T extends { v: unknown }>(
   effective: Record<string, unknown>,
   incoming: Record<string, T>,
-): Record<string, T> {
-  return Object.fromEntries(
-    Object.entries(incoming).filter(
-      ([key, entry]) => changeWarning(key, own(effective, key), entry.v) === undefined,
-    ),
-  );
+): { taken: Record<string, T>; held: Record<string, T> } {
+  const taken: Record<string, T> = {};
+  const held: Record<string, T> = {};
+  for (const [key, entry] of Object.entries(incoming)) {
+    const warned = changeWarning(key, own(effective, key), entry.v) !== undefined;
+    setOwn(warned ? held : taken, key, entry);
+  }
+  return { taken, held };
 }
 
 // --- Files and setup codes ----------------------------------------------------------------
@@ -344,10 +353,12 @@ export async function fromSetupCode(code: string): Promise<SettingsFile> {
 
 // --- Through Tab-Bat's sync ----------------------------------------------------------------
 
-/** A synced setting: its value and when it was changed. */
+/** A synced setting: its value, when it was changed, and the name of the device that did. */
 export interface SyncedSetting {
   v: unknown;
   t: number;
+  /** The device's name (older versions leave it out); only shown, never used to decide. */
+  d?: string;
 }
 
 /**

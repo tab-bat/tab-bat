@@ -12,7 +12,6 @@
     PORTABLE_GROUP_IDS,
     portableKeys,
     settingsChanges,
-    changeWarning,
     SettingsFileError,
     toSetupCode,
     type PortableGroup,
@@ -29,6 +28,8 @@
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { groupTitle } from './group-titles';
   import Section from './Section.svelte';
+  import SettingsChanges from './SettingsChanges.svelte';
+  import WaitingSettings from './WaitingSettings.svelte';
 
   /**
    * Settings to another computer or browser: through Tab-Bat's sync (per group), or as a
@@ -144,11 +145,6 @@
     }
   }
 
-  const show = (value: unknown) => {
-    const text = JSON.stringify(value);
-    return text === undefined ? '–' : text.length > 40 ? `${text.slice(0, 40)}…` : text;
-  };
-
   /** The sync access, opened with its password before taking over. */
   let opened = $state<SyncAccess | undefined>();
 
@@ -263,9 +259,11 @@
 <Section
   id="transfer"
   title={t.options.transfer}
-  contains={['transfer-sync', 'transfer-out', 'transfer-in']}
+  contains={['transfer-waiting', 'transfer-sync', 'transfer-out', 'transfer-in']}
 >
   <p class="intro">{t.options.transferIntro}</p>
+
+  <WaitingSettings />
 
   <Section
     id="transfer-sync"
@@ -347,22 +345,7 @@
           <p class="hint">{t.options.transferNoChanges}</p>
         {:else}
           <p>{t.options.transferChanges(changes.length)}</p>
-          <ul>
-            {#each changes as change (change.key)}
-              <li>
-                {groupTitle(change.group)}: <code>{change.key}</code>
-                {show(change.from)} → <strong>{show(change.to)}</strong>
-                {#if changeWarning(change.key, change.from, change.to)}
-                  <!-- Throws something away, asks less, deletes sooner or reads more. -->
-                  <span class="loses"
-                    >{t.options.transferWarnings[
-                      changeWarning(change.key, change.from, change.to)!
-                    ]}</span
-                  >
-                {/if}
-              </li>
-            {/each}
-          </ul>
+          <SettingsChanges {changes} />
         {/if}
         {#if incoming.access && !opened}
           <p>{t.options.transferHasAccess}</p>
@@ -462,17 +445,6 @@
     padding: 0.6rem 0.8rem;
     border: 1px solid var(--accent);
     border-radius: 6px;
-  }
-
-  .preview ul {
-    margin: 0.3rem 0;
-    padding-left: 1.2rem;
-    font-size: 0.9em;
-  }
-
-  .loses {
-    color: var(--danger);
-    font-weight: 600;
   }
 
   .message.error {

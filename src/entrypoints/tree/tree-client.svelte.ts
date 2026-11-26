@@ -61,8 +61,11 @@ import {
   listsSetting,
   listStatusSetting,
   labsSetting,
+  settingsWaiting,
   type ListStatus,
 } from '@/lib/settings';
+import { waitingNotice } from '@/lib/settings-waiting';
+import { openOptions } from '@/lib/options-link';
 import { labsOf, type Labs } from '@/lib/labs';
 import {
   closeOrDeleteMessages,
@@ -539,9 +542,34 @@ export class TreeClient {
   labs = $state<Labs>(labsOf(undefined));
   labsKnown = $state(false);
 
+  /** The newest change from another device that waits and that a notice has said already. */
+  private waitingShownUpTo = 0;
+
+  /**
+   * Settings from another device that wait for the user (decision 0108): a notice when one
+   * comes, with the way to the settings where they are taken over or not.
+   */
+  private noticeWaiting(stored: unknown): void {
+    const notice = waitingNotice(stored, this.waitingShownUpTo);
+    if (!notice) return;
+    this.waitingShownUpTo = notice.newest;
+    this.showNotice(t.tree.settingsWaiting(notice.count), {
+      action: {
+        label: t.tree.settingsWaitingShow,
+        run: () => void openOptions('transfer-waiting'),
+      },
+    });
+  }
+
   /** Loads the settings and follows changes made on the settings page. */
   watchSettings(): void {
     this.watchLists();
+    void settingsWaiting
+      .getValue()
+      .then((value) => this.noticeWaiting(value))
+      // ignore: not readable: no notice; the settings page still shows what waits.
+      .catch(() => undefined);
+    settingsWaiting.watch((value) => this.noticeWaiting(value));
     void labsSetting
       .getValue()
       .then((value) => (this.labs = labsOf(value)))

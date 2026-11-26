@@ -4,14 +4,17 @@ import { MemoryStore } from '../lists/event-log';
 import { generateKey, openText, sealText } from '../sync/format';
 import {
   applyIncomingSettings,
+  keepOwnSettings,
   retireBrowserSync,
   settingsSyncConfig,
   settingsTimes,
   startSettingsSync,
   syncSettingsFile,
+  takeWaitingSettings,
   withIncomingTimes,
 } from './settings-sync';
 import { countWrites, writes } from './test-background';
+import { settingsRefused, settingsWaiting } from '../settings';
 
 const PATH = 'settings.json';
 const NOW = 1_700_000_000_000;
@@ -481,5 +484,207 @@ describe('taking settings in, interrupted at every write', () => {
         expect(await settingsTimes.getValue()).toEqual({ motion: 200, theme: 300 });
       }
     }
+  });
+});
+
+describe('settings from another device that wait for the user', () => {
+  const seal = (value: unknown) => sealText(undefined, JSON.stringify(value), 'settings');
+
+  /** This device asks before discarding a private window; another one switched it off. */
+  async function heldBack(t = NOW, d: string | undefined = 'Laptop') {
+    await settingsSyncConfig.setValue({ own: true, groups: ['private', 'backups'] });
+    await fakeBrowser.storage.local.set({ privateClose: 'ask' });
+    await settingsTimes.setValue({ privateClose: 100 });
+    const store = new MemoryStore();
+    store.files.set(
+      PATH,
+      await seal({
+        privateClose: { v: 'discard', t, ...(d ? { d } : {}) },
+        backupsKept: { v: 40, t },
+      }),
+    );
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    return store;
+  }
+
+  it('a change that drops a question waits with its time and device; a harmless one is taken', async () => {
+    await heldBack();
+    expect(await settingsWaiting.getValue()).toEqual({
+      privateClose: { v: 'discard', t: NOW, from: 'Laptop' },
+    });
+    expect(await fakeBrowser.storage.local.get(['privateClose', 'backupsKept'])).toEqual({
+      privateClose: 'ask',
+      backupsKept: 40,
+    });
+  });
+
+  it('taking it over applies it with its time, and it no longer waits', async () => {
+    const store = await heldBack();
+    await takeWaitingSettings([{ key: 'privateClose', t: NOW }]);
+    expect((await fakeBrowser.storage.local.get('privateClose')).privateClose).toBe('discard');
+    expect((await settingsTimes.getValue()).privateClose).toBe(NOW);
+    expect(await settingsWaiting.getValue()).toEqual({});
+    // The next round finds nothing to do or to write back.
+    const before = store.files.get(PATH);
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect(store.files.get(PATH)).toBe(before);
+    expect(await settingsWaiting.getValue()).toEqual({});
+  });
+
+  it('a pick of a value that was replaced meanwhile takes and refuses nothing', async () => {
+    await heldBack();
+    await takeWaitingSettings([{ key: 'privateClose', t: NOW - 1 }]);
+    await keepOwnSettings([{ key: 'privateClose', t: NOW - 1 }]);
+    expect((await fakeBrowser.storage.local.get('privateClose')).privateClose).toBe('ask');
+    expect(Object.keys(await settingsWaiting.getValue())).toEqual(['privateClose']);
+    expect(await settingsRefused.getValue()).toEqual({});
+  });
+
+  it('keeping mine: this value stays, the same change is not offered again, a newer one is', async () => {
+    const store = await heldBack();
+    await keepOwnSettings([{ key: 'privateClose', t: NOW }]);
+    expect(await settingsWaiting.getValue()).toEqual({});
+    expect(await settingsRefused.getValue()).toEqual({ privateClose: NOW });
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect(await settingsWaiting.getValue()).toEqual({});
+    expect((await fakeBrowser.storage.local.get('privateClose')).privateClose).toBe('ask');
+    // The other devices keep theirs: nothing from here is written over it.
+    expect((await fileIn(store))?.privateClose).toEqual({ v: 'discard', t: NOW, d: 'Laptop' });
+    // Changed there again later: offered again.
+    store.files.set(PATH, await seal({ privateClose: { v: 'discard', t: NOW + 5 } }));
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect(await settingsWaiting.getValue()).toEqual({
+      privateClose: { v: 'discard', t: NOW + 5 },
+    });
+  });
+
+  it('a newer change replaces the one waiting', async () => {
+    const store = await heldBack(NOW - 10);
+    store.files.set(PATH, await seal({ privateClose: { v: 'discard', t: NOW, d: 'Phone' } }));
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect(await settingsWaiting.getValue()).toEqual({
+      privateClose: { v: 'discard', t: NOW, from: 'Phone' },
+    });
+  });
+
+  it('changed here since: it no longer waits', async () => {
+    const store = await heldBack(NOW - 10);
+    // The user sets it here by hand (the change listener stamps it).
+    await fakeBrowser.storage.local.set({ privateClose: 'keep' });
+    await settingsTimes.setValue({ privateClose: NOW });
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect(await settingsWaiting.getValue()).toEqual({});
+  });
+
+  it('what this device changed goes out with its name; a name from elsewhere is cut', async () => {
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
+    await settingsTimes.setValue({ motion: 300 });
+    await fakeBrowser.storage.local.set({ motion: 'off', privateClose: 'ask' });
+    const store = new MemoryStore();
+    store.files.set(PATH, await seal({}));
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect(await fileIn(store)).toEqual({ motion: { v: 'off', t: 300, d: 'Desktop' } });
+    await settingsSyncConfig.setValue({ own: true, groups: ['private'] });
+    store.files.set(
+      PATH,
+      await seal({ privateClose: { v: 'discard', t: NOW, d: 'x'.repeat(1000) } }),
+    );
+    await syncSettingsFile(store, PATH, undefined, 'Desktop');
+    expect((await settingsWaiting.getValue()).privateClose).toEqual({
+      v: 'discard',
+      t: NOW,
+      from: 'x'.repeat(200),
+    });
+  });
+
+  it('a change made here prunes what waits for that setting', async () => {
+    await heldBack(NOW - 10);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      vi.setSystemTime(NOW);
+      startSettingsSync(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      await fakeBrowser.storage.local.set({ privateClose: 'keep' });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await settingsWaiting.getValue()).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('taking over or keeping, interrupted at every write', () => {
+  afterEach(() => {
+    writes.counting = false;
+    writes.failAt = 0;
+    writes.stopAfter = 0;
+  });
+
+  const PICK = [{ key: 'privateClose', t: 200 }];
+  async function waiting() {
+    fakeBrowser.reset();
+    emptyTimesFallback();
+    countWrites();
+    await settingsTimes.setValue({ privateClose: 100 });
+    await fakeBrowser.storage.local.set({ privateClose: 'ask' });
+    await settingsWaiting.setValue({ privateClose: { v: 'discard', t: 200 } });
+  }
+
+  /** Runs `step` once clean, then failing or stopping at each of its writes, then `check`. */
+  async function interrupted(step: () => Promise<void>, check: (at: string) => Promise<void>) {
+    await waiting();
+    writes.count = 0;
+    writes.counting = true;
+    await step();
+    writes.counting = false;
+    const n = writes.count;
+    expect(n).toBeGreaterThan(1);
+    for (const mode of ['fail', 'stop'] as const) {
+      for (let k = 1; k <= n; k++) {
+        await waiting();
+        writes.count = 0;
+        writes.failAt = mode === 'fail' ? k : 0;
+        writes.stopAfter = mode === 'stop' ? k : 0;
+        writes.counting = true;
+        // ignore: the interrupted run may throw; what it left stored is checked below.
+        await step().catch(() => undefined);
+        writes.counting = false;
+        writes.failAt = 0;
+        writes.stopAfter = 0;
+        await check(`${mode} at write ${k}`);
+      }
+    }
+  }
+
+  it('taking over: it waits until the value is in, never gone without it', async () => {
+    await interrupted(
+      () => takeWaitingSettings(PICK),
+      async (at) => {
+        const value = (await fakeBrowser.storage.local.get('privateClose')).privateClose;
+        const still = (await settingsWaiting.getValue()).privateClose;
+        if (value !== 'discard') expect(still, at).toBeDefined();
+        // Again: it ends as the clean run ends.
+        await takeWaitingSettings(PICK);
+        expect((await fakeBrowser.storage.local.get('privateClose')).privateClose, at).toBe(
+          'discard',
+        );
+        expect(await settingsWaiting.getValue(), at).toEqual({});
+      },
+    );
+  });
+
+  it('keeping mine: it waits until the refusal is stored, never gone without it', async () => {
+    await interrupted(
+      () => keepOwnSettings(PICK),
+      async (at) => {
+        const refused = await settingsRefused.getValue();
+        const still = (await settingsWaiting.getValue()).privateClose;
+        if (!Object.hasOwn(refused, 'privateClose')) expect(still, at).toBeDefined();
+        await keepOwnSettings(PICK);
+        expect(await settingsRefused.getValue(), at).toEqual({ privateClose: 200 });
+        expect(await settingsWaiting.getValue(), at).toEqual({});
+        expect((await fakeBrowser.storage.local.get('privateClose')).privateClose, at).toBe('ask');
+      },
+    );
   });
 });

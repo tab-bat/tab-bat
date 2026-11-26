@@ -27,7 +27,7 @@ export const JSON_PARSE_CAST = {
  */
 export const SHARED_SET_VALUE = {
   selector:
-    'CallExpression[callee.property.name="setValue"][callee.object.name=/^(listsSetting|listStatusSetting|listsRekeyedSetting|listJoinsSetting|listRequestsSetting|removedDevicesSetting|listDeletionAsksSetting|settingsTimes)$/]',
+    'CallExpression[callee.property.name="setValue"][callee.object.name=/^(listsSetting|listStatusSetting|listsRekeyedSetting|listJoinsSetting|listRequestsSetting|removedDevicesSetting|listDeletionAsksSetting|settingsTimes|settingsWaiting|settingsRefused)$/]',
   message:
     'Shared state is changed by an edit of the value as it is: editValue(item, (now) => next), or ask the background.',
 };
