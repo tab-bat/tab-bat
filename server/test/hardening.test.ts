@@ -14,29 +14,47 @@ import { WebSocket } from 'ws';
 import { readEnv } from '../src/env.ts';
 import { createTabBatServer, FEATURES, VERSION } from '../src/server.ts';
 import { Store, StoreError } from '../src/store.ts';
+import { pause, until } from './wait.ts';
 
 const TOKEN = 'test-token-0123456789';
 /** The server's folder: the child processes run from it. */
 const SERVER = join(import.meta.dirname, '..');
 const dir = () => mkdtempSync(join(tmpdir(), 'tbs-hard-'));
 
-/** Sends raw bytes and collects what comes back until the server closes or a pause. */
-function raw(port: number, bytes: (Buffer | string)[], waitMs = 300): Promise<string> {
+/**
+ * Sends raw bytes, each part once the server answered the one before, and collects what
+ * comes back until the server closes the connection or `enough` holds for the answer.
+ */
+function raw(
+  port: number,
+  bytes: (Buffer | string)[],
+  enough: (answer: string) => boolean = () => false,
+): Promise<string> {
   return new Promise((done) => {
     const socket = connect(port, '127.0.0.1');
     let text = '';
-    socket.on('data', (chunk) => (text += chunk.toString('latin1')));
+    let closed = false;
+    socket.on('data', (chunk) => {
+      text += chunk.toString('latin1');
+      if (enough(text)) socket.destroy();
+    });
     socket.on('error', () => undefined);
-    socket.on('close', () => done(text));
+    socket.on('close', () => {
+      closed = true;
+      done(text);
+    });
     socket.on('connect', async () => {
-      for (const part of bytes) {
+      for (const [index, part] of bytes.entries()) {
+        const before = text.length;
         socket.write(part);
-        await new Promise((next) => setTimeout(next, 50));
+        if (index < bytes.length - 1) await until(() => closed || text.length > before);
       }
-      setTimeout(() => socket.destroy(), waitMs);
     });
   });
 }
+
+/** A whole HTTP head has come back. */
+const head = (answer: string) => answer.includes('\r\n\r\n');
 
 const upgrade = (path: string) =>
   `GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
@@ -56,8 +74,6 @@ function socket(url: string) {
   const closed = new Promise<number>((done) => ws.on('close', (code) => done(code)));
   return { ws, messages, opened, closed };
 }
-
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('hardening', () => {
   let base = '';
@@ -99,7 +115,7 @@ describe('hardening', () => {
     });
 
     it('the same as plain HTTP', async () => {
-      const answer = await raw(port, ['GET // HTTP/1.1\r\nHost: x\r\n\r\n']);
+      const answer = await raw(port, ['GET // HTTP/1.1\r\nHost: x\r\n\r\n'], head);
       assert.match(answer, /^HTTP\/1.1 400/);
       assert.equal(await health(), 200);
     });
@@ -428,18 +444,18 @@ describe('hardening', () => {
       const s = socket(live());
       assert.equal(await s.opened, true);
       s.ws.send(JSON.stringify({ token: TOKEN, rooms: ['w1'] }));
-      await pause(100);
+      await until(() => s.messages.length === 1);
       assert.deepEqual(s.messages, [{ room: 'w1', last: store.lastPos('w1') }]);
       // Later messages need no token; the keep-alive is let be.
       s.ws.send('{"alive":1}');
       s.ws.send(JSON.stringify({ rooms: ['w1', 'w2'] }));
-      await pause(100);
-      assert.equal(s.messages.length, 3);
-      // Still there after the time for the token.
+      await until(() => s.messages.length === 3);
+      // Still there after the time for the token: a fixed wait, as nothing may happen in it.
       await pause(400);
       assert.equal(s.ws.readyState, WebSocket.OPEN);
+      assert.equal(s.messages.length, 3);
       await post('/v1/rooms/w2/events', { member: 'a', batch: [{ seq: 1, data: 'y' }] });
-      await pause(100);
+      await until(() => s.messages.length === 4);
       assert.equal(s.messages.at(-1)?.room, 'w2');
       s.ws.close();
     });
@@ -487,7 +503,7 @@ describe('hardening', () => {
         5,
       ];
       s.ws.send(JSON.stringify({ token: TOKEN, rooms }));
-      await pause(300);
+      await until(() => s.messages.length >= 1000);
       assert.equal(s.messages.length, 1000);
       assert.ok(s.messages.every((m) => /^r\d+$/.test(m.room)));
 

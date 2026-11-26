@@ -8,6 +8,7 @@ import { request } from 'node:http';
 import { WebSocket } from 'ws';
 import { createTabBatServer } from '../src/server.ts';
 import { Store } from '../src/store.ts';
+import { until } from './wait.ts';
 
 const TOKEN = 'test-token-0123456789';
 
@@ -99,7 +100,8 @@ describe('Tab-Bat server', () => {
     ws.on('message', (data) => told.push(JSON.parse(String(data))));
     await new Promise((done) => ws.on('open', done));
     ws.send(JSON.stringify({ token: TOKEN, rooms: ['r1'] }));
-    await new Promise((done) => setTimeout(done, 100));
+    // Listening: the server says where the room stands.
+    await until(() => told.length === 1, 5000, 'the first notice');
 
     const post = (member: string, batch: { seq: number; data: string }[]) =>
       call('/v1/rooms/r1/events', { method: 'POST', body: JSON.stringify({ member, batch }) });
@@ -130,8 +132,7 @@ describe('Tab-Bat server', () => {
       ['b1', 'a3'],
     );
     assert.deepEqual(await (await call('/v1/rooms/r1/seq?member=a')).json(), { seq: 3 });
-    await new Promise((done) => setTimeout(done, 100));
-    assert.equal(told.at(-1)?.last, page.last);
+    await until(() => told.at(-1)?.last === page.last, 5000, 'the notice of the last event');
     assert.ok(told.length >= 4);
     ws.close();
   });
