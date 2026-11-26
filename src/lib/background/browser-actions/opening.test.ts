@@ -63,6 +63,9 @@ function opensTabs(strip: FakeStrip, refuse: (url: string | undefined) => boolea
   });
 }
 
+/** Where the window being opened is kept in the session (`opening.ts`). */
+const OPENING_SESSION_KEY = 'openingWindow';
+
 const restored = (t: { logged: { kind: string; data?: Record<string, unknown> }[] }) =>
   t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node);
 
@@ -286,6 +289,39 @@ describe('opening a saved window', () => {
     await t.actions.restore('s');
     expect(t.views).toContainEqual({ type: 'notice', message: texts.background.windowNotOpened });
     expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
+  });
+
+  it('its record is forgotten once saved, but not the record of a window opened after it', async () => {
+    const kept = async () =>
+      (await browser.storage.session.get(OPENING_SESSION_KEY))[OPENING_SESSION_KEY];
+    const build = (tree: TestTree) => {
+      tree.window('s');
+      tree.tab('st', 's');
+    };
+    const t = await withTree(build);
+    opensTabs(fakeStrip({ 9: [99] }));
+    makesWindow(9);
+    await t.actions.restore('s');
+    await t.settle();
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
+    expect(await kept()).toBeUndefined();
+
+    // A second window is being opened before the first one's record is forgotten: the
+    // record is the second one's now, and a stop on its way still needs it.
+    const u = await withTree(build);
+    opensTabs(fakeStrip({ 9: [99] }));
+    const second = { windowNodeId: 'other', tabs: ['ot'] };
+    makesWindow(9);
+    // While the first one's tabs open (the browser is asked about its window by then).
+    const asked = vi.spyOn(browser.windows, 'get').mockImplementation(async (id: number) => {
+      await browser.storage.session.set({ [OPENING_SESSION_KEY]: second });
+      return { id, incognito: false } as Browser.windows.Window;
+    });
+    await u.actions.restore('s');
+    await u.settle();
+    expect(asked).toHaveBeenCalled();
+    expect(u.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
+    expect(await kept()).toEqual(second);
   });
 
   it('only the tabs that open take the empty tab’s place; it stays while none did', async () => {

@@ -1288,6 +1288,41 @@ describe('a pack that waits is read again next time', () => {
     expect(shape(listView(b.tree, listId('s')))).toEqual([['w', ['t1:t1', 't2:t2']]]);
   });
 
+  it('on the server: the pack of a removed device does not hold the position back', async () => {
+    const server = memoryServer();
+    const places = [{ id: placeId('server'), log: new ServerLog(server) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await b.round();
+    a.tree.insert(tab('t1'), 'w');
+    await a.round();
+    a.tree.insert(tab('t2'), 'w');
+    await a.round();
+    const second = server.stored.find((e) => e.member === 'a' && e.seq === 2)!;
+    const third = server.stored.find((e) => e.member === 'a' && e.seq === 3)!;
+    second.data = 'never';
+    const read = async (gone: Set<string>) => {
+      const clock = clockFor(b.record);
+      const before = { ...b.record.cursors };
+      await pull(b.record, b.places, plain, clock, undefined, undefined, gone);
+      const pos = b.record.cursors[placeId('server')]?.['@pos'];
+      b.record.cursors = before;
+      return pos;
+    };
+    // Waited for, the server is read from that pack again every round ...
+    expect(await read(new Set())).toBe(second.pos - 1);
+    // ... but a removed device writes nothing more: the server is read on from the end.
+    expect(third.pos).toBeGreaterThan(second.pos);
+    expect(await read(new Set(['a']))).toBe(third.pos);
+    // What the device itself has read of the removed one stays at the pack before.
+    expect(b.record.cursors[placeId('server')]?.[deviceId('a')] ?? 0).toBeLessThan(2);
+  });
+
   it('in a folder: the device does not count as read past it', async () => {
     const folder = new MemoryStore();
     const places = [{ id: placeId('folder'), log: new FileLog(folder) }];

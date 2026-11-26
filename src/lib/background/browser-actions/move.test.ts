@@ -4,8 +4,9 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t as texts } from '../../i18n';
 import { fakeStrip } from '../../test/fake-strip';
+import { listOf } from '../../tree/lists';
 import { TreeSync } from '../../tree/sync';
-import { TestTree } from '../../tree/test-tree';
+import { listId, TestTree } from '../../tree/test-tree';
 import { Tree } from '../../tree/tree';
 import { testBackground } from '../test-background';
 
@@ -197,6 +198,26 @@ describe('tabs into a new window', () => {
     expect(await t.actions.newWindow(['st'])).toEqual({ label: texts.background.moveToNewWindow });
     expect(await t.actions.newWindow([])).toBeUndefined();
   });
+
+  it("a selection across two lists: only the entries of the first one's list go", async () => {
+    const t = await withTree((tree) => {
+      sample(tree);
+      tree.window('o', { listId: listId('other') });
+      tree.tab('ot', 'o');
+      tree.tab('ot2', 'o');
+    });
+    await t.actions.newWindow(['st', 'ot', 'ot2']);
+    const map = t.state.sync.tree.map;
+    // The entries of the other list stay where they are, in their list.
+    expect(map.get('ot')?.parentId).toBe('o');
+    expect(map.get('ot2')?.parentId).toBe('o');
+    expect(listOf(map, 'ot')).toBe('other');
+    // The first one went into a new window of its own list.
+    const made = map.get('st')!.parentId!;
+    expect(made).not.toBe('s');
+    expect(map.get(made)?.children).toEqual(['st']);
+    expect(listOf(map, 'st')).toBe(listOf(map, 's'));
+  });
 });
 
 describe('moving between private and normal windows', () => {
@@ -225,6 +246,16 @@ describe('moving between private and normal windows', () => {
       'a',
       'below',
     ]);
+    // Into a saved window: they stay saved there, and the window stays closed.
+    const s = await withTree(sample);
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    const create = makesWindows(9);
+    await s.actions.moveAcross('a', () => s.state.sync.move('a', 'st', 'after'));
+    expect(s.state.sync.tree.get('a')).toMatchObject({ parentId: 's', chromeTabId: null });
+    expect(s.logged.filter((e) => e.kind === 'restore')).toEqual([]);
+    expect(create).not.toHaveBeenCalled();
+    expect(s.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
     const u = await withTree(sample);
     const nothing = vi.fn();
     await u.actions.moveAcross('st', nothing);

@@ -122,6 +122,7 @@ export function parseRunReport(text: string): RunReport | undefined {
   try {
     raw = JSON.parse(text);
   } catch {
+    // ignore: no report; the caller counts the run as broken, never as caught.
     return undefined;
   }
   const files = (raw as { testResults?: unknown } | null)?.testResults;

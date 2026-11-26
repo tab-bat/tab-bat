@@ -44,7 +44,7 @@ For releases (not on every push; a few minutes), the mutation spot check:
 npm run mutate         # each guard in scripts/guards.json removed or flipped once; the tests must fail
 ```
 
-It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. A fix of a critical or high finding adds its guard line to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
+It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught: a test fails one of its checks. A run in which tests only timed out, a test file could not be loaded or no report was written says nothing about the guard and counts as broken, not as caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. Every closed critical or high finding has its guard line there: a fix of one adds it to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
 
 ## 2. Review the change against the checklist
 
