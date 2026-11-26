@@ -99,11 +99,12 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     const long = await longTasks();
     // On the shared CI machines the times swing by seconds from run to run (a single task of
     // 2.8 s in one run, none in the next), so there they are only written down; on the
-    // maintainer's machine, where they are steady, the budget holds (before the fix: 13 to 22
-    // long tasks, after it: none).
+    // maintainer's machine the budget holds by their time in all, not their number: a busy
+    // machine splits the same work into a few more short tasks (before the fix: 13 to 22 long
+    // tasks, 2 to 4 s in all; after it: none, or a few of 50 to 120 ms under load).
     const total = long.reduce((sum, ms) => sum + ms, 0);
     const said = `long tasks: ${long.join(', ')} (${Math.round(total)} ms)`;
     if (process.env.CI) console.log(said);
-    else assert.ok(long.length <= 5, said);
+    else assert.ok(total <= 1000, said);
   });
 });

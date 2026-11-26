@@ -4,6 +4,15 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.14 – 2026-11-26
+
+The last code findings of the review, the double-click fix, and one way to sync settings.
+
+- A double-click in the tree opens the entry under the first click, even if the list moved in between. "Follow the active tab" no longer jumps to the same tab again when the background wakes up, for example as the Tab-Bat window comes to the front.
+- Settings no longer sync through the browser's own sync (Chrome to Chrome, Firefox to Firefox); they sync automatically only through Tab-Bat's storage locations, which also work between Chrome and Firefox. Settings files and setup codes stay. Where the browser's sync of settings was switched on, Tab-Bat takes the settings from there once and then removes its entries there.
+- Help: the "Clean up" explanation is now two shorter paragraphs. Settings: the intro texts for the storage location, the key and the backup are each split into two shorter paragraphs.
+- Behind the scenes: the large browser-facing modules are split into tested parts, Firefox and the settings components have tests of their own, and the browser tests wait for what they check instead of fixed times.
+
 ## 0.48.13 – 2026-11-25
 
 The maintainer's decisions on the open review findings, Labs, and no more reading of what versions before 0.48.12 wrote.
