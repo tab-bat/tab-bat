@@ -62,6 +62,26 @@ async function until(check, options) {
   assert.ok(await waitFor(check, options), String(check));
 }
 
+/**
+ * Waits until the page stopped scrolling by itself (rows measured late move it a little):
+ * the same place for ten frames in a row.
+ */
+const steady = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) => {
+        let last = window.scrollY;
+        let same = 0;
+        const look = () => {
+          same = window.scrollY === last ? same + 1 : 0;
+          last = window.scrollY;
+          if (same >= 10) done();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+
 const frame = (page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
 
@@ -224,8 +244,7 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
     const tree = await openTree();
     await tree.bringToFront();
     await tree.evaluate(() => window.scrollTo(0, 3000));
-    await until(async () => tree.evaluate(() => window.scrollY > 0));
-    await frame(tree);
+    await steady(tree);
     const scrolled = await tree.evaluate(() => window.scrollY);
     const box = await tree.$eval('.overview', (element) => {
       const rect = element.getBoundingClientRect();
