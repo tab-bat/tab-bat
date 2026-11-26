@@ -167,7 +167,9 @@ test(
     const heights = new Set(samples.map((p) => p.height));
     const behind = samples.map((p) => p.moved - p.share * track);
     const worst = Math.max(...behind.map(Math.abs));
-    assert.ok(worst < 12, `thumb up to ${Math.round(worst)} px from the pointer`);
+    // Without the fix it fell 100 px and more behind; a slower machine (CI) reads up to about
+    // 15 px mid-step even with it.
+    assert.ok(worst < 30, `thumb up to ${Math.round(worst)} px from the pointer`);
     assert.ok(Math.abs(behind.at(-1)) < 6, `at rest ${Math.round(behind.at(-1))} px off`);
     assert.equal(heights.size, 1, `the page kept its height: ${[...heights].join(', ')}`);
 
@@ -177,7 +179,7 @@ test(
     await sleep(300);
     const again = await dragScrollbar(page, 40, 5);
     const behindAgain = again.map((p) => p.moved - p.share * track);
-    assert.ok(Math.max(...behindAgain.map(Math.abs)) < 12, 'the second drag follows too');
+    assert.ok(Math.max(...behindAgain.map(Math.abs)) < 30, 'the second drag follows too');
     assert.ok(
       again.some((p) => p.height !== held),
       `the list's height after the release follows the rows measured (${held})`,
