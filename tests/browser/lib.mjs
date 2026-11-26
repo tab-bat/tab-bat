@@ -524,27 +524,41 @@ export class Session {
    * window on the screen it reported (a window opened after a wake was missing from the
    * tree). Each start of the worker waits for the debugger; the screen is set before its
    * script runs.
+   *
+   * Puppeteer attaches to every new worker as well and lets it run at once, so the worker
+   * may run its script before the breakpoint here is set; then no pause comes. Waiting for
+   * one left that run without the screen (headless Chrome crashed when it opened a window)
+   * and kept this session attached with the breakpoint set, which paused the next start of
+   * the worker. So the screen is set at every pause and once more after letting it run,
+   * and the session always detaches.
    */
   async keepScreen() {
     // A session of its own: the workers `inWorker` attaches to are reported on `cdp`.
     const watch = await this.browser.target().createCDPSession();
     watch.on('Target.attachedToTarget', ({ sessionId, targetInfo, waitingForDebugger }) => {
       const worker = watch.connection().session(sessionId);
+      const setScreen = () => worker.send('Runtime.evaluate', { expression: SCREEN_PATCH });
       const patch = async () => {
         if (!targetInfo.url.startsWith(this.base)) return;
         if (!waitingForDebugger) {
-          await worker.send('Runtime.evaluate', { expression: SCREEN_PATCH });
+          await setScreen();
           return;
         }
-        const paused = new Promise((r) => worker.once('Debugger.paused', r));
+        // Before its script (or any later one, the evaluation below included): set, and on.
+        worker.on('Debugger.paused', () => {
+          // ignore: a worker that stopped meanwhile; detaching lets a paused one run on.
+          setScreen()
+            .then(() => worker.send('Debugger.resume'))
+            .catch(() => undefined);
+        });
         await worker.send('Debugger.enable');
         await worker.send('Debugger.setInstrumentationBreakpoint', {
           instrumentation: 'beforeScriptExecution',
         });
         await worker.send('Runtime.runIfWaitingForDebugger');
-        await paused;
-        await worker.send('Runtime.evaluate', { expression: SCREEN_PATCH });
-        await worker.send('Debugger.resume');
+        // Already running (let go by Puppeteer before the breakpoint was set): set now. Paused
+        // at the breakpoint instead: this runs in the pause, before the script.
+        await setScreen();
       };
       patch()
         // ignore: a worker that stopped again needs no screen; its next start gets it.
@@ -560,6 +574,23 @@ export class Session {
       flatten: true,
       filter: [{ type: 'service_worker' }],
     });
+  }
+
+  /**
+   * Whether the worker running now has the fixed screen (see `keepScreen`): set up, and
+   * let go (no session of the test left attached to it, which would pause its next start).
+   */
+  async screenFixed() {
+    const attached = async () => {
+      const { targetInfos } = await this.cdp.send('Target.getTargets');
+      return targetInfos.some(
+        (t) => t.type === 'service_worker' && t.url.startsWith(this.base) && t.attached,
+      );
+    };
+    if (!(await waitFor(async () => !(await attached()), { timeout: 5000, every: 50 }))) {
+      return false;
+    }
+    return this.inWorker(() => String(chrome.system.display.getInfo).includes('isPrimary: true'));
   }
 
   /**
