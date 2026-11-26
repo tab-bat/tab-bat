@@ -5,6 +5,8 @@
  * option is switched off.
  */
 
+import type { TreeNode } from './tree/types';
+
 const DB_NAME = 'tab-bat-page-text';
 const STORE = 'pages';
 /** How much of a page is kept at most (about 10 KB): enough for the words that matter. */
@@ -61,8 +63,16 @@ export async function pageTextSize(): Promise<{ pages: number; bytes: number }> 
   };
 }
 
-/** Drops the text of pages that are no longer in the tree. Returns how many went. */
-export async function prunePageTexts(keep: ReadonlySet<string>): Promise<number> {
+/**
+ * Drops the text of pages that are no longer in the tree (or only in a private list, see
+ * `pageTextAddresses`). Returns how many went.
+ */
+export function prunePageTexts(keep: ReadonlySet<string>): Promise<number> {
+  return dropPageTexts((url) => !keep.has(url));
+}
+
+/** Drops the text of the pages `drop` names. Returns how many went. */
+export async function dropPageTexts(drop: (url: string) => boolean): Promise<number> {
   const db = await open();
   let removed = 0;
   try {
@@ -72,7 +82,7 @@ export async function prunePageTexts(keep: ReadonlySet<string>): Promise<number>
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) return;
-        if (!keep.has(cursor.key as string)) {
+        if (drop(cursor.key as string)) {
           cursor.delete();
           removed++;
         }
@@ -92,8 +102,38 @@ export async function clearPageTexts(): Promise<void> {
 }
 
 /**
+ * Whether the text of a tab's page may be read and kept: only of a tab the tree knows, in
+ * a list that is not kept private (`isPrivate`: the private windows and every private list,
+ * also one whose windows are normal windows). A tab not known is not read: where it
+ * belongs is not known.
+ */
+export function pageTextAllowed(
+  tab: TreeNode | undefined,
+  isPrivate: (node: TreeNode) => boolean,
+): boolean {
+  return tab !== undefined && tab.type === 'tab' && !isPrivate(tab);
+}
+
+/**
+ * The addresses of the tree's tabs, for the page texts: `kept` are those of tabs in normal
+ * lists (their text stays), `private` those of tabs in lists kept private (their text
+ * goes, whoever read it, when a list becomes private).
+ */
+export function pageTextAddresses(
+  nodes: Iterable<TreeNode>,
+  isPrivate: (node: TreeNode) => boolean,
+): { kept: Set<string>; private: Set<string> } {
+  const kept = new Set<string>();
+  const hidden = new Set<string>();
+  for (const node of nodes) {
+    if (node.type === 'tab') (isPrivate(node) ? hidden : kept).add(node.url);
+  }
+  return { kept, private: hidden };
+}
+
+/**
  * Reads the text of every open page (the search was switched on), one after the other;
- * never one of a private window.
+ * never one of a private window. `read` leaves out the tabs of private lists.
  */
 export async function readOpenPages(
   openTabs: () => Promise<{ id?: number; url?: string; incognito: boolean }[]>,

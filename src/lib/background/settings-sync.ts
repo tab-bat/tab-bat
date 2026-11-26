@@ -10,6 +10,7 @@ import { browser } from 'wxt/browser';
 import { openText, sealText, SyncError } from '../sync/format';
 import { checkPortable } from '../portable-values';
 import { isRecord, own } from '../guards';
+import { editValue } from '../settings';
 import type { SyncStore } from '../sync/store';
 import {
   PORTABLE_GROUP_IDS,
@@ -47,23 +48,38 @@ export const settingsTimes = storage.defineItem<Record<string, number>>('local:s
 /** Values just taken from elsewhere: their change is not a change of this browser. */
 const applied = new Map<string, string>();
 
-/** Takes settings from Tab-Bat's sync (or the browser's, once) in, with their times. */
+/**
+ * Takes settings from Tab-Bat's sync (or the browser's, once) in, with their times. The
+ * times are read anew here, after every stamp of a change that is waiting to be written:
+ * a setting changed here since the caller compared it (at or after the incoming time) is
+ * left as it is. The values are stored first, their times last: a stop in between leaves
+ * the incoming value with the older time of here, and nothing goes out as newer than it is.
+ */
 export async function applyIncomingSettings(incoming: Record<string, SyncedSetting>) {
-  // Only values that fit; `reconcileSettings` checks them already.
-  incoming = Object.fromEntries(
-    Object.entries(incoming).filter(([key, entry]) => checkPortable(key, entry.v) !== undefined),
+  const fitting = Object.entries(incoming).filter(
+    // Only values that fit; `reconcileSettings` checks them already.
+    ([key, entry]) => isPortableKey(key) && checkPortable(key, entry.v) !== undefined,
   );
-  if (Object.keys(incoming).length === 0) return;
-  const times = { ...(await settingsTimes.getValue()) };
-  for (const [key, entry] of Object.entries(incoming)) {
-    if (!isPortableKey(key)) continue;
-    applied.set(key, JSON.stringify(entry.v));
-    times[key] = entry.t;
-  }
-  await settingsTimes.setValue(times);
-  await browser.storage.local.set(
-    Object.fromEntries(Object.entries(incoming).map(([key, entry]) => [key, entry.v])),
-  );
+  if (fitting.length === 0) return;
+  const times = await editValue(settingsTimes, (now) => now);
+  const taken = fitting.filter(([key, entry]) => entry.t > (own(times, key) ?? 0));
+  if (taken.length === 0) return;
+  for (const [key, entry] of taken) applied.set(key, JSON.stringify(entry.v));
+  await browser.storage.local.set(Object.fromEntries(taken.map(([key, entry]) => [key, entry.v])));
+  await editValue(settingsTimes, (now) => withIncomingTimes(now, taken));
+}
+
+/**
+ * The times with those of the settings just taken in. A time stored meanwhile that is
+ * later stays: it is the stamp of a change made here after the value came in.
+ */
+export function withIncomingTimes(
+  now: Record<string, number>,
+  taken: readonly (readonly [string, SyncedSetting])[],
+): Record<string, number> {
+  const newer = taken.filter(([key, entry]) => entry.t > (own(now, key) ?? 0));
+  if (newer.length === 0) return now;
+  return { ...now, ...Object.fromEntries(newer.map(([key, entry]) => [key, entry.t])) };
 }
 
 /**
@@ -145,10 +161,12 @@ export async function retireBrowserSync(
     const ours = Object.keys(raw).filter((key) => key.startsWith(syncedKey('')));
     if (ours.length > 0) await area.remove(ours);
   }
-  // Read again: the settings page may have changed the groups meanwhile.
-  const { enabled: _enabled, ...rest } = await settingsSyncConfig.getValue();
-  void _enabled;
-  await settingsSyncConfig.setValue(rest);
+  // As it is then: the settings page may have changed the groups meanwhile.
+  await editValue(settingsSyncConfig, (now) => {
+    const rest = { ...now };
+    delete rest.enabled;
+    return rest;
+  });
   log('settings-sync-retired');
 }
 
@@ -159,7 +177,7 @@ export async function retireBrowserSync(
 export function startSettingsSync(log: (kind: string, data?: Record<string, unknown>) => void) {
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    const own = Object.keys(changes).filter((key): key is PortableKey => {
+    const changed = Object.keys(changes).filter((key): key is PortableKey => {
       if (!isPortableKey(key)) return false;
       const value = JSON.stringify(changes[key]?.newValue);
       if (applied.get(key) === value) {
@@ -168,12 +186,13 @@ export function startSettingsSync(log: (kind: string, data?: Record<string, unkn
       }
       return true;
     });
-    if (own.length === 0) return;
-    void settingsTimes.getValue().then(async (stored) => {
-      const times = { ...stored };
-      for (const key of own) times[key] = Date.now();
-      await settingsTimes.setValue(times);
-    });
+    if (changed.length === 0) return;
+    const at = Date.now();
+    // One edit after the other: changes that follow each other closely each keep their time.
+    void editValue(settingsTimes, (now) => ({
+      ...now,
+      ...Object.fromEntries(changed.map((key) => [key, at])),
+    })).catch((error: unknown) => log('settings-sync-error', { message: errorForLog(error) }));
   });
   void retireBrowserSync(log).catch((error: unknown) =>
     log('settings-sync-error', { message: errorForLog(error) }),

@@ -81,5 +81,7 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0089 | [A dialog steps aside to show an entry in the tree](0089-a-dialog-steps-aside-to-show-an-entry-in-the-tree.md)                               |
 | 0090 | [The virtual list keeps its height while the scrollbar is dragged](0090-the-virtual-list-keeps-its-height-while-the-scrollbar-is-dragged.md) |
 | 0093 | [A list's record is written only when it changed](0093-a-list-record-is-written-only-when-it-changed.md)                                     |
+| 0094 | [The smaller shared values change by edits too; a mark of work to do comes first](0094-marks-of-work-to-do-and-the-smaller-shared-values.md) |
+| 0095 | [The page search leaves private lists out](0095-the-page-search-leaves-private-lists-out.md)                                                 |
 | 0097 | [A list shown read only is made sound like a backup](0097-read-only-lists-are-bounded-like-a-backup.md)                                      |
 | 0098 | [The import reads a storage location's daily backup](0098-the-import-reads-a-storage-locations-daily-backup.md)                              |

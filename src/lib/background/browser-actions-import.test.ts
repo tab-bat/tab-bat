@@ -38,9 +38,9 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
     defaultList: () => Promise.resolve(MAIN_LIST),
     setDefaultList: () => Promise.resolve(),
     collapsed: () => Promise.resolve([]),
-    setCollapsed: () => Promise.resolve(),
+    editCollapsed: () => Promise.resolve(),
     rekeyed: () => Promise.resolve([]),
-    setRekeyed: () => Promise.resolve(),
+    editRekeyed: () => Promise.resolve(),
     archiveSize: () => Promise.resolve(50),
   };
   const log = () => undefined;

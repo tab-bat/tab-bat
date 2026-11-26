@@ -302,6 +302,24 @@ describe('sync round: places, backups and status', () => {
     expect(t.status().errors?.local).toBe('broken');
   });
 
+  // Was a bug, fixed in 0.48.19: every place of the round got "last synced now", also one
+  // that failed in the lists' round; the settings showed an error and a fresh time for it.
+  it('a place that failed in the lists keeps the time of its last good round', async () => {
+    const t = setup();
+    await syncRound(t.deps, settings());
+    const good = t.clock.now;
+    t.clock.now += 60_000;
+    t.lists.setPlaceErrors(new Map([['local', 'broken']]));
+    await syncRound(t.deps, settings());
+    expect(t.status().places?.local?.lastSync).toBe(good);
+    expect(t.status().places?.webdav?.lastSync).toBe(t.clock.now);
+    // Through again: its time moves on.
+    t.lists.setPlaceErrors(new Map());
+    t.clock.now += 60_000;
+    await syncRound(t.deps, settings());
+    expect(t.status().places?.local?.lastSync).toBe(t.clock.now);
+  });
+
   it('a list that failed is said; the round read the others', async () => {
     const t = setup();
     t.lists.setListErrors(new Map([['list-1', 'cannot be read']]));

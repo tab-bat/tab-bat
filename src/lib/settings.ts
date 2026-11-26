@@ -435,10 +435,11 @@ export const PORTABLE_ITEM_KEYS = Object.keys(PORTABLE_ITEMS);
  * them would leave nothing for the sync to send, and the old value would stay elsewhere.
  */
 export async function resetPortable(keys: readonly string[]): Promise<void> {
-  for (const key of keys) {
-    const item = PORTABLE_ITEMS[key as keyof typeof PORTABLE_ITEMS];
-    if (item) await (item.setValue as (value: unknown) => Promise<void>)(item.fallback);
-  }
+  const defaults = keys
+    .filter((key): key is keyof typeof PORTABLE_ITEMS => Object.hasOwn(PORTABLE_ITEMS, key))
+    .map((key) => ({ key: `local:${key}` as const, value: PORTABLE_ITEMS[key].fallback }));
+  // In one write, so in one change event: the background notes all their times in one step.
+  if (defaults.length > 0) await storage.setItems(defaults);
 }
 
 /** The settings that travel as they are in effect here: as set, else their default. */
@@ -468,6 +469,8 @@ export const listsSetting = storage.defineItem<ListInfo[]>('local:lists', {
 
 /** How a list is loaded on this computer; a list missing here is active. */
 export type ListStatus = 'active' | 'passive' | 'unloaded';
+
+export const LIST_STATUSES: readonly ListStatus[] = ['active', 'passive', 'unloaded'];
 
 /**
  * Private lists whose key here no longer opens them: kept, but locked until the new

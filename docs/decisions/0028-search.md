@@ -9,7 +9,7 @@ With thousands of tabs, finding something is a main use. People search in their 
 ## Decision
 
 - The tree search filters by words in titles, addresses, notes and names (all words must match), or highlights matches in the whole tree. It is a pure function; rows are hidden, not removed, so large trees stay fast.
-- "In your own words": stop words drop out, small typos count, results are ranked. Optionally the text of visited pages (meta data and the start of the text, http(s) only, never private windows), with the all-sites permission asked for when switched on and given back when off. Pages never opened are never fetched.
+- "In your own words": stop words drop out, small typos count, results are ranked. Optionally the text of visited pages (meta data and the start of the text, http(s) only, never private windows, never tabs of private lists: [0095](0095-the-page-search-leaves-private-lists-out.md)), with the all-sites permission asked for when switched on and given back when off. Pages never opened are never fetched.
 - The address bar (keyword `tb`) suggests tabs and windows from the same search; private windows and private lists never appear, because the browser may store what was typed and chosen there.
 
 ## Rejected alternatives

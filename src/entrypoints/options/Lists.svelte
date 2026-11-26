@@ -175,19 +175,23 @@
         return true;
       }
     }
-    await apply(list, to);
+    try {
+      await apply(list, to);
+    } catch (error) {
+      fail(error);
+      return false;
+    }
     return true;
   }
 
-  async function apply(list: ListInfo, to: ListStatus) {
-    const next = { ...$state.snapshot(status), [list.id]: to };
-    if (to === 'active') delete next[list.id];
-    await listStatusSetting.setValue(next);
-    if (to !== 'active' && defaultList === list.id) {
-      const other = lists.find((l) => l.id !== list.id && statusOf(l.id) === 'active');
-      if (other) await defaultListSetting.setValue(other.id);
-    }
-  }
+  /**
+   * Made by the background on the status as it is there, like every change of the lists:
+   * this page's copy may be older (a list set to not loaded by the sync a moment ago, the
+   * first read not back yet), and writing it back whole would undo that for other lists.
+   * The background also gives new windows another list when theirs stops being active.
+   */
+  const apply = (list: ListInfo, to: ListStatus) =>
+    ask<void>({ type: 'lists-status', listId: list.id, status: to });
 
   /** The answer to the question: close the open windows (saved), or keep them in the default list. */
   async function answer(close: boolean) {

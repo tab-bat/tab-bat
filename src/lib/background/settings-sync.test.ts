@@ -9,7 +9,9 @@ import {
   settingsTimes,
   startSettingsSync,
   syncSettingsFile,
+  withIncomingTimes,
 } from './settings-sync';
+import { countWrites, writes } from './test-background';
 
 const PATH = 'settings.json';
 const NOW = 1_700_000_000_000;
@@ -199,6 +201,56 @@ describe('the times of changes here', () => {
     expect(await settingsTimes.getValue()).toEqual({});
   });
 
+  // Was a bug, fixed in 0.48.19: every change event read the times, added its own and wrote
+  // the whole object back; of changes that followed each other closely only the last kept
+  // its time, and the next round took the file's older values back for the others.
+  it('changes that follow each other at once each keep their time', async () => {
+    startSettingsSync(log);
+    await settle();
+    void fakeBrowser.storage.local.set({ motion: 'off' });
+    void fakeBrowser.storage.local.set({ theme: 'dark' });
+    void fakeBrowser.storage.local.set({ backupInterval: 15 });
+    await settle(5000);
+    expect(await settingsTimes.getValue()).toEqual({
+      motion: NOW,
+      theme: NOW,
+      backupInterval: NOW,
+    });
+  });
+
+  it('a change here while settings from elsewhere are taken in: both times are kept', async () => {
+    startSettingsSync(log);
+    await settle();
+    const taking = applyIncomingSettings({ motion: { v: 'short', t: 200 } });
+    void fakeBrowser.storage.local.set({ theme: 'dark' });
+    void fakeBrowser.storage.local.set({ backupInterval: 15 });
+    await taking;
+    await settle(5000);
+    expect(await settingsTimes.getValue()).toEqual({
+      motion: 200,
+      theme: NOW,
+      backupInterval: NOW,
+    });
+    expect(await fakeBrowser.storage.local.get(['motion', 'theme'])).toEqual({
+      motion: 'short',
+      theme: 'dark',
+    });
+  });
+
+  it('a setting changed here while the round compared is not written over', async () => {
+    await settingsTimes.setValue({ motion: 100 });
+    await fakeBrowser.storage.local.set({ motion: 'off' });
+    startSettingsSync(log);
+    await settle();
+    // The round compared with the time 100 and decided to take the file's value of 200;
+    // the user's change of now is stamped, but the write of its time still waits.
+    await fakeBrowser.storage.local.set({ motion: 'normal' });
+    await applyIncomingSettings({ motion: { v: 'short', t: 200 } });
+    await settle(5000);
+    expect((await fakeBrowser.storage.local.get('motion')).motion).toBe('normal');
+    expect(await settingsTimes.getValue()).toEqual({ motion: NOW });
+  });
+
   it('a value taken in from elsewhere keeps the time it came with', async () => {
     startSettingsSync(log);
     await settle();
@@ -314,5 +366,83 @@ describe('the times of the settings', () => {
     expect(await settingsTimes.getValue()).toEqual({ motion: 5 });
     await fakeBrowser.storage.local.remove('settingsTimes');
     expect(await settingsTimes.getValue()).toEqual({});
+  });
+
+  it('a time stored meanwhile that is later stays; nothing newer gives the same object', () => {
+    const now = { motion: 300, theme: 100 };
+    const taken = [
+      ['motion', { v: 'short', t: 200 }],
+      ['theme', { v: 'dark', t: 200 }],
+      ['backupInterval', { v: 15, t: 50 }],
+    ] as const;
+    expect(withIncomingTimes(now, taken)).toEqual({ motion: 300, theme: 200, backupInterval: 50 });
+    expect(withIncomingTimes(now, [['motion', { v: 'short', t: 300 }]])).toBe(now);
+    // A name from outside is not looked up in the prototype.
+    expect(withIncomingTimes({}, [['constructor', { v: 1, t: 5 }]])).toEqual({ constructor: 5 });
+  });
+});
+
+describe('taking settings in, interrupted at every write', () => {
+  afterEach(() => {
+    writes.counting = false;
+    writes.failAt = 0;
+    writes.stopAfter = 0;
+  });
+
+  /** Newer settings from elsewhere, to take in over this device's older ones. */
+  const INCOMING = { motion: { v: 'short', t: 200 }, theme: { v: 'dark', t: 300 } };
+  async function older() {
+    fakeBrowser.reset();
+    emptyTimesFallback();
+    countWrites();
+    await settingsTimes.setValue({ motion: 100, theme: 100 });
+    await fakeBrowser.storage.local.set({ motion: 'off', theme: 'light' });
+  }
+
+  /**
+   * Was a bug, fixed in 0.48.19: the time was stored before the value. A stop in between
+   * left the old value with the time of the newer one from elsewhere, and the next round
+   * sent the old value out with that time.
+   */
+  async function neverAnOldValueWithTheNewTime(at: string) {
+    const stored = await fakeBrowser.storage.local.get(['motion', 'theme']);
+    const times = await settingsTimes.getValue();
+    for (const [key, entry] of Object.entries(INCOMING)) {
+      if (times[key] === entry.t) expect(stored[key], `${key}, ${at}`).toBe(entry.v);
+      else expect(times[key], `${key}, ${at}`).toBe(100);
+    }
+  }
+
+  it('a failed write or a stop never leaves an old value with the newer time', async () => {
+    await older();
+    writes.count = 0;
+    writes.counting = true;
+    await applyIncomingSettings(INCOMING);
+    writes.counting = false;
+    const n = writes.count;
+    expect(n).toBe(2);
+    expect(await settingsTimes.getValue()).toEqual({ motion: 200, theme: 300 });
+    for (const mode of ['fail', 'stop'] as const) {
+      for (let k = 1; k <= n; k++) {
+        await older();
+        writes.count = 0;
+        writes.failAt = mode === 'fail' ? k : 0;
+        writes.stopAfter = mode === 'stop' ? k : 0;
+        writes.counting = true;
+        // ignore: the interrupted run may throw; what it left stored is checked below.
+        await applyIncomingSettings(INCOMING).catch(() => undefined);
+        writes.counting = false;
+        writes.failAt = 0;
+        writes.stopAfter = 0;
+        await neverAnOldValueWithTheNewTime(`${mode} at write ${k}`);
+        // The next round takes them in again and ends where the clean run ends.
+        await applyIncomingSettings(INCOMING);
+        expect(await fakeBrowser.storage.local.get(['motion', 'theme'])).toEqual({
+          motion: 'short',
+          theme: 'dark',
+        });
+        expect(await settingsTimes.getValue()).toEqual({ motion: 200, theme: 300 });
+      }
+    }
   });
 });

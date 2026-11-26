@@ -24,6 +24,7 @@ import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/type
 import { downloadBackupName } from './download-backup';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
+import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
@@ -267,9 +268,13 @@ export async function testBackground({
     defaultList: () => Promise.resolve(values.defaultList),
     setDefaultList: (id) => write('defaultList', id),
     collapsed: () => Promise.resolve([]),
-    setCollapsed: () => Promise.resolve(),
+    editCollapsed: () => Promise.resolve(),
     rekeyed: () => Promise.resolve(values.rekeyed),
-    setRekeyed: (ids) => write('rekeyed', ids),
+    editRekeyed: (change) => {
+      const next = change(values.rekeyed);
+      // As the storage: a value given back unchanged is not written.
+      return next === values.rekeyed ? Promise.resolve() : write('rekeyed', next);
+    },
     archiveSize: () => Promise.resolve(50),
   };
   const keepInSession = (items: Record<string, unknown>) => {
@@ -352,13 +357,22 @@ export async function testBackground({
     set: keepInSession,
   });
   privateWindowsRef.current = privateWindows;
+  // The page search as the tracker wires it, switched on; `pageTexts` notes every page
+  // whose text would be asked of the browser. Nothing is stored: the browser gives none.
+  const pageReader = createPageTexts({
+    on: () => true,
+    nodes: () => state.sync.tree.all(),
+    tabNode: (tabId) => state.sync.nodeOfTab(tabId),
+    isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
+    extract: (tabId) => {
+      pageTexts.push({ tabId, url: browserModel.tab(tabId)?.url });
+      return Promise.resolve(undefined);
+    },
+  });
   const events = createBrowserEvents(bg, {
     actions,
     privateWindows,
-    readPageText: (tabId, url) => {
-      pageTexts.push({ tabId, url });
-      return Promise.resolve();
-    },
+    readPageText: (tabId, url) => pageReader.read(tabId, url),
     treeWindowId: () => Promise.resolve(null),
     hasBoundsEvent,
     noWindow: -1,
@@ -437,7 +451,7 @@ export async function testBackground({
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
-      rekeyed: () => settings.rekeyed(),
+      rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
@@ -631,7 +645,7 @@ export async function expectNoSink(
     if (!mayKeep(list.listId)) check(`parked list ${list.listId}`, list);
   }
   for (const page of t.pageTexts) {
-    if (keptIn === undefined) check(`page text of tab ${page.tabId}`, page.url ?? '');
+    check(`page text of tab ${page.tabId}`, page.url ?? '');
   }
 
   // What leaves this device's own stores, or outlives its lists.

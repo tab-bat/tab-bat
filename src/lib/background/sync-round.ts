@@ -267,8 +267,11 @@ export async function syncRound(
       const target = placeId as SyncTarget | 'server';
       errors[target] ??= message;
     }
+    // "Synced now" only for the places the lists' round got through with: one that failed
+    // in it keeps the time of its last good round next to its error.
     const syncedAt = deps.now();
     for (const place of places) {
+      if (lists.placeErrors().has(place.id)) continue;
       const placeId = place.id as SyncTarget | 'server';
       placeStatus[placeId] = { ...placeStatus[placeId], lastSync: syncedAt };
     }

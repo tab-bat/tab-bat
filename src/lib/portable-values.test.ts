@@ -124,4 +124,16 @@ describe('setting back to the defaults goes out like any change', () => {
     const stored = await fakeBrowser.storage.local.get(['motion', 'backupInterval']);
     expect(stored).toEqual({ motion: 'system', backupInterval: 60 });
   });
+
+  it('writes all of them in one step, so that their times are noted together', async () => {
+    const { resetPortable } = await import('./settings');
+    const changes: string[][] = [];
+    fakeBrowser.storage.onChanged.addListener((change) => changes.push(Object.keys(change)));
+    await fakeBrowser.storage.local.set({ motion: 'off', backupInterval: 15, theme: 'dark' });
+    changes.length = 0;
+    await resetPortable(['motion', 'backupInterval', 'theme']);
+    expect(changes.map((keys) => keys.sort())).toEqual([['backupInterval', 'motion', 'theme']]);
+    await resetPortable(['not-portable']);
+    expect(changes).toHaveLength(1);
+  });
 });
