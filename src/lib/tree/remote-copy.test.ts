@@ -50,4 +50,15 @@ describe("another device's entries as saved ones", () => {
     expect(holder).toMatchObject({ name: 'Laptop', children: ['t2'], createdAt: 5 });
     expect(nodes[0]!.children).toEqual([holder.id]);
   });
+
+  it('a loop in the tree from elsewhere: each entry once, and it ends', () => {
+    const looped = remote.map((node) => (node.id === 't2' ? { ...node, children: ['w'] } : node));
+    expect(remoteCopy(looped, ['w', 't1'], 'Laptop', 5).map((node) => node.id)).toEqual([
+      ROOT_ID,
+      'w',
+      't1',
+      't2',
+      'remote-loose',
+    ]);
+  });
 });

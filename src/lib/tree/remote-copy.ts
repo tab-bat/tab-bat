@@ -13,19 +13,26 @@ export function remoteCopy(
 ): TreeNode[] {
   const byId = new Map(remote.map((node) => [node.id, node]));
   const picked: TreeNode[] = [];
-  const take = (id: NodeId) => {
-    const node = byId.get(id);
-    if (!node) return;
-    picked.push(
-      node.type === 'window'
-        ? { ...node, chromeWindowId: null }
-        : node.type === 'tab'
-          ? { ...node, chromeTabId: null }
-          : node.type === 'group'
-            ? { ...node, chromeGroupId: null }
-            : node,
-    );
-    node.children.forEach(take);
+  /** A node with what hangs below it: a stack of its own, each node once (any depth, no loop). */
+  const taken = new Set<NodeId>();
+  const take = (start: NodeId) => {
+    const stack = [start];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      const node = byId.get(id);
+      if (!node || taken.has(id)) continue;
+      taken.add(id);
+      picked.push(
+        node.type === 'window'
+          ? { ...node, chromeWindowId: null }
+          : node.type === 'tab'
+            ? { ...node, chromeTabId: null }
+            : node.type === 'group'
+              ? { ...node, chromeGroupId: null }
+              : node,
+      );
+      for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!);
+    }
   };
   const windows = nodeIds.filter((id) => byId.get(id)?.type === 'window');
   const loose = nodeIds.filter((id) => byId.has(id) && byId.get(id)?.type !== 'window');

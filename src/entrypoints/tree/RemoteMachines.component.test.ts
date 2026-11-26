@@ -7,7 +7,9 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { RemoteTree } from '@/lib/background/sync-engine';
+import { deepChainNodes } from '@/lib/test/hostile';
 import { remoteHitKey } from '@/lib/tree/remote-search';
+import type { TreeNode } from '@/lib/tree/types';
 import { TestTree } from '@/lib/tree/test-tree';
 import { connectedView } from '@/test/view';
 import RemoteMachines from './RemoteMachines.svelte';
@@ -62,6 +64,28 @@ describe('the other devices’ trees', () => {
     const { view } = await shown(false);
     expect(tabRows(view.container)).toBe(WINDOWS * TABS);
     expect(view.container.querySelector('li.gap')).toBeNull();
+  });
+
+  it('a chain of 20,000 tabs, each below the one before: drawn without overflowing', async () => {
+    const { client } = connectedView(new TestTree().nodes);
+    client.remotes = [
+      {
+        machine: { id: 'other', name: 'Laptop', browser: 'Chrome', app: '1.0.0' },
+        writtenAt: Date.now(),
+        // As it would arrive unbounded: the walk itself must hold.
+        nodes: deepChainNodes(20_000).map(
+          (node) => ({ title: 'Story', parentId: null, ...(node as object) }) as TreeNode,
+        ),
+      },
+    ];
+    client.labs = { skipOffscreen: false, virtualTree: true };
+    const view = render(RemoteMachines, { client });
+    client.setSearch('Story', { now: true });
+    await tick();
+    const drawn = view.container.querySelectorAll('li.row[data-hit]').length;
+    expect(drawn).toBeGreaterThan(10);
+    expect(drawn).toBeLessThan(5000);
+    expect(view.container.querySelector('li.gap')).not.toBeNull();
   });
 
   it('with the virtual tree, only the rows near the view, gaps for the others', async () => {

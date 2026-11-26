@@ -14,7 +14,13 @@
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
   import { own } from '@/lib/guards';
-  import { remoteHitKey, searchWords, tabMatches, textMatches } from '@/lib/tree/remote-search';
+  import {
+    remoteHitKey,
+    searchWords,
+    tabMatches,
+    tabsBelow,
+    textMatches,
+  } from '@/lib/tree/remote-search';
   import type { Attachment } from 'svelte/attachments';
   import {
     machineKey,
@@ -107,12 +113,6 @@
 
   function allWindowsOf(remote: RemoteTree): RemoteWindow[] {
     const byId = new Map(remote.nodes.map((node) => [node.id, node]));
-    const tabsBelow = (id: NodeId): TabNode[] =>
-      (byId.get(id)?.children ?? []).flatMap((childId) => {
-        const child = byId.get(childId);
-        if (!child) return [];
-        return [...(child.type === 'tab' ? [child] : []), ...tabsBelow(childId)];
-      });
     return (byId.get(ROOT_ID)?.children ?? [])
       .map((id) => byId.get(id))
       .filter(
@@ -120,7 +120,7 @@
           node?.type === 'window' && node.archivedAt === undefined,
       )
       .map((node) => {
-        const tabs = tabsBelow(node.id);
+        const tabs = tabsBelow(byId, node.id);
         return {
           id: node.id,
           label: node.name ?? autoWindowLabel(tabs, client.windowLabel),
