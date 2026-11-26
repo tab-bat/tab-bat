@@ -1,5 +1,6 @@
 /** The trees shown read only (out of the tracker, so that which one wins can be tested). */
 import { normalizeNodes } from '../backup-check';
+import { t } from '../i18n';
 import type { NodeId, TreeNode } from '../tree/types';
 import type { RemoteTree } from './sync-engine';
 
@@ -28,8 +29,10 @@ export function allRemotes(
 export function readOnlyNodes(nodes: readonly TreeNode[]): Pick<RemoteTree, 'nodes' | 'error'> {
   try {
     return { nodes: normalizeNodes(nodes, undefined, () => foundAgainId(nodes)).nodes };
-  } catch (error) {
-    return { nodes: [], error: error instanceof Error ? error.message : String(error) };
+  } catch {
+    // ignore: the one thing the check throws is "not readable at all" (too many nodes, or
+    // none); the tree carries that as its error and the view says so.
+    return { nodes: [], error: t.background.damaged };
   }
 }
 

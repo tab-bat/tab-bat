@@ -173,6 +173,14 @@ export default defineMessages({
       `“${file}” holds only private lists. Open them below to choose their windows.`,
     importUnsealHint: 'Opens them, to choose their windows like the others.',
     importUnsealFailed: 'Tab-Bat did not answer. Try again.',
+    importStorageKeyTitle: 'Backup from a storage location',
+    importStorageKeyMissing:
+      'This backup is encrypted with the key of its storage location, and this device has no key. Enter the key (TBK-…); it is used for this file only.',
+    importStorageKeyOther:
+      'This backup is encrypted with another key than the one on this device. Enter the key of the storage location it comes from (TBK-…); it is used for this file only.',
+    importStorageKeyWrong:
+      'That key does not open this backup. Check that it is the key of the storage location the file comes from, and enter it again.',
+    importStorageKeyLabel: 'Key of the storage location',
     importStillLocked: (count: number) =>
       count === 1
         ? '1 private list could not be opened with what was entered.'
@@ -357,6 +365,14 @@ export default defineMessages({
       `„${file}“ enthält nur private Listen. Öffne sie unten, um ihre Fenster auszuwählen.`,
     importUnsealHint: 'Öffnet sie, damit sich ihre Fenster wie die anderen auswählen lassen.',
     importUnsealFailed: 'Tab-Bat hat nicht geantwortet. Versuch es noch einmal.',
+    importStorageKeyTitle: 'Backup aus einem Speicherort',
+    importStorageKeyMissing:
+      'Dieses Backup ist mit dem Schlüssel seines Speicherorts verschlüsselt, und auf diesem Gerät liegt kein Schlüssel. Gib den Schlüssel ein (TBK-…); er wird nur für diese Datei verwendet.',
+    importStorageKeyOther:
+      'Dieses Backup ist mit einem anderen Schlüssel verschlüsselt als dem auf diesem Gerät. Gib den Schlüssel des Speicherorts ein, aus dem es stammt (TBK-…); er wird nur für diese Datei verwendet.',
+    importStorageKeyWrong:
+      'Dieser Schlüssel öffnet das Backup nicht. Prüfe, ob es der Schlüssel des Speicherorts ist, aus dem die Datei stammt, und gib ihn noch einmal ein.',
+    importStorageKeyLabel: 'Schlüssel des Speicherorts',
     importStillLocked: (count: number) =>
       count === 1
         ? '1 private Liste ließ sich mit dem Eingegebenen nicht öffnen.'

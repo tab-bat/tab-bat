@@ -10,9 +10,10 @@
     type ImportFile,
   } from '@/lib/backup';
   import type { SettingsAnswer } from '@/lib/messages';
+  import { isStorageFile, type OpenedEnvelope } from '@/lib/sync/backup-envelope';
   import type { ListId } from '@/lib/tree/types';
   import { t } from '@/lib/i18n';
-  import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { askText, confirmAction } from '@/lib/ui/ask.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
   let { client }: { client: TreeClient } = $props();
@@ -107,10 +108,47 @@
     windows.filter((w) => selected.has(w.id)).reduce((sum, w) => sum + w.tabs, 0),
   );
 
+  /**
+   * A storage location's daily backup, opened by the background (it has the storage key).
+   * Without a key that fits on this device, the key is asked for, until one fits or the
+   * user gives up (undefined).
+   */
+  async function openStorageFile(text: string): Promise<ImportFile | undefined> {
+    let code: string | undefined;
+    for (;;) {
+      const reply = (await browser.runtime
+        .sendMessage({ type: 'import-envelope', text, ...(code ? { code } : {}) })
+        // ignore: no answer: handled right below like a refusal.
+        .catch(() => undefined)) as SettingsAnswer<OpenedEnvelope> | undefined;
+      if (!reply?.ok) throw new Error(reply ? reply.error : t.dialogs.importUnsealFailed);
+      const opened = reply.value;
+      if ('data' in opened) return { backup: opened.data, source: 'tab-bat', skipped: 0 };
+      code = (
+        await askText({
+          title: t.dialogs.importStorageKeyTitle,
+          text:
+            code !== undefined
+              ? t.dialogs.importStorageKeyWrong
+              : opened.needsKey === 'wrong'
+                ? t.dialogs.importStorageKeyOther
+                : t.dialogs.importStorageKeyMissing,
+          label: t.dialogs.importStorageKeyLabel,
+          value: '',
+          action: t.dialogs.importUnseal,
+        })
+      )?.trim();
+      if (!code) return undefined;
+    }
+  }
+
   /** Reads a file and shows its windows for selection. Errors appear as a notice. */
   export async function open(chosen: File) {
     try {
-      file = readImportFile(await readPickedFile(chosen));
+      const text = await readPickedFile(chosen);
+      const read = isStorageFile(text) ? await openStorageFile(text) : readImportFile(text);
+      // The key was asked for and not given: nothing is opened.
+      if (!read) return;
+      file = read;
     } catch (error) {
       client.notice = explainError(error);
       return;

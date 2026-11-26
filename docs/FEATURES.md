@@ -376,7 +376,7 @@ A sync badge in the Tab-Bat toolbar shows when it last synced, or what went wron
 
 ### What syncs and what not
 
-- Syncs: all lists (windows, tabs, notes, sections, groups, archive, list names and archive sizes), device notes (name, browser, version, last seen, open windows, active lists), and each storage location gets one backup per device per day.
+- Syncs: all lists (windows, tabs, notes, sections, groups, archive, list names and archive sizes), device notes (name, browser, version, last seen, open windows, active lists), and each storage location gets one backup per device per day (`backups/<device id>/<time>.json` in its folder, the newest ones kept). To get one back from a folder or WebDAV storage location (a Tab-Bat server keeps them in its database, not as files to pick), pick the file in ⋯ → "Import (Tab-Bat or Tabs Outliner) …": it is opened with the storage key on this device, or the key is asked for (used for that file only, not kept); then its windows are chosen and added like those of any backup, and private lists inside stay sealed with their own keys.
 - Optionally the settings (see [Settings file and setup code](#settings-file-and-setup-code)).
 - Never: private windows, and private lists for devices without their key; per-device choices (which lists are active, collapsed or hidden), window positions, and the page text for the search.
 

@@ -93,6 +93,8 @@ import type { ListActivity } from '../lists/usage';
 import { recordStore } from '../lists/record-store';
 import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
+import { openBackupEnvelope } from '../sync/backup-envelope';
+import { loadSyncKey } from '../sync/keystore';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
@@ -768,6 +770,10 @@ export function startTracker(): void {
       return answer(() =>
         actions.unsealForImport(parseBackup(JSON.stringify(message.data)), message.keys),
       );
+    }
+    // Needs neither the tree nor the sync: the file, and the storage key on this device.
+    if (message?.type === 'import-envelope') {
+      return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
     }
     if (!state.syncEngine) return;
     const engine = state.syncEngine;
