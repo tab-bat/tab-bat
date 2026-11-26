@@ -46,6 +46,16 @@ npm run mutate         # each guard in scripts/guards.json removed or flipped on
 
 It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. A fix of a critical or high finding adds its guard line to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
 
+Before a push, on the machine it leaves from (decision [0037](decisions/0037-publishing.md)):
+
+```bash
+npm run check:publish  # authors, personal terms, secrets and local-only files in what is not pushed yet
+```
+
+It needs the personal terms (own names, addresses, device names, own servers) in `local/publish-terms.txt`, one per line; the file is ignored by git. Put the addresses you must never commit with into it as well: the check also looks at the name and address of each commit's author and committer. The report names the commit, the file and the line, not what matched; `npm run check:publish -- --show` prints it, on your own machine only (CI ignores the flag, its log is as public as the repository).
+
+In CI the same check runs as "Nothing private published", with the terms from the repository secret `TAB_BAT_PUBLISH_TERMS`. A pull request from a fork or from Dependabot gets no secrets: the terms are skipped there with a notice, and an address that is not a noreply address is a warning. The maintainers' own commits need the noreply address everywhere. Merge pull requests from outside on GitHub with "Squash and merge": GitHub is then the committer, and the contributor's address stays a warning on `main` as well ([0107](decisions/0107-the-publish-check-for-contributions.md)). If the Dependabot pull requests should be checked for the terms too, add the same secret under Settings → Secrets and variables → Dependabot.
+
 ## 2. Review the change against the checklist
 
 Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: interruptions, awaits, failures, deleting, lists, sinks, data from outside, other participants, browsers, tests and the coverage of the changed files, siblings of fixes, help and texts, store and website texts, records. Decide which changes are worth a line in the "what's new" notes for users.
