@@ -113,6 +113,30 @@ export interface AccessRequest {
 }
 
 /**
+ * Asks for access that is wanted but not required, never throwing: nothing to ask for makes
+ * no call; a refusal, a rejected call and one that throws at once all count as not granted.
+ * The browser gets plain copies of the lists: Chrome refuses anything else, a Svelte state
+ * proxy included, by throwing before it returns a promise. The caller saves before it
+ * awaits this, as a question may stay open.
+ */
+export async function requestQuietly(
+  request: (access: AccessRequest) => Promise<boolean>,
+  access: AccessRequest,
+): Promise<boolean> {
+  const plain: AccessRequest = {};
+  if (access.origins?.length) plain.origins = [...access.origins];
+  if (access.permissions?.length) plain.permissions = [...access.permissions];
+  if (access.data_collection?.length) plain.data_collection = [...access.data_collection];
+  if (Object.keys(plain).length === 0) return true;
+  try {
+    return await request(plain);
+  } catch {
+    // ignore: not granted: the sync checks its access before each round and says what is missing.
+    return false;
+  }
+}
+
+/**
  * What "Also search the text of pages" needs, asked for in one prompt when it is switched
  * on and given back when it is switched off: access to all pages and `scripting` to read
  * them (decision 0087). Both are checked before a page is read.
