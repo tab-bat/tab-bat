@@ -220,6 +220,7 @@ export async function testBackground({
   place,
   device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
+  hasBoundsEvent = true,
 }: {
   onError?: (error: unknown) => void;
   lists?: ListInfo[];
@@ -230,6 +231,8 @@ export async function testBackground({
   device?: Device;
   /** Every change makes a backup by default: every change is a chance to leak. */
   backupIntervalMs?: number;
+  /** False as in Firefox: a window's place is read when the focus leaves it. */
+  hasBoundsEvent?: boolean;
 } = {}) {
   run++;
   watchOutward();
@@ -354,7 +357,7 @@ export async function testBackground({
       return Promise.resolve();
     },
     treeWindowId: () => Promise.resolve(null),
-    hasBoundsEvent: true,
+    hasBoundsEvent,
     noWindow: -1,
   });
   /** The diagnostic file, as the tracker makes it: private lists left out too. */

@@ -117,6 +117,34 @@ describe('what a change from elsewhere opens here', () => {
     await t.settle();
     expect(updated).toHaveLength(OPEN_WARNING_DEFAULT);
   });
+
+  it('a tab that just followed an address does not follow again for a while: no ping-pong', async () => {
+    const t = await testBackground();
+    const { updated } = stubTabs(t);
+    const w = await openWindow(t, 1);
+    const [tab] = t.state.sync.tree.childrenOf(w) as TabNode[];
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    /** Another device sends the tab to `path`. */
+    const sentTo = async (path: string) => {
+      t.commit.enqueue(() => {
+        t.state.sync.tree.update<TabNode>(tab!.id, { url: `https://example.com/${path}` });
+      });
+      await t.settle();
+      t.actions.mirrorRoom({ added: [], navigated: [tab!.id], activated: [] });
+      await t.settle();
+    };
+    await sentTo('first');
+    expect(updated).toEqual([10]);
+    // Back again a moment later (the other device following this one): left as it is.
+    now += 14_000;
+    await sentTo('second');
+    expect(updated).toEqual([10]);
+    // Later, it follows again.
+    now += 2_000;
+    await sentTo('third');
+    expect(updated).toEqual([10, 10]);
+  });
 });
 
 describe('what a deletion elsewhere closes here', () => {

@@ -677,6 +677,28 @@ describe('a place that fails', () => {
     expect([...bad.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
   });
 
+  it('a place that refuses the device note: the round goes on, the other places get theirs', async () => {
+    const good = new MemoryStore();
+    const bad = refusing((path) => path.startsWith('devices/'));
+    const a = device('A', [{ id: LIST, name: 'Holiday' }]);
+    withTab(a);
+    // The refusing place first: nothing after it may be left out.
+    await a.round([placeOn(bad, placeId('bad')), placeOn(good, placeId('good'))]);
+    expect(good.files.has('devices/dev-A.json')).toBe(true);
+    expect(bad.files.has('devices/dev-A.json')).toBe(false);
+    // The lists went out to both.
+    for (const store of [bad, good]) {
+      expect([...store.files.keys()].some((p) => p.includes('/events/'))).toBe(true);
+    }
+    expect(a.sync.placeErrors().get('bad')).toBe('507 Insufficient Storage');
+    expect(a.sync.placeErrors().has('good')).toBe(false);
+    // Another device on the good place sees this one, and its list.
+    const b = device('B');
+    await b.round([placeOn(good, placeId('good'))]);
+    expect(b.sync.devices().map((d) => d.member)).toContain('dev-A');
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+  });
+
   // Was a bug, fixed in 0.46.0: a list's description (meta.json) is written only when the lists here and in the
   // places differ (`mergeLists(...).write`), and the newest description over all places
   // counts. A place that missed it (not reachable, or set up later) never gets it until the
