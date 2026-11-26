@@ -163,6 +163,10 @@ export function shortcutKeys(shortcut: string | undefined, mac = isMac): string[
     Alt: mac ? '⌥' : 'Alt',
     Option: '⌥',
     Shift: shift,
+    // Chrome writes the keys in the browser's language (German: "Alt+Umschalttaste+Q"); other
+    // languages' names stay as the browser wrote them.
+    Strg: ctrl,
+    Umschalttaste: shift,
     Home: home,
     End: end,
     PageUp: pageUp,

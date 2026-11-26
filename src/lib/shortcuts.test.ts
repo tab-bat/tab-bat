@@ -60,6 +60,11 @@ describe('keys as the browser writes them', () => {
     expect(shortcutKeys('Ctrl+Comma', false)).toEqual([ctrl, ',']);
   });
 
+  it('a German Chrome: its key names become the ones of the interface', () => {
+    expect(shortcutKeys('Alt+Umschalttaste+Q', false)).toEqual(['Alt', shift, 'Q']);
+    expect(shortcutKeys('Strg+Umschalttaste+Y', false)).toEqual([ctrl, shift, 'Y']);
+  });
+
   it('Chrome on a Mac: symbols written together', () => {
     expect(shortcutKeys('⇧⌥F', true)).toEqual(['⇧', '⌥', 'F']);
     expect(shortcutKeys('⌘⇧F10', true)).toEqual(['⌘', '⇧', 'F10']);
