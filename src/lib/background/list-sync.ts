@@ -54,6 +54,7 @@ import {
   pruneCovered,
   push,
   restart,
+  sealOwn,
   snapshotPlaces,
   SNAPSHOT_AFTER_PACKS,
   writeSnapshots,
@@ -921,10 +922,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
             continue;
           }
-          // Noted before it goes out, and again after: a stop in between loses no number.
+          // Sealed into the record's packs before the record is stored: its `known` holds the
+          // change from now on, so only a pack kept beside it still carries it out. Should
+          // sealing fail, nothing is stored and the record is taken again as it was.
+          await sealOwn(current, events, seal);
+          // Noted before it goes out, and again after: a stop in between loses no number and
+          // no change (the pack waits in the record and goes out with the next round).
           await store(current);
           try {
-            await push(current, ready, seal, events, configured, placeError);
+            await push(current, ready, seal, [], configured, placeError);
           } finally {
             await store(current);
           }

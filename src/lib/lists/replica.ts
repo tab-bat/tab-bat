@@ -571,9 +571,21 @@ export function changedHere(record: ListRecord, tree: Tree): boolean {
 }
 
 /**
- * Seals new events as a pack and sends every place what it does not have yet. A pack is
- * kept until every place set up (`configured`, also those not in this round) has it.
- * A place behind a gap (packs it lacks are gone here) gets the whole state.
+ * Seals the events `exchange` took into the state as this device's next packs, kept in the
+ * record until every place has them. Called before the record is stored: a record that knows
+ * the change (its `known`) holds the pack that carries it, so a stop before it went out
+ * leaves it to be sent, not lost (`diffEvents` no longer finds it).
+ */
+export async function sealOwn(record: ListRecord, events: RoomEvent[], seal: Seal): Promise<void> {
+  if (events.length === 0) return;
+  record.packsSince = (record.packsSince ?? 0) + (await sealPacks(record, events, seal));
+}
+
+/**
+ * Seals new events as a pack (`sealOwn`; none when they were sealed already) and sends every
+ * place what it does not have yet. A pack is kept until every place set up (`configured`,
+ * also those not in this round) has it. A place behind a gap (packs it lacks are gone here)
+ * gets the whole state.
  */
 export async function push(
   record: ListRecord,
@@ -586,9 +598,7 @@ export async function push(
     throw error;
   },
 ): Promise<void> {
-  if (events.length > 0) {
-    record.packsSince = (record.packsSince ?? 0) + (await sealPacks(record, events, seal));
-  }
+  await sealOwn(record, events, seal);
   const behindGap = places.some((place) => {
     const sent = record.sent[place.id] ?? 0;
     const first = record.packs[0]?.seq ?? record.seq + 1;

@@ -259,6 +259,12 @@ const syncing: Layer = {
         else await database.forget(SHARED_LIST);
         sync = make();
       },
+      async restart() {
+        // What the background had in memory is gone; what it stored stays (the tree here is
+        // saved at every step, the settings are as the abandoned round left them).
+        settings = await fakeBrowser.storage.local.get();
+        sync = make();
+      },
       async removed(member) {
         // Removed by the user on one device; the others learn it from the places.
         if (name === 'a') await as(() => sync.removeDevice(deviceId(member)));

@@ -20,7 +20,9 @@
  *   while, and for a while refuses snapshots only (full, or too large for it);
  * - a device is removed during the run, and one comes back with an old copy of itself;
  * - the users go on editing while a round awaits a place: a read resolves only after the next
- *   scheduled edit.
+ *   scheduled edit;
+ * - a device stops in the middle of a round, as its pack is written (after the round stored
+ *   the list's record): it starts again from what it stored.
  *
  * `NOTHING_LOST=long` runs many more seeds and steps.
  */
@@ -111,6 +113,11 @@ export interface Device {
   restore?(saved: unknown): Promise<void>;
   /** Another device was removed here (by the user, or learnt from elsewhere). */
   removed?(member: string): Promise<void>;
+  /**
+   * The background stopped (its round is abandoned where it was): it starts again from what
+   * it stored. A device without it never stops.
+   */
+  restart?(): Promise<void>;
 }
 
 /** What a record of a list holds: how far it read each place, its state and what it holds. */
@@ -193,6 +200,8 @@ export class World {
   /** The device whose round runs: users edit it while a place is read. */
   private current: Device | undefined;
   private editsInRound = 0;
+  /** Set while the round that runs is to stop at its first pack: ends it there. */
+  private stopNow: (() => void) | undefined;
   interleave = true;
   /** The end of the run: everything still on its way arrives. */
   settling = false;
@@ -218,15 +227,33 @@ export class World {
     vi.setSystemTime(this.wall + this.offset(name));
   }
 
-  /** Runs a device's round; while it awaits a place, its user may edit. */
+  /**
+   * Runs a device's round; while it awaits a place, its user may edit. Now and then the
+   * device stops as its round writes its first pack (`beforeWrite`), and starts again.
+   */
   async round(device: Device): Promise<void> {
     this.at(device.name);
     this.current = device;
     this.editsInRound = 0;
+    let stopped = false;
     try {
-      await device.round();
+      const stop =
+        device.restart && this.interleave && this.rng.chance(0.1)
+          ? new Promise<void>((resolve) => {
+              this.stopNow = () => {
+                stopped = true;
+                resolve();
+              };
+            })
+          : undefined;
+      await (stop ? Promise.race([device.round(), stop]) : device.round());
     } finally {
       this.current = undefined;
+      this.stopNow = undefined;
+    }
+    if (stopped) {
+      this.trace.push(`${device.name}: stops while it writes a pack`);
+      await device.restart!();
     }
     await this.checkCursors(device);
     await this.checkSnapshots();
@@ -244,6 +271,19 @@ export class World {
     this.trace.push(`  (during ${device.name}'s round)`);
     this.edit(device);
     this.at(device.name);
+  }
+
+  /**
+   * Before a place writes: a pack of the device whose round is to stop is never written, and
+   * that round never goes on (the background stopped there).
+   */
+  beforeWrite(path: string): Promise<void> {
+    const stop = this.stopNow;
+    const device = this.current?.name;
+    if (!stop || !device || !path.includes(`/events/${device}/`)) return Promise.resolve();
+    this.stopNow = undefined;
+    stop();
+    return new Promise<void>(() => undefined);
   }
 
   /** A pack was written into a place: noted, and a number used twice is a problem. */
@@ -647,6 +687,7 @@ class FolderCopy extends MemoryStore {
     return super.list(path);
   }
   override async put(path: string, text: string) {
+    await this.world.beforeWrite(path);
     this.world.wrote(path, text);
     await super.put(path, text);
     this.folder.spread(this.owner, path, text);
@@ -698,6 +739,7 @@ export class SharedPlace extends MemoryStore {
   }
   override async put(path: string, text: string) {
     this.check();
+    await this.world.beforeWrite(path);
     if (this.world.step < this.fullUntil && path.includes('/snapshots/')) {
       throw new Error('507 Insufficient Storage');
     }

@@ -400,6 +400,32 @@ describe('interrupted at every write: nothing is lost', () => {
     );
   });
 
+  it('a round that sends what was changed here', async () => {
+    await runInterrupted(
+      {
+        lists: TWO_LISTS,
+        setup: shared,
+        run: async (w) => {
+          await addWindow(w.a, 'a2', TRIP);
+          await w.a.commit.inQueue((tree) =>
+            tree.update<TabNode>('t1-tab1', { title: 'renamed on A' }),
+          );
+          await w.a.round();
+        },
+      },
+      async (w) => {
+        // A stop before a change was saved here undoes it; one saved goes out, whatever stops.
+        const stored = await storedIds(w.a);
+        await keptEverywhere(w, [...BASE, ...['a2', 'a2-tab1'].filter((id) => stored.has(id))]);
+        expect(await sentDeleted(w, DEVICE_A.id)).toEqual([]);
+        const title = (node: TreeNode | undefined) => node?.type === 'tab' && node.title;
+        expect(title(w.b.state.sync.tree.get('t1-tab1'))).toBe(title(stored.get('t1-tab1')));
+      },
+      // A stop right after the list's record was stored: the change never went out.
+      { everyWrite: 'stop' },
+    );
+  });
+
   it('a round that takes in a list deleted elsewhere', async () => {
     await runInterrupted(
       {
