@@ -321,11 +321,7 @@ export class TreeClient {
     this.currentHit = next;
     if (this.remoteHitOrder.includes(next)) {
       // A read-only row: only marked and brought into view.
-      void tick().then(() =>
-        document
-          .querySelector(`[data-hit="${CSS.escape(next)}"]`)
-          ?.scrollIntoView({ block: 'center' }),
-      );
+      void tick().then(() => hitElement(next)?.scrollIntoView({ block: 'center' }));
       return;
     }
     // The search shows its matches already; only select and scroll, nothing is expanded.
@@ -1401,20 +1397,33 @@ function readFlag(key: string): boolean {
 
 /**
  * The virtual tree (Settings → Labs) has only the rows near the view in the page; it brings
- * a row into the page when asked, and tells where a row is that is not.
+ * a row into the page when asked, and tells where a row is that is not. The main list, the
+ * archive and the other devices' trees each have their own.
  */
 export interface VirtualRows {
-  /** Puts the row into the page (at its place, wherever that is); whether it is a row. */
-  materialize(id: NodeId): boolean;
+  /**
+   * Puts the row into the page (at its place, wherever that is); whether it is a row there.
+   * Takes an entry's id, or a match's key in the other devices' trees.
+   */
+  materialize(id: string): boolean;
   /** Where the row's top is, from the top of the view (estimated if it is not drawn). */
   rowTop(id: NodeId): number | undefined;
 }
 
-let virtualRows: VirtualRows | undefined;
+// Not state: the lists are asked when needed, nothing draws from this.
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const virtualRows = new Set<VirtualRows>();
 
-/** The virtual tree, while it is shown. */
-export function setVirtualRows(rows: VirtualRows | undefined): void {
-  virtualRows = rows;
+/** A virtual list, while it is shown: until the returned function is called. */
+export function addVirtualRows(rows: VirtualRows): () => void {
+  virtualRows.add(rows);
+  return () => virtualRows.delete(rows);
+}
+
+/** Asks the virtual lists to put a row into the page; whether one did. */
+function materialize(id: string): boolean {
+  for (const rows of virtualRows) if (rows.materialize(id)) return true;
+  return false;
 }
 
 function findRow(id: NodeId): HTMLElement | null {
@@ -1424,15 +1433,27 @@ function findRow(id: NodeId): HTMLElement | null {
 /** The row of an entry in the page; the virtual tree puts it there first if needed. */
 function rowElement(id: NodeId): HTMLElement | null {
   const row = findRow(id);
-  if (row || !virtualRows?.materialize(id)) return row;
+  if (row || !materialize(id)) return row;
   return findRow(id);
+}
+
+/** The row of a match in the other devices' trees; put into the page first if needed. */
+function hitElement(key: string): HTMLElement | null {
+  const find = () => document.querySelector<HTMLElement>(`[data-hit="${CSS.escape(key)}"]`);
+  const row = find();
+  if (row || !materialize(key)) return row;
+  return find();
 }
 
 /** Where a row's top is in the view, without bringing it into the page. */
 function rowTop(id: NodeId): number | undefined {
   const row = findRow(id);
   if (row) return row.getBoundingClientRect().top;
-  return virtualRows?.rowTop(id);
+  for (const rows of virtualRows) {
+    const top = rows.rowTop(id);
+    if (top !== undefined) return top;
+  }
+  return undefined;
 }
 
 /** Scrolls a row into view, if it is not in view already. */

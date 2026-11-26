@@ -3,12 +3,14 @@ import { listId, TestTree } from './test-tree';
 import { ROOT_ID, type TreeNode } from './types';
 import {
   blockEnd,
+  draggedRows,
   FIRST_GUESS,
   flatRows,
   rowAt,
   RowHeights,
   rowsBetween,
   rowStarts,
+  treeRowHeights,
   virtualItems,
   type EntryRow,
   type FlatRow,
@@ -61,6 +63,25 @@ describe('the rows of the virtual tree', () => {
       'w2',
       undefined,
     ]);
+  });
+
+  it('marks the last row of each window’s block, for the gap below it', () => {
+    const tree = sample();
+    const rows = entries(flatRows(tree.nodes, [{ ids: top(tree) }], all, open));
+    expect(rows.filter((row) => row.windowEnd).map((row) => row.id)).toEqual(['t2', 'w2']);
+    // Before a list's head and at the very end, too; never outside a window.
+    const listed = entries(
+      flatRows(
+        tree.nodes,
+        [
+          { listId: listId('main'), ids: ['w1', 'n1'] },
+          { listId: listId('other'), ids: ['w2'] },
+        ],
+        all,
+        () => false,
+      ),
+    );
+    expect(listed.filter((row) => row.windowEnd).map((row) => row.id)).toEqual(['w1', 'w2']);
   });
 
   it('knows each row’s place among its siblings, for screen readers and tree lines', () => {
@@ -121,29 +142,65 @@ describe('heights and what is drawn', () => {
     posinset: 1,
     setsize: 1,
     windowId: undefined,
+    windowEnd: false,
   }));
+  /** Heights by class: the kind, and whether the gap below a window goes under the row. */
+  const simple = () =>
+    new RowHeights<FlatRow>(
+      (row) => row.kind,
+      () => 20,
+    );
 
   it('a row not measured counts as the first measured of its kind, which then stays', () => {
-    const heights = new RowHeights();
+    const heights = treeRowHeights();
     expect(heights.of(rows[1]!)).toBe(FIRST_GUESS.child);
-    expect(heights.set('r1', 'child', 25)).toBe(true);
-    expect(heights.set('r1', 'child', 25)).toBe(false);
-    expect(heights.set('r2', 'child', 60)).toBe(true);
+    expect(heights.set(rows[1]!, 25)).toBe(true);
+    expect(heights.set(rows[1]!, 25)).toBe(false);
+    expect(heights.set(rows[2]!, 60)).toBe(true);
     expect(heights.of(rows[4]!)).toBe(25);
     expect(heights.of(rows[2]!)).toBe(60);
-    expect(heights.set('r5', 'child', Number.NaN)).toBe(false);
-    expect(heights.set('r5', 'child', -1)).toBe(false);
+    expect(heights.set(rows[5]!, Number.NaN)).toBe(false);
+    expect(heights.set(rows[5]!, -1)).toBe(false);
+  });
+
+  it('the last row of a window’s block is a class of its own, a little taller', () => {
+    const heights = treeRowHeights();
+    const end: FlatRow = { ...(rows[1] as EntryRow), key: 'end', windowEnd: true };
+    expect(heights.of(end)).toBeGreaterThan(FIRST_GUESS.child);
+    heights.set(rows[1]!, 25);
+    // A row at a window's end does not set the estimate of the rows in between, nor they its.
+    expect(heights.of(end)).toBeGreaterThan(FIRST_GUESS.child);
+    heights.set({ ...end, key: 'end-measured' }, 27);
+    expect(heights.of(end)).toBe(27);
+    expect(heights.of(rows[4]!)).toBe(25);
+  });
+
+  it('after the width changed, forgets the heights of rows not drawn', () => {
+    const heights = simple();
+    // A note that wrapped, measured first: the estimate of its kind came from it.
+    heights.set(rows[2]!, 60);
+    heights.set(rows[1]!, 25);
+    expect(heights.of(rows[4]!)).toBe(60);
+    expect(heights.forgetExcept(new Set(['r1']))).toBe(true);
+    // The rows drawn keep their height and give their kind's estimate.
+    expect(heights.of(rows[1]!)).toBe(25);
+    expect(heights.of(rows[2]!)).toBe(25);
+    expect(heights.of(rows[4]!)).toBe(25);
+    // Nothing drawn of a kind: the first guess, until one is measured again.
+    expect(heights.of(rows[0]!)).toBe(20);
+    expect(heights.forgetExcept(new Set(['r1']))).toBe(true);
+    expect(simple().forgetExcept(new Set())).toBe(false);
   });
 
   it('a hidden row (height 0) does not set the estimate for its kind', () => {
-    const heights = new RowHeights();
-    heights.set('r1', 'child', 0);
+    const heights = treeRowHeights();
+    heights.set(rows[1]!, 0);
     expect(heights.of(rows[4]!)).toBe(FIRST_GUESS.child);
   });
 
   it('finds the rows between two heights', () => {
-    const heights = new RowHeights();
-    for (const row of rows) heights.set(row.key, row.kind as 'child', 10);
+    const heights = simple();
+    for (const row of rows) heights.set(row, 10);
     const starts = rowStarts(rows, heights);
     expect([...starts]).toEqual([0, 10, 20, 30, 40, 50, 60]);
     expect(rowAt(starts, -5)).toBe(0);
@@ -189,5 +246,12 @@ describe('heights and what is drawn', () => {
     expect(blockEnd(withHead, 0)).toBe(1);
     expect(blockEnd(withHead, 2)).toBe(2);
     expect(blockEnd(withHead, 9)).toBe(9);
+  });
+
+  it('dims a dragged entry with everything inside it', () => {
+    expect([...draggedRows(rows, [0])].sort()).toEqual([0, 1, 2]);
+    expect([...draggedRows(rows, [4, 3, -1, 99])].sort()).toEqual([3, 4, 5]);
+    expect([...draggedRows(rows, [1])]).toEqual([1]);
+    expect(draggedRows(rows, []).size).toBe(0);
   });
 });

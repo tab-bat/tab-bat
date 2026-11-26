@@ -622,7 +622,7 @@ export default defineMessages({
       skipOffscreen:
         'A large tree changes and searches faster. Dragging the scrollbar can lag behind the mouse, the more the faster you drag.',
       virtualTree:
-        'Only the rows near the view are in the page, so a very large tree opens at once. Not finished: a dragged entry dims only its own row, and the archive is still drawn whole.',
+        'Only the rows near the view are in the page, also in the archive and the other devices’ trees, so a very large tree opens at once. While scrolling fast, rows may show a moment later.',
     } as Record<LabId, string>,
   },
   de: {
@@ -1243,7 +1243,7 @@ export default defineMessages({
       skipOffscreen:
         'Ein großer Baum ändert sich und sucht schneller. Der Scrollbalken kann beim Ziehen hinter der Maus zurückbleiben, je schneller, desto mehr.',
       virtualTree:
-        'Nur die Zeilen nahe der Ansicht sind in der Seite, so öffnet sich auch ein sehr großer Baum sofort. Noch nicht fertig: Ein gezogener Eintrag wird nur in seiner eigenen Zeile blass, und das Archiv wird noch ganz gezeichnet.',
+        'Nur die Zeilen nahe der Ansicht sind in der Seite, auch im Archiv und in den Bäumen der anderen Geräte, so öffnet sich auch ein sehr großer Baum sofort. Beim schnellen Scrollen können Zeilen einen Moment später erscheinen.',
     },
   },
 });
