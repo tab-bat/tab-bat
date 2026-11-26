@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isSnapshotFile, parseAs } from '../guards';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb } from '../lists/record-store';
@@ -10,7 +10,7 @@ import { loadListKey, saveListKey } from '../sync/keystore';
 import { lockedListsSetting } from '../settings';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type ListId } from '../tree/types';
+import { ROOT_ID, type ListId, type TabNode } from '../tree/types';
 import { createListSync, type ListPlace } from './list-sync';
 import { listId, deviceId, placeId } from '../tree/test-tree';
 
@@ -515,5 +515,82 @@ describe('a list whose id is no list id', () => {
     expect([...a.store.files.keys()].some((path) => /private|\.\./.test(path))).toBe(false);
     expect((await a.sent()).length).toBeGreaterThan(0);
     expect(a.lists().map((l) => l.id)).toEqual(expect.arrayContaining(['private', '../outside']));
+  });
+});
+
+describe("a list's record is stored only when the round changed it", () => {
+  /** Counts the writes into the database of the lists' records. */
+  function countWrites() {
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    return {
+      count: () =>
+        put.mock.contexts.filter((store) => (store as IDBObjectStore).name === 'records').length,
+      reset: () => put.mockClear(),
+      [Symbol.dispose]: () => put.mockRestore(),
+    };
+  }
+
+  it('a round with nothing to do stores nothing; one with a change stores it before it goes out', async () => {
+    await recordDb().forget(LIST);
+    const a = setup();
+    using writes = countWrites();
+    // The first rounds send the list and its snapshot.
+    await a.sync.round([a.place], undefined, device);
+    await a.sync.round([a.place], undefined, device);
+    expect(writes.count()).toBeGreaterThan(0);
+
+    writes.reset();
+    await a.sync.round([a.place], undefined, device);
+    await a.sync.round([a.place], undefined, device);
+    expect(writes.count()).toBe(0);
+
+    // A rename here: sealed into the record's packs, and the record stored, before the pack
+    // goes out (a stop in between sends it next time).
+    const packsStored: number[] = [];
+    const append = a.place.log.append;
+    a.place.log.append = async (...args) => {
+      packsStored.push((await recordDb().load(LIST))?.packs.length ?? 0);
+      return append(...args);
+    };
+    a.tree.update<TabNode>('t', { title: 'Hotel by the sea' });
+    writes.reset();
+    await a.sync.round([a.place], undefined, device);
+    expect(packsStored).toEqual([1]);
+    expect((await a.sent()).some((e) => e.fields?.['title'] === 'Hotel by the sea')).toBe(true);
+    // Before the pack goes out, and once it is there; nothing more.
+    expect(writes.count()).toBe(2);
+    expect((await recordDb().load(LIST))?.packs).toEqual([]);
+
+    // The next round reads its own pack in the place (its cursor moves: one write), and the
+    // one after that has nothing to do again.
+    writes.reset();
+    await a.sync.round([a.place], undefined, device);
+    expect(writes.count()).toBe(1);
+    writes.reset();
+    await a.sync.round([a.place], undefined, device);
+    expect(writes.count()).toBe(0);
+  });
+
+  it('a round that only reads stores what it read', async () => {
+    await recordDb().forget(LIST);
+    const a = setup();
+    await a.sync.round([a.place], undefined, device);
+    await a.sync.round([a.place], undefined, device);
+    const before = (await recordDb().load(LIST))?.cursors;
+    // Another device's change in the place.
+    const hlc = `${String(Date.now()).padStart(13, '0')}:0000:other`;
+    a.store.files.set(
+      `lists/${LIST}/events/other/${String(1).padStart(10, '0')}.json`,
+      await sealText(
+        undefined,
+        JSON.stringify([{ node: 't', hlc, fields: { title: 'From elsewhere' } }]),
+      ),
+    );
+    using writes = countWrites();
+    await a.sync.round([a.place], undefined, device);
+    const tab = a.tree.get('t');
+    expect(tab?.type === 'tab' && tab.title).toBe('From elsewhere');
+    expect(writes.count()).toBe(1);
+    expect((await recordDb().load(LIST))?.cursors).not.toEqual(before);
   });
 });

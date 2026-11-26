@@ -14,6 +14,7 @@ import {
   materialize,
   project,
   projections,
+  sameProjection,
   stateEvents,
   type Projection,
   type RoomEvent,
@@ -98,6 +99,24 @@ export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
 }
 
 /**
+ * How often a record's `state` or `known` changed in place, per record. These two hold every
+ * entry of the list (megabytes for a large one): telling whether a record must be stored
+ * again by comparing them would cost as much as storing it. Every change of them in place
+ * goes through `changedInPlace`; one that replaces them gives a new `Map`, seen by itself.
+ */
+const inPlace = new WeakMap<ListRecord, number>();
+
+/** Notes that the record's `state` or `known` changed in place. */
+export function changedInPlace(record: ListRecord): void {
+  inPlace.set(record, (inPlace.get(record) ?? 0) + 1);
+}
+
+/** How often the record's `state` or `known` changed in place (see `changedInPlace`). */
+export function changesInPlace(record: ListRecord): number {
+  return inPlace.get(record) ?? 0;
+}
+
+/**
  * A place's id: the storage location it is (`local`, `webdav`) or the server. It keys a
  * record's cursors and what was sent; made only by `placeIdOf`, from the places set up here.
  */
@@ -162,7 +181,9 @@ function takeIn(record: ListRecord, events: RoomEvent[], clock: Clock): boolean 
     else fit.push(event);
   }
   for (const event of fit) clock.see(event.hlc);
-  return applyEvents(record.state, fit);
+  const changed = applyEvents(record.state, fit);
+  if (changed) changedInPlace(record);
+  return changed;
 }
 
 function hold(record: ListRecord, event: RoomEvent): void {
@@ -184,7 +205,7 @@ function release(record: ListRecord, clock: Clock): boolean {
   if (rest.length > 0) record.ahead = rest;
   else delete record.ahead;
   for (const event of due) clock.see(event.hlc);
-  applyEvents(record.state, due);
+  if (applyEvents(record.state, due)) changedInPlace(record);
   return true;
 }
 
@@ -498,10 +519,17 @@ export function exchange(
     for (const id of record.pending) {
       const node = view.get(id);
       const parent = node?.parentId ? view.get(node.parentId) : undefined;
-      if (node) record.known.set(id, project(node, parent?.children ?? []));
+      if (!node) continue;
+      const projected = project(node, parent?.children ?? []);
+      // Most rounds find it as it was: then the record has nothing new to store.
+      if (!sameProjection(record.known.get(id), projected)) changedInPlace(record);
+      record.known.set(id, projected);
     }
     const events = diffEvents(view, record.known, clock);
-    if (events.length > 0) applyEvents(record.state, events);
+    if (events.length > 0) {
+      applyEvents(record.state, events);
+      changedInPlace(record);
+    }
     return events;
   };
   // What changed here since the last exchange goes into the state first, so that a field
@@ -538,11 +566,13 @@ export function exchange(
     // the entry stays, and goes out again as new here (it was taken as agreed while it waited).
     if (tree.descendantsOf(id).some((below) => !waiting.has(below.id))) {
       record.known.delete(id);
+      changedInPlace(record);
       return false;
     }
     // Gone here too, as elsewhere. Nothing goes out for it: a deletion stamped now would win
     // over a change made elsewhere after the deletion it follows.
     for (const gone of [node, ...tree.descendantsOf(id)]) record.known.delete(gone.id);
+    changedInPlace(record);
     tree.remove(id);
     return false;
   });

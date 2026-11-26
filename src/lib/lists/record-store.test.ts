@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore } from './event-log';
 import { keptRecords, recordDb, type RecordDb } from './record-store';
 import {
+  changedInPlace,
   clockFor,
   exchange,
   newListRecord,
@@ -146,6 +147,76 @@ describe('the records with their copies in memory', () => {
     taken.seq = 9;
     await records.edit(listId('y'), (now) => (now === taken ? taken : undefined));
     expect(await records.load(listId('y'))).toBeUndefined();
+  });
+
+  it('an edit that leaves a record as it was stored writes nothing; any change is written', async () => {
+    let saves = 0;
+    const inner = recordDb(`unchanged-${Math.random()}`);
+    const records = keptRecords({
+      ...inner,
+      save: (record) => {
+        saves += 1;
+        return inner.save(record);
+      },
+    });
+    const id = listId('u');
+    const taken = await records.take(id, async () => newListRecord(id, deviceId('m')));
+    const store = () => records.edit(id, (now) => (now === taken ? taken : undefined));
+    // Made, not stored yet: written.
+    await store();
+    expect(saves).toBe(1);
+    await store();
+    expect(saves).toBe(1);
+    // A number, a pack, an entry of the state changed in place: each written once.
+    taken.seq = 3;
+    await store();
+    await store();
+    expect(saves).toBe(2);
+    taken.packs.push({ seq: 3, data: 'x' });
+    await store();
+    expect(saves).toBe(3);
+    taken.state.set('n', { fields: {} });
+    changedInPlace(taken);
+    await store();
+    await store();
+    expect(saves).toBe(4);
+    taken.known = new Map();
+    await store();
+    expect(saves).toBe(5);
+    expect((await inner.load(id))?.state.has('n')).toBe(true);
+  });
+
+  it('a write that fails is tried again by the next edit; a record taken again is as stored', async () => {
+    const inner = recordDb(`failing-${Math.random()}`);
+    let fail = false;
+    let saves = 0;
+    const records = keptRecords({
+      ...inner,
+      save: (record) => {
+        saves += 1;
+        return fail ? Promise.reject(new Error('full')) : inner.save(record);
+      },
+    });
+    const id = listId('f');
+    const taken = await records.take(id, async () => newListRecord(id, deviceId('m')));
+    const store = () => records.edit(id, (now) => (now === taken ? taken : undefined));
+    await store();
+    taken.seq = 1;
+    fail = true;
+    await expect(store()).rejects.toThrow('full');
+    fail = false;
+    await store();
+    expect(saves).toBe(3);
+    expect((await inner.load(id))?.seq).toBe(1);
+    // Let go of and taken again from the database: as stored, nothing to write.
+    records.drop(id);
+    const again = await records.take(id, async () => newListRecord(id, deviceId('m')));
+    expect(again).not.toBe(taken);
+    await records.edit(id, (now) => now);
+    expect(saves).toBe(3);
+    // An edit that gives a new object writes it.
+    await records.edit(id, (now) => now && { ...now });
+    expect(saves).toBe(4);
   });
 
   it('edits run one after the other, each on the record as the one before left it', async () => {

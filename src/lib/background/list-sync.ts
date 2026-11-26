@@ -266,8 +266,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * Stores what a round did to a list's record, as long as it is still the record held for
    * the list: forgotten meanwhile (the list left), it stays forgotten.
    */
-  function store(worked: ListRecord, as: ListRecord = worked): Promise<unknown> {
-    return records.edit(worked.listId, (now) => (now === worked ? as : undefined));
+  function store(worked: ListRecord): Promise<unknown> {
+    return records.edit(worked.listId, (now) => (now === worked ? worked : undefined));
   }
 
   /**
@@ -896,8 +896,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
         if (active) {
           passive.delete(list.id);
-          // As read, before it meets the tree: kept if the tree cannot be saved.
-          const unexchanged = structuredClone(current);
           const { value: result, saved } = await deps.inQueueSaved((tree) =>
             stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
           );
@@ -913,12 +911,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             deps.log('list-foreign-skipped', { list: list.id.slice(0, 8), count: foreign });
           }
           if (!saved) {
-            // The tree is not in the database: the record stays as it was before the exchange
-            // (to be taken into the tree again), and nothing goes out. Stored with the new
-            // `known`, a stop now would leave the old tree beside it, and the next round would
-            // send what came from elsewhere as deleted here.
-            unexchanged.fresh = true;
-            await store(current, unexchanged);
+            // The tree is not in the database: the record goes back to the one stored before
+            // this round, and nothing goes out. Stored with the new `known`, a stop now would
+            // leave the old tree beside it, and the next round would send what came from
+            // elsewhere as deleted here. The round stores the record first after the exchange
+            // (before it only when emptying a place, before reading), so the stored one is from
+            // before it; what was read since is read again, as after a stop. It is taken into
+            // the tree again (`fresh`). Read back, not copied up front: a copy of a large list
+            // in every round would cost more than the whole round.
+            records.drop(list.id);
+            await records.edit(list.id, (now) =>
+              now && !now.fresh ? { ...now, fresh: true } : undefined,
+            );
             deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
             continue;
           }

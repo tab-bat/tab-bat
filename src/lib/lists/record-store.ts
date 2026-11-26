@@ -9,10 +9,14 @@
  * that moment (`edit`), and forgotten in one place for every copy (`forget`). So a record
  * forgotten while a round awaited (the list left this device) does not come back from the
  * round's copy, in memory or in the database.
+ *
+ * An edit that leaves a record as it was last stored writes nothing: a round with nothing to
+ * do stores nothing. Whether it changed is told without comparing its entries (see
+ * `signature`), so that the check costs next to nothing also for a list of thousands.
  */
 import { openDB, type IDBPDatabase } from 'idb';
 import type { ListId } from '../tree/types';
-import type { ListRecord } from './replica';
+import { changesInPlace, type ListRecord } from './replica';
 
 const DB = 'tab-bat-lists';
 const STORE = 'records';
@@ -50,6 +54,55 @@ export interface RecordStore {
   ids(): Promise<ListId[]>;
 }
 
+/**
+ * What tells whether a record changed since it was stored. Its `state` and `known` (every
+ * entry: megabytes for a large list) by their `Map` and how often they changed in place;
+ * its packs (sealed, never changed once made) by the objects; the rest, small (numbers,
+ * cursors, held events), by its text.
+ */
+interface Signature {
+  state: ListRecord['state'];
+  known: ListRecord['known'];
+  inPlace: number;
+  packs: readonly ListRecord['packs'][number][];
+  rest: string;
+}
+
+function signature(record: ListRecord): Signature {
+  const { state, known, packs, ...rest } = record;
+  return {
+    state,
+    known,
+    inPlace: changesInPlace(record),
+    packs: [...packs],
+    rest: JSON.stringify(rest),
+  };
+}
+
+function sameSignature(a: Signature, b: Signature): boolean {
+  return (
+    a.state === b.state &&
+    a.known === b.known &&
+    a.inPlace === b.inPlace &&
+    a.rest === b.rest &&
+    a.packs.length === b.packs.length &&
+    a.packs.every((pack, i) => pack === b.packs[i])
+  );
+}
+
+/**
+ * For tests: called instead of writing when an edit leaves a record as it was stored, with
+ * the database, to check that the stored record really is the same.
+ */
+let unchangedCheck: ((record: ListRecord, database: RecordDb) => Promise<void>) | undefined;
+
+/** Sets the check for edits that write nothing (tests only). */
+export function checkUnchanged(
+  check: ((record: ListRecord, database: RecordDb) => Promise<void>) | undefined,
+): void {
+  unchangedCheck = check;
+}
+
 const opened = new Map<string, Promise<IDBPDatabase>>();
 function db(name: string): Promise<IDBPDatabase> {
   let database = opened.get(name);
@@ -85,6 +138,13 @@ export function recordDb(namespace = ''): RecordDb {
  */
 export function keptRecords(database: RecordDb): RecordStore {
   const memory = new Map<ListId, ListRecord>();
+  /**
+   * Per list, the record object that is as stored, with its signature from then: taken from
+   * the database, or written to it. Only that object, unchanged since, is left unwritten.
+   */
+  const stored = new Map<ListId, { record: ListRecord; signature: Signature }>();
+  const asStored = (record: ListRecord) =>
+    stored.set(record.listId, { record, signature: signature(record) });
   /** How often each record was forgotten: a take that spans a forget holds nothing. */
   const forgotten = new Map<ListId, number>();
   /** The writes to the database, one after the other: an edit never meets a half-done one. */
@@ -101,26 +161,44 @@ export function keptRecords(database: RecordDb): RecordStore {
       const held = memory.get(listId);
       if (held) return held;
       const times = forgotten.get(listId) ?? 0;
-      const found = (await database.load(listId)) ?? (await make());
+      const loaded = await database.load(listId);
+      const found = loaded ?? (await make());
       const now = memory.get(listId);
       if (now) return now;
-      if ((forgotten.get(listId) ?? 0) === times) memory.set(listId, found);
+      if ((forgotten.get(listId) ?? 0) === times) {
+        memory.set(listId, found);
+        if (loaded) asStored(loaded);
+      }
       return found;
     },
     edit: (listId, change) =>
       inTurn(async () => {
-        const now = memory.get(listId) ?? (await database.load(listId));
+        const held = memory.get(listId);
+        const now = held ?? (await database.load(listId));
+        if (!held && now) asStored(now);
         const next = change(now);
         if (next === undefined) return now;
         memory.set(listId, next);
+        // Taken before the write: a change made while it is written is not taken as stored.
+        const mark = signature(next);
+        const last = stored.get(listId);
+        if (last?.record === next && sameSignature(last.signature, mark)) {
+          await unchangedCheck?.(next, database);
+          return next;
+        }
+        // Not as stored until the write succeeded: a failed one is tried again next time.
+        stored.delete(listId);
         await database.save(next);
+        stored.set(listId, { record: next, signature: mark });
         return next;
       }),
     drop: (listId) => {
       memory.delete(listId);
+      stored.delete(listId);
     },
     forget: (listId) => {
       memory.delete(listId);
+      stored.delete(listId);
       forgotten.set(listId, (forgotten.get(listId) ?? 0) + 1);
       return inTurn(() => database.forget(listId));
     },
