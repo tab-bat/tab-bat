@@ -222,9 +222,23 @@ export function putBack(
   }
 }
 
+/**
+ * What may be stored of a tree's changes (`changes`), and what the filter holds once they
+ * are (`held`): its memory moves only with `stored`, after the write went through.
+ */
+export interface StorableChanges {
+  readonly changes: TreeChanges;
+  readonly held: ReadonlySet<NodeId>;
+}
+
 export class PrivateFilter {
-  /** Nodes kept out of the database, so that they are stored whole once they come out. */
-  private readonly held = new Set<NodeId>();
+  /**
+   * Nodes kept out of the database, so that they are stored whole once they come out. As
+   * the database has it: changed only once a write went through (`stored`), so that a write
+   * that failed is worked out the same way again when it is tried again (with everything
+   * below an entry that moved in or out, also what did not change itself).
+   */
+  private held = new Set<NodeId>();
   /** Counts the changes that touched the never-stored lists (see `version`). */
   private touched = 0;
   /** The never-stored lists' entries on the top level, as the root had them last. */
@@ -266,9 +280,13 @@ export class PrivateFilter {
     return touches;
   }
 
-  /** The changes as they may be stored. */
-  storable(tree: Tree, changes: TreeChanges): TreeChanges {
+  /**
+   * The changes as they may be stored, and what is held once they are. Changes nothing of
+   * what the filter holds: `stored` does, after the write.
+   */
+  storable(tree: Tree, changes: TreeChanges): StorableChanges {
     if (this.touches(tree, changes)) this.touched++;
+    const held = new Set(this.held);
     const upserts = new Map<NodeId, TreeNode>();
     const deletes = new Set(changes.deletes);
     const add = (node: TreeNode) => {
@@ -285,37 +303,60 @@ export class PrivateFilter {
       if (node.id !== ROOT_ID && this.isHeld(tree, node.id)) {
         // Gone private just now: everything below it leaves the database too, also what
         // did not change itself (the tabs of an open window of a deleted private list).
-        if (!this.held.has(node.id)) {
+        if (!held.has(node.id)) {
           for (const below of tree.descendantsOf(node.id)) {
-            this.held.add(below.id);
+            held.add(below.id);
             upserts.delete(below.id);
             deletes.add(below.id);
           }
         }
-        this.held.add(node.id);
+        held.add(node.id);
         upserts.delete(node.id);
         deletes.add(node.id);
         continue;
       }
       add(node);
-      if (this.held.delete(node.id)) {
+      if (held.delete(node.id)) {
         // Out of the private list: everything below it was never stored.
         for (const below of tree.descendantsOf(node.id)) {
-          this.held.delete(below.id);
+          held.delete(below.id);
           if (!upserts.has(below.id)) add(below);
         }
       }
     }
-    for (const id of changes.deletes) this.held.delete(id);
+    for (const id of changes.deletes) held.delete(id);
     // A node below one that went private: its own change goes nowhere either.
     for (const id of [...upserts.keys()]) {
       if (id !== ROOT_ID && this.isHeld(tree, id)) {
         upserts.delete(id);
         deletes.add(id);
-        this.held.add(id);
+        held.add(id);
       }
     }
-    return { ...changes, upserts: [...upserts.values()], deletes: [...deletes] };
+    // An entry on the top level gone in or come out: the root as stored names it, or no
+    // longer, also when the root's own children did not change.
+    const root = tree.get(ROOT_ID);
+    if (
+      root &&
+      !upserts.has(ROOT_ID) &&
+      root.children.some((id) => held.has(id) !== this.held.has(id))
+    ) {
+      add(root);
+    }
+    return {
+      changes: { ...changes, upserts: [...upserts.values()], deletes: [...deletes] },
+      held,
+    };
+  }
+
+  /** Whether `storable`'s changes take entries out of the database into the held lists. */
+  letsGo(written: StorableChanges): boolean {
+    return [...written.held].some((id) => !this.held.has(id));
+  }
+
+  /** `storable`'s changes are in the database: what they leave out is held from now on. */
+  stored(written: StorableChanges): void {
+    this.held = new Set(written.held);
   }
 
   /** The nodes of the never-stored lists, to keep them in the session's memory. */

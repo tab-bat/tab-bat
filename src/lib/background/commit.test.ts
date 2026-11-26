@@ -143,6 +143,10 @@ async function setup({
     stored,
     backups,
     notices,
+    /** The next `n` saves fail. */
+    failSaves: (n: number) => {
+      savesToFail = n;
+    },
   };
 }
 
@@ -246,7 +250,8 @@ describe('Commit: the private list never in the database', () => {
   });
 
   it('a failed write into the session is said once and done again with the next save', async () => {
-    const { sync, run, session, notices, logged } = await setup({ failSessions: 1 });
+    // Twice: a private window that opens is written there before the database and after.
+    const { sync, run, session, notices, logged } = await setup({ failSessions: 2 });
     await run(() => {
       sync.syncWindow(window(2, [20], true));
     });
@@ -618,6 +623,60 @@ function savedTab(id: string): Omit<TabNode, 'parentId' | 'children'> {
     active: false,
   };
 }
+
+describe('Commit: a save that fails while an entry crosses into or out of the private windows', () => {
+  /**
+   * A saved window "w" in `from` with a tab below it that does not change itself, and a
+   * window "m" in the main list, all saved. Then the confirmed move takes "w" into `to`, and
+   * that save fails once; the next change's save goes through.
+   */
+  async function crossing(from: ListId, to: ListId) {
+    const t = await setup();
+    await t.run(() => {
+      t.sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: from, name: 'w' },
+        ROOT_ID,
+      );
+      t.sync.tree.insert(savedTab('wt'), 'w');
+      t.sync.tree.insert(
+        { id: 'm', type: 'window', chromeWindowId: null, createdAt: 0, listId: MAIN, name: 'm' },
+        ROOT_ID,
+      );
+    });
+    t.failSaves(1);
+    await t.run(() => {
+      t.commit.allowCrossing('confirmed-move');
+      t.sync.tree.update('w', { listId: to });
+    });
+    await t.run(() => {
+      t.sync.rename('m', 'm2');
+    });
+    return t;
+  }
+  const MAIN = listId('main');
+
+  it('out of them: the retry stores what is below the entry too', async () => {
+    const { stored, session, sync } = await crossing(PRIVATE_LIST, MAIN);
+    expect(sync.tree.get('w')?.listId).toBe(MAIN);
+    const nodes = await stored();
+    expect(nodes.get('w')?.children).toEqual(['wt']);
+    expect(nodes.get('wt')?.parentId).toBe('w');
+    expect(nodes.get(ROOT_ID)?.children).toContain('w');
+    // No longer kept in the session's memory: the database holds it now.
+    expect(session.at(-1)!.map((node) => node.id)).toEqual([]);
+  });
+
+  it('into them: the retry takes what is below the entry out of the database too', async () => {
+    const { stored, session, sync } = await crossing(MAIN, PRIVATE_LIST);
+    expect(sync.tree.get('w')?.listId).toBe(PRIVATE_LIST);
+    const nodes = await stored();
+    expect(nodes.has('w')).toBe(false);
+    expect(nodes.has('wt')).toBe(false);
+    expect(nodes.get(ROOT_ID)?.children).not.toContain('w');
+    expect(JSON.stringify([...nodes.values()])).not.toContain('example.com/wt');
+    expect(session.at(-1)!.map((node) => node.id)).toEqual(['w', 'wt']);
+  });
+});
 
 describe('Commit: saving fails', () => {
   it('keeps the changes, says so once, and writes them with the next change', async () => {

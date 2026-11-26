@@ -389,9 +389,22 @@ export class Commit {
     });
   }
 
-  /** The changes as they may be stored: nothing of the private list. */
-  storable(changes: TreeChanges): TreeChanges {
-    return this.privateFilter.storable(this.sync.tree, changes);
+  /**
+   * Writes the changes as they may be stored (nothing of the private list) with `write`; what
+   * the filter holds moves only once the write went through. A write that fails leaves it as
+   * the database has it: the changes, kept for the next write, are worked out the same way
+   * again then, with everything below an entry that moved into or out of the private list.
+   */
+  private async writeStorable(
+    changes: TreeChanges,
+    write: (storable: TreeChanges) => Promise<void>,
+  ): Promise<void> {
+    const storable = this.privateFilter.storable(this.sync.tree, changes);
+    // Into the private list: in the session's memory before the database lets go of it, so
+    // that a stop in between finds it in one of them (the database's copy wins at the start).
+    if (this.privateFilter.letsGo(storable)) await this.keepPrivateInSession();
+    await write(storable.changes);
+    this.privateFilter.stored(storable);
   }
 
   /** Nodes as backups, the sync and the diagnostics may see them: nothing private. */
@@ -416,7 +429,7 @@ export class Commit {
 
   private async saveChanges(changes: TreeChanges): Promise<void> {
     try {
-      await this.deps.store().save(this.storable(changes));
+      await this.writeStorable(changes, (storable) => this.deps.store().save(storable));
     } finally {
       // The private list does not wait for the database: it is never in it.
       await this.keepPrivateInSession();
@@ -484,7 +497,9 @@ export class Commit {
     this.guardCrossings(sync.tree, 'parked');
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     try {
-      await this.deps.store().saveWithParked(this.storable(changes), park, unpark);
+      await this.writeStorable(changes, (storable) =>
+        this.deps.store().saveWithParked(storable, park, unpark),
+      );
     } catch (error) {
       this.unsaved.keep(changes);
       revert();

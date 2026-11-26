@@ -14,7 +14,14 @@ import type { RoomEvent } from '../shared/crdt';
 import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
-import { ROOT_ID, type ListId, type TabNode, type TreeNode } from '../tree/types';
+import {
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+} from '../tree/types';
 import {
   countedPlace,
   countWrites,
@@ -423,6 +430,69 @@ describe('interrupted at every write: nothing is lost', () => {
       },
       // A stop right after the list's record was stored: the change never went out.
       { everyWrite: 'stop' },
+    );
+  });
+
+  it('the confirmed move of a saved window out of the private windows', async () => {
+    await runInterrupted(
+      {
+        lists: TWO_LISTS,
+        setup: async (w) => {
+          await shared(w);
+          await addWindow(w.a, 'p1', PRIVATE_LIST, 2);
+        },
+        run: async (w) => {
+          await w.a.commit.inQueue((tree) => {
+            w.a.commit.allowCrossing('confirmed-move');
+            tree.update('p1', { listId: HOME });
+          });
+          await w.a.round();
+        },
+      },
+      async (w) => {
+        await keptEverywhere(w, BASE);
+        // Where it came out, it is stored whole: also what below it did not change itself.
+        const stored = await storedIds(w.a);
+        const inTree = w.a.state.sync.tree.get('p1');
+        if (stored.has('p1') || inTree?.listId === HOME) {
+          await keptEverywhere(w, ['p1', 'p1-tab1', 'p1-tab2']);
+        }
+        expect(await sentDeleted(w, DEVICE_A.id)).toEqual([]);
+      },
+      // The save of the move failing: what was below the window was never written.
+      { everyWrite: 'fail' },
+    );
+  });
+
+  it('the confirmed move of a saved window into the private windows', async () => {
+    await runInterrupted(
+      {
+        lists: TWO_LISTS,
+        setup: async (w) => {
+          await shared(w);
+          await addWindow(w.a, 'p1', HOME, 2);
+        },
+        run: async (w) => {
+          await w.a.commit.inQueue((tree) => {
+            w.a.commit.allowCrossing('confirmed-move');
+            tree.update('p1', { listId: PRIVATE_LIST });
+          });
+          await w.a.commit.inQueue((tree) => tree.update<WindowNode>('h1', { name: 'renamed' }));
+        },
+      },
+      async (w) => {
+        // Gone into the private windows: nothing of it stays in the database.
+        const stored = await storedIds(w.a);
+        const inTree = w.a.state.sync.tree.get('p1');
+        const ids = ['p1', 'p1-tab1', 'p1-tab2'];
+        if (inTree?.listId === PRIVATE_LIST) {
+          expect(ids.filter((id) => stored.has(id))).toEqual([]);
+        } else {
+          expect(ids.filter((id) => !stored.has(id))).toEqual([]);
+        }
+      },
+      // The save of the move failing: the rows below the window stayed.
+      { everyWrite: 'fail' },
     );
   });
 

@@ -42,10 +42,17 @@ function setup() {
   return { tree, filter };
 }
 
+/** What the filter lets through of the tree's changes, written: its memory moves. */
+function written(filter: PrivateFilter, tree: Tree) {
+  const storable = filter.storable(tree, tree.takeChanges());
+  filter.stored(storable);
+  return storable.changes;
+}
+
 describe('the private list is never stored', () => {
   it('nothing of it goes into the database, not even as a child of the root', () => {
     const { tree, filter } = setup();
-    const stored = filter.storable(tree, tree.takeChanges());
+    const stored = written(filter, tree);
     const text = JSON.stringify(stored.upserts);
     expect(text).not.toContain('geheim.example');
     expect(stored.upserts.map((n) => n.id).sort()).toEqual(['n', 'nt', ROOT_ID].sort());
@@ -60,31 +67,65 @@ describe('the private list is never stored', () => {
   it('what is deleted is not held any longer', () => {
     const { tree, filter } = setup();
     const held = () => (filter as unknown as { held: Set<string> }).held;
-    filter.storable(tree, tree.takeChanges());
+    written(filter, tree);
     expect([...held()].sort()).toEqual(['p', 'pt', 'pt2']);
     tree.remove('p');
-    filter.storable(tree, tree.takeChanges());
+    written(filter, tree);
     expect(held().size).toBe(0);
   });
 
   it('an entry moved into it leaves the database; one moved out goes in whole', () => {
     const { tree, filter } = setup();
-    filter.storable(tree, tree.takeChanges());
+    written(filter, tree);
     tree.move('nt', 'p');
-    let stored = filter.storable(tree, tree.takeChanges());
+    let stored = written(filter, tree);
     expect(stored.deletes).toContain('nt');
     expect(stored.upserts.map((n) => n.id)).not.toContain('nt');
 
     tree.move('pt', 'n');
-    stored = filter.storable(tree, tree.takeChanges());
+    stored = written(filter, tree);
     expect(stored.upserts.map((n) => n.id)).toEqual(expect.arrayContaining(['pt', 'pt2']));
+  });
+
+  it('its memory moves only once a write went through: a failed one is worked out again', () => {
+    const { tree, filter } = setup();
+    written(filter, tree);
+    tree.update('p', { listId: listId('main') });
+    const changes = tree.takeChanges();
+    // The write of this fails: nothing moves.
+    const failed = filter.storable(tree, changes);
+    const again = filter.storable(tree, changes);
+    expect(again.changes.upserts.map((n) => n.id).sort()).toEqual(
+      failed.changes.upserts.map((n) => n.id).sort(),
+    );
+    expect(again.changes.upserts.map((n) => n.id)).toEqual(
+      expect.arrayContaining(['p', 'pt', 'pt2', ROOT_ID]),
+    );
+    filter.stored(again);
+    tree.update('p', { listId: PRIVATE_LIST });
+    const into = tree.takeChanges();
+    filter.storable(tree, into);
+    expect(filter.storable(tree, into).changes.deletes).toEqual(
+      expect.arrayContaining(['p', 'pt', 'pt2']),
+    );
+  });
+
+  it('an entry on the top level moved in or out writes the root as well', () => {
+    const { tree, filter } = setup();
+    written(filter, tree);
+    tree.update('n', { listId: PRIVATE_LIST });
+    let stored = written(filter, tree);
+    expect(stored.upserts.find((n) => n.id === ROOT_ID)?.children).toEqual([]);
+    tree.update('n', { listId: listId('main') });
+    stored = written(filter, tree);
+    expect(stored.upserts.find((n) => n.id === ROOT_ID)?.children).toEqual(['n']);
   });
 
   it('a change inside it goes nowhere', () => {
     const { tree, filter } = setup();
-    filter.storable(tree, tree.takeChanges());
+    written(filter, tree);
     tree.update('pt2', { collapsed: true });
-    const stored = filter.storable(tree, tree.takeChanges());
+    const stored = written(filter, tree);
     expect(stored.upserts).toEqual([]);
   });
 });
