@@ -65,8 +65,9 @@ describe('switching the page search off, with a storage location', () => {
       name: 'Tab-Bat',
       version: '1.0.0',
     });
-    vi.spyOn(fakeBrowser.extension, 'isAllowedIncognitoAccess').mockResolvedValue(false);
-    vi.spyOn(fakeBrowser.commands, 'getAll').mockResolvedValue([]);
+    vi.spyOn(fakeBrowser.extension, 'isAllowedIncognitoAccess').mockResolvedValue(false as never);
+    // The typing knows only the callback forms of these.
+    vi.spyOn(fakeBrowser.commands, 'getAll').mockResolvedValue([] as never);
     vi.spyOn(fakeBrowser.runtime, 'getPlatformInfo').mockResolvedValue({
       os: 'win',
       arch: 'x86-64',
