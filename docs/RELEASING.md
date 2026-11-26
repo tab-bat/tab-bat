@@ -19,7 +19,7 @@ npm run check:pitfalls # new PITFALLS lines name their test, and the files exist
 For larger changes, and always when browser events, the tracker or sync are involved:
 
 ```bash
-npm run test:browser   # builds Chrome, then runs tests/browser/*.test.mjs headless (about 4 minutes)
+npm run test:browser   # builds Chrome and Firefox, then runs tests/browser/*.test.mjs headless (about 4 minutes)
 ```
 
 When the server changed:

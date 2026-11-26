@@ -627,15 +627,21 @@ export class Session {
     this.page = undefined;
   }
 
+  /** A new tab with one of the extension's pages, loaded. */
+  async extensionPage(path) {
+    const page = await this.browser.newPage();
+    await page.goto(`${this.base}/${path}`);
+    return page;
+  }
+
   /**
    * An extension page to read and send from: the settings page, with a port like the tree
    * view's that collects what the background sends.
    */
   async control() {
     if (this.page && !this.page.isClosed()) return this.page;
-    const page = await this.browser.newPage();
+    const page = await this.extensionPage('options.html');
     page.on('pageerror', (error) => this.errors.push(`options: ${error.message}`));
-    await page.goto(`${this.base}/options.html`);
     await page.evaluate((name) => {
       window.__messages = [];
       const connect = () => {

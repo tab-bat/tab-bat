@@ -20,7 +20,7 @@
     "browsers:reset": "node -e \"for (const d of ['.chrome-profile', '.firefox-profile']) require('node:fs').rmSync(d, { recursive: true, force: true })\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:browser": "wxt build -b chrome && node --test --test-concurrency=1 \"tests/browser/*.test.mjs\"",
+    "test:browser": "wxt build -b chrome && wxt build -b firefox && node --test --test-concurrency=1 \"tests/browser/*.test.mjs\"",
     "coverage": "vitest run --coverage",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
