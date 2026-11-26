@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TestTree } from '@/lib/tree/test-tree';
 import type { FromViewMessage } from '@/lib/messages';
 import type { NodeId } from '@/lib/tree/types';
-import { handleTreeKey } from './keyboard';
+import { handleTreeKey, ownsKey, ownsPaste, routeKey } from './keyboard';
 import type { TreeClient } from './tree-client.svelte';
 
 /**
@@ -151,5 +151,67 @@ describe('handleTreeKey', () => {
     const leaf = stubClient({ focus: 'c' });
     handle(leaf, press('ArrowLeft'));
     expect(leaf.client.focusId).toBe('b');
+  });
+});
+
+describe('which keys the tree takes', () => {
+  /** An element inside the given kinds (`button`, `input`, `[role="menu"]`, …). */
+  const inside = (...kinds: string[]) => ({
+    closest: (selector: string) =>
+      selector.split(', ').some((kind) => kinds.includes(kind)) ? {} : null,
+  });
+  const row = inside('div');
+  const free = { quickListOpen: false, dialogOpen: false, contextMenuOpen: false };
+  const key = (k: string, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean } = {}) => ({
+    key: k,
+    ctrlKey: mods.ctrl ?? false,
+    metaKey: mods.meta ?? false,
+    shiftKey: mods.shift ?? false,
+  });
+
+  it('text fields, dialogs and the context menu keep their keys', () => {
+    expect(ownsKey(inside('input'), free)).toBe(true);
+    expect(ownsKey(inside('textarea'), free)).toBe(true);
+    expect(ownsKey(row, { ...free, dialogOpen: true })).toBe(true);
+    expect(ownsKey(row, { ...free, contextMenuOpen: true })).toBe(true);
+    expect(ownsKey(row, free)).toBe(false);
+    expect(ownsKey(null, free)).toBe(false);
+  });
+
+  it('a button, choice, link or menu with the focus gets Enter and Tab, not the tree', () => {
+    for (const kind of ['button', 'select', 'a', 'summary', '[role="menu"]']) {
+      expect(routeKey(key('Enter'), inside(kind), free)).toBe('none');
+      expect(routeKey(key('Tab'), inside(kind), free)).toBe('none');
+    }
+    expect(routeKey(key('Enter'), row, free)).toBe('tree');
+    expect(routeKey(key('Delete'), null, free)).toBe('tree');
+  });
+
+  it('undo and redo also on a button, but not while typing or in a dialog', () => {
+    expect(routeKey(key('z', { ctrl: true }), inside('button'), free)).toBe('undo');
+    expect(routeKey(key('Z', { meta: true }), row, free)).toBe('undo');
+    expect(routeKey(key('y', { ctrl: true }), row, free)).toBe('redo');
+    expect(routeKey(key('Z', { ctrl: true, shift: true }), row, free)).toBe('redo');
+    expect(routeKey(key('z', { ctrl: true }), inside('input'), free)).toBe('none');
+    expect(routeKey(key('y', { ctrl: true }), row, { ...free, dialogOpen: true })).toBe('none');
+    // Without Ctrl, z and y are the tree's.
+    expect(routeKey(key('z'), row, free)).toBe('tree');
+  });
+
+  it('Ctrl+F goes to the search from anywhere, unless the quick list is open', () => {
+    expect(routeKey(key('f', { ctrl: true }), inside('input'), free)).toBe('search');
+    expect(routeKey(key('F', { meta: true }), row, { ...free, dialogOpen: true })).toBe('search');
+    const quickList = { ...free, quickListOpen: true };
+    expect(routeKey(key('f', { ctrl: true }), row, quickList)).toBe('none');
+    expect(routeKey(key('Enter'), row, quickList)).toBe('none');
+  });
+
+  it('Ctrl+V belongs to a text field or a dialog, else to the list', () => {
+    expect(ownsPaste(inside('input'), false)).toBe(true);
+    expect(ownsPaste(row, true)).toBe(true);
+    expect(ownsPaste(row, false)).toBe(false);
+    expect(ownsPaste(null, false)).toBe(false);
+    // A button with the focus does not keep it: the list pastes below its row.
+    expect(ownsPaste(inside('button'), false)).toBe(false);
   });
 });

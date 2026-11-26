@@ -24,7 +24,7 @@
   import TreeItem from './TreeItem.svelte';
   import ListHead from './ListHead.svelte';
   import VirtualTree from './VirtualTree.svelte';
-  import { handleTreeKey } from './keyboard';
+  import { handleTreeKey, ownsPaste, routeKey } from './keyboard';
   import { TreeClient } from './tree-client.svelte';
 
   const version = browser.runtime.getManifest().version;
@@ -68,33 +68,29 @@
     shiftHeld = event.shiftKey;
   }
 
+  /** Whether a dialog is open: it handles its own keys. */
+  const dialogOpen = () => document.querySelector('dialog[open]') !== null;
+
   function onKeydown(event: KeyboardEvent) {
     trackShift(event);
     releaseScroll();
-    // The quick list handles its own keys.
-    if (client.quickListOpen) return;
-    const typing = (event.target as HTMLElement).closest('input, textarea');
-    const ctrl = event.ctrlKey || event.metaKey;
-    if (ctrl && event.key.toLowerCase() === 'f') {
+    // Which keys the tree takes, and which belong to what has them (see `routeKey`).
+    const route = routeKey(event, event.target as Element | null, {
+      quickListOpen: client.quickListOpen,
+      dialogOpen: dialogOpen(),
+      contextMenuOpen: client.contextMenu !== undefined,
+    });
+    if (route === 'search') {
       event.preventDefault();
       focusSearch();
-      return;
-    }
-    // Dialogs and the context menu handle their own keys.
-    if (typing || document.querySelector('dialog[open]') || client.contextMenu) return;
-    if (
-      ctrl &&
-      (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))
-    ) {
+    } else if (route === 'redo') {
       event.preventDefault();
       if (client.redoLabel) client.send({ type: 'redo' });
-    } else if (ctrl && event.key.toLowerCase() === 'z') {
+    } else if (route === 'undo') {
       event.preventDefault();
       if (client.undoLabel) client.send({ type: 'undo' });
     } else if (
-      // A button, choice or link outside the row's own name gets its keys itself:
-      // Enter on "⋯" opens the menu, not the row that had the focus before.
-      !(event.target as HTMLElement).closest('button, select, a, summary, [role="menu"]') &&
+      route === 'tree' &&
       handleTreeKey(client, event, { openHelp: () => help.open(), focusSearch })
     ) {
       event.preventDefault();
@@ -103,8 +99,7 @@
 
   /** Ctrl+V in the list (not in a text field): pastes Markdown or addresses below the row. */
   function onPaste(event: ClipboardEvent) {
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('input, textarea') || document.querySelector('dialog[open]')) return;
+    if (ownsPaste(event.target as Element | null, dialogOpen())) return;
     if (client.moveIds.length > 0) {
       // While moving: Ctrl+V puts the entries next to the focus, as Enter does.
       event.preventDefault();

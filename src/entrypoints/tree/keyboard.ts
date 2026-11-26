@@ -10,6 +10,59 @@ export interface KeyboardContext {
   focusSearch(): void;
 }
 
+/** The element a key or a paste went to (only `closest` is asked); null for none. */
+type KeyTarget = Pick<Element, 'closest'> | null;
+
+/** What is open over the tree right now, each with keys of its own. */
+export interface KeyOwners {
+  quickListOpen: boolean;
+  /** A dialog (`dialog[open]`). */
+  dialogOpen: boolean;
+  contextMenuOpen: boolean;
+}
+
+/** Where typing goes: these keep every key, Ctrl+V included. */
+const TEXT_FIELDS = 'input, textarea';
+/**
+ * A button, choice, link or menu outside the row's own name gets its keys itself: Enter on
+ * "⋯" opens the menu, not the row that had the focus before; Tab leaves the tree.
+ */
+const CONTROLS = 'button, select, a, summary, [role="menu"]';
+
+/**
+ * Whether a key belongs to its target or to what is open over the tree, not to the tree:
+ * typing in a text field, a dialog, the context menu.
+ */
+export function ownsKey(target: KeyTarget, owners: KeyOwners): boolean {
+  return Boolean(target?.closest(TEXT_FIELDS)) || owners.dialogOpen || owners.contextMenuOpen;
+}
+
+/**
+ * Where a key press goes: nowhere while the quick list is open (it handles its own keys);
+ * Ctrl+F to the search from anywhere; undo and redo unless the target owns the key
+ * (`ownsKey`); the tree's own shortcuts only when no control has the focus either.
+ */
+export function routeKey(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+  target: KeyTarget,
+  owners: KeyOwners,
+): 'none' | 'search' | 'undo' | 'redo' | 'tree' {
+  if (owners.quickListOpen) return 'none';
+  const ctrl = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (ctrl && key === 'f') return 'search';
+  if (ownsKey(target, owners)) return 'none';
+  if (ctrl && (key === 'y' || (event.shiftKey && key === 'z'))) return 'redo';
+  if (ctrl && key === 'z') return 'undo';
+  if (target?.closest(CONTROLS)) return 'none';
+  return 'tree';
+}
+
+/** Whether Ctrl+V belongs to its target or a dialog rather than to the list. */
+export function ownsPaste(target: KeyTarget, dialogOpen: boolean): boolean {
+  return Boolean(target?.closest(TEXT_FIELDS)) || dialogOpen;
+}
+
 /**
  * Handles a key press for the tree (see the shortcut list in lib/shortcuts.ts). Returns
  * true if the key was used, so that the caller can stop the browser's default action.
