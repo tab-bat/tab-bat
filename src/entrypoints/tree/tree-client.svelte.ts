@@ -1400,14 +1400,18 @@ export class TreeClient {
           openSidePanel(message.windowId, { toggle: false });
         }
         break;
-      case 'active-tab':
+      case 'active-tab': {
+        // The same tab again (the background woke up, often as this window comes to the
+        // front): following has shown it already; the list stays where it was scrolled to.
+        const again = message.nodeId === this.activeTabId;
         this.activeTabId = message.nodeId;
-        this.waitingActive = undefined;
-        if (message.reveal || (this.followActive && message.nodeId)) {
+        if (!again || message.reveal) this.waitingActive = undefined;
+        if (message.reveal || (this.followActive && message.nodeId && !again)) {
           // Following on its own is no jump to come back from.
           this.revealActive({ remember: Boolean(message.reveal), following: !message.reveal });
         }
         break;
+      }
       case 'diagnostics': {
         // A one-off value for the file name, not state.
         // eslint-disable-next-line svelte/prefer-svelte-reactivity

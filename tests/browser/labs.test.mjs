@@ -1,9 +1,11 @@
+/* global chrome -- code run in the extension pages */
 // Labs (experiments in the settings) and the tree view they change: the switches are stored
 // on this device and reset with "Reset settings"; "skip drawing windows out of view" puts
 // `content-visibility` on window blocks only while it is on; the virtual tree keeps only the
 // rows near the view in the page, while the keyboard, the search and the sticky head go on
 // working. Also: selecting the overview text in the toolbar does not scroll the list away
-// (Chrome scrolls while a text selection is near the edge), and the scrollbar still drags.
+// (Chrome scrolls while a text selection is near the edge), the scrollbar still drags, and a
+// double-click opens the entry under its first press when the list moved before the second.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -261,5 +263,63 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
     assert.ok((await tree.evaluate(() => window.scrollY)) > 1000, 'the scrollbar drags the list');
     await tree.close();
   }
+  await s.setStorage({ labs: {} });
+});
+
+// The list may move between the two presses of a double-click (the background woke up as
+// the window came to the front, and the list followed the active tab): the entry under the
+// first press opens, not the one that moved under the second.
+test('a double-click opens the entry of its first press', { timeout: 90000 }, async () => {
+  const nodes = await s.nodes();
+  const nodeOf = (id) => nodes.find((node) => node.id === id);
+  const opened = async () =>
+    (await s.windows()).flatMap((w) => w.tabs.map((tab) => tab.pendingUrl || tab.url));
+  for (const [labs, scrolled] of [
+    [{}, 3000],
+    [{ virtualTree: true }, 6000],
+  ]) {
+    await s.setStorage({ labs });
+    const tree = await openTree();
+    await tree.evaluate((y) => window.scrollTo(0, y), scrolled);
+    await sleep(300);
+    // A saved tab in the middle of the view.
+    const rows = await tree.$$eval('.tree .row[data-id]', (all) =>
+      all.map((row) => {
+        const rect = row.getBoundingClientRect();
+        return { id: row.dataset.id, x: rect.left + 60, y: rect.top + rect.height / 2 };
+      }),
+    );
+    const first = rows.find((row) => row.y > 300 && nodeOf(row.id)?.type === 'tab');
+    assert.ok(first, 'a tab row in view');
+    const rowAt = () =>
+      tree.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.closest('.row')?.dataset.id,
+        first,
+      );
+    assert.equal(await rowAt(), first.id);
+    await tree.mouse.move(first.x, first.y);
+    await tree.mouse.down({ clickCount: 1 });
+    await tree.mouse.up({ clickCount: 1 });
+    // The list moves by a few rows before the second press.
+    await tree.evaluate(() => window.scrollBy(0, 80));
+    await frame(tree);
+    const second = await rowAt();
+    assert.ok(second && second !== first.id, 'another row under the pointer now');
+    await tree.mouse.down({ clickCount: 2 });
+    await tree.mouse.up({ clickCount: 2 });
+
+    const url = nodeOf(first.id).url;
+    await until(async () => (await opened()).includes(url), { timeout: 10000 });
+    assert.ok(!(await opened()).includes(nodeOf(second)?.url), 'not the row of the second press');
+    await tree.close();
+    await s.run(async (address) => {
+      for (const w of await chrome.windows.getAll({ populate: true })) {
+        if (w.tabs.some((tab) => (tab.pendingUrl || tab.url) === address)) {
+          await chrome.windows.remove(w.id);
+        }
+      }
+    }, url);
+  }
+  assert.deepEqual(s.errors, []);
   await s.setStorage({ labs: {} });
 });
