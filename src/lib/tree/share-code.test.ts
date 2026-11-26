@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeShareCode, encodeShareCode, isShareCode, toItems } from './share-code';
 import type { PastedItem } from './markdown';
+import { LONG_TEST_MS } from '../test/large';
 import { Tree } from './tree';
 import { ROOT_ID } from './types';
 
@@ -89,7 +90,8 @@ describe('share codes only with addresses Tab-Bat opens by itself', () => {
 });
 
 describe('a code that unpacks to far more than it is', () => {
-  it('is taken as damaged', async () => {
+  // Megabytes through the streams of the platform: many seconds on a busy machine.
+  it('is taken as damaged', { timeout: LONG_TEST_MS }, async () => {
     const { gzipText, toBase64 } = await import('../sync/format');
     const huge = JSON.stringify({
       v: 1,

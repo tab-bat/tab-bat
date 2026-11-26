@@ -13,6 +13,10 @@ export default defineConfig({
   test: {
     // WXT's fake browser first: modules read the global `browser` when they load.
     setupFiles: ['virtual:wxt-setup', 'src/test/setup.ts'],
+    // Six times Vitest's default: a test that takes a second alone is not stopped when the
+    // machine is busy (several runs at once, coverage on CI), and one that hangs still ends.
+    // Tests that measure time or play long runs set their own (src/lib/test/large.ts).
+    testTimeout: 30_000,
     projects: [
       {
         extends: true,

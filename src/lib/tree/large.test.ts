@@ -2,12 +2,15 @@
  * What the tree view does on every key and every change, with a tree of real size
  * (450 windows, 11,250 tabs): each step stays in a time budget (`src/lib/test/large.ts`).
  */
-import { describe, expect, it } from 'vitest';
-import { largeTree, withinBudget } from '../test/large';
+import { describe, expect, it, vi } from 'vitest';
+import { largeTree, LONG_TEST_MS, withinBudget } from '../test/large';
 import { filterTree, lowerPageTexts } from './filter';
 import { remoteHits, searchWords } from './remote-search';
 import { visibleOrder } from './selection';
 import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from './types';
+
+// Only a budget fails these tests, not the test timeout (see `test/large.ts`).
+vi.setConfig({ testTimeout: LONG_TEST_MS });
 
 /** Several times what a step takes today, also with coverage. */
 const BUDGET_MS = 400;

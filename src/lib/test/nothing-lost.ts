@@ -40,7 +40,7 @@ import { isOpen, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tre
 export const LONG = process.env.NOTHING_LOST === 'long';
 
 /** How long one seed may take, as the test's timeout. */
-export const TIMEOUT = LONG ? 300_000 : 30_000;
+export const TIMEOUT = LONG ? 300_000 : 120_000;
 
 /** The seeds of a test: the given ones, and in the long run many more. */
 export function seeds(fast: readonly number[], long = 60): number[] {
