@@ -6,12 +6,14 @@
  *   tab-bat-server delete-device <id>    a device's note and its backups
  *   tab-bat-server compact               gives the space of deleted data back to the disk
  *   tab-bat-server backup <file>         a copy of the data to a new file, while it runs
+ *   tab-bat-server restore <file>        a backup in the place of the data, server stopped
  *
- * Deleting asks first; `--yes` skips the question. The data file is DATA, as for the server.
+ * Deleting and restoring ask first; `--yes` skips the question. The data file is DATA, as for the server.
  */
 import { existsSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { deleteDevice, deleteList, stats } from './admin.ts';
+import { restore, RestoreError } from './restore.ts';
 import { Store, StoreError } from './store.ts';
 
 const args = process.argv.slice(2).filter((arg) => arg !== '--yes');
@@ -39,13 +41,37 @@ function usage(): never {
   delete-device <id>    Delete a device's note and backups
   compact               Give the space of deleted data back to the disk
   backup <file>         Copy the data to a new file (also while the server runs)
+  restore <file>        Put a backup in the place of the data (stop the server first)
 
-Deleting asks first; --yes skips the question. File: DATA (now ${file}).`);
+Deleting and restoring ask first; --yes skips the question. File: DATA (now ${file}).`);
   process.exit(command ? 1 : 0);
 }
 
-if (!['stats', 'delete-list', 'delete-device', 'compact', 'backup'].includes(command ?? '')) {
-  usage();
+const COMMANDS = ['stats', 'delete-list', 'delete-device', 'compact', 'backup', 'restore'];
+if (!COMMANDS.includes(command ?? '')) usage();
+// Restoring comes before the data file is opened: it may be broken, or not there at all.
+if (command === 'restore') {
+  if (!id) usage();
+  const sure = await confirm(
+    `Replace the data in ${file} with the backup ${id}? What is there now is kept next to it.`,
+  );
+  if (sure) {
+    try {
+      const done = restore(file, id);
+      console.log(`Restored: ${id} to ${file} (${kb(statSync(file).size)}).`);
+      if (done.kept) {
+        console.log(
+          `The data that was in place is kept as ${done.kept}; delete it when it is not needed.`,
+        );
+      }
+      console.log('Start the server now. The devices send what they have that the backup lacks.');
+    } catch (error) {
+      if (!(error instanceof RestoreError)) throw error;
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+  }
+  process.exit();
 }
 // A wrong DATA must not make an empty database and show empty statistics.
 if (!existsSync(file)) {

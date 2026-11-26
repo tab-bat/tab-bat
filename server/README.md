@@ -106,11 +106,37 @@ does not end up in a proxy's access log.
 Everything is in one SQLite file (`/data/tab-bat.sqlite`). For a backup while it is running:
 `docker exec tab-bat tab-bat-server backup /data/backup-2026-01-01.sqlite` (without Docker:
 `npm run admin -- backup <file>`). Copying the `.sqlite` file alone is not enough while the
-server runs: the newest writes are still in the `-wal` file next to it. A backup gets a
-database id of its own, so that devices can tell it from the database they knew once it is put
-back. If the file is damaged, the server does not start and says so; then stop the server and
-copy the backup in its place. If the server is lost, nothing is lost: every installation has
-the complete tree and uploads it again.
+server runs: the newest writes are still in the `-wal` file next to it. If the server is
+lost, nothing is lost: every installation has the complete tree and uploads it again.
+
+### Putting a backup back
+
+If the data file is damaged, the server does not start and says so. Put the last backup in
+its place with `restore`, while the server is stopped:
+
+```sh
+docker stop tab-bat
+docker run --rm -it -v tab-bat-data:/data tab-bat-server   tab-bat-server restore /data/backup-2026-01-01.sqlite
+docker start tab-bat
+```
+
+Without Docker: stop the server, then `npm run admin -- restore <file>`.
+
+Do not copy the backup over `tab-bat.sqlite` by hand. After a hard stop (a kill, a power cut)
+the files `tab-bat.sqlite-wal` and `tab-bat.sqlite-shm` of the old database are still next to
+it, and SQLite applies them to whatever file has the name: the copied backup is then reported
+as damaged as well, or its content is the old one again. `restore` takes care of that:
+
+- it refuses while the server has the data file open
+- it reads and checks the backup first; a backup that cannot be read changes nothing
+- it moves what is in place aside instead of deleting it
+  (`tab-bat.sqlite.replaced-<date>-<time>`, with its `-wal`); delete that when you no longer
+  need it
+- it gives the restored database a new id, every time. By the id the devices see that this is
+  not the database they knew, read it from the start and send what they have that the backup
+  lacks
+
+The backup file itself stays as it is.
 
 ## Administration
 
@@ -125,6 +151,8 @@ docker exec -it tab-bat tab-bat-server compact
 docker exec -it tab-bat tab-bat-server backup <file>
 ```
 
+and, with the server stopped, `restore <file>` (see "Putting a backup back").
+
 - `stats`: lists with events and size, devices with their last write, backups per device
 - `delete-list`: a list with its events. Devices that still have it write it back at the next
   sync; deleting it for good is done in Tab-Bat (Settings, Lists)
@@ -135,8 +163,11 @@ docker exec -it tab-bat tab-bat-server backup <file>
 - `backup`: a copy of the data to a new file, also while the server runs (an existing file is
   never overwritten)
 
-Deleting asks first; `--yes` skips the question. Without Docker: `npm run admin -- stats`
-(with `DATA` as for the server; if the file does not exist, the tool aborts).
+- `restore`: a backup in the place of the data; what was there is kept next to it
+
+Deleting and restoring ask first; `--yes` skips the question. Without Docker: `npm run admin -- stats`
+(with `DATA` as for the server; if the file does not exist, the tool aborts, except for
+`restore`).
 
 ## API and development
 

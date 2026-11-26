@@ -80,3 +80,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0088 | [Saved tabs of private lists load no icons from their sites](0088-saved-tabs-of-private-lists-load-no-icons-from-their-sites.md)             |
 | 0089 | [A dialog steps aside to show an entry in the tree](0089-a-dialog-steps-aside-to-show-an-entry-in-the-tree.md)                               |
 | 0090 | [The virtual list keeps its height while the scrollbar is dragged](0090-the-virtual-list-keeps-its-height-while-the-scrollbar-is-dragged.md) |
+| 0106 | [A backup of the server is put back by a command, as a new database](0106-a-server-backup-is-put-back-by-a-command.md)                       |

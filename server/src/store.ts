@@ -59,7 +59,9 @@ export class Store {
       throw new StoreError(
         `The file ${file} cannot be opened as a database ` +
           `(${error instanceof Error ? error.message : String(error)}). ` +
-          'If it is damaged, restore the last backup (see README, "Backing up").',
+          'If it is damaged, stop the server and put the last backup in its place with ' +
+          '`tab-bat-server restore <backup>` (see README, "Backing up"); copying the backup ' +
+          'over the file by hand leaves the old `-wal` file next to it.',
       );
     }
   }
@@ -313,7 +315,8 @@ export class Store {
    * A copy of the database in a new file, consistent while the server writes (`VACUUM INTO`):
    * copying the file alone would miss what is still in its `-wal` file. The copy gets an id of
    * its own: put back in place, its positions are behind what the devices have read, and by
-   * the new id they know to read from the start.
+   * the new id they know to read from the start. Putting it back (`restore.ts`) gives it yet
+   * another, so that the same backup restored twice is two databases as well.
    */
   backup(file: string): void {
     this.db.prepare('VACUUM INTO ?').run(file);
