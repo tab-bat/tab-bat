@@ -4,6 +4,12 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.15 – 2026-11-26
+
+- Settings → Appearance: "Like the system" on its own line, then light and dark each beside their high-contrast version; Muted, Slate, Night and the color editor are under "More colors", which is open when one of them or customized colors are in use.
+- Settings → Usage: the quick-list setting says what a click on the toolbar icon and Alt+Shift+F do when it is on and when it is off.
+- German: the open-warning setting now reads "Vor dem Öffnen nachfragen ab … Tabs auf einmal".
+
 ## 0.48.14 – 2026-11-26
 
 The last code findings of the review, the double-click fix, and one way to sync settings.
