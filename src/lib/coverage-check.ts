@@ -29,6 +29,7 @@ export const COVERAGE_EXCLUDE = [
   'src/lib/test/**',
   'src/lib/tree/test-tree.ts',
   'src/lib/background/test-background.ts',
+  'src/lib/background/test-places.ts',
   // Only wires browser events to the modules next to it, where the logic is counted.
   'src/lib/background/tracker.ts',
 ];

@@ -91,6 +91,19 @@ export async function clearPageTexts(): Promise<void> {
   await run('readwrite', (store) => store.clear());
 }
 
+/**
+ * Reads the text of every open page (the search was switched on), one after the other;
+ * never one of a private window.
+ */
+export async function readOpenPages(
+  openTabs: () => Promise<{ id?: number; url?: string; incognito: boolean }[]>,
+  read: (tabId: number, url: string | undefined) => Promise<void>,
+): Promise<void> {
+  for (const tab of await openTabs()) {
+    if (!tab.incognito && tab.id !== undefined) await read(tab.id, tab.url);
+  }
+}
+
 /** Whether a page can be read at all: web pages only, not the browser's own. */
 export function readablePage(url: string | undefined): boolean {
   return url !== undefined && /^https?:\/\//.test(url);

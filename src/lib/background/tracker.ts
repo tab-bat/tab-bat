@@ -2,7 +2,6 @@ import { browser, type Browser } from 'wxt/browser';
 import { parseBackup, type BackupData } from '../backup';
 import {
   DiagnosticLog,
-  scrubPrivate,
   cleanOldEntries,
   describeMessage,
   errorForLog,
@@ -22,6 +21,7 @@ import {
   PAGE_TEXT_MAX,
   prunePageTexts,
   readablePage,
+  readOpenPages,
   savePageText,
 } from '../page-text';
 import {
@@ -82,7 +82,7 @@ import { browserWindows, gone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
-import { privateIds, windowLinks as windowLinksOf } from './log-context';
+import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
@@ -162,16 +162,6 @@ export function startTracker(): void {
   openWarningSetting.watch(applyOpenWarning);
   /** Set once the private windows' part exists; the log may be written before. */
   const privateWindowsRef: { current?: { isPrivate: (windowId: number) => boolean } } = {};
-  /**
-   * Whether a value in a log entry is the id of something private: a node of the
-   * private list (or a never-stored one), or a browser window or tab of a private window.
-   * Asked before the tree and the parts exist: nothing is private then.
-   */
-  const isPrivateId = privateIds({
-    tree: () => (state.sync as TreeSync | undefined)?.tree,
-    held: (tree, id) => commit.privateFilter.isHeld(tree, id),
-    privateWindows: () => privateWindowsRef.current,
-  });
   const diagnostics = new DiagnosticLog();
   let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
   const diagnosticsLoaded = diagnosticsItem
@@ -180,14 +170,26 @@ export function startTracker(): void {
     // Not readable: the next save starts it anew, and says so in it.
     .catch(() => diagnostics.add('diagnostics-unreadable'));
 
-  /** Notes an event or action in the diagnostic log, saved a moment later. */
-  function log(kind: string, data?: Record<string, unknown>): void {
-    diagnostics.add(kind, scrubPrivate(data, isPrivateId));
-    clearTimeout(diagnosticsTimer);
-    diagnosticsTimer = setTimeout(() => {
-      void diagnosticsLoaded.then(() => diagnosticsItem.setValue(diagnostics.all()));
-    }, DIAGNOSTICS_SAVE_DELAY_MS);
-  }
+  /**
+   * Notes an event or action in the diagnostic log, saved a moment later. Ids of private
+   * things are taken out: nodes of the private list (or never-stored ones), and browser
+   * windows and tabs of private windows. Before the tree and the parts exist nothing is
+   * private.
+   */
+  const log = privateScrubbedLog(
+    {
+      tree: () => (state.sync as TreeSync | undefined)?.tree,
+      held: (tree, id) => commit.privateFilter.isHeld(tree, id),
+      privateWindows: () => privateWindowsRef.current,
+    },
+    (kind, data) => {
+      diagnostics.add(kind, data);
+      clearTimeout(diagnosticsTimer);
+      diagnosticsTimer = setTimeout(() => {
+        void diagnosticsLoaded.then(() => diagnosticsItem.setValue(diagnostics.all()));
+      }, DIAGNOSTICS_SAVE_DELAY_MS);
+    },
+  );
 
   /** Which browser window each open window node is linked to, for the log. */
   const windowLinks = () => windowLinksOf(state.sync.tree);
@@ -497,11 +499,6 @@ export function startTracker(): void {
     // ignore: not stored: the page is found by its title and address only.
     if (typeof text === 'string' && text) await savePageText(url!, text).catch(() => undefined);
   }
-  async function readAllPageTexts(): Promise<void> {
-    for (const tab of await browser.tabs.query({})) {
-      if (!tab.incognito && tab.id !== undefined) await readPageText(tab.id, tab.url);
-    }
-  }
   void searchPageTextSetting.getValue().then((on) => {
     pageTextOn = on;
   });
@@ -509,7 +506,9 @@ export function startTracker(): void {
     pageTextOn = on;
     // Switched on: the open pages right away; switched off: what was read goes.
     // ignore: what was read stays, never searched while off; removed when switched off again.
-    void (on ? readAllPageTexts() : clearPageTexts().catch(() => undefined));
+    void (on
+      ? readOpenPages(() => browser.tabs.query({}), readPageText)
+      : clearPageTexts().catch(() => undefined));
   });
 
   // --- Access ----------------------------------------------------------------------
