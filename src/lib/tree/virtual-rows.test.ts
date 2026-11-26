@@ -177,13 +177,19 @@ describe('heights and what is drawn', () => {
 
   it('after the width changed, forgets the heights of rows not drawn', () => {
     const heights = simple();
-    heights.set(rows[1]!, 25);
-    // A note that wrapped: taller than the others of its kind.
+    // A note that wrapped, measured first: the estimate of its kind came from it.
     heights.set(rows[2]!, 60);
+    heights.set(rows[1]!, 25);
+    expect(heights.of(rows[4]!)).toBe(60);
     expect(heights.forgetExcept(new Set(['r1']))).toBe(true);
-    expect(heights.of(rows[2]!)).toBe(25);
+    // The rows drawn keep their height and give their kind's estimate.
     expect(heights.of(rows[1]!)).toBe(25);
-    expect(heights.forgetExcept(new Set(['r1']))).toBe(false);
+    expect(heights.of(rows[2]!)).toBe(25);
+    expect(heights.of(rows[4]!)).toBe(25);
+    // Nothing drawn of a kind: the first guess, until one is measured again.
+    expect(heights.of(rows[0]!)).toBe(20);
+    expect(heights.forgetExcept(new Set(['r1']))).toBe(true);
+    expect(simple().forgetExcept(new Set())).toBe(false);
   });
 
   it('a hidden row (height 0) does not set the estimate for its kind', () => {

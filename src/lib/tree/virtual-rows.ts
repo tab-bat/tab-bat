@@ -168,7 +168,8 @@ function treeGuess(row: FlatRow): number {
  * changed afterwards, so that the rows not drawn keep their height.
  */
 export class RowHeights<R extends { key: string }> {
-  private readonly measured = new Map<string, number>();
+  /** Per row: its height as measured, and its class then. */
+  private readonly measured = new Map<string, { height: number; rowClass: string }>();
   private readonly perClass = new Map<string, number>();
 
   /**
@@ -185,28 +186,34 @@ export class RowHeights<R extends { key: string }> {
     if (!Number.isFinite(height) || height < 0) return false;
     const rowClass = this.classOf(row);
     if (!this.perClass.has(rowClass) && height > 0) this.perClass.set(rowClass, height);
-    if (this.measured.get(row.key) === height) return false;
-    this.measured.set(row.key, height);
+    if (this.measured.get(row.key)?.height === height) return false;
+    this.measured.set(row.key, { height, rowClass });
     return true;
   }
 
   /** The height of a row: as measured, else as measured for its class, else the guess. */
   of(row: R): number {
-    return this.measured.get(row.key) ?? this.perClass.get(this.classOf(row)) ?? this.guess(row);
+    return (
+      this.measured.get(row.key)?.height ?? this.perClass.get(this.classOf(row)) ?? this.guess(row)
+    );
   }
 
   /**
-   * Forgets the heights measured for rows, except those given (the rows drawn, which are
-   * measured again as they change). After the list changed its width, a row that wrapped
-   * (a long note) may be of another height now; until it is drawn again it counts as its
-   * class. Whether anything was forgotten.
+   * After the list changed its width: a row that wrapped (a long note) may be of another
+   * height now, and so may the row a class's estimate was taken from. Forgets the heights of
+   * all rows but those given (the rows drawn, which are measured again as they change), and
+   * takes each class's estimate anew from these. Whether anything changed.
    */
   forgetExcept(keep: ReadonlySet<string>): boolean {
-    let changed = false;
-    for (const key of this.measured.keys()) {
-      if (keep.has(key)) continue;
-      this.measured.delete(key);
-      changed = true;
+    let changed = this.perClass.size > 0;
+    this.perClass.clear();
+    for (const [key, { height, rowClass }] of this.measured) {
+      if (!keep.has(key)) {
+        this.measured.delete(key);
+        changed = true;
+      } else if (!this.perClass.has(rowClass) && height > 0) {
+        this.perClass.set(rowClass, height);
+      }
     }
     return changed;
   }
