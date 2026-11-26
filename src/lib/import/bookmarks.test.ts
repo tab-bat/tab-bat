@@ -77,7 +77,7 @@ describe('bookmarks out', () => {
     const t = sample();
     t.tab('js', 'w1', { title: 'Bookmarklet', url: 'javascript:alert(1)' });
     t.tab('js1', 'js', { title: 'Below', url: 'https://below.example/' });
-    t.tab('ctl', 'w1', { title: 'Hidden', url: 'java	script:alert(2)' });
+    t.tab('ctl', 'w1', { title: 'Hidden', url: '\u0001java	script:alert(2)' });
     t.tab('data', 'w1', { title: 'Data', url: 'data:text/html,x' });
     const html = toBookmarksHtml(createBackup(t.nodes.values(), 1000), labels);
     expect(html).not.toMatch(/script:|data:/i);

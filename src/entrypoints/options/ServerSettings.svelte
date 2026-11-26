@@ -74,6 +74,7 @@
           title: t.options.insecureTitle,
           text: t.options.insecureConfirm,
           action: t.options.insecureAction,
+          danger: true,
         }))
       ) {
         return;
