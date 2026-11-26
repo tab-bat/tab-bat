@@ -1,10 +1,12 @@
 /* global chrome -- code run in the extension pages and its worker */
 // Flow 2: a private window leaves no trace. Tabs opened, navigated, closed in a
-// private window: their addresses are nowhere, not in IndexedDB (tree, backups, lists,
-// page text), not in `storage.local` (diagnostic log), not in the storage (here the
-// browser's private file system as local folder), not in caches, and not in any file of the
-// profile. The same for a normal window shows that each check would see it. Also the paths
-// of taking the open windows into a list and of lists that open privately, with a real private window.
+// private window, a step on it undone, the background stopped and woken with it open: their
+// addresses and titles are nowhere, not in IndexedDB (tree, backups, lists, page text), not
+// in `storage.local` (diagnostic log), not in the storage (here the browser's private file
+// system as local folder), not in caches, not in the download folder's backups, and not in
+// any file of the profile. The same for a normal window shows that each check would see it.
+// Also the paths of taking the open windows into a list and of lists that open privately,
+// with a real private window.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -26,17 +28,23 @@ let s;
 const profile = tempDir('profile');
 const secret = `secret${randomBytes(6).toString('hex')}`;
 const plain = `normal${randomBytes(6).toString('hex')}`;
+/** In the private page's title only, never in an address; and the same for a normal one. */
+const secretTitle = `hidden${randomBytes(6).toString('hex')}`;
+const plainTitle = `shown${randomBytes(6).toString('hex')}`;
+/** Where the browser saves downloads: the backups into the download folder. */
+const downloads = tempDir('downloads');
 /** A tab of a list that opens privately that cannot open in a private window. */
 const odd = `odd${randomBytes(6).toString('hex')}`;
 
 before(async () => {
   pages = await pageServer();
   // Access to all pages and scripting: the page text search may read them without the
-  // browser's question.
+  // browser's question; downloads: the backups into the download folder.
   s = await launch({
     profile,
-    extension: extensionCopy({ hosts: ['<all_urls>'], permissions: ['scripting'] }),
+    extension: extensionCopy({ hosts: ['<all_urls>'], permissions: ['scripting', 'downloads'] }),
   });
+  await s.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
 });
 after(async () => {
   await s?.close();
@@ -74,8 +82,9 @@ async function everything() {
 const placesWith = (places, text) => Object.keys(places).filter((k) => places[k].includes(text));
 
 test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
-  // Page text search on, and a local folder as storage (as in the browser's own file system).
-  await s.setStorage({ searchPageText: true });
+  // Page text search on, a backup into the download folder, and a local folder as storage
+  // (as in the browser's own file system).
+  await s.setStorage({ searchPageText: true, downloadBackup: 'daily' });
   await s.run(async () => {
     const handle = await navigator.storage.getDirectory();
     await new Promise((resolve, reject) => {
@@ -144,6 +153,61 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
   );
   await s.run((id) => chrome.tabs.remove(id), second);
 
+  // A title of its own, which no address holds; the normal window gets one too.
+  await privPage.evaluate((title) => (document.title = title), secretTitle);
+  await normalPage.evaluate((title) => (document.title = title), plainTitle);
+  assert.ok(
+    await waitFor(async () => (await s.viewNodes()).some((n) => n.title === secretTitle)),
+    'the private title in the tree',
+  );
+
+  await t.test('a step on the private window, undone, keeps it private', async () => {
+    const third = await s.run(
+      (w, url) => chrome.tabs.create({ windowId: w, url, active: false }).then((tab) => tab.id),
+      priv,
+      pages.url(`${secret}-4`),
+    );
+    const node = await waitFor(async () =>
+      (await s.viewNodes()).find((n) => n.chromeTabId === third),
+    );
+    assert.ok(node, 'the third private tab in the tree');
+    await s.send({ type: 'delete', nodeId: node.id });
+    assert.ok(
+      await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === node.id)),
+      'deleted',
+    );
+    await s.send({ type: 'undo' });
+    const back = await waitFor(async () => (await s.viewNodes()).find((n) => n.id === node.id));
+    assert.ok(back, 'back in the tree');
+    const tabs = await s.run(() => chrome.tabs.query({}));
+    for (const tab of tabs.filter((tab) => (tab.url ?? '').includes(secret))) {
+      assert.ok(tab.incognito, `only in a private window: ${tab.id}`);
+    }
+    assert.ok(!JSON.stringify(await s.nodes()).includes(secret), 'and not stored');
+  });
+
+  await t.test('the background stops and wakes with the private window open', async () => {
+    await s.closeViews();
+    // A fixed wait: the background takes in that the views went before it stops.
+    await sleep(300);
+    assert.ok(await s.stopWorker(), 'the background is stopped');
+    // Woken a moment later: at once, headless Chrome is still tearing the worker down.
+    await sleep(500);
+    await s.send({ type: 'ping' });
+    assert.ok(await waitFor(() => s.workerRunning(), { timeout: 5000 }), 'awake again');
+    const nodes = await waitFor(async () => {
+      const now = await s.viewNodes();
+      return now.some((n) => n.chromeWindowId === priv && n.type === 'window') ? now : undefined;
+    });
+    assert.ok(nodes, 'the private window is in the tree again');
+    assert.ok(
+      nodes.some((n) => n.title === secretTitle),
+      'with its tabs (the private list from the session)',
+    );
+    const stored = JSON.stringify(await s.nodes());
+    assert.ok(!stored.includes(secret) && !stored.includes(secretTitle), 'and not stored');
+  });
+
   await t.test('"take in open windows" leaves the private window out', async () => {
     const list = { id: crypto.randomUUID(), name: 'New' };
     await s.ask({ type: 'lists-edit', edit: { kind: 'create', ...list, archiveSize: 50 } });
@@ -159,6 +223,16 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     assert.ok(nodes, 'the normal window is in the list');
     assert.ok(!JSON.stringify(nodes).includes(secret), 'the private one is not');
   });
+
+  // A backup while the private window is open, also into the download folder (due again).
+  await s.setStorage({ downloadBackupLast: null });
+  await s.send({ type: 'backup-now' });
+  assert.ok(
+    await waitFor(async () => (await s.storage('downloadBackupLast')).downloadBackupLast, {
+      timeout: 15000,
+    }),
+    'a backup went into the download folder',
+  );
 
   // Close the private window too, then everything that saves: backup, storage, page text.
   await s.run((id) => chrome.windows.remove(id), priv);
@@ -194,6 +268,27 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
   await t.test('the private address is nowhere: IndexedDB, storage.local, storage, caches', () => {
     assert.deepEqual(placesWith(places, secret), []);
   });
+
+  await t.test('the private title is nowhere either; the normal one is stored', () => {
+    assert.ok(placesWith(places, plainTitle).includes('tab-bat/nodes'), 'the normal title');
+    assert.deepEqual(placesWith(places, secretTitle), []);
+  });
+
+  await t.test(
+    'the backup in the download folder: the normal address, not the private',
+    async () => {
+      const files = await waitFor(
+        async () => {
+          const found = filesContaining(downloads, plain);
+          return found.length > 0 ? found : undefined;
+        },
+        { timeout: 15000, every: 500 },
+      );
+      assert.ok(files, 'a backup in the download folder, with the normal address');
+      assert.deepEqual(filesContaining(downloads, secret), []);
+      assert.deepEqual(filesContaining(downloads, secretTitle), []);
+    },
+  );
 
   await t.test('a private window of a list that opens privately is saved when closed', async () => {
     // As in the settings: a list, made private (a key), set to open privately.
@@ -483,6 +578,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     t.diagnostic(`files with the normal address: ${control?.length}`);
     assert.ok(control?.length > 0, 'the normal address is found in the profile');
     assert.deepEqual(filesContaining(profile, secret), []);
+    assert.deepEqual(filesContaining(profile, secretTitle), []);
     // The saved tab of the private list is in the extension's own database, and nowhere else
     // (the browser's history, sessions, favicons).
     assert.deepEqual(
