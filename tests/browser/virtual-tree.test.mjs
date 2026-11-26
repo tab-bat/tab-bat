@@ -176,6 +176,55 @@ test('window blocks are as tall as without the virtual tree', { timeout: 60000 }
   }
 });
 
+// A jump puts a tab together with its window if both fit. In the virtual tree the rows
+// are siblings, so the tab's window was not found and the tab landed in the middle.
+test(
+  'a jump to a tab lands where it does without the virtual tree',
+  { timeout: 60000 },
+  async () => {
+    const tab = await idOf('Story 20-3');
+    const windowId = await idOf('Story 20-3', { window: true });
+    const places = async (virtualTree) => {
+      const tree = await openTree(virtualTree);
+      await tree.type('.search input', 'Story 20-3');
+      // The matches in the whole tree, not alone: the jump has a way to go.
+      const mode = await tree.waitForSelector('.search button[aria-pressed]');
+      const inContext = () => mode.evaluate((button) => button.getAttribute('aria-pressed'));
+      const was = await inContext();
+      if (was === 'false') await mode.click();
+      await until(async () => (await inContext()) === 'true');
+      await tree.focus('.search input');
+      await tree.keyboard.press('Enter');
+      await tree.waitForSelector(`.row.current-hit[data-id="${tab}"]`);
+      await frame(tree);
+      const found = await tree.evaluate(
+        (ids) =>
+          ids.map(
+            (id) => document.querySelector(`.row[data-id="${id}"]`)?.getBoundingClientRect().top,
+          ),
+        [tab, windowId],
+      );
+      // As it was, for the tests after this one.
+      if (was === 'false') {
+        await mode.click();
+        await until(async () => (await inContext()) === 'false');
+      }
+      await tree.close();
+      return found;
+    };
+    const plain = await places(false);
+    const virtual = await places(true);
+    assert.ok(plain[1] > 0 && plain[1] < plain[0], `the window's row is in view (${plain})`);
+    for (const i of [0, 1]) {
+      assert.ok(
+        Math.abs(virtual[i] - plain[i]) < 2,
+        `${i === 0 ? 'the tab' : 'its window'} at ${virtual[i]} px, without the virtual tree at ${plain[i]} px`,
+      );
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
 test(
   'a wrapped note out of view does not keep its height after the window got wider',
   {

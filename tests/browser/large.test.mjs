@@ -107,4 +107,62 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     if (process.env.CI) console.log(said);
     else assert.ok(total <= 1000, said);
   });
+
+  // Moving the focus and opening the context menu used to run every row of the view again
+  // (each row read the view's focus, tab stop and menu entry in its own markup): 95 to 120
+  // ms of script for each arrow key, about 400 ms for the menu opening and closing. Each
+  // row now has its own answer, and only the rows whose answer changed run.
+  await t.test('arrow keys and the context menu', async () => {
+    const cdp = await view.createCDPSession();
+    await cdp.send('Performance.enable');
+    /** The script time of the view so far, in ms (the page's own counter). */
+    const scriptTime = async () => {
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      return metrics.find((metric) => metric.name === 'ScriptDuration').value * 1000;
+    };
+    const focused = () =>
+      view.evaluate(() => document.activeElement?.closest('.row')?.dataset.id ?? null);
+    await view.evaluate(() => window.scrollTo(0, 0));
+    await view.click('.tree .row .main');
+    const first = await focused();
+    assert.ok(first, 'a row has the focus after a click');
+    // A fixed wait: what the click leaves to do is not counted.
+    await sleep(1000);
+    await longTasks();
+
+    const KEYS = 20;
+    const before = await scriptTime();
+    for (let i = 0; i < KEYS; i++) {
+      await view.keyboard.press('ArrowDown');
+      // At the pace of a held key: long tasks are counted meanwhile.
+      await sleep(100);
+    }
+    const perKey = ((await scriptTime()) - before) / KEYS;
+    const longKeys = await longTasks();
+    assert.notEqual(await focused(), first, 'the focus moved');
+
+    const beforeMenu = await scriptTime();
+    await view.keyboard.press('ContextMenu');
+    await view.waitForSelector('.row.menu-target');
+    await sleep(300);
+    await view.keyboard.press('Escape');
+    await waitFor(async () => (await view.$('.row.menu-target')) === null);
+    await sleep(300);
+    const menu = (await scriptTime()) - beforeMenu;
+    const longMenu = await longTasks();
+    await cdp.detach();
+
+    const said =
+      `script per arrow key: ${perKey.toFixed(1)} ms (long tasks: ${longKeys.join(', ') || 'none'}); ` +
+      `context menu open and close: ${menu.toFixed(0)} ms (long tasks: ${longMenu.join(', ') || 'none'})`;
+    console.log(said);
+    // As above: on the shared CI machines the times are only written down. Before the fix
+    // every key was a long task of 100 to 170 ms and the menu two of about 200 ms; the bound
+    // leaves room for a busy machine, not for that.
+    if (!process.env.CI) {
+      assert.ok(perKey <= 30, said);
+      assert.ok(longKeys.length <= 2, said);
+      assert.ok(menu <= 150, said);
+    }
+  });
 });

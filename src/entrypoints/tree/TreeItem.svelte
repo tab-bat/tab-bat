@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import { own } from '@/lib/guards';
   import { lastTabKeys } from '@/lib/tree-keys';
   import { autoWindowLabel, sitesList, sitesOf, tabsOf } from '@/lib/tree/labels';
@@ -66,6 +67,13 @@
   } = $props();
 
   const node = $derived(client.nodes.get(id));
+  /*
+   * This row's share of what the view holds one or a few of (see row-marks.svelte.ts). A
+   * row keeps its entry for as long as it lives: the lists of rows are keyed by it.
+   */
+  const watched = untrack(() => client.rows.watch(id));
+  onDestroy(watched.stop);
+  const marks = watched.marks;
   /** The titles of the tabs beside it in Chrome's split view. */
   const splitWith = $derived(
     client.splitPartners(id).map((other) => {
@@ -107,7 +115,7 @@
   const savedTabCount = $derived(
     open ? windowTabs.filter((tab) => tab.chromeTabId === null).length : 0,
   );
-  const selected = $derived(client.selection.has(id));
+  const selected = $derived(marks.selected);
   const kind = $derived(
     node?.type === 'window'
       ? t.treeItem.kindWindow
@@ -175,7 +183,7 @@
     node !== undefined && (node.children.length > 0 || sectionCount > 0),
   );
 
-  const editing = $derived(client.renamingId === id);
+  const editing = $derived(marks.renaming);
 
   /*
    * What the search decides for this row, each a value of its own: a new search (or a
@@ -192,7 +200,7 @@
   });
   const expanded = $derived(node !== undefined && client.expandedNow(node));
   const searchHit = $derived(client.inContext && client.filter?.hits.has(id) === true);
-  const currentSearchHit = $derived(client.inContext && client.currentHit === id);
+  const currentSearchHit = $derived(marks.currentHit);
 
   /**
    * A click selects, with Ctrl one more, with Shift a range. In single-click mode, a plain
@@ -330,9 +338,8 @@
     if (node) client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
   }
 
-  const dropPosition = $derived(
-    client.dropTarget?.id === id ? client.dropTarget.position : undefined,
-  );
+  // The view's drop target is read only by the row it is at.
+  const dropPosition = $derived(marks.dropTarget ? client.dropTarget?.position : undefined);
 
   /**
    * "After" an expanded entry with children means after all of them, so the mark goes
@@ -570,7 +577,7 @@
     class:leaf={!collapsible || !expanded}
     class:no-toggle={!collapsible}
     class:drop-after-block={dropAfterBlock}
-    class:dragging-block={client.dragIds.includes(id)}
+    class:dragging-block={marks.dragged}
     class:flat={flat !== undefined}
     data-window={flat?.row.windowId}
     class:in-open-window={inOpenWindow}
@@ -594,14 +601,14 @@
       class:note={node.type === 'note'}
       class:separator={node.type === 'separator'}
       class:section={isSection}
-      class:menu-target={client.contextMenu?.nodeId === id}
+      class:menu-target={marks.menuTarget}
       class:selected
       class:split-top={splitFrame === 'top'}
       class:split-bottom={splitFrame === 'bottom'}
       class:hit={searchHit}
       class:current-hit={currentSearchHit}
-      class:focused={client.showFocus && client.focusId === id}
-      class:dragging={client.dragIds.includes(id) || flat?.dimmed}
+      class:focused={marks.focused}
+      class:dragging={marks.dragged || flat?.dimmed}
       class:drop-before={dropPosition === 'before'}
       class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat?.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
@@ -704,7 +711,7 @@
                             ? t.treeItem.openRemainingTabsAndFocus
                             : t.treeItem.bringWindowToFront
                       }`}
-          tabindex={client.tabStopId === id ? 0 : -1}
+          tabindex={marks.tabStop ? 0 : -1}
           aria-level={level}
           aria-selected={selected}
           aria-expanded={collapsible ? !node.collapsed : undefined}

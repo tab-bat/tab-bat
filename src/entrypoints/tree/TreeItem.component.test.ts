@@ -3,6 +3,7 @@
  * background: naming a window and editing a note, as the keyboard does it.
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage } from '@/lib/messages';
@@ -99,5 +100,60 @@ describe('the arrow of a window row', () => {
     expect(screen.getByRole('button', { name: 'Collapse window “Work”' })).toBeTruthy();
     const unnamed = screen.getByRole('button', { name: /^Expand window “.+”$/ });
     expect(unnamed.getAttribute('aria-label')).not.toBe('Expand window “”');
+  });
+});
+
+describe('what a row shows of the view', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-id="${id}"]`)!;
+  const stop = (id: string) => row(id).querySelector('[role="treeitem"]')!.getAttribute('tabindex');
+
+  it('the selection, the focus, the tab stop, the menu and a drag reach their rows', async () => {
+    const { client } = view();
+    render(TreeItem, { client, id: 'w' });
+    await tick();
+    expect(row('a').matches('.selected, .focused, .menu-target, .dragging')).toBe(false);
+    // Before any focus the first row of the view is the one Tab reaches.
+    expect([stop('w'), stop('a'), stop('n')]).toEqual(['0', '-1', '-1']);
+
+    client.select('a');
+    client.focusRow('a');
+    await tick();
+    expect(row('a').matches('.selected.focused')).toBe(true);
+    expect(row('n').matches('.selected, .focused')).toBe(false);
+    expect([stop('w'), stop('a'), stop('n')]).toEqual(['-1', '0', '-1']);
+
+    // The mouse hides the focus; another row gets it, the menu and a drag beside it.
+    client.showFocus = false;
+    client.select('n', { toggle: true });
+    client.contextMenu = { nodeId: 'n', x: 0, y: 0 };
+    client.dragIds = ['a'];
+    await tick();
+    expect(row('a').matches('.selected.dragging:not(.focused)')).toBe(true);
+    expect(row('n').matches('.selected.menu-target:not(.dragging)')).toBe(true);
+    expect([stop('a'), stop('n')]).toEqual(['-1', '0']);
+
+    client.dropTarget = { id: 'n', position: 'before' };
+    await tick();
+    expect(row('n').matches('.drop-before')).toBe(true);
+    expect(row('a').matches('.drop-before')).toBe(false);
+
+    client.selection.clear();
+    client.contextMenu = undefined;
+    client.dragIds = [];
+    client.dropTarget = undefined;
+    await tick();
+    expect(document.querySelector('.selected, .menu-target, .dragging, .drop-before')).toBeNull();
+  });
+
+  it('a row that goes away is no longer told', async () => {
+    const { client } = view();
+    const { unmount } = render(TreeItem, { client, id: 'w' });
+    await tick();
+    expect(client.rows.size).toBe(3);
+    unmount();
+    expect(client.rows.size).toBe(0);
   });
 });
