@@ -465,6 +465,11 @@ export function siblingIndex(): (siblings: readonly NodeId[], id: NodeId) => num
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Whether two projections of a node say the same (fields and place). */
+export function sameProjection(a: Projection | undefined, b: Projection): boolean {
+  return a !== undefined && same(a.fields, b.fields) && same(a.place, b.place);
+}
+
 /**
  * The events that bring the shared tree from `known` (what was last agreed) to the local
  * tree `nodes`: changed fields and places, new nodes, deleted ones. `known` is updated.
