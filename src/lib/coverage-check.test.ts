@@ -217,6 +217,7 @@ describe('parseBaseline', () => {
         new Map([['src/lib/a.ts', lines(5)]]),
         new Map([['src/lib/a.ts', changed([1])]]),
         baseline,
+        (file) => file === 'src/lib/a.ts',
       ),
     ).toHaveLength(1);
   });
@@ -271,7 +272,7 @@ describe('coverageProblems', () => {
     const coverage = new Map([['src/lib/b.ts', lines(5)]]);
     const baseline = { [path]: { lines: 50, branches: 100 } };
     const changes = new Map([['src/lib/b.ts', { ...changed([1]), renamedFrom: path }]]);
-    expect(coverageProblems(coverage, changes, baseline)).toEqual([]);
+    expect(coverageProblems(coverage, changes, baseline, (file) => file !== path)).toEqual([]);
   });
 
   it('rejects any file that fell below its baseline, changed or not', () => {
@@ -286,10 +287,29 @@ describe('coverageProblems', () => {
       'src/lib/c.ts': { lines: 50, branches: 100 },
       'src/lib/gone.ts': { lines: 50, branches: 100 },
     };
-    expect(coverageProblems(coverage, new Map(), baseline)).toEqual([
+    const gone = (file: string) => file !== 'src/lib/gone.ts';
+    expect(coverageProblems(coverage, new Map(), baseline, gone)).toEqual([
       'src/lib/a.ts: 40 % lines, 100 % branches, fell below the baseline (50 % lines, 100 % branches)',
       'src/lib/b.ts: 50 % lines, 50 % branches, fell below the baseline (50 % lines, 60 % branches)',
     ]);
+  });
+
+  it('names a file of the baseline that was not measured, unless the file is gone', () => {
+    const coverage = new Map([[path, lines(5)]]);
+    const baseline = {
+      [path]: { lines: 50, branches: 100 },
+      'server/src/cli.ts': { lines: 77, branches: 41 },
+      'src/lib/gone.ts': { lines: 50, branches: 100 },
+    };
+    const exists = (file: string) => file !== 'src/lib/gone.ts';
+    const notMeasured =
+      'server/src/cli.ts: no coverage measured (run npm run coverage, and npm test in server/, first)';
+    expect(coverageProblems(coverage, new Map(), baseline, exists)).toEqual([notMeasured]);
+    // Without a look at the disk nothing counts as gone.
+    expect(coverageProblems(coverage, new Map(), baseline)).toHaveLength(2);
+    // A changed file is named once, not once for the change and once for the baseline.
+    const changes = new Map([['server/src/cli.ts', changed([1])]]);
+    expect(coverageProblems(coverage, changes, baseline, exists)).toEqual([notMeasured]);
   });
 
   it('lets a file lie a little under its baseline, as the platforms measure apart', () => {
@@ -332,5 +352,22 @@ describe('nextBaseline', () => {
       'src/lib/z.ts': { lines: 50, branches: 100 },
     });
     expect(Object.keys(next)).toEqual(['src/lib/a.ts', 'src/lib/z.ts']);
+  });
+
+  it('keeps a file no report has while it is still there: the baseline never falls', () => {
+    const coverage = new Map([['src/lib/z.ts', lines(5)]]);
+    const old = {
+      'server/src/cli.ts': { lines: 77, branches: 41 },
+      'src/lib/gone.ts': { lines: 50, branches: 50 },
+    };
+    const exists = (file: string) => file === 'server/src/cli.ts';
+    const next = nextBaseline(coverage, old, exists);
+    expect(next).toEqual({
+      'server/src/cli.ts': { lines: 77, branches: 41 },
+      'src/lib/z.ts': { lines: 50, branches: 100 },
+    });
+    expect(Object.keys(next)).toEqual(['server/src/cli.ts', 'src/lib/z.ts']);
+    // Without a look at the disk only what was measured is held.
+    expect(Object.keys(nextBaseline(coverage, old))).toEqual(['src/lib/z.ts']);
   });
 });

@@ -13,7 +13,7 @@ npm run check          # svelte-check
 npm run lint           # ESLint, type-aware for src/
 npm run format:check   # Prettier
 npm run knip           # unused files, exports, dependencies
-npm run check:pitfalls # new PITFALLS lines name their test, and the files exist
+npm run check:pitfalls # new PITFALLS lines name their test; the files and the named tests exist
 ```
 
 For larger changes, and always when browser events, the tracker or sync are involved:

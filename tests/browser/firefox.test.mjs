@@ -2,12 +2,18 @@
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
 // firefox.mjs). A window and tab appear in the tree, the virtual tree (Labs) draws its rows,
 // a private window leaves no trace, and after a restart the tree is still there. Skipped
-// without a test Firefox in `.browsers/`.
+// without a test Firefox in `.browsers/` on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { backupOf, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
-import { firefoxExtensionCopy, firefoxPath, firefoxProfile, launchFirefox } from './firefox.mjs';
+import {
+  firefoxExtensionCopy,
+  firefoxProfile,
+  firefoxSkip,
+  launchFirefox,
+  requireFirefox,
+} from './firefox.mjs';
 
 let pages;
 let s;
@@ -50,8 +56,9 @@ async function viewSaw(text) {
 
 test(
   'Firefox: window and tab in the tree, a private window leaves no trace, a restart keeps the tree',
-  { timeout: 240000, skip: firefoxPath() ? false : 'no test Firefox: npm run browsers:install' },
+  { timeout: 240000, skip: firefoxSkip() },
   async (t) => {
+    requireFirefox();
     pages = await pageServer();
     const profile = firefoxProfile();
     const extension = firefoxExtensionCopy();

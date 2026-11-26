@@ -36,7 +36,7 @@ Every review so far found the same kinds of mistake. These rules name them; the 
 - **Language:** everything in the repository is English: code, comments, tests, documentation, commit messages. Other languages exist only as translations of the app's texts. ([0001](docs/decisions/0001-english-in-the-repository.md))
 - **Issues and pull requests:** one pull request per change, linked to its issue ("Fixes #12"). Commit messages say what changed and why.
 - **Decisions:** a change that makes a lasting decision adds a record in `docs/decisions/`; changing a decision adds a new record that supersedes the old one. Comments explain why the code is as it is; they do not point to issues for that.
-- **Pitfalls:** a bug that teaches something general gets a line in `docs/PITFALLS.md`.
+- **Pitfalls:** a bug that teaches something general gets a line in `docs/PITFALLS.md`, ending in the test that holds it: ``(test: `path`, "name of the test")``, or `whole file` after the path when no single test is meant. `npm run check:pitfalls` looks the file and the name up, so a renamed test takes its line along.
 - **Checks:** run the checks in [docs/RELEASING.md](docs/RELEASING.md#1-checks) before you open a pull request.
 
 ## Checklist for changes

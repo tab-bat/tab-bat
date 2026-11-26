@@ -357,9 +357,10 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
           await bothRounds();
           return ((await b.storage('lists')).lists ?? []).some((l) => l.id === list);
         },
-        { timeout: 6000, every: 600 },
+        { timeout: 20000, every: 600 },
       );
-      t.diagnostic(`B knows the private list: ${Boolean(known)}`);
+      // Without this, "B has nothing of it" would also hold for a B whose rounds failed.
+      assert.ok(known, 'B knows the private list (locked)');
       assert.ok(!JSON.stringify(await b.nodes()).includes(secret), "not in B's tree");
       assert.ok(
         !Object.values(await b.allIndexedDb()).some((v) => readable(v).includes(secret)),

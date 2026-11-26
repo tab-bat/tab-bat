@@ -121,6 +121,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run browsers:install
+      # Both test browsers are there: a browser that failed to download must not turn its
+      # tests off (the Firefox flow also fails by itself when `CI` is set and Firefox is not there).
+      - name: Test browsers installed
+        run: node tests/browser/check-browsers.mjs
       - run: npm run test:browser
 
   package:
