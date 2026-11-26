@@ -4,6 +4,46 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## 0.48.19 – 2026-11-26
+
+The findings of the closing review before launch (#119).
+
+Data and sync:
+
+- Sync: a change made on this device is no longer lost for the other devices when Tab-Bat stops (browser closed, update, background stopped) in the middle of a sync round.
+- Private windows: when saving fails while a saved window is moved into or out of the private windows, the retry also saves or removes the entries below it; a saved window moved into the private windows is no longer lost if Tab-Bat stops right after the move.
+- Sync: a round with nothing to do no longer writes each list's whole sync record to the database (it wrote it three times, about 49 MB per round for a list of 11,700 entries); a round that sends a change writes it twice instead of four times.
+- Settings sync: settings changed closely after each other (for example with "Reset") each keep their time, so an older value from another device no longer comes back; a change made here at the same moment is not written over.
+- Settings sync: a change that drops a question, deletes sooner or more, or stores page text is no longer taken over automatically from a storage location; set it on each device.
+- Private lists: changing a list's key, or making a list private, can no longer leave the storage locations sealed with the old key after an interruption or a second key change during a sync. Settings → Lists: choosing how a list is loaded no longer undoes a status another list got a moment before.
+- Sync status: a storage location that failed in a round no longer shows "last synced now" next to its error. Answers of a Tab-Bat server are read with a size limit; a very long list log is read over several rounds.
+- The daily backup in a storage location can be brought back: pick the file from the location's `backups` folder in ⋯ → "Import (Tab-Bat or Tabs Outliner) …". Tab-Bat opens it with the key of the storage location or asks for it (not yet for backups kept on a Tab-Bat server).
+
+Privacy:
+
+- Page search: pages of private lists are never read, also when the list opens in normal windows; text kept for them before is deleted.
+- Undo: a step saved after a failed save no longer carries entries of another (private) list into the session's memory.
+- The question before entries leave a private list or move between private and normal windows opens on "Cancel", so a held or repeated Enter no longer answers yes; so do the questions before sending a password over an unencrypted address and before making a list public.
+- Privacy policy corrected: the diagnostic log is kept in the extension's storage (not only in memory); the short-lived files of a joining device are listed.
+
+Tree and interface:
+
+- Large trees: moving with the arrow keys, selecting, the context menu and dragging no longer slow down with the size of the tree (about 8 ms instead of 140 ms per arrow key at 11,700 rows).
+- A list that is read only on this device no longer breaks the tree window when another participant sends entries nested thousands deep: such entries show in a window "found again".
+- Typing with an input method (Japanese, Chinese, Korean): Enter and Escape that belong to the word being composed no longer end a rename, jump in the search, open a window from the quick list or act on the tree.
+- The lists of keyboard shortcuts fit narrow places (side panel, small windows, zoomed settings). "Copy address" for the browser's shortcut page says "Copied".
+- Clean-up: when it steps aside to show an entry, screen readers hear that it is paused and where the way back is.
+- Virtual tree (Labs): a jump puts a tab together with its window, as in the normal tree. Settings: Labs now comes before "Start over", which ends the page.
+- Joining: a broken or oversized file in a join request no longer stops the list of requests from updating; very long device names are cut.
+- Texts: clearer German where "Ihr" read like formal address; "Close all windows, keep them and quit" has one name everywhere; Labs says how its two experiments go together.
+
+Server:
+
+- `tab-bat-server restore <file>` puts a backup back in place. It refuses while the server runs, keeps the previous data next to it, and devices see the restored database as a new one. Copying a backup over the data file by hand could fail or be undone after a hard stop.
+- `/v1/health` can no longer be read by web pages; `MAX_DATA_MB` empty or 0 means no limit (now documented).
+
+For contributors: the "Nothing private published" check works for pull requests from forks and no longer prints what it found; Dependabot keeps the dependencies current; time budgets in tests hold on a busy machine, and `npm run mutate` tries 72 guards.
+
 ## 0.48.18 – 2026-11-26
 
 - Fixed: switching off "Also search the text of pages" did not stick when a storage location was set up (no "Saved", on again after reloading the settings).

@@ -1,7 +1,7 @@
 {
   "server/src/cli.ts": {
-    "lines": 77.6,
-    "branches": 41.66
+    "lines": 80,
+    "branches": 46.15
   },
   "src/entrypoints/options/time.ts": {
     "lines": 0,
@@ -12,12 +12,12 @@
     "branches": 61.75
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 38.18,
-    "branches": 36.28
+    "lines": 47.27,
+    "branches": 43.18
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 57.33,
-    "branches": 43.49
+    "lines": 58.86,
+    "branches": 45.49
   },
   "src/lib/background/browser-io.ts": {
     "lines": 37.93,
@@ -26,10 +26,6 @@
   "src/lib/background/download-backup.ts": {
     "lines": 90.56,
     "branches": 69.44
-  },
-  "src/lib/background/lists-controller.ts": {
-    "lines": 88.83,
-    "branches": 79.68
   },
   "src/lib/background/omnibox.ts": {
     "lines": 75,
@@ -89,11 +85,11 @@
   },
   "src/lib/tree/remote-copy.ts": {
     "lines": 100,
-    "branches": 66.66
+    "branches": 78.57
   },
   "src/lib/ui/ask.svelte.ts": {
-    "lines": 10,
-    "branches": 0
+    "lines": 70,
+    "branches": 33.33
   },
   "src/lib/ui/menu-keys.ts": {
     "lines": 27.27,
