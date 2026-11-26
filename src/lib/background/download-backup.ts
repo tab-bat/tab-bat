@@ -5,6 +5,7 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import type { BackupData } from '../backup';
+import { toBase64 } from '../sync/format';
 
 export type DownloadBackupInterval = 'off' | 'daily' | 'weekly';
 
@@ -105,7 +106,7 @@ export async function writeDownloadBackup(data: BackupData, keep: number): Promi
   const url =
     typeof URL.createObjectURL === 'function' && typeof document !== 'undefined'
       ? URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-      : `data:application/json;base64,${toBase64(text)}`;
+      : `data:application/json;base64,${toBase64(new TextEncoder().encode(text))}`;
   let newId: number;
   try {
     newId = await browser.downloads.download({
@@ -131,13 +132,4 @@ export async function writeDownloadBackup(data: BackupData, keep: number): Promi
     // ignore: the entry stays in the browser's download list.
     await browser.downloads.erase({ id }).catch(() => undefined);
   }
-}
-
-function toBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
 }

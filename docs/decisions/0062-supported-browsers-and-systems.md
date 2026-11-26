@@ -9,7 +9,7 @@ The README named no supported browsers, and FEATURES said "Chrome (and Chromium 
 ## Decision
 
 - Supported and tested: Chrome and Firefox. Edge, Brave, Vivaldi and Opera "should work, not tested". macOS and Linux are checked by the automatic tests only. The README's "Browsers and systems" table says so and is updated when that changes.
-- What a Chromium browser offers is decided by the APIs present (`browserFeatures` in `src/lib/platform.ts`), never by its name or by "not Firefox". A missing feature is left out (split view in the context menu) or says that it is missing (the side panel shortcut opens the tree window with a notice).
+- What a Chromium browser offers is decided by the APIs present (`browserFeatures` in `src/lib/platform.ts`), never by its name or by "not Firefox". A missing feature is left out (split view in the context menu) or says that it is missing (the side panel shortcut opens the tree window with a notice). One exception: whether the browser hands out the icons of pages (`hasFaviconStore`) is decided by the build (Chrome or Firefox), because the `_favicon` address cannot be asked for beforehand; it is still not decided by a browser's name, every Chromium browser gets the Chrome build's answer.
 - Edge as a listing of its own (Edge Add-ons) is a later step, after the first store versions.
 
 ## Consequences
