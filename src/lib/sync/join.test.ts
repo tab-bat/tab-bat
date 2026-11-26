@@ -1,8 +1,13 @@
-import { JOIN_MAX_AGE_MS } from '../limits';
+import { JOIN_MAX_AGE_MS, MAX_JOIN_NAME_LENGTH } from '../limits';
+import { HOSTILE } from '../test/hostile';
 import { describe, expect, it } from 'vitest';
 import {
   commitTo,
   compareCode,
+  isJoinAnswer,
+  isJoinOffer,
+  isJoinReveal,
+  isJoinRequest,
   joinExpired,
   JOIN_OLDER,
   JOIN_SEAL,
@@ -138,6 +143,66 @@ describe('joining with a confirmation', () => {
       'j',
     );
     expect(await secretOf(JSON.stringify(odd), request, offerPub, 'j')).toBeUndefined();
+  });
+
+  it('a revealed text that is no public key does not fit, and does not throw', async () => {
+    const commit = 'c'.repeat(64);
+    for (const pub of ['%%%', '', 'x', 'x'.repeat(88), `${'A'.repeat(87)}=`]) {
+      expect(await revealMatches(commit, pub), pub).toBe(false);
+    }
+  });
+});
+
+describe('the files of a join are checked for form and length', () => {
+  const pub = `${'p'.repeat(87)}=`;
+  const samples = {
+    request: {
+      guard: isJoinRequest,
+      value: { id: 'r-1', commit: 'c'.repeat(64), name: 'n', browser: 'b', createdAt: 1, seal: 2 },
+    },
+    offer: { guard: isJoinOffer, value: { pub, name: 'n', createdAt: 1 } },
+    reveal: { guard: isJoinReveal, value: { pub } },
+    answer: { guard: isJoinAnswer, value: { iv: 'i'.repeat(16), data: 'dddd', v: 2 } },
+  };
+  /** Fields with one form only: nothing hostile fits. */
+  const STRICT = new Set(['commit', 'pub', 'iv']);
+
+  it('each takes its own, also without the newer fields', () => {
+    for (const [name, { guard, value }] of Object.entries(samples)) {
+      expect(guard(value), name).toBe(true);
+    }
+    expect(isJoinRequest({ ...samples.request.value, seal: undefined })).toBe(true);
+    expect(isJoinAnswer({ iv: 'i'.repeat(16), data: 'dddd' })).toBe(true);
+    expect(
+      isJoinRequest({ ...samples.request.value, name: 'n'.repeat(MAX_JOIN_NAME_LENGTH) }),
+    ).toBe(true);
+  });
+
+  it('every hostile value in every field', () => {
+    for (const [name, { guard, value }] of Object.entries(samples)) {
+      for (const hostile of HOSTILE) {
+        expect(guard(hostile.value), `${name} = ${hostile.name}`).toBe(false);
+        for (const key of Object.keys(value)) {
+          const taken = guard({ ...value, [key]: hostile.value });
+          const label = `${name}.${key} = ${hostile.name}`;
+          const text = hostile.value;
+          if (STRICT.has(key)) expect(taken, label).toBe(false);
+          else if (key === 'createdAt') expect(taken, label).toBe(Number.isFinite(text));
+          else if (key === 'seal' || key === 'v') {
+            expect(taken, label).toBe(
+              text === undefined || (Number.isSafeInteger(text) && (text as number) >= 0),
+            );
+          } else if (typeof text !== 'string') expect(taken, label).toBe(false);
+          else if (key === 'name' || key === 'browser') {
+            expect(taken, label).toBe(text.length <= MAX_JOIN_NAME_LENGTH);
+          } else if (taken) {
+            // An id or sealed data: base64 letters of a bounded length; an id is never a path.
+            expect(text, label).toMatch(/^[0-9A-Za-z+/=-]{1,65538}$/);
+            if (key === 'id') expect(text, label).toMatch(/^[0-9A-Za-z-]{1,64}$/);
+          }
+        }
+      }
+    }
   });
 });
 

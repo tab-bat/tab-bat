@@ -3,9 +3,31 @@
  * joining with a confirmation works the same as with WebDAV), events of rooms, and the
  * WebSocket address for "there is something new". See `server/src/server.ts`.
  */
-import { REQUEST_TIMEOUT_MS } from '../limits';
+import { MAX_DOWNLOAD_BYTES, REQUEST_TIMEOUT_MS } from '../limits';
 import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
-import { boundedText, pathParts, type StoreEntry, type SyncStore } from '../sync/store';
+import {
+  boundedJson,
+  boundedText,
+  isEntryName,
+  pathParts,
+  type StoreEntry,
+  type SyncStore,
+} from '../sync/store';
+
+/** The most a short answer may be (health, a position, a number): they are a few lines. */
+const SHORT_ANSWER_BYTES = 1024 * 1024;
+/** The most a page of events may ever be: a text cannot be longer. */
+const MAX_PAGE_BYTES = 512 * 1024 * 1024;
+
+/**
+ * The most a page of events may be. The server cuts a page at about its body limit, counted
+ * in characters (up to three bytes each), and the first event always comes: four times the
+ * limit it reports covers that. Never below what one file may be, so that a server which
+ * reports nothing, or little, is read as before.
+ */
+export function pageLimit(bodyLimit: number | undefined): number {
+  return Math.min(MAX_PAGE_BYTES, Math.max(MAX_DOWNLOAD_BYTES, 4 * (bodyLimit ?? 0)));
+}
 
 export class ServerError extends Error {
   constructor(
@@ -85,7 +107,7 @@ export class TabBatServer implements SyncStore {
       }).then(async (answer) => {
         if (!answer.ok) throw new ServerError(answer.status, 'health');
         // ignore: no readable answer: an older server, nothing assumed.
-        const body: unknown = await answer.json().catch(() => ({}));
+        const body: unknown = await boundedJson(answer, SHORT_ANSWER_BYTES).catch(() => ({}));
         return parseHealth(body);
       });
       // A failed answer is asked again next time.
@@ -127,7 +149,7 @@ export class TabBatServer implements SyncStore {
 
   async list(path: string): Promise<StoreEntry[]> {
     const response = await this.call(`/v1/list/${TabBatServer.encode(path)}`);
-    const body: unknown = await response.json();
+    const body: unknown = await boundedJson(response);
     const entries = isRecord(body) ? body.entries : undefined;
     // Not a listing (a login page that answers 200, say): a failure, never "an empty folder".
     if (!Array.isArray(entries)) throw new ServerError(response.status, `list ${path}: no list`);
@@ -161,7 +183,7 @@ export class TabBatServer implements SyncStore {
       body: JSON.stringify({ member, batch }),
       headers: { 'Content-Type': 'application/json' },
     });
-    const body: unknown = await response.json();
+    const body: unknown = await boundedJson(response, SHORT_ANSWER_BYTES);
     const last = isRecord(body) ? body.last : undefined;
     // Without the position the events were not taken (a login page that answers 200, say).
     if (!Number.isSafeInteger(last))
@@ -173,8 +195,12 @@ export class TabBatServer implements SyncStore {
     room: string,
     after: number,
   ): Promise<{ events: ServerEvent[]; last: number; db?: string }> {
+    // Without a health answer nothing is known about the size of a page: the bound without
+    // it holds, and what is wrong with the server shows in the call below.
+    // ignore: no health answer: the bound of a server that reports nothing.
+    const bodyLimit = await this.bodyLimit().catch(() => undefined);
     const response = await this.call(`/v1/rooms/${encodeURIComponent(room)}/events?after=${after}`);
-    const answer: unknown = await response.json();
+    const answer: unknown = await boundedJson(response, pageLimit(bodyLimit));
     const body: Record<string, unknown> = isRecord(answer) ? answer : {};
     // Only events as they can be: one that is not is left out, never thrown, so that
     // the list goes on syncing.
@@ -208,7 +234,7 @@ export class TabBatServer implements SyncStore {
     );
     // Only a sensible number: `1e300 + 1` is `1e300`, every further pack would take
     // the same number and be dropped. Anything else counts as nothing stored.
-    const answer: unknown = await response.json();
+    const answer: unknown = await boundedJson(response, SHORT_ANSWER_BYTES);
     const seq = isRecord(answer) ? answer.seq : undefined;
     return isPackNumber(seq) ? seq : 0;
   }
@@ -269,12 +295,15 @@ export function parseHealth(body: unknown): Health {
   return { features, ...(sensible ? { body: limit as number } : {}) };
 }
 
-/** An entry of a folder listing; one that is not is left out. */
+/**
+ * An entry of a folder listing; one that is not is left out. Its name is checked as for every
+ * kind of place (`isEntryName`): paths are built from it.
+ */
 function isStoreEntry(value: unknown): value is StoreEntry {
   return (
     isRecord(value) &&
     typeof value.name === 'string' &&
-    value.name !== '' &&
+    isEntryName(value.name) &&
     typeof value.folder === 'boolean' &&
     (value.modified === undefined || Number.isFinite(value.modified)) &&
     (value.etag === undefined || typeof value.etag === 'string')

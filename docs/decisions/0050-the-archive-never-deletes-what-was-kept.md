@@ -8,7 +8,7 @@ Pruning the archive deleted archived windows that had a name, a star or a note, 
 
 ## Decision
 
-- Kept windows are never pruned and do not count toward the archive size: a window with a name, a star or "open tabs one by one only", or one holding a note or a tab with a note or a star. Naming, starring or locking an archived window takes it out of the archive.
+- Kept windows are never pruned and do not count toward the archive size: a window with a name, a star or "open tabs one by one only", or one holding a note, a separator or a tab with a note or a star (`isKeptEntry` in `src/lib/tree/archive.ts`: a separator, like a note, was put there by the user; an archived window holds only what was open). Naming, starring or locking an archived window takes it out of the archive.
 - A tab with a star stays saved when it or its window is closed, like a tab with a note. The clean-up "keep" mark does not count.
 - Closing a window prunes only its own list's archive.
 - A smaller archive deletes on a device only after that device's own pinned backup is stored, as one step to undo. Made here, it is refused if the backup fails; from another device, the previous size is put back as the newer change.

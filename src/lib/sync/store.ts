@@ -115,3 +115,15 @@ export async function boundedText(response: Response, limit = MAX_DOWNLOAD_BYTES
   }
   return new TextDecoder().decode(all);
 }
+
+/**
+ * An answer in JSON, read with the same bound as `boundedText`: every answer of a place goes
+ * through one of the two, none is read whole unasked. What it holds is for a guard to check.
+ */
+export async function boundedJson(
+  response: Response,
+  limit = MAX_DOWNLOAD_BYTES,
+): Promise<unknown> {
+  const value: unknown = JSON.parse(await boundedText(response, limit));
+  return value;
+}

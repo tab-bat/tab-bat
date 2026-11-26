@@ -1,4 +1,4 @@
-import { JOIN_MAX_AGE_MS } from '../limits';
+import { JOIN_MAX_AGE_MS, MAX_JOIN_NAME_LENGTH } from '../limits';
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { t } from '../i18n';
@@ -210,6 +210,52 @@ describe('joining a storage location', () => {
     store.files.set(file(mine, 'reveal.json'), '{"pub":');
     await findStorageJoins([store], FOLDER, [theirs]);
     expect(theirs.code).toBeUndefined();
+  });
+
+  it('a reveal that is no public key gives no code, and the other requests still show', async () => {
+    const store = new MemoryStore();
+    const mine = await requestStorageJoin(store, FOLDER, self);
+    const theirs = await onlyRequest(store);
+    await offerStorageJoin(theirs, 'Old');
+    const second = await requestStorageJoin(store, FOLDER, { name: 'Other', browser: 'Chrome' });
+    // Whoever can write to the place needs no key for this; it must not stop the list of
+    // requests from being read (text that is not base64 made the decoding throw).
+    for (const pub of ['%%%', '', 'x'.repeat(88), `${'A'.repeat(87)}=`, 5, null]) {
+      store.files.set(file(mine, 'reveal.json'), JSON.stringify({ pub }));
+      const found = await findStorageJoins([store], FOLDER, [theirs]);
+      expect(found.map((join) => join.path).sort(), String(pub)).toEqual(
+        [mine.path, second.path].sort(),
+      );
+      expect(theirs.code, String(pub)).toBeUndefined();
+    }
+  });
+
+  it('a request that names another join than its folder, or is not of its form, is not shown', async () => {
+    const store = new MemoryStore();
+    const mine = await requestStorageJoin(store, FOLDER, {
+      name: 'N'.repeat(5_000),
+      browser: 'B'.repeat(5_000),
+    });
+    // A name longer than a request takes is cut when it is written, not refused when read.
+    const shown = await onlyRequest(store);
+    expect(shown.request.name).toHaveLength(MAX_JOIN_NAME_LENGTH);
+    expect(shown.request.browser).toHaveLength(MAX_JOIN_NAME_LENGTH);
+    const request = file(mine, 'request.json');
+    const good = JSON.parse(store.files.get(request)!) as Record<string, unknown>;
+    for (const change of [
+      { id: 'another' },
+      { name: 'x'.repeat(10 * 1024 * 1024) },
+      { browser: 'x'.repeat(MAX_JOIN_NAME_LENGTH + 1) },
+      { commit: 'not a hash' },
+      { commit: 'A'.repeat(64) },
+      { seal: 'x' },
+      { createdAt: '5' },
+    ]) {
+      store.files.set(request, JSON.stringify({ ...good, ...change }));
+      expect(await findStorageJoins([store], FOLDER, []), Object.keys(change)[0]).toEqual([]);
+    }
+    store.files.set(request, JSON.stringify(good));
+    await onlyRequest(store);
   });
 
   it('approving goes only after a code', async () => {

@@ -1,7 +1,8 @@
 /**
- * What must never leave this machine with a push (see docs/decisions/0037): commits by
- * anyone but the noreply addresses, personal terms, secrets, and files that are local only.
- * Pure rules; `scripts/check-publish.mjs` feeds them with what git would push.
+ * What must never leave this machine with a push (see docs/decisions/0037 and 0107): the
+ * maintainers' commits under anything but a noreply address, personal terms, secrets, and
+ * files that are local only. Pure rules; `scripts/check-publish.mjs` feeds them with what
+ * git would push.
  */
 
 import { LICENSE_FILES } from './third-party-licenses.ts';
@@ -148,4 +149,145 @@ export function parseTerms(text: string): string[] {
     .split(/[\n,]/)
     .map((line) => line.replace(/#.*$/, '').trim())
     .filter((line) => line.length > 0);
+}
+
+/** One thing the check found. A warning is shown and does not stop the push. */
+export interface PublishFinding {
+  kind: 'term' | 'secret' | 'author' | 'file';
+  /** The commit, and the file with its line where there is one. */
+  where: string;
+  detail: string;
+  warning?: true;
+  /**
+   * What matched (the personal term, the address): for the eyes of whoever runs the check on
+   * their own machine, never for the log of a public repository.
+   */
+  found?: string;
+}
+
+/**
+ * Whether the personal terms are checked in this run. Without terms the check has not run,
+ * which is an error (`missing`), except where the terms cannot be: a pull request from a
+ * fork or from a bot gets no secrets, and the maintainers' terms are not what its author
+ * could fix (`skip`, said in the log; the run on the main branch checks them).
+ */
+export function termsCheck(
+  hasTerms: boolean,
+  withoutSecrets: boolean,
+): 'check' | 'skip' | 'missing' {
+  if (hasTerms) return 'check';
+  return withoutSecrets ? 'skip' : 'missing';
+}
+
+/** The address GitHub itself commits with: a pull request squashed and merged there. */
+const GITHUB_COMMITTER = /^noreply@github\.com$/i;
+
+export interface PublishCommit {
+  hash: string;
+  authorName: string;
+  author: string;
+  committerName: string;
+  committer: string;
+  message: string;
+}
+
+/**
+ * What is wrong with a commit apart from its changes: who made it, and its message.
+ *
+ * - A personal term in a name, an address or the message is an error wherever the terms are
+ *   known. That is what keeps the maintainers' own names and addresses out.
+ * - An address that is not a noreply address is an error for the maintainers' own commits.
+ *   For a contributor it is their choice (the sign-off names them anyway): a warning in a pull
+ *   request from outside (`fromOutside`), and for a commit GitHub itself committed (such a
+ *   pull request merged there).
+ *
+ * The finding does not carry the address or the term in its text: the log of a public
+ * repository is public, and would say which of the words in a commit is the personal one.
+ */
+export function commitFindings(
+  commit: PublishCommit,
+  terms: readonly string[],
+  allowed: readonly RegExp[],
+  fromOutside: boolean,
+): PublishFinding[] {
+  const findings: PublishFinding[] = [];
+  const short = commit.hash.slice(0, 7);
+  const people = [
+    ['author', commit.authorName, commit.author],
+    ['committer', commit.committerName, commit.committer],
+  ] as const;
+  const mergedOnGitHub = GITHUB_COMMITTER.test(commit.committer.trim());
+  for (const [role, name, email] of people) {
+    for (const found of findTerms(`${name}\n${email}`, terms)) {
+      findings.push({
+        kind: 'term',
+        where: `${short} ${role}`,
+        detail: `a personal term matched in the ${role}'s name or address`,
+        found,
+      });
+    }
+    if (allowedAuthor(email, allowed)) continue;
+    findings.push({
+      kind: 'author',
+      where: `${short} ${role}`,
+      detail: 'the address is not a GitHub noreply address',
+      found: email,
+      ...(fromOutside || mergedOnGitHub ? { warning: true as const } : {}),
+    });
+  }
+  commit.message.split(/\r?\n/).forEach((line, index) => {
+    const where = `${short} message:${index + 1}`;
+    for (const found of findTerms(line, terms)) {
+      findings.push({ kind: 'term', where, detail: 'a personal term matched', found });
+    }
+    for (const what of findSecrets(line)) findings.push({ kind: 'secret', where, detail: what });
+  });
+  return findings;
+}
+
+/**
+ * Personal terms and secrets in the lines a commit adds (`git show --unified=0`), each with
+ * its file and line. A line `+++ b/file` names a file only in a file's header: after the
+ * first `@@`, a line starting like that is content (an added line that begins with `++ `).
+ */
+export function diffFindings(
+  hash: string,
+  diff: string,
+  terms: readonly string[],
+): PublishFinding[] {
+  const findings: PublishFinding[] = [];
+  const short = hash.slice(0, 7);
+  let file = '';
+  let header = true;
+  let at = 0;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith('diff --git ')) {
+      header = true;
+      file = '';
+    } else if (line.startsWith('@@')) {
+      header = false;
+      at = Number(/^@@ -\S+ \+(\d+)/.exec(line)?.[1] ?? 0);
+    } else if (header) {
+      if (line.startsWith('+++ b/')) file = line.slice('+++ b/'.length);
+    } else if (line.startsWith('+')) {
+      const where = `${short} ${file}:${at}`;
+      const text = line.slice(1);
+      for (const found of findTerms(text, terms)) {
+        findings.push({ kind: 'term', where, detail: 'a personal term matched', found });
+      }
+      for (const what of findSecrets(text)) findings.push({ kind: 'secret', where, detail: what });
+      at++;
+    }
+  }
+  return findings;
+}
+
+/**
+ * A finding as a line of the report. `show` adds what matched; the script allows it only on
+ * the machine of whoever runs it, never in CI.
+ */
+export function findingLine(finding: PublishFinding, show = false): string {
+  const kind = finding.warning ? 'warning' : finding.kind;
+  const found = show && finding.found !== undefined ? ` ("${finding.found}")` : '';
+  return `${kind.padEnd(7)} ${finding.where}: ${finding.detail}${found}`;
 }

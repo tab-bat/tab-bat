@@ -6,7 +6,8 @@
  *   PORT            where it listens (default 8787)
  *   HOST            the address it listens on (default 127.0.0.1; the Docker image: 0.0.0.0)
  *   DATA            the SQLite file (default ./data/tab-bat.sqlite)
- *   MAX_DATA_MB     optional: above this size of the data in use, writing is refused (507)
+ *   MAX_DATA_MB     optional: above this size of the data in use, writing is refused (507);
+ *                   empty or 0: no limit
  *   MAX_FILE_MB     one file or event at most (default 4)
  *   MAX_BODY_MB     one request at most, and about one page of events (default 8)
  *

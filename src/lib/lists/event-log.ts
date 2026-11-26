@@ -8,7 +8,7 @@
  */
 import type { SyncStore } from '../sync/store';
 import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
-import { MAX_POST_CHARS } from '../limits';
+import { MAX_POST_CHARS, MAX_READ_CHARS, MAX_READ_PACKS } from '../limits';
 import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
@@ -290,7 +290,15 @@ const refusedAs = (error: unknown, status: number): boolean =>
 
 /** Events on the Tab-Bat server: one room per list. */
 export class ServerLog implements EventLog {
-  constructor(private readonly server: ServerEvents) {}
+  /**
+   * `most`: where one read ends. The server hands a log out in pages; a list read for the
+   * first time, or a server that keeps answering with positions that rise, would otherwise
+   * be held in memory whole, or read without an end.
+   */
+  constructor(
+    private readonly server: ServerEvents,
+    private readonly most = { packs: MAX_READ_PACKS, chars: MAX_READ_CHARS },
+  ) {}
 
   async read(listId: ListId, cursor: LogCursor) {
     let pos = cursor[POS] ?? 0;
@@ -298,6 +306,7 @@ export class ServerLog implements EventLog {
     const seen = new Map<DeviceId, number>();
     let db = cursor[DB];
     let first = true;
+    let chars = 0;
     for (;;) {
       let page = await this.server.events(listId, pos);
       const mark = page.db === undefined ? undefined : databaseMark(page.db);
@@ -314,12 +323,16 @@ export class ServerLog implements EventLog {
       for (const event of page.events) {
         packs.push({ member: event.member, seq: event.seq, data: event.data, pos: event.pos });
         pos = event.pos;
+        chars += event.data.length;
         // Also per member, for what a snapshot covers.
         seen.set(event.member, Math.max(seen.get(event.member) ?? 0, event.seq));
       }
       // A page that does not move on (a server that keeps answering the same) ends the read:
       // else the round would read for ever.
       if (page.events.length === 0 || pos >= page.last || pos <= start) break;
+      // Enough for one read: the cursor says where the next round goes on, and claims only
+      // what was handed on here.
+      if (packs.length >= this.most.packs || chars >= this.most.chars) break;
     }
     const next: LogCursor = { ...cursor, [POS]: pos, ...(db !== undefined ? { [DB]: db } : {}) };
     for (const [member, seq] of seen) {

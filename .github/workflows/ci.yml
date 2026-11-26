@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 # Actions are pinned by commit and the gitleaks image by digest, so that a moved tag cannot
-# change what runs here; the comment names the version. Update both together.
+# change what runs here; the comment names the version. Dependabot moves the actions' pins
+# (.github/dependabot.yml); the gitleaks image is updated by hand, tag and digest together.
 
 jobs:
   publish:
@@ -24,10 +25,14 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
-      # Personal terms come from a repository secret, never from the repository.
+      # Personal terms come from a repository secret, never from the repository. A pull
+      # request from a fork or from Dependabot gets no secrets: there the terms are skipped
+      # with a notice, and an author address that is not a noreply address is a warning
+      # (docs/decisions/0107). The report names commit, file and line, never what matched.
       - name: check:publish
         env:
           TAB_BAT_PUBLISH_TERMS: ${{ secrets.TAB_BAT_PUBLISH_TERMS }}
+          TAB_BAT_WITHOUT_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then

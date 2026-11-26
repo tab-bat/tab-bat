@@ -10,7 +10,7 @@ export interface ServerEnv {
   /** The address it listens on: this computer only, unless set (the Docker image: all). */
   host: string;
   file: string;
-  /** Above this size of the data, writing is refused; none if not set. */
+  /** Above this size of the data, writing is refused; none if not set, or set to 0. */
   maxDataBytes?: number;
   /** One file (snapshot, backup, description) and one event at most (MAX_FILE_MB). */
   maxFileBytes: number;
@@ -59,6 +59,8 @@ export function readEnv(
   if (dataMb !== undefined && !Number.isFinite(dataMb)) {
     errors.push(`MAX_DATA_MB must be a number of megabytes (like 500), not "${env.MAX_DATA_MB}".`);
   } else if (dataMb !== undefined && dataMb > 0) {
+    // 0 is "no limit", like leaving it empty (README): a limit of nothing would refuse every
+    // write, which nobody sets on purpose.
     maxDataBytes = dataMb * MB;
   }
   let limitsFit = true;

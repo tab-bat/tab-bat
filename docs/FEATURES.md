@@ -410,7 +410,7 @@ Settings → Backup → "Also into the download folder": never (default), daily 
 
 Settings → "Take settings along (advanced)":
 
-- **Sync automatically**: through Tab-Bat's storage locations (also between Chrome and Firefox), encrypted with Tab-Bat's key, per section of the settings. Per setting, the one changed last wins. Passwords and keys never go along. Tab-Bat does not use the browser's own sync (Chrome to Chrome, Firefox to Firefox): two automatic routes for one setting would write over each other.
+- **Sync automatically**: through Tab-Bat's storage locations (also between Chrome and Firefox), encrypted with Tab-Bat's key, per section of the settings. Per setting, the one changed last wins. A change that a settings file would be shown with a mark for (it drops a question, deletes sooner or more, or keeps the text of pages) is not taken over by itself: it is set on each device. Passwords and keys never go along. Tab-Bat does not use the browser's own sync (Chrome to Chrome, Firefox to Firefox): two automatic routes for one setting would write over each other.
 - **As a file or setup code** (TBS-…): all settings, optionally with the access to the storage locations (address, login, key) encrypted with a password of at least 8 characters.
 - **Take over from another device**: from a file or a setup code, with a preview of what changes; changes that delete something, drop a question, suggest deleting sooner or keep the text of pages are marked, and taking over the access says which storage location and key of this device it replaces.
 - Nothing about this device goes along (window positions, device name).

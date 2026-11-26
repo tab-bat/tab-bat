@@ -1,14 +1,24 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   allowedAuthor,
+  commitFindings,
   DEFAULT_ALLOWED_AUTHORS,
+  diffFindings,
+  findingLine,
   findSecrets,
   findTerms,
   forbiddenPath,
   parseTerms,
   packageZipProblems,
   sourcesZipProblems,
+  termsCheck,
   zipEntries,
+  type PublishCommit,
+  type PublishFinding,
 } from './publish-check';
 
 /** A zip as WXT writes one, stored without compression; folders end with a slash. */
@@ -150,4 +160,208 @@ describe('what must not be pushed', () => {
       'laptop-jane',
     ]);
   });
+});
+
+describe('what the check reports', () => {
+  const NOREPLY = '12345+someone@users.noreply.github.com';
+  const commit = (over: Partial<PublishCommit> = {}): PublishCommit => ({
+    hash: '0123456789abcdef',
+    authorName: 'someone',
+    author: NOREPLY,
+    committerName: 'someone',
+    committer: NOREPLY,
+    message: 'A change\n\nWhy it was made.',
+    ...over,
+  });
+  const lines = (findings: PublishFinding[]) => findings.map((finding) => findingLine(finding));
+
+  it('without terms: an error, but skipped where no secrets can be', () => {
+    expect(termsCheck(true, false)).toBe('check');
+    expect(termsCheck(true, true)).toBe('check');
+    expect(termsCheck(false, false)).toBe('missing');
+    expect(termsCheck(false, true)).toBe('skip');
+  });
+
+  it('a term in a message: the commit and the line, not the term', () => {
+    const found = commitFindings(
+      commit({ message: 'A change\n\nTried on DESKTOP-ABC1 first.' }),
+      ['desktop-abc1'],
+      DEFAULT_ALLOWED_AUTHORS,
+      false,
+    );
+    expect(lines(found)).toEqual(['term    0123456 message:3: a personal term matched']);
+    expect(findingLine(found[0]!, true)).toContain('("desktop-abc1")');
+    expect(commitFindings(commit(), ['desktop-abc1'], DEFAULT_ALLOWED_AUTHORS, false)).toEqual([]);
+  });
+
+  it('a term in the name or address of who made the commit, also behind a noreply address', () => {
+    const found = commitFindings(
+      commit({ authorName: 'Jane Example', committer: 'jane@mail.example' }),
+      ['jane example', 'jane@mail.example'],
+      [/./],
+      false,
+    );
+    expect(lines(found)).toEqual([
+      "term    0123456 author: a personal term matched in the author's name or address",
+      "term    0123456 committer: a personal term matched in the committer's name or address",
+    ]);
+  });
+
+  it('an address that is not a noreply address: an error, and never printed', () => {
+    const found = commitFindings(
+      commit({ author: 'someone@mail.example' }),
+      [],
+      DEFAULT_ALLOWED_AUTHORS,
+      false,
+    );
+    expect(lines(found)).toEqual([
+      'author  0123456 author: the address is not a GitHub noreply address',
+    ]);
+    expect(found[0]?.warning).toBeUndefined();
+    expect(findingLine(found[0]!, true)).toContain('someone@mail.example');
+  });
+
+  it('a contributor may choose their address: a warning from outside and when merged on GitHub', () => {
+    const outside = commitFindings(
+      commit({ author: 'someone@mail.example', committer: 'someone@mail.example' }),
+      [],
+      DEFAULT_ALLOWED_AUTHORS,
+      true,
+    );
+    expect(lines(outside)).toEqual([
+      'warning 0123456 author: the address is not a GitHub noreply address',
+      'warning 0123456 committer: the address is not a GitHub noreply address',
+    ]);
+    const merged = commitFindings(
+      commit({ author: 'someone@mail.example', committer: 'noreply@github.com' }),
+      [],
+      DEFAULT_ALLOWED_AUTHORS,
+      false,
+    );
+    expect(merged.map((finding) => finding.warning)).toEqual([true]);
+    // A personal term stays an error there too.
+    const own = commitFindings(
+      commit({ author: 'jane@mail.example', committer: 'noreply@github.com' }),
+      ['jane@mail.example'],
+      DEFAULT_ALLOWED_AUTHORS,
+      true,
+    );
+    expect(own.map((finding) => [finding.kind, finding.warning])).toEqual([
+      ['term', undefined],
+      ['author', true],
+    ]);
+  });
+
+  it('a secret in a message', () => {
+    const key = `TBK-${Array.from({ length: 13 }, () => 'AB12').join('-')}`;
+    expect(
+      lines(
+        commitFindings(commit({ message: `Key\r\n${key}` }), [], DEFAULT_ALLOWED_AUTHORS, false),
+      ),
+    ).toEqual(['secret  0123456 message:2: Tab-Bat key']);
+  });
+
+  it('added lines: the file and the line in it, not the term', () => {
+    const key = `TBK-${Array.from({ length: 13 }, () => 'AB12').join('-')}`;
+    const diff = [
+      'diff --git a/docs/a.md b/docs/a.md',
+      'index 111..222 100644',
+      '--- a/docs/a.md',
+      '+++ b/docs/a.md',
+      '@@ -3 +3,2 @@ a heading',
+      '-removed, with Jane Example in it',
+      '+fine',
+      '+by Jane Example',
+      '@@ -20,0 +22 @@',
+      // An added line that looks like a file header is content.
+      '+++ b/Jane Example',
+      'diff --git a/src/b.ts b/src/b.ts',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/src/b.ts',
+      '@@ -0,0 +1,2 @@',
+      `+const key = '${key}';`,
+      '+// jane example, DESKTOP-ABC1',
+      'diff --git a/gone.txt b/gone.txt',
+      'deleted file mode 100644',
+      '--- a/gone.txt',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-Jane Example',
+    ].join('\n');
+    const found = diffFindings('0123456789abcdef', diff, ['jane example', 'desktop-abc1']);
+    expect([...new Set(lines(found))]).toEqual([
+      'term    0123456 docs/a.md:4: a personal term matched',
+      'term    0123456 docs/a.md:22: a personal term matched',
+      'secret  0123456 src/b.ts:1: Tab-Bat key',
+      'term    0123456 src/b.ts:2: a personal term matched',
+    ]);
+    expect(lines(found).join('\n')).not.toMatch(/jane|desktop/i);
+    expect(found.filter((finding) => finding.where.endsWith('b.ts:2'))).toHaveLength(2);
+  });
+});
+
+describe('the script, on a repository of its own', () => {
+  const SCRIPT = join(import.meta.dirname, '../../scripts/check-publish.mjs');
+  const TERM = 'Jane Example';
+
+  /** A repository with one commit that adds a file with a personal term in it. */
+  function repository(email: string): string {
+    const folder = mkdtempSync(join(tmpdir(), 'tab-bat-publish-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=someone', '-c', `user.email=${email}`, ...args], {
+        cwd: folder,
+        encoding: 'utf8',
+      });
+    git('init', '--quiet');
+    writeFileSync(join(folder, 'notes.md'), `# Notes\n\nwritten by ${TERM}\n`);
+    git('add', 'notes.md');
+    git('commit', '--quiet', '--no-gpg-sign', '-m', 'Notes');
+    return folder;
+  }
+
+  function run(folder: string, env: Record<string, string>, args: string[] = []) {
+    const clean = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/^(TAB_BAT_|CI$|GITHUB_ACTIONS$)/.test(name)),
+    );
+    return spawnSync(process.execPath, [SCRIPT, '--range', 'HEAD', ...args], {
+      cwd: folder,
+      env: { ...clean, ...env },
+      encoding: 'utf8',
+    });
+  }
+
+  it('a hit names the file and the line, never the term, and in CI not even on request', () => {
+    const folder = repository('12345+someone@users.noreply.github.com');
+    const hit = run(folder, { TAB_BAT_PUBLISH_TERMS: TERM });
+    expect(hit.status).toBe(1);
+    expect(hit.stdout).toMatch(/term {4}[0-9a-f]{7} notes\.md:3: a personal term matched/);
+    expect(hit.stdout + hit.stderr).not.toContain(TERM);
+
+    const ci = run(folder, { TAB_BAT_PUBLISH_TERMS: TERM, CI: 'true' }, ['--show']);
+    expect(ci.status).toBe(1);
+    expect(ci.stdout + ci.stderr).not.toContain(TERM);
+
+    const shown = run(folder, { TAB_BAT_PUBLISH_TERMS: TERM }, ['--show']);
+    expect(shown.stdout).toContain(`("${TERM}")`);
+  }, 60_000);
+
+  it('without terms: an error, but a notice in a pull request that gets no secrets', () => {
+    const folder = repository('someone@mail.example');
+    const own = run(folder, {});
+    expect(own.status).toBe(1);
+    expect(own.stdout).toMatch(/setup: no personal terms/);
+    expect(own.stdout).toMatch(/author {2}[0-9a-f]{7} author: the address is not/);
+    expect(own.stdout).not.toContain('someone@mail.example');
+
+    const outside = run(folder, {
+      TAB_BAT_WITHOUT_SECRETS: 'true',
+      CI: 'true',
+      GITHUB_ACTIONS: 'true',
+    });
+    expect(outside.status, outside.stdout + outside.stderr).toBe(0);
+    expect(outside.stdout).toMatch(/::notice::Personal terms were not checked/);
+    expect(outside.stdout).toMatch(/::warning::warning [0-9a-f]{7} author: the address is not/);
+    expect(outside.stdout).not.toContain('someone@mail.example');
+  }, 60_000);
 });

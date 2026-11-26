@@ -85,6 +85,43 @@ describe("settings in Tab-Bat's own sync", () => {
     expect(store.files.get(PATH)).toBe(text);
   });
 
+  it('a newer setting that drops a question or deletes is not taken in unasked', async () => {
+    await settingsSyncConfig.setValue({ own: true, groups: ['private', 'usage', 'backups'] });
+    await fakeBrowser.storage.local.set({ privateClose: 'ask', backupsKept: 20 });
+    await settingsTimes.setValue({ privateClose: 100, backupsKept: 100 });
+    const store = new MemoryStore();
+    // Whoever holds the storage key can write this, with a time that wins.
+    const theirs = {
+      privateClose: { v: 'discard', t: NOW },
+      openWarningTabs: { v: 0, t: NOW },
+      backupsKept: { v: 1, t: NOW },
+      newTabBelow: { v: true, t: NOW },
+    };
+    store.files.set(PATH, await sealText(undefined, JSON.stringify(theirs), 'settings'));
+    await syncSettingsFile(store, PATH, undefined);
+    const here = await fakeBrowser.storage.local.get([
+      'privateClose',
+      'openWarningTabs',
+      'backupsKept',
+      'newTabBelow',
+    ]);
+    // The harmless one came; the others stay as set (or at their default) on this device.
+    expect(here).toEqual({ privateClose: 'ask', backupsKept: 20, newTabBelow: true });
+    expect(await settingsTimes.getValue()).toEqual({
+      privateClose: 100,
+      backupsKept: 100,
+      newTabBelow: NOW,
+    });
+    // The file is not written over with the older values from here: other devices keep theirs.
+    expect(await fileIn(store)).toMatchObject(theirs);
+    // Back to asking: taken like every other setting.
+    await fakeBrowser.storage.local.set({ privateClose: 'discard' });
+    const asking = { ...theirs, privateClose: { v: 'ask', t: NOW + 1 } };
+    store.files.set(PATH, await sealText(undefined, JSON.stringify(asking), 'settings'));
+    await syncSettingsFile(store, PATH, undefined);
+    expect((await fakeBrowser.storage.local.get('privateClose')).privateClose).toBe('ask');
+  });
+
   it('writes newer settings from here back, keeping the others in the file', async () => {
     await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 300 });

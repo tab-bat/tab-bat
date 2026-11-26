@@ -257,8 +257,13 @@ export function createTabBatServer(
   };
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    // Extensions call from their own origin; the token is what protects the data.
-    response.setHeader('Access-Control-Allow-Origin', '*');
+    // Extensions call from their own origin; the token is what protects the data. Health has
+    // no token, so it is not opened to web pages: a page in the browser of whoever runs the
+    // server could otherwise ask `127.0.0.1` and learn that a Tab-Bat server runs there, its
+    // release and limits. Tab-Bat reads it with its permission for the address, without CORS.
+    if (parse(request.url)?.pathname !== '/v1/health') {
+      response.setHeader('Access-Control-Allow-Origin', '*');
+    }
     response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     response.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, DELETE, OPTIONS');
     // List files and events: no proxy or cache keeps a copy, whatever it is set to do.

@@ -12,6 +12,8 @@ Thanks for helping. This file says how work is done here; the README says how to
 
 Tab-Bat is licensed under the [AGPL-3.0-or-later](LICENSE), with the terms for its name and icon in [NOTICE](NOTICE). Contributions come in under the same licence, with the [Developer Certificate of Origin](https://developercertificate.org/): sign off each commit (`git commit -s`, which adds a `Signed-off-by:` line with your name and address) to certify that you wrote it or may give it under this licence. There is no contributor licence agreement. Why: [decision 0060](docs/decisions/0060-licence-notice-and-contributions.md). Security problems are reported privately, see [SECURITY.md](SECURITY.md).
 
+The name and address in your commits and in the sign-off become public with the pull request and stay public. Which address you use is your choice: to keep yours private, set git to your GitHub noreply address (GitHub → Settings → Emails, "Keep my email addresses private" shows it; `git config user.email "<id>+<name>@users.noreply.github.com"`). The check "Nothing private published" warns about any other address and does not fail for it. In a pull request from a fork it says that the personal terms were not checked: that is as it should be, they are the maintainers' and are checked after the merge ([decision 0107](docs/decisions/0107-the-publish-check-for-contributions.md)).
+
 ## Principles
 
 1. **No data loss.** Every change is saved at once. When in doubt, keep an entry as saved instead of deleting it. Anything that deletes in bulk takes a backup first and is one undo step. ([0003](docs/decisions/0003-keep-when-in-doubt.md))

@@ -567,7 +567,7 @@ describe('waiting before connecting live again', () => {
 describe('requests to join', () => {
   const folder = 'Tab-Bat';
   const request = (name: string, createdAt: number) =>
-    JSON.stringify({ id: name, commit: 'c', name, browser: 'Firefox', createdAt });
+    JSON.stringify({ id: name, commit: 'c'.repeat(64), name, browser: 'Firefox', createdAt });
 
   it('a notice once for each new request; old ones and those from the future are cleared away', async () => {
     start();
@@ -627,7 +627,13 @@ describe('requests to join', () => {
     const store = new MemoryStore();
     store.files.set(
       `${folder}/${JOIN_FOLDER}/x/request.json`,
-      JSON.stringify({ id: 'x', commit: 'c', name: '', browser: 'Firefox', createdAt: NOW }),
+      JSON.stringify({
+        id: 'x',
+        commit: 'c'.repeat(64),
+        name: '',
+        browser: 'Firefox',
+        createdAt: NOW,
+      }),
     );
     await lastDeps().noticeJoinRequests(store, folder);
     expect(onNotice.mock.calls[0]![0]).toContain('“Firefox”');

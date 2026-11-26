@@ -3,11 +3,13 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { applyIncomingSettings, settingsTimes } from './background/settings-sync';
 import {
   changeWarning,
+  isPortableKey,
   parseSettingsFile,
   pickPortable,
   portableKeys,
   reconcileSettings,
   SETTINGS_FORMAT,
+  takenUnasked,
 } from './portable-settings';
 import { checkPortable } from './portable-values';
 import { effectivePortableSettings, PORTABLE_ITEM_KEYS } from './settings';
@@ -91,9 +93,9 @@ describe('portable settings only with values that fit', () => {
   });
 
   it('says when taking over throws something away', () => {
-    expect(changeWarning('archiveSize', 50, 0)).toBe('loses');
-    expect(changeWarning('archiveSize', -1, 1000)).toBe('loses');
-    expect(changeWarning('archiveSize', 50, -1)).toBeUndefined();
+    // The size of the archive belongs to a list and is no setting that travels.
+    expect(isPortableKey('archiveSize')).toBe(false);
+    expect(changeWarning('archiveSize', 50, 0)).toBeUndefined();
     expect(changeWarning('backupsKept', 20, 5)).toBe('loses');
     expect(changeWarning('backupsKept', 5, 20)).toBeUndefined();
     expect(changeWarning('theme', 'a', 'b')).toBeUndefined();
@@ -112,6 +114,30 @@ describe('portable settings only with values that fit', () => {
     expect(changeWarning('cleanupAge', 90, 365)).toBeUndefined();
     expect(changeWarning('searchPageText', false, true)).toBe('reads-pages');
     expect(changeWarning('searchPageText', true, false)).toBeUndefined();
+  });
+
+  it('from a storage location, what a file would warn about is not taken in unasked', () => {
+    const effective = { privateClose: 'ask', openWarningTabs: 15, backupsKept: 20, motion: 'on' };
+    const incoming = {
+      privateClose: { v: 'discard', t: 9 },
+      openWarningTabs: { v: 0, t: 9 },
+      backupsKept: { v: 5, t: 9 },
+      searchPageText: { v: true, t: 9 },
+      cleanupAge: { v: 400, t: 9 },
+      motion: { v: 'off', t: 9 },
+    };
+    expect(Object.keys(takenUnasked(effective, incoming))).toEqual(['cleanupAge', 'motion']);
+    // The other direction is taken like every other setting.
+    const back = {
+      privateClose: { v: 'ask', t: 9 },
+      openWarningTabs: { v: 30, t: 9 },
+      backupsKept: { v: 40, t: 9 },
+    };
+    expect(
+      takenUnasked({ privateClose: 'discard', openWarningTabs: 0, backupsKept: 20 }, back),
+    ).toEqual(back);
+    // A name every object has is not read as a value in effect.
+    expect(takenUnasked({}, { toString: { v: 1, t: 1 } })).toEqual({ toString: { v: 1, t: 1 } });
   });
 });
 

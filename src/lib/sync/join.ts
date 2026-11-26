@@ -23,7 +23,7 @@
  * keys share as the key itself, without context: a request or an answer without them is
  * refused as coming from such a version (`join-older`, decision 0072).
  */
-import { JOIN_AHEAD_MS, JOIN_MAX_AGE_MS } from '../limits';
+import { JOIN_AHEAD_MS, JOIN_MAX_AGE_MS, MAX_JOIN_NAME_LENGTH } from '../limits';
 import { parseAs } from '../guards';
 import { fromBase64, toBase64, type Bytes } from './format';
 
@@ -81,18 +81,57 @@ export interface JoinAnswer {
   v?: number;
 }
 
-// Checks for the files of a join, written by the other side.
+// Checks for the files of a join. Whoever can write to the place writes them, with no key
+// needed: each field has the form its maker gives it, and a length. What passes here can be
+// shown (the names), decoded (base64) and compared without a further look.
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const strings = <K extends string>(value: unknown, ...keys: K[]) =>
   record(value) && keys.every((key) => typeof value[key] === 'string');
+const field = (value: unknown, key: string): unknown =>
+  record(value) && Object.hasOwn(value, key) ? value[key] : undefined;
+const matches = (value: unknown, key: string, form: RegExp): boolean => {
+  const text = field(value, key);
+  return typeof text === 'string' && form.test(text);
+};
+/** A name to show: a text of a length that fits a line of a dialog (cut when written). */
+const isName = (value: unknown, key: string): boolean => {
+  const text = field(value, key);
+  return typeof text === 'string' && text.length <= MAX_JOIN_NAME_LENGTH;
+};
+/** The name of a join's folder: made as a UUID; letters, digits and hyphens, never a path. */
+const JOIN_ID = /^[0-9A-Za-z-]{1,64}$/;
+/** SHA-256 as `commitTo` writes it. */
+const COMMIT = /^[0-9a-f]{64}$/;
+/** A public key as `publicKeyText` writes it: base64 of the 65 bytes of a P-256 point. */
+const PUBLIC_KEY = /^[A-Za-z0-9+/]{87}=$/;
+/** The 12 bytes of an AES-GCM nonce in base64. */
+const IV = /^[A-Za-z0-9+/]{16}$/;
+/** A sealed secret in base64: a key and its check, far below this. */
+const SEALED = /^[A-Za-z0-9+/]{1,65536}={0,2}$/;
+const isTime = (value: unknown, key: string): boolean => Number.isFinite(field(value, key));
+/** `seal` and `v` are a small number or missing (before 0.48.12). */
+const isKind = (value: unknown, key: string): boolean => {
+  const kind = field(value, key);
+  return kind === undefined || (Number.isSafeInteger(kind) && (kind as number) >= 0);
+};
+
 export const isJoinRequest = (value: unknown): value is JoinRequest =>
-  strings(value, 'id', 'commit', 'name', 'browser') &&
-  Number.isFinite((value as Record<string, unknown>).createdAt);
+  matches(value, 'id', JOIN_ID) &&
+  matches(value, 'commit', COMMIT) &&
+  isName(value, 'name') &&
+  isName(value, 'browser') &&
+  isTime(value, 'createdAt') &&
+  isKind(value, 'seal');
 export const isJoinOffer = (value: unknown): value is JoinOffer =>
-  strings(value, 'pub', 'name') && Number.isFinite((value as Record<string, unknown>).createdAt);
-export const isJoinReveal = (value: unknown): value is JoinReveal => strings(value, 'pub');
-export const isJoinAnswer = (value: unknown): value is JoinAnswer => strings(value, 'iv', 'data');
+  matches(value, 'pub', PUBLIC_KEY) && isName(value, 'name') && isTime(value, 'createdAt');
+export const isJoinReveal = (value: unknown): value is JoinReveal =>
+  matches(value, 'pub', PUBLIC_KEY);
+export const isJoinAnswer = (value: unknown): value is JoinAnswer =>
+  matches(value, 'iv', IV) && matches(value, 'data', SEALED) && isKind(value, 'v');
+
+/** A name as it goes into a request or an offer: cut to what the other side takes. */
+export const joinName = (name: string): string => name.slice(0, MAX_JOIN_NAME_LENGTH);
 
 /** What the new installation gets: the key, its key check, how it was made. */
 export interface JoinSecret {
@@ -117,9 +156,13 @@ export async function commitTo(pub: string): Promise<string> {
   return [...hash].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** Whether a revealed public key is the one the request was bound to. */
+/**
+ * Whether a revealed public key is the one the request was bound to. A text that is no public
+ * key (not base64, say) does not fit: it must never stop whoever looks through the requests.
+ */
 export async function revealMatches(commit: string, pub: string): Promise<boolean> {
-  return typeof commit === 'string' && typeof pub === 'string' && (await commitTo(pub)) === commit;
+  if (typeof commit !== 'string' || typeof pub !== 'string' || !PUBLIC_KEY.test(pub)) return false;
+  return (await commitTo(pub)) === commit;
 }
 
 /**

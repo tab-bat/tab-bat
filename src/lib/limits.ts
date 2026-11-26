@@ -116,5 +116,15 @@ export const JOIN_MAX_AGE_MS = 30 * 60 * 1000;
 /** How far a request to join may be ahead of this clock (a little: clocks differ). */
 export const JOIN_AHEAD_MS = 60 * 1000;
 
+/**
+ * How much one read of a list's events on the server takes at most: packs, and characters of
+ * their data. A longer log is read on in the next round, from where this one ended.
+ */
+export const MAX_READ_PACKS = 20_000;
+export const MAX_READ_CHARS = 64 * MIB;
+
+/** The longest name of a device or a browser in a request to join; longer ones are cut when written. */
+export const MAX_JOIN_NAME_LENGTH = 200;
+
 /** How long one request to a storage location or the server may take. */
 export const REQUEST_TIMEOUT_MS = 30_000;

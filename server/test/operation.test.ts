@@ -64,6 +64,24 @@ describe('operation', () => {
     assert.equal(releaseOf('1.0.0'), 'unknown');
   });
 
+  it('health is not opened to web pages; the routes behind the token are, for extensions', async () => {
+    const origin = { Origin: 'https://some.page.example' };
+    for (const method of ['GET', 'OPTIONS']) {
+      const health = await fetch(`${base}/v1/health`, { method, headers: origin });
+      await health.arrayBuffer();
+      assert.equal(health.headers.get('access-control-allow-origin'), null, method);
+      const list = await fetch(`${base}/v1/list`, {
+        method,
+        headers: { ...origin, Authorization: `Bearer ${TOKEN}` },
+      });
+      await list.arrayBuffer();
+      assert.equal(list.headers.get('access-control-allow-origin'), '*', method);
+    }
+    const asked = await fetch(`${base}/v1/health?x=1`, { headers: origin });
+    await asked.arrayBuffer();
+    assert.equal(asked.headers.get('access-control-allow-origin'), null);
+  });
+
   it('no answer may be kept by a cache', async () => {
     store.put('lists/c/meta.json', 'M');
     for (const [path, token] of [
