@@ -8,13 +8,14 @@
  * until it has a row, saying how it is exercised on a private entry, or why not (`noNode`).
  */
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createBackup } from '../backup';
+import { readOpenPages } from '../page-text';
 import type { FromViewMessage } from '../messages';
 import { lockedListsSetting } from '../settings';
-import { generateKey } from '../sync/format';
+import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import { listOf, type ListInfo } from '../tree/lists';
 import {
@@ -26,14 +27,17 @@ import {
   type TreeNode,
 } from '../tree/types';
 import type { createBrowserEvents } from './browser-events';
+import type { ListPlace } from './list-sync';
 import {
   countedPlace,
   expectNoSink,
+  type CountedStore,
   persisted,
   testBackground,
   type PrivateIds,
   type TestBackground,
 } from './test-background';
+import { serverPlace, webdavPlace, type NetworkPlace } from './test-places';
 import { listId } from '../tree/test-tree';
 
 const MAIN: ListInfo = { id: MAIN_LIST, name: 'Main', archiveSize: 50 };
@@ -49,6 +53,7 @@ const NORMAL_TAB = 10;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   fakeBrowser.reset();
 });
 
@@ -164,17 +169,22 @@ function newSecret(): string {
   return `secret${++worlds}x`;
 }
 
+/** The storage location the next background syncs with: a folder, unless a block says so. */
+let newPlace: () => ListPlace = countedPlace;
+
 /** A background with a storage location, as the tracker starts it; errors to the console. */
 async function background(lists: ListInfo[], defaultList: ListId = MAIN_LIST) {
   const kept = persisted('sink', lists);
   kept.defaultList = defaultList;
+  const place = newPlace();
   const t = await testBackground({
     persisted: kept,
-    place: countedPlace(),
+    place,
     // As the tracker: a failed task goes to the console (which `expectNoSink` reads).
     onError: (error) => console.error('Tab-Bat:', error),
   });
   fakeChrome(t);
+  (place as Partial<NetworkPlace>).connect?.();
   return t;
 }
 
@@ -539,6 +549,34 @@ describe('every browser event, in a private window', () => {
   rowTests(events);
 });
 
+describe('what the tracker does on its own', () => {
+  it('its log takes out a private window that has no entry yet', async () => {
+    const w = await privateWorld();
+    // Known as private from its event; the browser cannot tell about it (yet).
+    w.t.events.windowCreated({ id: OTHER_PRIVATE_WINDOW, incognito: true });
+    await w.t.settle();
+    w.t.log('made-up', { window: OTHER_PRIVATE_WINDOW, tab: TAB_ONE, node: w.one });
+    expect(w.t.logged.at(-1)).toEqual({
+      kind: 'made-up',
+      data: { window: '(private)', tab: '(private)', node: '(private)' },
+    });
+    await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
+
+  it('switching the page search on reads the open pages, never those of a private window', async () => {
+    const w = await privateWorld();
+    await readOpenPages(
+      () => browser.tabs.query({}),
+      (tabId, url) => {
+        w.t.pageTexts.push({ tabId, url });
+        return Promise.resolve();
+      },
+    );
+    expect(w.t.pageTexts.map((page) => page.tabId)).toContain(NORMAL_TAB);
+    await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
+});
+
 // The kinds of private lists, and the paths that took entries out of them before.
 
 type Kind =
@@ -706,7 +744,8 @@ const paths: Record<string, Path> = {
   },
 };
 
-describe('every kind of private list, through the paths that took entries out before', () => {
+/** Each kind of private list through each path, then every sink. */
+function kindTests(): void {
   for (const [kind, setup] of Object.entries(kinds) as [Kind, () => Promise<KindWorld>][]) {
     describe(kind, () => {
       for (const [name, path] of Object.entries(paths)) {
@@ -721,6 +760,74 @@ describe('every kind of private list, through the paths that took entries out be
           });
         });
       }
+    });
+  }
+}
+
+describe('every kind of private list, through the paths that took entries out before', () => {
+  kindTests();
+});
+
+// The same over the network: what the real clients send, and what the place keeps.
+for (const [where, make] of [
+  ['a WebDAV server', webdavPlace],
+  ['the Tab-Bat server', serverPlace],
+] as const) {
+  describe(`syncing with ${where}`, () => {
+    beforeAll(() => {
+      newPlace = make;
+    });
+    afterAll(() => {
+      newPlace = countedPlace;
+    });
+
+    it('the check finds a private address that was sent there', async () => {
+      const w = await privateWorld();
+      await savedWindow(w.t, 'leak', MAIN_LIST, `https://${w.secret}.example/leaked`);
+      await expect(expectNoSink(w.t, w.secret)).rejects.toThrow(/(sent PUT|event of room) /);
+      // The rounds went through: nothing refused, and the lists are there.
+      expect(w.t.logged.filter((entry) => /error/.test(entry.kind))).toEqual([]);
+      const place = w.t.place as NetworkPlace;
+      expect([...place.files.files.keys()].some((path) => /(^|\/)devices\//.test(path))).toBe(true);
+      expect(
+        place.events.length + [...place.files.files.keys()].filter((p) => /events/.test(p)).length,
+      ).toBeGreaterThan(0);
+    });
+
+    describe('every message from a view, on a private window', () => {
+      rowTests(messages);
+    });
+
+    describe('every browser event, in a private window', () => {
+      rowTests(events);
+    });
+
+    kindTests();
+  });
+}
+
+describe('the device note', () => {
+  // It names the windows open on this device by id, for "open on …" elsewhere.
+  for (const kind of ['private windows', 'private list', 'list that opens privately'] as const) {
+    it(`names no open window of ${kind}, only the normal ones`, async () => {
+      const k = await kinds[kind]();
+      const t = k.t;
+      if (!t.browserModel.windows.has(NORMAL_WINDOW)) {
+        await openWindow(t, NORMAL_WINDOW, false, [[NORMAL_TAB, 'https://example.com/normal']]);
+      }
+      await t.round();
+      const store = t.place!.store as CountedStore;
+      const path = [...store.files.keys()].find((name) => name.startsWith('devices/'))!;
+      const device = path.slice('devices/'.length, -'.json'.length);
+      const note = JSON.parse(
+        await openText(undefined, store.files.get(path)!, { context: `presence|${device}` }),
+      ) as { open: NodeId[] };
+      const windowOf = (id: number) =>
+        t.state.sync.tree
+          .childrenOf(ROOT_ID)
+          .find((node) => node.type === 'window' && node.chromeWindowId === id)!.id;
+      expect(note.open).toEqual([windowOf(NORMAL_WINDOW)]);
+      expect(note.open).not.toContain(windowOf(k.openWindow!));
     });
   }
 });

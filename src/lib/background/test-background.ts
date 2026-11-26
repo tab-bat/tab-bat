@@ -9,7 +9,7 @@ import { expect } from 'vitest';
 import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { BackupData } from '../backup';
-import { describeMessage, privateIdTest, scrubPrivate } from '../diagnostics';
+import { describeMessage } from '../diagnostics';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { FromViewMessage, ToViewMessage } from '../messages';
@@ -26,12 +26,14 @@ import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { Commit, treeFromStore } from './commit';
 import { newState, type Background } from './context';
-import { diagnosticsFile } from './diagnostics-file';
+import { diagnosticsFile, inPrivateList } from './diagnostics-file';
+import { privateScrubbedLog } from './log-context';
 import { createListSync, type Device, type ListPlace, type ListSync } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { UNDO_SESSION_KEY } from './undo-session';
+import type { NetworkPlace } from './test-places';
 import { createViewMessages } from './view-messages';
 import { deviceId, placeId } from '../tree/test-tree';
 
@@ -277,14 +279,15 @@ export async function testBackground({
     return Promise.resolve();
   };
   // As the tracker writes the log: private ids taken out.
-  const isPrivateId = privateIdTest(
-    () => (state.sync as TreeSync | undefined)?.tree,
-    (id) => commit.privateFilter.isHeld(state.sync.tree, id),
-    (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
-  );
   const privateWindowsRef: { current?: { isPrivate: (windowId: number) => boolean } } = {};
-  const log = (kind: string, data?: Record<string, unknown>) =>
-    logged.push({ kind, data: scrubPrivate(data, isPrivateId) });
+  const log = privateScrubbedLog(
+    {
+      tree: () => (state.sync as TreeSync | undefined)?.tree,
+      held: (tree, id) => commit.privateFilter.isHeld(tree, id),
+      privateWindows: () => privateWindowsRef.current,
+    },
+    (kind, data) => logged.push({ kind, data }),
+  );
   const commit: Commit = new Commit({
     store: () => state.store,
     sync: () => state.sync,
@@ -370,7 +373,7 @@ export async function testBackground({
         version: '0.0.0',
         userAgent: 'test',
         now: 0,
-        leftOut: (node) => listsCtl.keptPrivate(listOf(state.sync.tree.map, node.id)),
+        leftOut: inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id)),
       },
     );
   const viewMessages = createViewMessages(bg, {
@@ -468,6 +471,8 @@ export async function testBackground({
     store,
     browserModel,
     logged,
+    /** Writes to the diagnostic log, as the background's parts do. */
+    log,
     pageTexts,
     downloads,
     session,
@@ -578,8 +583,9 @@ export interface PrivateIds {
  *
  * Sinks: the database and the parked lists, the stored backups, the download folder
  * (contents and file names), the export, the diagnostic log and file, the page texts, the
- * session storage beyond the private list's own key, `storage.*`, the storage location,
- * notices, the console and network requests.
+ * session storage beyond the private list's own key, `storage.*`, the storage location (for
+ * one over the network, see `test-places.ts`, every request as sent and the server's events
+ * too), notices, the console and network requests.
  */
 export async function expectNoSink(
   t: TestBackground,
@@ -666,6 +672,21 @@ export async function expectNoSink(
     for (const [path, text] of t.place.store.files) {
       check(`place ${path}`, `${path} ${await unpacked(text)}`);
     }
+  }
+  // A place over the network: every request as it left, and what the place keeps.
+  const network = t.place as Partial<NetworkPlace> | undefined;
+  for (const request of network?.sent ?? []) {
+    const { method, url, headers, body } = request;
+    check(
+      `sent ${method} ${new URL(url).pathname}`,
+      `${method} ${url} ${JSON.stringify(headers)} ${await unpacked(body)}`,
+    );
+  }
+  for (const [path, text] of network?.files?.files ?? []) {
+    check(`place ${path}`, `${path} ${await unpacked(text)}`);
+  }
+  for (const event of network?.events ?? []) {
+    check(`event of room ${event.room}`, await unpacked(event.data));
   }
   for (const line of outward()) check(line.slice(0, line.indexOf(':')), line);
   expect(reached, `the secret reached ${reached.join(', ')}`).toEqual([]);

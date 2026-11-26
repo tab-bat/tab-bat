@@ -3,7 +3,7 @@
  * be tested): which values are ids of something private, and which browser window each window
  * node is linked to.
  */
-import { privateIdTest } from '../diagnostics';
+import { privateIdTest, scrubPrivate } from '../diagnostics';
 import type { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type NodeId } from '../tree/types';
 
@@ -18,6 +18,18 @@ export function windowLinks(tree: Pick<Tree, 'childrenOf'>): Record<string, numb
           : [],
       ),
   );
+}
+
+/**
+ * The diagnostic log as the background writes it: each entry with the ids of private things
+ * taken out (`scrubPrivate`), asked of `parts` as they are when the entry is written.
+ */
+export function privateScrubbedLog<T extends Pick<Tree, 'get' | 'all'>>(
+  parts: PrivateIdParts<T>,
+  add: (kind: string, data: Record<string, unknown> | undefined) => void,
+): (kind: string, data?: Record<string, unknown>) => void {
+  const isPrivateId = privateIds(parts);
+  return (kind, data) => add(kind, scrubPrivate(data, isPrivateId));
 }
 
 /** The parts the question needs, each of which may not be there yet. */
