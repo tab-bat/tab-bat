@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { syncBadge } from './badge';
+import { t } from '../i18n';
+import { syncBadge, syncErrorText } from './badge';
+
+describe('sync problems as words', () => {
+  it('the known codes in the user language, anything else as is', () => {
+    expect(syncErrorText('no-access')).toBe(t.options.syncNoAccess);
+    // Firefox's consent taken back: says that nothing goes there and nothing was deleted.
+    expect(syncErrorText('no-consent')).toBe(t.options.syncNoConsent);
+    expect(syncErrorText(undefined)).toBeUndefined();
+  });
+});
 
 describe('the sync in a word', () => {
   it('off without places, whatever the status says', () => {

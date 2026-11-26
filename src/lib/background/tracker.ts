@@ -25,7 +25,8 @@ import {
   readablePage,
   savePageText,
 } from '../page-text';
-import { accessKeeper, neededOrigins } from '../permissions';
+import { accessKeeper, grantedAccess, neededAccess, removalOf } from '../permissions';
+import { isFirefox } from '../platform';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
   arrangeTabStripSetting,
@@ -510,17 +511,20 @@ export function startTracker(): void {
     needed: async () => {
       const sync = await syncSetting.getValue();
       const { server } = await serverSetting.getValue();
-      return neededOrigins(
+      return neededAccess(
         syncTargets(sync).includes('webdav') ? sync.url : undefined,
         server && server.enabled !== false ? server.url : undefined,
         await searchPageTextSetting.getValue(),
+        isFirefox,
       );
     },
+    // Firefox: the consent to send browsing activity goes with the last location that sends.
     granted: async () =>
       // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
-      (await browser.permissions.getAll().catch(() => ({ origins: [] }))).origins ?? [],
-    // ignore: not removed: the access stays, and it is tried again with the next change.
-    remove: (origin) => browser.permissions.remove({ origins: [origin] }).catch(() => false),
+      grantedAccess(await browser.permissions.getAll().catch(() => ({ origins: [] }))),
+    remove: (entry) =>
+      // ignore: not removed: the access stays, and it is tried again with the next change.
+      browser.permissions.remove(removalOf(entry)).catch(() => false),
     fixed: browser.runtime.getManifest().host_permissions ?? [],
   });
   syncSetting.watch(() => void access.changed());

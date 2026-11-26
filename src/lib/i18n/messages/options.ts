@@ -156,6 +156,10 @@ export default defineMessages({
     syncConnected: 'Connected. The first sync runs now.',
     syncBadUrl: 'That is not a web address. Check it for typos.',
     syncNoAccess: 'Tab-Bat may not access that address. Connect again and allow it.',
+    syncNoAccessFirefox:
+      'Not connected. This storage location needs access to its address and permission to send your browsing activity (your tabs’ addresses and titles) there. Connect again and allow it.',
+    syncNoConsent:
+      'Firefox does not allow Tab-Bat to send your browsing activity (your tabs’ addresses and titles), so nothing goes to this storage location. Connect again and allow it, or allow it in Tab-Bat’s permissions in about:addons. Nothing was deleted.',
     syncNoKey: 'The key is missing on this device. Enter it and connect again.',
     syncWrongKey: 'That key does not fit the data in the storage location.',
     syncUsesCode:
@@ -769,6 +773,10 @@ export default defineMessages({
     syncConnected: 'Verbunden. Der erste Abgleich läuft.',
     syncBadUrl: 'Das ist keine Webadresse.',
     syncNoAccess: 'Tab-Bat darf auf diese Adresse nicht zugreifen. Verbinde erneut und erlaube es.',
+    syncNoAccessFirefox:
+      'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse und die Erlaubnis, deine Browsing-Aktivität (Adressen und Titel deiner Tabs) dorthin zu senden. Verbinde erneut und erlaube es.',
+    syncNoConsent:
+      'Firefox erlaubt Tab-Bat nicht, deine Browsing-Aktivität (Adressen und Titel deiner Tabs) zu senden, daher geht nichts an diesen Speicherort. Verbinde erneut und erlaube es, oder erlaube es bei den Berechtigungen von Tab-Bat unter about:addons. Gelöscht wurde nichts.',
     syncNoKey: 'Der Schlüssel fehlt auf diesem Gerät. Gib ihn ein und verbinde erneut.',
     syncWrongKey: 'Dieser Schlüssel passt nicht zu den Daten im Speicherort.',
     syncUsesCode:

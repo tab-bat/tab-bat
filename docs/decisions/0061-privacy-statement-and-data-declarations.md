@@ -27,5 +27,5 @@ Mozilla's page on the built-in data consent (Extension Workshop, "Firefox built-
 
 ## Consequences
 
-- Open before the first upload to addons.mozilla.org: Firefox expects an optional data permission to be asked for before the data go out (`permissions.request` with `data_collection`). Connecting a WebDAV or Tab-Bat server in Firefox should ask for `browsingActivity` in the same click as the access to the address, and sync should not send while it is not granted. Not built yet, as it must be tried in a real Firefox; until then the declaration only states what happens.
+- Firefox expects an optional data permission to be asked for before the data go out (`permissions.request` with `data_collection`). Connecting a WebDAV or Tab-Bat server in Firefox asks for `browsingActivity` in the same click and prompt as the access to the address, and sync does not send while it is not granted ([0086](0086-firefox-asks-the-data-consent-with-the-address.md)). Still to try in a real Firefox before the first upload to addons.mozilla.org.
 - A new place that sends data outside the browser updates `docs/PRIVACY.md` and checks the Firefox declaration.

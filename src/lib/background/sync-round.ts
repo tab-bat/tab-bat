@@ -127,6 +127,11 @@ export async function syncRound(
   deps.live?.(server);
   // Quick, but no server (any more): nothing to do until the next full round.
   if (quick && !server) return 'skipped';
+  // Only the server, and it cannot be used now: said, and nothing else to do.
+  if (targets.length === 0 && !server && serverError.message) {
+    await deps.setStatus({ error: serverError.message, errors: { server: serverError.message } });
+    return 'skipped';
+  }
   // Switched off: the other computers are no longer shown.
   if (targets.length === 0 && !server) return 'off';
   const key = settings.encryption === 'none' ? undefined : await deps.loadKey();
