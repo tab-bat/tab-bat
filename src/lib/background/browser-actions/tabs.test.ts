@@ -205,13 +205,23 @@ describe('a blank new tab next to the tab it came from', () => {
 });
 
 describe('tabs pulled along behind a dragged tab', () => {
-  it('come as one block right after it (one move: all of them before it)', async () => {
+  it('come as one block right after it, in order, moved one by one', async () => {
     const t = await withTree(sample);
-    // a was dragged behind d.
+    // a was dragged behind d (to the right): several tabs moved at once would mix up.
     const strip = fakeStrip({ 1: [2, 3, 4, 1] });
     await t.actions.pullTabsAlong(1);
-    expect(strip.moves.at(-1)).toEqual({ ids: [2, 3], index: 2 });
+    expect(strip.strips.get(1)).toEqual([4, 1, 2, 3]);
+    expect(strip.moves.every((move) => typeof move.ids === 'number')).toBe(true);
     expect(t.state.following.has(2)).toBe(true);
+    expect(t.state.following.has(3)).toBe(true);
+  });
+
+  it('come along to the left as well', async () => {
+    const t = await withTree(sample);
+    // a was dragged to the front, before d, its tabs left behind d.
+    const strip = fakeStrip({ 1: [1, 4, 2, 3] });
+    await t.actions.pullTabsAlong(1);
+    expect(strip.strips.get(1)).toEqual([1, 2, 3, 4]);
   });
 
   it('wait for the drop', async () => {
@@ -219,7 +229,7 @@ describe('tabs pulled along behind a dragged tab', () => {
     const strip = fakeStrip({ 1: [2, 3, 4, 1] });
     strip.refuseMove(1, DRAGGING, 1);
     await t.actions.pullTabsAlong(1);
-    expect(strip.moves.at(-1)).toEqual({ ids: [2, 3], index: 2 });
+    expect(strip.strips.get(1)).toEqual([4, 1, 2, 3]);
   });
 
   it('stay when already behind it, or when it was dragged in among them', async () => {
@@ -260,6 +270,7 @@ describe('tabs pulled along behind a dragged tab', () => {
     strip.refuseMove(2, 'refused');
     await t.actions.pullTabsAlong(1);
     expect(t.state.following.has(2)).toBe(false);
+    expect(t.state.following.has(3)).toBe(false);
   });
 });
 

@@ -10,6 +10,7 @@ import { getTreeWindowId } from '../../tree-window';
 import { fitAfterAction } from '../attach';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
+import { movesWithin } from './move-index';
 
 export type TabActions = ReturnType<typeof createTabActions>;
 
@@ -150,11 +151,21 @@ export function createTabActions(bg: Background) {
     // Already right behind it, in order, or dragged in among its own tabs: leave it.
     if (along.every((id, i) => indexOf.get(id) === moved.index + 1 + i)) return;
     if (before > 0 && before < along.length) return;
-    for (const id of along) state.following.add(id);
-    await browser.tabs
-      .move(along, { index: moved.index - before + 1 })
-      .catch(() => along.forEach((id) => state.following.delete(id)));
-    setTimeout(() => along.forEach((id) => state.following.delete(id)), 2000);
+    // One by one (see `movesWithin`): several at once mix up when they go to the right.
+    const strip = tabs.map((tab) => tab.id!);
+    for (const move of movesWithin(strip, along, moved.index - before + 1)) {
+      state.following.add(move.id);
+      const done = await browser.tabs.move(move.id, { index: move.index }).then(
+        () => true,
+        () => false,
+      );
+      // Refused: the tree follows the strip as it is.
+      if (!done) {
+        state.following.delete(move.id);
+        return;
+      }
+      setTimeout(() => state.following.delete(move.id), 2000);
+    }
   }
 
   /** Waits until a tab may be moved again (the drag is over); false if it is gone. */

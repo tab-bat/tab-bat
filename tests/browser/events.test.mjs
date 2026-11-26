@@ -12,6 +12,7 @@ import {
   pageServer,
   removeTempDirs,
   settled,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -225,6 +226,49 @@ test(
       },
     );
 
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+// Once, the child tabs pulled along to the right came back mixed up: Chrome moves several
+// tabs given at once one after another, each to the index plus its place.
+test(
+  'a tab moved to the right pulls its child tabs along in order',
+  { timeout: 60000 },
+  async () => {
+    await s.setStorage({ arrangeTabStrip: true });
+    const windowId = await s.run(
+      async (urls) => {
+        const w = await chrome.windows.create({ url: urls[0], focused: false });
+        const [first] = await chrome.tabs.query({ windowId: w.id });
+        for (const url of urls.slice(1)) {
+          // b and c opened from a, so below it in the tree.
+          const opener = /-[bc]$/.test(url) ? first.id : undefined;
+          await chrome.tabs.create({ windowId: w.id, url, active: false, openerTabId: opener });
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return w.id;
+      },
+      ['a', 'b', 'c', 'd', 'e'].map((n) => pages.url(`along-${n}`)),
+    );
+    assert.deepEqual(await settled(s, 15000), []);
+    const strip = async () =>
+      (await tabsOf(windowId)).map((tab) => (tab.pendingUrl || tab.url).replace(/.*along-/, ''));
+    const tabs = await tabsOf(windowId);
+    const nodes = await s.nodes();
+    const a = nodes.find((n) => n.chromeTabId === tabs[0].id);
+    assert.deepEqual(
+      nodes.filter((n) => n.parentId === a.id).map((n) => n.chromeTabId),
+      [tabs[1].id, tabs[2].id],
+      'b and c below a',
+    );
+    // As a drag of a to the end of the strip.
+    await s.run((id) => chrome.tabs.move(id, { index: -1 }), tabs[0].id);
+    await waitFor(async () => (await strip()).at(-1) !== 'a', { timeout: 5000 });
+    await sleep(500);
+    assert.deepEqual(await strip(), ['d', 'e', 'a', 'b', 'c']);
+    assert.deepEqual(await settled(s), []);
+    await s.setStorage({ arrangeTabStrip: false });
     assert.deepEqual(s.errors, []);
   },
 );
