@@ -32,8 +32,6 @@ export default defineMessages({
     favorite: 'Mark a window, tab or section as favorite, or remove the mark',
     windowFirstLast: 'Window row / last tab of the window',
     activeTab: 'Active tab of the window',
-    sidePanel:
-      'The current window in the side panel (everywhere in the browser); going from there to another window takes the panel along',
     jumpBack: 'Back to where you were before the last jump (again: there again)',
     openLastOpen: 'Saved window: open only the tabs open last (also Alt+double-click)',
     plusMinus: 'Expand / collapse',
@@ -41,10 +39,6 @@ export default defineMessages({
     moveToEdge: 'Move to the top / bottom (windows: in the list, tabs: in the window)',
     moveByClick:
       'Move with a click instead of dragging; Enter or Ctrl+V puts them next to the chosen row, Esc cancels',
-    openTree:
-      'Open Tab-Bat (anywhere in the browser). Further shortcuts for closing windows and tabs, also private ones, can be set in the browser’s extension shortcuts',
-    quickList:
-      'Quick list of open windows and favorites (anywhere in the browser; can be changed in the browser’s extension shortcuts)',
     insertNote: 'Insert note (right below the entry)',
     insertSeparator: 'Insert separator; on the top level it starts a section',
     saveNote: 'Save note (Enter starts a new line)',
@@ -60,6 +54,31 @@ export default defineMessages({
     undo: 'Undo',
     redo: 'Redo',
     help: 'Help',
+    browserHeading: 'Anywhere in the browser',
+    treeHeading: 'In the tree',
+    treeIntro: 'While not typing in an input field:',
+    notSet: 'not set',
+    browserUnknown: 'The browser did not say which keys are set: see its extension shortcuts.',
+    changeChrome:
+      'The browser assigns these keys: set or change them at chrome://extensions/shortcuts (copy the address into the address bar).',
+    changeFirefox:
+      'The browser assigns these keys: set or change them at about:addons → gear menu → “Manage Extension Shortcuts”.',
+    toolbarButton: 'Tab-Bat’s button in the toolbar',
+    /** By command name, in the order shown. */
+    commands: {
+      'open-tree': 'Open Tab-Bat',
+      'quick-list': 'Quick list of open windows and favorites',
+      'side-panel':
+        'The current window in the side panel; going from there to another window takes the panel along',
+      'new-tab-other':
+        'New tab, alternative behavior: below when Ctrl+T goes to the end, and the other way round',
+      'save-close-all': 'Close all windows and keep them',
+      'save-close-quit': 'Close all windows and quit the browser',
+      'save-close-window': 'Close window and keep it',
+      'save-close-tab': 'Close tab and keep it',
+      'close-private': 'Close private windows',
+      'adopt-private': 'Keep private windows in a list',
+    } as Record<string, string>,
   },
   de: {
     keys: {
@@ -92,8 +111,6 @@ export default defineMessages({
     favorite: 'Fenster, Tab oder Abschnitt als Favorit markieren oder die Markierung entfernen',
     windowFirstLast: 'Fensterzeile / letzter Tab des Fensters',
     activeTab: 'Aktiver Tab des Fensters',
-    sidePanel:
-      'Das aktuelle Fenster in der Seitenleiste (überall im Browser); wer von dort in ein anderes Fenster geht, nimmt die Leiste mit',
     jumpBack: 'Zurück an die Stelle vor dem letzten Sprung (noch einmal: wieder hin)',
     openLastOpen:
       'Gespeichertes Fenster: nur die zuletzt offenen Tabs öffnen (auch Alt+Doppelklick)',
@@ -102,10 +119,6 @@ export default defineMessages({
     moveToEdge: 'Ganz nach oben / unten verschieben (Fenster: in der Liste, Tabs: im Fenster)',
     moveByClick:
       'Verschieben per Klick statt Ziehen; Enter oder Strg+V setzt neben die gewählte Zeile, Esc bricht ab',
-    openTree:
-      'Tab-Bat öffnen (überall im Browser). Weitere Kürzel zum Schließen von Fenstern und Tabs, auch privaten, lassen sich in den Tastenkürzeln für Erweiterungen des Browsers belegen',
-    quickList:
-      'Schnellwahl der offenen Fenster und Favoriten (überall im Browser; änderbar in den Tastenkürzeln für Erweiterungen des Browsers)',
     insertNote: 'Notiz einfügen (direkt unter dem Eintrag)',
     insertSeparator: 'Trenner einfügen; auf oberster Ebene beginnt er einen Abschnitt',
     saveNote: 'Notiz speichern (Enter macht eine neue Zeile)',
@@ -121,5 +134,30 @@ export default defineMessages({
     undo: 'Rückgängig',
     redo: 'Wiederholen',
     help: 'Hilfe',
+    browserHeading: 'Überall im Browser',
+    treeHeading: 'Im Baum',
+    treeIntro: 'Solange nicht in ein Eingabefeld getippt wird:',
+    notSet: 'nicht belegt',
+    browserUnknown:
+      'Der Browser hat nicht verraten, welche Tasten belegt sind: siehe seine Tastenkürzel für Erweiterungen.',
+    changeChrome:
+      'Diese Tasten vergibt der Browser: belegen oder ändern unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
+    changeFirefox:
+      'Diese Tasten vergibt der Browser: belegen oder ändern unter about:addons → Zahnrad-Menü → „Tastenkombinationen für Erweiterungen verwalten“.',
+    toolbarButton: 'Die Schaltfläche von Tab-Bat in der Symbolleiste',
+    commands: {
+      'open-tree': 'Tab-Bat öffnen',
+      'quick-list': 'Schnellwahl der offenen Fenster und Favoriten',
+      'side-panel':
+        'Das aktuelle Fenster in der Seitenleiste; wer von dort in ein anderes Fenster geht, nimmt die Leiste mit',
+      'new-tab-other':
+        'Neuer Tab, Alternativverhalten: darunter, wenn Strg+T ans Ende setzt, und umgekehrt',
+      'save-close-all': 'Alle Fenster schließen und behalten',
+      'save-close-quit': 'Alle Fenster schließen und Browser beenden',
+      'save-close-window': 'Fenster schließen und behalten',
+      'save-close-tab': 'Tab schließen und behalten',
+      'close-private': 'Private Fenster schließen',
+      'adopt-private': 'Private Fenster in eine Liste übernehmen',
+    } as Record<string, string>,
   },
 });

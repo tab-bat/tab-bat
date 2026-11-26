@@ -590,7 +590,6 @@ export default defineMessages({
     keepBackupsHint:
       'The newest ones; besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
     shortcuts: 'Keyboard shortcuts',
-    shortcutsIntro: 'In the tree, while not typing in an input field:',
 
     startOver: 'Start over',
     startOverIntro:
@@ -1205,7 +1204,6 @@ export default defineMessages({
     keepBackupsHint:
       'Die neuesten; dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
     shortcuts: 'Tastenkürzel',
-    shortcutsIntro: 'Im Baum, solange nicht in ein Eingabefeld getippt wird:',
 
     startOver: 'Neu anfangen',
     startOverIntro:

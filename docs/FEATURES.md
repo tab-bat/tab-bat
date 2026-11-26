@@ -187,7 +187,7 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 
 On a Mac: Home/End are ⌘↑/⌘↓, Alt+Home/End are ⌥⌘←/→, Alt+Page Up/Down are ⌥⌘↑/↓, Alt+Shift+Home/End are ⌥⇧⌘←/→, copying while dragging uses ⌥.
 
-Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts: in Chrome at chrome://extensions/shortcuts, in Firefox in about:addons → the gear menu → "Manage Extension Shortcuts"):
+Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts: in Chrome at chrome://extensions/shortcuts, in Firefox in about:addons → the gear menu → "Manage Extension Shortcuts"). Settings → Keyboard shortcuts and the help list them apart from the keys in the tree, with the keys the browser really has set, "not set" for those without one:
 
 | Default     | Action                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- |

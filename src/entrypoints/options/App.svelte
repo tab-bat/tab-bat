@@ -988,7 +988,6 @@
     <h2 class="group-title">{t.options.groupMore}</h2>
 
     <Section id="shortcuts" title={t.options.shortcuts}>
-      <p class="intro">{t.options.shortcutsIntro}</p>
       <Shortcuts />
     </Section>
     <ResetSettings />
