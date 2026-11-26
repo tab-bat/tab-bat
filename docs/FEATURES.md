@@ -17,7 +17,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - Hovering an entry shows its buttons: for a window "Name window", close and delete; for a tab close and delete; a star for favorites.
 - The toolbar shows an overview: open windows, all windows and all tabs in the tree (without the archive). Its tooltip shows the version.
 - A window's header row stays visible at the top while you scroll through its tabs and leads back to the window row. An expanded window taller than the view gets buttons to jump to its active tab (A) and to its last tab.
-- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Loading an icon from the page contacts its site, also for saved tabs that came from another device by sync; tabs of private windows and of lists that open privately only show icons that need no network. Icons that are too light or too dark for the theme get a subtle backing.
+- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Loading an icon from the page contacts its site, also for saved tabs that came from another device by sync; tabs of private windows and of lists that open privately only show icons that need no network. Saved tabs of every private list never load their icon from their site: in Chrome they show what the browser's icon cache has, in Firefox a neutral icon until they are open. Icons that are too light or too dark for the theme get a subtle backing.
 
 ### Nested tabs
 
@@ -515,7 +515,7 @@ Supported are Chrome and Firefox. Edge, Brave, Vivaldi, Opera and other Chromium
 | Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                          |
 | Docking                                  | Yes                                                                      | No                                                                                         |
 | Side by side (split view)                | Yes, where the browser has split view                                    | No                                                                                         |
-| Favicons                                 | From the browser's icon cache, then the page                             | From the page only                                                                         |
+| Favicons                                 | From the browser's icon cache, then the page                             | From the page only; saved tabs of private lists a neutral icon                             |
 | Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                              |
 | Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                |
 | Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                                                             |

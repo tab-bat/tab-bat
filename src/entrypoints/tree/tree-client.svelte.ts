@@ -7,6 +7,7 @@ import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { browser, type Browser } from 'wxt/browser';
 import { downloadJson } from '@/lib/download';
+import { iconFromSite } from '@/lib/favicon';
 import { t } from '@/lib/i18n';
 import {
   TREE_VIEW_PORT,
@@ -442,6 +443,14 @@ export class TreeClient {
   /** Whether a list's windows are private windows. */
   opensPrivately(listId: ListId): boolean {
     return opensPrivately(this.lists, listId);
+  }
+
+  /** Whether a tab of the list, open or saved, may load its icon from its site. */
+  iconFromSite(listId: ListId, open: boolean): boolean {
+    return iconFromSite(
+      { opensPrivately: this.opensPrivately(listId), keptPrivate: keptPrivate(this.lists, listId) },
+      open,
+    );
   }
 
   /**

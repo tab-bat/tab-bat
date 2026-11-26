@@ -175,9 +175,8 @@
   const generic = new SvelteSet<string>();
   function faviconOf(tab: TabNode): string | undefined {
     const store = storedFavicon(tab.url, 16);
-    const own = loadableFavicon(tab.favIconUrl, client.opensPrivately(listOf(client.nodes, tab.id)))
-      ? tab.favIconUrl
-      : undefined;
+    const offline = !client.iconFromSite(listOf(client.nodes, tab.id), tab.chromeTabId !== null);
+    const own = loadableFavicon(tab.favIconUrl, offline) ? tab.favIconUrl : undefined;
     return store && !generic.has(store) ? store : own;
   }
   function onIconLoad(event: Event, tab: TabNode) {

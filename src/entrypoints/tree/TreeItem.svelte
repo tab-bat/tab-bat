@@ -81,8 +81,9 @@
     if (upper && upper.children.length > 0 && !upper.collapsed) return undefined;
     return side === 'next' ? 'top' : 'bottom';
   });
-  /** In the private list: its icons never come over the network. */
-  const privateRow = $derived(client.opensPrivately(listOf(client.nodes, id)));
+  /** A tab whose icon may not come from its site (private lists, see `iconFromSite`). */
+  const offlineIcon = (tab: { chromeTabId: number | null }) =>
+    !client.iconFromSite(listOf(client.nodes, id), tab.chromeTabId !== null);
   /** The other devices this entry is open on (an entry's id may be any name). */
   const elsewhere = $derived(own(client.openElsewhere, id));
   /**
@@ -134,7 +135,7 @@
       .map(({ host, tab }) => {
         // The browser's store first; where it only knows the globe, the page's own icon.
         const store = storedFavicon(tab.url);
-        const own = loadableFavicon(tab.favIconUrl, privateRow) ? tab.favIconUrl : undefined;
+        const own = loadableFavicon(tab.favIconUrl, offlineIcon(tab)) ? tab.favIconUrl : undefined;
         const src =
           store && !generic.has(store) ? store : own && !generic.has(own) ? own : undefined;
         return { host, src };
@@ -256,7 +257,7 @@
   const faviconCandidates = $derived.by(() => {
     if (node?.type !== 'tab') return [];
     const store = storedFavicon(node.url);
-    const own = loadableFavicon(node.favIconUrl, privateRow) ? node.favIconUrl : undefined;
+    const own = loadableFavicon(node.favIconUrl, offlineIcon(node)) ? node.favIconUrl : undefined;
     if (!store) return own ? [own] : [];
     return own ? [store, own, store] : [store];
   });

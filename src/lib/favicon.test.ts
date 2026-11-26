@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canLoadFavicon, iconTone, loadableFavicon } from './favicon';
+import { canLoadFavicon, iconFromSite, iconTone, loadableFavicon } from './favicon';
 
 describe('page icons', () => {
   const own = 'chrome-extension://agfddpneefbpngbacdleacpfbhfhdkch';
@@ -48,5 +48,26 @@ describe('icons of private tabs', () => {
   it('a normal tab loads its icon from the web', () => {
     expect(loadableFavicon('https://example.com/favicon.ico')).toBe(true);
     expect(loadableFavicon('chrome://theme/IDR_EXTENSIONS_FAVICON')).toBe(false);
+  });
+});
+
+describe('icons from the site, by list', () => {
+  const normal = { opensPrivately: false, keptPrivate: false };
+  const sealed = { opensPrivately: false, keptPrivate: true };
+  const opens = { opensPrivately: true, keptPrivate: true };
+
+  it('a normal list loads them, open or saved', () => {
+    expect(iconFromSite(normal, true)).toBe(true);
+    expect(iconFromSite(normal, false)).toBe(true);
+  });
+
+  it('a private list in normal windows only for open tabs, not for saved ones', () => {
+    expect(iconFromSite(sealed, true)).toBe(true);
+    expect(iconFromSite(sealed, false)).toBe(false);
+  });
+
+  it('a list of private windows never', () => {
+    expect(iconFromSite(opens, true)).toBe(false);
+    expect(iconFromSite(opens, false)).toBe(false);
   });
 });

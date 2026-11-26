@@ -27,11 +27,12 @@
 
   /**
    * A tab's icon in a read-only list: from the browser's store first, which needs no
-   * network; the page's own address only for lists that do not open privately.
+   * network; the page's own address only for lists that are not private (these tabs are
+   * never open here, see `iconFromSite`).
    */
   function ownIcon(remote: RemoteTree, tab: TabNode): string | undefined {
     const listId = remote.machine.id.replace(/^list:/, '');
-    return loadableFavicon(tab.favIconUrl, isListId(listId) && client.opensPrivately(listId))
+    return loadableFavicon(tab.favIconUrl, isListId(listId) && !client.iconFromSite(listId, false))
       ? tab.favIconUrl
       : undefined;
   }

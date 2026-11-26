@@ -26,12 +26,28 @@ export function canLoadFavicon(url: string | undefined, ownOrigin = selfOrigin()
 }
 
 /**
- * Whether a tab's own icon address may be loaded: for a tab of a private window only
- * one that needs no network, so that nothing of it lands in the normal browser's cache.
+ * Whether a tab's own icon address may be loaded: with `offline` (a tab of a private window,
+ * a saved tab of a private list, see `iconFromSite`) only one that needs no network, so that
+ * nothing of it lands in the normal browser's cache or reaches its site.
  */
-export function loadableFavicon(url: string | undefined, isPrivate = false): url is string {
-  if (isPrivate) return url !== undefined && /^(data|blob):/.test(url);
+export function loadableFavicon(url: string | undefined, offline = false): url is string {
+  if (offline) return url !== undefined && /^(data|blob):/.test(url);
   return canLoadFavicon(url);
+}
+
+/**
+ * Whether a tab's icon may be loaded from its site, by the list it is in: never in a list
+ * whose windows are private windows; in any other private list (`keptPrivate`) only while
+ * the tab is open, as the browser has loaded the page then anyway. A saved tab of a private
+ * list would otherwise tell its site, by the network address, when the list is shown. Where
+ * not, only the browser's icon store or an icon that needs no network (`loadableFavicon`).
+ */
+export function iconFromSite(
+  list: { opensPrivately: boolean; keptPrivate: boolean },
+  open: boolean,
+): boolean {
+  if (list.opensPrivately) return false;
+  return !list.keptPrivate || open;
 }
 
 function selfOrigin(): string | undefined {

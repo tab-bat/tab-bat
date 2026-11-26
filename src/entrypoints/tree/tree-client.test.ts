@@ -204,6 +204,12 @@ describe('TreeClient', () => {
     expect(client.privacyOf(listId('main'))).toBeUndefined();
     expect(client.opensPrivately(listId('opens'))).toBe(true);
     expect(client.opensPrivately(listId('sealed'))).toBe(false);
+    // Saved tabs of any private list never load their icon from their site.
+    expect(client.iconFromSite(listId('main'), false)).toBe(true);
+    expect(client.iconFromSite(listId('sealed'), false)).toBe(false);
+    expect(client.iconFromSite(listId('sealed'), true)).toBe(true);
+    expect(client.iconFromSite(listId('opens'), true)).toBe(false);
+    expect(client.iconFromSite(PRIVATE_LIST, true)).toBe(false);
   });
 
   // Firefox, both windows private: moving out of a list that opens privately into the
