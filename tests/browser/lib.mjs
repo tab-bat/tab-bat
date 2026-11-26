@@ -86,11 +86,11 @@ export function removeTempDirs() {
 
 /**
  * A copy of the built extension (so that a build during the run does not change it), with
- * extra host permissions where a test needs access without the browser's question (the
- * server on this computer, the page text of all pages). Copies of the same build at other
- * paths get other ids: each is a device of its own.
+ * extra host and API permissions where a test needs access without the browser's question
+ * (the server on this computer, the page text of all pages with `scripting`). Copies of the
+ * same build at other paths get other ids: each is a device of its own.
  */
-export function extensionCopy({ hosts = [] } = {}) {
+export function extensionCopy({ hosts = [], permissions = [] } = {}) {
   if (!existsSync(join(BUILD, 'manifest.json')))
     throw new Error('No build: run `npx wxt build -b chrome` first.');
   const dir = join(tempDir('ext'), 'chrome-mv3');
@@ -99,6 +99,8 @@ export function extensionCopy({ hosts = [] } = {}) {
   const manifest = JSON.parse(readFileSync(file, 'utf8'));
   if (hosts.length > 0)
     manifest.host_permissions = [...(manifest.host_permissions ?? []), ...hosts];
+  if (permissions.length > 0)
+    manifest.permissions = [...(manifest.permissions ?? []), ...permissions];
   writeFileSync(file, JSON.stringify(manifest, null, 2));
   return dir;
 }

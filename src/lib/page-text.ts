@@ -1,13 +1,12 @@
 /**
  * The text of pages, for the search (stage 3). Only when the user switched it on and
- * granted access to all pages; read from tabs as they finish loading, kept locally in a
- * database of its own, by address, and deleted when the option is switched off.
+ * granted access to all pages and `scripting` (`pageTextAccess`); read from tabs as they
+ * finish loading, kept locally in a database of its own, by address, and deleted when the
+ * option is switched off.
  */
 
 const DB_NAME = 'tab-bat-page-text';
 const STORE = 'pages';
-/** The access the option needs; asked for only when it is switched on. */
-export const PAGE_TEXT_ORIGINS = ['<all_urls>'];
 /** How much of a page is kept at most (about 10 KB): enough for the words that matter. */
 export const PAGE_TEXT_MAX = 5000;
 

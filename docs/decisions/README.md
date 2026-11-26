@@ -76,3 +76,5 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0077 | [A Firefox smoke flow over WebDriver BiDi, the extension as a temporary add-on](0077-firefox-smoke-flow-over-webdriver-bidi.md)        |
 | 0080 | [Settings sync automatically only through the storage locations](0080-settings-sync-only-through-storage-locations.md)                 |
 | 0086 | [Firefox asks for the data consent together with the address](0086-firefox-asks-the-data-consent-with-the-address.md)                  |
+| 0087 | [`scripting` is asked for with the page search](0087-scripting-asked-with-the-page-search.md)                                          |
+| 0088 | [Saved tabs of private lists load no icons from their sites](0088-saved-tabs-of-private-lists-load-no-icons-from-their-sites.md)       |

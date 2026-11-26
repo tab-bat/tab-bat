@@ -248,6 +248,9 @@ export default defineMessages({
       'Reads pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Needs access to all pages, which the browser asks for now. Only pages that were open since then are found. Switched off, the text is deleted and the access given back.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Now: ${plural(pages, 'page', 'pages')}, about ${megabytes} MB.`,
+    searchPageTextBlocked:
+      'The browser does not allow Tab-Bat to read pages right now (after an update, or taken back in the browser): no new page text is kept until you allow it again. What was read stays.',
+    searchPageTextAllow: 'Allow again',
     privateHeading: 'Private windows',
     privateIntro:
       'Tab-Bat shows open private windows at the end of the tree, but never saves them: not in a list, not in backups, not in the diagnostic log.',
@@ -864,6 +867,9 @@ export default defineMessages({
       'Liest Seiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Braucht Zugriff auf alle Seiten; der Browser fragt jetzt danach. Gefunden werden nur Seiten, die seitdem offen waren. Ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Derzeit: ${plural(pages, 'Seite', 'Seiten')}, etwa ${megabytes} MB.`,
+    searchPageTextBlocked:
+      'Der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen (nach einem Update, oder im Browser zurückgenommen): Bis du es wieder erlaubst, kommt kein neuer Seitentext dazu. Was schon gelesen ist, bleibt.',
+    searchPageTextAllow: 'Wieder erlauben',
     privateHeading: 'Private Fenster',
     privateIntro:
       'Tab-Bat zeigt offene private Fenster am Ende des Baums, speichert sie aber nie: nicht in einer Liste, nicht in Backups, nicht im Diagnose-Protokoll.',

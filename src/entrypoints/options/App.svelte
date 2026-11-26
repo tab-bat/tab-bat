@@ -11,7 +11,7 @@
   import { CHROME_SHORTCUTS_PAGE, isFirefox } from '@/lib/platform';
   import OptionImage from './OptionImage.svelte';
   import DockImage from './DockImage.svelte';
-  import { PAGE_TEXT_ORIGINS, pageTextSize } from '@/lib/page-text';
+  import { pageTextSize } from '@/lib/page-text';
   import { LOCALES, localeFor, uiLanguage, type Locale } from '@/lib/i18n/locale';
   import {
     autostartSetting,
@@ -63,7 +63,7 @@
     labsSetting,
   } from '@/lib/settings';
   import { LAB_IDS, LABS, labsOf, withLab, type LabId } from '@/lib/labs';
-  import { neededOrigins } from '@/lib/permissions';
+  import { neededOrigins, pageTextAccess } from '@/lib/permissions';
   import { protection } from '@/lib/protection';
   import {
     activePreset,
@@ -134,6 +134,21 @@
   void searchPageTextSetting.getValue().then((on) => (searchPageText = on));
   searchWordsSetting.watch((on) => (searchWords = on));
   searchPageTextSetting.watch((on) => (searchPageText = on));
+  /**
+   * The page search is on but the browser does not allow it (any more): an install from
+   * before `scripting` was optional, or access taken back in the browser. Nothing is read
+   * then, what was read stays; asked again with a click.
+   */
+  let pageTextBlocked = $state(false);
+  const checkPageTextAccess = () =>
+    void browser.permissions
+      .contains(pageTextAccess())
+      .then((granted) => (pageTextBlocked = !granted))
+      // ignore: unknown: no notice.
+      .catch(() => undefined);
+  checkPageTextAccess();
+  browser.permissions.onAdded?.addListener(checkPageTextAccess);
+  browser.permissions.onRemoved?.addListener(checkPageTextAccess);
 
   /** How much room the page texts take. */
   let pageTextUse = $state<{ pages: number; bytes: number } | undefined>();
@@ -172,13 +187,14 @@
     const input = event.currentTarget;
     if (input.checked) {
       const granted = await browser.permissions
-        .request({ origins: PAGE_TEXT_ORIGINS })
+        .request(pageTextAccess())
         // ignore: refused counts as not granted: the switch stays off.
         .catch(() => false);
       if (!granted) {
         input.checked = false;
         return;
       }
+      pageTextBlocked = false;
       void save(searchPageTextSetting.setValue((searchPageText = true)));
     } else {
       // The storage and the server keep their own access: asked for in this click
@@ -189,9 +205,18 @@
       }
       void save(searchPageTextSetting.setValue((searchPageText = false)));
       // ignore: not removed: the access stays until it is switched off again.
-      await browser.permissions.remove({ origins: PAGE_TEXT_ORIGINS }).catch(() => false);
+      await browser.permissions.remove(pageTextAccess()).catch(() => false);
       setTimeout(refreshPageTextUse, 500);
     }
+  }
+
+  /** The page search is on, the access missing: asked for again in this click. */
+  async function allowPageTextAgain() {
+    const granted = await browser.permissions
+      .request(pageTextAccess())
+      // ignore: refused counts as not granted: the notice stays.
+      .catch(() => false);
+    pageTextBlocked = !granted;
   }
 
   // Docking; only where the browser tells the screens (Chrome).
@@ -798,6 +823,14 @@
             )}`}{/if}</span
         >
       </label>
+      {#if searchPageText && pageTextBlocked}
+        <p class="hint error">
+          {t.options.searchPageTextBlocked}
+          <button type="button" onclick={() => void allowPageTextAgain()}
+            >{t.options.searchPageTextAllow}</button
+          >
+        </p>
+      {/if}
     </Section>
 
     <h2 class="group-title">{t.options.groupLists}</h2>

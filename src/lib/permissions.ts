@@ -95,10 +95,30 @@ export const DATA_COLLECTION = ['browsingActivity'];
 /** The consent among the origins the access keeper looks after (it is given back the same way). */
 const CONSENT_PREFIX = 'data_collection:';
 
+/** API permissions among the entries the access keeper looks after. */
+const PERMISSION_PREFIX = 'permission:';
+
+/**
+ * The optional API permissions the keeper looks after; the other optional ones (downloads,
+ * cookies) are given back by their own switches.
+ */
+const KEPT_PERMISSIONS = ['scripting'] as const;
+type KeptPermission = (typeof KEPT_PERMISSIONS)[number];
+
 /** What `permissions.request`, `contains` and `remove` take. */
 export interface AccessRequest {
   origins?: string[];
+  permissions?: KeptPermission[];
   data_collection?: string[];
+}
+
+/**
+ * What "Also search the text of pages" needs, asked for in one prompt when it is switched
+ * on and given back when it is switched off: access to all pages and `scripting` to read
+ * them (decision 0087). Both are checked before a page is read.
+ */
+export function pageTextAccess(): AccessRequest {
+  return { origins: ['<all_urls>'], permissions: ['scripting'] };
 }
 
 /**
@@ -115,8 +135,8 @@ export function consentAccess(): AccessRequest {
 }
 
 /**
- * What is needed now, the consent included: as `neededOrigins`, and in Firefox the consent
- * while a WebDAV or Tab-Bat server location is in use.
+ * What is needed now, the consent included: as `neededOrigins`, `scripting` with the page
+ * text, and in Firefox the consent while a WebDAV or Tab-Bat server location is in use.
  */
 export function neededAccess(
   webdav: string | undefined,
@@ -124,22 +144,42 @@ export function neededAccess(
   pageText: boolean,
   firefox: boolean,
 ): string[] {
-  const origins = neededOrigins(webdav, server, pageText);
-  const sending = firefox && Boolean(webdav || server);
-  return sending ? [...origins, ...DATA_COLLECTION.map((type) => CONSENT_PREFIX + type)] : origins;
+  const needed = neededOrigins(webdav, server, pageText);
+  if (pageText) {
+    needed.push(...(pageTextAccess().permissions ?? []).map((name) => PERMISSION_PREFIX + name));
+  }
+  if (firefox && Boolean(webdav || server)) {
+    needed.push(...DATA_COLLECTION.map((type) => CONSENT_PREFIX + type));
+  }
+  return needed;
 }
 
-/** Everything granted, as the access keeper counts it: origins and consents. */
-export function grantedAccess(all: AccessRequest): string[] {
+/**
+ * Everything granted, as the access keeper counts it: origins, the optional permissions it
+ * looks after (`scripting`; never the fixed ones of the manifest) and consents.
+ */
+export function grantedAccess(all: {
+  origins?: string[];
+  permissions?: readonly string[];
+  data_collection?: string[];
+}): string[] {
+  const kept: readonly string[] = KEPT_PERMISSIONS;
   return [
     ...(all.origins ?? []),
+    ...(all.permissions ?? [])
+      .filter((name) => kept.includes(name))
+      .map((name) => PERMISSION_PREFIX + name),
     ...(all.data_collection ?? []).map((type) => CONSENT_PREFIX + type),
   ];
 }
 
 /** One entry of `grantedAccess` as `permissions.remove` takes it. */
 export function removalOf(entry: string): AccessRequest {
-  return entry.startsWith(CONSENT_PREFIX)
-    ? { data_collection: [entry.slice(CONSENT_PREFIX.length)] }
-    : { origins: [entry] };
+  if (entry.startsWith(CONSENT_PREFIX)) {
+    return { data_collection: [entry.slice(CONSENT_PREFIX.length)] };
+  }
+  if (entry.startsWith(PERMISSION_PREFIX)) {
+    return { permissions: [entry.slice(PERMISSION_PREFIX.length) as KeptPermission] };
+  }
+  return { origins: [entry] };
 }

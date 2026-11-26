@@ -108,6 +108,28 @@ test(
       },
     );
 
+    // scripting is optional (Firefox accepts it there): not given at install, and the request
+    // of the page search (all pages and scripting in one) stops only for want of a click.
+    await t.test(
+      'the page search: scripting optional, asked with the access to all pages',
+      async () => {
+        const access = { origins: ['<all_urls>'], permissions: ['scripting'] };
+        assert.equal(
+          await s.run(() => chrome.permissions.contains({ permissions: ['scripting'] })),
+          false,
+        );
+        const refused = await s.run(
+          (a) =>
+            chrome.permissions.request(a).then(
+              () => 'granted',
+              (error) => String(error?.message ?? error),
+            ),
+          access,
+        );
+        assert.match(refused, /user input/i, 'only the missing click stops it');
+      },
+    );
+
     await t.test('after a restart the tree is still there, the private window not', async () => {
       await s.close();
       s = await launchFirefox({ profile, extension });

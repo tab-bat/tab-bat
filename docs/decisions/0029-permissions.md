@@ -1,6 +1,6 @@
 # 0029. Permissions: only what is needed, optional ones at the moment of use
 
-Status: accepted
+Status: accepted; `scripting` among the fixed permissions is superseded by [0087](0087-scripting-asked-with-the-page-search.md)
 
 ## Context
 

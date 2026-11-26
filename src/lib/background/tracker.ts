@@ -20,12 +20,17 @@ import {
   clearPageTexts,
   extractPageText,
   PAGE_TEXT_MAX,
-  PAGE_TEXT_ORIGINS,
   prunePageTexts,
   readablePage,
   savePageText,
 } from '../page-text';
-import { accessKeeper, grantedAccess, neededAccess, removalOf } from '../permissions';
+import {
+  accessKeeper,
+  grantedAccess,
+  neededAccess,
+  pageTextAccess,
+  removalOf,
+} from '../permissions';
 import { isFirefox } from '../platform';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
@@ -475,12 +480,16 @@ export function startTracker(): void {
   let pageTextOn = false;
   async function readPageText(tabId: number, url: string | undefined): Promise<void> {
     if (!pageTextOn || !readablePage(url)) return;
+    // Access to all pages and `scripting`, both optional: an install from before scripting
+    // was optional may lack it (the settings page then asks again). Nothing is read without
+    // them, and what was read stays.
     const allowed = await browser.permissions
-      .contains({ origins: PAGE_TEXT_ORIGINS })
+      .contains(pageTextAccess())
       // ignore: unknown counts as not allowed: the page's text is not read.
       .catch(() => false);
-    if (!allowed) return;
-    const [result] = await browser.scripting
+    const scripting = browser.scripting as typeof browser.scripting | undefined;
+    if (!allowed || !scripting) return;
+    const [result] = await scripting
       .executeScript({ target: { tabId }, func: extractPageText, args: [PAGE_TEXT_MAX] })
       // ignore: the page refuses scripts: its text is not read.
       .catch(() => []);
@@ -631,6 +640,13 @@ export function startTracker(): void {
     }
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
+    // The page search on without the access it needs (an install from before `scripting`
+    // was optional): said once per browser session, nothing read meanwhile, nothing deleted.
+    if (matched && newSession && (await searchPageTextSetting.getValue())) {
+      // ignore: unknown counts as allowed: no notice.
+      const allowed = await browser.permissions.contains(pageTextAccess()).catch(() => true);
+      if (!allowed) startNotices.push(t.background.pageTextBlocked);
+    }
     log('start', {
       newSession,
       browserWindows: windows

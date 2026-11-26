@@ -255,7 +255,7 @@ export default defineMessages({
     searchWordsText:
       '“Search in your own words” (Settings → Search, off at first): filler words like “the tab where I read …” drop out, small typos count, not every word has to match, and the best matches come first.',
     searchPageTextText:
-      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. It needs access to all pages, which the browser asks for when you switch it on; switched off, the text is deleted and the access given back. Never in private windows.',
+      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on; switched off, the text is deleted and the access given back. Never in private windows.',
 
     quickListHeading: 'Quick list',
     quickListIconText:
@@ -521,7 +521,7 @@ export default defineMessages({
     searchWordsText:
       '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs aus): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen, nicht jedes Wort muss passen, und die besten Treffer kommen zuerst.',
     searchPageTextText:
-      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Gefunden werden nur Seiten, die seitdem offen waren; Seiten werden nie abgerufen. Dafür braucht es Zugriff auf alle Seiten, den der Browser beim Einschalten erfragt; ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben. Nie in privaten Fenstern.',
+      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Gefunden werden nur Seiten, die seitdem offen waren; Seiten werden nie abgerufen. Dafür braucht es Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt; ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben. Nie in privaten Fenstern.',
 
     quickListHeading: 'Schnellwahl',
     quickListIconText:

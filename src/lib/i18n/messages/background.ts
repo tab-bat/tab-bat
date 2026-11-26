@@ -153,6 +153,8 @@ export default defineMessages({
       'Saving failed until Tab-Bat stopped last time: its latest changes may be missing. Check the tree; earlier states are under ⋯ → Automatic backups.',
     startNotMatched:
       'Tab-Bat could not read the open windows at the start: they show as saved windows for now. Restart the browser to link them again.',
+    pageTextBlocked:
+      '“Also search the text of pages” is on, but the browser does not allow Tab-Bat to read pages right now: no new page text is kept. Allow it again under Settings → Search; what was read stays.',
     startFailed: (reason: string) =>
       `Tab-Bat did not start completely (${reason}). Restart the browser; if it happens again, save the diagnostic log (menu ⋯) and send it along.`,
     backupFailed: (reason: string) =>
@@ -357,6 +359,8 @@ export default defineMessages({
       'Beim letzten Mal schlug das Speichern fehl, bis Tab-Bat beendet wurde: Die letzten Änderungen fehlen vielleicht. Prüf den Baum; frühere Stände liegen unter ⋯ → Automatische Backups.',
     startNotMatched:
       'Tab-Bat konnte beim Start die offenen Fenster nicht lesen: Sie stehen vorerst als gespeicherte Fenster da. Starte den Browser neu, um sie wieder zu verknüpfen.',
+    pageTextBlocked:
+      '„Auch im Text der Seiten suchen“ ist an, aber der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen: Es kommt kein neuer Seitentext dazu. Erlaube es wieder unter Einstellungen → Suche; was schon gelesen ist, bleibt.',
     startFailed: (reason: string) =>
       `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu; tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
     backupFailed: (reason: string) =>

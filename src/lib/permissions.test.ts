@@ -7,6 +7,7 @@ import {
   neededOrigins,
   originsToDrop,
   removalOf,
+  pageTextAccess,
   sendingAccess,
 } from './permissions';
 
@@ -123,10 +124,14 @@ describe('Firefox: the consent to send browsing activity', () => {
     expect(neededAccess(undefined, 'http://nas:8787', true, true)).toEqual([
       'http://nas:8787/*',
       '<all_urls>',
+      'permission:scripting',
       CONSENT,
     ]);
     // The page search sends nothing out.
-    expect(neededAccess(undefined, undefined, true, true)).toEqual(['<all_urls>']);
+    expect(neededAccess(undefined, undefined, true, true)).toEqual([
+      '<all_urls>',
+      'permission:scripting',
+    ]);
     expect(neededAccess(DAV, undefined, false, false)).toEqual(['https://dav.example.com/*']);
   });
 
@@ -169,5 +174,47 @@ describe('Firefox: the consent to send browsing activity', () => {
       { origins: ['http://nas:8787/*'] },
       { data_collection: ['browsingActivity'] },
     ]);
+  });
+});
+
+describe('the page search: access to all pages and scripting', () => {
+  it('asks for both in one prompt', () => {
+    expect(pageTextAccess()).toEqual({ origins: ['<all_urls>'], permissions: ['scripting'] });
+  });
+
+  it('needs scripting only while the page search is on, in both browsers', () => {
+    expect(neededAccess(undefined, undefined, true, false)).toEqual([
+      '<all_urls>',
+      'permission:scripting',
+    ]);
+    expect(neededAccess(undefined, undefined, false, false)).toEqual([]);
+  });
+
+  it('counts scripting, never the fixed or other optional permissions', () => {
+    expect(
+      grantedAccess({ origins: [], permissions: ['tabs', 'storage', 'scripting', 'downloads'] }),
+    ).toEqual(['permission:scripting']);
+    expect(removalOf('permission:scripting')).toEqual({ permissions: ['scripting'] });
+  });
+
+  // An install from before scripting was optional still holds it: with the page search off,
+  // the first new browser session gives it back; with it on, it stays.
+  it('a new browser session gives back scripting the page search does not need', async () => {
+    for (const on of [false, true]) {
+      let granted = grantedAccess({ origins: [], permissions: ['tabs', 'scripting'] });
+      const removed: unknown[] = [];
+      const keeper = accessKeeper({
+        needed: () => Promise.resolve(neededAccess(undefined, undefined, on, false)),
+        granted: () => Promise.resolve(granted),
+        remove: (entry) => {
+          removed.push(removalOf(entry));
+          granted = granted.filter((g) => g !== entry);
+          return Promise.resolve(true);
+        },
+        fixed: [],
+      });
+      await keeper.started(true);
+      expect(removed).toEqual(on ? [] : [{ permissions: ['scripting'] }]);
+    }
   });
 });

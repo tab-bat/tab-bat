@@ -31,8 +31,12 @@ const odd = `odd${randomBytes(6).toString('hex')}`;
 
 before(async () => {
   pages = await pageServer();
-  // Access to all pages: the page text search may read them without the browser's question.
-  s = await launch({ profile, extension: extensionCopy({ hosts: ['<all_urls>'] }) });
+  // Access to all pages and scripting: the page text search may read them without the
+  // browser's question.
+  s = await launch({
+    profile,
+    extension: extensionCopy({ hosts: ['<all_urls>'], permissions: ['scripting'] }),
+  });
 });
 after(async () => {
   await s?.close();

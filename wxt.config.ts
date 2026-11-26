@@ -173,15 +173,12 @@ export default defineConfig({
     // system.display (Chrome): check that a remembered window position is still on a screen.
     // tabGroups: show and keep the browser's tab groups (no warning on install).
     // favicon (Chrome): page icons from the browser's store, when the page's own fails.
-    // scripting: read the text of pages for the search, only with the optional access to all
-    // pages, which the browser asks for when the user switches that on.
     permissions: [
       'tabs',
       'tabGroups',
       'storage',
       // The list and its backups stay, even when the disk runs full.
       'unlimitedStorage',
-      'scripting',
       // A sync round every few minutes, also while the background sleeps.
       'alarms',
       ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel'] : []),
@@ -202,10 +199,12 @@ export default defineConfig({
     // "tb" and a space in the address bar searches the tree; needs no permission.
     omnibox: { keyword: 'tb' },
     optional_host_permissions: ['<all_urls>'],
-    // A backup into the download folder now and then, only when switched on. Firefox: saved
-    // tabs open in their container again, only when switched on (passing a container needs
-    // `cookies`; Firefox grants it without asking, and it reads no cookies).
-    optional_permissions: ['downloads', ...(browser === 'firefox' ? ['cookies'] : [])],
+    // A backup into the download folder now and then, only when switched on. scripting: read
+    // the text of pages for the search, asked for with the access to all pages when the user
+    // switches that on (decision 0087; Firefox grants it without a question of its own).
+    // Firefox: saved tabs open in their container again, only when switched on (passing a
+    // container needs `cookies`; Firefox grants it without asking, and it reads no cookies).
+    optional_permissions: ['downloads', 'scripting', ...(browser === 'firefox' ? ['cookies'] : [])],
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {

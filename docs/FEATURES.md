@@ -262,7 +262,7 @@ Settings → Search → "Search in your own words" (off by default): filler word
 
 ### Search the text of pages
 
-Settings → Search → "Also search the text of pages" (off by default): Tab-Bat reads pages as they load (http and https only) and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. Needs access to all pages, asked for when switched on. The settings show how many pages and how much space it uses. Switched off, the text is deleted and the access given back. Never for private windows.
+Settings → Search → "Also search the text of pages" (off by default): Tab-Bat reads pages as they load (http and https only) and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. Needs access to all pages and the permission to read them (scripting), asked for together when switched on. If the browser no longer allows it (after the update that made scripting optional, or taken back in the browser), the settings say so with a button to allow it again; nothing new is read meanwhile, and what was read stays. The settings show how many pages and how much space it uses. Switched off, the text is deleted and the access given back. Never for private windows.
 
 ### From the address bar
 
@@ -491,13 +491,13 @@ Settings → Labs (last on the page) has experiments, each switched on or off on
 
 ### Permissions
 
-Always (needed to work, mostly without an install warning): tabs, tab groups, storage and unlimited storage (the lists and backups stay even when the disk is full), scripting (only used with the page search), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons and side panel; in Firefox menus (the tab strip's "New tab below").
+Always (needed to work, mostly without an install warning): tabs, tab groups, storage and unlimited storage (the lists and backups stay even when the disk is full), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons and side panel; in Firefox menus (the tab strip's "New tab below").
 
 Asked for at the moment of use, and given back when no longer needed:
 
 - Access to a WebDAV or Tab-Bat server address: in the click that connects.
 - Firefox: the consent to send browsing activity (tabs' addresses and titles), in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
-- Access to all pages: when "Also search the text of pages" is switched on.
+- Access to all pages and scripting (to read them), in one prompt: when "Also search the text of pages" is switched on.
 - Downloads: when the backup into the download folder is switched on.
 - Firefox: cookies, when "Open saved tabs in their Firefox container" is switched on. Firefox needs it to open a tab in a container and grants it without asking; Tab-Bat reads no cookies.
 - A local folder: the browser's own folder permission, when you choose it.
