@@ -2,7 +2,6 @@ import type { WindowLabelMode } from '@/lib/tree/labels';
 import type { RemoteTree } from '@/lib/background/sync-engine';
 import { inSidePanel, openSidePanel } from '@/lib/side-panel';
 import { browserFeatures } from '@/lib/platform';
-import { loadPageTexts } from '@/lib/page-text';
 import { edgeTarget, flattenMoves } from '@/lib/tree/arrange';
 import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -23,7 +22,7 @@ import {
   type PartialWindowMode,
 } from '@/lib/settings';
 import type { BackupInfo } from '@/lib/storage/db';
-import { filterTree, lowerPageTexts } from '@/lib/tree/filter';
+import type { FilterResult } from '@/lib/tree/filter';
 import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
 import { decodeShareCode, encodeShareCode, isShareCode, toItems } from '@/lib/tree/share-code';
@@ -47,10 +46,9 @@ import {
   type WindowJump,
 } from '@/lib/tree/navigation';
 import { tabsOf } from '@/lib/tree/labels';
-import { canMove, placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
+import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers, sectionOf } from '@/lib/tree/sections';
-import { remoteHits, searchWords } from '@/lib/tree/remote-search';
 import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
 import { keptPrivate, opensPrivately, privateListsLeft } from '@/lib/tree/private-list';
 import {
@@ -82,14 +80,7 @@ import {
   savedTabCount,
   worksThrough,
 } from '@/lib/tree/tree-actions';
-import {
-  eachSelected,
-  inOrder,
-  outermost,
-  rangeBetween,
-  tabStopRow,
-  visibleOrder,
-} from '@/lib/tree/selection';
+import { visibleOrder } from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
   ROOT_ID,
@@ -98,12 +89,10 @@ import {
   type TabNode,
   type TreeNode,
 } from '@/lib/tree/types';
+import { TreeSearch, nextHit } from './tree-search.svelte';
+import { splitPartners, topLevelOf, TreeSelection } from './tree-selection.svelte';
 
 const RECONNECT_DELAY_MS = 500;
-
-/** How long the search waits after the last key before filtering. */
-const SEARCH_DELAY_MS = 150;
-const SEARCH_DELAY_SHORT_MS = 400;
 
 /** How long a notice that only confirms something stays. */
 const NOTICE_SECONDS = 4;
@@ -225,41 +214,70 @@ export class TreeClient {
     );
   }
   partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
+
+  // --- Search (the state and its rules are in `TreeSearch`) --------------------------------
+
+  private readonly search: TreeSearch = new TreeSearch(this);
   /** The search query, and the nodes it leaves visible (undefined while not searching). */
-  query = $state('');
+  get query(): string {
+    return this.search.query;
+  }
   /** Search in one's own words and in page texts, as switched on. */
-  searchWords = $state(false);
-  searchPageText = $state(false);
-  /** The page texts by address in lower case, loaded when a search starts (stage 3). */
-  private pageTexts = $state<ReadonlyMap<string, string> | undefined>();
-  readonly filter = $derived(
-    filterTree(this.nodes, this.query, {
-      smart: this.searchWords,
-      pageText: this.searchPageText ? this.pageTexts : undefined,
-    }),
-  );
+  get searchWords(): boolean {
+    return this.search.words;
+  }
+  set searchWords(on: boolean) {
+    this.search.words = on;
+  }
+  get searchPageText(): boolean {
+    return this.search.pageText;
+  }
+  set searchPageText(on: boolean) {
+    this.search.pageText = on;
+  }
+  get filter(): FilterResult | undefined {
+    return this.search.filter;
+  }
   /** How the search shows its matches (see the setting). */
-  searchMode = $state<SearchMode>(searchModeSetting.fallback);
+  get searchMode(): SearchMode {
+    return this.search.mode;
+  }
+  set searchMode(mode: SearchMode) {
+    this.search.mode = mode;
+  }
   /** Whether a search is on and shows its matches in the whole list. */
-  readonly inContext = $derived(this.filter !== undefined && this.searchMode === 'context');
+  get inContext(): boolean {
+    return this.search.inContext;
+  }
   /** The match Next and Previous went to last. */
-  currentHit = $state<NodeId | undefined>();
+  get currentHit(): NodeId | undefined {
+    return this.search.currentHit;
+  }
+  set currentHit(id: NodeId | undefined) {
+    this.search.currentHit = id;
+  }
   /**
    * What the search field shows. The search itself (`query`) follows shortly after typing
    * stops, so that a large tree is not filtered and drawn again for every letter.
    */
-  searchText = $state('');
-  private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  get searchText(): string {
+    return this.search.text;
+  }
+  /** The matches in list order, for Next and Previous. */
+  get hitOrder(): NodeId[] {
+    return this.search.hitOrder;
+  }
+  /** Matches in read-only lists and other computers, after the own ones. */
+  get remoteHitOrder(): NodeId[] {
+    return this.search.remoteHitOrder;
+  }
+  /** All matches, as Next and Previous go through them. */
+  get allHits(): NodeId[] {
+    return this.search.allHits;
+  }
 
   setSearch(text: string, { now = false } = {}): void {
-    this.searchText = text;
-    clearTimeout(this.searchTimer);
-    if (now) this.applyQuery(text);
-    else {
-      // A single letter matches almost everything and is mostly on the way to a word.
-      const delay = text.trim().length === 1 ? SEARCH_DELAY_SHORT_MS : SEARCH_DELAY_MS;
-      this.searchTimer = setTimeout(() => this.applyQuery(text), delay);
-    }
+    this.search.type(text, now, (query) => this.applyQuery(query));
   }
 
   /**
@@ -275,9 +293,7 @@ export class TreeClient {
       ? (shown(this.focusId) ?? shown([...this.selection].at(-1)))
       : undefined;
     const anchor = clearing && chosen === undefined ? topVisibleRow() : undefined;
-    this.query = text;
-    this.currentHit = undefined;
-    this.prepareSearch(text);
+    this.search.setQuery(text);
     if (chosen !== undefined && this.nodes.has(chosen)) {
       void tick().then(() => this.reveal(chosen, { keepFocus: true }));
     } else if (anchor) {
@@ -293,44 +309,14 @@ export class TreeClient {
   }
 
   /** Switches between a filtering search and one in the whole list. */
-  /** Page texts are loaded when a search starts. */
-  private prepareSearch(text: string): void {
-    if (!text.trim()) {
-      this.pageTexts = undefined;
-      return;
-    }
-    if (this.searchPageText && !this.pageTexts) {
-      void loadPageTexts()
-        .then((texts) => (this.pageTexts = lowerPageTexts(texts)))
-        // ignore: not readable: the search goes by title and address only.
-        .catch(() => undefined);
-    }
-  }
-
   setSearchMode(mode: SearchMode): void {
-    this.searchMode = mode;
-    void searchModeSetting.setValue(mode);
-    this.currentHit = undefined;
+    this.search.setMode(mode);
   }
 
   /** Goes to the next or previous match, from the last one or the current row. */
   goToHit(direction: 1 | -1, { keepFocus = false } = {}): void {
-    const hits = this.allHits;
-    if (hits.length === 0) return;
-    const from = this.currentHit ?? this.focusId;
-    let index = from === undefined ? -1 : hits.indexOf(from);
-    if (index === -1 && from !== undefined) {
-      // From a row that is no match: the next match below it, or the one above.
-      const at = this.order.indexOf(from);
-      const after = hits.findIndex((id) => this.order.indexOf(id) > at);
-      index =
-        direction > 0
-          ? (after === -1 ? hits.length : after) - 1
-          : after === -1
-            ? hits.length
-            : after;
-    }
-    const next = hits[(index + direction + hits.length) % hits.length]!;
+    const next = nextHit(this.allHits, this.order, this.currentHit ?? this.focusId, direction);
+    if (next === undefined) return;
     this.currentHit = next;
     if (this.remoteHitOrder.includes(next)) {
       // A read-only row: only marked and brought into view.
@@ -350,14 +336,12 @@ export class TreeClient {
 
   /** Whether the search hides an entry (only when it filters). */
   searchHides(id: NodeId): boolean {
-    return this.filter !== undefined && !this.inContext && !this.filter.visible.has(id);
+    return this.search.hides(id);
   }
 
   /** Whether an entry shows its children now: expanded, or opened by the search. */
   expandedNow(node: TreeNode): boolean {
-    if (!node.collapsed) return true;
-    if (!this.filter) return false;
-    return !this.inContext || this.filter.visible.has(node.id);
+    return this.search.expandedNow(node);
   }
   /** Whether the archive is expanded. Remembered per browser profile. */
   archiveOpen = $state(readFlag(ARCHIVE_OPEN_KEY));
@@ -365,7 +349,7 @@ export class TreeClient {
   activeTabId = $state<NodeId | undefined>();
   followActive = $state(readFlag(FOLLOW_ACTIVE_KEY));
   /** All rows of the view from top to bottom, as the keyboard and range selection see them. */
-  readonly order = $derived(
+  readonly order: NodeId[] = $derived(
     visibleOrder(this.nodes, {
       visible: this.filter?.visible,
       archiveOpen: this.archiveOpen,
@@ -375,32 +359,61 @@ export class TreeClient {
       hiddenLists: this.showListHeads ? new Set(this.collapsedLists) : undefined,
     }),
   );
-  /** The matches in list order, for Next and Previous. */
-  readonly hitOrder = $derived.by(() => {
-    const filter = this.filter;
-    if (!filter) return [];
-    const hits = this.order.filter((id) => filter.hits.has(id));
-    // Searching in one's own words: the best match first.
-    const scores = filter.scores;
-    if (!scores) return hits;
-    return hits
-      .map((id, index) => ({ id, index, score: scores.get(id) ?? 1 }))
-      .sort((a, b) => b.score - a.score || a.index - b.index)
-      .map(({ id }) => id);
-  });
+
+  // --- Selection, focus and moving (the state and its rules are in `TreeSelection`) ---------
+
+  private readonly picked: TreeSelection = new TreeSelection(this);
   /** Selected nodes; the anchor is where a range selection (Shift) starts. */
-  readonly selection = new SvelteSet<NodeId>();
-  anchorId = $state<NodeId | undefined>();
+  get selection(): SvelteSet<NodeId> {
+    return this.picked.selected;
+  }
+  get anchorId(): NodeId | undefined {
+    return this.picked.anchorId;
+  }
+  set anchorId(id: NodeId | undefined) {
+    this.picked.anchorId = id;
+  }
   /** The current row for the keyboard, and whether to show it (only after keyboard use). */
-  focusId = $state<NodeId | undefined>();
-  showFocus = $state(false);
+  get focusId(): NodeId | undefined {
+    return this.picked.focusId;
+  }
+  set focusId(id: NodeId | undefined) {
+    this.picked.focusId = id;
+  }
+  get showFocus(): boolean {
+    return this.picked.showFocus;
+  }
+  set showFocus(show: boolean) {
+    this.picked.showFocus = show;
+  }
   /** The one row Tab reaches, so that the tree can be entered from the toolbar. */
-  readonly tabStopId = $derived(tabStopRow(this.order, this.focusId, this.selection));
+  get tabStopId(): NodeId | undefined {
+    return this.picked.tabStopId;
+  }
   /** The nodes being dragged, and where they would land if dropped now. */
-  dragIds = $state<NodeId[]>([]);
+  get dragIds(): NodeId[] {
+    return this.picked.dragIds;
+  }
+  set dragIds(ids: NodeId[]) {
+    this.picked.dragIds = ids;
+  }
   /** Whether Shift or Ctrl was held when the drag started: a section heading moves alone. */
-  dragAlone = false;
-  dropTarget = $state<{ id: NodeId; position: DropPosition } | undefined>();
+  get dragAlone(): boolean {
+    return this.picked.dragAlone;
+  }
+  set dragAlone(alone: boolean) {
+    this.picked.dragAlone = alone;
+  }
+  get dropTarget(): { id: NodeId; position: DropPosition } | undefined {
+    return this.picked.dropTarget;
+  }
+  set dropTarget(target: { id: NodeId; position: DropPosition } | undefined) {
+    this.picked.dropTarget = target;
+  }
+  /** The entries being moved with Ctrl+X, until a click places them. */
+  get moveIds(): NodeId[] {
+    return this.picked.moveIds;
+  }
   /** The open context menu, if any. */
   /** The context menu: for a row, or for a list's head (`listId`). */
   contextMenu = $state<{ nodeId: NodeId; listId?: ListId; x: number; y: number } | undefined>();
@@ -520,16 +533,12 @@ export class TreeClient {
     partialWindowSetting.watch((mode) => (this.partialWindow = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
-    for (const [setting, key] of [
-      [searchWordsSetting, 'searchWords'],
-      [searchPageTextSetting, 'searchPageText'],
+    for (const [setting, option] of [
+      [searchWordsSetting, 'words'],
+      [searchPageTextSetting, 'pageText'],
     ] as const) {
-      void setting.getValue().then((on) => (this[key] = on));
-      setting.watch((on) => {
-        this[key] = on;
-        this.pageTexts = undefined;
-        this.prepareSearch(this.query);
-      });
+      void setting.getValue().then((on) => (this.search[option] = on));
+      setting.watch((on) => this.search.setOption(option, on));
     }
   }
 
@@ -577,12 +586,6 @@ export class TreeClient {
   readonly panel = inSidePanel();
   /** The other computers' trees, read-only. */
   remotes = $state<RemoteTree[]>([]);
-  /** Matches in read-only lists and other computers, after the own ones. */
-  readonly remoteHitOrder = $derived(
-    remoteHits(this.remotes, searchWords(this.query)).map((hit) => hit.key),
-  );
-  /** All matches, as Next and Previous go through them. */
-  readonly allHits = $derived([...this.hitOrder, ...this.remoteHitOrder]);
 
   /** Windows open on other members of the room: node → their names. */
   openElsewhere = $state<Record<NodeId, string[]>>({});
@@ -710,31 +713,17 @@ export class TreeClient {
    * Selects a row like a file manager: alone, added or removed (`toggle`, Ctrl), or the
    * range from the anchor (`range`, Shift; with Ctrl added to the selection).
    */
-  select(id: NodeId, { toggle = false, range = false } = {}): void {
-    if (range && this.anchorId !== undefined) {
-      if (!toggle) this.selection.clear();
-      for (const rowId of rangeBetween(this.order, this.anchorId, id)) this.selection.add(rowId);
-    } else if (toggle) {
-      if (this.selection.has(id)) this.selection.delete(id);
-      else this.selection.add(id);
-      this.anchorId = id;
-    } else {
-      this.selection.clear();
-      this.selection.add(id);
-      this.anchorId = id;
-    }
-    this.focusId = id;
+  select(id: NodeId, options: { toggle?: boolean; range?: boolean } = {}): void {
+    this.picked.select(id, options);
   }
 
   /** Replaces (or with `add`, extends) the selection, for example from the lasso. */
-  selectAll(ids: Iterable<NodeId>, { add = false } = {}): void {
-    if (!add) this.selection.clear();
-    for (const id of ids) this.selection.add(id);
+  selectAll(ids: Iterable<NodeId>, options: { add?: boolean } = {}): void {
+    this.picked.selectAll(ids, options);
   }
 
   clearSelection(): void {
-    this.selection.clear();
-    this.anchorId = undefined;
+    this.picked.clear();
   }
 
   /**
@@ -742,32 +731,12 @@ export class TreeClient {
    * inside other selected nodes) if the row is part of it, otherwise only the row.
    */
   targetsFor(id: NodeId): NodeId[] {
-    const ids =
-      !this.selection.has(id) || this.selection.size === 1
-        ? [id]
-        : outermost(this.nodes, inOrder(this.order, this.selection));
-    // A tab in a split view goes with its partner.
-    const partners = ids.flatMap((one) => this.splitPartners(one));
-    return partners.length === 0
-      ? ids
-      : outermost(this.nodes, inOrder(this.order, new SvelteSet([...ids, ...partners])));
+    return this.picked.targetsFor(id);
   }
 
   /** The other tabs in the same split view of Chrome. */
   splitPartners(id: NodeId): NodeId[] {
-    const node = this.nodes.get(id);
-    if (node?.type !== 'tab' || node.splitViewId === undefined || node.chromeTabId === null) {
-      return [];
-    }
-    const window = windowOf(this.nodes, id)?.id;
-    return [...this.nodes.values()].flatMap((other) =>
-      other.type === 'tab' &&
-      other.id !== id &&
-      other.splitViewId === node.splitViewId &&
-      windowOf(this.nodes, other.id)?.id === window
-        ? [other.id]
-        : [],
-    );
+    return splitPartners(this.nodes, id);
   }
 
   /**
@@ -775,8 +744,7 @@ export class TreeClient {
    * tabs below a selected tab count, too (see `eachSelected`).
    */
   selectedFor(id: NodeId): NodeId[] {
-    if (!this.selection.has(id) || this.selection.size === 1) return [id];
-    return eachSelected(this.nodes, inOrder(this.order, this.selection));
+    return this.picked.selectedFor(id);
   }
 
   /** Moves the keyboard focus to a row and puts the browser's focus on it, too. */
@@ -1097,50 +1065,30 @@ export class TreeClient {
 
   // --- Moving without dragging -------------------------------------------------------
 
-  /** The entries being moved with Ctrl+X, until a click places them. */
-  moveIds = $state<NodeId[]>([]);
-
   /** Starts moving entries: they look as if dragged, and a click places them. */
   startMoving(ids: NodeId[]): void {
     if (ids.length === 0) return;
     this.contextMenu = undefined;
-    this.moveIds = ids;
-    this.dragIds = ids;
-    this.dragAlone = false;
+    this.picked.startMoving(ids);
     this.showNotice(t.tree.moveModeNotice(ids.length), {
       action: { label: t.tree.moveModeCancel, run: () => this.cancelMoving() },
     });
   }
 
   cancelMoving(): void {
-    if (this.moveIds.length === 0) return;
-    this.moveIds = [];
-    this.dragIds = [];
-    this.dropTarget = undefined;
+    if (!this.picked.stopMoving()) return;
     if (this.noticeAction?.label === t.tree.moveModeCancel) this.notice = undefined;
   }
 
-  /** Places the moving entries where the mark is, or next to the focus (Enter, Ctrl+V). */
+  /**
+   * Places the moving entries where the mark is, or next to the focus (Enter, Ctrl+V: after
+   * the focused row, else into it, else after its window).
+   */
   finishMoving(where: 'mark' | 'focus' = 'mark'): void {
-    const target = where === 'mark' ? this.dropTarget : this.targetAtFocus();
+    const target = this.picked.moveTarget(where);
     const ids = this.moveIds;
     this.cancelMoving();
     if (target && ids.length > 0) this.moveMany(ids, target.id, target.position);
-  }
-
-  /** For the keyboard: after the focused row, else into it, else after its window. */
-  private targetAtFocus(): { id: NodeId; position: DropPosition } | undefined {
-    const focus = this.focusId;
-    const first = this.moveIds[0];
-    if (focus === undefined || first === undefined || this.moveIds.includes(focus)) return;
-    for (const [id, position] of [
-      [focus, 'after'],
-      [focus, 'inside'],
-      [topLevelOf(this.nodes, focus), 'after'],
-    ] as const) {
-      if (id !== undefined && canMove(this.nodes, first, id, position)) return { id, position };
-    }
-    return undefined;
   }
 
   /** Collapses or expands all windows or all sections, as one undo step. */
@@ -1429,9 +1377,7 @@ export class TreeClient {
   /** Drops a deleted node, also from the selection. */
   private forget(id: NodeId): void {
     this.nodes.delete(id);
-    this.selection.delete(id);
-    if (this.anchorId === id) this.anchorId = undefined;
-    if (this.focusId === id) this.focusId = undefined;
+    this.picked.forget(id);
   }
 }
 
@@ -1442,14 +1388,6 @@ function readFlag(key: string): boolean {
     // ignore: no storage: the default.
     return false;
   }
-}
-
-/** The entry on the top level that holds an entry (itself if it is on the top level). */
-function topLevelOf(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId): NodeId | undefined {
-  for (let node = nodes.get(id); node; node = nodes.get(node.parentId ?? '')) {
-    if (node.parentId === ROOT_ID) return node.id;
-  }
-  return undefined;
 }
 
 /**

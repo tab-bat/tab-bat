@@ -8,7 +8,8 @@ import {
   type DiagnosticEntry,
   type DiagnosticsFile,
 } from '../diagnostics';
-import type { TreeNode } from '../tree/types';
+import { listOf } from '../tree/lists';
+import type { ListId, NodeId, TreeNode } from '../tree/types';
 import type { Commit } from './commit';
 
 export function diagnosticsFile(
@@ -32,4 +33,15 @@ export function diagnosticsFile(
     // Nothing of private windows, not even their shape; nothing of private lists either.
     tree: describeTree(commit.storableNodes(tree), about.leftOut ?? (() => false)),
   };
+}
+
+/**
+ * The nodes of private lists, which the diagnostic file leaves out too (`leftOut`): a bug
+ * report goes to people without their key.
+ */
+export function inPrivateList(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  keptPrivate: (listId: ListId) => boolean,
+): (node: TreeNode) => boolean {
+  return (node) => keptPrivate(listOf(nodes, node.id));
 }

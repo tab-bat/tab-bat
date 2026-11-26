@@ -1,0 +1,289 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { t as texts } from '../../i18n';
+import { fakeStrip } from '../../test/fake-strip';
+import { TreeSync } from '../../tree/sync';
+import { TestTree } from '../../tree/test-tree';
+import { Tree } from '../../tree/tree';
+import { testBackground } from '../test-background';
+
+const tabsApi = browser.tabs as unknown as Record<string, unknown>;
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  vi.restoreAllMocks();
+  vi.spyOn(browser.system.display, 'getInfo').mockResolvedValue([] as never);
+  vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([] as never);
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  delete tabsApi.createSplit;
+});
+
+async function withTree(build: (tree: TestTree) => void) {
+  const t = await testBackground();
+  const tree = new TestTree();
+  build(tree);
+  t.state.sync = new TreeSync(Tree.fromNodes(tree.nodes.values()), t.lists.treeOptions());
+  return t;
+}
+
+/** Window w (1): a (1), b (2), c (3), d (4); window v (2): x (5); saved window s: st. */
+const sample = (tree: TestTree) => {
+  tree.window('w', { chromeWindowId: 1 });
+  tree.tab('a', 'w', { chromeTabId: 1 });
+  tree.tab('b', 'w', { chromeTabId: 2 });
+  tree.tab('c', 'w', { chromeTabId: 3 });
+  tree.tab('d', 'w', { chromeTabId: 4 });
+  tree.window('v', { chromeWindowId: 2 });
+  tree.tab('x', 'v', { chromeTabId: 5 });
+  tree.window('s', { state: 'maximized' });
+  tree.tab('st', 's');
+};
+
+/** The browser makes windows with this id (or refuses with `refuse`). */
+function makesWindows(id = 9, { refuse = false } = {}) {
+  vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+  return vi
+    .spyOn(browser.windows, 'create')
+    .mockImplementation(() =>
+      refuse
+        ? Promise.reject(new Error('refused'))
+        : Promise.resolve({ id, incognito: false, tabs: [] } as unknown as Browser.windows.Window),
+    );
+}
+
+describe('moving tabs in the tree moves them in the tab strip', () => {
+  it('within their window, one by one, before the next neighbour', async () => {
+    const t = await withTree(sample);
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    await t.actions.move('a', 'c', 'after');
+    expect(strip.strips.get(1)).toEqual([2, 3, 1, 4]);
+    expect(strip.moves.every((move) => typeof move.ids === 'number')).toBe(true);
+    expect(t.state.following.has(1)).toBe(true);
+  });
+
+  it('into another window, after its last tab', async () => {
+    const t = await withTree(sample);
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    await t.actions.move('a', 'x', 'after');
+    expect(strip.moves).toEqual([{ ids: [1], index: 1, windowId: 2 }]);
+    expect(strip.strips.get(2)).toEqual([5, 1]);
+  });
+
+  it('a move the browser refuses is said, and the tree follows the browser', async () => {
+    const t = await withTree(sample);
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    strip.refuseMove(true, 'Tabs cannot be edited right now');
+    t.browserModel.open(1, false);
+    const follow = vi.spyOn(t.state.sync, 'syncWindow');
+    await t.actions.move('a', 'x', 'after');
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.movingRefused });
+    expect(follow).toHaveBeenCalled();
+  });
+
+  it('into a saved window: closed there, or the window opens with them', async () => {
+    const t = await withTree(sample);
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    t.state.moveIntoSaved = 'close';
+    expect(await t.actions.move('a', 'st', 'after')).toBeUndefined();
+    expect(remove).toHaveBeenCalledWith([1]);
+
+    const u = await withTree(sample);
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    const create = makesWindows(9);
+    strip.strips.set(9, []);
+    // Its last open tab goes: the window it leaves closes as moved away.
+    const step = await u.actions.move('x', 'st', 'after');
+    expect(step).toEqual({ label: texts.background.move, close: ['s'], reopen: ['x'] });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ tabId: 5, focused: true }));
+    expect(u.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
+    expect(u.state.movedAway.get(2)).toBe('v');
+    expect(browser.windows.update).toHaveBeenCalledWith(9, { state: 'maximized' });
+  });
+
+  it('into a saved window with "open all": its other tabs open too', async () => {
+    const t = await withTree(sample);
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
+    makesWindows(9);
+    t.state.moveIntoSaved = 'open-all';
+    vi.spyOn(browser.windows, 'get').mockResolvedValue({
+      id: 9,
+      incognito: false,
+    } as never);
+    const create = vi.spyOn(browser.tabs, 'create').mockResolvedValue({
+      id: 20,
+      windowId: 9,
+      index: 1,
+      url: 'https://example.com/st',
+    } as never);
+    await t.actions.move('a', 'st', 'after');
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://example.com/st' }));
+  });
+
+  it('a saved window that cannot open: said, and the tree follows the browser', async () => {
+    const t = await withTree(sample);
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    makesWindows(9, { refuse: true });
+    await t.actions.move('a', 'st', 'after');
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.movingRefused });
+  });
+
+  it('within the tree only: one step; a window into another merges', async () => {
+    const t = await withTree((tree) => {
+      sample(tree);
+      tree.window('s2');
+      tree.tab('s2t', 's2');
+    });
+    expect(await t.actions.move('st', 's2t', 'after')).toEqual({ label: texts.background.move });
+    expect(await t.actions.move('s2', 's', 'inside')).toEqual({
+      label: texts.background.mergeWindows,
+    });
+    expect(await t.actions.move('gone', 's', 'inside')).toBeUndefined();
+  });
+});
+
+describe('opening a saved window with tabs moved into it', () => {
+  it('nothing without tabs or for what is no window', async () => {
+    const t = await withTree(sample);
+    const create = makesWindows();
+    await t.actions.openWindowWith('s', []);
+    await t.actions.openWindowWith('a', [1]);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('the others follow the first into it', async () => {
+    const t = await withTree((tree) => {
+      sample(tree);
+      (tree.nodes.get('s') as { state?: string }).state = 'normal';
+    });
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
+    makesWindows(9);
+    await t.actions.openWindowWith('s', [1, 2]);
+    expect(strip.moves).toEqual([{ ids: [2], index: -1, windowId: 9 }]);
+    expect(browser.windows.update).not.toHaveBeenCalledWith(9, { state: 'maximized' });
+    expect(t.views).toContainEqual({ type: 'window-opened', windowId: 9 });
+  });
+});
+
+describe('tabs into a new window', () => {
+  it('open ones open a browser window, the first in it and the others after', async () => {
+    const t = await withTree(sample);
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
+    const create = makesWindows(9);
+    await t.actions.newWindow(['a', 'b']);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ tabId: 1 }));
+    expect(strip.moves).toEqual([{ ids: [2], index: -1, windowId: 9 }]);
+  });
+
+  it('only the first one goes when it is alone; nothing when the window does not open', async () => {
+    const t = await withTree(sample);
+    const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
+    vi.spyOn(browser.windows, 'create').mockResolvedValue(undefined as never);
+    expect(await t.actions.newWindow(['a'])).toBeUndefined();
+    expect(strip.moves).toEqual([]);
+    const u = await withTree(sample);
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
+    makesWindows(9);
+    await u.actions.newWindow(['c']);
+  });
+
+  it('saved ones only in the tree; nothing to move, nothing', async () => {
+    const t = await withTree(sample);
+    expect(await t.actions.newWindow(['st'])).toEqual({ label: texts.background.moveToNewWindow });
+    expect(await t.actions.newWindow([])).toBeUndefined();
+  });
+});
+
+describe('moving between private and normal windows', () => {
+  it('an open window closes saved, moves, and opens again', async () => {
+    const t = await withTree(sample);
+    const remove = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
+    makesWindows(9);
+    const moved = vi.fn();
+    await t.actions.moveAcross('v', moved);
+    expect(remove).toHaveBeenCalledWith(2);
+    expect(moved).toHaveBeenCalled();
+    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual(['v']);
+  });
+
+  it('open tabs close saved and open again where they went; saved ones stay saved', async () => {
+    const t = await withTree((tree) => {
+      sample(tree);
+      tree.tab('below', 'a', { chromeTabId: 6 });
+    });
+    const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    fakeStrip({ 1: [1, 6, 2, 3, 4], 2: [5] });
+    await t.actions.moveAcross('a', () => t.state.sync.move('a', 'x', 'after'));
+    expect(remove).toHaveBeenCalledWith([1, 6]);
+    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual([
+      'a',
+      'below',
+    ]);
+    const u = await withTree(sample);
+    const nothing = vi.fn();
+    await u.actions.moveAcross('st', nothing);
+    await u.actions.moveAcross('gone', nothing);
+    expect(nothing).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('two tabs side by side', () => {
+  const split = (tree: TestTree) => {
+    sample(tree);
+    tree.tab('child', 'c', { chromeTabId: 7 });
+  };
+
+  it('next to each other already: the split view at once', async () => {
+    const t = await withTree(split);
+    fakeStrip({ 1: [1, 2, 3, 7, 4], 2: [5] });
+    const createSplit = vi.fn(() => Promise.resolve());
+    tabsApi.createSplit = createSplit;
+    await t.actions.splitTabs(['a', 'b']);
+    expect(createSplit).toHaveBeenCalledWith([1, 2]);
+  });
+
+  it('apart: the second comes right after the first, or before its first child', async () => {
+    const t = await withTree(split);
+    const strip = fakeStrip({ 1: [1, 2, 3, 7, 4], 2: [5] });
+    tabsApi.createSplit = vi.fn(() => Promise.resolve());
+    await t.actions.splitTabs(['a', 'd']);
+    expect(strip.strips.get(1)).toEqual([1, 4, 2, 3, 7]);
+    await t.actions.splitTabs(['c', 'd']);
+    expect(t.state.sync.tree.get('c')?.children).toEqual(['d', 'child']);
+    // Its first child is the second: nothing moves.
+    const moves = strip.moves.length;
+    await t.actions.splitTabs(['c', 'd']);
+    expect(strip.moves.length).toBe(moves);
+  });
+
+  it('a split view the browser refuses is said', async () => {
+    const t = await withTree(split);
+    fakeStrip({ 1: [1, 2, 3, 7, 4], 2: [5] });
+    tabsApi.createSplit = vi.fn(() => Promise.reject(new Error('refused')));
+    await t.actions.splitTabs(['a', 'b']);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.splitRefused });
+  });
+
+  it('a saved tab opens first; one that stays saved, or no tab, splits nothing', async () => {
+    const t = await withTree((tree) => {
+      split(tree);
+      tree.tab('saved', 'w');
+    });
+    fakeStrip({ 1: [1, 2, 3, 7, 4], 2: [5] });
+    const createSplit = vi.fn(() => Promise.resolve());
+    expect(await t.actions.splitTabs(['a', 'b'])).toBeUndefined();
+    tabsApi.createSplit = createSplit;
+    await t.actions.splitTabs(['a', 'saved']);
+    await t.actions.splitTabs(['w', 'a']);
+    expect(createSplit).not.toHaveBeenCalled();
+    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual([
+      'saved',
+    ]);
+  });
+});

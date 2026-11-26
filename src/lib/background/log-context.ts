@@ -1,0 +1,47 @@
+/**
+ * What the diagnostic log needs to know of the background (out of the tracker, so that it can
+ * be tested): which values are ids of something private, and which browser window each window
+ * node is linked to.
+ */
+import { privateIdTest } from '../diagnostics';
+import type { Tree } from '../tree/tree';
+import { PRIVATE_LIST, ROOT_ID, type NodeId } from '../tree/types';
+
+/** Which browser window each open window node is linked to, for the log; private ones left out. */
+export function windowLinks(tree: Pick<Tree, 'childrenOf'>): Record<string, number> {
+  return Object.fromEntries(
+    tree
+      .childrenOf(ROOT_ID)
+      .flatMap((n) =>
+        n.type === 'window' && n.chromeWindowId !== null && n.listId !== PRIVATE_LIST
+          ? [[n.id, n.chromeWindowId]]
+          : [],
+      ),
+  );
+}
+
+/** The parts the question needs, each of which may not be there yet. */
+export interface PrivateIdParts<T extends Pick<Tree, 'get' | 'all'>> {
+  /** The tree, once the start loaded it. */
+  tree(): T | undefined;
+  /** Whether a node of that tree is one that is never stored (see `PrivateFilter.isHeld`). */
+  held(tree: T, id: NodeId): boolean;
+  /** The private windows' part, once it exists. */
+  privateWindows(): { isPrivate(windowId: number): boolean } | undefined;
+}
+
+/**
+ * Whether a value in a log entry is the id of something private: a node of the private list
+ * (or a never-stored one), or a browser window or tab of a private window. Asked before the
+ * tree and the parts exist: nothing is private then.
+ */
+export function privateIds<T extends Pick<Tree, 'get' | 'all'>>(
+  parts: PrivateIdParts<T>,
+): (value: string | number) => boolean {
+  return privateIdTest(
+    () => parts.tree(),
+    // Asked only with a tree there.
+    (id) => parts.held(parts.tree()!, id),
+    (windowId) => parts.privateWindows()?.isPrivate(windowId) ?? false,
+  );
+}
