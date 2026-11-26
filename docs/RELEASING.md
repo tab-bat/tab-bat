@@ -116,6 +116,8 @@ Then start again from one clean first commit while the repository is still priva
 
 Right after switching to public: turn on private vulnerability reporting (repository Settings → Advanced Security → "Private vulnerability reporting" → Enable), which `SECURITY.md` points to. GitHub offers it for public repositories only.
 
+In the same settings (General → Pull Requests): allow only "Squash merging", for every pull request. A squash commit keeps the pull request's author as its author and their sign-off lines in its message, and GitHub makes it with the author's noreply address when they keep their address private; merge commits or rebases would carry a contributor's own commits onto `main`, where the publish check refuses addresses that are not noreply (decision 0107).
+
 Dependencies: Dependabot opens pull requests once a week (`.github/dependabot.yml`: the packages of the extension and of the server, minor and patch versions grouped; the actions pinned in the workflow; the server's base image). It does not see the gitleaks image named in a `run:` line of `ci.yml`: update its tag and digest by hand, together.
 
 Once the server image is published: pin the base image in `server/Dockerfile` (`FROM node:24-alpine`) to its digest (`node:24-alpine@sha256:…`), with the tag as a comment, so a build takes exactly the image that was checked.
