@@ -1,3 +1,11 @@
+<script module lang="ts">
+  import { FirstPress } from '@/lib/ui/first-press';
+
+  /** Every press in the page, before a row handles it: a double-click is for its first. */
+  const firstPress = new FirstPress();
+  window.addEventListener('mousedown', (event) => firstPress.press(event), true);
+</script>
+
 <script lang="ts">
   import { own } from '@/lib/guards';
   import { lastTabKeys } from '@/lib/tree-keys';
@@ -206,8 +214,11 @@
 
   function onMainDblclick(event: MouseEvent) {
     if (client.clickMode !== 'double' || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.altKey && node?.type === 'window') client.openLastOpen(id);
-    else client.open(id);
+    // The row under the first press: the list may have moved under the second one.
+    const target = firstPress.row;
+    if (target === undefined || !client.nodes.has(target)) return;
+    if (event.altKey && client.nodes.get(target)?.type === 'window') client.openLastOpen(target);
+    else client.open(target);
   }
 
   const deleteHint = $derived(

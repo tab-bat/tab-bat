@@ -155,6 +155,37 @@ describe('TreeClient', () => {
     expect(client.notice).toBeUndefined();
   });
 
+  // The background woke up and the view connected again (often as its window comes to the
+  // front, in the middle of a double-click): the same active tab is no reason to jump.
+  it('following the active tab, the same tab reported again leaves the list alone', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11 });
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['a']);
+    client.select('b');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['b']);
+    // Another tab becomes the active one: followed; the button shows the same one again.
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    client.select('a');
+    background.receive({ type: 'active-tab', nodeId: 'b', reveal: true });
+    expect([...client.selection]).toEqual(['b']);
+  });
+
+  it('following, a tab waited for stays waited for when it is reported again', () => {
+    const { client, background, tree } = connectedView();
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    const later = tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'patch', upserts: [later, tree.nodes.get('w')!], deletes: [] });
+    expect([...client.selection]).toEqual(['b']);
+  });
+
   it('sends what the view asks for through the port', () => {
     const { client, background } = connectedView();
     client.showActive();

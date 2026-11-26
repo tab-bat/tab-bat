@@ -79,7 +79,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 ### Click modes
 
-- **Double-click (default, recommended)**: a click selects, a double-click opens an entry or brings it to the front, like files in a file manager.
+- **Double-click (default, recommended)**: a click selects, a double-click opens an entry or brings it to the front, like files in a file manager. It acts on the entry under its first click, even if the list moved before the second.
 - **Single click**: a click opens or brings to the front, like a link; Ctrl or Shift select.
 - Set in Settings → Usage → "Opening tabs and windows" and in the setup. Help, tooltips and the quick list follow the chosen mode.
 - Alt+click (single-click mode) or Alt+double-click on a saved window opens only the tabs that were open last.
