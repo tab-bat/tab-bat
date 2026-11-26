@@ -178,9 +178,9 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       });
       const tab = after?.find((n) => n.id === before.id);
       assert.equal(tab?.url, pages.url('single-2'), 'the same entry has the new address');
-      // A fixed wait as well: when the next test put the background to sleep sooner after
-      // this wake, the tab it closes stayed in the tree in some runs (not explained yet).
-      await sleep(3000);
+      // The test session's screen reaches every start of the worker: without it, headless
+      // Chrome crashed when the next test opened a window.
+      assert.ok(await s.screenFixed(), 'the woken background has the test screen');
       assert.ok(
         !after.some((n) => n.type === 'tab' && n.url === pages.url('single-1')),
         'no saved copy',
@@ -203,6 +203,7 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       ),
       'not left as a saved tab',
     );
+    assert.ok(await s.screenFixed(), 'the woken background has the test screen');
     assert.deepEqual(await settled(s), []);
   });
 
@@ -219,10 +220,6 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       'the event wakes the background',
     );
     // Archived once the time for a window that may come back has passed.
-    // A fixed wait as well: when the next test opened and stopped within about five seconds
-    // of this, headless Chrome crashed or lost the quiet page in some runs (the cause is not
-    // known; the waits before were long enough by chance).
-    await sleep(5000);
     const after = await waitFor(
       async () => {
         const nodes = await s.nodes();
@@ -239,6 +236,7 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       descendants(after, win.id).map((n) => n.url),
       [pages.url('gone-1'), pages.url('gone-2')],
     );
+    assert.ok(await s.screenFixed(), 'the woken background has the test screen');
     assert.deepEqual(await settled(s), []);
   });
 
