@@ -1,0 +1,242 @@
+/**
+ * The browser actions on single tabs and on what is in front: new tabs below or at the end,
+ * tabs pulled along in the tab strip, the active tab, bringing an entry to the front.
+ */
+import { browser, type Browser } from 'wxt/browser';
+import { t } from '../../i18n';
+import { isNewTabPage } from '../../tree/new-tab';
+import { ROOT_ID } from '../../tree/types';
+import { getTreeWindowId } from '../../tree-window';
+import { fitAfterAction } from '../attach';
+import type { Undoable } from '../commit';
+import type { Background } from '../context';
+
+export type TabActions = ReturnType<typeof createTabActions>;
+
+export function createTabActions(bg: Background) {
+  const { state, commit, log, notify, broadcast, read } = bg;
+
+  async function syncWindowById(windowId: number): Promise<void> {
+    const window = await read.window(windowId);
+    if (window) state.sync.syncWindow(window);
+  }
+
+  function titleOf(nodeId: string): string {
+    const node = state.sync.tree.get(nodeId);
+    if (node?.type === 'tab') return node.title;
+    if (node?.type === 'window') return node.name ?? t.background.window;
+    if (node?.type === 'note') return node.text.split('\n')[0] || t.background.note;
+    if (node?.type === 'separator') return node.text ?? t.background.separator;
+    if (node?.type === 'group') return node.title || t.background.group;
+    return '';
+  }
+
+  /**
+   * When a window that something else opened (Tabs Outliner, the browser's "reopen closed
+   * window") took on a saved window, this says so and makes it a step undo can take back.
+   */
+  function adoptedStep(): Undoable | undefined {
+    const adopted = state.sync.takeAdopted();
+    if (adopted.length === 0) return undefined;
+    log('adopted', { nodes: adopted, links: bg.windowLinks() });
+    const names = adopted.map((id) => t.background.quoted(titleOf(id))).join(', ');
+    notify(t.background.windowAdopted(names), { transient: true });
+    return { label: t.background.windowsRecognized(names) };
+  }
+
+  /** A new tab right after a tab and below it in the tree. */
+  async function openTabBelow(tabId: number): Promise<void> {
+    // ignore: the tab is gone: no new tab below it.
+    const parent = await browser.tabs.get(tabId).catch(() => undefined);
+    // Private windows too: they are in the tree.
+    if (parent?.id === undefined) return;
+    state.openingBelow = parent.id;
+    const created = await browser.tabs
+      .create({
+        windowId: parent.windowId,
+        index: parent.index + 1,
+        openerTabId: parent.id,
+        active: true,
+      })
+      .finally(() => (state.openingBelow = undefined));
+    commit.enqueue(async () => {
+      await syncWindowById(parent.windowId);
+      if (created.id !== undefined) state.sync.nestUnder(created.id, parent.id!);
+      return adoptedStep();
+    });
+    await browser.windows.update(parent.windowId, { focused: true });
+  }
+
+  /**
+   * The tab in front of the browser window used last, private ones included: the
+   * window that had the focus, else what the browser calls the last focused one (Firefox's
+   * `lastFocusedWindow` query passes over private windows).
+   */
+  async function currentTab(): Promise<Browser.tabs.Tab | undefined> {
+    const treeWindowId = await getTreeWindowId();
+    if (state.focusedWindowId !== undefined && state.focusedWindowId !== treeWindowId) {
+      const [tab] = await browser.tabs
+        .query({ active: true, windowId: state.focusedWindowId })
+        // ignore: the window is gone: the last focused one is asked next.
+        .catch(() => []);
+      if (tab) return tab;
+    }
+    const window = await browser.windows
+      .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: nothing to act on.
+      .catch(() => undefined);
+    return window?.tabs?.find((tab) => tab.active);
+  }
+
+  /** A new tab at the end of the current window, flat (the other way than Ctrl+T). */
+  async function newTabAtEnd(): Promise<void> {
+    const tab = await currentTab();
+    if (!tab) return;
+    state.openingAtEnd = true;
+    await browser.tabs
+      .create({ windowId: tab.windowId, active: true })
+      .finally(() => (state.openingAtEnd = false));
+  }
+
+  async function newTabBelowCurrent(): Promise<void> {
+    const tab = await currentTab();
+    if (tab?.id !== undefined) await openTabBelow(tab.id);
+  }
+
+  /**
+   * With the option on, a blank new tab (Ctrl+T) goes right next to the tab it came from
+   * (the one in front until then) and below it. True if it did.
+   */
+  async function arrangeNewTab(tab: Browser.tabs.Tab, from: number | undefined): Promise<boolean> {
+    if (!state.newTabBelow || tab.id === undefined || from === undefined) return false;
+    const url = tab.pendingUrl || tab.url;
+    // Firefox starts its new tab as about:blank; one no page opened is one, too.
+    const blank = url === 'about:blank' && tab.openerTabId === undefined;
+    if (!isNewTabPage(url) && !blank) return false;
+    // ignore: the tab is gone: the new tab stays where it is.
+    const opener = await browser.tabs.get(from).catch(() => undefined);
+    if (!opener || opener.windowId !== tab.windowId) return false;
+    // ignore: the tab is gone: nothing to arrange.
+    const now = await browser.tabs.get(tab.id).catch(() => undefined);
+    if (!now) return false;
+    const index = opener.index + (now.index > opener.index ? 1 : 0);
+    if (now.index !== index) {
+      state.following.add(tab.id);
+      await browser.tabs.move(tab.id, { index }).catch(() => state.following.delete(tab.id!));
+    }
+    await syncWindowById(tab.windowId);
+    state.sync.nestUnder(tab.id, opener.id!);
+    return true;
+  }
+
+  /**
+   * With the option on, the tabs below a dragged tab come along in the tab strip,
+   * as one block right after it. Not when it was dragged in among its own tabs.
+   */
+  async function pullTabsAlong(tabId: number): Promise<void> {
+    const below = state.sync.openTabsBelow(tabId);
+    if (below.length === 0) return;
+    // While the tab is still being dragged, Chrome refuses every move: wait for the drop.
+    // The queue waits along, so the tree keeps its nesting until then.
+    if (!(await dropped(tabId))) return;
+    // ignore: the tab is gone: nothing to pull along.
+    const moved = await browser.tabs.get(tabId).catch(() => undefined);
+    if (!moved) return;
+    const tabs = await browser.tabs.query({ windowId: moved.windowId });
+    const indexOf = new Map(tabs.map((tab) => [tab.id, tab.index]));
+    const along = below.filter((id) => indexOf.has(id));
+    if (along.length === 0) return;
+    const before = along.filter((id) => indexOf.get(id)! < moved.index).length;
+    // Already right behind it, in order, or dragged in among its own tabs: leave it.
+    if (along.every((id, i) => indexOf.get(id) === moved.index + 1 + i)) return;
+    if (before > 0 && before < along.length) return;
+    for (const id of along) state.following.add(id);
+    await browser.tabs
+      .move(along, { index: moved.index - before + 1 })
+      .catch(() => along.forEach((id) => state.following.delete(id)));
+    setTimeout(() => along.forEach((id) => state.following.delete(id)), 2000);
+  }
+
+  /** Waits until a tab may be moved again (the drag is over); false if it is gone. */
+  async function dropped(tabId: number): Promise<boolean> {
+    const until = Date.now() + 60_000;
+    while (Date.now() < until) {
+      // ignore: the tab is gone: answered right below.
+      const tab = await browser.tabs.get(tabId).catch(() => undefined);
+      if (!tab) return false;
+      // Moving it to where it is changes nothing, but fails during a drag.
+      const error = await browser.tabs.move(tabId, { index: tab.index }).then(
+        () => undefined,
+        (e: unknown) => String(e),
+      );
+      if (error === undefined) return true;
+      if (!/dragging/i.test(error)) return false;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    return false;
+  }
+
+  /**
+   * The tree node of the active tab in the normal browser window used last. The tree window
+   * is a popup, so it never counts.
+   */
+  async function activeTab(): Promise<{ nodeId?: string }> {
+    const window = await browser.windows
+      .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: no tab is shown as active.
+      .catch(() => undefined);
+    if (window?.id === undefined) return {};
+    const windowNode = state.sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === window.id);
+    if (!windowNode) return {};
+    return {
+      nodeId: state.sync.tree
+        .descendantsOf(windowNode.id)
+        .find((n) => n.type === 'tab' && n.chromeTabId !== null && n.active)?.id,
+    };
+  }
+
+  /** Tells the views when the active tab changed, or always with `reveal` (the button). */
+  async function reportActiveTab({ reveal = false } = {}): Promise<void> {
+    const { nodeId } = await activeTab();
+    const key = nodeId;
+    if (key === state.reportedActiveTab && !reveal) return;
+    state.reportedActiveTab = key;
+    broadcast({
+      type: 'active-tab',
+      nodeId,
+      ...(reveal ? { reveal } : {}),
+    });
+  }
+
+  async function activate(nodeId: string): Promise<void> {
+    const node = state.sync.tree.get(nodeId);
+    if (node?.type === 'window' && node.chromeWindowId !== null) {
+      await browser.windows.update(node.chromeWindowId, { focused: true });
+      fitAfterAction(node.chromeWindowId);
+    } else if (node?.type === 'tab' && node.chromeTabId !== null) {
+      const tab = await browser.tabs.update(node.chromeTabId, { active: true });
+      if (tab?.windowId !== undefined) {
+        await browser.windows.update(tab.windowId, { focused: true });
+        fitAfterAction(tab.windowId);
+      }
+    }
+  }
+
+  return {
+    syncWindowById,
+    titleOf,
+    adoptedStep,
+    openTabBelow,
+    currentTab,
+    newTabAtEnd,
+    newTabBelowCurrent,
+    arrangeNewTab,
+    pullTabsAlong,
+    dropped,
+    activeTab,
+    reportActiveTab,
+    activate,
+  };
+}

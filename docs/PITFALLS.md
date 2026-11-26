@@ -119,12 +119,12 @@ Rule 2, and the browser item of the checklist (9).
 - **The service worker stops in the middle of a multi-step operation.** A half-opened window came back as a new one with all tabs twice. Record such operations in `storage.session` and resume them on waking.
 - **Opening a tab outside its group.** A single saved tab opened outside its tab group, and the tree followed the browser. An opening plan carries its window and group.
 - **Chrome refuses `tabs.move` during a mouse drag.** Wait for the release.
-- **Several tabs moved at once scramble the tab strip.** Chrome moves them one after another; move them one by one in the right order.
+- **Several tabs moved at once scramble the tab strip.** Chrome moves them one after another; move them one by one in the right order. (test: `src/lib/background/browser-actions/move-index.test.ts`)
 - **Chrome does not always report that a window closes with its last tab.** Decide by "was it the last open tab".
 - **Shift held over a child element prevents dragging in Chrome.** While Shift is held, the row body ignores the pointer, its buttons stay usable.
 - **Firefox reports the tree window first as an empty tab**, and `tabs.group` without a window id groups in the current window. Forget the tab once identified; always pass the window id.
 - **Firefox rejects `chrome://newtab`.** Map new-tab pages to each browser's own.
-- **Setting a window's size and position separately** with mixed screen scaling stretched windows across screens. Set state and bounds in one call.
+- **Setting a window's size and position separately** with mixed screen scaling stretched windows across screens. Set state and bounds in one call. (test: `src/lib/background/browser-actions/window-create.test.ts`)
 - **Global shortcuts swallowing keys.** Tree shortcuts caught Enter on buttons and Tab never left the tree. Ignore shortcuts while a button, select, link or menu has focus.
 - **A roving tabindex with no tab stop.** Only the focused row had `tabindex=0`, and no row was focused before the first click: Tab went past the whole tree. Exactly one row is always a tab stop (`tabStopRow`). (test: `tests/browser/accessibility.test.mjs`, `src/lib/tree/selection.test.ts`)
 - **Selecting text at the edge of the page.** Chrome scrolls while a text selection is dragged near the top or bottom edge; the toolbar's overview sits there, so selecting it ran the list to the top. A first fix held the scroll for every press outside the list, and so also for a press on the scrollbar, which then could not be dragged. Hold the scroll only for a press in the parts that stay in place (`.top`, `.notice`), and test that the scrollbar still drags. (test: `tests/browser/labs.test.mjs`, "selecting the overview text")
