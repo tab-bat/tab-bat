@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ListInfo } from '../tree/lists';
 import { listId } from '../tree/test-tree';
 import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
@@ -147,6 +147,31 @@ describe('undo after the background slept', () => {
 
     const after = await testBackground({ persisted: kept });
     expect(after.commit.latest('undo')).toBeUndefined();
+  });
+
+  // Was a bug, fixed in 0.48.19: a step's entries "after" were taken from everything the
+  // save held, also what an earlier, failed save had left unsaved. A change in a private
+  // list that failed to save went into the session's memory with the next step of a normal
+  // list.
+  it('a step after a failed save of a private list carries nothing of that list', async () => {
+    const kept = persisted('undo-session-unsaved', LISTS);
+    const t = await testBackground({ persisted: kept, onError: () => undefined });
+    await savedWindow(t, 'm', MAIN_LIST);
+    await savedWindow(t, 'v', VAULT);
+    const save = vi.spyOn(t.store, 'save').mockRejectedValueOnce(new Error('quota'));
+    await t.fromView({ type: 'rename', nodeId: 'v', name: 'Secret plans' });
+    await t.settle();
+    expect(save).toHaveBeenCalled();
+    await t.fromView({ type: 'rename', nodeId: 'm', name: 'Newer' });
+    await t.settle();
+    const stored = JSON.stringify(kept.session[UNDO_SESSION_KEY]);
+    expect(stored).toContain('Newer');
+    expect(stored).not.toContain('Secret plans');
+    // The private change is saved by then, with the later one.
+    expect((await t.store.loadNodes()).find((n) => n.id === 'v')).toMatchObject({
+      name: 'Secret plans',
+    });
+    save.mockRestore();
   });
 
   it('a list made private since: its steps leave the session’s memory', async () => {

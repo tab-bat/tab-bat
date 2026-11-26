@@ -626,7 +626,9 @@ export class Commit {
       sync.tree,
       undoable ? (undoable.kind ?? 'step') : 'change',
     );
-    const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
+    // What this task changed; saved together with what an earlier save left unsaved.
+    const taken = sync.tree.takeChanges();
+    const changes = this.unsaved.withEarlier(taken, sync.tree);
     if (changes.upserts.length === 0 && changes.deletes.length === 0) {
       // Nothing to save; the private list and the steps may still wait for the session's memory.
       await this.keepPrivateInSession();
@@ -645,9 +647,11 @@ export class Commit {
             sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
           ),
         ),
+        // Only what this step changed: the entries of an earlier change still unsaved (of
+        // another list, a private one perhaps) are not part of it.
         nodesAfter: new Map<NodeId, TreeNode | null>([
-          ...changes.deletes.map((id) => [id, null] as const),
-          ...changes.upserts.map((node) => [node.id, node] as const),
+          ...taken.deletes.map((id) => [id, null] as const),
+          ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
       });

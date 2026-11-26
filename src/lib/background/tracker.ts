@@ -15,15 +15,7 @@ import {
   type SettingsSyncMessage,
   type ToViewMessage,
 } from '../messages';
-import {
-  clearPageTexts,
-  extractPageText,
-  PAGE_TEXT_MAX,
-  prunePageTexts,
-  readablePage,
-  readOpenPages,
-  savePageText,
-} from '../page-text';
+import { clearPageTexts, extractPageText, PAGE_TEXT_MAX, readOpenPages } from '../page-text';
 import {
   accessKeeper,
   grantedAccess,
@@ -77,6 +69,7 @@ import {
 } from '../tree-window';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
+import { createPageTexts } from './page-texts';
 import { browserWindows, gone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
@@ -250,14 +243,8 @@ export function startTracker(): void {
       await downloadBackupErrorSetting.setValue(message);
       notify(t.background.downloadBackupFailed(message));
     });
-    // Now and then, the text of pages no longer in the tree goes.
-    if (pageTextOn) {
-      const urls = new Set(
-        [...state.sync.tree.all()].flatMap((node) => (node.type === 'tab' ? [node.url] : [])),
-      );
-      // ignore: nothing removed: tried again with the next backup.
-      await prunePageTexts(urls).catch(() => 0);
-    }
+    // Now and then, the text of pages no longer in the tree (or only in a private list) goes.
+    await pageTexts.prune();
   }
 
   /** Into the download folder too, when switched on and due. */
@@ -342,8 +329,10 @@ export function startTracker(): void {
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
   listsSetting.watch((value) => {
     listsCtl.listsChanged(value);
-    // A list made private: its steps leave the session's memory with the next save, now.
+    // A list made private: its steps leave the session's memory with the next save, now,
+    // and what the page search kept for its pages goes.
     enqueue(() => undefined);
+    void pageTexts.dropPrivate();
   });
   listStatusSetting.watch((value) => listsCtl.statusChanged(value));
   defaultListSetting.watch((value) => (listsCtl.defaultList = value));
@@ -477,10 +466,9 @@ export function startTracker(): void {
 
   // --- Page texts for the search ---------------------------------------------------
 
-  // Only while switched on and allowed; never of private tabs.
+  // Only while switched on and allowed; never of private tabs or tabs of private lists.
   let pageTextOn = false;
-  async function readPageText(tabId: number, url: string | undefined): Promise<void> {
-    if (!pageTextOn || !readablePage(url)) return;
+  async function extractText(tabId: number): Promise<string | undefined> {
     // Access to all pages and `scripting`, both optional: an install from before scripting
     // was optional may lack it (the settings page then asks again). Nothing is read without
     // them, and what was read stays.
@@ -489,14 +477,23 @@ export function startTracker(): void {
       // ignore: unknown counts as not allowed: the page's text is not read.
       .catch(() => false);
     const scripting = browser.scripting as typeof browser.scripting | undefined;
-    if (!allowed || !scripting) return;
+    if (!allowed || !scripting) return undefined;
     const [result] = await scripting
       .executeScript({ target: { tabId }, func: extractPageText, args: [PAGE_TEXT_MAX] })
       // ignore: the page refuses scripts: its text is not read.
       .catch(() => []);
     const text = result?.result;
-    // ignore: not stored: the page is found by its title and address only.
-    if (typeof text === 'string' && text) await savePageText(url!, text).catch(() => undefined);
+    return typeof text === 'string' ? text : undefined;
+  }
+  const pageTexts = createPageTexts({
+    on: () => pageTextOn,
+    nodes: () => (state.sync as TreeSync | undefined)?.tree.all(),
+    tabNode: (tabId) => (state.sync as TreeSync | undefined)?.nodeOfTab(tabId),
+    isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
+    extract: extractText,
+  });
+  function readPageText(tabId: number, url: string | undefined): Promise<void> {
+    return pageTexts.read(tabId, url);
   }
   void searchPageTextSetting.getValue().then((on) => {
     pageTextOn = on;
@@ -654,6 +651,8 @@ export function startTracker(): void {
     });
     // Lists loaded or not as this computer wants them.
     await listsCtl.applyListStatus();
+    // Page texts kept for the pages of private lists (by a version that still read them) go.
+    void pageTexts.dropPrivate();
     // The lists in the places; rooms are gone, the server is one of the places.
     const listSync = createListSync({
       inQueue: (step) => commit.inQueue(step),

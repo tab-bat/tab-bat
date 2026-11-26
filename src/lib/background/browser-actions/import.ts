@@ -11,6 +11,7 @@ import {
   type BackupData,
   type ImportResult,
 } from '../../backup';
+import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { openPrivateLists as openLists } from '../../lists/open-private-lists';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
@@ -63,7 +64,7 @@ export function createImportActions(
       try {
         await createWindowAt(undefined, { incognito: true, url: urls });
       } catch (error) {
-        console.warn('Tab-Bat: private window refused', error);
+        console.warn('Tab-Bat: private window refused', errorForLog(error));
         return notify(t.background.privateNotAllowed);
       }
       const left = tabs.filter((tab) => !canOpenPrivately(tab.url)).map((tab) => tab.title);

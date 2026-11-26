@@ -81,3 +81,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0089 | [A dialog steps aside to show an entry in the tree](0089-a-dialog-steps-aside-to-show-an-entry-in-the-tree.md)                               |
 | 0090 | [The virtual list keeps its height while the scrollbar is dragged](0090-the-virtual-list-keeps-its-height-while-the-scrollbar-is-dragged.md) |
 | 0094 | [The smaller shared values change by edits too; a mark of work to do comes first](0094-marks-of-work-to-do-and-the-smaller-shared-values.md) |
+| 0095 | [The page search leaves private lists out](0095-the-page-search-leaves-private-lists-out.md)                                                 |

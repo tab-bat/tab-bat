@@ -13,7 +13,7 @@ On your device, in the browser profile, readable only by Tab-Bat (and by anythin
 - **The tree:** your lists with their windows and tabs (addresses, titles, icons' addresses, notes, sections, tab groups, when a tab was last used), the archive, and per-device choices.
 - **Automatic backups** of the lists (default: the newest 20, plus daily and weekly ones). They go when Tab-Bat is removed.
 - **Settings**, and for a storage location its address, user name and password or token, and the key. Keys are kept so that they can be shown again and handed to another device.
-- **The text of pages,** only if you switch on "Also search the text of pages" (off by default): a short part of each page loaded since then (its description, headings, or else its beginning), for the search. It never leaves the device and is deleted when you switch the search off. Pages in private windows are never read.
+- **The text of pages,** only if you switch on "Also search the text of pages" (off by default): a short part of each page loaded since then (its description, headings, or else its beginning), for the search. It never leaves the device and is deleted when you switch the search off. Pages in private windows and pages of private lists are never read.
 - **The diagnostic log:** the latest 500 events, in memory only, see below.
 
 **Private windows** appear in the tree while they are open and are kept in memory only: they never reach the database, backups, storage locations, the diagnostic log, the page search, the address bar suggestions or caches, unless you explicitly keep a window in a list.

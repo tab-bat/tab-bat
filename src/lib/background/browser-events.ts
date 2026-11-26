@@ -74,8 +74,14 @@ export function createBrowserEvents(
   }
 
   function tabUpdated(tabId: number, changeInfo: Browser.tabs.OnUpdatedInfo, tab: Tab): void {
-    // Private pages are never read for the search.
-    if (changeInfo.status === 'complete' && !tab.incognito) void readPageText(tabId, tab.url);
+    // Private pages are never read for the search. Asked in the queue, after what came
+    // before: the tab's entry is in the tree then, and its list says whether it is read
+    // (never a tab of a private list). The reading itself does not hold the queue up.
+    if (changeInfo.status === 'complete' && !tab.incognito) {
+      enqueue(() => {
+        void readPageText(tabId, tab.url);
+      });
+    }
     if (
       !tab.incognito &&
       (changeInfo.url !== undefined ||
