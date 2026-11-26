@@ -3,7 +3,7 @@
 # Alpine's fixes of the day. (The workflow's pins are another matter: they decide what runs
 # with the repository's rights.) Once an image is published, the base is pinned by digest
 # (docs/RELEASING.md); Dependabot then proposes each new one.
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 # The licence of the one bundled package (ws) travels with the image, next to Tab-Bat's own.
