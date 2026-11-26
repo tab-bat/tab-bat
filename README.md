@@ -111,7 +111,7 @@ Differences from Chrome: favicons come only from the page itself (Firefox has no
 
 ## Browsers and systems
 
-Supported are Chrome and Firefox (140 or newer). Other browsers built on Chromium run the Chrome version and should work, but nobody tests them; where one lacks a feature, Tab-Bat leaves it out or says so (for example the side panel). Reports from these browsers are welcome.
+Supported are Chrome (the current stable version) and Firefox (140 or newer). Other browsers built on Chromium run the Chrome version and should work, but nobody tests them; where one lacks a feature, Tab-Bat leaves it out or says so (for example the side panel). Reports from these browsers are welcome.
 
 | Browser                     | Status                  |
 | --------------------------- | ----------------------- |

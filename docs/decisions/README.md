@@ -1,6 +1,6 @@
 # Decisions
 
-Lasting decisions about Tab-Bat, one file each: the context, the decision, what was rejected and what follows from it. Read the ones that touch your change before you start; when a change makes or changes a lasting decision, add or update a record (copy the structure of an existing one, next free number). Records are not rewritten when a decision changes: a new record replaces it, and the old one keeps its file with the status "superseded by NNNN" and a link. Corrections and additions that do not change the decision (a clearer sentence, a new example) may be made in place. Lists that grow with the code (node types, shortcuts, settings) belong in the code and in `docs/FEATURES.md`, not in a record. Records may point to each other in both directions.
+Lasting decisions about Tab-Bat, one file each: the context, the decision, what was rejected and what follows from it. Read the ones that touch your change before you start; when a change makes or changes a lasting decision, add or update a record (copy the structure of an existing one, next free number). Numbers are not reused; a gap in the numbers is a number that was given to work that needed no record in the end, not a record that was deleted. Records are not rewritten when a decision changes: a new record replaces it, and the old one keeps its file with the status "superseded by NNNN" and a link. Corrections and additions that do not change the decision (a clearer sentence, a new example) may be made in place. Lists that grow with the code (node types, shortcuts, settings) belong in the code and in `docs/FEATURES.md`, not in a record. Records may point to each other in both directions.
 
 | No.  | Decision                                                                                                                                     |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,8 +42,8 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0036 | [Public documentation instead of a private ticket archive](0036-public-documentation.md)                                                     |
 | 0037 | [Publishing: one clean first commit, a handle, a check before every push](0037-publishing.md)                                                |
 | 0038 | [A copy taken along when leaving a private list](0038-copy-when-leaving-a-private-list.md)                                                   |
-| 0039 | [No pack is passed over; a bounded fallback](0039-no-pack-passed-over.md)                                                                    |
-| 0040 | [Backup fields: checked per kind of node, held to the types](0040-backup-fields.md)                                                          |
+| 0039 | [No pack is passed over: waiting without exceptions, a bounded fallback](0039-no-pack-passed-over.md)                                        |
+| 0040 | [Backup fields: one checked list per kind of node, held to the types](0040-backup-fields.md)                                                 |
 | 0041 | [Tidying up waits for the devices that read the list](0041-tidying-up-waits-for-readers.md)                                                  |
 | 0042 | [A removed device leaves a mark in place of its note](0042-removed-device-leaves-a-mark.md)                                                  |
 | 0043 | [Only a few of the browser's own pages open by themselves](0043-few-browser-pages-open-by-themselves.md)                                     |
