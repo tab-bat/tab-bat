@@ -14,11 +14,12 @@ import {
   backupOf,
   descendants,
   extensionCopy,
+  lastRound,
   launch,
   pageServer,
   readable,
   removeTempDirs,
-  sleep,
+  rounds,
   slowProxy,
   tabBatServer,
   tempDir,
@@ -70,12 +71,14 @@ after(async () => {
   removeTempDirs();
 });
 
+/** A round on each device, waited for until both ended. */
+const bothRounds = () => rounds([a, b], 'server');
+
 /** Sync rounds on both devices until `check` holds on the given one. */
 async function arrives(on, check, timeout = 20000) {
   return waitFor(
     async () => {
-      await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-      await sleep(400);
+      await bothRounds();
       return check(await on.nodes());
     },
     { timeout, every: 600 },
@@ -89,8 +92,7 @@ async function arrives(on, check, timeout = 20000) {
 async function activate(s, listId) {
   const known = await waitFor(
     async () => {
-      await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-      await sleep(400);
+      await bothRounds();
       return ((await s.storage('lists')).lists ?? []).some((l) => l.id === listId);
     },
     { timeout: 20000, every: 600 },
@@ -127,8 +129,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
   await t.test('a new window arrives on the other device', async () => {
     // A's first list gets an id of its own at the first round.
     const lists = await waitFor(async () => {
-      await a.send({ type: 'sync-now' });
-      await sleep(300);
+      await rounds([a], 'server');
       const now = (await a.storage('lists')).lists;
       return now && !now.some((l) => l.id === 'main') ? now : undefined;
     });
@@ -195,8 +196,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     });
     const got = await waitFor(
       async () => {
-        await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-        await sleep(400);
+        await bothRounds();
         return ((await b.storage('lists')).lists ?? []).find(
           (l) => l.id === own.id && l.name === 'List of A',
         );
@@ -220,24 +220,32 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
   await t.test('list unloaded on B in the middle of a round deletes nothing on A', async () => {
     const before = await contentOnA();
     assert.ok(before.length >= 3, `A has the window with content (${before.join(', ')})`);
-    for (const offset of [300, 1500, 3500]) {
+    // Unloaded at B's first, second and third request of a round, each one slowed down.
+    for (const requests of [1, 2, 3]) {
       line.state.delay = 1200;
       const start = line.state.requests;
+      const roundBefore = await lastRound(b, 'server');
       await b.send({ type: 'sync-now' });
-      await sleep(offset);
-      const inRound = line.state.requests > start;
+      assert.ok(
+        await waitFor(async () => line.state.requests >= start + requests, { every: 20 }),
+        `B's round reached request ${requests}`,
+      );
       const { listStatus = {} } = await b.storage('listStatus');
       await b.setStorage({ listStatus: { ...listStatus, [listOfA]: 'unloaded' } });
-      await sleep(9000);
-      line.state.delay = 0;
-      t.diagnostic(
-        `unloaded after ${offset} ms, round running: ${inRound}, requests: ${line.state.requests - start}`,
+      assert.ok(
+        await waitFor(async () => (await lastRound(b, 'server')) > roundBefore, {
+          timeout: 60000,
+        }),
+        "B's slow round ended",
       );
+      line.state.delay = 0;
+      t.diagnostic(`unloaded at request ${requests}: ${line.state.requests - start} requests`);
+      // Rounds on both for a while: nothing may go from A meanwhile.
       await arrives(a, async () => false, 3000);
       assert.deepEqual(
         await contentOnA(),
         before,
-        `after unloading at ${offset} ms everything is there on A`,
+        `after unloading at request ${requests} everything is there on A`,
       );
       assert.ok(!windowNamed(await b.nodes(), 'Renamed'), 'unloaded on B');
       await activate(b, listOfA);
@@ -326,9 +334,10 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
   await t.test(
     'private list: B does not see its content, the server does not have it in the clear',
     async () => {
-      const lists = (await a.storage('lists')).lists;
-      await a.setStorage({ lists: [...lists, { id: list, name: 'Secret list' }] });
-      await sleep(500);
+      await a.ask({
+        type: 'lists-edit',
+        edit: { kind: 'create', id: list, name: 'Secret list', archiveSize: 50 },
+      });
       await a.ask({ type: 'lists-private', listId: list, private: true });
       await a.send({
         type: 'import',
@@ -345,8 +354,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       // Rounds until B knows the list (locked) and has nothing of it.
       const known = await waitFor(
         async () => {
-          await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-          await sleep(400);
+          await bothRounds();
           return ((await b.storage('lists')).lists ?? []).some((l) => l.id === list);
         },
         { timeout: 6000, every: 600 },
@@ -369,8 +377,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await b.ask({ type: 'lists-join', code: `TBL-${list}` });
     const request = await waitFor(
       async () => {
-        await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-        await sleep(400);
+        await bothRounds();
         return ((await a.storage('listRequests')).listRequests ?? []).find(
           (r) => r.listId === list,
         );
@@ -381,8 +388,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await a.ask({ type: 'lists-join-check', id: request.id });
     const codes = await waitFor(
       async () => {
-        await Promise.all([a.send({ type: 'sync-now' }), b.send({ type: 'sync-now' })]);
-        await sleep(400);
+        await bothRounds();
         const mine = ((await a.storage('listRequests')).listRequests ?? []).find(
           (r) => r.id === request.id,
         );
@@ -422,11 +428,18 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     const before = await content(a);
     assert.deepEqual(before, secretUrls);
     line.state.delay = 1200;
+    const start = line.state.requests;
+    const roundBefore = await lastRound(b, 'server');
     await b.send({ type: 'sync-now' });
-    await sleep(1500);
+    // Left at B's second request of the round.
+    assert.ok(await waitFor(async () => line.state.requests >= start + 2, { every: 20 }));
     await b.ask({ type: 'lists-leave', listId: list });
-    await sleep(9000);
+    assert.ok(
+      await waitFor(async () => (await lastRound(b, 'server')) > roundBefore, { timeout: 60000 }),
+      "B's slow round ended",
+    );
     line.state.delay = 0;
+    // Rounds on both for a while: nothing may go from A meanwhile.
     await arrives(a, async () => false, 3000);
     assert.deepEqual(await content(a), before, 'everything is there on A');
     assert.ok(

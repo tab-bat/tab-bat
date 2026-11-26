@@ -112,7 +112,18 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
   await t.test('browser starts without the last session: nothing is lost', async () => {
     await s.close();
     s = await launch({ profile, extension, restore: false });
-    await sleep(6000);
+    // The start has matched the browser's windows with the tree and saved that.
+    assert.ok(
+      await waitFor(
+        async () =>
+          (await s.run(() => chrome.storage.session.get('browserSessionSeen')))
+            .browserSessionSeen === true,
+        { timeout: 15000 },
+      ),
+      'the start is done',
+    );
+    // And what follows it has ended: the tree stays as the browser is.
+    assert.deepEqual(await settled(s), []);
     const after = await s.nodes();
     const urls = testTabs(after).map((n) => n.url);
     for (const url of before.keys()) assert.ok(urls.includes(url), `${url} is still in the tree`);
@@ -122,7 +133,6 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       after.some((n) => n.id === 'note'),
       'the note is still there',
     );
-    assert.deepEqual(await settled(s), []);
   });
 
   // The windows open again, for the tests with the sleeping worker.
@@ -141,6 +151,8 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
 
   const sleepNow = async () => {
     await s.closeViews();
+    // A fixed wait: the background takes in that the views went before it stops; nothing
+    // shows that from outside.
     await sleep(300);
     assert.ok(await s.stopWorker(), 'the background is stopped');
   };
@@ -158,10 +170,17 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
         await waitFor(async () => s.workerRunning(), { timeout: 5000 }),
         'the event wakes the background',
       );
-      await sleep(3000);
-      const after = await s.nodes();
-      const tab = after.find((n) => n.id === before.id);
+      const after = await waitFor(async () => {
+        const nodes = await s.nodes();
+        return nodes.find((n) => n.id === before.id)?.url === pages.url('single-2')
+          ? nodes
+          : undefined;
+      });
+      const tab = after?.find((n) => n.id === before.id);
       assert.equal(tab?.url, pages.url('single-2'), 'the same entry has the new address');
+      // A fixed wait as well: when the next test put the background to sleep sooner after
+      // this wake, the tab it closes stayed in the tree in some runs (not explained yet).
+      await sleep(3000);
       assert.ok(
         !after.some((n) => n.type === 'tab' && n.url === pages.url('single-1')),
         'no saved copy',
@@ -177,10 +196,11 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
   await t.test('background asleep, tab closed: the entry is gone', async () => {
     await sleepNow();
     await (await tabPage(pages.url('closed-2'))).close();
-    await sleep(3500);
-    const after = await s.nodes();
     assert.ok(
-      !after.some((n) => n.type === 'tab' && n.url === pages.url('closed-2')),
+      await waitFor(
+        async () =>
+          !(await s.nodes()).some((n) => n.type === 'tab' && n.url === pages.url('closed-2')),
+      ),
       'not left as a saved tab',
     );
     assert.deepEqual(await settled(s), []);
@@ -198,8 +218,19 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       await waitFor(async () => s.workerRunning(), { timeout: 5000 }),
       'the event wakes the background',
     );
+    // Archived once the time for a window that may come back has passed.
+    // A fixed wait as well: when the next test opened and stopped within about five seconds
+    // of this, headless Chrome crashed or lost the quiet page in some runs (the cause is not
+    // known; the waits before were long enough by chance).
     await sleep(5000);
-    const after = await s.nodes();
+    const after = await waitFor(
+      async () => {
+        const nodes = await s.nodes();
+        return windowWith(nodes, pages.url('gone-1'))?.archivedAt ? nodes : undefined;
+      },
+      { timeout: 15000 },
+    );
+    assert.ok(after, 'archived');
     const win = windowWith(after, pages.url('gone-1'));
     assert.ok(win, 'the window is still in the tree');
     assert.equal(win.chromeWindowId, null);
@@ -241,15 +272,19 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       await s.stopWorker();
       const openAtStop = await opened();
       t.diagnostic(`open when stopped: ${openAtStop} of ${urls.length} tabs`);
-      // Something wakes it again (here the view's next message).
+      // Something wakes it again (here the view's next message), a moment later: woken at
+      // once, headless Chrome is still tearing the worker down and its pages may go with it.
       await sleep(500);
       await s.send({ type: 'ping' });
       await waitFor(async () => s.workerRunning(), { timeout: 5000 });
       const problems = await settled(s, 15000);
-      await sleep(1500);
-      const resumed = ((await s.storage('diagnostics')).diagnostics ?? []).filter(
-        (entry) => entry.kind === 'resume-opening',
-      );
+      const resumed =
+        (await waitFor(async () => {
+          const found = ((await s.storage('diagnostics')).diagnostics ?? []).filter(
+            (entry) => entry.kind === 'resume-opening',
+          );
+          return found.length > 0 ? found : undefined;
+        })) ?? [];
       t.diagnostic(`on waking: ${JSON.stringify(resumed)}`);
       assert.deepEqual(problems, []);
       const after = await s.nodes();

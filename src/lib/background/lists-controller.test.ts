@@ -243,10 +243,9 @@ describe('lists controller: private windows never into a normal list', () => {
     expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
   });
 
-  // Found while splitting the tracker: the window leaves the database, but its tab (unchanged by the move)
-  // stays there, without its parent. After a browser start, `heal` puts it back into a
-  // normal list. The fix belongs in `PrivateFilter.storable` (descendants of a node that
-  // goes private leave the database too); until then this test fails as expected.
+  // Found while splitting the tracker: the window left the database, but its tab (unchanged by
+  // the move) stayed there, without its parent, and after a browser start `heal` put it back
+  // into a normal list. Descendants of a node that goes private leave the database too.
   it('deleting a private list leaves no tab of its open windows in the database', async () => {
     const t = await setup(lists);
     await t.step(async () => addWindow(t.sync().tree, 'open', SECRET, 5));

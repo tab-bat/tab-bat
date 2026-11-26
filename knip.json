@@ -11,5 +11,6 @@
   "project": ["src/**/*.{ts,svelte}", "scripts/**/*.mjs", "tests/**/*.mjs"],
   "ignore": ["local/**", ".output/**", "server/**"],
   "ignoreDependencies": ["@tsconfig/svelte", "@wxt-dev/module-svelte"],
+  "ignoreUnresolved": ["virtual:wxt-setup"],
   "ignoreExportsUsedInFile": true
 }

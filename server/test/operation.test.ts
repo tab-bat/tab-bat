@@ -14,11 +14,11 @@ import { WebSocket } from 'ws';
 import { readEnv } from '../src/env.ts';
 import { createTabBatServer, RELEASE, releaseOf } from '../src/server.ts';
 import { Store } from '../src/store.ts';
+import { pause, until } from './wait.ts';
 
 const TOKEN = 'test-token-0123456789';
 const SERVER = join(import.meta.dirname, '..');
 const dir = () => mkdtempSync(join(tmpdir(), 'tbs-op-'));
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('operation', () => {
   let base = '';
@@ -90,6 +90,8 @@ describe('operation', () => {
   });
 
   it('writes refused tokens to the log, counted, once per time', async () => {
+    // A fixed wait: what earlier tests had refused is written within `refusedLogMs`, and
+    // when they refused nothing there is nothing to wait for.
     await pause(150);
     errors.length = 0;
     for (let i = 0; i < 3; i++) {
@@ -101,7 +103,7 @@ describe('operation', () => {
     ws.send(JSON.stringify({ token: 'wrong', rooms: [] }));
     await new Promise((done) => ws.on('close', done));
     assert.deepEqual(errors, []);
-    await pause(200);
+    await until(() => errors.length > 0);
     assert.deepEqual(errors, ['Refused 4 request(s) without the right token.']);
   });
 
@@ -117,20 +119,23 @@ describe('operation', () => {
     assert.ok(first.opened && second.opened);
     const third = await open();
     assert.equal(third.opened, false, 'a third without its token is refused');
-    // One sends its token: room for another.
-    first.ws.send(JSON.stringify({ token: TOKEN, rooms: [] }));
-    await pause(50);
+    // One sends its token: room for another, once the server has taken it (it answers).
+    const answered = new Promise((done) => first.ws.once('message', done));
+    first.ws.send(JSON.stringify({ token: TOKEN, rooms: ['r'] }));
+    await answered;
     const fourth = await open();
     assert.equal(fourth.opened, true);
-    // One that leaves without a token frees its place, too.
+    // One that leaves without a token frees its place, too, once the server saw it go.
     const left = new Promise((done) => second.ws.on('close', done));
     second.ws.close();
     await left;
-    await pause(50);
-    const fifth = await open();
-    assert.equal(fifth.opened, true);
-    for (const each of [first, second, third, fourth, fifth]) each.ws.terminate();
-    await pause(50);
+    let fifth: { ws: WebSocket; opened: boolean } | undefined;
+    await until(async () => {
+      fifth?.ws.terminate();
+      fifth = await open();
+      return fifth.opened;
+    });
+    for (const each of [first, second, third, fourth, fifth!]) each.ws.terminate();
   });
 });
 

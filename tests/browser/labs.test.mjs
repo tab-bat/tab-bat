@@ -40,8 +40,9 @@ before(async () => {
   });
   // The interface in English: the test looks for its labels.
   await s.setStorage({ language: 'en' });
-  // The settings page the session sends from reloads in the new language.
-  await sleep(1500);
+  // The settings page the session sends from reloads in the new language: a new one is
+  // opened when needed.
+  await s.closeViews();
 });
 after(async () => {
   await s?.close();
@@ -55,7 +56,6 @@ async function openTree() {
   await tree.setViewport({ width: 500, height: 700 });
   await tree.goto(`${s.base}/tree.html`);
   await tree.waitForSelector('.tree .row');
-  await sleep(300);
   return tree;
 }
 
@@ -63,6 +63,26 @@ async function openTree() {
 async function until(check, options) {
   assert.ok(await waitFor(check, options), String(check));
 }
+
+/**
+ * Waits until the page stopped scrolling by itself (rows measured late move it a little):
+ * the same place for ten frames in a row.
+ */
+const steady = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) => {
+        let last = window.scrollY;
+        let same = 0;
+        const look = () => {
+          same = window.scrollY === last ? same + 1 : 0;
+          last = window.scrollY;
+          if (same >= 10) done();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
 
 const frame = (page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
@@ -198,6 +218,7 @@ test('the virtual tree keeps only the rows near the view', { timeout: 120000 }, 
   );
   // The focused row stays in the page while it is far out of view.
   await tree.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2));
+  // A fixed wait: the focused row must not leave the page meanwhile.
   await sleep(300);
   assert.ok(await tree.$(`.row[data-id="${firstTab}"]`), 'the focused row stays in the page');
 
@@ -225,7 +246,7 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
     const tree = await openTree();
     await tree.bringToFront();
     await tree.evaluate(() => window.scrollTo(0, 3000));
-    await sleep(300);
+    await steady(tree);
     const scrolled = await tree.evaluate(() => window.scrollY);
     const box = await tree.$eval('.overview', (element) => {
       const rect = element.getBoundingClientRect();
@@ -243,8 +264,10 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
     await tree.mouse.down();
     for (let i = 1; i <= 15; i++) {
       await tree.mouse.move(box.x + 2 + (i * box.width) / 15, box.y - i);
+      // At the pace of a hand: the page must not scroll meanwhile.
       await sleep(30);
     }
+    // A fixed wait: the page must not scroll while the button is held.
     await sleep(300);
     await tree.mouse.up();
     assert.equal(await tree.evaluate(() => window.scrollY), scrolled, JSON.stringify(labs));
@@ -253,14 +276,16 @@ test('selecting the overview text does not scroll the list', { timeout: 60000 },
     // The scrollbar still drags (its press is outside the toolbar).
     const width = await tree.evaluate(() => window.innerWidth);
     await tree.evaluate(() => window.scrollTo(0, 0));
-    await sleep(200);
+    await until(async () => tree.evaluate(() => window.scrollY === 0));
+    // The rows at the top drawn, so that the page is laid out before the press.
+    await frame(tree);
+    await frame(tree);
     await tree.mouse.click(box.x + 2, box.y);
     await tree.mouse.move(width - 7, 25);
     await tree.mouse.down();
     await tree.mouse.move(width - 7, 300, { steps: 10 });
     await tree.mouse.up();
-    await sleep(200);
-    assert.ok((await tree.evaluate(() => window.scrollY)) > 1000, 'the scrollbar drags the list');
+    await until(async () => tree.evaluate(() => window.scrollY > 1000));
     await tree.close();
   }
   await s.setStorage({ labs: {} });

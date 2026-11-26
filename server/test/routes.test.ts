@@ -16,6 +16,7 @@ import { WebSocket } from 'ws';
 import { HOSTILE, type Hostile } from '../../src/lib/test/hostile.ts';
 import { createTabBatServer, LIVE_PATH, ROUTES } from '../src/server.ts';
 import { Store } from '../src/store.ts';
+import { pause, until } from './wait.ts';
 
 const TOKEN = 'test-token-0123456789';
 /** Wrong, of the same length: the comparison must not stop at the length. */
@@ -511,6 +512,7 @@ describe('every route', () => {
           }
           assertOnly(before, {}, `${row.route} with token ${JSON.stringify(token)}`);
         }
+        // A fixed wait: no notice may come for a refused request.
         await pause(50);
         assert.deepEqual(listener.messages.slice(2), [], 'no notice for a refused request');
         listener.ws.close();
@@ -721,7 +723,7 @@ describe('every route', () => {
       });
       await send({ method: 'PUT', path: `/v1/files/${ZONE}/meta.json`, body: 'M2' });
       await send({ method: 'DELETE', path: '/v1/rooms/zone' });
-      await pause(100);
+      await until(() => authorized.messages.length >= 4);
       assert.equal(silent.ws.readyState, WebSocket.OPEN, 'still waiting for its token');
       assert.equal(authorized.messages.length, 4);
       for (const s of [silent, roomsOnly, ...tokens]) assert.deepEqual(s.messages, []);
@@ -794,7 +796,7 @@ describe('every route', () => {
     const s = socket();
     await s.opened;
     s.ws.send(json({ token: TOKEN, rooms }));
-    while (s.messages.length < rooms.length) await pause(5);
+    await until(() => s.messages.length >= rooms.length);
     return s;
   }
 });
@@ -805,5 +807,3 @@ function sendable(param: Param, hostile: Hostile): Ask | undefined {
   if (hostile.notJson) return undefined;
   return param.ask(hostile.value);
 }
-
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));

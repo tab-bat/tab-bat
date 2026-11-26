@@ -354,6 +354,29 @@ export async function waitFor(check, { timeout = 10000, every = 200 } = {}) {
   }
 }
 
+/** When a device last finished a sync round with a place (`server`, `webdav`, `local`). */
+export async function lastRound(session, place) {
+  return (await session.storage('syncStatus')).syncStatus?.places?.[place]?.lastSync ?? 0;
+}
+
+/**
+ * A sync round on each device, waited for until each has ended; true if they did in time
+ * (a round that fails does not count as ended).
+ */
+export async function rounds(sessions, place, timeout = 15000) {
+  const before = await Promise.all(sessions.map((s) => lastRound(s, place)));
+  await Promise.all(sessions.map((s) => s.send({ type: 'sync-now' })));
+  return Boolean(
+    await waitFor(
+      async () =>
+        (await Promise.all(sessions.map((s) => lastRound(s, place)))).every(
+          (at, i) => at > before[i],
+        ),
+      { timeout, every: 100 },
+    ),
+  );
+}
+
 const SCREEN = { left: 0, top: 0, width: 1600, height: 1000 };
 /** Run in the worker: the screen it reports is `area`. */
 function fixScreen(area) {
@@ -545,8 +568,20 @@ export class Session {
    * extension page would keep the worker awake.
    */
   async stopWorker() {
-    let page = (await this.browser.pages()).find((p) => !p.url().startsWith(this.base));
-    if (!page) page = await this.browser.newPage();
+    // A web page that closes meanwhile (a tab Tab-Bat is just replacing) takes its protocol
+    // session along: the next one is tried.
+    for (let attempt = 0; ; attempt++) {
+      let page = (await this.browser.pages()).find((p) => !p.url().startsWith(this.base));
+      if (!page) page = await this.browser.newPage();
+      try {
+        return await this.stopWorkerFrom(page);
+      } catch (error) {
+        if (attempt >= 3 || !/Session closed|Target closed/i.test(String(error))) throw error;
+      }
+    }
+  }
+
+  async stopWorkerFrom(page) {
     const session = await page.createCDPSession();
     const versions = new Map();
     session.on('ServiceWorker.workerVersionUpdated', (e) => {
@@ -627,15 +662,21 @@ export class Session {
     this.page = undefined;
   }
 
+  /** A new tab with one of the extension's pages, loaded. */
+  async extensionPage(path) {
+    const page = await this.browser.newPage();
+    await page.goto(`${this.base}/${path}`);
+    return page;
+  }
+
   /**
    * An extension page to read and send from: the settings page, with a port like the tree
    * view's that collects what the background sends.
    */
   async control() {
     if (this.page && !this.page.isClosed()) return this.page;
-    const page = await this.browser.newPage();
+    const page = await this.extensionPage('options.html');
     page.on('pageerror', (error) => this.errors.push(`options: ${error.message}`));
-    await page.goto(`${this.base}/options.html`);
     await page.evaluate((name) => {
       window.__messages = [];
       const connect = () => {
@@ -728,6 +769,26 @@ export class Session {
       }
       return out;
     });
+  }
+
+  /**
+   * The tree as the background has it now, private windows included: the snapshot a view
+   * gets when it connects.
+   */
+  async viewNodes() {
+    const page = await this.control();
+    return page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const port = chrome.runtime.connect({ name: 'tree-view' });
+          port.onMessage.addListener((m) => {
+            if (m.type === 'snapshot') {
+              port.disconnect();
+              resolve(m.nodes);
+            }
+          });
+        }),
+    );
   }
 
   /** The browser's windows with their tabs, as `windows.getAll` reports them. */
@@ -916,6 +977,7 @@ export async function settled(session, timeout = 10000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     if (await waitFor(check, { timeout: Math.max(0, end - Date.now()), every: 300 })) {
+      // A fixed wait: nothing may change the tree meanwhile (a late event).
       await sleep(1000);
       if (await check()) return [];
     }
