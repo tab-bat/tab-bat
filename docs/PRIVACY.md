@@ -23,7 +23,6 @@ On your device, in the browser profile, readable only by Tab-Bat (and by anythin
 Only what you set up:
 
 - **A storage location** (a local folder synced by your cloud's program, WebDAV, or a Tab-Bat server you run yourself): your lists, device notes, one backup per device per day and, if you choose, your settings. Everything is compressed and encrypted on the device before it is written, with a key only your devices have (AES-GCM; a generated key or a passphrase). If you choose "no encryption" when you set it up, the storage location can read everything.
-- **The browser's own sync,** only if you switch it on under Settings → "Take settings along" → "Sync automatically": your settings (never passwords or keys) go through Chrome's or Firefox's sync, as your browser account handles it.
 - **Files you save:** exports, settings files, the backup into the download folder (off by default), bookmark files and the diagnostic log go where you save them. Exports keep private lists encrypted with their own key; the rest is not encrypted.
 - **Copies to the clipboard** ("Copy with structure", Markdown) are not encrypted.
 - **Icons of tabs:** like the browser itself, the tree may load a tab's icon from its website. In Chrome it first uses the browser's own icon store. Icons of private windows are never loaded over the network. This includes the entries of a shared list that came from other devices: showing the list loads their icons from their websites, so those sites see (by your network address) that, and when, the list is viewed on this device. Whoever can add entries to a list (another device using it, or anyone with the storage key) can choose those sites.
@@ -51,7 +50,7 @@ A list of the latest 500 events (browser events, actions in Tab-Bat, sync rounds
 - **In the browser:** remove Tab-Bat (in `chrome://extensions` or `about:addons`). The browser deletes its database, settings, keys, automatic backups, the page text and the diagnostic log. To keep Tab-Bat but empty it: Settings → Start over, and delete or leave each list under Settings → Lists.
 - **The backup into the download folder:** delete the folder `Tab-Bat` in your downloads.
 - **A storage location:** delete the folder Tab-Bat wrote to (the chosen local folder; on WebDAV the folder `Tab-Bat`). On a Tab-Bat server, delete its database, or remove lists and devices with its command line (`tab-bat-server delete-list`, `delete-device`; see the server's README). Deleting a list in Tab-Bat leaves a deletion mark there, so that your other devices delete it too; its stored data stay in the storage location until you delete them there.
-- **Settings in the browser's sync:** switch the browser's sync of settings off in Tab-Bat, then clear the extension's data in your browser account's sync settings, as your browser offers it.
+- **Settings in the browser's sync:** Tab-Bat no longer uses the browser's own sync. Where an older version had it switched on, Tab-Bat takes the settings from there and then removes its entries there by itself; nothing is left to do.
 - **Files you saved** (exports, settings files, diagnostic logs) stay where you saved them.
 
 ## Permissions

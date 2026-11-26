@@ -29,8 +29,8 @@
   import Section from './Section.svelte';
 
   /**
-   * Settings to another computer or browser: through the browser's sync (per
-   * group), or as a file or setup code, the sync access only with a password.
+   * Settings to another computer or browser: through Tab-Bat's sync (per group), or as a
+   * file or setup code, the sync access only with a password.
    */
   let config = $state<SettingsSyncConfig>(settingsSyncConfig.fallback);
   void settingsSyncConfig.getValue().then((value) => (config = value));
@@ -263,17 +263,9 @@
     id="transfer-sync"
     level={3}
     title={t.options.transferSync}
-    status={config.enabled || config.own ? { text: t.options.transferSyncOn } : undefined}
+    status={config.own ? { text: t.options.transferSyncOn } : undefined}
   >
     <p class="intro">{t.options.transferSyncIntro}</p>
-    <label>
-      <input
-        type="checkbox"
-        checked={config.enabled}
-        onchange={(event) => void setConfig({ enabled: event.currentTarget.checked })}
-      />
-      {t.options.transferSyncBrowser}
-    </label>
     <label>
       <input
         type="checkbox"

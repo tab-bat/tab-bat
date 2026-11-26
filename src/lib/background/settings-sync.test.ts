@@ -4,6 +4,7 @@ import { MemoryStore } from '../lists/event-log';
 import { generateKey, openText, sealText } from '../sync/format';
 import {
   applyIncomingSettings,
+  retireBrowserSync,
   settingsSyncConfig,
   settingsTimes,
   startSettingsSync,
@@ -39,7 +40,7 @@ async function fileIn(store: MemoryStore, key?: CryptoKey) {
 
 describe("settings in Tab-Bat's own sync", () => {
   it('does nothing while it is not switched on', async () => {
-    await settingsSyncConfig.setValue({ enabled: true, own: false, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: false, groups: ['appearance'] });
     await fakeBrowser.storage.local.set({ motion: 'off' });
     const store = new MemoryStore();
     store.files.set(
@@ -53,7 +54,7 @@ describe("settings in Tab-Bat's own sync", () => {
 
   it('no file yet: writes the settings of the chosen groups, sealed with the key', async () => {
     const { key } = await generateKey();
-    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 100 });
     await fakeBrowser.storage.local.set({ motion: 'off', backupInterval: 15 });
     const store = new MemoryStore();
@@ -66,7 +67,7 @@ describe("settings in Tab-Bat's own sync", () => {
   });
 
   it('takes newer settings in and leaves the file as it is when nothing here is newer', async () => {
-    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 100 });
     await fakeBrowser.storage.local.set({ motion: 'off' });
     const store = new MemoryStore();
@@ -83,7 +84,7 @@ describe("settings in Tab-Bat's own sync", () => {
   });
 
   it('writes newer settings from here back, keeping the others in the file', async () => {
-    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 300 });
     await fakeBrowser.storage.local.set({ motion: 'off' });
     const store = new MemoryStore();
@@ -103,7 +104,7 @@ describe("settings in Tab-Bat's own sync", () => {
   });
 
   it('what another device writes to the file meanwhile stays', async () => {
-    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 300, theme: 300 });
     await fakeBrowser.storage.local.set({ motion: 'off', theme: 'dark' });
     const store = new MemoryStore();
@@ -132,7 +133,7 @@ describe("settings in Tab-Bat's own sync", () => {
   });
 
   it('a file sealed with another key, or not an object, is left alone', async () => {
-    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 300 });
     await fakeBrowser.storage.local.set({ motion: 'off' });
     const { key: other } = await generateKey();
@@ -151,7 +152,7 @@ describe("settings in Tab-Bat's own sync", () => {
   });
 
   it('a file sealed with this key in the form before 0.41 is not read, and written anew', async () => {
-    await settingsSyncConfig.setValue({ enabled: false, own: true, groups: ['appearance'] });
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     await settingsTimes.setValue({ motion: 300 });
     await fakeBrowser.storage.local.set({ motion: 'off' });
     const { key } = await generateKey();
@@ -165,7 +166,7 @@ describe("settings in Tab-Bat's own sync", () => {
   });
 });
 
-describe("settings through the browser's sync", () => {
+describe('the times of changes here', () => {
   const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
 
   beforeEach(() => {
@@ -180,123 +181,126 @@ describe("settings through the browser's sync", () => {
   /** Lets the timers and the storage's promises run. */
   const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-  it('switched off: nothing goes into the sync', async () => {
-    await fakeBrowser.storage.local.set({ motion: 'off' });
+  it('a change here gets the time of now; nothing goes into the browser’s sync', async () => {
+    await settingsSyncConfig.setValue({ own: true, groups: ['appearance'] });
     startSettingsSync(log);
+    await settle();
+    await fakeBrowser.storage.local.set({ motion: 'off' });
     await settle(5000);
-    expect(await fakeBrowser.storage.sync.get()).toEqual({});
-    expect(log).not.toHaveBeenCalled();
-  });
-
-  it('switched on: the chosen groups go up, under their own keys', async () => {
-    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
-    await settingsTimes.setValue({ motion: 100 });
-    await fakeBrowser.storage.local.set({ motion: 'off', backupInterval: 15 });
-    startSettingsSync(log);
-    await settle();
-    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'off', t: 100 } });
-    expect(log).toHaveBeenCalledWith('settings-sync-out', { keys: ['motion'] });
-  });
-
-  it('a newer setting in the sync comes in, and does not count as changed here', async () => {
-    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
-    await settingsTimes.setValue({ motion: 100 });
-    await fakeBrowser.storage.local.set({ motion: 'off' });
-    await fakeBrowser.storage.sync.set({ 'tb:motion': { v: 'short', t: 200 } });
-    startSettingsSync(log);
-    await settle();
-    expect((await fakeBrowser.storage.local.get('motion')).motion).toBe('short');
-    expect(log).toHaveBeenCalledWith('settings-sync-in', { keys: ['motion'] });
-    await settle(5000);
-    // Its time is the one from the sync, not now; nothing went back.
-    expect(await settingsTimes.getValue()).toEqual({ motion: 200 });
-    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'short', t: 200 } });
-    expect(log).not.toHaveBeenCalledWith('settings-sync-out', expect.anything());
-  });
-
-  it('a change here gets the time of now and goes up after a short pause', async () => {
-    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
-    startSettingsSync(log);
-    await settle();
-    expect(await fakeBrowser.storage.sync.get()).toEqual({});
-    await fakeBrowser.storage.local.set({ motion: 'off' });
-    await settle(1000);
     expect(await settingsTimes.getValue()).toEqual({ motion: NOW });
     expect(await fakeBrowser.storage.sync.get()).toEqual({});
-    await settle(1500);
-    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'off', t: NOW } });
   });
 
-  it('a setting that does not travel gets no time and starts nothing', async () => {
-    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
+  it('a setting that does not travel gets no time', async () => {
     startSettingsSync(log);
     await settle();
     await fakeBrowser.storage.local.set({ dockWidths: { '1920x1040': 400 } });
     await settle(5000);
     expect(await settingsTimes.getValue()).toEqual({});
-    expect(await fakeBrowser.storage.sync.get()).toEqual({});
   });
 
-  it('a change in the sync from elsewhere is taken in right away; other keys there are not', async () => {
-    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
+  it('a value taken in from elsewhere keeps the time it came with', async () => {
     startSettingsSync(log);
     await settle();
+    await applyIncomingSettings({ motion: { v: 'short', t: 200 } });
+    await settle(5000);
+    expect(await settingsTimes.getValue()).toEqual({ motion: 200 });
+  });
+});
+
+describe("retiring the browser's sync", () => {
+  const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
+
+  beforeEach(() => {
+    log.mockReset();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('never switched on here: the browser’s sync is not read or touched', async () => {
+    await fakeBrowser.storage.sync.set({ 'tb:motion': { v: 'short', t: 200 } });
     const get = vi.spyOn(fakeBrowser.storage.sync, 'get');
-    await fakeBrowser.storage.sync.set({ other: 1 });
-    await settle();
+    await retireBrowserSync(log);
     expect(get).not.toHaveBeenCalled();
-    await fakeBrowser.storage.sync.set({ 'tb:theme': { v: 'light', t: 50 } });
-    await settle();
-    expect(get).toHaveBeenCalledTimes(1);
-    expect((await fakeBrowser.storage.local.get('theme')).theme).toBe('light');
+    expect((await fakeBrowser.storage.local.get('motion')).motion).toBeUndefined();
+    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'short', t: 200 } });
   });
 
-  it('switching it on starts a round', async () => {
-    await settingsTimes.setValue({ motion: 100 });
-    await fakeBrowser.storage.local.set({ motion: 'off' });
-    startSettingsSync(log);
-    await settle();
+  it('a setting only in the browser’s sync is taken over once, then Tab-Bat’s entries go', async () => {
+    await settingsSyncConfig.setValue({ enabled: true, own: true, groups: ['appearance'] });
+    await fakeBrowser.storage.sync.set({
+      'tb:motion': { v: 'short', t: 200 },
+      // A group not chosen here: not taken, but Tab-Bat's, so removed as well.
+      'tb:backupInterval': { v: 60, t: 200 },
+      other: 1,
+    });
+    await retireBrowserSync(log);
+    expect((await fakeBrowser.storage.local.get('motion')).motion).toBe('short');
+    expect(await settingsTimes.getValue()).toEqual({ motion: 200 });
+    expect((await fakeBrowser.storage.local.get('backupInterval')).backupInterval).toBeUndefined();
+    expect(log).toHaveBeenCalledWith('settings-sync-in', { keys: ['motion'] });
+    // Only what is not Tab-Bat's stays there.
+    expect(await fakeBrowser.storage.sync.get()).toEqual({ other: 1 });
+    // The switch is gone, the rest of the choice stays; a second start reads nothing.
+    expect(await settingsSyncConfig.getValue()).toEqual({ own: true, groups: ['appearance'] });
+    const get = vi.spyOn(fakeBrowser.storage.sync, 'get');
+    await retireBrowserSync(log);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('a setting changed here later than in the browser’s sync stays as it is here', async () => {
+    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
+    await settingsTimes.setValue({ motion: 300, theme: 100 });
+    await fakeBrowser.storage.local.set({ motion: 'off', theme: 'dark' });
+    await fakeBrowser.storage.sync.set({
+      'tb:motion': { v: 'short', t: 200 },
+      'tb:theme': { v: 'light', t: 200 },
+    });
+    await retireBrowserSync(log);
+    expect(await fakeBrowser.storage.local.get(['motion', 'theme'])).toEqual({
+      motion: 'off',
+      theme: 'light',
+    });
     expect(await fakeBrowser.storage.sync.get()).toEqual({});
-    await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
-    await settle();
-    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'off', t: 100 } });
   });
 
-  it('a failing sync is logged, and the next change tries again', async () => {
+  it('a value that does not fit is not taken over', async () => {
+    await settingsSyncConfig.setValue({ enabled: true, groups: ['backups'] });
+    await fakeBrowser.storage.sync.set({ 'tb:backupInterval': { v: 'x', t: 200 } });
+    await retireBrowserSync(log);
+    expect((await fakeBrowser.storage.local.get('backupInterval')).backupInterval).toBeUndefined();
+  });
+
+  it('reading the browser’s sync fails: nothing removed, the next start tries again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
-    await settingsTimes.setValue({ motion: 100 });
-    await fakeBrowser.storage.local.set({ motion: 'off' });
+    await fakeBrowser.storage.sync.set({ 'tb:motion': { v: 'short', t: 200 } });
     const get = vi
       .spyOn(fakeBrowser.storage.sync, 'get')
       .mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
     startSettingsSync(log);
-    await settle();
-    expect(log).toHaveBeenCalledWith('settings-sync-error', {
-      message: 'Error',
-    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toHaveBeenCalledWith('settings-sync-error', { message: 'Error' });
+    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'short', t: 200 } });
+    expect((await settingsSyncConfig.getValue()).enabled).toBe(true);
     get.mockRestore();
-    await fakeBrowser.storage.local.set({ motion: 'short' });
-    await settle(2500);
-    expect(await fakeBrowser.storage.sync.get()).toEqual({ 'tb:motion': { v: 'short', t: NOW } });
+    await retireBrowserSync(log);
+    expect((await fakeBrowser.storage.local.get('motion')).motion).toBe('short');
+    expect(await fakeBrowser.storage.sync.get()).toEqual({});
   });
 
-  it('several changes close together make one round', async () => {
+  it('a browser without the sync area: only the switch goes', async () => {
     await settingsSyncConfig.setValue({ enabled: true, groups: ['appearance'] });
-    startSettingsSync(log);
-    await settle();
-    const set = vi.spyOn(fakeBrowser.storage.sync, 'set');
-    await fakeBrowser.storage.local.set({ motion: 'off' });
-    await settle(1000);
-    await fakeBrowser.storage.local.set({ theme: 'light' });
-    await settle(1000);
-    await fakeBrowser.storage.local.set({ language: 'de' });
-    await settle(2500);
-    expect(set).toHaveBeenCalledTimes(1);
-    expect(await fakeBrowser.storage.sync.get()).toEqual({
-      'tb:motion': { v: 'off', t: NOW },
-      'tb:theme': { v: 'light', t: NOW + 1000 },
-      'tb:language': { v: 'de', t: NOW + 2000 },
-    });
+    const area = fakeBrowser.storage.sync;
+    Object.defineProperty(fakeBrowser.storage, 'sync', { value: undefined, configurable: true });
+    try {
+      await retireBrowserSync(log);
+    } finally {
+      Object.defineProperty(fakeBrowser.storage, 'sync', { value: area, configurable: true });
+    }
+    expect(await settingsSyncConfig.getValue()).toEqual({ groups: ['appearance'] });
   });
 });
 

@@ -72,3 +72,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0067 | [Entries from another device deeper than the bound are lifted](0067-synced-entries-deeper-than-the-bound-are-lifted.md)                |
 | 0069 | [Labs: experiments the user switches on, until they graduate or go](0069-labs-for-experiments.md)                                      |
 | 0072 | [Nothing written before 0.48.12 is read, no join with an older Tab-Bat](0072-nothing-before-0-48-12-is-read.md)                        |
+| 0080 | [Settings sync automatically only through the storage locations](0080-settings-sync-only-through-storage-locations.md)                 |

@@ -1,7 +1,9 @@
 /**
- * Settings through the browser's own sync: Chrome to Chrome with a Google account,
- * Firefox to Firefox with a Firefox account. Only the portable settings of the chosen
- * groups, never secrets; per setting the one changed last wins (`reconcileSettings`).
+ * Settings through Tab-Bat's own sync: a settings file in each storage location, also
+ * between Chrome and Firefox. Only the portable settings of the chosen groups, never
+ * secrets; per setting the one changed last wins (`reconcileSettings`). The browser's own
+ * sync (`storage.sync`) is no longer a route: it is read once more to take its settings
+ * over, then Tab-Bat's entries there are removed (`retireBrowserSync`).
  */
 import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
@@ -21,17 +23,20 @@ import {
   type SyncedSetting,
 } from '../portable-settings';
 
-/** Whether settings go through the browser's sync and Tab-Bat's own, which groups. */
+/** Whether settings go through Tab-Bat's own sync, which groups. */
 export interface SettingsSyncConfig {
-  /** Through the browser's sync. */
-  enabled: boolean;
-  /** Through Tab-Bat's own sync (WebDAV, folder, room); also between Chrome and Firefox. */
+  /** Through Tab-Bat's own sync (storage locations); also between Chrome and Firefox. */
   own?: boolean;
   groups: PortableGroup[];
+  /**
+   * Set by older versions: settings went through the browser's sync. Still read once, to
+   * take over what is there (`retireBrowserSync`), then dropped.
+   */
+  enabled?: boolean;
 }
 
 export const settingsSyncConfig = storage.defineItem<SettingsSyncConfig>('local:settingsSync', {
-  fallback: { enabled: false, groups: PORTABLE_GROUP_IDS },
+  fallback: { groups: PORTABLE_GROUP_IDS },
 });
 
 /** When each portable setting was last changed in this browser. */
@@ -39,12 +44,10 @@ export const settingsTimes = storage.defineItem<Record<string, number>>('local:s
   fallback: {},
 });
 
-const PUSH_DELAY_MS = 2000;
-
 /** Values just taken from elsewhere: their change is not a change of this browser. */
 const applied = new Map<string, string>();
 
-/** Takes settings from the browser's or Tab-Bat's sync in, with their times. */
+/** Takes settings from Tab-Bat's sync (or the browser's, once) in, with their times. */
 export async function applyIncomingSettings(incoming: Record<string, SyncedSetting>) {
   // Only values that fit; `reconcileSettings` checks them already.
   incoming = Object.fromEntries(
@@ -113,49 +116,49 @@ async function readSettingsFile(
   }
 }
 
-export function startSettingsSync(log: (kind: string, data?: Record<string, unknown>) => void) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let running: Promise<void> | undefined;
-
-  async function reconcile(): Promise<void> {
-    const config = await settingsSyncConfig.getValue();
-    if (!config.enabled || !browser.storage.sync) return;
+/**
+ * Where the browser's sync was switched on here: takes over, once, what it holds for the
+ * chosen groups and is newer than here or missing here (per setting the one changed last
+ * wins, as the route always did), then removes Tab-Bat's entries there and the switch. A
+ * failure leaves the switch on, so that the next start tries again; nothing is removed
+ * before it was taken over.
+ */
+export async function retireBrowserSync(
+  log: (kind: string, data?: Record<string, unknown>) => void,
+): Promise<void> {
+  const config = await settingsSyncConfig.getValue();
+  if (!config.enabled) return;
+  const area = browser.storage.sync as typeof browser.storage.sync | undefined;
+  if (area) {
     const keys = portableKeys(config.groups);
-    const local = await browser.storage.local.get(keys);
-    const times = { ...(await settingsTimes.getValue()) };
-    const raw = await browser.storage.sync.get(keys.map(syncedKey));
+    const raw = await area.get(null);
     const synced = Object.fromEntries(
       keys.map((key) => [key, own(raw, syncedKey(key)) as SyncedSetting | undefined]),
     );
-    const { toLocal, toSync } = reconcileSettings(keys, local, times, synced);
+    const local = await browser.storage.local.get(keys);
+    const times = { ...(await settingsTimes.getValue()) };
+    const { toLocal } = reconcileSettings(keys, local, times, synced);
     if (Object.keys(toLocal).length > 0) {
       await applyIncomingSettings(toLocal);
       log('settings-sync-in', { keys: Object.keys(toLocal) });
     }
-    if (Object.keys(toSync).length > 0) {
-      await browser.storage.sync.set(
-        Object.fromEntries(Object.entries(toSync).map(([key, entry]) => [syncedKey(key), entry])),
-      );
-      log('settings-sync-out', { keys: Object.keys(toSync) });
-    }
+    const ours = Object.keys(raw).filter((key) => key.startsWith(syncedKey('')));
+    if (ours.length > 0) await area.remove(ours);
   }
+  // Read again: the settings page may have changed the groups meanwhile.
+  const { enabled: _enabled, ...rest } = await settingsSyncConfig.getValue();
+  void _enabled;
+  await settingsSyncConfig.setValue(rest);
+  log('settings-sync-retired');
+}
 
-  function soon(delay = 0) {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      running = (running ?? Promise.resolve())
-        .then(reconcile)
-        .catch((error: unknown) => log('settings-sync-error', { message: errorForLog(error) }));
-    }, delay);
-  }
-
+/**
+ * Gives each change of a portable setting here its time, for Tab-Bat's sync; a value just
+ * taken in from elsewhere keeps the time it came with. Retires the browser's sync once.
+ */
+export function startSettingsSync(log: (kind: string, data?: Record<string, unknown>) => void) {
   browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'sync') {
-      if (Object.keys(changes).some((key) => key.startsWith('tb:'))) soon();
-      return;
-    }
     if (area !== 'local') return;
-    if ('settingsSync' in changes) soon();
     const own = Object.keys(changes).filter((key): key is PortableKey => {
       if (!isPortableKey(key)) return false;
       const value = JSON.stringify(changes[key]?.newValue);
@@ -170,8 +173,9 @@ export function startSettingsSync(log: (kind: string, data?: Record<string, unkn
       const times = { ...stored };
       for (const key of own) times[key] = Date.now();
       await settingsTimes.setValue(times);
-      soon(PUSH_DELAY_MS);
     });
   });
-  soon();
+  void retireBrowserSync(log).catch((error: unknown) =>
+    log('settings-sync-error', { message: errorForLog(error) }),
+  );
 }

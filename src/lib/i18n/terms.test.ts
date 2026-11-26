@@ -17,9 +17,6 @@ const messagesDir = 'src/lib/i18n/messages';
  */
 const EXCEPTIONS: Record<Language, string[]> = {
   de: [
-    // The sync of the browser itself (Chrome, Firefox) is called that there; it is not Tab-Bat's.
-    'Sync des Browsers',
-    'Sync-Passphrase',
     // The sync program of a cloud (OneDrive, Dropbox …) carries the folder; not Tab-Bat's.
     'Sync-Programm',
     // Product name.

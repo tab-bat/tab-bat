@@ -1,6 +1,6 @@
 # 0026. Settings: watched in storage, portable without secrets
 
-Status: accepted
+Status: accepted; the route through the browser's own sync superseded by [0080](0080-settings-sync-only-through-storage-locations.md)
 
 ## Context
 

@@ -1,7 +1,7 @@
 /**
- * What each portable setting may hold. Settings come from files, setup codes, the
- * browser's sync and `settings.json` in a storage: written by someone else, or by an older
- * or newer Tab-Bat. A value that does not fit is left out (the setting stays as it is here),
+ * What each portable setting may hold. Settings come from files, setup codes,
+ * `settings.json` in a storage and, once, the browser's sync: written by someone else, or
+ * by an older or newer Tab-Bat. A value that does not fit is left out (the setting stays as it is here),
  * never stored: `backupInterval: "x"` would stop the backups without a word.
  */
 import { isRecord, setOwn } from './guards';

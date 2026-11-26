@@ -1,6 +1,6 @@
 /**
  * Settings that travel to another computer or browser: in a file, as a setup code,
- * or through the browser's own sync. Only what is the same everywhere: nothing about this
+ * or through Tab-Bat's storage locations. Only what is the same everywhere: nothing about this
  * computer (window places, dock widths, its sync id) and no secrets in plain text. The
  * sync access (address, login, key) goes only into files and codes, and only encrypted
  * with a password.
@@ -44,7 +44,7 @@ export function portableKeys(groups: readonly PortableGroup[] = PORTABLE_GROUP_I
   return groups.flatMap((group) => [...PORTABLE_GROUPS[group]]);
 }
 
-/** Whether a key (from a file, the browser's sync, a change) is one of a setting that travels. */
+/** Whether a key (from a file, a storage location, a change) is one of a setting that travels. */
 export function isPortableKey(key: string): key is PortableKey {
   return groupOf(key) !== undefined;
 }
@@ -116,7 +116,7 @@ export function settingsChanges(
  * question (private windows go without "keep its tabs?", many tabs open without asking);
  * `cleans-up-sooner` suggests deleting saved tabs where it did not, or younger ones;
  * `reads-pages` starts keeping the text of pages for the search. Settings come from files,
- * setup codes and the browser's sync, which someone else may have made. `from` is the value
+ * setup codes and storage locations, which someone else may have made. `from` is the value
  * in effect here (set or default).
  */
 export type ChangeWarning = 'loses' | 'asks-less' | 'cleans-up-sooner' | 'reads-pages';
@@ -324,9 +324,9 @@ export async function fromSetupCode(code: string): Promise<SettingsFile> {
   }
 }
 
-// --- Through the browser's sync -----------------------------------------------------------
+// --- Through Tab-Bat's sync ----------------------------------------------------------------
 
-/** A setting in the browser's sync: its value and when it was changed. */
+/** A synced setting: its value and when it was changed. */
 export interface SyncedSetting {
   v: unknown;
   t: number;
@@ -348,11 +348,14 @@ export function withNewer(
   return next;
 }
 
-/** The browser-sync key of a setting (the sync area holds nothing else of Tab-Bat). */
+/**
+ * The key of a setting in the browser's sync, where older versions put it (read once more,
+ * see `retireBrowserSync`); the sync area holds nothing else of Tab-Bat.
+ */
 export const syncedKey = (key: string) => `tb:${key}`;
 
 /**
- * What to do to bring this browser and the browser's sync together: per setting, the one
+ * What to do to bring this browser and a synced copy together: per setting, the one
  * changed last wins. A setting this browser never changed (`times` has no entry) takes the
  * synced one; one only this browser has goes up.
  */

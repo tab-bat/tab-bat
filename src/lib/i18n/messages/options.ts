@@ -340,14 +340,13 @@ export default defineMessages({
     downloadBackupKeep: 'Files to keep',
     transfer: 'Take settings along (advanced)',
     transferIntro:
-      'Set up another device or browser like this one: through the browser’s own sync, or with a file or a setup code. Nothing about this device goes along (window positions, its device name).',
+      'Set up another device or browser like this one: through Tab-Bat’s sync, or with a file or a setup code. Nothing about this device goes along (window positions, its device name).',
     transferSync: 'Sync automatically',
-    transferSyncBrowser: 'Through the browser’s sync (Chrome to Chrome, Firefox to Firefox)',
     transferSyncOwn:
       'Through Tab-Bat’s sync (WebDAV, folder, Tab-Bat server; also between Chrome and Firefox)',
     transferSyncGroups: 'These parts of the settings:',
     transferSyncIntro:
-      'The chosen settings go to your other installations; per setting, the one changed last wins. Through the browser’s sync, passwords and keys never go along: Chrome encrypts its sync end-to-end only with a sync passphrase of your own. Tab-Bat’s sync uses its key.',
+      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. They are encrypted with Tab-Bat’s key; passwords and keys never go along.',
     transferOut: 'As a file or setup code',
     transferOutIntro:
       'All settings, as a file or as one line of text to paste on the other device.',
@@ -951,14 +950,13 @@ export default defineMessages({
     downloadBackupKeep: 'Dateien behalten',
     transfer: 'Einstellungen mitnehmen (fortgeschritten)',
     transferIntro:
-      'Richte ein anderes Gerät oder einen anderen Browser so ein wie dieses: über den Sync des Browsers oder mit einer Datei oder einem Einrichtungscode. Nichts über dieses Gerät geht mit (Fensterpositionen, sein Gerätename).',
+      'Richte ein anderes Gerät oder einen anderen Browser so ein wie dieses: über den Abgleich von Tab-Bat oder mit einer Datei oder einem Einrichtungscode. Nichts über dieses Gerät geht mit (Fensterpositionen, sein Gerätename).',
     transferSync: 'Automatisch abgleichen',
-    transferSyncBrowser: 'Über den Sync des Browsers (Chrome zu Chrome, Firefox zu Firefox)',
     transferSyncOwn:
       'Über den Abgleich von Tab-Bat (WebDAV, Ordner, Tab-Bat-Server; auch zwischen Chrome und Firefox)',
     transferSyncGroups: 'Diese Bereiche:',
     transferSyncIntro:
-      'Die gewählten Einstellungen gehen zu deinen anderen Installationen; pro Einstellung gewinnt die zuletzt geänderte. Über den Sync des Browsers gehen nie Passwörter oder Schlüssel mit: Chrome verschlüsselt den Sync des Browsers nur mit einer eigenen Sync-Passphrase Ende-zu-Ende. Der Abgleich von Tab-Bat nutzt den Schlüssel von Tab-Bat.',
+      'Die gewählten Einstellungen gehen zu deinen anderen Installationen, die denselben Speicherort nutzen; pro Einstellung gewinnt die zuletzt geänderte. Sie sind mit dem Schlüssel von Tab-Bat verschlüsselt; Passwörter und Schlüssel gehen nie mit.',
     transferOut: 'Als Datei oder Einrichtungscode',
     transferOutIntro:
       'Alle Einstellungen, als Datei oder als eine Zeile Text, die du auf dem anderen Gerät einfügst.',
