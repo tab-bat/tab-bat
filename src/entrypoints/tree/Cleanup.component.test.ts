@@ -96,9 +96,16 @@ describe('clean-up: Keep', () => {
 describe('clean-up: show an entry in the tree', () => {
   beforeEach(() => {
     fakeBrowser.reset();
-    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    // Timers too, running on with the clock: showing an entry waits for its row with timers,
+    // which must not outlive the test (they reach for a page that is gone by then).
+    vi.useFakeTimers({
+      now: NOW,
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+    });
   });
   afterEach(() => {
+    vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
