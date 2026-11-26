@@ -547,7 +547,7 @@ export default defineMessages({
     deviceRemove: 'Remove …',
     followHint:
       'A window open on several of your devices follows along: tabs opened, closed, moved or sent to another address elsewhere do the same here.',
-    followActiveTab: 'The tab in front follows along, too',
+    followActiveTab: 'Also switch to the tab that is active on the other device',
     followActiveTabHint: 'Switch it on on every device that should take part.',
     resetSettings: 'Reset settings',
     resetIntro:
@@ -620,9 +620,9 @@ export default defineMessages({
     } as Record<LabId, string>,
     labsHints: {
       skipOffscreen:
-        'A large tree changes and searches faster. Dragging the scrollbar can lag behind the mouse, the more the faster you drag.',
+        'A large tree changes and searches faster. Dragging the scrollbar can lag behind the mouse, the more the faster you drag. Has no effect while “Virtual tree” is on.',
       virtualTree:
-        'Only the rows near the view are in the page, also in the archive and the other devices’ trees, so a very large tree opens at once. While scrolling fast, rows may show a moment later.',
+        'Draws only the rows in view, also in the archive and the other devices’ trees: a very large tree opens at once. While scrolling fast, rows may show a moment later. Not in the side panel.',
     } as Record<LabId, string>,
   },
   de: {
@@ -695,7 +695,7 @@ export default defineMessages({
     autostartHint: 'Sonst öffnest du Tab-Bat über das Symbol in der Symbolleiste.',
     windowLabel: 'Unbenannte Fenster zeigen',
     windowLabelChoices: {
-      domains: 'Ihre Seiten',
+      domains: 'Die Namen ihrer Seiten',
       favicons: 'Die Symbole ihrer Seiten',
       'active-tab': 'Den aktiven Tab',
     } as Record<'domains' | 'favicons' | 'active-tab', string>,
@@ -1025,7 +1025,7 @@ export default defineMessages({
     listMakePrivate: 'Privat machen',
     listOpenPrivately: 'Im Browser privat öffnen',
     listOpenPrivatelyHint:
-      'Ihre Fenster gehen als private Fenster auf: nichts davon im Verlauf, Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Ausgeschaltet schließen sich ihre offenen privaten Fenster und bleiben gespeichert in der Liste.',
+      'Die Fenster der Liste gehen als private Fenster auf: nichts davon im Verlauf, Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Ausgeschaltet schließen sich ihre offenen privaten Fenster und bleiben gespeichert in der Liste.',
     listDefaultPrivate: 'Neue private Fenster kommen in',
     listDefaultPrivateNone: 'Private Fenster (nie gespeichert)',
     listMakePublic: 'Wieder öffentlich machen',
@@ -1038,13 +1038,13 @@ export default defineMessages({
     listHidePrivateHint:
       'Ausgeblendet bleiben Liste und Schlüssel auf diesem Gerät, nur nicht sichtbar. Zum Entfernen von hier: „Verlassen …“.',
     listLocked:
-      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Ihre Einträge bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“.',
+      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“.',
     listLockedBackups:
       'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
     listWithoutKey:
       'Der Schlüssel dieser Liste ist nicht auf diesem Gerät: Backups und Exporte von hier lassen die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>
-      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel; deine anderen Geräte, die sie haben, behalten sie. Zurück nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Ihre offenen Fenster bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel; deine anderen Geräte, die sie haben, behalten sie. Zurück nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listLeft: (name: string) => `Du hast „${name}“ auf diesem Gerät verlassen.`,
     listLeaveKept: (name: string) => `„${name}“ bleibt auf diesem Gerät.`,
     leaveSavedTitle: 'Ist die Kopie gespeichert?',
@@ -1059,9 +1059,9 @@ export default defineMessages({
     listPrivateConfirm: (name: string) =>
       `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.`,
     listNewKeyConfirm: (name: string) =>
-      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Ihre Kopie bleibt dort, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
+      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Die Kopie dort bleibt, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
-      `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Ihre offenen privaten Fenster werden geschlossen und bleiben in ihr gespeichert.' : ''}`,
+      `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Die offenen privaten Fenster der Liste werden geschlossen und bleiben in ihr gespeichert.' : ''}`,
     listEnterKey: 'Einer privaten Liste beitreten: Einladungscode oder Schlüssel',
     listEnterKeyHint:
       'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich, zunächst lesend.',
@@ -1114,9 +1114,9 @@ export default defineMessages({
     listRenamePrompt: 'Neuer Name der Liste:',
     listDelete: 'Löschen …',
     listDeleteConfirm: (name: string) =>
-      `Die Liste „${name}“ mit allen Einträgen löschen? Vorher wird ein Backup angelegt. Ihre offenen Fenster bleiben offen und kommen in eine andere Liste.`,
+      `Die Liste „${name}“ mit allen Einträgen löschen? Vorher wird ein Backup angelegt. Die offenen Fenster der Liste bleiben offen und kommen in eine andere Liste.`,
     listDeletePrivateConfirm: (name: string) =>
-      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt). Ihre offenen Fenster bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt). Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listDeleted: (name: string) => `„${name}“ ist gelöscht.`,
     listOneActive: 'Mindestens eine Liste bleibt aktiv.',
     listOpenQuestion: (name: string, count: number) =>
@@ -1168,7 +1168,7 @@ export default defineMessages({
     deviceRemove: 'Entfernen …',
     followHint:
       'Ein Fenster, das auf mehreren deiner Geräte offen ist, zieht mit: Tabs, die anderswo aufgehen, zugehen, verschoben werden oder eine andere Adresse bekommen, tun das hier auch.',
-    followActiveTab: 'Auch der Tab vorn zieht mit',
+    followActiveTab: 'Auch zum Tab wechseln, der auf dem anderen Gerät aktiv ist',
     followActiveTabHint: 'Auf jedem Gerät einschalten, das mitmachen soll.',
     resetSettings: 'Einstellungen zurücksetzen',
     resetIntro:
@@ -1241,9 +1241,9 @@ export default defineMessages({
     },
     labsHints: {
       skipOffscreen:
-        'Ein großer Baum ändert sich und sucht schneller. Der Scrollbalken kann beim Ziehen hinter der Maus zurückbleiben, je schneller, desto mehr.',
+        'Ein großer Baum ändert sich und sucht schneller. Der Scrollbalken kann beim Ziehen hinter der Maus zurückbleiben, je schneller, desto mehr. Wirkt nicht, solange „Virtueller Baum“ an ist.',
       virtualTree:
-        'Nur die Zeilen nahe der Ansicht sind in der Seite, auch im Archiv und in den Bäumen der anderen Geräte, so öffnet sich auch ein sehr großer Baum sofort. Beim schnellen Scrollen können Zeilen einen Moment später erscheinen.',
+        'Zeichnet nur die Zeilen in Sicht, auch im Archiv und in den Bäumen der anderen Geräte: Auch ein sehr großer Baum öffnet sich sofort. Beim schnellen Scrollen können Zeilen einen Moment später erscheinen. Nicht in der Seitenleiste.',
     },
   },
 });

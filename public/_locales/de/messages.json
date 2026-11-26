@@ -11,5 +11,5 @@
   "closePrivateCommand": { "message": "Private Fenster schließen" },
   "adoptPrivateCommand": { "message": "Private Fenster in eine Liste übernehmen" },
   "newTabOtherCommand": { "message": "Neuer Tab, Alternativverhalten" },
-  "saveCloseQuitCommand": { "message": "Alle Fenster schließen und Browser beenden" }
+  "saveCloseQuitCommand": { "message": "Alle Fenster schließen, behalten und beenden" }
 }

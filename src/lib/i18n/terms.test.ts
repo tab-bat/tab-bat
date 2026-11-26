@@ -195,3 +195,30 @@ describe.each(files)('%s', (file) => {
     expect(found).toEqual([]);
   });
 });
+
+/**
+ * German addresses the user as "du", never formally. A capital "Ihr" at the start of a
+ * sentence that means "its" or "their" then reads as "your" ("Ihr Schlüssel ist nicht auf
+ * diesem Gerät"): the owner is named instead ("Der Schlüssel dieser Liste").
+ */
+const FORMAL = /(?<![\p{L}\p{N}])(?:Sie|Ihr|Ihre|Ihrer|Ihren|Ihrem|Ihres|Ihnen)(?![\p{L}\p{N}])/gu;
+/** "Sie" for things and people talked about, at the start of a text or a sentence. */
+const THIRD_PERSON = /(?:^\s*|[.:;!?…)“]\s+|\(\s*)Sie(?![\p{L}\p{N}])/gu;
+const formal = (text: string) => [...text.replace(THIRD_PERSON, ' ').matchAll(FORMAL)];
+
+describe('German texts', () => {
+  it('finds a formal address, not "Sie" for what was just named', () => {
+    const found = (text: string) => formal(text).map((match) => match[0]);
+    expect(found('Liste fehlt: Ihr Schlüssel ist nicht hier')).toEqual(['Ihr']);
+    expect(found('Bitte geben Sie den Schlüssel ein')).toEqual(['Sie']);
+    expect(found('Ihre offenen Fenster bleiben offen.')).toEqual(['Ihre']);
+    expect(found('Die Tabs bleiben. Sie sind gespeichert; gib ihren Schlüssel ein')).toEqual([]);
+  });
+
+  it.each(files)('%s never addresses the user formally', (file) => {
+    const found = literalsByLanguage(file).de.flatMap(({ text, line }) =>
+      formal(text).map((match) => `${file}:${line}: “${match[0]}” in “${text}”`),
+    );
+    expect(found).toEqual([]);
+  });
+});

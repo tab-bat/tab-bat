@@ -273,7 +273,7 @@ export default defineMessages({
 
     labsHeading: 'Labs',
     labsText:
-      'Settings → Labs has experiments: new ways of doing something, switched on or off on this device only. Each says what it changes and whether it is on at first. An experiment may change or go away in a later version; one that proves itself becomes a normal part of Tab-Bat. If something behaves oddly while one is on, switch it off and say so in a bug report.',
+      'Settings → Labs has experiments: new ways of doing something, switched on or off on this device only. Each says what it changes; one that starts switched on says so. The virtual tree is not used in the side panel, and while it is on, “Skip drawing windows out of view” changes nothing. An experiment may change or go away in a later version; one that proves itself becomes a normal part of Tab-Bat. If something behaves oddly while one is on, switch it off and say so in a bug report.',
 
     shortcutsHeading: 'Keyboard shortcuts',
     settings: 'Settings …',
@@ -541,7 +541,7 @@ export default defineMessages({
 
     labsHeading: 'Labor',
     labsText:
-      'Unter Einstellungen → Labor gibt es Experimente: neue Wege, etwas zu tun, nur auf diesem Gerät ein- oder ausgeschaltet. Jedes sagt, was es ändert und ob es anfangs an ist. Ein Experiment kann sich in einer späteren Version ändern oder wegfallen; eines, das sich bewährt, wird ein normaler Teil von Tab-Bat. Verhält sich etwas seltsam, während eines an ist, schalte es aus und schreib es in eine Fehlermeldung.',
+      'Unter Einstellungen → Labor gibt es Experimente: neue Wege, etwas zu tun, nur auf diesem Gerät ein- oder ausgeschaltet. Jedes sagt, was es ändert; eines, das anfangs an ist, sagt das dazu. Der virtuelle Baum wird in der Seitenleiste nicht benutzt, und solange er an ist, ändert „Fenster außer Sicht nicht zeichnen“ nichts. Ein Experiment kann sich in einer späteren Version ändern oder wegfallen; eines, das sich bewährt, wird ein normaler Teil von Tab-Bat. Verhält sich etwas seltsam, während eines an ist, schalte es aus und schreib es in einen Fehlerbericht.',
 
     shortcutsHeading: 'Tastenkürzel',
     settings: 'Einstellungen …',

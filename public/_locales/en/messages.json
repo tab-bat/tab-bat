@@ -11,5 +11,5 @@
   "closePrivateCommand": { "message": "Close private windows" },
   "adoptPrivateCommand": { "message": "Keep private windows in a list" },
   "newTabOtherCommand": { "message": "New tab, alternative behavior" },
-  "saveCloseQuitCommand": { "message": "Close all windows and quit the browser" }
+  "saveCloseQuitCommand": { "message": "Close all windows, keep them and quit" }
 }

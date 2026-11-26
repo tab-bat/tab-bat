@@ -302,8 +302,8 @@ export default defineMessages({
       'Export fehlgeschlagen: keine Antwort vom Hintergrunddienst. Es wurde nichts gespeichert; bitte gleich noch einmal versuchen.',
     exportLeftOut: (count: number) =>
       count === 1
-        ? 'Exportiert ohne 1 private Liste: Ihr Schlüssel ist nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihren Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.'
-        : `Exportiert ohne ${count} private Listen: Ihre Schlüssel sind nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihre Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.`,
+        ? 'Exportiert ohne 1 private Liste: Der Schlüssel dieser Liste ist nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihren Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.'
+        : `Exportiert ohne ${count} private Listen: Die Schlüssel dieser Listen sind nicht auf diesem Gerät, und eine private Liste kommt nie unverschlüsselt in eine Datei. Gib ihre Schlüssel unter „Einer privaten Liste beitreten“ ein und exportiere noch einmal.`,
     backupsNoAnswer:
       'Keine Antwort vom Hintergrunddienst. Läuft eine ältere Version von Tab-Bat? Dann hilft ein Neustart des Browsers.',
     loading: 'Lade …',
@@ -353,7 +353,7 @@ export default defineMessages({
     importButton: 'Importieren',
     importKeepLists: 'Jedes in seine Liste (wird angelegt, falls sie fehlt)',
     importSealed: (count: number) =>
-      `${count === 1 ? '1 private Liste' : `${count} private Listen`} in dieser Datei, verschlüsselt. Ihre Schlüssel (TBK-…), einer pro Zeile; leer: die Schlüssel auf diesem Gerät:`,
+      `${count === 1 ? '1 private Liste' : `${count} private Listen`} in dieser Datei, verschlüsselt. Die Schlüssel dazu (TBK-…), einer pro Zeile; leer: die Schlüssel auf diesem Gerät:`,
     importPassphrase:
       'Eine private Liste, beim Verlassen mitgenommen und mit einer Passphrase versiegelt. Die Passphrase:',
     importUnseal: 'Öffnen',

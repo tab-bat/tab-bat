@@ -82,15 +82,19 @@ export default defineMessages({
     tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
     windowNotRemembered:
-      'The window was not opened: the browser’s session memory refused to hold it (full?). It stays saved; try again in a moment, or close private windows to free memory.',
+      'The window was not opened: the browser has no room left to remember private windows until it is closed. It stays saved; try again in a moment, or close private windows to make room.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
-      `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window; open them from the tree.`,
+      count === 1
+        ? '1 tab came from another device into a window open here: more than opens by itself. It is saved in the window; open it from the tree.'
+        : `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window; open them from the tree.`,
     syncedCloseKept: (count: number) =>
-      `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open; once you close them, they are gone here too.`,
+      count === 1
+        ? 'Another device deleted 1 tab that is open here: more than closes by itself. It stays open; once you close it, it is gone here too.'
+        : `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open; once you close them, they are gone here too.`,
     quoted: (title: string) => `“${title}”`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
@@ -148,7 +152,7 @@ export default defineMessages({
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
     privateNotKept:
-      'The browser’s session memory refused to hold the private windows’ entries (full?). While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
+      'The browser has no room left to remember the private windows’ entries until it is closed. While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
     saveLostBefore:
       'Saving failed until Tab-Bat stopped last time: its latest changes may be missing. Check the tree; earlier states are under ⋯ → Automatic backups.',
     startNotMatched:
@@ -221,7 +225,7 @@ export default defineMessages({
     remoteCopied: (machine: string, windows: number, tabs: number) =>
       `Von „${machine}“ übernommen: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}, ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
     privateWindowsClosed: (list: string) =>
-      `„${list}“ öffnet sich nicht mehr in privaten Fenstern: Ihre privaten Fenster wurden geschlossen und bleiben als gespeicherte Fenster in der Liste.`,
+      `„${list}“ öffnet sich nicht mehr in privaten Fenstern: Die privaten Fenster der Liste wurden geschlossen und bleiben in ihr gespeichert.`,
     remoteCopyPrivate:
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
@@ -287,15 +291,19 @@ export default defineMessages({
       `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
     windowNotRemembered:
-      'Das Fenster wurde nicht geöffnet: Der Sitzungsspeicher des Browsers hat es nicht aufgenommen (voll?). Es bleibt gespeichert; versuch es gleich noch einmal oder schließ private Fenster, damit er Platz bekommt.',
+      'Das Fenster wurde nicht geöffnet: Der Browser hat keinen Platz mehr, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert; versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
-      `${count} Tabs sind von einem anderen Gerät in ein hier offenes Fenster gekommen: zu viele, um sie auf einmal zu öffnen. Sie sind im Fenster gespeichert; öffne sie aus dem Baum.`,
+      count === 1
+        ? '1 Tab ist von einem anderen Gerät in ein hier offenes Fenster gekommen: mehr, als sich von selbst öffnet. Er ist im Fenster gespeichert; öffne ihn aus dem Baum.'
+        : `${count} Tabs sind von einem anderen Gerät in ein hier offenes Fenster gekommen: zu viele, um sie auf einmal zu öffnen. Sie sind im Fenster gespeichert; öffne sie aus dem Baum.`,
     syncedCloseKept: (count: number) =>
-      `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen; sobald du sie schließt, sind sie auch hier weg.`,
+      count === 1
+        ? 'Ein anderes Gerät hat 1 Tab gelöscht, der hier offen ist: mehr, als sich von selbst schließt. Er bleibt offen; sobald du ihn schließt, ist er auch hier weg.'
+        : `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen; sobald du sie schließt, sind sie auch hier weg.`,
     quoted: (title: string) => `„${title}“`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>
@@ -354,7 +362,7 @@ export default defineMessages({
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
     privateNotKept:
-      'Der Sitzungsspeicher des Browsers hat die Einträge der privaten Fenster nicht aufgenommen (voll?). Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
+      'Der Browser hat keinen Platz mehr, um sich die Einträge der privaten Fenster zu merken, bis er geschlossen wird. Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
     saveLostBefore:
       'Beim letzten Mal schlug das Speichern fehl, bis Tab-Bat beendet wurde: Die letzten Änderungen fehlen vielleicht. Prüf den Baum; frühere Stände liegen unter ⋯ → Automatische Backups.',
     startNotMatched:
@@ -369,10 +377,10 @@ export default defineMessages({
       `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
     backupMissing: (count: number) =>
       count === 1
-        ? 'eine private Liste konnte nicht hinein: Ihr Schlüssel ist nicht auf diesem Gerät'
-        : `${count} private Listen konnten nicht hinein: Ihre Schlüssel sind nicht auf diesem Gerät`,
+        ? 'eine private Liste konnte nicht hinein: Der Schlüssel dieser Liste ist nicht auf diesem Gerät'
+        : `${count} private Listen konnten nicht hinein: Die Schlüssel dieser Listen sind nicht auf diesem Gerät`,
     backupMissingLists: (count: number) =>
-      `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups: ${count === 1 ? 'Ihr Schlüssel ist' : 'Ihre Schlüssel sind'} nicht auf diesem Gerät. Gib den Schlüssel unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass die Liste dort; bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
+      `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups: ${count === 1 ? 'Der Schlüssel dieser Liste ist' : 'Die Schlüssel dieser Listen sind'} nicht auf diesem Gerät. Gib den Schlüssel unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass die Liste dort; bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
     backupNothing: 'Nichts zu sichern: Der Baum ist leer.',
     passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
     treeHealed: (count: number) =>
