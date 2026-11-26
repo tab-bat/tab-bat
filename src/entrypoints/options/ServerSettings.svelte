@@ -4,6 +4,8 @@
   import { t } from '@/lib/i18n';
   import { TabBatServer } from '@/lib/shared/server-client';
   import { insecureUrl } from '@/lib/sync/insecure';
+  import { sendingAccess } from '@/lib/permissions';
+  import { isFirefox } from '@/lib/platform';
   import {
     serverSetting,
     syncSetting,
@@ -76,9 +78,15 @@
       ) {
         return;
       }
-      // ignore: refused counts as not granted: said to the user right below.
-      const granted = browser.permissions.request({ origins: [origin] }).catch(() => false);
-      if (!(await granted)) return void (message = { text: t.options.syncNoAccess, error: true });
+      // Firefox also asks for the consent to send browsing activity, in the same prompt.
+      const granted = browser.permissions
+        .request(sendingAccess(origin, isFirefox))
+        // ignore: refused counts as not granted: said to the user right below.
+        .catch(() => false);
+      if (!(await granted)) {
+        const text = isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess;
+        return void (message = { text, error: true });
+      }
       busy = true;
       try {
         const features = await new TabBatServer(url, token).check();

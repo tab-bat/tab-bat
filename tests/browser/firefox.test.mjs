@@ -86,6 +86,28 @@ test(
       assert.deepEqual(placesWith(places, secret), [], 'the private address is nowhere');
     });
 
+    // The prompt itself cannot be answered headless; here: Firefox knows the consent, it is
+    // not given at install, and the request the settings make (address and consent in one)
+    // gets past the check of its shape and stops only for want of a click.
+    await t.test(
+      'the consent to send browsing activity: not given, asked with the address',
+      async () => {
+        const consent = { data_collection: ['browsingActivity'] };
+        assert.equal(await s.run((c) => chrome.permissions.contains(c), consent), false);
+        const all = await s.run(() => chrome.permissions.getAll());
+        assert.deepEqual(all.data_collection, [], 'Firefox has the built-in data consent');
+        const refused = await s.run(
+          (c) =>
+            chrome.permissions.request({ origins: ['https://dav.example.com/*'], ...c }).then(
+              () => 'granted',
+              (error) => String(error?.message ?? error),
+            ),
+          consent,
+        );
+        assert.match(refused, /user input/i, 'only the missing click stops it');
+      },
+    );
+
     await t.test('after a restart the tree is still there, the private window not', async () => {
       await s.close();
       s = await launchFirefox({ profile, extension });

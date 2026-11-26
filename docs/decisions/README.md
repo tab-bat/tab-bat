@@ -75,3 +75,4 @@ Lasting decisions about Tab-Bat, one file each: the context, the decision, what 
 | 0076 | [Component tests: Testing Library in happy-dom, not Vitest's browser mode](0076-component-tests-with-happy-dom.md)                     |
 | 0077 | [A Firefox smoke flow over WebDriver BiDi, the extension as a temporary add-on](0077-firefox-smoke-flow-over-webdriver-bidi.md)        |
 | 0080 | [Settings sync automatically only through the storage locations](0080-settings-sync-only-through-storage-locations.md)                 |
+| 0086 | [Firefox asks for the data consent together with the address](0086-firefox-asks-the-data-consent-with-the-address.md)                  |

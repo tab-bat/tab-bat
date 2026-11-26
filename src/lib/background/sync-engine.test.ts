@@ -26,6 +26,14 @@ const syncRound = vi.hoisted(() =>
   >(),
 );
 vi.mock('./sync-round', () => ({ syncRound }));
+/** The Firefox build, where the lists go out only with the consent to send browsing activity. */
+const platform = vi.hoisted(() => ({ firefox: false }));
+vi.mock('../platform', async (original) => ({
+  ...(await original<typeof import('../platform')>()),
+  get isFirefox() {
+    return platform.firefox;
+  },
+}));
 
 const NOW = 1_700_000_000_000;
 const SERVER = 'https://tab-bat.example';
@@ -93,6 +101,8 @@ const onRemotes = vi.fn<(remotes: RemoteTree[]) => void>();
 let alarms: { name: string; info: unknown }[] = [];
 let features: string[] | Error = ['auth-message'];
 let allowed = true;
+/** Firefox's consent to send browsing activity. */
+let consent = true;
 
 function start() {
   return startSyncEngine({
@@ -115,6 +125,8 @@ beforeEach(() => {
   rooms = ROOMS;
   features = ['auth-message'];
   allowed = true;
+  consent = true;
+  platform.firefox = false;
   alarms = [];
   log.mockReset();
   onNotice.mockReset();
@@ -123,7 +135,9 @@ beforeEach(() => {
     alarms.push({ name, info });
     return Promise.resolve();
   }) as never);
-  vi.spyOn(fakeBrowser.permissions, 'contains').mockImplementation(() => Promise.resolve(allowed));
+  vi.spyOn(fakeBrowser.permissions, 'contains').mockImplementation((asked) =>
+    Promise.resolve('data_collection' in asked ? consent : allowed),
+  );
   vi.spyOn(fakeBrowser.runtime, 'getManifest').mockReturnValue({
     manifest_version: 3,
     name: 'Tab-Bat',
@@ -314,7 +328,7 @@ describe('this device as the others see it', () => {
 });
 
 describe('the Tab-Bat server as a place', () => {
-  it('none set up, switched off or not allowed: no place', async () => {
+  it('none set up or switched off: no place; not allowed: said', async () => {
     start();
     await settle();
     const deps = lastDeps();
@@ -323,11 +337,35 @@ describe('the Tab-Bat server as a place', () => {
     expect(await deps.serverPlace()).toBeUndefined();
     await withServer();
     allowed = false;
-    expect(await deps.serverPlace()).toBeUndefined();
+    // Left out and said, so that a server as the only place does not look switched off.
+    await expect(deps.serverPlace()).rejects.toThrow('no-access');
     allowed = true;
     const place = await deps.serverPlace();
     expect(place?.id).toBe('server');
     expect(place?.store).toBeInstanceOf(TabBatServer);
+  });
+
+  it('Firefox: without the consent to send browsing activity, nothing goes to the server', async () => {
+    platform.firefox = true;
+    start();
+    await settle();
+    await withServer();
+    consent = false;
+    const put = vi.mocked(TabBatServer.prototype.put);
+    await saveKeyCheck('{"check":"here"}');
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
+    await expect(lastDeps().serverPlace()).rejects.toThrow('no-consent');
+    expect(put).not.toHaveBeenCalled();
+    consent = true;
+    expect((await lastDeps().serverPlace())?.id).toBe('server');
+  });
+
+  it('Chrome has no such consent: the address is enough', async () => {
+    start();
+    await settle();
+    await withServer();
+    consent = false;
+    expect((await lastDeps().serverPlace())?.id).toBe('server');
   });
 
   it('the key check goes there when the server has none', async () => {
@@ -593,5 +631,31 @@ describe('requests to join', () => {
     );
     await lastDeps().noticeJoinRequests(store, folder);
     expect(onNotice.mock.calls[0]![0]).toContain('“Firefox”');
+  });
+});
+
+describe('a WebDAV location', () => {
+  const webdav = async () => ({
+    ...(await syncSetting.getValue()),
+    url: 'https://dav.example.com/remote.php/dav/files/me',
+  });
+
+  it('opens with access to its address; without it, says so', async () => {
+    start();
+    await settle();
+    const opened = await lastDeps().openStore(await webdav(), 'webdav');
+    expect('store' in opened).toBe(true);
+    allowed = false;
+    expect(await lastDeps().openStore(await webdav(), 'webdav')).toEqual({ error: 'no-access' });
+  });
+
+  it('Firefox: without the consent to send browsing activity, it pauses and says why', async () => {
+    platform.firefox = true;
+    start();
+    await settle();
+    consent = false;
+    expect(await lastDeps().openStore(await webdav(), 'webdav')).toEqual({ error: 'no-consent' });
+    consent = true;
+    expect('store' in (await lastDeps().openStore(await webdav(), 'webdav'))).toBe(true);
   });
 });

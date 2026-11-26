@@ -208,6 +208,17 @@ describe('sync round: places, backups and status', () => {
     expect(s.lists.rounds[0]?.places).toEqual(['server']);
   });
 
+  // Firefox's consent taken back, or the address: the only place pauses, and says why.
+  it('the server as the only place, and it cannot be used now: said, nothing sent', async () => {
+    const t = setup({ server: true });
+    t.unreachable.add('server');
+    expect(await syncRound(t.deps, settings({ connected: [], target: 'off' }))).toBe('skipped');
+    expect(t.status().error).toBe('offline');
+    expect(t.status().errors).toEqual({ server: 'offline' });
+    expect(t.lists.rounds).toHaveLength(0);
+    expect(t.backups).toHaveLength(0);
+  });
+
   it('with no place at all, sync is off', async () => {
     const t = setup();
     expect(await syncRound(t.deps, settings({ connected: [], target: 'off' }))).toBe('off');

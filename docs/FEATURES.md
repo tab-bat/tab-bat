@@ -483,7 +483,7 @@ Settings → Labs (last on the page) has experiments, each switched on or off on
 - Private windows never reach the database, storage locations, backups, exports, the diagnostic log, the page search, the address bar suggestions or caches (their favicons are never fetched over the network). Only an explicit action changes that: "Keep" into a list, or a private list that opens privately.
 - Everything coming from outside (files, storage locations, the server, other devices, the clipboard, dropped links) is checked before use; unsafe addresses open only through the [placeholder page](#placeholder-page). Following another device's active tab only goes to http(s) addresses.
 - Copy with structure, Markdown copies and bookmark exports are not encrypted.
-- Tab-Bat has no account and no analytics. In Firefox it declares that it needs no data, and that tabs' addresses and titles go to a storage location only when you connect one. The whole statement is in [PRIVACY.md](PRIVACY.md).
+- Tab-Bat has no account and no analytics. In Firefox it declares that it needs no data, and that tabs' addresses and titles go to a storage location only when you connect one, and asks for your consent in that click. The whole statement is in [PRIVACY.md](PRIVACY.md).
 
 ### Diagnostic log
 
@@ -496,6 +496,7 @@ Always (needed to work, mostly without an install warning): tabs, tab groups, st
 Asked for at the moment of use, and given back when no longer needed:
 
 - Access to a WebDAV or Tab-Bat server address: in the click that connects.
+- Firefox: the consent to send browsing activity (tabs' addresses and titles), in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
 - Access to all pages: when "Also search the text of pages" is switched on.
 - Downloads: when the backup into the download folder is switched on.
 - Firefox: cookies, when "Open saved tabs in their Firefox container" is switched on. Firefox needs it to open a tab in a container and grants it without asking; Tab-Bat reads no cookies.

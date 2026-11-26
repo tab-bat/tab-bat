@@ -26,6 +26,8 @@ export function syncErrorText(error: string | undefined): string | undefined {
   switch (error) {
     case 'no-access':
       return t.options.syncNoAccess;
+    case 'no-consent':
+      return t.options.syncNoConsent;
     case 'no-key':
       return t.options.syncNoKey;
     case 'folder-access':

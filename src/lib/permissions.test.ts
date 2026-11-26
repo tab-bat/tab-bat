@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { accessKeeper, neededOrigins, originsToDrop } from './permissions';
+import {
+  accessKeeper,
+  consentAccess,
+  grantedAccess,
+  neededAccess,
+  neededOrigins,
+  originsToDrop,
+  removalOf,
+  sendingAccess,
+} from './permissions';
 
 describe('access that nothing needs any more is given back', () => {
   it('what is needed', () => {
@@ -88,5 +97,77 @@ describe('when access is given back', () => {
     const { state, keeper } = browserWith(['https://dav.example.com/*'], []);
     await keeper.changed();
     expect(state.granted).toEqual(['https://dav.example.com/*']);
+  });
+});
+
+describe('Firefox: the consent to send browsing activity', () => {
+  const DAV = 'https://dav.example.com/x';
+  const CONSENT = 'data_collection:browsingActivity';
+
+  it('connecting a WebDAV or server location asks for it with the address, in Firefox only', () => {
+    expect(sendingAccess('https://dav.example.com/*', true)).toEqual({
+      origins: ['https://dav.example.com/*'],
+      data_collection: ['browsingActivity'],
+    });
+    expect(sendingAccess('https://dav.example.com/*', false)).toEqual({
+      origins: ['https://dav.example.com/*'],
+    });
+    expect(consentAccess()).toEqual({ data_collection: ['browsingActivity'] });
+  });
+
+  it('is needed while a WebDAV or server location is in use, in Firefox only', () => {
+    expect(neededAccess(DAV, undefined, false, true)).toEqual([
+      'https://dav.example.com/*',
+      CONSENT,
+    ]);
+    expect(neededAccess(undefined, 'http://nas:8787', true, true)).toEqual([
+      'http://nas:8787/*',
+      '<all_urls>',
+      CONSENT,
+    ]);
+    // The page search sends nothing out.
+    expect(neededAccess(undefined, undefined, true, true)).toEqual(['<all_urls>']);
+    expect(neededAccess(DAV, undefined, false, false)).toEqual(['https://dav.example.com/*']);
+  });
+
+  it('is counted and given back like an origin', () => {
+    expect(
+      grantedAccess({ origins: ['https://a.example/*'], data_collection: ['browsingActivity'] }),
+    ).toEqual(['https://a.example/*', CONSENT]);
+    expect(grantedAccess({})).toEqual([]);
+    expect(removalOf(CONSENT)).toEqual({ data_collection: ['browsingActivity'] });
+    expect(removalOf('https://a.example/*')).toEqual({ origins: ['https://a.example/*'] });
+  });
+
+  it('goes when the last location that sends goes, stays while one is left', async () => {
+    let needed = neededAccess(DAV, 'http://nas:8787', false, true);
+    let granted = grantedAccess({
+      origins: ['https://dav.example.com/*', 'http://nas:8787/*'],
+      data_collection: ['browsingActivity'],
+    });
+    const removed: unknown[] = [];
+    const keeper = accessKeeper({
+      needed: () => Promise.resolve(needed),
+      granted: () => Promise.resolve(granted),
+      remove: (entry) => {
+        removed.push(removalOf(entry));
+        granted = granted.filter((g) => g !== entry);
+        return Promise.resolve(true);
+      },
+      fixed: [],
+    });
+    await keeper.started(true);
+    expect(removed).toEqual([]);
+    // The WebDAV location goes, the server stays.
+    needed = neededAccess(undefined, 'http://nas:8787', false, true);
+    await keeper.changed();
+    expect(removed).toEqual([{ origins: ['https://dav.example.com/*'] }]);
+    // The server goes too: its address and the consent.
+    needed = neededAccess(undefined, undefined, false, true);
+    await keeper.changed();
+    expect(removed.slice(1)).toEqual([
+      { origins: ['http://nas:8787/*'] },
+      { data_collection: ['browsingActivity'] },
+    ]);
   });
 });

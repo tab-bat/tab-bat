@@ -23,6 +23,8 @@
   import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
+  import { sendingAccess } from '@/lib/permissions';
+  import { isFirefox } from '@/lib/platform';
   import { WebDav } from '@/lib/sync/webdav';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { groupTitle } from './group-titles';
@@ -197,8 +199,11 @@
     let permission: Promise<boolean>;
     try {
       permission = url
-        ? // ignore: refused counts as not granted: applying says so.
-          browser.permissions.request({ origins: [WebDav.originOf(url)] }).catch(() => false)
+        ? // Firefox: with the consent to send browsing activity, in the same prompt.
+          // ignore: refused counts as not granted: applying says so.
+          browser.permissions
+            .request(sendingAccess(WebDav.originOf(url), isFirefox))
+            .catch(() => false)
         : Promise.resolve(true);
     } catch {
       // ignore: an address from the file that cannot be read gets no access: applying says so.
@@ -213,7 +218,9 @@
       if (incoming.access && !opened) throw new Error(t.options.transferUnlockFirst);
       // Plain values: Firefox cannot store the page's reactive proxies.
       const access = $state.snapshot(opened);
-      if (!(await permission)) throw new Error(t.options.syncNoAccess);
+      if (!(await permission)) {
+        throw new Error(isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess);
+      }
       // Only what changes; the rest stays as it is (and defaults stay defaults).
       // Plain values: Firefox cannot store the page's reactive proxies.
       await browser.storage.local.set(

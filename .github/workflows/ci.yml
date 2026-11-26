@@ -95,7 +95,7 @@ jobs:
     name: Server image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # The image as people build it, started once: it must answer /v1/health.
       - run: docker build -t tab-bat-server server
       - name: Carries the licences

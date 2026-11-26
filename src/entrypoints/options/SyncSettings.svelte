@@ -53,6 +53,8 @@
   import type { SyncStore } from '@/lib/sync/store';
   import { WebDav } from '@/lib/sync/webdav';
   import { insecureUrl } from '@/lib/sync/insecure';
+  import { sendingAccess } from '@/lib/permissions';
+  import { isFirefox } from '@/lib/platform';
   import Section from './Section.svelte';
   import { ago, when } from './time';
   import ServerSettings from './ServerSettings.svelte';
@@ -463,11 +465,17 @@
     ) {
       return;
     }
-    // Asked right in the click, as browsers want it.
-    // ignore: refused counts as not granted: said to the user right below.
-    const granted = await browser.permissions.request({ origins: [origin] }).catch(() => false);
+    // Asked right in the click, as browsers want it; Firefox also asks for the consent to
+    // send browsing activity, in the same prompt (decision 0061).
+    const granted = await browser.permissions
+      .request(sendingAccess(origin, isFirefox))
+      // ignore: refused counts as not granted: said to the user right below.
+      .catch(() => false);
     if (!granted) {
-      message = { text: t.options.syncNoAccess, error: true };
+      message = {
+        text: isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess,
+        error: true,
+      };
       return;
     }
     busy = true;

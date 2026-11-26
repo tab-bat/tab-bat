@@ -84,3 +84,62 @@ export function accessKeeper(deps: AccessDeps) {
     },
   };
 }
+
+/**
+ * Firefox: the data a WebDAV or Tab-Bat server location receives (tabs' addresses and
+ * titles), declared as optional in the manifest and asked for when one is connected
+ * (decision 0061). Chrome has no such consent.
+ */
+export const DATA_COLLECTION = ['browsingActivity'];
+
+/** The consent among the origins the access keeper looks after (it is given back the same way). */
+const CONSENT_PREFIX = 'data_collection:';
+
+/** What `permissions.request`, `contains` and `remove` take. */
+export interface AccessRequest {
+  origins?: string[];
+  data_collection?: string[];
+}
+
+/**
+ * What connecting a place that sends the lists out asks for: its address and, in Firefox,
+ * the consent to send browsing activity, in one prompt (asked for in the click).
+ */
+export function sendingAccess(origin: string, firefox: boolean): AccessRequest {
+  return firefox ? { origins: [origin], data_collection: DATA_COLLECTION } : { origins: [origin] };
+}
+
+/** Only the consent: for checking it before data go out, and for giving it back. */
+export function consentAccess(): AccessRequest {
+  return { data_collection: DATA_COLLECTION };
+}
+
+/**
+ * What is needed now, the consent included: as `neededOrigins`, and in Firefox the consent
+ * while a WebDAV or Tab-Bat server location is in use.
+ */
+export function neededAccess(
+  webdav: string | undefined,
+  server: string | undefined,
+  pageText: boolean,
+  firefox: boolean,
+): string[] {
+  const origins = neededOrigins(webdav, server, pageText);
+  const sending = firefox && Boolean(webdav || server);
+  return sending ? [...origins, ...DATA_COLLECTION.map((type) => CONSENT_PREFIX + type)] : origins;
+}
+
+/** Everything granted, as the access keeper counts it: origins and consents. */
+export function grantedAccess(all: AccessRequest): string[] {
+  return [
+    ...(all.origins ?? []),
+    ...(all.data_collection ?? []).map((type) => CONSENT_PREFIX + type),
+  ];
+}
+
+/** One entry of `grantedAccess` as `permissions.remove` takes it. */
+export function removalOf(entry: string): AccessRequest {
+  return entry.startsWith(CONSENT_PREFIX)
+    ? { data_collection: [entry.slice(CONSENT_PREFIX.length)] }
+    : { origins: [entry] };
+}

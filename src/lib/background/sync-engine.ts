@@ -13,6 +13,8 @@
  * the same key.
  */
 import { errorForLog } from '../diagnostics';
+import { consentAccess } from '../permissions';
+import { isFirefox } from '../platform';
 import { browser } from 'wxt/browser';
 import { settingsTimes, syncSettingsFile } from './settings-sync';
 import type { BackupData } from '../backup';
@@ -132,7 +134,19 @@ async function openStore(
   if (!(await browser.permissions.contains({ origins: [origin] }).catch(() => false))) {
     return { error: 'no-access' };
   }
+  if (!(await mayCarryOut())) return { error: 'no-consent' };
   return { store: new WebDav(settings.url, settings.user, settings.password), folder };
+}
+
+/**
+ * Firefox: whether the lists may go out to a WebDAV or Tab-Bat server location, the consent
+ * to send browsing activity (decision 0061). Taken back in the add-ons manager, the sync
+ * there pauses with a message; nothing is deleted. Chrome has no such consent.
+ */
+async function mayCarryOut(): Promise<boolean> {
+  if (!isFirefox) return true;
+  // ignore: unknown counts as not given: nothing is sent, said as such.
+  return browser.permissions.contains(consentAccess()).catch(() => false);
 }
 
 export function startSyncEngine({
@@ -239,9 +253,11 @@ export function startSyncEngine({
     if (!server || server.enabled === false) return undefined;
     const allowed = await browser.permissions
       .contains({ origins: [TabBatServer.originOf(server.url)] })
-      // ignore: unknown access counts as none: the server is left out this round.
+      // ignore: unknown access counts as none: the server is left out, said as such.
       .catch(() => false);
-    if (!allowed) return undefined;
+    // Left out this round, and said: the other places go on.
+    if (!allowed) throw new Error('no-access');
+    if (!(await mayCarryOut())) throw new Error('no-consent');
     const api = new TabBatServer(server.url, server.token);
     const check = await loadKeyCheck();
     if (check) {
