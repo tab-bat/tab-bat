@@ -235,13 +235,17 @@
   }
 }
 
-/* Fine-tuning the colours: aligned with the controls. */
-.settings details.custom-colors {
+/* More colours and fine-tuning them: aligned with the controls. */
+.settings .colors-more {
   margin-left: calc(var(--label-col) + var(--col-gap));
 }
 
+.settings details.custom-colors {
+  margin-top: 0.5rem;
+}
+
 @media (width < 40rem) {
-  .settings details.custom-colors {
+  .settings .colors-more {
     margin-left: 0;
   }
 }

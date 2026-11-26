@@ -146,6 +146,32 @@ export type Theme = 'system' | ThemePresetId;
 /** Colours the user changed, per preset. */
 export type CustomColors = Partial<Record<ThemePresetId, ThemeColors>>;
 
+/**
+ * The presets the settings show at once, in the order shown: light and its high contrast
+ * side by side, below them dark and its high contrast. The others are folded under
+ * "More colors".
+ */
+const MAIN_PRESET_IDS: readonly string[] = ['light', 'contrast-light', 'dark', 'contrast-dark'];
+
+export const isMainPreset = (preset: ThemePreset): boolean => MAIN_PRESET_IDS.includes(preset.id);
+
+/** The presets shown at once, in the order of `MAIN_PRESET_IDS`. */
+export const MAIN_PRESETS: readonly ThemePreset[] = THEME_PRESETS.filter(isMainPreset).sort(
+  (a, b) => MAIN_PRESET_IDS.indexOf(a.id) - MAIN_PRESET_IDS.indexOf(b.id),
+);
+
+/**
+ * Whether "More colors" starts open: the theme in use is one of the folded presets, or
+ * colours were changed, so that the choice in effect is never hidden.
+ */
+export function moreColorsInUse(theme: string, custom: CustomColors): boolean {
+  const changed = Object.values(custom).some(
+    (colors) => colors !== undefined && Object.keys(colors).length > 0,
+  );
+  const preset = presetOf(theme);
+  return changed || (preset !== undefined && !isMainPreset(preset));
+}
+
 /** The name of a colour, in the interface language. */
 export function colorLabel(key: ThemeColor): string {
   const texts = t.options;

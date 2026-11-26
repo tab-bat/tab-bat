@@ -44,6 +44,7 @@ export default defineMessages({
       'The name of the extension in the browser’s own menus follows the browser’s language.',
     colors: 'Colors',
     likeSystem: 'Like the system',
+    moreColors: 'More colors',
     customized: (label: string) => `${label} (customized)`,
     customizeColors: (label: string) => `Customize colors of “${label}”`,
     systemIsDark: (label: string) =>
@@ -286,8 +287,10 @@ export default defineMessages({
     arrangeTabStripHint:
       'When you drag a tab in the tab strip, its tabs from the tree follow it. Otherwise they stay where they are and take its place in the tree.',
     quickListPopup: 'Show the quick list at the toolbar icon',
-    quickListPopupHint:
-      'A click on the icon and the shortcut (Alt+Shift+F) then open the quick list of open windows and favorites right there. Otherwise the icon opens Tab-Bat, and the shortcut shows the quick list in it.',
+    quickListPopupOn:
+      'On: a click on the toolbar icon and Alt+Shift+F open the quick list of open windows and favorites as a small window at the icon. Tab-Bat itself opens with Alt+Shift+Q.',
+    quickListPopupOff:
+      'Off (default): a click on the toolbar icon opens Tab-Bat. Alt+Shift+F opens Tab-Bat with the quick list in it.',
 
     archive: 'Archive',
     archiveIntro:
@@ -653,6 +656,7 @@ export default defineMessages({
     languageHint: 'Der Name der Erweiterung in den Menüs des Browsers folgt dessen Sprache.',
     colors: 'Farben',
     likeSystem: 'Wie das System',
+    moreColors: 'Weitere Farben',
     customized: (label: string) => `${label} (angepasst)`,
     customizeColors: (label: string) => `Farben von „${label}“ anpassen`,
     systemIsDark: (label: string) =>
@@ -875,7 +879,7 @@ export default defineMessages({
     privateAsk: 'Beim Schließen eines privaten Fensters anbieten, es zu übernehmen',
     privateAskHint:
       'Für eine frische Sitzung ohne Cookies, deren Tabs bleiben sollen: Ein Hinweis bietet dann an, die Adressen als gespeichertes Fenster zu übernehmen. Sonst sind private Fenster einfach weg.',
-    openWarningLabel: 'Nachfragen ab',
+    openWarningLabel: 'Vor dem Öffnen nachfragen ab',
     openWarningUnit: 'Tabs auf einmal',
     openWarningHint:
       '0 fragt nie. Sehr große Fenster lassen sich außerdem auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
@@ -896,8 +900,10 @@ export default defineMessages({
     arrangeTabStripHint:
       'Ziehst du einen Tab in der Tab-Leiste, folgen ihm seine Unter-Tabs aus dem Baum. Sonst bleiben sie, wo sie sind, und rücken im Baum an seinen Platz.',
     quickListPopup: 'Schnellwahl am Symbol in der Symbolleiste zeigen',
-    quickListPopupHint:
-      'Ein Klick auf das Symbol und das Tastenkürzel (Alt+Umschalt+F) öffnen dann die Schnellwahl der offenen Fenster und Favoriten direkt dort. Sonst öffnet das Symbol Tab-Bat, und das Tastenkürzel zeigt die Schnellwahl darin.',
+    quickListPopupOn:
+      'An: Ein Klick auf das Symbol in der Symbolleiste und Alt+Umschalt+F öffnen die Schnellwahl der offenen Fenster und Favoriten als kleines Fenster am Symbol. Tab-Bat selbst öffnet Alt+Umschalt+Q.',
+    quickListPopupOff:
+      'Aus (Standard): Ein Klick auf das Symbol in der Symbolleiste öffnet Tab-Bat. Alt+Umschalt+F öffnet Tab-Bat mit der Schnellwahl darin.',
 
     archive: 'Archiv',
     archiveIntro:

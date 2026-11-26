@@ -442,7 +442,7 @@ A development build has another extension identity than the store version, which
 
 ### Themes and colors
 
-Settings → Appearance → Colors: like the system (default; light or dark), Light, Dark, High contrast light, High contrast dark, Muted, Slate, Night. Each can be customized (background, text, saved items, green marks, selection and highlight, named windows, notes, notices) and reset.
+Settings → Appearance → Colors: like the system (default; light or dark), then Light and High contrast light side by side, Dark and High contrast dark below them; folded under "More colors": Muted, Slate, Night. Each can be customized there (background, text, saved items, green marks, selection and highlight, named windows, notes, notices) and reset. "More colors" is open from the start when one of its themes is chosen or colors were changed.
 
 ### Language and animations
 

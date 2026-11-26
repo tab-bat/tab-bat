@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { WindowLabelMode } from '@/lib/tree/labels';
   import Section from './Section.svelte';
+  import More from './More.svelte';
   import SyncSettings from './SyncSettings.svelte';
   import ResetSettings from './ResetSettings.svelte';
   import Lists from './Lists.svelte';
@@ -68,6 +69,9 @@
     activePreset,
     colorLabel,
     colorsOf,
+    isMainPreset,
+    MAIN_PRESETS,
+    moreColorsInUse,
     presetLabel,
     THEME_COLORS,
     THEME_PRESETS,
@@ -437,6 +441,19 @@
   </span>
 {/snippet}
 
+{#snippet themeChoice(preset: ThemePreset)}
+  <label class="theme">
+    <input
+      type="radio"
+      name="theme"
+      checked={theme === preset.id}
+      onchange={() => save(themeSetting.setValue((theme = preset.id as Theme)))}
+    />
+    {@render swatch(preset)}
+    {hasChanges(preset) ? t.options.customized(presetLabel(preset.id)) : presetLabel(preset.id)}
+  </label>
+{/snippet}
+
 <main class="settings">
   <header>
     <h1>{t.options.title}</h1>
@@ -575,7 +592,8 @@
             save(quickListPopupSetting.setValue((quickListPopup = event.currentTarget.checked)))}
         />
         {t.options.quickListPopup}
-        <span class="hint">{t.options.quickListPopupHint}</span>
+        <span class="hint">{t.options.quickListPopupOn}</span>
+        <span class="hint">{t.options.quickListPopupOff}</span>
         <OptionImage name="quick-list" />
       </label>
       <fieldset>
@@ -674,52 +692,52 @@
             </span>
             {t.options.likeSystem}
           </label>
-          {#each THEME_PRESETS as preset (preset.id)}
-            <label class="theme">
-              <input
-                type="radio"
-                name="theme"
-                checked={theme === preset.id}
-                onchange={() => save(themeSetting.setValue((theme = preset.id as Theme)))}
-              />
-              {@render swatch(preset)}
-              {hasChanges(preset)
-                ? t.options.customized(presetLabel(preset.id))
-                : presetLabel(preset.id)}
-            </label>
+          <!-- Light and its high contrast side by side, below them dark and its high contrast. -->
+          {#each MAIN_PRESETS as preset (preset.id)}
+            {@render themeChoice(preset)}
           {/each}
         </div>
       </fieldset>
 
-      <details class="custom-colors">
-        <summary>{t.options.customizeColors(presetLabel(editedPreset.id))}</summary>
-        {#if theme === 'system'}
-          <p class="hint-text">
-            {systemDark
-              ? t.options.systemIsDark(presetLabel(editedPreset.id))
-              : t.options.systemIsLight(presetLabel(editedPreset.id))}
-          </p>
-        {/if}
-        <div class="color-grid">
-          {#each THEME_COLORS as color (color.key)}
-            <label>
-              <input
-                type="color"
-                value={editedColors[color.key]}
-                oninput={(event) => setColor(color.key, event.currentTarget.value)}
-              />
-              {colorLabel(color.key)}
-              {#if editedColors[color.key] !== editedPreset.colors[color.key]}
-                <span class="changed">{t.options.changed}</span>
-              {/if}
-            </label>
-          {/each}
-        </div>
-        <button class="reset" disabled={!hasChanges(editedPreset)} onclick={resetColors}>
-          {t.options.resetTo(presetLabel(editedPreset.id))}
-        </button>
-        <p class="hint-text">{t.options.mixedHint}</p>
-      </details>
+      <!-- The other presets and the editor: rarely changed after the first day. -->
+      <div class="colors-more">
+        <More label={t.options.moreColors} open={moreColorsInUse(theme, customColors)}>
+          <div class="themes" role="group" aria-label={t.options.moreColors}>
+            {#each THEME_PRESETS.filter((preset) => !isMainPreset(preset)) as preset (preset.id)}
+              {@render themeChoice(preset)}
+            {/each}
+          </div>
+          <details class="custom-colors">
+            <summary>{t.options.customizeColors(presetLabel(editedPreset.id))}</summary>
+            {#if theme === 'system'}
+              <p class="hint-text">
+                {systemDark
+                  ? t.options.systemIsDark(presetLabel(editedPreset.id))
+                  : t.options.systemIsLight(presetLabel(editedPreset.id))}
+              </p>
+            {/if}
+            <div class="color-grid">
+              {#each THEME_COLORS as color (color.key)}
+                <label>
+                  <input
+                    type="color"
+                    value={editedColors[color.key]}
+                    oninput={(event) => setColor(color.key, event.currentTarget.value)}
+                  />
+                  {colorLabel(color.key)}
+                  {#if editedColors[color.key] !== editedPreset.colors[color.key]}
+                    <span class="changed">{t.options.changed}</span>
+                  {/if}
+                </label>
+              {/each}
+            </div>
+            <button class="reset" disabled={!hasChanges(editedPreset)} onclick={resetColors}>
+              {t.options.resetTo(presetLabel(editedPreset.id))}
+            </button>
+            <p class="hint-text">{t.options.mixedHint}</p>
+          </details>
+        </More>
+      </div>
     </Section>
 
     <Section id="startup" title={t.options.startup}>
@@ -1076,6 +1094,16 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
     gap: 0.2rem 0.8rem;
+  }
+
+  /* The shown presets in pairs: light beside its high contrast, dark beside its own. */
+  fieldset .themes {
+    grid-template-columns: repeat(2, minmax(0, 15rem));
+  }
+
+  /* "Like the system" on a line of its own, above the pairs. */
+  fieldset .themes > .theme:first-child {
+    grid-column: 1 / -1;
   }
 
   .theme {

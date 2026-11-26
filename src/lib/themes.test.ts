@@ -4,6 +4,9 @@ import { setLocale } from '@/lib/i18n';
 import {
   activePreset,
   colorLabel,
+  isMainPreset,
+  MAIN_PRESETS,
+  moreColorsInUse,
   presetLabel,
   presetOf,
   resolveTheme,
@@ -75,5 +78,28 @@ describe('colour themes', () => {
     expect(toHex('#ABC')).toBe('#aabbcc');
     expect(toHex(' rgb(1, 2, 255) ')).toBe('#0102ff');
     expect(toHex('red')).toBeUndefined();
+  });
+
+  it('shows light and dark with their high contrast in pairs, folds the others', () => {
+    expect(MAIN_PRESETS.map((preset) => preset.id)).toEqual([
+      'light',
+      'contrast-light',
+      'dark',
+      'contrast-dark',
+    ]);
+    expect(THEME_PRESETS.filter((preset) => !isMainPreset(preset)).map((p) => p.id)).toEqual([
+      'sepia',
+      'slate',
+      'black',
+    ]);
+  });
+
+  it('opens "More colors" when the choice in effect is in it', () => {
+    expect(moreColorsInUse('system', {})).toBe(false);
+    expect(moreColorsInUse('contrast-dark', {})).toBe(false);
+    expect(moreColorsInUse('slate', {})).toBe(true);
+    expect(moreColorsInUse('light', { dark: { bg: '#000000' } })).toBe(true);
+    expect(moreColorsInUse('light', { dark: {} })).toBe(false);
+    expect(moreColorsInUse('gone', {})).toBe(false);
   });
 });
