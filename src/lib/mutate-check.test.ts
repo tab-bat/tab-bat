@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyMutation,
+  outcomeOf,
+  parseGuards,
+  parseRunReport,
+  summarize,
+  type Guard,
+} from './mutate-check';
+
+const guard: Guard = {
+  id: 'g',
+  what: 'w',
+  file: 'a.ts',
+  pattern: 'if (ok) keep();',
+  mutation: '',
+  tests: ['a.test.ts'],
+};
+
+describe('applyMutation', () => {
+  it('replaces the one place the pattern is', () => {
+    const result = applyMutation('x\n  if (ok) keep();\ny', guard);
+    expect(result).toEqual({ ok: true, source: 'x\n  \ny' });
+  });
+
+  it('refuses a pattern that is not there, or more than once', () => {
+    expect(applyMutation('nothing', guard)).toEqual({ ok: false, problem: 'not-found' });
+    expect(applyMutation('if (ok) keep(); if (ok) keep();', guard)).toEqual({
+      ok: false,
+      problem: 'ambiguous',
+    });
+  });
+
+  it('takes the replacement as text', () => {
+    const result = applyMutation('a b', { ...guard, pattern: 'a', mutation: '$& $1' });
+    expect(result).toEqual({ ok: true, source: '$& $1 b' });
+  });
+
+  it('finds a regular expression, once', () => {
+    const regex = { ...guard, pattern: 'n >= \\d+', regex: true, mutation: 'false' };
+    expect(applyMutation('if (n >= 10) {}', regex)).toEqual({ ok: true, source: 'if (false) {}' });
+    expect(applyMutation('n >= 1; n >= 2', regex)).toEqual({ ok: false, problem: 'ambiguous' });
+  });
+
+  it('says when the mutation changes nothing', () => {
+    const same = { ...guard, pattern: 'a', mutation: 'a' };
+    expect(applyMutation('a', same)).toEqual({ ok: false, problem: 'unchanged' });
+  });
+});
+
+describe('parseGuards', () => {
+  const entry = {
+    id: 'one',
+    what: 'w',
+    file: 'a.ts',
+    pattern: 'p',
+    mutation: 'm',
+    tests: ['a.test.ts'],
+  };
+
+  it('reads a list', () => {
+    expect(parseGuards(JSON.stringify([entry, { ...entry, id: 'two', regex: true }]))).toEqual([
+      entry,
+      { ...entry, id: 'two', regex: true },
+    ]);
+  });
+
+  it.each([
+    ['not JSON', '{', /not valid JSON/],
+    ['not a list', '{}', /must be a list/],
+    ['an entry that is no object', '[1]', /not an object/],
+    ['a missing field', JSON.stringify([{ ...entry, file: undefined }]), /"file" must be text/],
+    ['an empty id', JSON.stringify([{ ...entry, id: '' }]), /empty or used twice/],
+    ['an id twice', JSON.stringify([entry, entry]), /empty or used twice/],
+    ['an empty pattern', JSON.stringify([{ ...entry, pattern: '' }]), /pattern is empty/],
+    ['a mutation that is the pattern', JSON.stringify([{ ...entry, mutation: 'p' }]), /nothing/],
+    ['no tests', JSON.stringify([{ ...entry, tests: [] }]), /list of test files/],
+    ['tests that are no text', JSON.stringify([{ ...entry, tests: [1] }]), /list of test files/],
+    ['a regex flag of the wrong kind', JSON.stringify([{ ...entry, regex: 1 }]), /"regex"/],
+    [
+      'a bad regular expression',
+      JSON.stringify([{ ...entry, regex: true, pattern: '(' }]),
+      /not a regular expression/,
+    ],
+  ])('refuses %s', (_name, text, message) => {
+    expect(() => parseGuards(text)).toThrow(message);
+  });
+});
+
+describe('outcomeOf and summarize', () => {
+  const failed = (...failures: string[]) => ({ failures, brokenFiles: 0 });
+
+  it('a passing run means the mutation survived', () => {
+    expect(outcomeOf(0, failed())).toEqual({ outcome: 'survived' });
+    expect(outcomeOf(0, undefined)).toEqual({ outcome: 'survived' });
+  });
+
+  it('a test that failed a check caught it', () => {
+    expect(outcomeOf(1, failed('AssertionError: expected 1 to be 2'))).toEqual({
+      outcome: 'caught',
+    });
+    expect(
+      outcomeOf(1, failed('Error: Test timed out in 5000ms.', 'TypeError: x is not a function')),
+    ).toEqual({ outcome: 'caught' });
+  });
+
+  it('a run that only timed out, broke or wrote no report says nothing about the guard', () => {
+    expect(outcomeOf(1, failed('Error: Test timed out in 30000ms.'))).toEqual({
+      outcome: 'broken',
+      detail: 'tests only timed out, none failed a check',
+    });
+    expect(outcomeOf(1, failed('Hook timed out in 10000ms.')).outcome).toBe('broken');
+    expect(outcomeOf(1, { failures: [], brokenFiles: 1 })).toEqual({
+      outcome: 'broken',
+      detail: 'a test file could not be run, no test failed',
+    });
+    expect(outcomeOf(1, failed())).toEqual({
+      outcome: 'broken',
+      detail: 'the run failed, but no test did',
+    });
+    expect(outcomeOf(null, undefined)).toEqual({
+      outcome: 'broken',
+      detail: 'the test run ended without a report',
+    });
+  });
+
+  it('reads the failed tests and the files that did not run from the report of Vitest', () => {
+    const report = {
+      testResults: [
+        {
+          status: 'failed',
+          assertionResults: [
+            { status: 'passed', failureMessages: [] },
+            { status: 'failed', failureMessages: ['AssertionError: a', 'second'] },
+            { status: 'failed', failureMessages: [] },
+            { status: 'failed' },
+          ],
+        },
+        { status: 'failed', message: 'Cannot find module', assertionResults: [] },
+        { status: 'failed' },
+        { status: 'passed', assertionResults: [{ status: 'passed' }] },
+      ],
+    };
+    expect(parseRunReport(JSON.stringify(report))).toEqual({
+      failures: ['AssertionError: a', '', ''],
+      brokenFiles: 2,
+    });
+    expect(parseRunReport('')).toBeUndefined();
+    expect(parseRunReport('null')).toBeUndefined();
+    expect(parseRunReport('{"testResults": 1}')).toBeUndefined();
+  });
+
+  it('passes only when every guard was caught', () => {
+    expect(summarize([{ id: 'a', outcome: 'caught' }])).toEqual({
+      lines: ['caught   a', '1 of 1 caught.'],
+      failed: false,
+    });
+    const bad = summarize([
+      { id: 'a', outcome: 'caught' },
+      { id: 'b', outcome: 'survived' },
+      { id: 'c', outcome: 'broken', detail: 'not-found' },
+    ]);
+    expect(bad.failed).toBe(true);
+    expect(bad.lines).toEqual([
+      'caught   a',
+      'SURVIVED b',
+      'BROKEN   c (not-found)',
+      '1 of 3 caught, 2 not.',
+    ]);
+  });
+});

@@ -1,0 +1,224 @@
+<script lang="ts">
+  import { openOptions } from '@/lib/options-link';
+  import { t } from '@/lib/i18n';
+  import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from '@/lib/tree/sync';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
+  import type { NodeId, WindowNode } from '@/lib/tree/types';
+  import Icon from './Icon.svelte';
+  import VirtualTree from './VirtualTree.svelte';
+  import type { TreeClient } from './tree-client.svelte';
+
+  let {
+    client,
+    windowIds,
+    top = 0,
+  }: {
+    client: TreeClient;
+    windowIds: NodeId[];
+    /** The height of the bar above the tree: the heading stays just below it. */
+    top?: number;
+  } = $props();
+
+  /** While searching, the archive shows its matches without being opened. */
+  const searching = $derived(client.filter !== undefined);
+  const open = $derived(searching ? windowIds.length > 0 : client.archiveOpen);
+  /** With several lists, each archived window says which one it is in. */
+  function badgeOf(id: NodeId): string | undefined {
+    if (!client.showListHeads) return undefined;
+    const listId = client.nodes.get(id)?.listId ?? 'main';
+    const list = client.lists.find((l) => l.id === listId);
+    return list ? client.listLabel(list) : undefined;
+  }
+
+  /** Newest first. */
+  const sorted = $derived(
+    [...windowIds].sort(
+      (a, b) =>
+        ((client.nodes.get(b) as WindowNode | undefined)?.archivedAt ?? 0) -
+        ((client.nodes.get(a) as WindowNode | undefined)?.archivedAt ?? 0),
+    ),
+  );
+
+  /** Drawn as the list is: only the rows near the view are in the page. */
+  let list = $state<HTMLUListElement | undefined>();
+  const groups = $derived([{ ids: sorted }]);
+  const shown = (id: NodeId) => !client.searchHides(id);
+
+  /** Deletes every archived window, after asking; undo brings them back. */
+  async function clearArchive() {
+    const yes = await confirmAction({
+      title: t.dialogs.clearArchiveConfirm(windowIds.length),
+      text: t.dialogs.clearArchiveUndo,
+      action: t.dialogs.clearArchive,
+      danger: true,
+    });
+    if (!yes) return;
+    client.sendBatch(
+      t.dialogs.clearArchive,
+      windowIds.map((nodeId) => ({ type: 'delete', nodeId })),
+    );
+  }
+
+  /** What the archive keeps: set at each list; one text if they all agree. */
+  const keeps = $derived.by(() => {
+    const sizes = new Set(client.lists.map((list) => list.archiveSize ?? DEFAULT_ARCHIVE_SIZE));
+    if (sizes.size !== 1) return t.dialogs.archivePerList;
+    const [size] = sizes;
+    return size! < 0 || size === UNLIMITED_ARCHIVE
+      ? t.dialogs.archiveKeepsAll
+      : size === 0
+        ? t.dialogs.archiveOff
+        : t.dialogs.archiveKeepsLast(size!);
+  });
+</script>
+
+{#if !searching || windowIds.length > 0}
+  <section class="archive" style:--archive-top="{top}px">
+    <div class="header">
+      <button
+        type="button"
+        class="toggle"
+        class:collapsed={!open}
+        aria-expanded={open}
+        title={t.dialogs.archiveEmptyHint}
+        disabled={searching}
+        onclick={() => client.toggleArchive()}
+      >
+        <Icon name="chevron" />
+        {t.dialogs.archive}
+        <span class="count">{windowIds.length}</span>
+      </button>
+      {#if open && !searching}
+        <span class="size">
+          {keeps} ·
+          <button type="button" class="link" onclick={() => void openOptions('lists')}>
+            {t.dialogs.settings}
+          </button>
+        </span>
+      {/if}
+    </div>
+    {#if open}
+      {#if sorted.length === 0}
+        <p class="hint">{t.dialogs.archiveEmptyHint}</p>
+      {:else}
+        <ul class="tree" bind:this={list}>
+          {#if list}
+            <VirtualTree {client} {list} {groups} {shown} {badgeOf} />
+          {/if}
+        </ul>
+        {#if !searching}
+          <div class="footer">
+            <button type="button" class="clear" onclick={clearArchive}>
+              {t.dialogs.clearArchive}
+            </button>
+          </div>
+        {/if}
+      {/if}
+    {/if}
+  </section>
+{/if}
+
+<style>
+  .footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0.4rem 0;
+  }
+
+  .clear {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: var(--danger);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .clear:hover {
+    background: var(--row-hover);
+  }
+
+  /*
+   * Its own grey ground: scrolled past the heading, it is clear that this is the
+   * archive, not the list. The heading stays at the top while inside.
+   */
+  .archive {
+    margin: 0.5rem 0.25rem 1rem;
+    padding: 0 0.25rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+    background: var(--archive-bg);
+  }
+
+  .header {
+    position: sticky;
+    top: var(--archive-top, 0);
+    z-index: 1;
+    padding: 0.3rem 0 0.2rem;
+    background: var(--archive-bg);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.3rem;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .toggle:hover:not(:disabled) {
+    background: var(--row-hover);
+  }
+
+  .toggle :global(svg) {
+    transform: rotate(90deg);
+    transition: transform var(--motion);
+  }
+
+  .toggle.collapsed :global(svg) {
+    transform: none;
+  }
+
+  .count {
+    font-weight: normal;
+  }
+
+  .size {
+    color: var(--text-muted);
+    font-size: 0.85em;
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .tree {
+    margin: 0;
+    padding: 0.25rem 0 0;
+    /* Archived windows are a little quieter than saved ones. */
+    opacity: 0.8;
+  }
+
+  .hint {
+    margin: 0.4rem 0.3rem;
+    color: var(--text-muted);
+    font-size: 0.9em;
+  }
+</style>

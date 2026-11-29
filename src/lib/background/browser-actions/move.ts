@@ -1,0 +1,305 @@
+/**
+ * The browser actions that move entries: in the tree and the tab strip (the index rule is
+ * in move-index.ts), into a new window, between private and normal windows, and side by side
+ * in a split view.
+ */
+import { browser } from 'wxt/browser';
+import { errorForLog } from '../../diagnostics';
+import { t } from '../../i18n';
+import { placeForOpening, workAreas } from '../../screen';
+import { listOf } from '../../tree/lists';
+import { privateListsLeft } from '../../tree/private-list';
+import { windowOf } from '../../tree/rules';
+import type { DropPosition, MoveResult } from '../../tree/sync';
+import type { ListId, NodeId } from '../../tree/types';
+import { fitAfterAction } from '../attach';
+import { ignoreGone } from '../browser-io';
+import type { Undoable } from '../commit';
+import type { Background } from '../context';
+import type { ClosingActions } from './closing';
+import type { GroupActions } from './groups';
+import { moveIndex as indexToMoveTo, movesWithin } from './move-index';
+import type { OpeningActions } from './opening';
+
+type MoveTabs = Extract<MoveResult, { kind: 'move-tabs' }>;
+
+export function createMoveActions(
+  bg: Background,
+  {
+    applyGroups,
+    keepSplits,
+    resplitSoon,
+    restore,
+    openAllTabs,
+    createWindowAt,
+    openTabIdsOf,
+  }: Pick<GroupActions, 'applyGroups' | 'keepSplits' | 'resplitSoon'> &
+    Pick<OpeningActions, 'restore' | 'openAllTabs' | 'createWindowAt'> &
+    Pick<ClosingActions, 'openTabIdsOf'>,
+) {
+  const { state, commit, lists: listsCtl, log, notify, broadcast, read } = bg;
+
+  /** Moves tabs into a new window, opening a browser window if any of them are open. */
+  async function newWindow(nodeIds: string[]): Promise<Undoable | void> {
+    // Only entries of the first one's list: nothing crosses between lists here.
+    const lead = nodeIds.find((id) => state.sync.tree.get(id));
+    const list = lead === undefined ? undefined : listOf(state.sync.tree.map, lead);
+    const result = state.sync.newWindowWith(
+      nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list),
+    );
+    if (!result) return;
+    if (result.openTabIds.length === 0) return { label: t.background.moveToNewWindow };
+    const [first, ...rest] = result.openTabIds;
+    const created = await createWindowAt(undefined, { tabId: first });
+    if (created?.id === undefined) return;
+    state.sync.linkWindow(result.windowNodeId, created.id);
+    if (rest.length > 0) {
+      await ignoreGone(browser.tabs.move(rest, { windowId: created.id, index: -1 }));
+    }
+    await applyGroups(result.windowNodeId);
+  }
+
+  /**
+   * Whether entries would go between the private list and a normal one: the browser
+   * cannot move tabs between private and normal windows. Says so, and refuses.
+   */
+  function crossesPrivate(nodeIds: readonly NodeId[], to: ListId): boolean {
+    return nodeIds.some(
+      (id) =>
+        state.sync.tree.get(id) &&
+        listsCtl.privately(listOf(state.sync.tree.map, id)) !== listsCtl.privately(to),
+    );
+  }
+
+  /**
+   * Whether entries, moved or copied into the list `to`, would leave a private list (see
+   * `privateListsLeft`): then stored and synced without its key. Only with the user's yes,
+   * which the views ask for (`leave`); without it the move or copy does not happen.
+   */
+  function leavesPrivate(nodeIds: readonly NodeId[], to: ListId): boolean {
+    const from = nodeIds
+      .filter((id) => state.sync.tree.get(id))
+      .map((id) => listOf(state.sync.tree.map, id));
+    return privateListsLeft(listsCtl.lists, from, to).length > 0;
+  }
+
+  /**
+   * A move the user asked for in the tree, between a private list whose windows are normal
+   * windows and a normal list (nothing to reopen: the same kind of window): the user's own
+   * move, so the guard of the save lets it through. Moves between private and normal
+   * windows go through `moveAcross` instead.
+   */
+  function allowUserMove(nodeIds: readonly NodeId[], to: ListId): void {
+    const into = listsCtl.keptPrivate(to);
+    const crosses = nodeIds.some(
+      (id) =>
+        state.sync.tree.get(id) && listsCtl.keptPrivate(listOf(state.sync.tree.map, id)) !== into,
+    );
+    if (crosses) commit.allowCrossing('user-move');
+  }
+
+  /**
+   * Moves an entry between private and normal windows, after the user agreed: the
+   * browser cannot move tabs there, so what is open closes (saved), the entry moves, and it
+   * opens again in the other kind of window. Not an undo step: the tabs are other ones now.
+   */
+  async function moveAcross(nodeId: NodeId, doMove: () => unknown): Promise<void> {
+    const node = state.sync.tree.get(nodeId);
+    if (!node) return;
+    const openTabs = [node, ...state.sync.tree.descendantsOf(nodeId)].flatMap((n) =>
+      n.type === 'tab' && n.chromeTabId !== null ? [{ id: n.id, tabId: n.chromeTabId }] : [],
+    );
+    const windowId = node.type === 'window' ? node.chromeWindowId : null;
+    log('move-across', { node: nodeId, tabs: openTabs.length });
+    commit.allowCrossing('confirmed-move');
+    if (windowId !== null) {
+      state.sync.saveWindow(nodeId);
+      await ignoreGone(browser.windows.remove(windowId));
+    } else if (openTabs.length > 0) {
+      for (const tab of openTabs) state.sync.saveTab(tab.id);
+      await ignoreGone(browser.tabs.remove(openTabs.map((tab) => tab.tabId)));
+    }
+    await doMove();
+    if (windowId !== null) {
+      await restore(nodeId);
+      return;
+    }
+    // Tabs moved into an open window open there again; into a saved one they stay saved.
+    for (const tab of openTabs) {
+      if (state.sync.restorePlan(tab.id)?.kind === 'tab') await restore(tab.id);
+    }
+  }
+
+  /**
+   * Shows two tabs side by side: both open, next to each other in one window, then
+   * Chrome's split view. The second comes to the first.
+   */
+  async function splitTabs([firstId, secondId]: [NodeId, NodeId]): Promise<Undoable | void> {
+    if (!browser.tabs.createSplit) return;
+    for (const id of [firstId, secondId]) {
+      const node = state.sync.tree.get(id);
+      if (node?.type !== 'tab') return;
+      if (node.chromeTabId === null) await restore(id);
+    }
+    const first = state.sync.tree.get(firstId);
+    const second = state.sync.tree.get(secondId);
+    if (first?.type !== 'tab' || second?.type !== 'tab') return;
+    if (first.chromeTabId === null || second.chromeTabId === null) return;
+    const siblings = state.sync.tree.get(first.parentId ?? '')?.children ?? [];
+    const together =
+      siblings[siblings.indexOf(firstId) + 1] === secondId && first.children.length === 0;
+    if (!together) {
+      // Right after the first in the tab strip: next to it, or before its first child.
+      const [below] = first.children;
+      if (below === undefined) await move(secondId, firstId, 'after');
+      else if (below !== secondId) await move(secondId, below, 'before');
+    }
+    log('split', { tabs: 2 });
+    await browser.tabs
+      .createSplit([first.chromeTabId, second.chromeTabId])
+      .catch(() => notify(t.background.splitRefused));
+  }
+
+  /**
+   * Moves a node in the tree, or merges a window into another, and brings the browser in
+   * line. Only moves that stay inside the tree can be undone; moving tabs in the browser
+   * back is not attempted.
+   */
+  async function move(
+    nodeId: string,
+    targetId: string,
+    position: DropPosition,
+    alone = false,
+  ): Promise<Undoable | void> {
+    const merging = state.sync.tree.get(nodeId)?.type === 'window' && position === 'inside';
+    const sourceWindowId = windowOf(state.sync.tree.map, nodeId)?.id;
+    await keepSplits([nodeId]);
+    const result = state.sync.move(nodeId, targetId, position, {
+      alone,
+      keepOpen: state.moveIntoSaved !== 'close',
+    });
+    if (!result) return;
+    if (result.kind === 'none') {
+      return { label: merging ? t.background.mergeWindows : t.background.move };
+    }
+    if (result.kind === 'close-tabs') {
+      await ignoreGone(browser.tabs.remove(result.tabIds));
+      return;
+    }
+    if (result.kind === 'open-window') {
+      const source = sourceWindowId === undefined ? undefined : state.sync.tree.get(sourceWindowId);
+      if (
+        source?.type === 'window' &&
+        source.chromeWindowId !== null &&
+        openTabIdsOf(source.id).length === 0
+      ) {
+        state.movedAway.set(source.chromeWindowId, source.id);
+      }
+      const moved = result.tabIds.flatMap((tabId) => state.sync.nodeOfTab(tabId)?.id ?? []);
+      await openWindowWith(result.windowNodeId, result.tabIds);
+      if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
+      if (sourceWindowId !== undefined) await applyGroups(sourceWindowId);
+      // Undo: the window closes again, the tabs go back and open where they were.
+      return {
+        label: merging ? t.background.mergeWindows : t.background.move,
+        close: [result.windowNodeId],
+        reopen: moved,
+      };
+    }
+    const destinationId = merging ? targetId : windowOf(state.sync.tree.map, nodeId)?.id;
+    try {
+      if (result.sameWindow) await moveWithin(result);
+      else {
+        await browser.tabs.move(result.tabIds, {
+          windowId: result.windowId,
+          index: await moveIndex(result),
+        });
+      }
+    } catch (error) {
+      console.warn('Tab-Bat: could not move tabs', errorForLog(error));
+      notify(t.background.movingRefused);
+      // Let the tree follow the browser again.
+      for (const window of await read.allWindows()) state.sync.syncWindow(window);
+      return;
+    }
+    resplitSoon();
+    // Tabs moved into, out of or between groups.
+    if (destinationId !== undefined) await applyGroups(destinationId);
+    if (sourceWindowId !== undefined && sourceWindowId !== destinationId) {
+      await applyGroups(sourceWindowId);
+    }
+  }
+
+  /**
+   * Opens a saved window with open tabs moved into it, which stay open as they are (not
+   * loaded again); its other tabs stay closed.
+   */
+  async function openWindowWith(windowNodeId: NodeId, tabIds: number[]): Promise<void> {
+    const windowNode = state.sync.tree.get(windowNodeId);
+    const [first, ...rest] = tabIds;
+    if (windowNode?.type !== 'window' || first === undefined) return;
+    const areas = await workAreas();
+    const place = areas ? placeForOpening(windowNode, areas) : windowNode.bounds;
+    // ignore: refused: said below, and the tree reads the windows again.
+    const created = await createWindowAt(place, { tabId: first }).catch(() => undefined);
+    if (created?.id === undefined) {
+      notify(t.background.movingRefused);
+      for (const window of await read.allWindows()) state.sync.syncWindow(window);
+      return;
+    }
+    state.sync.linkWindow(windowNodeId, created.id);
+    log('open-window-with', { node: windowNodeId, tabs: tabIds.length });
+    broadcast({ type: 'window-opened', windowId: created.id });
+    fitAfterAction(created.id);
+    if (windowNode.state === 'maximized') {
+      await browser.windows.update(created.id, { state: 'maximized' });
+    }
+    if (rest.length > 0) {
+      await ignoreGone(browser.tabs.move(rest, { windowId: created.id, index: -1 }));
+    }
+    await applyGroups(windowNodeId);
+  }
+
+  /**
+   * Moves tabs within their window one by one (see `movesWithin`): several at once mix up
+   * when they go to the right.
+   */
+  async function moveWithin(result: MoveTabs): Promise<void> {
+    const strip = (await browser.tabs.query({ windowId: result.windowId })).map((tab) => tab.id!);
+    const index = await moveIndex(result);
+    for (const move of movesWithin(strip, result.tabIds, index)) {
+      state.following.add(move.id);
+      setTimeout(() => state.following.delete(move.id), 2000);
+      await browser.tabs.move(move.id, { index: move.index });
+    }
+  }
+
+  /** The index for `tabs.move` (see `moveIndex` in move-index.ts), read from the browser. */
+  async function moveIndex(result: MoveTabs): Promise<number> {
+    // ignore: the tab is gone: the next neighbour counts.
+    const indexOf = async (tabId: number | undefined) =>
+      tabId === undefined
+        ? undefined
+        : (await browser.tabs.get(tabId).catch(() => undefined))?.index;
+    const next = await indexOf(result.nextTabId);
+    const previous = await indexOf(result.previousTabId);
+    const moved =
+      result.sameWindow && (next !== undefined || previous !== undefined)
+        ? await Promise.all(result.tabIds.map(indexOf))
+        : [];
+    return indexToMoveTo({ next, previous, sameWindow: result.sameWindow, moved });
+  }
+
+  return {
+    newWindow,
+    crossesPrivate,
+    leavesPrivate,
+    allowUserMove,
+    moveAcross,
+    splitTabs,
+    move,
+    openWindowWith,
+    moveWithin,
+    moveIndex,
+  };
+}

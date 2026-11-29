@@ -1,0 +1,227 @@
+/**
+ * The browser actions that bring entries in from outside: a backup file (its private lists
+ * opened in open-private-lists.ts, its notice made in import-notice.ts), and tabs of another
+ * computer or of a list read only here.
+ */
+import { browser } from 'wxt/browser';
+import {
+  createBackup,
+  importBackup,
+  soundBackup,
+  type BackupData,
+  type ImportResult,
+} from '../../backup';
+import { errorForLog } from '../../diagnostics';
+import { t } from '../../i18n';
+import { openPrivateLists as openLists } from '../../lists/open-private-lists';
+import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
+import { codeFromBytes, exportRaw } from '../../sync/format';
+import { loadListKey } from '../../sync/keystore';
+import { openableUrl } from '../../tree/openable';
+import { remoteCopy } from '../../tree/remote-copy';
+import { isListId, ROOT_ID, type ListId } from '../../tree/types';
+import { canOpenPrivately } from '../browser-io';
+import type { Undoable } from '../commit';
+import type { Background } from '../context';
+import type { ImportTarget } from '../lists-controller';
+import type { ClosingActions } from './closing';
+import { importNotice } from './import-notice';
+import type { OpeningActions } from './opening';
+
+export function createImportActions(
+  bg: Background,
+  {
+    clearAll,
+    createWindowAt,
+    tellStaySaved,
+  }: Pick<ClosingActions, 'clearAll'> & Pick<OpeningActions, 'createWindowAt' | 'tellStaySaved'>,
+) {
+  const { state, lists: listsCtl, log, notify } = bg;
+
+  /**
+   * Whether a tree shown read only is a private list (also one that only private windows
+   * open): `list:<id>` for the lists read only here.
+   */
+  function privateRemote(machineId: string): boolean {
+    const listId = /^list:(.+)$/.exec(machineId)?.[1];
+    return isListId(listId) && listsCtl.keptPrivate(listId);
+  }
+
+  /**
+   * Opens tabs of another computer or of a list read only here: as a new window, or each
+   * as a tab in the current window. Those of a private list open only in a new private
+   * window, and only web pages: in a normal window, the tabs would become entries of a
+   * normal list. Addresses Tab-Bat does not open by itself open as the placeholder page.
+   */
+  async function openFromRemote(
+    machineId: string,
+    tabs: readonly { url: string; title: string }[],
+    asWindow: boolean,
+  ): Promise<void> {
+    if (tabs.length === 0) return;
+    if (privateRemote(machineId)) {
+      const urls = [...new Set(tabs.map((tab) => tab.url).filter((url) => canOpenPrivately(url)))];
+      if (urls.length === 0) return notify(t.background.privateNothing);
+      try {
+        await createWindowAt(undefined, { incognito: true, url: urls });
+      } catch (error) {
+        console.warn('Tab-Bat: private window refused', errorForLog(error));
+        return notify(t.background.privateNotAllowed);
+      }
+      const left = tabs.filter((tab) => !canOpenPrivately(tab.url)).map((tab) => tab.title);
+      return tellStaySaved(left);
+    }
+    const safe = (url: string) =>
+      openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, notOpenedReason(url));
+    if (asWindow) {
+      await browser.windows
+        .create({ url: tabs.map((tab) => safe(tab.url)), focused: true })
+        // ignore: refused: nothing opens; the tree is not changed.
+        .catch(() => undefined);
+      return;
+    }
+    for (const tab of tabs) {
+      // ignore: refused: this one does not open; the tree is not changed.
+      await browser.tabs.create({ url: safe(tab.url) }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Copies windows (or tabs) of another computer's tree into this one, as saved entries
+   * after the existing ones. Nothing of them is linked to windows open here.
+   */
+  function copyFromRemote(machineId: string, nodeIds: string[]): Undoable | void {
+    const remote = bg.allRemotes().find((r) => r.machine.id === machineId);
+    if (!remote) return;
+    // What is in a private list never goes into another one by a copy.
+    if (privateRemote(machineId)) return notify(t.background.remoteCopyPrivate);
+    const nodes = remoteCopy(remote.nodes, nodeIds, remote.machine.name, Date.now());
+    try {
+      const added = importBackup(state.sync.tree, soundBackup(createBackup(nodes)));
+      return { label: t.background.remoteCopied(remote.machine.name, added.windows, added.tabs) };
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /**
+   * Adds the windows of a backup (or replaces everything with them) and says what was
+   * added. Imported windows with the same tabs as open ones take those over, so that nothing
+   * is doubled. Gives whether anything was imported: false when it failed and nothing changed.
+   */
+  async function addFromBackup(
+    load: () => BackupData | Promise<BackupData>,
+    target?: ListId | 'keep',
+    codes: string[] = [],
+    {
+      replace = false,
+      listKeys = {},
+    }: { replace?: boolean; listKeys?: Record<string, string> } = {},
+  ): Promise<boolean> {
+    let added: ImportResult;
+    let into: ImportTarget;
+    let locked: number;
+    let keptSaved: number;
+    let repaired: number;
+    /** Everything was cleared for the import, which has not gone through yet. */
+    let cleared = false;
+    try {
+      const sealed = await openPrivateLists(await load(), codes, listKeys);
+      locked = sealed.locked;
+      // Made sound, also what was sealed and what came from the store.
+      const data = soundBackup(sealed.data);
+      repaired = data.repaired ?? 0;
+      if (replace) {
+        // Everything goes only for a file that can take its place, whole.
+        if (locked > 0) throw new Error(t.background.replaceLocked);
+        const top = data.nodes.find((node) => node.id === ROOT_ID)?.children.length ?? 0;
+        if (top === 0) throw new Error(t.background.replaceEmpty);
+      }
+      // Before anything is deleted: this writes keys and lists and can fail.
+      into = await listsCtl.importTarget(data, target, sealed.keys);
+      if (replace) {
+        await clearAll();
+        cleared = true;
+      }
+      added = importBackup(state.sync.tree, data, undefined, into);
+      // More archived windows than an archive keeps: the rest as saved windows, not left for
+      // the next closed window to delete without a backup.
+      keptSaved = state.sync.keepArchiveSurplus(added.windowIds);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!cleared) {
+        notify(reason);
+        return false;
+      }
+      // Cleared, and then it failed: everything back as it was, in the same task, so that
+      // the tree is never saved empty. What this task changed is all the clear's and the
+      // import's (each task's changes are saved before the next one runs).
+      log('replace-undone', { message: error instanceof Error ? error.name : 'error' });
+      const changed = state.sync.tree.pendingChanges();
+      state.sync.undo(changed.previous, changed.lists);
+      notify(t.background.replaceFailed(reason));
+      return false;
+    }
+    const linked = await linkOpenWindows(added.windowIds, added.wasOpen);
+    // Lists made for it: a fresh install's own empty first list may give its place to one.
+    await listsCtl.giveFirstListPlace(into.made);
+    notify(importNotice(added, { linked, locked, keptSaved, repaired }));
+    return true;
+  }
+
+  /**
+   * Opens the private lists sealed in a backup (see `openPrivateLists` in
+   * open-private-lists.ts) with the codes given or the keys on this device.
+   */
+  function openPrivateLists(
+    data: BackupData,
+    codes: string[],
+    listKeys: Record<string, string> = {},
+  ) {
+    return openLists(data, codes, listKeys, loadListKey);
+  }
+
+  /**
+   * The private lists of an import file opened for choosing its windows: the opened file,
+   * how many stayed locked, and each opened list's key as a code, which the import then
+   * gives back so the list keeps it (a list taken along by passphrase keeps the new one).
+   */
+  async function unsealForImport(
+    data: BackupData,
+    codes: string[],
+  ): Promise<{ data: BackupData; locked: number; listKeys: Record<string, string> }> {
+    const opened = await openPrivateLists(data, codes);
+    const listKeys: Record<string, string> = {};
+    for (const [listId, key] of opened.keys) {
+      const raw = await exportRaw(key);
+      if (raw) listKeys[listId] = codeFromBytes(raw);
+    }
+    return { data: opened.data, locked: opened.locked, listKeys };
+  }
+
+  /**
+   * Lets saved windows take over open windows with the same tabs (see
+   * `TreeSync.adoptOpenWindows`), then brings order and links in line with the browser.
+   */
+  async function linkOpenWindows(
+    candidateIds: string[],
+    preferred: ReadonlySet<string> = new Set(),
+    { loose = false }: { loose?: boolean } = {},
+  ): Promise<number> {
+    const linked = state.sync.adoptOpenWindows(candidateIds, preferred, { loose });
+    // Reported by the caller; not a step of its own.
+    state.sync.takeAdopted();
+    log('link-open-windows', { candidates: candidateIds.length, linked, links: bg.windowLinks() });
+    if (linked > 0) state.sync.reconcile(await bg.read.allWindows());
+    return linked;
+  }
+
+  return {
+    openFromRemote,
+    copyFromRemote,
+    addFromBackup,
+    openPrivateLists,
+    unsealForImport,
+    linkOpenWindows,
+  };
+}

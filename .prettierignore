@@ -1,0 +1,10 @@
+.output/
+.wxt/
+coverage/
+package-lock.json
+tickets/
+.browsers/
+.chrome-profile/
+.chrome-profile-real/
+.firefox-profile/
+local/

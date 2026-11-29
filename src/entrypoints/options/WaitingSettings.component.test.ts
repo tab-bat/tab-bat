@@ -1,0 +1,108 @@
+/**
+ * The section "Settings from another device wait for you": the same preview and marks as a
+ * settings file, and what "Take over" and "Keep mine" ask the background, per change or all.
+ */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { settingsRefused, settingsWaiting } from '@/lib/settings';
+import { settingsTimes } from '@/lib/background/settings-sync';
+import WaitingSettings from './WaitingSettings.svelte';
+
+const AT = Date.UTC(2026, 5, 1, 12);
+
+let asked: unknown[] = [];
+
+beforeEach(async () => {
+  fakeBrowser.reset();
+  location.hash = '';
+  asked = [];
+  vi.spyOn(browser.runtime, 'sendMessage').mockImplementation((message: unknown) => {
+    asked.push(message);
+    // As the background: all that was picked was done.
+    return Promise.resolve({ ok: true, value: (message as { picks: unknown[] }).picks.length });
+  });
+  await fakeBrowser.storage.local.set({ privateClose: 'ask', backupsKept: 20 });
+  await settingsWaiting.setValue({
+    privateClose: { v: 'discard', t: AT, from: 'Laptop' },
+    backupsKept: { v: 3, t: AT - 1000 },
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('settings from another device that wait', () => {
+  it('shows each change with its mark, device and buttons', async () => {
+    render(WaitingSettings);
+    await screen.findByRole('heading', { name: /Settings from another device wait for you/ });
+    expect(screen.getByText('no question any more before this')).toBeTruthy();
+    expect(screen.getByText('smaller: what is beyond it is deleted')).toBeTruthy();
+    expect(screen.getByText(/changed on Laptop/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Take over privateClose' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Take over all' })).toBeTruthy();
+  });
+
+  it('“Take over” asks the background for that change, with the time it showed', async () => {
+    render(WaitingSettings);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Take over privateClose' }));
+    await screen.findByText('Taken over.');
+    expect(asked).toEqual([{ type: 'settings-take', picks: [{ key: 'privateClose', t: AT }] }]);
+  });
+
+  it('“Keep all of mine” asks for every change shown', async () => {
+    render(WaitingSettings);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Keep all of mine' }));
+    await screen.findByText(/2 settings kept/);
+    expect(asked).toEqual([
+      {
+        type: 'settings-keep',
+        picks: [
+          { key: 'backupsKept', t: AT - 1000 },
+          { key: 'privateClose', t: AT },
+        ],
+      },
+    ]);
+  });
+
+  it('says what the background did: nothing taken over is not “Taken over.”', async () => {
+    vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(() =>
+      Promise.resolve({ ok: true, value: 0 }),
+    );
+    render(WaitingSettings);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Take over privateClose' }));
+    await screen.findByText(/Nothing taken over/);
+    expect(screen.queryByText('Taken over.')).toBeNull();
+  });
+
+  it('nothing kept says so too', async () => {
+    vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(() =>
+      Promise.resolve({ ok: true, value: 0 }),
+    );
+    render(WaitingSettings);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Keep mine for backupsKept' }));
+    await screen.findByText(/Nothing kept/);
+  });
+
+  it('a background that does not answer says so', async () => {
+    vi.spyOn(browser.runtime, 'sendMessage').mockResolvedValue(undefined);
+    render(WaitingSettings);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Keep mine for backupsKept' }));
+    await screen.findByText(/does not answer/);
+  });
+
+  it('what is refused, changed here since or in effect already is not shown', async () => {
+    await settingsRefused.setValue({ privateClose: AT });
+    await settingsTimes.setValue({ backupsKept: AT });
+    render(WaitingSettings);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByRole('heading')).toBeNull();
+  });
+
+  it('goes when nothing waits any more', async () => {
+    render(WaitingSettings);
+    await screen.findByRole('heading', { name: /wait for you/ });
+    await settingsWaiting.setValue({});
+    await vi.waitFor(() => expect(screen.queryByRole('heading')).toBeNull());
+  });
+});

@@ -1,0 +1,41 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { t } from './index';
+import { LOCALES, setLocale, type Locale } from './locale';
+
+/**
+ * Texts that quote a button, menu entry or setting by its name: the name in quotes must be
+ * the label as it is, in every language, so that the user finds what the text points to.
+ */
+const QUOTES: [string, () => string, () => string][] = [
+  ['the private move setting', () => t.options.privateMoveAskHint, () => t.dialogs.acrossNoAsk],
+  ['the private leave setting', () => t.options.privateLeaveAskHint, () => t.dialogs.acrossNoAsk],
+  ['the import help', () => t.help.importText, () => t.dialogs.import],
+  ['the import help', () => t.help.importText, () => t.dialogs.linkOpenWindows],
+  ['the bookmarks help', () => t.help.bookmarksText, () => t.dialogs.import],
+  ['the close-all help', () => t.help.closeAllText, () => t.tree.closeAll],
+  ['the close-all help', () => t.help.closeAllText, () => t.tree.closeAllQuit],
+  ['the search help', () => t.help.searchWordsText, () => t.options.searchWords],
+  ['the search help', () => t.help.searchPageTextText, () => t.options.searchPageText],
+  ['the quick list help', () => t.help.quickListIconText, () => t.options.quickListPopup],
+  ['the private windows help', () => t.help.privateKeepText, () => t.options.privateAsk],
+  ['the clean-up hint', () => t.dialogs.cleanupHint, () => t.dialogs.cleanupKeep(0)],
+  ['the paused clean-up', () => t.dialogs.cleanupAwaySaid, () => t.dialogs.cleanupBack],
+];
+
+/** The opening and closing quotes of each language. */
+const MARKS: Record<Locale, [string, string]> = { en: ['“', '”'], de: ['„', '“'] };
+
+/** A label as quoted: a count in brackets at its end is left out (“Keep”, not “Keep (0)”). */
+const quoted = (label: string, [open, close]: [string, string]) =>
+  `${open}${label.replace(/ \(\d+\)$/, '')}${close}`;
+
+afterEach(() => setLocale('en'));
+
+describe.each(LOCALES)('quoted labels (%s)', (language) => {
+  for (const [where, text, label] of QUOTES) {
+    it(`${where} quotes the label as it is`, () => {
+      setLocale(language);
+      expect(text()).toContain(quoted(label(), MARKS[language]));
+    });
+  }
+});

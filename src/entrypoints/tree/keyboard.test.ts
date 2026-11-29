@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import { TestTree } from '@/lib/tree/test-tree';
+import type { FromViewMessage } from '@/lib/messages';
+import type { NodeId } from '@/lib/tree/types';
+import { handleTreeKey, ownsKey, ownsPaste, routeKey } from './keyboard';
+import type { TreeClient } from './tree-client.svelte';
+
+/**
+ * w1 (saved): a, b (c below b)
+ * w2 (open): d (open)
+ */
+function sample() {
+  const tree = new TestTree();
+  tree.window('w1');
+  tree.tab('a', 'w1');
+  tree.tab('b', 'w1');
+  tree.tab('c', 'b');
+  tree.window('w2', { chromeWindowId: 1 });
+  tree.tab('d', 'w2', { chromeTabId: 1 });
+  return tree.nodes;
+}
+
+/** A tree view that records what the keys ask of it. */
+function stubClient({ focus, selected = [] }: { focus?: NodeId; selected?: NodeId[] } = {}) {
+  const nodes = sample();
+  const calls: unknown[][] = [];
+  const sent: FromViewMessage[] = [];
+  const record =
+    (name: string, result?: unknown) =>
+    (...args: unknown[]) => {
+      calls.push([name, ...args]);
+      return result;
+    };
+  const selection = new Set(selected);
+  const pick = (id: NodeId) => (selection.has(id) && selection.size > 1 ? [...selection] : [id]);
+  const client = {
+    nodes,
+    order: ['w1', 'a', 'b', 'c', 'w2', 'd'],
+    focusId: focus,
+    anchorId: undefined as NodeId | undefined,
+    selection,
+    showFocus: true,
+    filter: undefined,
+    moveIds: [],
+    favoriteResult: true,
+    sectionWindows: () => [],
+    targetsFor: pick,
+    selectedFor: pick,
+    select(id: NodeId) {
+      selection.clear();
+      selection.add(id);
+    },
+    focusRow(id: NodeId) {
+      client.focusId = id;
+    },
+    send: (message: FromViewMessage) => sent.push(message),
+    open: record('open'),
+    openMany: record('openMany'),
+    moveMany: record('moveMany'),
+    // The keys that destroy: what they ask for is recorded, nothing is done.
+    saveAndClose: record('saveAndClose'),
+    closeOrDelete: record('closeOrDelete'),
+    delete: record('delete'),
+    clearSelection: () => selection.clear(),
+    isOpen: (node: { type: string; chromeTabId?: unknown; chromeWindowId?: unknown }) =>
+      (node.chromeTabId ?? node.chromeWindowId ?? null) !== null,
+    toggleFavorite: (ids: NodeId[]) => {
+      calls.push(['toggleFavorite', ids]);
+      return client.favoriteResult;
+    },
+  };
+  return { client, calls, sent, nodes };
+}
+
+const press = (key: string, more: Partial<KeyboardEvent> = {}) =>
+  ({
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...more,
+  }) as KeyboardEvent;
+
+const context = { openHelp: () => undefined, focusSearch: () => undefined };
+const handle = (stub: ReturnType<typeof stubClient>, event: KeyboardEvent) =>
+  handleTreeKey(stub.client as unknown as TreeClient, event, context);
+
+describe('handleTreeKey', () => {
+  it('Enter opens the focused row, or the selected ones', () => {
+    const one = stubClient({ focus: 'a' });
+    expect(handle(one, press('Enter'))).toBe(true);
+    expect(one.calls).toEqual([['open', 'a']]);
+    const many = stubClient({ focus: 'a', selected: ['a', 'd'] });
+    expect(handle(many, press('Enter'))).toBe(true);
+    expect(many.calls).toEqual([['openMany', ['a', 'd']]]);
+  });
+
+  it('Tab puts a row into the one above it, if it can go there', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('Tab'))).toBe(true);
+    expect(stub.calls).toEqual([['moveMany', ['b'], 'a', 'inside']]);
+  });
+
+  it('Tab leaves the tree when nothing can move', () => {
+    // The first tab of a window has no row above it in the window.
+    const first = stubClient({ focus: 'a' });
+    expect(handle(first, press('Tab'))).toBe(false);
+    expect(first.calls).toEqual([]);
+    // A window never goes into another one this way.
+    const window = stubClient({ focus: 'w2' });
+    expect(handle(window, press('Tab'))).toBe(false);
+    expect(window.calls).toEqual([]);
+  });
+
+  it('Shift+Tab takes a row out of its parent, but never out of a window', () => {
+    const nested = stubClient({ focus: 'c' });
+    expect(handle(nested, press('Tab', { shiftKey: true }))).toBe(true);
+    expect(nested.calls).toEqual([['moveMany', ['c'], 'b', 'after']]);
+    const top = stubClient({ focus: 'a' });
+    expect(handle(top, press('Tab', { shiftKey: true }))).toBe(false);
+  });
+
+  it('F marks favourites, and is not used when nothing can be one', () => {
+    const stub = stubClient({ focus: 'w1' });
+    expect(handle(stub, press('f'))).toBe(true);
+    expect(stub.calls).toEqual([['toggleFavorite', ['w1']]]);
+    stub.client.favoriteResult = false;
+    expect(handle(stub, press('F'))).toBe(false);
+  });
+
+  it('the arrows move the focus and the selection with it', () => {
+    const stub = stubClient({ focus: 'a' });
+    expect(handle(stub, press('ArrowDown'))).toBe(true);
+    expect(stub.client.focusId).toBe('b');
+    expect([...stub.client.selection]).toEqual(['b']);
+    handle(stub, press('ArrowUp'));
+    handle(stub, press('ArrowUp'));
+    expect(stub.client.focusId).toBe('w1');
+    // At the top it stays there.
+    handle(stub, press('ArrowUp'));
+    expect(stub.client.focusId).toBe('w1');
+  });
+
+  it('without a focus, the arrows start at the first or last row', () => {
+    const down = stubClient();
+    handle(down, press('ArrowDown'));
+    expect(down.client.focusId).toBe('w1');
+    const up = stubClient();
+    handle(up, press('ArrowUp'));
+    expect(up.client.focusId).toBe('d');
+  });
+
+  it('the left arrow folds an open branch, then goes to the parent', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('ArrowLeft'))).toBe(true);
+    expect(stub.sent).toEqual([{ type: 'set-collapsed', nodeId: 'b', collapsed: true }]);
+    const leaf = stubClient({ focus: 'c' });
+    handle(leaf, press('ArrowLeft'));
+    expect(leaf.client.focusId).toBe('b');
+  });
+});
+
+describe('the keys that close and delete (not on a Mac)', () => {
+  it('Backspace closes open entries and keeps them saved, it never deletes', () => {
+    const open = stubClient({ focus: 'd' });
+    expect(handle(open, press('Backspace'))).toBe(true);
+    expect(open.calls).toEqual([['saveAndClose', ['d']]]);
+    // Of a selection only the open ones; the saved ones are left alone.
+    const mixed = stubClient({ focus: 'a', selected: ['a', 'd'] });
+    expect(handle(mixed, press('Backspace'))).toBe(true);
+    expect(mixed.calls).toEqual([['saveAndClose', ['d']]]);
+  });
+
+  it('Backspace on a saved entry does nothing at all', () => {
+    const saved = stubClient({ focus: 'a' });
+    expect(handle(saved, press('Backspace'))).toBe(false);
+    expect(saved.calls).toEqual([]);
+    expect(saved.client.focusId).toBe('a');
+    // Also with Shift: Backspace is never the key that deletes.
+    expect(handle(saved, press('Backspace', { shiftKey: true }))).toBe(false);
+    expect(saved.calls).toEqual([]);
+  });
+
+  it('Delete takes each selected entry and keeps what is below it', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('Delete'))).toBe(true);
+    expect(stub.calls).toEqual([['closeOrDelete', ['b']]]);
+    // The focus moves on to the next row that stays.
+    expect(stub.client.focusId).toBe('c');
+  });
+
+  it('Shift+Delete takes the entries below along', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('Delete', { shiftKey: true }))).toBe(true);
+    expect(stub.calls).toEqual([['delete', ['b'], { withChildren: true }]]);
+  });
+
+  it('Delete of the last row puts the focus on the row before', () => {
+    const stub = stubClient({ focus: 'd' });
+    expect(handle(stub, press('Delete'))).toBe(true);
+    expect(stub.calls).toEqual([['closeOrDelete', ['d']]]);
+    expect(stub.client.focusId).toBe('w2');
+  });
+
+  it('Delete without a focus and without a selection does nothing', () => {
+    const stub = stubClient();
+    expect(handle(stub, press('Delete'))).toBe(false);
+    expect(stub.calls).toEqual([]);
+  });
+});
+
+describe('which keys the tree takes', () => {
+  /** An element inside the given kinds (`button`, `input`, `[role="menu"]`, …). */
+  const inside = (...kinds: string[]) => ({
+    closest: (selector: string) =>
+      selector.split(', ').some((kind) => kinds.includes(kind)) ? {} : null,
+  });
+  const row = inside('div');
+  const free = { quickListOpen: false, dialogOpen: false, contextMenuOpen: false };
+  const key = (k: string, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean } = {}) => ({
+    key: k,
+    ctrlKey: mods.ctrl ?? false,
+    metaKey: mods.meta ?? false,
+    shiftKey: mods.shift ?? false,
+    isComposing: false,
+    keyCode: 0,
+  });
+
+  it('text fields, dialogs and the context menu keep their keys', () => {
+    expect(ownsKey(inside('input'), free)).toBe(true);
+    expect(ownsKey(inside('textarea'), free)).toBe(true);
+    expect(ownsKey(row, { ...free, dialogOpen: true })).toBe(true);
+    expect(ownsKey(row, { ...free, contextMenuOpen: true })).toBe(true);
+    expect(ownsKey(row, free)).toBe(false);
+    expect(ownsKey(null, free)).toBe(false);
+  });
+
+  it('a button, choice, link or menu with the focus gets Enter and Tab, not the tree', () => {
+    for (const kind of ['button', 'select', 'a', 'summary', '[role="menu"]']) {
+      expect(routeKey(key('Enter'), inside(kind), free)).toBe('none');
+      expect(routeKey(key('Tab'), inside(kind), free)).toBe('none');
+    }
+    expect(routeKey(key('Enter'), row, free)).toBe('tree');
+    expect(routeKey(key('Delete'), null, free)).toBe('tree');
+  });
+
+  it('undo and redo also on a button, but not while typing or in a dialog', () => {
+    expect(routeKey(key('z', { ctrl: true }), inside('button'), free)).toBe('undo');
+    expect(routeKey(key('Z', { meta: true }), row, free)).toBe('undo');
+    expect(routeKey(key('y', { ctrl: true }), row, free)).toBe('redo');
+    expect(routeKey(key('Z', { ctrl: true, shift: true }), row, free)).toBe('redo');
+    expect(routeKey(key('z', { ctrl: true }), inside('input'), free)).toBe('none');
+    expect(routeKey(key('y', { ctrl: true }), row, { ...free, dialogOpen: true })).toBe('none');
+    // Without Ctrl, z and y are the tree's.
+    expect(routeKey(key('z'), row, free)).toBe('tree');
+  });
+
+  it('Ctrl+F goes to the search from anywhere, unless the quick list is open', () => {
+    expect(routeKey(key('f', { ctrl: true }), inside('input'), free)).toBe('search');
+    expect(routeKey(key('F', { meta: true }), row, { ...free, dialogOpen: true })).toBe('search');
+    const quickList = { ...free, quickListOpen: true };
+    expect(routeKey(key('f', { ctrl: true }), row, quickList)).toBe('none');
+    expect(routeKey(key('Enter'), row, quickList)).toBe('none');
+  });
+
+  it('a key of an input method composing a word goes nowhere, Ctrl+F included', () => {
+    expect(routeKey({ ...key('Enter'), isComposing: true }, row, free)).toBe('none');
+    expect(routeKey({ ...key('Escape'), isComposing: true }, null, free)).toBe('none');
+    expect(routeKey({ ...key('f', { ctrl: true }), isComposing: true }, row, free)).toBe('none');
+    // The key that ends a composition where it is reported after it.
+    expect(routeKey({ ...key('Enter'), keyCode: 229 }, row, free)).toBe('none');
+    expect(routeKey({ ...key('Enter'), keyCode: 13 }, row, free)).toBe('tree');
+  });
+
+  it('Ctrl+V belongs to a text field or a dialog, else to the list', () => {
+    expect(ownsPaste(inside('input'), false)).toBe(true);
+    expect(ownsPaste(row, true)).toBe(true);
+    expect(ownsPaste(row, false)).toBe(false);
+    expect(ownsPaste(null, false)).toBe(false);
+    // A button with the focus does not keep it: the list pastes below its row.
+    expect(ownsPaste(inside('button'), false)).toBe(false);
+  });
+});

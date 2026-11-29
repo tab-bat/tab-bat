@@ -1,0 +1,23 @@
+node_modules/
+# The server's access token (server/.env.example shows how).
+.env
+# The server's database when run locally.
+server/data/
+.output/
+.wxt/
+# Reports of npm run coverage.
+coverage/
+web-ext.config.ts
+*.log
+.browsers/
+.chrome-profile/
+.chrome-profile-real/
+.firefox-profile/
+# Local things that never go into the repository: sample and export files, the build for
+# the everyday Chrome. See local/README.md.
+/local/*
+!/local/README.md
+# Private planning from before the repository went to GitHub, kept locally.
+/tickets/
+# Local settings and worktrees of Claude Code.
+/.claude/

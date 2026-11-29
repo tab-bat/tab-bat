@@ -1,0 +1,293 @@
+/**
+ * What the background does with the browser's events about windows and tabs (out of
+ * the tracker, which only wires them): each becomes a task in the queue, and a note in the
+ * diagnostic log, except for private windows: those are in the private list and never
+ * in the log, nor read for the page search.
+ */
+import { browser, type Browser } from 'wxt/browser';
+import { t } from '../i18n';
+import { ROOT_ID, type WindowNode } from '../tree/types';
+import { toBrowserTab } from './browser-read';
+import type { createBrowserActions } from './browser-actions';
+import type { Background } from './context';
+import type { createPrivateWindowsController } from './private-windows-controller';
+
+export interface BrowserEventDeps {
+  actions: ReturnType<typeof createBrowserActions>;
+  privateWindows: ReturnType<typeof createPrivateWindowsController>;
+  /** Reads a page's text for the search, if switched on; never for private tabs. */
+  readPageText: (tabId: number, url: string | undefined) => Promise<void>;
+  /** The id of Tab-Bat's own window, if open. */
+  treeWindowId: () => Promise<number | null>;
+  /** Firefox has no `windows.onBoundsChanged`: there a window's place is read on leaving it. */
+  hasBoundsEvent: boolean;
+  /** The browser's "no window" in `onFocusChanged`. */
+  noWindow: number;
+}
+
+/** The browser's tab as far as the events need it. */
+type Tab = Browser.tabs.Tab;
+
+export function createBrowserEvents(
+  bg: Background,
+  {
+    actions,
+    privateWindows,
+    readPageText,
+    treeWindowId,
+    hasBoundsEvent,
+    noWindow,
+  }: BrowserEventDeps,
+) {
+  const { state, commit, log } = bg;
+  const enqueue = commit.enqueue.bind(commit);
+  const { isPrivate, whenKnown } = privateWindows;
+  /**
+   * Notes an event of a browser window in the log, unless the window is private. Asked once
+   * the private windows from before the background slept are known: an event that wakes it
+   * comes first.
+   */
+  const logUnlessPrivate = (windowId: number, kind: string, data: Record<string, unknown>) =>
+    whenKnown(() => {
+      if (!isPrivate(windowId)) log(kind, data);
+    });
+
+  function tabCreated(tab: Tab): void {
+    // Private tabs: in the private list, never in the diagnostic log.
+    if (tab.incognito) privateWindows.tabSeen(tab);
+    else
+      log('tab-created', {
+        tab: tab.id,
+        window: tab.windowId,
+        index: tab.index,
+        opener: tab.openerTabId,
+      });
+    // The browser says so before it brings the new tab to the front.
+    const from =
+      state.openingAtEnd || state.mirroring || state.openingSaved > 0
+        ? undefined
+        : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId));
+    enqueue(async () => {
+      if (!(await actions.arrangeNewTab(tab, from))) await actions.syncWindowById(tab.windowId);
+      return actions.adoptedStep();
+    });
+  }
+
+  function tabUpdated(tabId: number, changeInfo: Browser.tabs.OnUpdatedInfo, tab: Tab): void {
+    // Private pages are never read for the search. Asked in the queue, after what came
+    // before: the tab's entry is in the tree then, and its list says whether it is read
+    // (never a tab of a private list). The reading itself does not hold the queue up.
+    if (changeInfo.status === 'complete' && !tab.incognito) {
+      enqueue(() => {
+        void readPageText(tabId, tab.url);
+      });
+    }
+    if (
+      !tab.incognito &&
+      (changeInfo.url !== undefined ||
+        changeInfo.groupId !== undefined ||
+        changeInfo.pinned !== undefined)
+    ) {
+      log('tab-updated', {
+        tab: tabId,
+        window: tab.windowId,
+        // That the address changed, never which address, not even as a hash.
+        ...(changeInfo.url !== undefined ? { urlChanged: true } : {}),
+        ...(changeInfo.groupId !== undefined ? { group: changeInfo.groupId } : {}),
+        ...(changeInfo.pinned !== undefined ? { pinned: changeInfo.pinned } : {}),
+      });
+    }
+    enqueue(async () => {
+      const browserTab = toBrowserTab(tab);
+      if (!browserTab) {
+        // The tab now shows the tree view itself, which is not part of the tree.
+        state.sync.tabRemoved(tabId);
+      } else if (changeInfo.groupId !== undefined || !state.sync.tabUpdated(browserTab)) {
+        await actions.syncWindowById(tab.windowId);
+      }
+      return actions.adoptedStep();
+    });
+  }
+
+  function tabRemoved(
+    tabId: number,
+    { isWindowClosing, windowId }: { isWindowClosing: boolean; windowId: number },
+  ): void {
+    logUnlessPrivate(windowId, 'tab-removed', {
+      tab: tabId,
+      window: windowId,
+      windowClosing: isWindowClosing,
+    });
+    enqueue(() => {
+      const sync = state.sync;
+      const node = sync.nodeOfTab(tabId);
+      // The tab goes from the list: done with it, the next one opens at once. Its
+      // window's last tab takes the window along; then it opens again with the next.
+      const plan = node && !state.quietTabs.delete(tabId) ? actions.nextFor(node.id) : undefined;
+      // The last open tab takes the window along (the browser does not always say so).
+      const last = plan !== undefined && node !== undefined && actions.onlyOpenTab(node.id);
+      if (plan && !last && !isWindowClosing) enqueue(() => actions.openNext(plan));
+      else if (plan && node && last) {
+        const closedId = node.id;
+        setTimeout(() => enqueue(() => actions.reopenWithNext(plan, closedId)), 200);
+      }
+      sync.tabRemoved(tabId, { isWindowClosing });
+      if (node && !isWindowClosing) {
+        return { label: t.background.tabClosed(node.title), reopen: [node.id] };
+      }
+    });
+  }
+
+  function tabMoved(
+    tabId: number,
+    { windowId, fromIndex, toIndex }: { windowId: number; fromIndex: number; toIndex: number },
+  ): void {
+    logUnlessPrivate(windowId, 'tab-moved', {
+      tab: tabId,
+      window: windowId,
+      from: fromIndex,
+      to: toIndex,
+    });
+    enqueue(async () => {
+      // Moved by Tab-Bat itself: it only follows.
+      if (state.following.delete(tabId)) return actions.syncWindowById(windowId);
+      if (state.arrangeTabStrip) await actions.pullTabsAlong(tabId);
+      state.sync.tabMoved(tabId);
+      return actions.syncWindowById(windowId);
+    });
+  }
+
+  function tabAttached(
+    tabId: number,
+    { newWindowId, newPosition }: { newWindowId: number; newPosition: number },
+  ): void {
+    logUnlessPrivate(newWindowId, 'tab-attached', {
+      tab: tabId,
+      window: newWindowId,
+      index: newPosition,
+    });
+    enqueue(async () => {
+      // Moved by the user in the browser: the tree follows, also between a private list
+      // whose windows are normal windows and a normal list. The browser cannot move a tab
+      // between private and normal windows.
+      commit.allowCrossing('browser-move');
+      await actions.syncWindowById(newWindowId);
+      return actions.adoptedStep();
+    });
+  }
+
+  function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
+    state.inFront.set(windowId, tabId);
+    enqueue(async () => {
+      const sync = state.sync;
+      sync.tabActivated(windowId, tabId);
+      // The tab in front goes to the room, if wished.
+      if (state.mirrorActive) {
+        const windowNode = sync.tree
+          .childrenOf(ROOT_ID)
+          .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+        const tab = sync.nodeOfTab(tabId);
+        if (windowNode?.type === 'window' && tab && windowNode.activeTab !== tab.id) {
+          sync.tree.update<WindowNode>(windowNode.id, { activeTab: tab.id });
+        }
+      }
+      await actions.reportActiveTab();
+    });
+  }
+
+  // Focus moving between browser windows changes which tab is "the active one".
+  // Firefox has no onBoundsChanged, so there the size and place of a window are taken
+  // when the focus leaves it: moving or resizing a window mostly ends with that.
+  function focusChanged(windowId: number): void {
+    const left = state.focusedWindowId;
+    state.focusedWindowId = windowId === noWindow ? undefined : windowId;
+    bg.lists.noteFocusedList(state.focusedWindowId);
+    if (!hasBoundsEvent && left !== undefined && left !== windowId) {
+      // ignore: the window is gone: its own events bring the tree up to date.
+      enqueue(() => actions.syncWindowById(left).catch(() => undefined));
+    }
+    if (windowId === noWindow) return;
+    // Tab-Bat's window to the front: the other computers' trees fresh.
+    void treeWindowId().then((id) => {
+      if (id === windowId) state.syncEngine?.refresh();
+    });
+    enqueue(() => {
+      state.sync.windowFocused(windowId);
+      return actions.reportActiveTab();
+    });
+  }
+
+  function tabReplaced(addedTabId: number, removedTabId: number): void {
+    enqueue(async () => {
+      const tab = await browser.tabs.get(addedTabId);
+      // Private tabs: never in the diagnostic log, not even their ids (before,
+      // this one event noted them).
+      if (!tab.incognito) log('tab-replaced', { added: addedTabId, removed: removedTabId });
+      const added = toBrowserTab(tab);
+      if (added) state.sync.tabReplaced(added, removedTabId);
+    });
+  }
+
+  /** The tree window may have been taken for a browser window before its id was known. */
+  function treeWindowKnown(windowId: number | null): void {
+    if (windowId !== null) enqueue(async () => state.sync.forgetWindow(windowId));
+  }
+
+  function boundsChanged(window: { id?: number }): void {
+    const id = window.id;
+    if (id !== undefined) enqueue(() => actions.syncWindowById(id));
+  }
+
+  /** Tab groups. Firefox before version 139 has none. */
+  const groupChanged = (kind: string) => (group: { id: number; windowId: number }) => {
+    logUnlessPrivate(group.windowId, kind, { group: group.id, window: group.windowId });
+    enqueue(() => actions.syncWindowById(group.windowId));
+  };
+
+  function windowCreated(window: { id?: number; incognito: boolean }): void {
+    privateWindows.windowCreated(window);
+  }
+
+  function windowRemoved(windowId: number): void {
+    // A private window that closes while the background sleeps: still known as private.
+    whenKnown(() => windowGone(windowId));
+  }
+
+  function windowGone(windowId: number): void {
+    if (privateWindows.windowRemoved(windowId)) return;
+    log('window-removed', { window: windowId });
+    // Emptied by moving its tabs into a saved window: closed at once, not a step of
+    // its own (undoing the move brings its tabs back).
+    const emptied = state.movedAway.get(windowId);
+    if (emptied !== undefined) {
+      state.movedAway.delete(windowId);
+      enqueue(() => {
+        state.sync.windowRemoved(windowId);
+        state.sync.finishClosingOf(emptied);
+      });
+      return;
+    }
+    // The grace counts from the mark: started before, a queue held up longer than the timer's
+    // margin (the start of a woken background) left the window marked, never finished.
+    enqueue(() => {
+      state.sync.windowRemoved(windowId);
+      actions.finishClosingLater();
+    });
+  }
+
+  return {
+    tabCreated,
+    tabUpdated,
+    tabRemoved,
+    tabMoved,
+    tabAttached,
+    tabActivated,
+    focusChanged,
+    tabReplaced,
+    treeWindowKnown,
+    boundsChanged,
+    groupChanged,
+    windowCreated,
+    windowRemoved,
+  };
+}

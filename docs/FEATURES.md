@@ -1,0 +1,537 @@
+# Tab-Bat features
+
+What Tab-Bat can do, as it behaves today. This file is the source for the in-app help, the store texts, the website and the screenshots. Every change to what users see or can do updates it.
+
+Conventions: menu paths use "⋯" for the menu at the top of the tree window and "context menu" for the right-click menu of an entry. Keys are given for Windows and Linux; on a Mac, Ctrl is ⌘, Alt is ⌥ and Delete is ⌫ (see [Keyboard](#keyboard)). Defaults are named where a setting exists.
+
+## 1. Overview
+
+Tab-Bat is a browser extension for Chrome and Firefox that shows all browser windows and their tabs as one tree in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while. Every window and tab in the tree is either open (in the browser right now), saved (closed in the browser, kept in the tree to reopen later) or in the archive (unnamed windows closed in the browser, kept for a while). Tabs can be nested below the tab they came from, windows can be named, grouped into sections and annotated with notes, and almost every change can be undone. Windows belong to lists, for example "Work" and "Home"; several lists can be shown at once, and each device chooses which ones it loads. A storage location (in Chrome a folder synced by any cloud, WebDAV, or a self-hosted Tab-Bat server) keeps the lists outside the browser, end-to-end encrypted by default with a key only your devices have, and syncs them between devices. Automatic backups, exports and an import from Tabs Outliner and bookmark files protect against mistakes and make moving easy. Private windows appear in the tree while they are open but are never stored anywhere, unless you explicitly take them into a list. Tab-Bat is inspired by Tabs Outliner and has no account and no tracking, and sends your data nowhere except to the storage locations you set up; like the browser, it may load a tab's icon from the tab's site (see [PRIVACY.md](PRIVACY.md)).
+
+## 2. The tree and its states
+
+### Windows and tabs
+
+- Each browser window is a window entry in the tree, with its tabs below it. New windows and tabs appear in the tree as they open; order changes in the browser's tab strip are followed.
+- Unnamed windows are labeled by their sites (default), their sites' icons, or their active tab (Settings → Appearance → "Unnamed windows show"). The tooltip of an unnamed window lists all its pages. Named windows always show their name.
+- Hovering an entry shows its buttons: for a window "Name window", close and delete; for a tab close and delete; a favorite mark for favorites.
+- The toolbar shows an overview: open windows, all windows and all tabs in the tree (without the archive). Its tooltip shows the version.
+- A window's header row stays visible at the top while you scroll through its tabs and leads back to the window row. An expanded window taller than the view gets buttons to jump to its active tab (A) and to its last tab.
+- Tabs show their page icon (favicon). In Chrome it comes from the browser's own icon cache first, then from the page's address; in Firefox only from the page. Loading an icon from the page contacts its site, also for saved tabs that came from another device by sync; tabs of private windows and of lists that open privately only show icons that need no network. Saved tabs of every private list never load their icon from their site: in Chrome they show what the browser's icon cache has, in Firefox a neutral icon until they are open. Icons that are too light or too dark for the theme get a subtle backing.
+
+### Nested tabs
+
+- A tab opened from another tab (a link, "open in new tab") appears below it as a child tab. Children can be collapsed with their parent.
+- Tab and Shift+Tab indent an entry below the one above or outdent it. "Flatten hierarchy" in the context menu of a window, group or tab moves all nested tabs to one level.
+- Deleting a tab moves its children up one level; with Shift (or "Delete with child tabs") they are deleted too.
+- Ctrl+T puts a new blank tab at the end of the window, as the browser does (default), or below the current tab, in the tree and right next to it in the tab strip (Settings → New and moved tabs). The shortcut "New tab, alternative behavior" (Alt+Shift+T in Firefox; in Chrome not set until you choose a key) does the other one. Links always go below their page.
+- Optionally, dragging a tab in the browser's tab strip takes the tabs below it in the tree along (Settings → New and moved tabs → "Tabs below a dragged tab come along"; off by default: they stay and take its place in the tree).
+
+### Tab groups
+
+- The browser's tab groups appear as colored entries inside their window. Renaming, color, collapsing and dragging tabs in or out work both ways between Tab-Bat and the browser.
+- New group: select tabs, context menu → "Group tabs" (or "Add to new group" for one tab). "Ungroup (keep tabs)" removes the group; with Shift while deleting, the tabs go too ("Delete group with tabs").
+- Closed groups stay saved and come back with name and color when their tabs are reopened. A saved tab that belongs to a group opens inside that group.
+- Group colors: gray, blue, red, yellow, green, pink, purple, cyan, orange. Pinned tabs cannot be grouped (the browser refuses).
+
+### Notes
+
+- Notes record why something is open ("compare prices"). Insert with N (or Insert), or context menu → "Insert › Note" / "Note above", right below (or above) the current entry. Click/double-click or F2 edits, Enter adds a line, Ctrl+Enter saves.
+- A tab can also carry a note of its own: context menu → "Note on the tab …" (F2 on a tab).
+- Only Tab-Bat sees notes. When a window with notes is closed, its notes stay in it, with its saved tabs and the tabs with a note or a favorite mark; its other open tabs go to the archive as a window of their own.
+- A note of just `---`, `===` or `...` becomes a separator, as in Tabs Outliner.
+
+### Separators and sections
+
+- Separators (Shift+N, or "Insert › Separator") are lines with optional text, between tabs or between windows.
+- A separator between windows starts a section that groups the windows up to the next separator. "New section from here" in "Insert ›" starts one above a window. New windows appear above the first section.
+- Sections can be named, colored, collapsed and marked as favorite. Their context menu opens all their saved windows ("Open all windows") or closes all their open ones ("Close all windows and keep them").
+- Deleting a section ("Remove section (keep windows)") removes only the heading; the windows stay.
+- Dragging a section heading (or Alt+↑/↓) moves the whole section with its windows. Shift while dragging (on a Mac also ⌘), or Alt+Shift+↑/↓, moves only the heading, even into a window. The context menu moves a section heading into the window below ("Move into the window below") and a separator inside a window back out ("Make section above the window").
+
+### Open, saved and archive
+
+- **Open**: the window or tab is open in the browser. Open windows have a lightly colored background, open tabs colored icons.
+- **Saved**: closed in the browser but kept in the tree, in gray text with a gray icon. Opening it reopens it in its place. A tab you open yourself with the same address stays a tab of its own: the saved entry stays saved, also when that tab closes.
+- **Archive**: unnamed windows you close in the browser go to the archive at the end of each list, set apart on a gray ground with a fixed heading. Each list keeps the last 20 closed windows by default; the size is set per list (Settings → Lists → "More …" → Archive: a number up to 500, "Keep all windows" or "No archive"). Making an archive smaller asks first, takes a backup, and can be undone; if the backup fails, nothing is deleted and the archive keeps its size. A smaller size set on another device takes the same way here (backup first, undoable). "Clear archive" at the archive heading deletes all archived windows (undoable).
+- A window stays saved as a whole (not archived) when you close it in the browser if it is named, a favorite or set to open one by one only. A window that holds notes, section headings, saved tabs or marked tabs keeps just those; its other open tabs go to the archive as a window of their own. A tab with a note or a favorite mark stays saved when it or its window is closed.
+- The archive never deletes what you chose to keep: a window you named, marked as favorite or set to open one by one only, or one with a note or a tab with a note or favorite mark in it. Naming, marking as favorite or setting one by one only takes a window out of the archive; such windows do not count toward the archive size.
+- When the browser quits, its windows are not archived: at the next start Tab-Bat recognizes them again and links them to their entries. Windows opened from outside (session restore, other programs) are recognized as saved windows where the tabs match. "Link open windows to saved ones" in ⋯ does this on demand, for example after an import.
+
+### Closing, keeping and deleting
+
+- **Close and keep** (the close button, Delete on an open entry, Backspace, context menu "Close and keep") closes the window or tab in the browser; the entry stays saved. Backspace never deletes.
+- **Delete** (the delete button, Delete on a saved entry, context menu "Delete" or "Close and delete") removes the entry from the tree; open entries are closed in the browser as well. Child tabs move up; Shift+Delete deletes them too, open ones included.
+- Both work on every selected entry at once. Both can be undone.
+- In private windows there is only "Close": they are never kept. The close button, the menu and the quick list offer no "Close and keep" there, Backspace leaves them open, Delete closes them.
+
+### Named, favorite and one-by-one windows
+
+- **Named**: "Rename …" or F2 names a window (also in the quick list popup). Named windows stay in the list when closed and always show their name.
+- **Favorite**: "Mark as favorite" or F marks a window, tab or section with a favorite mark (★). A favorite window stays in the list when closed, like a named one. All favorites show in the quick list.
+- **One by one**: context menu → "Open tabs one by one only". Such a window never opens as a whole, only tab by tab or as a selection: for windows with very many tabs. A mark (a tab coming out of a window) shows in the row. When you set a window to one by one, Tab-Bat offers to switch on "Tab by tab" for it.
+
+### Several lists in the tree
+
+Active lists each show under their own head ("My list" is the first list); read-only lists show at the bottom under "Other lists"; private windows show under "Private windows". See [Lists and devices](#6-lists-and-devices) and [Private windows](#7-private-windows-and-private-lists).
+
+## 3. Working with the tree
+
+### Click modes
+
+- **Double-click (default, recommended)**: a click selects, a double-click opens an entry or brings it to the front, like files in a file manager. It acts on the entry under its first click, even if the list moved before the second.
+- **Single click**: a click opens or brings to the front, like a link; Ctrl or Shift select.
+- Set in Settings → Clicking and opening → "Opening tabs and windows" and in the setup. Help, tooltips and the quick list follow the chosen mode.
+- Alt+click (single-click mode) or Alt+double-click on a saved window opens only the tabs that were open last.
+
+### Selection
+
+- Select with a click (double-click mode) or Ctrl+click (single-click mode); Ctrl+click adds or removes, Shift+click selects a range. Or drag a frame on an empty area (with Ctrl or Shift it adds to the selection).
+- Keyboard: Space toggles, Shift+↑/↓ extends, Ctrl+A selects the whole window, a second time everything. Esc clears.
+- Dragging, the context menu and keys then apply to all selected entries. Opening, closing and deleting act on each selected entry; moving and copying act on the outermost ones, with their children.
+
+### Context menu
+
+- Right-click an entry (or Shift+F10) for all actions, grouped in the same order for every kind of entry: open and show, arrange, properties, insert, copy, and closing and deleting at the bottom. Keys that do the same are shown on the right.
+- Shift+right-click shows the browser's own menu instead (for example to inspect).
+- Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, and "Lists in the settings …"; the head of the private windows also offers "Keep all" and "Close all".
+- Main entries by kind:
+  - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Close and keep, Delete / Close and delete.
+  - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Delete, Delete with child tabs.
+  - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Close and keep, Delete.
+
+### Drag and drop
+
+- Drag tabs and windows to reorder them. A drop mark shows where they land.
+- A tab dropped on the middle of a tab becomes its child tab. A window dropped on the middle of a window merges the two ("Merge windows" and "Merge with ›" in the context menu do the same).
+- **Copy**: hold Ctrl while dropping (⌥ on a Mac) to copy instead of move; copies are saved entries.
+- **Alone**: hold Shift (also ⌘ on a Mac) to move only a section heading without its windows.
+- Drop windows onto a list head to move them into that list (Ctrl copies). From a read-only list, dragging always copies. Between a private and a normal list, see [Moving between private and normal](#moving-between-private-and-normal).
+
+### Moving without dragging
+
+- Ctrl+X or context menu → "Move › With a click (instead of dragging)" picks up the selected entries. A click (or a chosen row and Enter or Ctrl+V) puts them next to a row; Esc cancels. A notice shows how many entries are moving.
+- Alt+↑/↓ moves the entry up or down (sections as a whole); Alt+Shift+Home/End (context menu "Move › To the top / To the bottom") moves it to the top or bottom (windows in the list, tabs in the window).
+- "Move to new window" puts selected tabs into a new window.
+- Open tabs moved into a closed window: by default the window opens with just these tabs. Settings → New and moved tabs → "Open tabs moved into a closed window" can instead open all its tabs, or close the moved tabs so the window stays closed.
+
+### Copy and paste
+
+- Ctrl+C copies the selected entries as Markdown: sections as headings, windows as subheadings, tabs as links, notes as text. Paste it into note-taking apps, and back with Ctrl+V below the current entry. Plain lists of addresses can be pasted too; tabs without a window get a new one. Favicons, pinning and colors are not copied.
+- "Copy with structure" copies entries as one line of text that only Tab-Bat reads. Pasted into Tab-Bat (here or on another device) they come back with windows, child tabs, notes, groups, colors and pinning. The text is not encrypted: whoever has it sees the addresses.
+- "Copy address" / "Copy addresses" copies only the addresses.
+
+### Dropping links from outside
+
+Links from a web page, the address bar or another program can be dragged into the tree. They become tabs at the drop mark, in one undo step: in a window that is open in the browser they open there, in the background and at that place in the tab strip; elsewhere (a saved window, a section) they become saved tabs to open later. Above the limit of "Ask before opening" they stay saved. Only web addresses (http, https) and files are taken.
+
+### Pinned tabs and sound
+
+- A pin marks a tab pinned in the browser; a saved pinned tab opens pinned again. "Pin tab" / "Unpin tab" in the context menu switch it, for open and saved tabs.
+- A loudspeaker shows an open tab playing sound (filled, in the accent color), crossed out and faint when muted, so that many muted tabs stay calm and the one that plays stands out. A click on it, or "Mute tab" / "Unmute tab" in the context menu, switches.
+
+### Side by side (Chrome only)
+
+Select two tabs, then "Show side by side" shows them in Chrome's split view. In the tree a frame joins the two, with a mark on the left between them; they stay together when moved (drag either row or the mark); "No longer side by side" ends it. Chrome refuses if one is pinned and the other not, or they are in different groups.
+
+### Undo and redo
+
+- Ctrl+Z (or the Undo button in the toolbar) takes back almost every change: deleting, closing, moving, merging, importing, cleaning up, collapsing all, even deleting everything. Ctrl+Y or Ctrl+Shift+Z (or the Redo button) redoes it. The buttons' tooltips name the step.
+- Undo keeps the last 30 steps until the browser closes or Tab-Bat is updated, also when the browser stops Tab-Bat's background while it is quiet (then up to 2 MB of steps: after very large steps, fewer). Steps that touch a private list or the private windows are kept in memory only: after such a stop, undo goes back only as far as the step after the newest of them. For older states use [backups](#9-backups-import-and-export).
+
+### Collapse and expand
+
+← / → collapse (sections too) or go to the parent / expand; + and − expand and collapse. "Collapse or expand all" in the toolbar (Ctrl+Shift+←/→) folds or unfolds all windows or all sections at once; Undo takes it back.
+
+### Keyboard
+
+The keys in the tree, while not typing in a field (also listed in the help and in Settings → Keyboard shortcuts):
+
+| Keys                        | Action                                                                  |
+| --------------------------- | ----------------------------------------------------------------------- |
+| ↑ / ↓                       | Previous / next entry                                                   |
+| ← / →                       | Collapse (sections too) or go to the parent entry / expand              |
+| Home / End                  | First / last entry of the list (again: of the next list or the archive) |
+| Alt+Home / Alt+End          | Window row / last tab of the window                                     |
+| A                           | Active tab of the window                                                |
+| S                           | Back to where you were before the last jump (again: there again)        |
+| Alt+Page Up / Alt+Page Down | Previous / next open window (its active tab)                            |
+| Ctrl+Shift+← / →            | Collapse / expand all windows                                           |
+| Enter                       | Open or bring to the front                                              |
+| Alt+Enter                   | Saved window: open only the tabs open last                              |
+| + / −                       | Expand / collapse                                                       |
+| Space                       | Toggle selection                                                        |
+| Shift+↑ / ↓                 | Extend selection                                                        |
+| Ctrl+A                      | Select the whole window, a second time everything                       |
+| Delete                      | Close (open) or delete (saved)                                          |
+| Backspace                   | Close, stays saved (never deletes; not on a Mac)                        |
+| Shift+Delete                | Delete with child tabs, open ones too                                   |
+| F2                          | Rename window or section, edit a note or the note on a tab              |
+| F                           | Mark as favorite or remove the mark                                     |
+| N or Insert                 | Insert note right below                                                 |
+| Shift+N                     | Insert separator; on the top level it starts a section                  |
+| Ctrl+Enter                  | Save note (Enter starts a new line)                                     |
+| Alt+↑ / ↓                   | Move up / down (sections as a whole)                                    |
+| Alt+Shift+↑ / ↓             | Move only the section heading                                           |
+| Alt+Shift+Home / End        | Move to the top / bottom                                                |
+| Ctrl+X                      | Move with a click instead of dragging                                   |
+| Ctrl (held while dragging)  | Copy as saved entries                                                   |
+| Tab / Shift+Tab             | Indent / outdent                                                        |
+| Ctrl+C / Ctrl+V             | Copy as Markdown / paste below the entry                                |
+| Shift+F10                   | Context menu                                                            |
+| Ctrl+F or /                 | Search                                                                  |
+| Enter / Shift+Enter         | In the search: next / previous match                                    |
+| Esc                         | Clear search or selection                                               |
+| Ctrl+Z / Ctrl+Y             | Undo / redo (Ctrl+Shift+Z redoes too)                                   |
+| ?                           | Help                                                                    |
+
+On a Mac: Home/End are ⌘↑/⌘↓, Alt+Home/End are ⌥⌘←/→, Alt+Page Up/Down are ⌥⌘↑/↓, Alt+Shift+Home/End are ⌥⇧⌘←/→, copying while dragging uses ⌥.
+
+Shortcuts anywhere in the browser (changeable in the browser's extension shortcuts: in Chrome at chrome://extensions/shortcuts, in Firefox in about:addons → the gear menu → "Manage Extension Shortcuts"). Settings → Keyboard shortcuts and the help list them apart from the keys in the tree, with the keys the browser really has set, "not set" for those without one:
+
+| Default     | Action                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Alt+Shift+Q | Open Tab-Bat                                                                                                                |
+| Alt+Shift+F | Quick list                                                                                                                  |
+| Alt+Shift+S | Tab-Bat in the side panel, at the current window (Firefox: opens or closes the sidebar)                                     |
+| Alt+Shift+T | New tab, alternative behavior (Firefox only; Chrome keeps this key for itself: choose one in chrome://extensions/shortcuts) |
+| (not set)   | Close all windows and keep them                                                                                             |
+| (not set)   | Close all windows, keep them and quit                                                                                       |
+| (not set)   | Close window and keep it                                                                                                    |
+| (not set)   | Close tab and keep it                                                                                                       |
+| (not set)   | Close private windows                                                                                                       |
+| (not set)   | Keep private windows in a list                                                                                              |
+
+In Firefox the tab strip's context menu also offers "New tab below".
+
+## 4. Opening and closing
+
+### Opening saved entries
+
+- Opening a saved tab or window (click or double-click, Enter, context menu "Open") reopens it in its place, with its tabs, groups, pinning and window position. Restored windows go back to their screen; new windows from Tab-Bat open on the screen where Tab-Bat is. Full-screen windows come back as full screen on macOS.
+- Opening an open entry brings it to the front.
+- "Open in a private window" opens a saved window or tab, or a selection, in a new private window. In Firefox this needs "Run in Private Windows" for Tab-Bat; in Chrome it works without it (but the private window is then not shown in the tree).
+
+### Partly open windows
+
+A window with only some of its tabs open shows "N of M open". Opening it opens the other tabs too (default), so the window matches the tree again; or, with Settings → Clicking and opening → "Only bring it to the front", just focuses it, and "Open all tabs" is in the context menu.
+
+### Opening the tabs open last
+
+When a window closes, each tab records whether it was open. For a saved window, "Open the N tabs open last" in the context menu (or Alt+Enter, Alt+double-click) opens only those, not all.
+
+### Tab by tab
+
+For windows full of tabs to work through, "Tab by tab ›" in a window's context menu offers:
+
+- "Open a random tab" opens one random saved tab.
+- "After closing a tab: open the next one" / "… open a random one": while on, closing a tab (in the browser or in Tab-Bat) opens the next or a random saved tab of the window. A mark at the window shows it is on; choosing the same entry again switches it off.
+- "Close and delete, without opening the next" (also in the quick list popup) finishes a tab without opening another.
+
+### Many tabs at once
+
+Before more tabs than a limit open at once (default 50; Settings → Clicking and opening → "Ask before opening many tabs at once"; 0 never asks), Tab-Bat asks for confirmation. Very large windows can be set to "Open tabs one by one only" instead.
+
+### Closing everything
+
+- ⋯ → "Close all windows and keep them" closes all windows in the browser; they stay saved.
+- ⋯ → "Close all windows, keep them and quit" (at the very end of the menu) then quits the browser too. It may keep running unseen if Chrome may run apps in the background; on a Mac quit with ⌘Q.
+- Both are also available as browser shortcuts (not set by default).
+
+### Placeholder page
+
+Some addresses do not open directly; a Tab-Bat page stands in for the tab, which stays saved:
+
+- Addresses that can run code or come from elsewhere (`data:`, `blob:`, `javascript:`, `view-source:`, pages of other extensions): the page says why and offers "Open anyway" and "Copy address".
+- The browser's own pages, except the new tab, settings, extensions, history, downloads and bookmarks pages (some act as soon as they open, such as quitting or resetting the browser): the same, with "Open anyway".
+- Local files (`file://`) in Chrome without "Allow access to file URLs": the page explains how to allow it and links to Tab-Bat's extension details. Firefox does not let extensions open local files at all; the page offers to copy the address.
+- Addresses the browser refuses: "Try again".
+- Not in private windows: only web pages (and in Chrome local files) open there. Any other tab of a private window stays saved without opening, and a notice names it.
+
+## 5. Finding things
+
+### Search
+
+- Ctrl+F or / focuses the search. It finds tabs by title, address, note and window name, in your own words (below) or, with that switched off, where every word matches as typed. The number of matches shows, plus how many are in read-only lists.
+- Two modes, switched with the button next to the arrows, which remembers the choice: only the matches with their windows (default), or the matches highlighted in the whole tree. Enter / Shift+Enter (or the arrows) go from match to match. Clearing the search (Esc) keeps the chosen entry in view.
+- Read-only lists are searched too.
+
+### Search in your own words
+
+Settings → Search → "Search in your own words" (on by default): filler words like "the tab where I read …" drop out, small typos count, not every word has to match, and the best matches come first. Typos count only in words of five letters or more (one typo; two from nine letters), so a query of one or two letters matches only as typed; exact matches come before those with a typo. Switched off, every word has to match as typed.
+
+### Search the text of pages
+
+Settings → Search → "Also search the text of pages" (off by default): Tab-Bat reads pages as they load (http and https only) and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. Needs access to all pages and the permission to read them (scripting), asked for together when switched on. If the browser no longer allows it (after the update that made scripting optional, or taken back in the browser), the settings say so with a button to allow it again; nothing new is read meanwhile, and what was read stays. The settings show how many pages and how much space it uses. Switched off, the text is deleted and the access given back. Never for private windows, and never for tabs of private lists (also those that open in normal windows): their pages are found by title, address and note only, and what was kept for them goes when a list becomes private ([0002](decisions/0002-private-data.md)).
+
+### From the address bar
+
+Type `tb`, a space, then the search. The browser suggests matching open and saved tabs and windows; picking one brings it to the front or opens it, Enter without picking opens Tab-Bat with the matches. Private windows and private lists are never suggested. No permission needed.
+
+### Quick list
+
+- A compact list of favorites (windows, tabs, sections), open windows and closed named windows, with a search field ("Find a window", which also matches tabs inside). Opened with Alt+Shift+F anywhere in the browser.
+- Settings → The Tab-Bat window → "Show the quick list at the toolbar icon" (on by default): the icon and the shortcut open it as a popup at the toolbar; at its bottom, "Show in Tab-Bat:" "In the Tab-Bat window" and "In the side panel" (Firefox: "In the sidebar"; left out where the browser has none) show the current window there (outside a normal window: "Open Tab-Bat" and "Open in the side panel"). Switched off, the icon opens Tab-Bat, and the shortcut shows the quick list inside it.
+- Enter goes to a window (or reopens a closed one); Shift+Enter or a right-click shows it in the tree. A click acts as in the tree: in double-click mode it shows the window, a double-click goes to it.
+- Sort: as in the tree (default), by name, newest favorites first, used last first, most tabs first; reverse order; favorites, open and named apart (default on).
+- The popup also shows the current window: name it, mark it as favorite, choose its list, show it in the Tab-Bat window or the side panel, "Close this tab and keep it", "Close this window and keep it", and with tab by tab "Delete this tab, without opening the next".
+
+### Jumping around
+
+- "Show active tab" next to the search shows the active tab of the last used window, expanding whatever hides it.
+- ⋯ → "Follow the active tab": the tree keeps up with every tab switch.
+- "Previous / next open window" buttons (Alt+Page Up / Page Down) jump through the open windows and show each one's active tab, even far below saved tabs.
+- A, Alt+Home/End and S jump to the active tab, the window row or last tab, and back (see [Keyboard](#keyboard)).
+
+## 6. Lists and devices
+
+### Lists
+
+- Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Every window belongs to one list. The first list is "My list" until you rename it.
+- "New list" creates one; "Take the open windows into it" moves the currently open windows of normal lists there. Private windows and the windows of private lists stay where they are.
+- Windows opened from a window of a list stay in that list. New windows the browser opens on its own (at start, from other programs) go to the default list, marked with a dot in the settings.
+- Move windows to another list by dragging them onto its head (Ctrl copies), or in the quick list popup.
+- Lists, their names and archive sizes travel with the storage location; whether a list is active, collapsed or hidden is per device.
+
+### List status
+
+Per device, each list is:
+
+- **Active**: in the tree under its head. At least one list stays active.
+- **Read only**: at the bottom of the tree under "Other lists", below the archive, collapsed at first, and kept up to date. Open a tab or window from there as a new window here, or copy it into your own list ("Copy into my list (as a saved window)"). Lists of other devices arrive this way first. Entries of a private list read only here open only in a new private window (web pages only) and cannot be copied into another list; set the list to active to work with it.
+- **Not loaded**: stored, but out of the way.
+
+### More per list
+
+Settings → Lists → "More …": Rename, Move up, archive size, Private …, Hide on this device (or Leave … for a private list), Delete ….
+
+- **Hide on this device**: not loaded and folded away in the settings; "Show again" brings it back.
+- **Devices and last change**: with a storage location, each list shows on which devices seen from here it is active, and when and on which device it was changed last.
+
+### Deleting a list safely
+
+- Deleting a list deletes it on all devices. A backup is made first. If the list has open windows, Tab-Bat asks whether to close them (they stay saved in the list) or keep them open and move them to another list.
+- If another device may still use the list, Tab-Bat says so and offers to hide it only here.
+- A device that still uses a list deleted elsewhere keeps it and asks (notice, and in Settings → Lists): keep it (it comes back on all devices) or delete it there as well.
+- If the list deleted elsewhere is the only list on a device, a new, empty list takes its place there (its open windows move into it).
+- The last list cannot be deleted.
+
+### Devices
+
+- Each browser profile that uses a storage location counts as a device, shown as "Name · Browser" (Chromium browsers that do not say their name, Vivaldi for one, show as "Chromium"). Name it in Settings → Data and devices → This device ("Name of this device"); several devices may share a name.
+- Settings → Data and devices → Other devices lists the devices with their active lists, the storage locations they use and when they were last seen. Devices not seen for a month are grayed out; "Remove …" removes one, also for the other devices (its lists stay; it comes back if used again).
+- A copied browser profile is noticed and gets a new device identity.
+- A window open on several devices follows along: tabs opened, closed, moved or sent to another address on one device do the same on the other. The row shows "Open on … too (mirrored)". Optionally the active tab follows too ("Also switch to the tab that is active on the other device" under Settings → Data and devices → Other devices, for every storage location; off by default; switch it on on every device that should take part).
+- What another device makes this browser do by itself is bounded by the number from which opening asks first (Settings, 50 by default): more new tabs at once stay saved in the window, with a notice. Windows and tabs deleted on another device close here after a backup; more tabs at once stay open (once closed, they are gone here too).
+
+## 7. Private windows and private lists
+
+### Private windows
+
+- If the browser allows Tab-Bat in private windows ("Run in Private Windows" / "Allow in Incognito"), open private windows show under their own head "Private windows", with everything a list can do (nesting, notes, names, groups, dragging, undo), but kept in memory only and never saved.
+- Right-click the head: "New private window", "Keep all" (take them all into a list as saved windows), "Close all". Ctrl+drag copies one into a list. Browser shortcuts "Close private windows" and "Keep private windows in a list" can be set.
+- Settings → Private windows → "Offer to keep a private window when it closes" (off by default): a notice offers to keep its addresses as a saved window. Otherwise closed private windows are simply gone.
+- A saved window opened privately: when that private window closes, a notice offers to update the saved entry from it.
+- Neither is offered for a window of a private list that opens privately: it stays saved in that list when it closes.
+
+### Private lists
+
+- A list can be made private (Settings → Lists → "More …" → "Private …" → "Make private"). It gets its own key: only devices with that key see it, others not even its name. Backups keep it encrypted with this key. "Show key", "New key" and "Make public again" are there too. A new key replaces the old one on this device, so older backups then open only with the old key written down. When a list that opens privately stops doing so (made public again, or "open in private windows" switched off, also on another device), its open private windows close, saved in it, and a notice says so.
+- Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list's key (TBK-…), under "Join a private list". Joining needs a storage location. The list appears after the next sync, read only at first.
+- If the key of a private list is changed on another device, the list is locked here: its entries stay but nothing syncs until the new key is entered, or the list is left. Backups and exports made here keep it sealed with the key it had before; the settings say so next to the list.
+- A private list whose key is not on this device is left out of backups and exports made here (never in the clear); the settings say so next to the list, and the export's notice counts such lists.
+- "Leave …" removes the list and its key from this device only; other devices keep it. Before that it offers to take a copy along as a file: sealed with a passphrase (recommended; importing it needs only the passphrase), not encrypted (with a warning), or none. The passphrase needs at least 8 characters; the file gets a neutral name (`tab-bat-private-list-…json`). With a copy, the list goes only once you confirm that the file is saved. Imported again, the copy becomes a new private list with a key of its own. The dialog also shows the list's key, which the automatic backups need.
+- "Open in the browser privately": its windows open as private windows (no browser history; logins and cookies end with the window), while the list itself is saved, encrypted, and goes to your devices that have its key. "New private windows go into" chooses whether new private windows go to "Private windows" (never saved) or to such a list.
+- Encryption does not protect against someone at your unlocked device.
+
+### Moving between private and normal
+
+The browser cannot move tabs between private and normal windows. Moving an entry between a private and a normal list closes open tabs and opens them again as the other kind, so they reload; out of a private window, the private session (logins, cookies) does not come along. Tab-Bat asks first. It also asks, without a reload, before entries leave a saved list that opens privately for the private windows, which are never saved. Neither question comes once "Understood, do not ask again" was chosen (Settings → Private windows → "Ask before a window goes between private and normal").
+
+Moving or copying entries out of a private list (or out of the private windows) into another list asks too, by dragging, "Merge with", the list in the quick list or a list's head: from then on they are stored and synced with the list they go to, without the key of the private list they left. Into the private windows nothing is stored, so that has only the question above. A move with several reasons asks once. "Understood, do not ask again" switches it off; Settings → Private windows → "Ask before entries leave a private list" switches it on again.
+
+## 8. Storage locations and sync
+
+### Storage locations
+
+A storage location keeps your lists outside the browser: needed for several devices, and they survive a reinstall. Settings → Data and devices → Storage location. Several can be used side by side, each with its own switch, status, last sync and last backup time:
+
+- **Local folder** (Chrome and other Chromium browsers only): Tab-Bat writes into a folder on this device, and the sync program of your cloud (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …) carries it to your other devices. Choose the same synced folder on each. When the browser asks, pick "Allow on every visit"; otherwise access ends when the settings close or after a restart, and the settings offer "Allow the folder again".
+- **WebDAV** (Nextcloud, ownCloud, most NAS): address, user name and password (an app password is recommended); Tab-Bat uses a folder "Tab-Bat" there.
+- **Tab-Bat server** (self-hosted): address and access token. The quickest: it tells the other devices about changes at once (about a second). Other storage locations sync every two minutes. When the live connection to the server is refused several times in a row (a proxy that does not pass WebSocket connections, a server older than 0.43), the server's section says that live updates do not work right now; the regular rounds go on, and the hint goes away when a live connection holds again.
+- Unencrypted `http://` addresses ask first, since passwords or tokens would travel in plain text.
+- "Sync now" starts a round at once.
+
+### The key
+
+- The lists in a storage location are compressed and encrypted on the device with a key only your devices have (what stays readable: [PRIVACY.md](PRIVACY.md#what-a-storage-location-still-sees)). Choices: a generated key (TBK-…, recommended), a passphrase (at least 8 characters; only as strong as the passphrase), or none (the storage location can read every address).
+- The key is shown once: write it down (a password manager is best). Without it nothing in the storage location can be read again, by anyone. One key is meant for every storage location; one that already holds lists written with another key keeps that key (see below).
+- Another device gets the key by entering it, or by joining: it asks, a device with the key shows the request in its settings, both show the same comparison code, and you confirm on both devices; the new device keeps the key only after that. Both devices need Tab-Bat 0.48.12 or later; with an older one, joining stops with a message to update it.
+- "Create a new key for all devices …": for example after removing a device that should no longer read along. Other devices then need the new key or a confirmation. It covers every storage location, the Tab-Bat server too.
+- When the key on a device changes, a storage location or Tab-Bat server that holds only this device's files takes it too; its old files are set aside (`_removed/`, kept 30 days). One that holds lists or other devices' files keeps its key, and the settings say so.
+
+### Status
+
+A sync badge in the Tab-Bat toolbar shows when it last synced, or what went wrong; a click opens the storage location settings. Errors are worded with a next step.
+
+### What syncs and what not
+
+- Syncs: all lists (windows, tabs, notes, sections, groups, archive, list names and archive sizes), device notes (name, browser, version, last seen, open windows, active lists), and each storage location gets one backup per device per day (`backups/<device id>/<time>.json` in its folder, the newest ones kept). To get one back from a folder or WebDAV storage location (a Tab-Bat server keeps them in its database, not as files to pick), pick the file in ⋯ → "Import (Tab-Bat or Tabs Outliner) …": it is opened with the key of the storage location on this device, or the key is asked for (used for that file only, not kept); then its windows are chosen and added like those of any backup, and private lists inside stay sealed with their own keys.
+- Optionally the settings (see [Settings file and setup code](#settings-file-and-setup-code)).
+- Never: private windows, and private lists for devices without their key; per-device choices (which lists are active, collapsed or hidden), window positions (except inside each device's own daily backup), and the page text for the search.
+
+## 9. Backups, import and export
+
+### Automatic backups
+
+- Tab-Bat backs up all lists in this browser at every browser start and at an interval (every 15 minutes, hourly (default), every 6 hours or daily; Settings → Data and devices → Backup), and always before anything destructive (delete everything, replace on import, delete or leave a list, shrink an archive, clean up). Private lists are kept sealed with their own key.
+- Before an update of Tab-Bat (from the store, or a new local build), the version being updated makes one more, shown in the list as "before the update to …", and only then lets the update in; if it fails or takes longer than 30 seconds, the update comes all the same. When an update changes how the browser's database stores the lists, the old data is also copied before it is changed and becomes such a backup at the next start, so a broken update can be undone with "Add".
+- It keeps the newest ones (default 20, up to 200), plus one a day for the last 14 days and one a week for the last 8 weeks; backups made before deleting or before an update stay a month. A clock that is wrong for a while (a flat battery, a date set by hand) does not empty this history.
+- A private list whose key is not on this device cannot go into a backup or an export. Tab-Bat says so, and until its key is entered (or the list is left) it deletes nothing that needs a backup first.
+- ⋯ → "Automatic backups …" lists them: "Add" brings a backup's windows back as saved windows, each into the list it was in (nothing is overwritten; private lists only go back into themselves); "Download" saves one as a file. ⋯ → "Back up now" makes one at once.
+- These backups go when Tab-Bat is removed. At the top of Settings → Data and devices, "Where your backups are" lists one line per place with its last backup: in this browser (with how many are kept), the download folder (when on), and each storage location by its kind and name (WebDAV, local folder, Tab-Bat server), or "failed last time" / "no backup yet".
+
+### Backup into the download folder
+
+Settings → Data and devices → Backup → "Also into the download folder": never (default), daily or weekly, a file under Downloads/Tab-Bat without the browser asking; 10 files kept by default (1–100), counted in the folder the newest went to (files in a former download folder stay). It survives removing Tab-Bat; handy without a storage location, above all in Firefox. Asks for the downloads permission when switched on. The settings show the last one, or why it failed.
+
+### Export and import
+
+- ⋯ → "Export" (or Settings → Data and devices → "Export lists" → "Export as a file …") saves all lists as a JSON file. Private lists stay encrypted with their own key; a private list whose key is not on this device is left out, and the export says so.
+- ⋯ → "Import (Tab-Bat or Tabs Outliner) …" reads Tab-Bat exports and backups (made by Tab-Bat 0.48.12 or later; an older one is refused with a message to make a new backup with the current version), Tabs Outliner exports (made there with "Export to file") and bookmark files. A dialog lists the windows with a filter and select all/none; choose the list to import into, or "Each into its list (made if missing)". On a fresh install, the first list makes way for the lists made this way when nothing of yours is in it yet (moving to the store version, see the README). For encrypted private lists in the file, enter their keys (or leave empty to use the keys on this device).
+- Imports only add saved windows; nothing is overwritten. Archived windows in the file stay archived as far as the archive of their list keeps them; the older rest come in as saved windows, and the import says so. A list made from the file takes its archive size along. Windows that already exist (same tabs) in the list they go into are not added twice but get what they lack (notes, favorite marks, position); a twin in another list does not count. The summary says how many of them have another name or arrangement in the file (kept as they are here), and how many entries of a damaged file were repaired or left out. Sections come along even when they are empty in the file. Windows open right now are linked to the imported ones, never across a private list.
+- From Tabs Outliner, groups become sections, and notes, separators and nesting come along.
+- "Delete everything in Tab-Bat first" replaces everything with the import, after a confirmation and a backup, and only once the file has been read and checked; undo brings everything back. If the import fails after the deleting, everything is put back as it was at once.
+
+### Bookmarks
+
+⋯ → "Export as bookmarks" writes an HTML bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks, with the archive in its own folder. Private lists are not exported, nor tabs whose address would run code (`javascript:` and the like), and neither are notes outside tabs, nesting of tabs, group colors, favorite marks or window positions: it is for moving to another program, Export makes a complete copy. Importing such a file turns each folder with bookmarks into a saved window; bookmarklets and special addresses are skipped.
+
+### Settings file and setup code
+
+Settings → Data and devices:
+
+- **Also sync these settings**: through Tab-Bat's storage locations (also between Chrome and Firefox), encrypted with Tab-Bat's key, per section of the settings page: the sync icon at the heading of each section that can sync switches it (only shown with a storage location), and the ticks under "Also sync these settings" show and change the same choice. Per setting, the one changed last wins. A change that a settings file would be shown with a mark for (it drops a question, deletes sooner or more, or keeps the text of pages) is not taken over by itself: it waits for you. The tree shows a notice, and the settings show it under "Settings from another device wait for you" with the same preview and marks as a settings file, the device and the time; "Take over" or "Keep mine", per change or for all. Kept, the same change is not offered again; a later one is. Passwords and keys never go along. Tab-Bat does not use the browser's own sync (Chrome to Chrome, Firefox to Firefox): two automatic routes for one setting would write over each other.
+- **Take along as a file** (TBS-… setup code too): all settings, optionally with the access to the storage locations (address, login, key) encrypted with a password of at least 8 characters.
+- **Take over from another device**: from a file or a setup code, with a preview of what changes; changes that delete something, drop a question, suggest deleting sooner or keep the text of pages are marked, and taking over the access says which storage location and key of this device it replaces.
+- Nothing about this device goes along (window positions, device name).
+- Settings → Advanced → "Reset settings" sets chosen sections back to the defaults; lists, storage locations and window positions stay.
+
+### Start over
+
+Settings → Advanced → Start over → "Delete all windows and tabs …" removes all windows, tabs, notes and sections (for example to import again from Tabs Outliner). Settings and automatic backups stay, a backup is made first, open windows stay open and appear as new entries, and Undo brings everything back.
+
+### Moving to the store version (Chrome)
+
+A development build has another extension identity than the store version, which therefore starts empty; Firefox keeps the same identity in every build. The steps to move lists, private list keys, settings and backups over are in the [README](../README.md#moving-from-this-build-to-the-store-version), the one place they are kept.
+
+## 10. Clean-up
+
+### Old tabs
+
+- ⋯ → "Clean up …" → "Old tabs" lists saved tabs not used for a chosen time (3 months to 3 years; default from Settings → Clean up old tabs "Tabs count as old after", 1 year), grouped by window, with the last-used date. Tabs in named windows are not selected at first; tabs without a known date (for example after an import) are listed apart, not selected. Open tabs, and tabs with a note or a favorite mark, are never suggested; a favorite window never goes as a whole.
+- "Delete" removes the selected tabs; "Keep" leaves them and starts counting again from today.
+- Tab-Bat also suggests a clean-up now and then (Settings → Clean up old tabs → "Suggest": never, every week, every month (default), every three months, every year). Nothing is deleted without you.
+
+### Duplicate tabs
+
+- ⋯ → "Clean up …" → "Duplicate tabs" finds the same address more than once within a list; each list is compared on its own, and the private windows (saved nowhere) not at all. The part after # never counts; the part after ? counts only with "Addresses that differ after ? are different".
+- Per address, pick the one to keep ("Keep this one"), or "Keep none" to remove all. The default keeps an entry in a window that stays (saved, named or favorite) before one in an open unnamed window, then open before saved, with a note or favorite before without. Entries with a note or a favorite mark always stay. Open duplicates are closed.
+- Both clean-ups make a backup first and are one undo step; if that backup fails, nothing is deleted.
+- Every entry in both clean-ups (a window, a tab, each copy of a duplicate) has a "Show in the tree" button: it selects the entry in the tree and scrolls to it, unfolding its window, section, list or the archive if needed. The browser's own window or tab is not brought to the front. Meanwhile the clean-up waits at the bottom of the tree: "Back to clean-up" brings it back with your choice, "End clean-up" (×) closes it.
+
+## 11. Appearance and windows
+
+### Themes and colors
+
+Settings → Appearance → Colors: like the system (default; light or dark), then Light and High contrast light side by side, Dark and High contrast dark below them; folded under "More colors": Muted, Slate, Night. Each can be customized there (background, text, saved entries, green marks, selection and highlight, named windows, notes, notices) and reset. "More colors" is open from the start when one of its themes is chosen or colors were changed.
+
+### Language and animations
+
+- Language: like the browser (default), English or German. The extension's name in the browser's own menus follows the browser's language.
+- Animations: as the system says (default; none with "reduce motion"), normal, short or off.
+
+### The tree window
+
+- Tab-Bat opens in a window of its own with Alt+Shift+Q, from the quick list at the toolbar icon ("In the Tab-Bat window"), or with the toolbar icon itself when the quick list there is switched off; a second click brings it to the front. Its position is remembered (used only if enough of it is on a screen).
+- Settings → The Tab-Bat window → "Open Tab-Bat when the browser starts" (on by default).
+- The setup ("Set up Tab-Bat") runs after installing and again from Settings → "Setup …", in five steps: how Tab-Bat works (closed windows are kept: named ones for good, the others in the archive for a while; the three states) with the language; where Tab-Bat lives (its own window opened at browser start, with docking in Chrome, or the side panel, which only switches the start off: the panel opens from the quick list, with the shortcut or from the browser's own menu, never by itself in Chrome); how it behaves (click or double-click, a window with only some of its tabs open); the tab strip (where Ctrl+T puts a new tab, whether child tabs come along when a tab is dragged); and hints to finish: the Tabs Outliner import, private windows (how to allow Tab-Bat there, if not yet), the storage location (without "folder" where the browser has no local folders), and in Firefox with tabs in containers the container setting. Each choice marks its default.
+- Large trees open at once: only the rows near the view are in the page (a virtual list), in the list, the archive and the other devices' trees (about 0.3 s instead of 6 to 9 s with 11,700 rows). While scrolling fast, rows may show a moment later; after a jump the rows in view come first. The keyboard, the search, the sticky window head, jumps and drag and drop (with the list scrolling at the edge) work on all rows; a dragged entry dims with everything inside it. After the window got wider or narrower, rows not drawn count with the height of their kind again until they are drawn. While the scrollbar is dragged, the list keeps its height, so that the thumb stays under the pointer.
+
+### Side panel
+
+Alt+Shift+S, "In the side panel" at the bottom of the quick list, or the browser's side panel menu shows Tab-Bat in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser: the whole tree, as in the tree window, with the archive and the other devices' trees. It opens at the current window (its active tab, or its row where the tab is folded away), without unfolding or selecting anything; in Chrome, moving to another window from there takes the panel along (Firefox cannot open the sidebar in another window). The setup shows only in the tree window. In a browser without a side panel for extensions (some Chromium browsers), the shortcut opens the tree window instead and says so.
+
+### Docking (Chrome only)
+
+Settings → The Tab-Bat window → Docking: off (default), "Tab-Bat only" (the tree window sits at the left edge of its screen, at full height, when it opens, after you moved or resized it, and when screens change), or "Tab-Bat and browser windows" (browser windows on that screen fill the rest next to it when they open or come to the front). The width is kept per screen size. Not under Wayland on Linux.
+
+### The settings page
+
+Four pages, with a navigation on the left (above the content on a narrow window): "Settings" (clicking and opening, new and moved tabs, the Tab-Bat window, appearance, search, lists, clean-up, private windows), "Data and devices" (where the backups are, this device, storage location, other devices, which settings sync, backups, taking along as a file, export), "Advanced" (Labs while there are experiments, reset settings, start over) and, after a line, "Keyboard shortcuts" (nothing to set: the keys of the tree and the browser shortcuts as they are bound). A link to a section (from the tree, the help or the setup) opens its page; the browser's "Options" opens the first one. A red dot at "Data and devices" says a storage location reports a problem.
+
+- Every option shows its default ("· Default" at a choice, "Default: …" under a number, a list or a switch), read from the setting itself.
+- With a storage location set up: a sync icon at the heading of each section that can sync is that section's switch for "Also sync these settings" (accent color: synced; gray, struck through: not); a device icon marks the sections and single settings that stay on this device. Without a storage location, neither shows.
+- The questions about private windows ("ask before a window goes between private and normal", "ask before entries leave a private list") and "Open tabs moved into a closed window" travel with the other settings; a change from another device that drops one of the questions waits for you like the others.
+- Hints that name a browser shortcut show the key as it is bound in this browser and link to the shortcuts page.
+
+### Help
+
+The ? button (or ?) opens the help: states, controls, search, quick list, private windows, tab by tab, groups, notes and sections, lists and devices, copy and paste, safety net (with the Tabs Outliner import), bug reports and all keyboard shortcuts, with links to each part at the top. It follows the click mode, and the settings sections that need it link to their part of the help.
+
+### Labs
+
+Settings → Advanced → Labs ("Reset settings" and "Start over" stay together at the end of the page) has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back. While there is no experiment, the section, its part of the help and its part of "Reset settings" are not shown.
+
+At the moment there is none. "Virtual tree" proved itself and is now how the tree is always drawn (see "The tree window" and "Side panel"); "Skip drawing windows out of view" had no effect beside it and was dropped. Choices stored for them are ignored.
+
+## 12. Privacy and permissions
+
+### What is stored where
+
+- The tree, settings and backups live in the browser profile on this device. Tab-Bat sends your data nowhere except to the storage locations you set up, end-to-end encrypted unless you chose no encryption; like the browser, it may load a tab's icon from the tab's site (see [PRIVACY.md](PRIVACY.md)).
+- Every change is saved at once. If saving fails (a full disk, say), Tab-Bat says so, keeps the changes, tries again by itself and shows "!" on its toolbar button until it works; a tree window opened meanwhile says it too. If Tab-Bat was stopped before saving worked again, the next start says that the latest changes may be missing.
+- Private windows never reach the database, storage locations, backups, exports, the diagnostic log, the page search, the address bar suggestions or caches (their favicons are never fetched over the network). Only an explicit action changes that: "Keep" into a list, or a private list that opens privately.
+- Everything coming from outside (files, storage locations, the server, other devices, the clipboard, dropped links) is checked before use; unsafe addresses open only through the [placeholder page](#placeholder-page). Following another device's active tab only goes to http(s) addresses.
+- Copy with structure, Markdown copies and bookmark exports are not encrypted.
+- Tab-Bat has no account and no analytics. In Firefox it declares that it needs no data, and that tabs' addresses and titles go to a storage location only when you connect one, and asks for your consent in that click. The whole statement is in [PRIVACY.md](PRIVACY.md).
+
+### Diagnostic log
+
+⋯ → "Save diagnostic log …" saves the latest 500 events (browser events, actions, sync rounds, matching at startup) for a bug report. It contains identifiers, positions, counts and flags only: no page titles, addresses (not even in a hashed form; tabs showing the same page share a number in the file), notes or names, and nothing from private windows or private lists.
+
+### Permissions
+
+Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons and side panel; in Firefox menus (the tab strip's "New tab below").
+
+Asked for at the moment of use, and given back when no longer needed:
+
+- Access to a WebDAV or Tab-Bat server address: in the click that connects.
+- Firefox: the consent Firefox calls "browsing activity" ("Surf-Aktivität" in German): the tabs' addresses and titles that go to the storage location, in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
+- Access to all pages and scripting (to read them), in one prompt: when "Also search the text of pages" is switched on.
+- Downloads: when the backup into the download folder is switched on.
+- Firefox: cookies, when "Open saved tabs in their Firefox container" is switched on, in the settings or with the notice that offers it once when Tab-Bat sees tabs in containers. Firefox needs it to open a tab in a container and grants it without asking; Tab-Bat reads no cookies.
+- A local folder: the browser's own folder permission, when you choose it.
+- Private windows: allowed by you in the browser's extension details, not requested by Tab-Bat.
+
+The address bar keyword `tb` needs no permission. The justification of each permission, as given to the stores, is in [PRIVACY.md](PRIVACY.md#permissions).
+
+## 13. Browser differences
+
+Supported are Chrome and Firefox. Edge, Brave, Vivaldi, Opera and other Chromium browsers run the Chrome version and should work, but are not tested; where one lacks a feature (the side panel, split view), Tab-Bat leaves it out or says so. The [README](../README.md#browsers-and-systems) lists what is tested on which system.
+
+|                                          | Chrome 116 or newer (and Chromium browsers)                              | Firefox (140 or newer)                                                                     |
+| ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Side panel                               | Side panel (a browser without one says so on the shortcut)               | Sidebar                                                                                    |
+| Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                          |
+| Docking                                  | Yes                                                                      | No                                                                                         |
+| Side by side (split view)                | Yes, where the browser has split view                                    | No                                                                                         |
+| Favicons                                 | From the browser's icon cache, then the page                             | From the page only; saved tabs of private lists a neutral icon                             |
+| Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                              |
+| Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                |
+| Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                                                             |
+| "New tab below" in the tab strip menu    | No (Chrome does not allow it)                                            | Yes                                                                                        |
+| Containers                               | None                                                                     | A tab's container is kept; saved tabs open in it again when switched on (this device only) |
+| Extension identity                       | Store version differs from development builds                            | Same in every build                                                                        |
+
+On Linux with Wayland, the window manager decides where windows appear: restored windows, the tree window and the quick list may open in the middle or on the active screen, and docking does not work. Starting the browser through XWayland (`--ozone-platform=x11`) brings the positions back.

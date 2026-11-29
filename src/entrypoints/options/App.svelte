@@ -1,0 +1,236 @@
+<script lang="ts">
+  import { showTreeWindow } from '@/lib/tree-window';
+  import { storageProblem } from '@/lib/backup-overview';
+  import { setupPendingSetting, syncStatusSetting } from '@/lib/settings';
+  import { t } from '@/lib/i18n';
+  import AskDialog from '@/lib/ui/AskDialog.svelte';
+  import { showMarks } from './marks/marks';
+  import { syncView } from './marks/sync-view.svelte';
+  import { pageOf, PAGES, type Page } from './pages';
+  import { savedNote } from './parts/save.svelte';
+  import SettingsPage from './pages/SettingsPage.svelte';
+  import DataPage from './pages/DataPage.svelte';
+  import AdvancedPage from './pages/AdvancedPage.svelte';
+  import ShortcutsPage from './pages/ShortcutsPage.svelte';
+
+  /**
+   * The settings: four pages with a navigation on the left (above the content on a narrow
+   * page), chosen by the hash, a page's own or one of its sections' (decision 0013). All
+   * pages stay mounted and are only hidden, so that what is under way on one (a join
+   * waiting for another device, a settings file read in) is not lost by switching.
+   */
+  const version = browser.runtime.getManifest().version;
+
+  // The marks at the settings: the sync switch per section, "this device only", only
+  // while a storage location is set up.
+  showMarks(syncView());
+
+  let page = $state<Page>(pageOf(location.hash));
+  $effect(() => {
+    const follow = () => (page = pageOf(location.hash));
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  });
+
+  /** A storage location reports a problem: a red dot at "Data and devices". */
+  let problem = $state(false);
+  void syncStatusSetting.getValue().then((status) => (problem = storageProblem(status)));
+  syncStatusSetting.watch((status) => (problem = storageProblem(status)));
+</script>
+
+<main class="settings">
+  <header>
+    <h1>{t.options.title}</h1>
+    <span class="version">{version}</span>
+    <span class="saved" class:visible={savedNote.visible} role="status">
+      {savedNote.visible ? t.options.saved : ''}
+    </span>
+    <!-- The setup again: it shows at the top of Tab-Bat, with what is set now. -->
+    <button
+      type="button"
+      class="setup"
+      onclick={() => {
+        void setupPendingSetting.setValue(true);
+        void showTreeWindow();
+      }}
+    >
+      {t.options.setupAgain}
+    </button>
+  </header>
+
+  <div class="pages">
+    <nav aria-label={t.options.pagesLabel}>
+      {#each PAGES as id (id)}
+        {#if id === 'shortcuts'}<hr />{/if}
+        <a
+          href={`#${id}`}
+          class:current={page === id}
+          aria-current={page === id ? 'page' : undefined}
+        >
+          {t.options.pages[id]}
+          {#if id === 'data' && problem}
+            <span class="dot" title={t.options.pageProblem}></span>
+            <span class="visually-hidden">{t.options.pageProblem}</span>
+          {/if}
+        </a>
+      {/each}
+    </nav>
+
+    <div class="content">
+      <div class="page" data-page="settings" hidden={page !== 'settings'}>
+        <h2 class="page-title">{t.options.pages.settings}</h2>
+        <SettingsPage />
+      </div>
+      <div class="page" data-page="data" hidden={page !== 'data'}>
+        <h2 class="page-title">{t.options.pages.data}</h2>
+        <DataPage />
+      </div>
+      <div class="page" data-page="advanced" hidden={page !== 'advanced'}>
+        <h2 class="page-title">{t.options.pages.advanced}</h2>
+        <AdvancedPage />
+      </div>
+      <div class="page" data-page="shortcuts" hidden={page !== 'shortcuts'}>
+        <h2 class="page-title">{t.options.pages.shortcuts}</h2>
+        <ShortcutsPage />
+      </div>
+    </div>
+  </div>
+</main>
+<AskDialog />
+
+<style>
+  main {
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+  }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.4rem;
+  }
+
+  header .setup {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-raised);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .version {
+    color: var(--text-muted);
+  }
+
+  .saved {
+    margin-left: auto;
+    color: var(--text-muted);
+    opacity: 0;
+    transition: opacity calc(var(--motion) * 1.5);
+  }
+
+  .saved.visible {
+    opacity: 1;
+  }
+
+  .pages {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 46rem);
+    gap: 2rem;
+  }
+
+  nav {
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    align-self: start;
+  }
+
+  nav hr {
+    width: 100%;
+    margin: 0.4rem 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  nav a {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.7rem;
+    border-radius: 6px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  nav a:hover {
+    background: var(--row-hover);
+  }
+
+  nav a.current {
+    background: var(--bg-raised);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  nav a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+
+  .page-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.2rem;
+  }
+
+  .page-title + :global(section) {
+    border-top: 0;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Narrow: no menu to open, the four entries go above the content. */
+  @media (width < 48rem) {
+    .pages {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1rem;
+    }
+
+    nav {
+      position: static;
+      flex-flow: row wrap;
+    }
+
+    nav hr {
+      display: none;
+    }
+
+    nav a.current {
+      box-shadow: inset 0 -3px 0 var(--accent);
+    }
+  }
+</style>

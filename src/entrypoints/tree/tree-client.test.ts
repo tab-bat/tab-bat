@@ -1,0 +1,580 @@
+/**
+ * The tree view's client without a page: a fake port in place of the background, and just
+ * enough of `window`, `document` and `location` for the parts that measure rows (there
+ * are none here, so scrolling finds nothing and gives up).
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
+import { t } from '@/lib/i18n';
+import { savePageText } from '@/lib/page-text';
+import { TestTree } from '@/lib/tree/test-tree';
+import { PRIVATE_LIST } from '@/lib/tree/types';
+import { addVirtualRows, TreeClient } from './tree-client.svelte';
+import { listId } from '../../lib/tree/test-tree';
+
+/** The background's end of the connection: what the view sent, and a way to answer. */
+function fakePort() {
+  const listeners: ((message: ToViewMessage) => void)[] = [];
+  const sent: FromViewMessage[] = [];
+  const port = {
+    name: 'tree-view',
+    postMessage: (message: FromViewMessage) => sent.push(message),
+    onMessage: {
+      addListener: (listener: (message: ToViewMessage) => void) => listeners.push(listener),
+    },
+    onDisconnect: { addListener: () => undefined },
+    disconnect: () => undefined,
+  };
+  return {
+    port: port as unknown as Browser.runtime.Port,
+    sent,
+    receive: (message: ToViewMessage) => {
+      for (const listener of listeners) listener(message);
+    },
+  };
+}
+
+/** A view connected to a fake background, with a tree of one window and two tabs. */
+function connectedView() {
+  const background = fakePort();
+  vi.spyOn(browser.runtime, 'connect').mockReturnValue(background.port);
+  const client = new TreeClient();
+  client.connect();
+  const tree = new TestTree();
+  tree.window('w', { chromeWindowId: 1 });
+  tree.tab('a', 'w', { chromeTabId: 10, active: true });
+  return { client, background, tree };
+}
+
+describe('TreeClient', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.useFakeTimers();
+    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollTo: () => undefined });
+    vi.stubGlobal('document', { querySelector: () => null, querySelectorAll: () => [] });
+    vi.stubGlobal('CSS', { escape: (text: string) => text });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('takes the tree from the snapshot and patches', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    expect(client.loaded).toBe(true);
+    expect([...client.nodes.keys()].sort()).toEqual(['a', 'root', 'w']);
+    background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
+    expect(client.nodes.has('a')).toBe(false);
+  });
+
+  it('a snapshot again (the background started anew) takes only what changed', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const window = client.nodes.get('w');
+    const copies = structuredClone([...tree.nodes.values()]).filter((node) => node.id !== 'a');
+    const changed = { ...copies.find((node) => node.id === 'w')!, name: 'Renamed' };
+    background.receive({
+      type: 'snapshot',
+      nodes: [...copies.filter((node) => node.id !== 'w'), changed],
+    });
+    // Unchanged: the same object, so that its row is not drawn again.
+    expect(client.nodes.get('root')).toBe(tree.nodes.get('root'));
+    expect(client.nodes.get('w')).not.toBe(window);
+    expect(client.nodes.get('w')).toMatchObject({ name: 'Renamed' });
+    expect(client.nodes.has('a')).toBe(false);
+  });
+
+  it('finds a tab by the text of its page, whatever its case', async () => {
+    // The database (fake) waits on real timers.
+    vi.useRealTimers();
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const tab = tree.nodes.get('a') as { url: string };
+    await savePageText(tab.url, 'An article about SpaceFlight');
+    client.searchPageText = true;
+    client.setSearch('spaceflight', { now: true });
+    await vi.waitFor(() => expect(client.filter?.hits.has('a')).toBe(true));
+  });
+
+  it('the trees of other devices are searched as the own one: once typing pauses', () => {
+    const { client, tree } = connectedView();
+    client.remotes = [
+      {
+        machine: { id: 'm', label: 'Laptop' },
+        writtenAt: 1,
+        nodes: [...tree.nodes.values()],
+      } as unknown as TreeClient['remotes'][number],
+    ];
+    client.setSearch('https');
+    expect(client.remoteHitOrder).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(client.remoteHitOrder).toEqual(['remote:m|a']);
+  });
+
+  // The view connects after an update while the background is still catching up: the
+  // active tab is reported before the view has its node.
+  it('following the active tab, a tab not here yet is shown once it arrives, without a note', () => {
+    const { client, background, tree } = connectedView();
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    expect(client.notice).toBeUndefined();
+    expect(client.selection.has('b')).toBe(false);
+
+    const later = tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'patch', upserts: [later, tree.nodes.get('w')!], deletes: [] });
+    expect(client.notice).toBeUndefined();
+    expect([...client.selection]).toEqual(['b']);
+  });
+
+  it('asked to show the active tab, one that is not here is said', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b', reveal: true });
+    expect(client.notice).toBe(t.tree.noActiveTab);
+  });
+
+  it('a later active tab replaces the one following waited for', () => {
+    const { client, background, tree } = connectedView();
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['a']);
+    client.selection.clear();
+    // The tab waited for before arrives: it is no longer the active one, nothing jumps.
+    const later = tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'patch', upserts: [later], deletes: [] });
+    expect(client.selection.size).toBe(0);
+    expect(client.notice).toBeUndefined();
+  });
+
+  // The background woke up and the view connected again (often as its window comes to the
+  // front, in the middle of a double-click): the same active tab is no reason to jump.
+  it('following the active tab, the same tab reported again leaves the list alone', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11 });
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['a']);
+    client.select('b');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['b']);
+    // Another tab becomes the active one: followed; the button shows the same one again.
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    client.select('a');
+    background.receive({ type: 'active-tab', nodeId: 'b', reveal: true });
+    expect([...client.selection]).toEqual(['b']);
+  });
+
+  it('following, a tab waited for stays waited for when it is reported again', () => {
+    const { client, background, tree } = connectedView();
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    const later = tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'patch', upserts: [later, tree.nodes.get('w')!], deletes: [] });
+    expect([...client.selection]).toEqual(['b']);
+  });
+
+  it('showing an entry opens what hides it: parents, the archive and a collapsed list', () => {
+    const { client, background, tree } = connectedView();
+    const work = listId('work');
+    tree.window('old', { chromeWindowId: null, archivedAt: 1, listId: work, collapsed: true });
+    tree.tab('deep', 'old', { chromeTabId: null });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [
+      { id: listId('main'), name: 'Main' },
+      { id: work, name: 'Work' },
+    ];
+    client.collapsedLists = [work];
+    client.archiveOpen = false;
+    background.sent.length = 0;
+
+    client.reveal('deep');
+    expect(background.sent).toEqual([{ type: 'set-collapsed', nodeId: 'old', collapsed: false }]);
+    expect(client.archiveOpen).toBe(true);
+    expect(client.collapsedLists).toEqual([]);
+    expect([...client.selection]).toEqual(['deep']);
+  });
+
+  it('showing an entry that is gone does nothing', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.select('a');
+    background.sent.length = 0;
+    client.reveal('gone');
+    expect(background.sent).toEqual([]);
+    expect([...client.selection]).toEqual(['a']);
+  });
+
+  it('sends what the view asks for through the port', () => {
+    const { client, background } = connectedView();
+    client.showActive();
+    expect(background.sent).toEqual([{ type: 'reveal-active' }]);
+  });
+  it('names how private each kind of list is, and nothing for a normal list', () => {
+    const { client } = connectedView();
+    client.lists = [
+      { id: listId('main'), name: 'Main' },
+      { id: listId('sealed'), name: 'Sealed', private: true },
+      { id: listId('opens'), name: 'Opens', private: true, openPrivately: true },
+    ];
+    expect(client.privacyOf(PRIVATE_LIST)).toBe(t.tree.privateWindowsHint);
+    expect(client.privacyOf(listId('sealed'))).toBe(t.tree.privateListHint);
+    expect(client.privacyOf(listId('opens'))).toBe(t.tree.privateListOpensHint);
+    expect(client.privacyOf(listId('main'))).toBeUndefined();
+    expect(client.opensPrivately(listId('opens'))).toBe(true);
+    expect(client.opensPrivately(listId('sealed'))).toBe(false);
+    // Saved tabs of any private list never load their icon from their site.
+    expect(client.iconFromSite(listId('main'), false)).toBe(true);
+    expect(client.iconFromSite(listId('sealed'), false)).toBe(false);
+    expect(client.iconFromSite(listId('sealed'), true)).toBe(true);
+    expect(client.iconFromSite(listId('opens'), true)).toBe(false);
+    expect(client.iconFromSite(PRIVATE_LIST, true)).toBe(false);
+  });
+
+  // Firefox, both windows private: moving out of a list that opens privately into the
+  // private windows asked "move and reload", but nothing reloads.
+  it('asks without a reload when saved entries move into the private windows from a list that opens privately', () => {
+    const { client, background, tree } = connectedView();
+    tree.nodes.get('w')!.listId = listId('opens');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [{ id: listId('opens'), name: 'Opens', private: true, openPrivately: true }];
+    client.moveToList(['w'], PRIVATE_LIST);
+    expect(client.confirmAcross).toMatchObject({ toPrivate: true, ephemeral: true, reload: false });
+    client.confirmAcross!.run();
+    expect(background.sent).toContainEqual({
+      type: 'move-to-list',
+      nodeIds: ['w'],
+      listId: PRIVATE_LIST,
+    });
+  });
+
+  it('asks with a reload when entries move from a normal list into the private windows', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.moveToList(['w'], PRIVATE_LIST);
+    expect(client.confirmAcross).toMatchObject({ toPrivate: true, ephemeral: true, reload: true });
+    client.confirmAcross!.run();
+    expect(background.sent).toContainEqual({
+      type: 'move-to-list',
+      nodeIds: ['w'],
+      listId: PRIVATE_LIST,
+      reopen: true,
+    });
+  });
+
+  describe('moving or copying out of a private list asks first', () => {
+    const VAULT = listId('vault');
+    const MAIN = listId('main');
+    const OPENS = listId('opens');
+    const lists = [
+      { id: MAIN, name: 'Main' },
+      { id: VAULT, name: 'Vault', private: true },
+      { id: OPENS, name: 'Opens', private: true, openPrivately: true },
+    ];
+    function inVault() {
+      const view = connectedView();
+      view.tree.nodes.get('w')!.listId = VAULT;
+      view.tree.window('m', { listId: MAIN });
+      view.tree.tab('mt', 'm');
+      view.background.receive({ type: 'snapshot', nodes: [...view.tree.nodes.values()] });
+      view.client.lists = lists;
+      return view;
+    }
+
+    it('a move to the end of a normal list: asked, then sent as agreed', () => {
+      const { client, background } = inVault();
+      client.moveToList(['w'], MAIN);
+      expect(background.sent).toEqual([]);
+      expect(client.confirmAcross).toMatchObject({
+        reload: false,
+        keptNowhere: false,
+        leaving: ['Vault'],
+        leavingPrivateWindows: false,
+        copy: false,
+      });
+      client.confirmAcross!.run();
+      expect(background.sent).toEqual([
+        { type: 'move-to-list', nodeIds: ['w'], listId: MAIN, leave: true },
+      ]);
+    });
+
+    it('a copy into a normal list, and a drag and a Ctrl+drag', () => {
+      const { client, background } = inVault();
+      client.moveToList(['w'], MAIN, true);
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'], copy: true });
+      client.confirmAcross!.run();
+      expect(background.sent.at(-1)).toEqual({
+        type: 'move-to-list',
+        nodeIds: ['w'],
+        listId: MAIN,
+        copy: true,
+        leave: true,
+      });
+      client.confirmAcross = undefined;
+      client.moveMany(['a'], 'mt', 'after');
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'], copy: false });
+      client.copyMany(['a'], 'mt', 'after');
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'], copy: true });
+      client.confirmAcross!.run();
+      expect(JSON.stringify(background.sent.at(-1))).toContain('"leave":true');
+    });
+
+    it('merging a window of a private list into one of a normal list', () => {
+      const { client, background } = inVault();
+      client.mergeWindows(['m', 'w']);
+      expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'] });
+      client.confirmAcross!.run();
+      expect(background.sent.at(-1)).toEqual({
+        type: 'move',
+        nodeId: 'w',
+        targetId: 'm',
+        position: 'inside',
+        leave: true,
+      });
+    });
+
+    it('no merge between private and normal windows, nor without windows', () => {
+      const { client, background, tree } = inVault();
+      tree.window('o', { listId: OPENS });
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.mergeWindows(['m', 'o']);
+      client.mergeWindows(['a', 'mt']);
+      expect(client.confirmAcross).toBeUndefined();
+      expect(background.sent).toEqual([]);
+    });
+
+    it('the questions switched off in the settings are followed, also in the quick list', async () => {
+      vi.useRealTimers();
+      const { privateLeaveNoAskSetting, privateMoveNoAskSetting } = await import('@/lib/settings');
+      await privateLeaveNoAskSetting.setValue(true);
+      await privateMoveNoAskSetting.setValue(true);
+      const { client, background } = inVault();
+      client.watchLists();
+      await vi.waitFor(() => {
+        client.lists = lists;
+        client.confirmAcross = undefined;
+        client.moveToList(['w'], MAIN);
+        expect(client.confirmAcross).toBeUndefined();
+        expect(background.sent.at(-1)).toMatchObject({ type: 'move-to-list', leave: true });
+      });
+    });
+
+    it('one question when the move also goes between private and normal windows', () => {
+      const { client, background, tree } = connectedView();
+      tree.nodes.get('w')!.listId = OPENS;
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.lists = lists;
+      client.moveToList(['w'], MAIN);
+      expect(client.confirmAcross).toMatchObject({ reload: true, leaving: ['Opens'] });
+      client.confirmAcross!.run();
+      expect(background.sent).toEqual([
+        { type: 'move-to-list', nodeIds: ['w'], listId: MAIN, reopen: true, leave: true },
+      ]);
+    });
+
+    it('out of the private windows into a list that opens privately: they are stored then', () => {
+      const { client, background, tree } = connectedView();
+      tree.nodes.get('w')!.listId = PRIVATE_LIST;
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.lists = lists;
+      client.moveToList(['w'], OPENS);
+      expect(client.confirmAcross).toMatchObject({
+        reload: false,
+        leaving: [],
+        leavingPrivateWindows: true,
+      });
+    });
+
+    it('not within the list, and not once switched off', () => {
+      const { client, background } = inVault();
+      client.moveMany(['a'], 'w', 'inside');
+      expect(client.confirmAcross).toBeUndefined();
+      (client as unknown as { leaveNoAsk: boolean }).leaveNoAsk = true;
+      client.moveToList(['w'], MAIN);
+      expect(client.confirmAcross).toBeUndefined();
+      expect(background.sent.at(-1)).toEqual({
+        type: 'move-to-list',
+        nodeIds: ['w'],
+        listId: MAIN,
+        leave: true,
+      });
+    });
+  });
+
+  it('the side panel shows the whole tree and starts at its window, changing nothing', async () => {
+    vi.useRealTimers();
+    vi.stubGlobal('location', { search: '?panel=1' });
+    const scrollBy = vi.fn();
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollBy });
+    const row = {
+      closest: () => null,
+      getBoundingClientRect: () => ({ top: 2000, bottom: 2020, height: 20 }),
+    };
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (selector.includes('"a"') ? row : null),
+      querySelectorAll: () => [],
+    });
+    vi.spyOn(browser.windows, 'getCurrent').mockResolvedValue({ id: 1 } as never);
+    const { client, background, tree } = connectedView();
+    expect(client.panel).toBe(true);
+    tree.window('v', { chromeWindowId: 2 });
+    tree.tab('b', 'v', { chromeTabId: 20, active: true });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    // To the active tab of the panel's window (w, chrome window 1), once its row is there.
+    await vi.waitFor(() => expect(scrollBy).toHaveBeenCalledTimes(1));
+    expect(scrollBy.mock.calls[0]![1]).toBeGreaterThan(1000);
+    // Opening the panel selects nothing, unfolds nothing and leaves no jump to go back to.
+    expect(client.selection.size).toBe(0);
+    expect(background.sent).toEqual([]);
+    // Only when it opens: a snapshot again (the background woke up) does not move the list.
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    await new Promise((done) => setTimeout(done, 100));
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a side panel whose window the browser does not tell stays where it is', async () => {
+    vi.useRealTimers();
+    vi.stubGlobal('location', { search: '?panel=1' });
+    const scrollBy = vi.fn();
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollBy });
+    vi.spyOn(browser.windows, 'getCurrent').mockRejectedValue(new Error('No window'));
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(client.panelWindowId).toBeUndefined();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('a reveal scrolls to the row once it is shown, and gives it the focus or the keys', async () => {
+    const scrollBy = vi.fn();
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollBy });
+    const focus = vi.fn();
+    let shown = false;
+    const row = {
+      closest: () => null,
+      querySelector: () => ({ focus }),
+      getBoundingClientRect: () => ({ top: 2000, bottom: 2020, height: shown ? 20 : 0 }),
+    };
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (selector.includes('"a"') ? row : null),
+      querySelectorAll: () => [],
+    });
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.reveal('a', { keepFocus: true });
+    // Not shown yet (the list draws it in the next frame): it waits.
+    expect(scrollBy).not.toHaveBeenCalled();
+    shown = true;
+    await vi.advanceTimersByTimeAsync(50);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(client.focusId).toBe('a');
+    expect(focus).not.toHaveBeenCalled();
+    client.reveal('a');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scrollBy).toHaveBeenCalledTimes(2);
+    expect(focus).toHaveBeenCalled();
+  });
+
+  it('Tab-Bat’s own window does not jump to a window when it opens', async () => {
+    vi.useRealTimers();
+    const getCurrent = vi.spyOn(browser.windows, 'getCurrent');
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    expect(client.panel).toBe(false);
+    expect(getCurrent).not.toHaveBeenCalled();
+  });
+
+  it('a row not in the page is brought there to take the focus', async () => {
+    const focus = vi.fn();
+    const row = { querySelector: () => ({ focus }), getBoundingClientRect: () => ({ top: 5 }) };
+    let drawn = false;
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (drawn && selector.includes('"a"') ? row : null),
+      querySelectorAll: () => [],
+    });
+    const materialize = vi.fn((id: string) => {
+      drawn = id === 'a';
+      return drawn;
+    });
+    const remove = addVirtualRows({ materialize, rowTop: () => undefined });
+    try {
+      const { client, background, tree } = connectedView();
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.focusRow('a');
+      await Promise.resolve();
+      expect(materialize).toHaveBeenCalledWith('a');
+      expect(focus).toHaveBeenCalled();
+      // A row that is no row of the tree stays away.
+      drawn = false;
+      client.focusRow('nothing');
+      await Promise.resolve();
+      expect(materialize).toHaveBeenLastCalledWith('nothing');
+    } finally {
+      remove();
+    }
+  });
+
+  it('the next open window is found by where its rows would be', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('v', { chromeWindowId: 2 });
+    tree.tab('b', 'v', { chromeTabId: 20, active: true });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    // Window w is above the middle of the view, v far below it: down goes to v.
+    const rowTop = vi.fn((id: string) => (id === 'a' || id === 'w' ? 100 : 5000));
+    // Two virtual lists (the main list and the archive): each is asked until one knows it.
+    const none = addVirtualRows({ materialize: () => false, rowTop: () => undefined });
+    const remove = addVirtualRows({ materialize: () => false, rowTop });
+    try {
+      client.jumpToOpenWindow(1);
+      expect(rowTop).toHaveBeenCalledWith('a');
+      expect([...client.selection]).toEqual(['b']);
+    } finally {
+      remove();
+      none();
+    }
+  });
+
+  it('with the virtual lists, a row asked for is put into the page by the list it is in', async () => {
+    const focus = vi.fn();
+    const row = { querySelector: () => ({ focus }), getBoundingClientRect: () => ({ top: 5 }) };
+    let drawn = false;
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => (drawn && selector.includes('"a"') ? row : null),
+      querySelectorAll: () => [],
+    });
+    const other = vi.fn(() => false);
+    const owner = vi.fn((id: string) => (drawn = id === 'a'));
+    const removeOther = addVirtualRows({ materialize: other, rowTop: () => undefined });
+    const removeOwner = addVirtualRows({ materialize: owner, rowTop: () => undefined });
+    try {
+      const { client, background, tree } = connectedView();
+      background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+      client.focusRow('a');
+      await Promise.resolve();
+      expect(other).toHaveBeenCalledWith('a');
+      expect(owner).toHaveBeenCalledWith('a');
+      expect(focus).toHaveBeenCalled();
+      // Once removed, a list is asked no more.
+      removeOwner();
+      drawn = false;
+      client.focusRow('a');
+      await Promise.resolve();
+      expect(owner).toHaveBeenCalledTimes(1);
+    } finally {
+      removeOther();
+      removeOwner();
+    }
+  });
+});

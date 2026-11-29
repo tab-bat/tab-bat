@@ -1,0 +1,688 @@
+# Changelog
+
+What changed for users in each version. Versions before 1.0.0 were development versions, not published in the stores.
+
+Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
+
+## 1.0.0 – 2026-11-30
+
+The first version in the Chrome Web Store and on Firefox Add-ons.
+
+- The privacy policy says that the storage location's content is encrypted by default (not always), and names "the key of the storage location" plainly.
+
+## 0.48.26 – 2026-11-29
+
+- The clean-up no longer suggests tabs with a note or a favorite mark, and never deletes a favorite window as a whole.
+- Texts checked against what Tab-Bat really does: settings, help, setup and store texts now say that encryption is on by default (not always), that private windows in a private list are saved, which closed windows a list keeps, and that the local folder and docking are Chrome only.
+- In Firefox, the help, the keyboard shortcuts and the store picture name the sidebar instead of the side panel; the hint for the unset "New tab, alternative behavior" shortcut points to about:addons.
+- The help no longer shows a Labs part while there are no experiments.
+- The quick list setting and shortcut say that the quick list also shows named, closed windows.
+
+## 0.48.25 – 2026-11-29
+
+- The setup has five steps: how Tab-Bat works (with the language), its own window or the side panel, clicking, the tab strip, and hints for private windows, the storage location and Firefox containers.
+- The quick list shows the current window in the Tab-Bat window or in the side panel (Firefox: sidebar). Chrome 116 or newer is needed.
+- Taking settings over from a file no longer says "Taken over." when nothing was written: the button appears once the settings here are read, and the page says "The settings are the same as here." when nothing changes. Settings from another device that wait also say what was really taken over or kept.
+- Moving to the store version: if your export has no first list, the store version's own empty first list makes way for the imported lists, and open and new windows go to the first imported list.
+- The privacy policy is also available in German (docs/PRIVACY.de.md); German texts name Firefox's "Surf-Aktivität" as Firefox writes it.
+
+## 0.48.24 – 2026-11-28
+
+- The toolbar icon now opens the quick list by default; "Show in Tab-Bat" at its bottom opens Tab-Bat (Settings → The Tab-Bat window switches it back).
+- Search in your own words is on by default; exact matches come first, and typos count only in words of five letters or more.
+- Firefox: when Tab-Bat sees tabs in containers, it offers once to open saved tabs in their container again, with one click.
+- Private windows: the close button no longer offers "close and keep" (it never kept them); the delete button there says "Close", and Backspace leaves private entries open.
+- A private tab group closed with "close and keep" no longer stays behind as saved tabs.
+- Moving from the local build to the store version: the README names the buttons of each step, and a browser test goes through the move.
+
+## 0.48.23 – 2026-11-28
+
+- The virtual tree is now how Tab-Bat always draws the tree: large trees open at once and stay quick. It is no longer an experiment in Labs, and the experiment "Skip drawing windows out of view" is gone, as it had no effect next to it.
+- Settings → Advanced shows Labs only while there are experiments (none at the moment).
+- The side panel shows the whole tree, with the archive and other devices' trees, and opens at the window it is in.
+- Releases: a pushed version tag makes a GitHub release with the packages and the version's changelog section. Texts for the stores and a primer for the website are in `docs/`.
+
+## 0.48.22 – 2026-11-27
+
+- The settings are now four pages with a navigation on the left: Settings, Data and devices, Advanced, and Keyboard shortcuts. The device name comes before the storage locations, clean-up sits with the lists, and Labs, reset and start over are under Advanced.
+- With a storage location, each section that can sync has a sync switch at its heading (the list of parts under "Also sync these settings" stays as an overview), and a device icon marks what stays on this device. The choice of which settings sync starts over, with all sections on.
+- Every option shows its default.
+- "Where your backups are" lists each place (this browser, the download folder, each storage location) with the time of its last backup, instead of the "Protected against" list.
+- The two questions about private lists and "Open tabs moved into a closed window" now travel with the settings; a question switched off on another device waits for you like the others.
+- Hints about keyboard shortcuts on the settings page name the key set in this browser and link to the shortcuts page.
+
+## 0.48.21 – 2026-11-27
+
+- Before every update of Tab-Bat (from the store or a new local build), the version being updated makes a backup, shown as "before the update to …" in the automatic backups; an update is held up for at most 30 seconds.
+- When an update changes how the browser's database stores the lists, the old data is kept first and becomes such a backup at the next start, so an update that damages data can be undone with "Add".
+- Sync: when no storage location took this device's note, it is written again in the next round instead of after several minutes.
+- Node 26 is now the lowest version to build Tab-Bat and to run the Tab-Bat server.
+
+## 0.48.20 – 2026-11-27
+
+- Settings changes from another device that are not taken over by themselves (they drop a question, delete sooner or more, or keep the text of pages) now wait for you: a notice in the tree, and in the settings "Settings from another device wait for you" with the same preview as a settings file, and "Take over" or "Keep mine", per change or for all. "Keep mine" is remembered: the same change is not offered again, a later one is. The settings sync notes which device changed a setting.
+- A window closed while the background was asleep goes to the archive again on slow computers, instead of sometimes staying as a saved window.
+- Updates of the tools and libraries (Svelte 5.59 and others), the Tab-Bat server image on Node 26 (LTS), and the CI's actions.
+
+## 0.48.19 – 2026-11-26
+
+The findings of the closing review before launch (#119).
+
+Data and sync:
+
+- Sync: a change made on this device is no longer lost for the other devices when Tab-Bat stops (browser closed, update, background stopped) in the middle of a sync round.
+- Private windows: when saving fails while a saved window is moved into or out of the private windows, the retry also saves or removes the entries below it; a saved window moved into the private windows is no longer lost if Tab-Bat stops right after the move.
+- Sync: a round with nothing to do no longer writes each list's whole sync record to the database (it wrote it three times, about 49 MB per round for a list of 11,700 entries); a round that sends a change writes it twice instead of four times.
+- Settings sync: settings changed closely after each other (for example with "Reset") each keep their time, so an older value from another device no longer comes back; a change made here at the same moment is not written over.
+- Settings sync: a change that drops a question, deletes sooner or more, or stores page text is no longer taken over automatically from a storage location; set it on each device.
+- Private lists: changing a list's key, or making a list private, can no longer leave the storage locations sealed with the old key after an interruption or a second key change during a sync. Settings → Lists: choosing how a list is loaded no longer undoes a status another list got a moment before.
+- Sync status: a storage location that failed in a round no longer shows "last synced now" next to its error. Answers of a Tab-Bat server are read with a size limit; a very long list log is read over several rounds.
+- The daily backup in a storage location can be brought back: pick the file from the location's `backups` folder in ⋯ → "Import (Tab-Bat or Tabs Outliner) …". Tab-Bat opens it with the key of the storage location or asks for it (not yet for backups kept on a Tab-Bat server).
+
+Privacy:
+
+- Page search: pages of private lists are never read, also when the list opens in normal windows; text kept for them before is deleted.
+- Undo: a step saved after a failed save no longer carries entries of another (private) list into the session's memory.
+- The question before entries leave a private list or move between private and normal windows opens on "Cancel", so a held or repeated Enter no longer answers yes; so do the questions before sending a password over an unencrypted address and before making a list public.
+- Privacy policy corrected: the diagnostic log is kept in the extension's storage (not only in memory); the short-lived files of a joining device are listed.
+
+Tree and interface:
+
+- Large trees: moving with the arrow keys, selecting, the context menu and dragging no longer slow down with the size of the tree (about 8 ms instead of 140 ms per arrow key at 11,700 rows).
+- A list that is read only on this device no longer breaks the tree window when another participant sends entries nested thousands deep: such entries show in a window "found again".
+- Typing with an input method (Japanese, Chinese, Korean): Enter and Escape that belong to the word being composed no longer end a rename, jump in the search, open a window from the quick list or act on the tree.
+- The lists of keyboard shortcuts fit narrow places (side panel, small windows, zoomed settings). "Copy address" for the browser's shortcut page says "Copied".
+- Clean-up: when it steps aside to show an entry, screen readers hear that it is paused and where the way back is.
+- Virtual tree (Labs): a jump puts a tab together with its window, as in the normal tree. Settings: Labs now comes before "Start over", which ends the page.
+- Joining: a broken or oversized file in a join request no longer stops the list of requests from updating; very long device names are cut.
+- Texts: clearer German where "Ihr" read like formal address; "Close all windows, keep them and quit" has one name everywhere; Labs says how its two experiments go together.
+
+Server:
+
+- `tab-bat-server restore <file>` puts a backup back in place. It refuses while the server runs, keeps the previous data next to it, and devices see the restored database as a new one. Copying a backup over the data file by hand could fail or be undone after a hard stop.
+- `/v1/health` can no longer be read by web pages; `MAX_DATA_MB` empty or 0 means no limit (now documented).
+
+For contributors: the "Nothing private published" check works for pull requests from forks and no longer prints what it found; Dependabot keeps the dependencies current; time budgets in tests hold on a busy machine, and `npm run mutate` tries 72 guards.
+
+## 0.48.18 – 2026-11-26
+
+- Fixed: switching off "Also search the text of pages" did not stick when a storage location was set up (no "Saved", on again after reloading the settings).
+- Firefox: the messages and help about sending your tabs to a storage location use Firefox's own term "browsing activity" ("Surfaktivität"), and say that it means your tabs' addresses and titles, going (encrypted by default) only to your own storage location.
+- Virtual tree (Labs): the scrollbar thumb stays under the mouse while it is dragged, also in lists with notes, sections and groups.
+
+## 0.48.17 – 2026-11-26
+
+- Clean-up: every entry, in both "Old tabs" and "Duplicate tabs", has a "Show in the tree" button. It selects the entry in the tree and scrolls to it, unfolding its window; "Back to clean-up" returns to the dialog with your choice intact.
+- Showing an entry in the tree now also opens a collapsed list head.
+- Behind the scenes: private windows and private lists are now checked against WebDAV, the Tab-Bat server, the device note, the download folder, undo and a background restart.
+
+## 0.48.16 – 2026-11-26
+
+- With "child tabs are dragged along" on, child tabs pulled along behind a tab dragged to the right keep their order in the tab strip.
+- Saved tabs of private lists no longer load their icons from their websites: they show only icons the browser already has (Chrome), or a neutral icon (Firefox) until they are open.
+- The permission to read pages (`scripting`) is no longer held all the time: it is asked for together with access to all pages when you switch on "Also search the text of pages", and given back when you switch it off. If the page search is on but the browser no longer allows reading pages (for example after this update), Settings → Search says so with an "Allow again" button. The page texts already kept stay.
+- Firefox: connecting a WebDAV location or a Tab-Bat server now also asks, in the same prompt, whether Tab-Bat may send your browsing activity (your tabs' addresses and titles) there. If you decline, it does not connect; if you take it back later, the sync there pauses with a message and nothing is deleted.
+- A Tab-Bat server that is your only storage location and cannot be used now shows why, instead of the sync looking switched off.
+- Settings → Keyboard shortcuts and the help list the shortcuts that work anywhere in the browser apart from the keys in the tree, with the keys the browser really has set ("not set" for those without one) and where to change them.
+- Storage location: a plain line says which kind fits when (local folder, WebDAV, Tab-Bat server).
+- Screen readers: the collapse arrow of a window row names its window ("Collapse window “Work”"), also for other devices' windows.
+- Devices: Chromium browsers that give their own name (Vivaldi in some versions, Yandex, Samsung Internet and others) are no longer all shown as "Chrome"; one that gives no name of its own shows as "Chromium".
+- Virtual tree (Labs): a dragged entry dims together with everything inside it; the archive and the other devices' trees also draw only the rows near the view; after a jump, the rows in view appear about twice as fast; window blocks have the same small gap below them as without it; after the window gets wider or narrower, rows out of view (such as long notes) no longer keep their old height.
+
+## 0.48.15 – 2026-11-26
+
+- Settings → Appearance: "Like the system" on its own line, then light and dark each beside their high-contrast version; Muted, Slate, Night and the color editor are under "More colors", which is open when one of them or customized colors are in use.
+- Settings → Usage: the quick-list setting says what a click on the toolbar icon and Alt+Shift+F do when it is on and when it is off.
+- German: the open-warning setting now reads "Vor dem Öffnen nachfragen ab … Tabs auf einmal".
+
+## 0.48.14 – 2026-11-26
+
+The last code findings of the review, the double-click fix, and one way to sync settings.
+
+- A double-click in the tree opens the entry under the first click, even if the list moved in between. "Follow the active tab" no longer jumps to the same tab again when the background wakes up, for example as the Tab-Bat window comes to the front.
+- Settings no longer sync through the browser's own sync (Chrome to Chrome, Firefox to Firefox); they sync automatically only through Tab-Bat's storage locations, which also work between Chrome and Firefox. Settings files and setup codes stay. Where the browser's sync of settings was switched on, Tab-Bat takes the settings from there once and then removes its entries there.
+- Help: the "Clean up" explanation is now two shorter paragraphs. Settings: the intro texts for the storage location, the key and the backup are each split into two shorter paragraphs.
+- Behind the scenes: the large browser-facing modules are split into tested parts, Firefox and the settings components have tests of their own, and the browser tests wait for what they check instead of fixed times.
+
+## 0.48.13 – 2026-11-25
+
+The maintainer's decisions on the open review findings, Labs, and no more reading of what versions before 0.48.12 wrote.
+
+Labs and the tree:
+
+- Settings → Labs: experiments you switch on or off on this device; they may change or go away.
+- Experiment "Virtual tree": only the rows near the view are in the page; a tree of 11,000 rows opens in under half a second.
+- "Skip drawing windows out of view" is now an experiment in Labs, off at first: with it, dragging the scrollbar lagged behind the mouse. A large tree stays quicker when tabs load without it.
+- Selecting the overview text at the top of the tree no longer scrolls the list to the top.
+
+Private lists:
+
+- Moving or copying entries out of a private list (or out of the private windows) into another list now asks first: they are then stored and synced without that list's key. Settings → Private windows → "Ask before entries leave a private list" turns the question back on.
+- The list choice in the quick list now asks before moving a window between private and normal windows; before, the move did nothing. "Merge with" no longer moves a window out of a private list without asking.
+- Settings: a private list whose key is not on this device says that backups and exports made here leave it out; a locked list says that its backups here keep the old key.
+
+Undo and tabs:
+
+- A tab you open yourself with the address of a saved entry no longer takes that entry over; closing the tab leaves the entry saved.
+- Undo keeps its last steps when the browser stops Tab-Bat's background after a quiet while, until the browser closes. Steps that touch private windows or private lists stay in memory only.
+
+Sync:
+
+- When a change number was already used for other content (two installations under one device ID, or a stop at the wrong moment), the change is sent again under new numbers instead of being dropped silently; the Tab-Bat server refuses such a number instead of ignoring it.
+- Sync no longer reads data a storage location holds in the form used before 0.41; list descriptions, private list descriptions and the settings file in that form are written anew, and old changes wait until a snapshot covers them.
+- Entries nested more than 200 levels deep that arrive from another device go into the window "Found again" instead of being able to break the tree view.
+- Privacy statement and help: showing a list loads the icons of its entries from their websites, also of entries added on other devices, so those sites see when the list is viewed.
+
+Older versions:
+
+- Backups and exports made by a Tab-Bat older than 0.48.12 can no longer be imported or added; Tab-Bat says so and asks for a new backup made with the current version. Nothing in the tree changes.
+- Joining a storage location or a private list with a device that runs a Tab-Bat older than 0.48.12 is refused with a message to update that device.
+- An old or newer backup inside a storage location's backup file is now recognized in every language.
+
+## 0.48.12 – 2026-11-25
+
+Most of the remaining review findings, and a faster tree.
+
+Speed:
+
+- The tree no longer stutters while tabs open, load and close in large trees, and expanding or collapsing windows no longer holds it up.
+- The search reacts faster while typing in large trees, and clearing it no longer holds up the tree. Matches on other devices now update together with your own, after a short pause in typing.
+- The tree no longer redraws everything when the background restarts.
+- Lists with many thousands of entries under one window or folder sync again; before, every sync round of such a list failed. Large lists arriving on another device are taken in about ten times faster.
+
+Saving, backups and import:
+
+- If saving fails, Tab-Bat now tries again by itself, shows "!" on its toolbar button and tells every tree window that opens; after a stop it says that the latest changes may be missing.
+- Tab-Bat works again after another Tab-Bat version touched its database, without a restart.
+- When the open windows cannot be read at the start, they show as saved windows instead of linking to the wrong tabs, and Tab-Bat says so.
+- A saved window is not opened when Tab-Bat cannot remember that it is opening it, so it cannot come back twice.
+- A wrong clock (flat battery, date set by hand) no longer empties the automatic backups or their pins.
+- Backups and exports say when a private list is missing because its key is not on this device, and nothing that needs a backup first is deleted until then.
+- Clean-up of download backups only touches the folder the newest one went to. "Back up now" on an empty tree no longer says "Backup saved".
+- Import keeps sections that are empty in the file, and says when windows already there differ in name or arrangement and how many damaged entries were repaired. A "Replace" import that fails after deleting puts everything back at once.
+- Bookmark export leaves out tabs whose address would run code, and its tooltip says what the file leaves out; bookmark import takes only real page addresses.
+
+Private windows and private lists:
+
+- If the background cannot read what it kept for private windows after sleeping, it no longer overwrites that; their entries are kept in the session memory reliably and written only when they change.
+- "Take the open windows into it" leaves private windows and the windows of other private lists where they are.
+- A private window open during an extension update is no longer linked to a saved window of a list that opens privately.
+- Closing private windows from the tree never closes a normal window or tab.
+- "Leave" keeps the list's key if leaving fails, so the list still syncs and is backed up.
+- A device's note in the storage location stops naming a list right after the list is left there. The help says what a storage location still sees of private lists.
+
+Undo:
+
+- Undo of an older step no longer moves a window back into the list it was in before; a window taken into another list since stays there with its tabs.
+- Undo of a tab that has since gone to another page no longer splits it in two, and undo and redo keep notes and other changes that came from other devices in between.
+- Linking open windows to saved ones keeps the notes and favorite marks of the open tabs.
+- The clean-up no longer deletes a window as a whole if something was added to it after the dialog opened.
+
+Sync:
+
+- A storage location that fails a snapshot, a backup, join requests or the settings file no longer holds up the other locations, nor itself in the list sync.
+- Changes a device cannot fully read (from a newer version, or damaged) are kept for devices that can, instead of being tidied away. An upload of a pack that was cut off is written again.
+- A storage location that cannot be emptied after a new key is now reported.
+- Large changes go out in several smaller packs, and requests to the Tab-Bat server are sized to its limits. Tab-Bat reads a restored or replaced server database from the start, and refuses a server that speaks an unknown protocol version.
+- Changes from another device open at most as many tabs as opening without asking allows; more stay saved, with a notice. Windows and tabs deleted on another device close here only after a backup, and too many at once stay open.
+- A list description or removed-device mark dated far in the future counts as made now. An entry can no longer be turned into another kind from elsewhere (except a note into a separator).
+- A decision on a list deleted elsewhere made during a sync round is no longer asked again, and settings synced through a storage location no longer lose a setting another device wrote at the same moment.
+- Live updates from the server start at most one quick round every two seconds.
+
+Security:
+
+- Joining a storage location or a private list binds the key it hands over to that join; joining with an older version still works. Daily backups in a storage location protect who wrote them and when.
+- The placeholder page decides from the address itself why a page did not open, instead of trusting what its link says.
+- When taking over settings, the preview marks changes that drop a question, suggest deleting sooner or keep page texts, and says which storage location or key the access replaces. The passphrase hint says that whoever runs the storage location can try passphrases.
+- The diagnostic log keeps only the kind of an error, never its text.
+
+Interface and texts:
+
+- Keyboard: Tab from the toolbar now reaches the tree; one row is always a tab stop.
+- The context menu no longer closes right after it opens when the list had just scrolled.
+- Clean-up dialog: what "Keep" does is in the visible text; screen readers hear which copy of a duplicate each choice keeps; "Cancel" instead of "Close".
+- Help: new parts on the search (including "own words" and "text of pages"), the quick list and private windows, the Tabs Outliner import, and links to every part at the top. Settings → Search and Private windows link to them.
+- Setup: Next, Back and Skip stay in view in small windows and at high zoom. In a narrow side panel the counter wraps instead of being cut off.
+- A sync problem shows as a red "!" instead of only a red dot. Menu: "Follow the active tab" shows a checkbox; "Close all windows and keep them" says that nothing is lost.
+- Settings: a clearer note on the alternative new-tab shortcut, with a button to copy Chrome's shortcuts page address; "Reset settings" lists the sections in the order of the page.
+- Texts: the same word for the same thing throughout, American spelling, and a next step in the remaining error messages.
+- Firefox: a tab's container is kept, and with "Open saved tabs in their Firefox container" saved tabs open in it again (on this device).
+
+Licence, privacy and browsers:
+
+- Each package now carries Tab-Bat's licence, the terms for its name and icon, and the licences of the code from other projects it contains; the Tab-Bat server image too.
+- New privacy policy (docs/PRIVACY.md): what Tab-Bat stores, what a storage location still sees, and how to delete everything. In Firefox, Tab-Bat now declares that tab addresses and titles go to a storage location you connect.
+- In a browser without a side panel for extensions, the side panel shortcut now opens Tab-Bat's window and says so instead of doing nothing.
+- Chrome: "New tab, alternative behavior" no longer suggests Alt+Shift+T, which Chrome never gives out; choose a key at chrome://extensions/shortcuts. Firefox keeps Alt+Shift+T.
+- The steps for moving to the store version now cover shortcuts, restarting, and backups.
+
+Server:
+
+- Stopping (`docker stop`, Ctrl+C) now ends at once while devices are connected, and a start on a port that is in use ends with a message instead of running on without listening.
+- A page of events is limited by size as well, so a list with large packs can always be read. The size limits can be set (`MAX_FILE_MB`, `MAX_BODY_MB`); health reports them and the release, and "too large" answers say the limit.
+- Without Docker it now listens on this computer only (`127.0.0.1`) unless `HOST` is set; the Docker image is unchanged.
+- The server reports its real version (0.48.12) again.
+- New command `tab-bat-server backup <file>` makes a consistent copy while the server runs.
+- Refused tokens are written to the log (at most once a minute), connections waiting for a token are capped, and answers are never cached. Moving something that is not there is a 404, a body that is not UTF-8 is refused, and deleting a list or device on the command line happens all at once.
+
+## 0.48.11 – 2026-11-25
+
+- Moving entries from a private list that opens privately into the private windows no longer says they close and load anew: nothing reloads. The question now only says that the private windows are never saved.
+
+## 0.48.10 – 2026-11-25
+
+The rest of the rules from the reviews: tests that cannot be fooled as easily, and checks on everything from outside.
+
+- "Keep its tabs?" is no longer asked when a window of a private list that opens privately closes (it stays saved in that list), and keeping tabs no longer copies such a list's windows, or those of any other list, into a normal list.
+- An older backup or file that holds a list in the clear from before it became private no longer puts that list's entries into the default list when the list is not loaded on this device; they go only into that list.
+- The diagnostic log no longer holds the ids of private tabs brought back by undo, nor the id of a new tab group.
+- A window deleted on another device while it is open here no longer takes along, once it closes, a tab you put or moved into it in the meantime: the window stays with the tab, on every device. When such a window was changed on a third device in the meantime, which brings it back, closing it here no longer deletes it again everywhere.
+- Everything that comes from a file, a storage location, the server or another device is checked against bounds kept in one place: very long texts are cut on import, very deep nesting is lifted instead of breaking saving, oversized files and downloads are refused before they are read, and odd ids and names are refused. A single change nested very deep could before make every later save of a list fail.
+- The Tab-Bat server: fixes for paths with unusual characters, folders differing only in case, a body over the limit, and a device named like a built-in name.
+
+## 0.48.9 – 2026-11-24
+
+Rules from the reviews, enforced where possible.
+
+- Deleting or leaving a list that is cut short (the browser stops Tab-Bat at that moment) is finished at the next start: its entries no longer end up in another list, and an emptied list no longer sends deletions.
+- An entry can change between a private and a normal list only on the paths meant for it (the confirmed move, a move you make, taking open windows into a list, a list leaving); any other change of that kind is put back, saved, in its old list.
+- A storage location that cannot be read for a moment is no longer taken as empty: descriptions, deletion marks, device notes, join requests and the server's key check there are not written over, and packs no longer reuse numbers.
+- Changes made to the lists while a sync round runs are kept.
+- After a failed save while opening a saved window, a restart no longer opens its tabs twice.
+- Making an archive smaller or unloading a list with open windows shows an error instead of going on when the count cannot be read.
+
+## 0.48.8 – 2026-11-24
+
+Fixes for the critical and high findings of the full review.
+
+- Sync between devices no longer loses entries: when the background stops between two saving steps, when an entry is deleted on another device while its window is open here (new or changed tabs in it are kept, in "Found again" if needed), or when a list is left and added again. A change made here and not yet sent no longer loses to an older one from another device.
+- A removed device's changes are no longer skipped, and its snapshots stay. A rename or deletion of a list during a sync round is no longer undone, and a deletion that could not be written everywhere is written again.
+- One odd change from another device or a storage location can no longer stop syncing or move entries between lists; changes stamped more than a day ahead wait until their time. A list that fails to sync is shown in the status while the others go on.
+- Private windows: tabs that are not web pages (for example `view-source:`) no longer open outside a private window; they stay saved and a notice names them. Entries of read-only private lists open only in a private window and cannot be copied. When a list stops opening privately, also on another device, its private windows close, saved in it.
+- Joining a list or a storage location: the new device now also confirms the comparison code ("Same comparison code: confirm") before it takes the key.
+- List ids from files and storage locations are checked; odd ones get a new id on import.
+- The archive no longer deletes named, starred, one-by-one or annotated windows; starred tabs and one-by-one windows stay saved when closed. Making an archive smaller (also on another device) needs a stored backup first and can be undone. Imports keep their archived windows.
+
+## 0.48.7 – 2026-11-24
+
+- The settings section for devices is now called "Devices".
+- Changing the storage key also re-keys a Tab-Bat server that holds only this device's files (its old files are set aside, not deleted); a shared server keeps its key and the settings say what to do. "Create a new key for all devices" now includes the server.
+- The server settings show a hint when live updates are refused repeatedly (for example by a proxy or an old server); syncing goes on every few minutes.
+- Joining a storage location waits through a moment the location can't be read, shows errors of "Check" and "Approve", and lists a request found in two locations only once.
+
+## 0.48.6 – 2026-11-24
+
+- Leaving a private list waits until you confirm the copy is saved; the passphrase needs at least 8 characters and the file name no longer shows the list's name.
+- Making a list public closes its private windows (saved first).
+- Duplicate tabs are compared within each list; private windows are left out, and saved entries are kept over open copies.
+- Clean-up deletes nothing if its backup fails; saving and backups before deleting have fewer gaps.
+- Import keeps the structure of damaged files, shows again which windows were open, and no longer takes an export with bookmark HTML in a note for a bookmark file; odd characters in dragged links no longer break the drop.
+- The address-bar search works right after the browser wakes Tab-Bat, and no longer writes the search to disk.
+- Most of the browser's own pages (except new tab, settings, extensions, history, downloads, bookmarks) from other devices or files now open through the placeholder page.
+- The diagnostic log no longer contains address hashes or private lists; joining, settings transfer and the server connection check what they receive more strictly.
+- Sync: a device whose clock is ahead no longer wins setting changes for good or undoes "keep for all devices"; events are tidied up even when some devices don't read a list; removing a device applies to all devices.
+- Server: the size limit frees up again after deleting, there is a `compact` command, and it stops with a message when a setting does not fit.
+
+## 0.48.5 – 2026-11-24
+
+- A list deleted on another device that is the only list here is replaced by a new, empty list instead of staying behind.
+
+## 0.48.4 – 2026-11-24
+
+- A private list stays private unless a device holding its key made it public; a list description or deletion from the storage location alone no longer changes that.
+- Undo after closing a private window keeps its tabs in the private windows, never in a stored list.
+- Import and restore only merge windows within the same list; a twin in another list is imported as its own window. Linking open windows never crosses into or out of a private list.
+- If deleting a list that was deleted on another device fails here, the list stays as it was and the deletion is tried again.
+- Sync no longer skips changes that arrive out of order, changes from before a list was kept again, or changes after a gap on the Tab-Bat server.
+
+## 0.48.3 – 2026-11-24
+
+- Windows that open one by one only have a new mark: a tab coming out of a window, instead of the padlock.
+
+## 0.48.2 – 2026-11-24
+
+- Importing a file that holds only private lists shows the fields to open them first; filter and window list appear once there are windows to choose.
+- Tabs side by side: the mark sits just left of their frame, no longer over the first tab's icon.
+
+## 0.48.1 – 2026-11-24
+
+- Links dragged onto a window that is open in the browser open there, in the background and at that place; undo closes them again.
+- Leaving a private list offers to take a copy along as a file, sealed with a passphrase (importing it needs only the passphrase) or, with a warning, not encrypted. The dialog also shows the list's key for the automatic backups.
+- Importing a file with private lists: "Open" first, then choose their windows like any other.
+- Windows that never open as a whole are now called "open tabs one by one only" (German "Nur einzeln öffnen").
+- Sound marks: a tab playing sound stands out, muted tabs step back.
+- Tabs side by side: their mark sits on the left, stays visible on hover and can be dragged to move both.
+- "The tab in front follows along" moved to the storage location settings.
+- The live connection to a Tab-Bat server sends its token only as the first message, never in the address (servers from 0.43 on support this).
+
+## 0.48.0 – 2026-11-22
+
+- Deleting a list is safer: the list overview shows when each list was last changed, and deleting a list that another device still uses warns first and offers "only hide it here" instead.
+- When in doubt, Tab-Bat keeps a list and asks rather than deleting it; choosing "Keep" brings the list back on every device.
+- The README describes how to move all your data from a development version to the store version (Chrome).
+
+## 0.47.3 – 2026-11-22
+
+- Fix: after an update, opening a tab no longer fails with "No active tab known".
+
+## 0.47.2 – 2026-11-22
+
+- Fix: the "Keep none" text in the duplicate tabs dialog wraps correctly.
+
+## 0.47.1 – 2026-11-22
+
+- Pin and unpin tabs from the context menu.
+- Duplicate tabs: new option "Keep none".
+- Lists show on which devices they are active.
+
+## 0.47.0 – 2026-11-21
+
+- Drag links from web pages and other apps into the tree.
+- Find duplicate tabs and clean them up.
+- The tree shows pinned tabs and tabs that are playing sound.
+- Search from the address bar: type the keyword and a search term to find saved and open tabs without opening Tab-Bat.
+- Import and export bookmarks as HTML, compatible with browser bookmark files.
+
+## 0.46.0 – 2026-11-21
+
+- Privacy: the diagnostic log no longer contains IDs of private entries when you act on them.
+- A saved tab that belongs to a tab group now opens inside that group; deleting a group with its tabs and then undoing brings the group back.
+- If the background stops while a saved window is opening, the half-open window is taken over instead of producing duplicate tabs.
+- The archive is set apart more clearly in the tree (greyed, with a fixed heading); the archive section in the settings was folded into the list settings.
+- Help: the close button stays at the top while scrolling, and every settings section links to the matching part of the help.
+- The folder for removed data in the storage location now has an English name and is cleaned up after 30 days.
+- Fixes: list descriptions now reach storage locations that missed an update; storage location errors are no longer lost; resetting settings is now synced.
+
+## 0.45.0 – 2026-11-21
+
+- Private data: deleting a private list also removes its open windows from the database; the diagnostic log leaves out private tabs in every case.
+- Internal: large parts of the background code were split into tested modules, and key flows are now tested in a real browser.
+
+## 0.44.0 to 0.44.2 – 2026-11-21
+
+- Keyboard: shortcuts no longer capture keys outside the tree, Tab moves focus out of the tree, and all menus work with the keyboard.
+- Better contrast in all color themes and better screen reader support (tree states, missing labels).
+- Consistent dialogs and buttons, with destructive actions set apart; larger click targets.
+- Archive size is now set only per list, no longer per device.
+- Setup explains the basic idea (open, saved and archived); settings are regrouped under headings ("Working with Tab-Bat", "Lists and windows", "Data and devices", "More").
+- Clearer, consistent wording throughout, an updated help, and understandable error messages instead of raw technical ones.
+- The quick switcher opens entries the same way as the tree and stays visible until closed; the version number appears in the window title.
+
+## 0.43.0 – 2026-11-21
+
+- Everything coming from outside (sync, import, shared lists, settings) is checked before use; addresses with unsafe schemes are not opened but shown as placeholders.
+- A warning appears when credentials would be sent over plain `http://`.
+- Tab-Bat server: hardened against invalid requests, checks incoming data, returns errors without internal details, and sends the access token in the first message instead of the address.
+- Unpacking files is size-limited, and unused permissions are given back to the browser.
+
+## 0.42.0 to 0.42.3 – 2026-11-20 to 2026-11-21
+
+- Import never discards windows that carry data the existing copy lacks; notes and stars are added to existing windows.
+- "Replace" deletes only after the import has been checked, and a failed import is rolled back completely.
+- Backups keep every field, including the archive, and are repaired before an import if needed.
+- The download backup records "last backed up" only once the file is really written.
+- Import from Tabs Outliner no longer loses entries with an address but an unknown type.
+- Fixes after updating: no false "duplicate device ID" alarm, removed devices are no longer waited for, existing sync gaps are closed by a one-time snapshot.
+- The device list no longer loses devices between sync rounds and shows which storage locations each device uses; device ID and version as a tooltip.
+
+## 0.41.0 – 2026-11-20
+
+- Sync is more robust: changes survive an interrupted background, and changes that cannot be read yet or arrive late are retried until they can.
+- A device returning after a long time gets all changes it missed.
+- One broken storage location no longer blocks the others, and requests have time limits.
+- Closing a window with both saved and open tabs no longer loses its open tabs.
+- Undo now covers batch actions and permanent deletion.
+- Sync status and storage errors are shown in the tree window.
+
+## 0.40.0 – 2026-11-20
+
+- Private lists: export never falls back to an unencrypted copy; undo no longer brings private entries back into a normal list after leaving it.
+- Without the matching key a private list is locked instead of deleted on all devices.
+- After changing the key or making a list private, old unencrypted data is removed from storage locations and backups.
+- Closing a private window of a list that opens privately is now handled correctly; "Open privately" with many tabs works after confirming.
+- Fixes in key handling and joining.
+
+## 0.39.0 to 0.39.1 – 2026-11-20
+
+- Private data: private lists from a backup or an import go only back into their own private list; open private windows stay private when lists are switched.
+- The diagnostic log no longer contains titles and addresses.
+- Joining a list is protected against an attacker in the storage location.
+- Sync keeps every change when a round does not reach all storage locations, when a parent entry was deleted elsewhere, or when a list is hidden during a round.
+- Undo no longer leaves orphaned entries; failed writes are reported instead of ignored.
+- Backups are rotated by age, so the last good backup is kept longer.
+- Each list keeps its own archive size.
+
+## 0.37.0 to 0.37.15 – 2026-11-20
+
+- Recognizes Chrome's split view and shows the two tabs as a framed pair that stays together when moved; show side by side or separate from the context menu.
+- Regular backup to the downloads folder, without asking; old ones are cleaned up.
+- Work through tabs one by one: after deleting a tab the next or a random saved tab opens; open a random tab.
+- Moving open tabs into a closed window opens that window with them (setting), and can be undone.
+- Quick switcher popup: name, star and list of the current window; close a tab and keep it.
+- Snapshots of lists: new devices start from a snapshot, and old sync events are cleaned up.
+- Storage locations in the settings behave the same way: each has an "Active" switch, its own messages and times; a daily backup also goes to the Tab-Bat server.
+- Leave a private list on this device; request to join with a comparison code. All texts were reviewed for consistent terms.
+
+## 0.36.0 to 0.36.6 – 2026-11-20
+
+- Open private lists privately, choose the default list for new private windows, and move entries between private and normal with a confirmation.
+- Private lists and private windows are marked with an icon in the list header and the quick switcher.
+- Settings reorganized: a calm grid layout, switches instead of checkboxes, sections for backup, storage location with key, and this device; no master switch for sync.
+- Pictures in the settings show what each option does.
+- A short setup guide after installation, available again from the settings.
+
+## 0.35.0 to 0.35.11 – 2026-11-19 to 2026-11-20
+
+- All lists live in a storage location: one sync for folder, WebDAV and Tab-Bat server, replacing the earlier device sync and shared spaces.
+- Devices in the storage location: last seen, inactive ones greyed out and removable.
+- Live sync with the server in about one second.
+- Private lists with their own key: invisible without the key, invitation with a comparison code, encrypted in backups.
+- Private windows appear as a list in the tree, kept only in memory and never in the database, backups, sync, search or diagnostic log.
+- Archive size per list; "Close all windows and quit the browser".
+- Fixes: renaming a list reaches other devices immediately; WebDAV folders are created before writing.
+
+## 0.34.0 to 0.34.1 – 2026-11-19
+
+- Several lists on one device, each active, passive or not loaded; the first list has a name.
+- Each list has its own archive, shown together.
+- Backups and import handle lists; old backups can still be imported.
+- Search also covers read-only lists; sections in the quick switcher are separated more clearly.
+
+## 0.33.0 to 0.33.3 – 2026-11-19
+
+- Share a window as a code that keeps its structure, not only as Markdown.
+- Ctrl+drag copies windows and tabs; End jumps to the end of the list, not into the archive.
+- Quick switcher popup: close the current window and keep it saved.
+- First steps toward several lists: collapsible list headers, new windows go to the list of the last focused window.
+
+## 0.32.0 to 0.32.3 – 2026-11-18 to 2026-11-19
+
+- Open windows of a shared list are mirrored live on other devices (tabs, addresses, order, optionally the active tab).
+- Shared lists with members, "open on …", rename, remove, new key, and read-only view of other shared lists; works in Firefox.
+- Fixes for leaving, rejoining and deleting shared lists.
+
+## 0.31.0 to 0.31.3 – 2026-11-18
+
+- Option: Tab-Bat arranges the tab strip (new tabs below their origin, child tabs move along); "New tab below" via shortcut and context menu.
+- The tree follows when you drag tabs in the tab strip, and scrambled trees repair themselves.
+
+## 0.30.0 to 0.30.3 – 2026-11-18
+
+- Full sync: lists shared between several devices and browsers via your own Tab-Bat server.
+- Settings sync through your own sync, also between Chrome and Firefox.
+- Deleting in a shared list also closes here; new tabs are placed next to their origin more reliably.
+
+## 0.29.0 to 0.29.5 – 2026-11-18
+
+- Take your settings along: browser sync, file export and import, or a setup code with encrypted access.
+- Joining with confirmation; change the key; reset settings per section.
+- Fixes for applying settings in Firefox; only actual changes are applied.
+
+## 0.28.0 to 0.28.5 – 2026-11-18
+
+- Local folder as a storage location (Chrome); one key for all storage locations.
+- Clean up old devices in the sync; unnamed devices are named after their operating system.
+- Backup and sync in one section; download backups.
+- Friendlier look: golden star, favicons that are too light or dark get a subtle background; tooltip of unnamed windows lists all pages.
+
+## 0.27.0 to 0.27.5 – 2026-11-17 to 2026-11-18
+
+- Open a saved window or tab in a private window.
+- Settings as an accordion, with a switch per sync method.
+- New windows open on the monitor where Tab-Bat is.
+- Other devices behave like the tree (click mode, selection, Enter); favicon contrast improvements.
+
+## 0.26.0 to 0.26.2 – 2026-11-17
+
+- Sync between devices via WebDAV, including backups and encryption; view the lists of other devices.
+- Faster sync; copied browser profiles get a new device ID.
+
+## 0.25.0 to 0.25.2 – 2026-11-17
+
+- Tab-Bat in the browser's side panel.
+- Docking: the Tab-Bat window sticks to the screen edge (option), with a width per screen size; also for maximized windows.
+
+## 0.24.0 to 0.24.2 – 2026-11-16
+
+- Search in your own words, including page text taken from page metadata. Search by meaning was tried and removed again in 0.24.2.
+
+## 0.23.0 to 0.23.2 – 2026-11-16
+
+- Favorites for tabs and sections, not only windows.
+- Notes attached directly to tabs.
+- Dragging works for private windows.
+- Fix: full-screen windows come back as full screen on macOS.
+
+## 0.22.0 to 0.22.2 – 2026-11-16
+
+- More keyboard shortcuts from Tabs Outliner; jump back to where you were before the last jump.
+- Notes: "---" becomes a separator; add a note above.
+- Move to the very top or bottom; flatten a hierarchy; move by cut and paste (Ctrl+X).
+- Open only the tabs that were last open in a window.
+- Open, close and delete apply to every selected entry; child entries are shown semi-transparent.
+
+## 0.21.0 to 0.21.1 – 2026-11-16
+
+- The window header stays visible while scrolling and leads back to the window row.
+- Menus are grouped; scrolling to a window shows it higher on the screen.
+
+## 0.20.0 to 0.20.1 – 2026-11-15
+
+- Sort the quick switcher.
+- Consistent animations that can be turned off.
+- Jump from a window row to its active and last tab.
+
+## 0.19.0 – 2026-11-15
+
+- More keyboard shortcuts that work anywhere in the browser.
+- Private windows: shown in the tree but never stored.
+
+## 0.18.0 to 0.18.1 – 2026-11-15
+
+- Large windows: lock a window, and confirm before opening many tabs.
+- The quick switcher shows open windows at their active tab.
+
+## 0.17.0 to 0.17.5 – 2026-11-14 to 2026-11-15
+
+- Quick switcher with open and favorite windows, including closed named windows; favorites at the top.
+- Star windows as favorites, next to the tab count.
+- Fixes for closing the quick switcher; private windows excluded in the manifest.
+
+## 0.16.0 – 2026-11-05
+
+- Firefox support.
+- Linux and macOS, including Mac keys.
+
+## 0.15.0 – 2026-11-05
+
+- Search shows matches in context with next/previous instead of filtering the tree.
+- After clearing the search, the selected entry stays in view.
+
+## 0.14.0 to 0.14.6 – 2026-11-04 to 2026-11-05
+
+- Regular reminder to clean up old tabs, with select all/none.
+- Stable scrollbar and smoother scrolling in large trees.
+- Fix: favicons from other extensions are no longer loaded.
+
+## 0.13.0 – 2026-11-04
+
+- Buttons to jump to the previous and next open window.
+- Expand and collapse everything.
+- Choose the interface language.
+
+## 0.12.0 – 2026-11-04
+
+- Interface in English and German, English as the main language.
+
+## 0.11.0 – 2026-11-04
+
+- Color themes and custom colors.
+- Favicons are taken from Chrome's own cache first.
+
+## 0.10.0 – 2026-11-04
+
+- Backup frequency and number of backups are configurable.
+- Copy and paste parts of the tree, also as Markdown.
+- Open new tabs and windows from the tree.
+- More fields taken over from Tabs Outliner exports; compact "Close all" button.
+
+## 0.9.0 – 2026-11-04
+
+- Chrome tab groups shown in the tree.
+- Diagnostic log for bug reports.
+- Move whole sections; Tabs Outliner groups are imported as sections.
+- Redo, and notices that close by themselves.
+- Own icon; a build for regular Chrome that updates itself.
+- Import links already open windows instead of duplicating them; re-importing adds to existing windows.
+- Windows and tabs opened from outside are recognized; window positions on several monitors are restored; "Delete all data".
+
+## 0.8.0 – 2026-11-04
+
+- Notes in the tree.
+- Separators and sections to group windows.
+
+## 0.7.0 – 2026-11-04
+
+- Multiple selection.
+- Full keyboard control.
+
+## 0.6.0 – 2026-11-04
+
+- Fully open a partly open window.
+- Clearer look for open and saved entries; reworked settings texts; archive setting as a single choice.
+- Open tabs and windows can be deleted; export follows the tree order.
+- Fix: no duplicate windows after a slow browser shutdown.
+
+## 0.5.0 – 2026-11-04
+
+- Deleting a tab keeps its child tabs.
+- Unlimited archive; its size is set only in the settings.
+- Turning off autostart closes the restored Tab-Bat window.
+
+## 0.4.0 – 2026-11-03
+
+- Settings page.
+- Open with a single or double click.
+- Search and filter in the tree.
+- Merge windows.
+
+## 0.3.0 – 2026-11-03
+
+- Robust restoring, including `file://` addresses and window positions.
+- Tab hierarchy: new tabs appear below the tab they were opened from.
+- Undo and a context menu.
+- Archive for unnamed windows closed in the browser.
+- Drag and drop in the tree.
+
+## 0.2.0 – 2026-11-03
+
+- Export and automatic backup.
+- Import from Tabs Outliner, with partial selection.
+
+## 0.1.0 – 2026-11-03
+
+- First usable version: open windows and tabs shown as a tree in its own window.
+- Save and close tabs and windows, or all at once; restore saved ones.
+- Name windows.
+- Windows are recognized again after a browser restart.
+- Tab-Bat opens when the browser starts.

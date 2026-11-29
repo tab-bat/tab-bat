@@ -1,0 +1,63 @@
+# 0004. Closing, archive and undo
+
+What closing a window keeps, how the archive is bounded without deleting what the user kept, and how undo works.
+
+## Context
+
+- A window closed in the browser can mean "done with it", "keep it for later" or "the browser is shutting down". Chrome reports every window as removed when it quits.
+- Almost every action in Tab-Bat can destroy something. Undo is the main safety net besides backups.
+- Chrome stops a quiet service worker after 30 seconds (a tree view keeps it awake while open; without one, nothing does). Undo steps kept only in memory were then gone without a word, and deleting a single entry has no other net.
+
+## Decisions
+
+### Closing and saving
+
+- Closed in the browser, a window is only marked (`closingSince`). If the browser still runs after a grace period of two seconds (`WINDOW_CLOSE_GRACE_MS`), the user closed it; otherwise the next start matches it again (see [0003](0003-tree-and-browser.md)).
+- A window the user closed: a named, favourite or locked window stays saved with all its tabs; an unnamed one goes to the archive; open tabs of a window that also holds saved entries go to the archive as their own window, the saved entries stay.
+- A tab with a star or a note stays saved when it or its window is closed. The clean-up "keep" mark does not count.
+- Tab-Bat's own "close" keeps the entry saved; "delete" removes it (and closes it if open). Children of a deleted tab move up; with Shift the whole subtree goes.
+- When a window closes, each tab records whether it was open, so a saved window can reopen just those.
+
+### The archive
+
+- The archive belongs to its list and keeps the last N closed windows; N is a property of the list that travels with it (all, a number, or none). It is not a setting of the device, so devices with different limits do not prune each other's archive. Closing a window prunes only its own list's archive.
+- Kept windows are never pruned and do not count toward the archive size: a window with a name, a star or "open tabs one by one only", or one holding a note, a separator or a tab with a note or a star (`isKeptEntry` in `src/lib/tree/archive.ts`: a separator, like a note, was put there by the user; an archived window holds only what was open). Naming, starring or locking an archived window takes it out of the archive.
+- A smaller archive asks first and deletes on a device only after that device's own pinned backup is stored, as one step to undo. Made here, it is refused if the backup fails; from another device, the previous size is put back as the newer change. So while one device cannot take backups, a smaller archive size can bounce back on the others.
+- An import brings archived windows beyond the list's archive size in as saved windows, and says so; a list created from a file keeps the file's archive size.
+
+### The clean-up
+
+- The clean-up of old tabs (the dialog under ⋯ and the periodic suggestion, both from `cleanupCandidates` in `src/lib/tree/cleanup.ts`) never suggests a tab with a note or a favorite mark (`isKeptEntry`), and never deletes a favorite window as a whole: like the archive, it does not take what the user chose to keep. Its other old tabs can still be suggested. (2026-11-29, #137: before, marked tabs were listed like any other, while the help said they always stay; the rule follows the help and the no-data-loss principle rather than leaving the user to look before deleting.)
+
+### Undo steps
+
+- Every tree change records the previous version of the nodes it touches and their version and list right after it. Undo restores them, repairs links and then reconciles with the browser. What a step closed is reopened at its place.
+- One user action is one step, also for batches, imports and "delete all"; side effects (a window that empties, a last tab closing) do not create their own steps. Actions that undo cannot cover need a confirmation and a backup first.
+- Undo never removes open nodes. An undo is itself a step that goes onto the redo stack; any new step clears redo.
+- At most the last 30 steps per stack (`UNDO_STEPS_KEPT` in `src/lib/background/commit.ts`).
+- Changes that come in through sync have no undo step; undoing an own action is itself a change that syncs.
+
+### Undo applies to the entries as they are
+
+- Of a node still there, undo and redo put back only the fields the step changed; every other field stays as it is now. A node the step made or removed, or one gone since, gets its whole earlier version (or goes).
+- Undo changes an entry's list only to take back the step's own move. Every other entry stays in, or goes back into, the list it is in now: where it was before the undo, or a "Found again" window of that list. A node that comes back from nothing into a window that is in another list now goes into its own list.
+- Of a tab that is still open, undo keeps what the browser decides: address, title, icon, pinned, in front.
+- Undo after a change from elsewhere to the same field takes back the step's value over the one from elsewhere; that is what undo is for.
+
+### Undo steps across sleeping and lists
+
+- After every save, the last undo and redo steps also go into the session's memory (`storage.session`, `src/lib/background/undo-session.ts`). It outlasts the background sleeping, not the browser, and is cleared with an update or reload of Tab-Bat. When the background wakes in the same browser session, the steps come back. A step goes there only once its changes are in the database; a failed write is logged and tried again with the next save (undo itself works on from memory).
+- Bounded: at most 2 MiB (`MAX_UNDO_SESSION_BYTES`, of Chrome's 10 MiB for the session's memory, which the private windows share), the newest steps first.
+- Never there: a step that touches an entry of a list kept private, before or after it, including the confirmed move between private and normal. Such a step stays in memory only, and so do all steps older than it, so that after a restart undo takes back the same steps in the same order, only fewer. Node ids of private windows can be among the children of the root in a stored step: a random id, no title, address or note, in the same memory that holds the private windows themselves. When a list is made private, its steps leave the session's memory with the next save.
+- What comes back is checked at the boundary (shape, ids, kinds of node). A step that does not fit, or that names a list that is not here, not loaded or private now, is left out with every older one.
+- When a list leaves the device (unloaded, left, deleted), all undo and redo steps are forgotten, in memory and in the session's memory at once, so undo cannot bring its entries back into another list.
+
+## Rejected alternatives
+
+- Deleting open tabs of a mixed window on close: conflicts with keeping when in doubt.
+- An archive limit per device: two devices would work against each other. Deleting for a smaller size from another device without a backup here: that device's backup does not hold this device's state.
+- Asking at import what to do with archived windows beyond the size: one more question for a case that keeping answers without loss.
+- Keeping undo steps in the database: survives a browser restart, where browser ids mean nothing any more, and costs writes on every change; backups cover the longer term.
+- Filtering undo steps per list when a list leaves: more complex than clearing them. Forgetting the steps whenever an entry changes its list outside a step: it would cost the undo history at every browser move between lists.
+- Dropping redo when anything else touched a node of the step: field by field keeps both the step and the change from elsewhere.
+- Sealing private steps for the session's memory: a key would have to be kept next to them in the same memory, which protects nothing.

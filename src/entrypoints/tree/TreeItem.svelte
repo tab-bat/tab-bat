@@ -1,0 +1,1574 @@
+<script module lang="ts">
+  import { FirstPress } from '@/lib/ui/first-press';
+  import { composing } from '@/lib/ui/composing';
+
+  /** Every press in the page, before a row handles it: a double-click is for its first. */
+  const firstPress = new FirstPress();
+  window.addEventListener('mousedown', (event) => firstPress.press(event), true);
+</script>
+
+<script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
+  import { own } from '@/lib/guards';
+  import { lastTabKeys } from '@/lib/tree-keys';
+  import { autoWindowLabel, sitesList, sitesOf, tabsOf } from '@/lib/tree/labels';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import {
+    loadableFavicon,
+    faviconTone,
+    isGenericFavicon,
+    storedFavicon,
+    type IconTone,
+  } from '@/lib/favicon';
+  import { dropTargetFor, linkDropTarget } from '@/lib/tree/drop-target';
+  import { droppedLinks, LINK_TYPES } from '@/lib/tree/dropped-links';
+  import { isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
+  import { listOf } from '@/lib/tree/lists';
+  import { closesKept } from '@/lib/tree/tree-actions';
+  import { splitNeighbour } from '@/lib/tree/split';
+  import { intlLocale, t } from '@/lib/i18n';
+  import Icon from './Icon.svelte';
+  import { isMac } from '@/lib/platform';
+  import type { TreeClient } from './tree-client.svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import type { EntryRow } from '@/lib/tree/virtual-rows';
+
+  let {
+    client,
+    id,
+    level = 1,
+    last = false,
+    listBadge,
+    flat,
+  }: {
+    client: TreeClient;
+    id: NodeId;
+    level?: number;
+    /** The last visible child of its parent: its tree line stops at its row. */
+    last?: boolean;
+    /** The name of the list a window is in, shown next to it (in the archive). */
+    listBadge?: string;
+    /**
+     * A row of the tree, which is a virtual list (see VirtualTree): drawn alone, without its
+     * children, which are rows of their own; with its tree lines, its place among its
+     * siblings, and whether the mark of a drop after an expanded entry above goes below it.
+     */
+    flat: {
+      row: EntryRow;
+      dropAfter: boolean;
+      /** Inside an entry being dragged: dimmed with it. */
+      dimmed?: boolean;
+      measure: Attachment<HTMLElement>;
+    };
+  } = $props();
+
+  const node = $derived(client.nodes.get(id));
+  /*
+   * This row's share of what the view holds one or a few of (see row-marks.svelte.ts). A
+   * row keeps its entry for as long as it lives: the lists of rows are keyed by it.
+   */
+  const watched = untrack(() => client.rows.watch(id));
+  onDestroy(watched.stop);
+  const marks = watched.marks;
+  /** The titles of the tabs beside it in Chrome's split view. */
+  const splitWith = $derived(
+    client.splitPartners(id).map((other) => {
+      const tab = client.nodes.get(other);
+      return tab?.type === 'tab' ? tab.title : '';
+    }),
+  );
+  /**
+   * The pair of a split view as one unit: a frame around both rows, when they stand
+   * next to each other and nothing is in between.
+   */
+  const splitFrame = $derived.by(() => {
+    const partner = client.splitPartners(id)[0];
+    const side = splitNeighbour(client.nodes, id, partner);
+    // Not before: reading an id the map does not have (`''`) would run this again on every
+    // change of any entry, for every row.
+    if (!side) return undefined;
+    const upper = side === 'next' ? node : client.nodes.get(partner!);
+    if (upper && upper.children.length > 0 && !upper.collapsed) return undefined;
+    return side === 'next' ? 'top' : 'bottom';
+  });
+  /** A tab whose icon may not come from its site (private lists, see `iconFromSite`). */
+  const offlineIcon = (tab: { chromeTabId: number | null }) =>
+    !client.iconFromSite(listOf(client.nodes, id), tab.chromeTabId !== null);
+  /** The other devices this entry is open on (an entry's id may be any name). */
+  const elsewhere = $derived(own(client.openElsewhere, id));
+  /**
+   * A window the browser just reported as closed is shown as closed right away, with all its
+   * rows, even though the tree only decides a moment later whether it is kept or removed.
+   */
+  const closing = $derived.by(() => {
+    const window = client.nodes.get(flat.row.windowId ?? id);
+    return window?.type === 'window' && window.closingSince !== undefined;
+  });
+  const open = $derived(node && !closing ? isOpen(node) : false);
+  /** Whether closing keeps it: not in the private windows, which are never kept. */
+  const keeps = $derived(open && closesKept(client.nodes, id));
+  /** All tabs of a window, including tabs nested under other tabs, in tree order. */
+  const windowTabs = $derived(node?.type === 'window' ? tabsOf(client.nodes, id) : []);
+  const tabCount = $derived(windowTabs.length);
+  /** Saved tabs of an open window: the window is only partly open. */
+  const savedTabCount = $derived(
+    open ? windowTabs.filter((tab) => tab.chromeTabId === null).length : 0,
+  );
+  const selected = $derived(marks.selected);
+  const kind = $derived(
+    node?.type === 'window'
+      ? t.treeItem.kindWindow
+      : node?.type === 'note'
+        ? t.treeItem.kindNote
+        : node?.type === 'separator'
+          ? t.treeItem.kindSeparator
+          : node?.type === 'group'
+            ? t.treeItem.kindGroup
+            : t.treeItem.kindTab,
+  );
+  /** A window without tabs, kept for its notes, is labelled after its first note. */
+  const firstNote = $derived.by(() => {
+    if (node?.type !== 'window' || windowTabs.length > 0) return undefined;
+    const note = node.children
+      .map((childId) => client.nodes.get(childId))
+      .find((n) => n?.type === 'note');
+    return note?.type === 'note' ? note.text.split('\n')[0] : undefined;
+  });
+  const autoLabel = $derived(firstNote ?? autoWindowLabel(windowTabs, client.windowLabel));
+  /**
+   * Unnamed windows labelled with their sites' icons: one per site, the most frequent
+   * first; generic icons (the globe) say nothing and are left out. Without any, the sites
+   * are written out.
+   */
+  const MAX_SITE_ICONS = 6;
+  const generic = new SvelteSet<string>();
+  const siteIcons = $derived.by(() => {
+    if (client.windowLabel !== 'favicons' || firstNote !== undefined) return [];
+    return sitesOf(windowTabs)
+      .map(({ host, tab }) => {
+        // The browser's store first; where it only knows the globe, the page's own icon.
+        const store = storedFavicon(tab.url);
+        const own = loadableFavicon(tab.favIconUrl, offlineIcon(tab)) ? tab.favIconUrl : undefined;
+        const src =
+          store && !generic.has(store) ? store : own && !generic.has(own) ? own : undefined;
+        return { host, src };
+      })
+      .filter((site): site is { host: string; src: string } => site.src !== undefined)
+      .slice(0, MAX_SITE_ICONS);
+  });
+  const moreSites = $derived(
+    siteIcons.length > 0 ? sitesOf(windowTabs).length - siteIcons.length : 0,
+  );
+
+  function onSiteIconLoad(event: Event, src: string) {
+    void faviconTone(event.currentTarget as HTMLImageElement).then((tone) =>
+      siteTones.set(src, tone),
+    );
+    void isGenericFavicon(event.currentTarget as HTMLImageElement).then((isGeneric) => {
+      if (isGeneric) generic.add(src);
+    });
+  }
+  /** Whether the node stands for something in the browser, as opposed to a note or line. */
+  const browserEntry = $derived(
+    node?.type === 'window' || node?.type === 'tab' || node?.type === 'group',
+  );
+  /** The tabs of a group, as its row shows their number. */
+  const groupTabCount = $derived(node?.type === 'group' ? tabsOf(client.nodes, id).length : 0);
+  /** A separator on the top level heads a section: the windows below it up to the next one. */
+  const isSection = $derived(node?.type === 'separator' && node.parentId === ROOT_ID);
+  const sectionCount = $derived(isSection ? client.sectionWindows(id).length : 0);
+  /** Whether the row can be collapsed: it has children, or it is a section with windows. */
+  const collapsible = $derived(
+    node !== undefined && (node.children.length > 0 || sectionCount > 0),
+  );
+
+  const editing = $derived(marks.renaming);
+
+  /** A row inside an open window has the window's tint. */
+  const inOpenWindow = $derived.by(() => {
+    const windowId = flat.row.windowId;
+    if (windowId === undefined || windowId === id) return false;
+    const window = client.nodes.get(windowId);
+    return window?.type === 'window' && window.closingSince === undefined && isOpen(window);
+  });
+  /*
+   * What the search decides for this row, each a value of its own: a new search (or a
+   * change while searching) then re-runs the parts of a row that read them only where the
+   * value changed, not in all of thousands of rows.
+   */
+  const expanded = $derived(node !== undefined && client.expandedNow(node));
+  const searchHit = $derived(client.inContext && client.filter?.hits.has(id) === true);
+  const currentSearchHit = $derived(marks.currentHit);
+
+  /**
+   * A click selects, with Ctrl one more, with Shift a range. In single-click mode, a plain
+   * click opens the entry as well.
+   */
+  function onMainClick(event: MouseEvent) {
+    if (event.altKey && node?.type === 'window' && client.clickMode === 'single') {
+      // Only the tabs that were open when the window was closed last.
+      client.openLastOpen(id);
+      return;
+    }
+    const toggle = event.ctrlKey || event.metaKey;
+    const range = event.shiftKey;
+    client.showFocus = false;
+    client.select(id, { toggle, range });
+    if (client.clickMode === 'single' && !toggle && !range) client.open(id);
+  }
+
+  /**
+   * While Shift is held, a click goes past the row's contents to the row itself (see the
+   * style below); it still selects.
+   */
+  function onRowClick(event: MouseEvent) {
+    if (event.target === event.currentTarget) onMainClick(event);
+  }
+
+  function onMainDblclick(event: MouseEvent) {
+    if (client.clickMode !== 'double' || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // The row under the first press: the list may have moved under the second one.
+    const target = firstPress.row;
+    if (target === undefined || !client.nodes.has(target)) return;
+    if (event.altKey && client.nodes.get(target)?.type === 'window') client.openLastOpen(target);
+    else client.open(target);
+  }
+
+  const deleteHint = $derived(
+    isSection && sectionCount > 0
+      ? t.treeItem.dissolveSectionHint
+      : node?.type === 'group'
+        ? t.treeItem.ungroupHint
+        : (open
+            ? keeps
+              ? t.treeItem.closeAndDeleteHint(kind)
+              : t.treeItem.closeHint(kind)
+            : t.treeItem.deleteHint(kind)) +
+          ((node?.type === 'tab' || node?.type === 'note') && node.children.length > 0
+            ? t.treeItem.childrenMoveUpHint
+            : ''),
+  );
+
+  const dateFormat = new Intl.DateTimeFormat(intlLocale(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  /** "Zuletzt benutzt: …" for the tooltip, if the time is known. */
+  function lastUsed(time: number | undefined): string {
+    return time ? `${t.treeItem.lastUsed(dateFormat.format(time))}\n` : '';
+  }
+
+  /**
+   * The tab's icon. First from the browser's own favicon store, which needs no network; if
+   * that only knows a generic globe, the address the page gave; if that fails too (page
+   * gone, offline, an address only another extension could load), the globe after all.
+   */
+  let faviconStep = $state(0);
+  $effect.pre(() => {
+    // A new page or icon address gets a fresh try.
+    void (node?.type === 'tab' ? `${node.url} ${node.favIconUrl}` : undefined);
+    faviconStep = 0;
+  });
+  const faviconCandidates = $derived.by(() => {
+    if (node?.type !== 'tab') return [];
+    const store = storedFavicon(node.url);
+    const own = loadableFavicon(node.favIconUrl, offlineIcon(node)) ? node.favIconUrl : undefined;
+    if (!store) return own ? [own] : [];
+    return own ? [store, own, store] : [store];
+  });
+  const faviconSrc = $derived(faviconCandidates[faviconStep]);
+  /** About the height of a row (1.6rem), to tell how tall an expanded window is. */
+  const ROW_HEIGHT = 26;
+  /** An expanded window taller than the page gets buttons to jump within it. */
+  const tooTall = $derived(
+    node?.type === 'window' &&
+      !node.collapsed &&
+      tabCount * ROW_HEIGHT > client.viewportHeight - 100,
+  );
+
+  /** All light or all dark icons get a backing on lists of their own tone. */
+  let faviconToneOf = $state<IconTone | undefined>();
+  const siteTones = new SvelteMap<string, IconTone | undefined>();
+
+  function onFaviconLoad(event: Event) {
+    void faviconTone(event.currentTarget as HTMLImageElement).then(
+      (tone) => (faviconToneOf = tone),
+    );
+    if (faviconStep !== 0 || faviconCandidates.length < 2) return;
+    const image = event.currentTarget as HTMLImageElement;
+    void isGenericFavicon(image).then((generic) => {
+      if (generic && faviconStep === 0) faviconStep = 1;
+    });
+  }
+
+  /** Whether the entry is a favourite of the quick list. */
+  const favoriteOn = $derived(
+    node !== undefined && 'favoriteAt' in node && node.favoriteAt !== undefined,
+  );
+
+  const clickHint = $derived(client.clickMode === 'double' ? t.treeItem.doubleClick : '');
+
+  function onNameKeydown(event: KeyboardEvent) {
+    // A key of the input method (Enter picks the candidate): the name is still being written.
+    if (composing(event)) return;
+    if (event.key === 'Enter') client.finishRename(true);
+    else if (event.key === 'Escape') client.finishRename(false);
+  }
+
+  /** Notes have several lines: Enter adds one, Ctrl+Enter saves. */
+  function onNoteKeydown(event: KeyboardEvent) {
+    if (composing(event)) return;
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) client.finishRename(true);
+    else if (event.key === 'Escape') client.finishRename(false);
+  }
+
+  /** The note editor grows with its text. */
+  function autoGrow(textarea: HTMLTextAreaElement) {
+    const fit = () => {
+      textarea.style.height = 'auto';
+      textarea.style.height = `${textarea.scrollHeight + 2}px`;
+    };
+    fit();
+    textarea.addEventListener('input', fit);
+    return () => textarea.removeEventListener('input', fit);
+  }
+
+  function toggleCollapsed() {
+    if (node) client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
+  }
+
+  // The view's drop target is read only by the row it is at.
+  const dropPosition = $derived(marks.dropTarget ? client.dropTarget?.position : undefined);
+
+  /**
+   * "After" an expanded entry with children means after all of them, so the mark goes
+   * below the last row of its block (`flat.dropAfter` there) instead of below this row.
+   */
+  const dropAfterBlock = $derived(
+    dropPosition === 'after' && node !== undefined && node.children.length > 0 && expanded,
+  );
+
+  /** Ctrl (⌥ on a Mac, as in the Finder) copies instead of moving. */
+  const copyKey = (event: MouseEvent) => (isMac ? event.altKey : event.ctrlKey);
+  /** Shift (also ⌘ on a Mac) moves a section heading without its windows. */
+  const aloneKey = (event: MouseEvent) => event.shiftKey || (isMac && event.metaKey);
+
+  function onDragStart(event: DragEvent) {
+    if (!node || node.type === 'root') return;
+    // Dragging a row outside the selection drags just that row, and selects it.
+    if (!selected) client.select(id);
+    client.dragIds = client.targetsFor(id);
+    // Shift held when the drag starts counts, too (see onDragOver).
+    client.dragAlone = aloneKey(event);
+    if (event.dataTransfer) {
+      // Moving, or copying with Ctrl (⌥ on a Mac).
+      event.dataTransfer.effectAllowed = 'copyMove';
+      event.dataTransfer.setData(
+        'text/plain',
+        node.type === 'tab'
+          ? node.url
+          : node.type === 'note'
+            ? node.text
+            : node.type === 'separator'
+              ? (node.text ?? '')
+              : autoLabel,
+      );
+    }
+  }
+
+  function onDragEnd() {
+    client.dragIds = [];
+    client.dropTarget = undefined;
+  }
+
+  /**
+   * Where the dragged nodes would land: before or after the row, or into it (a window into
+   * a window merges them). The pointer's place over the row decides; where the first
+   * dragged node may not go (see `canMove`), the nearest place it may go counts instead.
+   */
+  function onDragOver(event: DragEvent) {
+    // Links from outside: nothing of the tree is dragged, but addresses are.
+    if (client.dragIds.length === 0) {
+      if (!carriesLinks(event) || !aimLinks(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      return;
+    }
+    // With Shift, a section heading moves without its windows; with Ctrl, a copy.
+    const copying = copyKey(event);
+    const alone = !copying && (client.dragAlone || aloneKey(event));
+    if (!aim(event, alone)) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = copying ? 'copy' : 'move';
+    }
+  }
+
+  /**
+   * Sets the drop mark for the pointer over this row; for dragging and for moving without
+   * dragging. Returns whether the entries may land there.
+   */
+  function aim(event: MouseEvent, alone: boolean): boolean {
+    const draggedId = client.dragIds[0];
+    if (!node) return false;
+    if (draggedId === undefined || client.dragIds.includes(id)) return false;
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / rect.height;
+    const target = dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone });
+    if (!target) {
+      // A whole section's mark may sit on another row: it goes in any case.
+      const dragged = client.nodes.get(draggedId);
+      const section = dragged?.type === 'separator' && dragged.parentId === ROOT_ID && !alone;
+      if (section || client.dropTarget?.id === id) client.dropTarget = undefined;
+      return false;
+    }
+    const current = client.dropTarget;
+    if (current?.id !== target.id || current.position !== target.position) {
+      client.dropTarget = target;
+    }
+    return true;
+  }
+
+  /** Whether a drag from outside may carry addresses (its data is readable only on drop). */
+  function carriesLinks(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types ?? [];
+    return LINK_TYPES.some((type) => types.includes(type));
+  }
+
+  /** The drop mark for links from outside: only where a saved tab may go. */
+  function aimLinks(event: DragEvent): boolean {
+    if (!node) return false;
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const target = linkDropTarget(client.nodes, id, (event.clientY - rect.top) / rect.height);
+    if (!target) {
+      if (client.dropTarget?.id === id) client.dropTarget = undefined;
+      return false;
+    }
+    const current = client.dropTarget;
+    if (current?.id !== target.id || current.position !== target.position) {
+      client.dropTarget = target;
+    }
+    return true;
+  }
+
+  /** While moving without dragging: the mark follows the pointer. */
+  function onMovePointer(event: PointerEvent) {
+    if (client.moveIds.length === 0) return;
+    if (!aim(event, event.shiftKey) && client.dropTarget?.id === id) client.dropTarget = undefined;
+  }
+
+  /** While moving without dragging, a click places the entries instead of acting. */
+  function onClickWhileMoving(event: MouseEvent) {
+    if (client.moveIds.length === 0) return;
+    // The arrow still folds, to reach the inside of a window.
+    if ((event.target as Element).closest('.toggle')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (client.dropTarget) client.finishMoving('mark');
+  }
+
+  function onDragLeave(event: DragEvent) {
+    const related = event.relatedTarget as Node | null;
+    if (related && (event.currentTarget as HTMLElement).contains(related)) return;
+    if (client.dropTarget?.id === id) client.dropTarget = undefined;
+  }
+
+  function onDrop(event: DragEvent) {
+    event.preventDefault();
+    const nodeIds = client.dragIds;
+    // The drop mark may sit on another row than the pointer (a whole section).
+    const target = client.dropTarget;
+    const copying = copyKey(event);
+    const alone = client.dragAlone || aloneKey(event);
+    onDragEnd();
+    if (nodeIds.length === 0 && target && event.dataTransfer) {
+      // Links from outside become tabs at the mark, open ones in an open window; one step
+      // for Undo.
+      const data = event.dataTransfer;
+      const items = droppedLinks({
+        uriList: data.getData('text/uri-list') || undefined,
+        mozUrl: data.getData('text/x-moz-url') || undefined,
+        html: data.getData('text/html') || undefined,
+        plain: data.getData('text/plain') || undefined,
+      });
+      if (items.length > 0) {
+        client.send({
+          type: 'paste',
+          items,
+          rowId: target.id,
+          position: target.position,
+          open: true,
+        });
+      } else client.showNotice(t.tree.dropNoLinks, { transient: true });
+      return;
+    }
+    if (nodeIds.length > 0 && target) {
+      if (copying) client.copyMany(nodeIds, target.id, target.position);
+      else client.moveMany(nodeIds, target.id, target.position, { alone });
+    }
+  }
+
+  /** Right-clicking a row outside the selection selects just that row, like a file manager. */
+  function openContextMenu(event: MouseEvent) {
+    // With Shift, the browser's own menu (as in TO), for example to inspect the page.
+    if (event.shiftKey) return;
+    event.preventDefault();
+    if (!selected) client.select(id);
+    client.contextMenu = { nodeId: id, x: event.clientX, y: event.clientY };
+  }
+
+  function focusAndSelect(input: HTMLInputElement | HTMLTextAreaElement) {
+    input.focus();
+    input.select();
+  }
+</script>
+
+{#snippet favoriteStar()}
+  <!-- One star for both: it shows a favourite and switches the mark (also F). It sits
+         inside the row's button, so it is no button itself; keyboards use F. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <span
+    class="favorite"
+    class:on={favoriteOn}
+    title={favoriteOn ? t.quickList.unmarkFavorite : t.quickList.markFavorite}
+    onclick={(event) => {
+      event.stopPropagation();
+      client.toggleFavorite([id]);
+    }}
+    ondblclick={(event) => event.stopPropagation()}
+  >
+    <Icon name={favoriteOn ? 'star-filled' : 'star'} />
+  </span>
+{/snippet}
+
+{#if node && node.type !== 'root'}
+  <li
+    role="none"
+    class="flat"
+    class:last
+    class:saved={!open && browserEntry}
+    class:window-item={node.type === 'window'}
+    class:open-window={open && node.type === 'window'}
+    class:section-item={isSection}
+    class:top-item={node.parentId === ROOT_ID && node.type !== 'window'}
+    class:leaf={!collapsible || !expanded}
+    class:no-toggle={!collapsible}
+    data-window={flat.row.windowId}
+    class:in-open-window={inOpenWindow}
+    class:window-end={flat.row.windowEnd}
+    style:--indent="{(level - 1) * 1.05}rem"
+    {@attach flat.measure}
+  >
+    {#if level > 1}
+      <!-- The tree lines of the levels above, and the row's own with its connector. -->
+      {#each flat.row.guides as on, column (column)}
+        {#if on}<span class="guide" style:left="{0.9 + column * 1.05}rem"></span>{/if}
+      {/each}
+      <span class="guide own" class:end={last} style:left="{0.9 + (level - 2) * 1.05}rem"></span>
+      <span class="connector" style:left="{0.9 + (level - 2) * 1.05}rem"></span>
+    {/if}
+    <!-- The click only covers Shift+click (see onRowClick); keys are handled for the whole tree in keyboard.ts. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="row"
+      class:window={node.type === 'window'}
+      class:note={node.type === 'note'}
+      class:separator={node.type === 'separator'}
+      class:section={isSection}
+      class:menu-target={marks.menuTarget}
+      class:selected
+      class:split-top={splitFrame === 'top'}
+      class:split-bottom={splitFrame === 'bottom'}
+      class:hit={searchHit}
+      class:current-hit={currentSearchHit}
+      class:focused={marks.focused}
+      class:dragging={marks.dragged || flat.dimmed}
+      class:drop-before={dropPosition === 'before'}
+      class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
+      class:drop-inside={dropPosition === 'inside'}
+      style:--section-color={(node.type === 'separator' || node.type === 'group') && node.color
+        ? `var(--color-${node.color})`
+        : undefined}
+      style:--on-section={(node.type === 'separator' || node.type === 'group') && node.color
+        ? `var(--on-color-${node.color})`
+        : undefined}
+      class:group={node.type === 'group'}
+      class:colored={node.type === 'separator' && node.color !== undefined}
+      draggable={!editing}
+      ondragstart={onDragStart}
+      ondragend={onDragEnd}
+      ondragover={onDragOver}
+      ondragleave={onDragLeave}
+      ondrop={onDrop}
+      onclick={onRowClick}
+      onclickcapture={onClickWhileMoving}
+      ondblclickcapture={(event) => client.moveIds.length > 0 && event.stopPropagation()}
+      onpointermove={onMovePointer}
+      oncontextmenu={openContextMenu}
+      data-id={id}
+      role="none"
+    >
+      {#if collapsible}
+        <button
+          tabindex="-1"
+          type="button"
+          class="toggle"
+          class:collapsed={node.collapsed}
+          aria-label={node.type === 'window'
+            ? t.treeItem.toggleWindow(!!node.collapsed, node.name || autoLabel)
+            : node.collapsed
+              ? t.treeItem.expand
+              : t.treeItem.collapse}
+          aria-expanded={!node.collapsed}
+          onclick={toggleCollapsed}
+        >
+          <Icon name="chevron" />
+        </button>
+      {:else}
+        <span class="toggle-space"></span>
+      {/if}
+
+      {#if editing && node.type === 'note'}
+        <textarea
+          class="note-input"
+          placeholder={t.treeItem.notePlaceholder}
+          aria-label={t.treeItem.note}
+          rows="1"
+          bind:value={client.renameDraft}
+          onkeydown={onNoteKeydown}
+          onblur={() => client.finishRename(true)}
+          {@attach focusAndSelect}
+          {@attach autoGrow}></textarea>
+      {:else if editing}
+        <input
+          class="name-input"
+          placeholder={node.type === 'window'
+            ? autoLabel
+            : node.type === 'tab'
+              ? t.treeItem.tabNotePlaceholder
+              : node.type === 'group'
+                ? t.treeItem.groupNamePlaceholder
+                : isSection
+                  ? t.treeItem.sectionNamePlaceholder
+                  : t.treeItem.textPlaceholder}
+          aria-label={node.type === 'window'
+            ? t.treeItem.windowName
+            : node.type === 'tab'
+              ? t.treeItem.tabNote
+              : node.type === 'group'
+                ? t.treeItem.groupName
+                : t.treeItem.separatorText}
+          bind:value={client.renameDraft}
+          onkeydown={onNameKeydown}
+          onblur={() => client.finishRename(true)}
+          {@attach focusAndSelect}
+        />
+      {:else}
+        <div
+          role="treeitem"
+          class="main"
+          class:double={client.clickMode === 'double'}
+          title={node.type === 'tab'
+            ? `${node.url}\n${lastUsed(node.lastAccessed)}${clickHint}${open ? t.treeItem.showTab : t.treeItem.openTab}`
+            : node.type === 'note'
+              ? `${clickHint}${t.treeItem.editNote}`
+              : node.type === 'separator'
+                ? `${clickHint}${isSection ? t.treeItem.renameSection : t.treeItem.changeText}`
+                : node.type === 'group'
+                  ? `${clickHint}${open ? t.treeItem.showFirstTabOfGroup : t.treeItem.openGroup}`
+                  : node.type === 'window' && node.locked && !open
+                    ? t.treeItem.lockedTitle
+                    : `${clickHint}${
+                        !open
+                          ? t.treeItem.openWindow
+                          : savedTabCount > 0 && client.partialWindow === 'open-all'
+                            ? t.treeItem.openRemainingTabsAndFocus
+                            : t.treeItem.bringWindowToFront
+                      }`}
+          tabindex={marks.tabStop ? 0 : -1}
+          aria-level={level}
+          aria-selected={selected}
+          aria-expanded={collapsible ? !node.collapsed : undefined}
+          aria-setsize={flat.row.setsize}
+          aria-posinset={flat.row.posinset}
+          onclick={onMainClick}
+          ondblclick={onMainDblclick}
+        >
+          {#if node.type === 'window'}
+            <span class="window-icon" class:named={node.name !== undefined}>
+              <Icon name={node.name !== undefined ? 'window-named' : 'window'} />
+            </span>
+            {#if node.name}
+              <span class="window-label">{node.name}</span>
+            {:else}
+              <span
+                class="auto-label"
+                class:icons={siteIcons.length > 0}
+                title={client.windowLabel === 'active-tab' || firstNote !== undefined
+                  ? autoLabel
+                  : (sitesList(windowTabs) ?? autoLabel)}
+              >
+                {#if siteIcons.length > 0}
+                  {#each siteIcons as site (site.host)}
+                    <img
+                      class="site-icon tone-{siteTones.get(site.src) ?? 'none'}"
+                      src={site.src}
+                      alt={site.host}
+                      onload={(event) => onSiteIconLoad(event, site.src)}
+                      onerror={() => generic.add(site.src)}
+                    />
+                  {/each}
+                  {#if moreSites > 0}<span class="more-sites">+{moreSites}</span>{/if}
+                {:else}
+                  {autoLabel}
+                {/if}
+              </span>
+            {/if}
+            <span class="count">
+              {#if savedTabCount > 0}
+                {t.treeItem.openOfTotal(tabCount - savedTabCount, tabCount)}
+              {:else}
+                {t.common.tabs(tabCount)}
+              {/if}
+            </span>
+            {#if node.locked}
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.lockedTitle}
+                title={t.treeItem.lockedTitle}
+              >
+                <Icon name="one-by-one" />
+              </span>
+            {/if}
+            {#if node.nextOnClose}
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.nextOnCloseTitle(node.nextOnClose)}
+                title={t.treeItem.nextOnCloseTitle(node.nextOnClose)}
+              >
+                <Icon name="next" />
+              </span>
+            {/if}
+            {#if listBadge}
+              <span class="list-badge">{listBadge}</span>
+              {#if client.privacyOf(listOf(client.nodes, id))}
+                <!-- A private list in the archive too. -->
+                <span
+                  class="locked"
+                  role="img"
+                  aria-label={client.privacyOf(listOf(client.nodes, id))}
+                  title={client.privacyOf(listOf(client.nodes, id))}
+                >
+                  <Icon name="private" />
+                </span>
+              {/if}
+            {/if}
+            {#if elsewhere}
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.openElsewhere(elsewhere.join(', '))}
+                title={t.treeItem.openElsewhere(elsewhere.join(', '))}
+              >
+                <Icon name="elsewhere" />
+              </span>
+            {/if}
+            {@render favoriteStar()}
+          {:else if node.type === 'group'}
+            <span class="group-chip" class:unnamed={!node.title}>
+              {node.title || t.treeItem.unnamedGroup}
+            </span>
+            <span class="count">{t.common.tabs(groupTabCount)}</span>
+          {:else if node.type === 'note'}
+            <span class="note-icon"><Icon name="note" /></span>
+            <span class="note-text">{node.text}</span>
+          {:else if node.type === 'separator'}
+            <span class="line"></span>
+            {#if node.text}
+              <span class="separator-text">{node.text}</span>
+              <span class="line"></span>
+            {/if}
+            {#if isSection && (node.collapsed || node.text)}
+              <span class="count">{t.common.windows(sectionCount)}</span>
+            {/if}
+            {#if isSection}
+              {@render favoriteStar()}
+            {/if}
+          {:else}
+            {#if faviconSrc}
+              <img
+                class="favicon tone-{faviconToneOf ?? 'none'}"
+                src={faviconSrc}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onload={onFaviconLoad}
+                onerror={() => faviconStep++}
+              />
+            {:else}
+              <span class="favicon placeholder"></span>
+            {/if}
+            {#if node.note}
+              <!-- The tab's own note, in the colour of notes. -->
+              <span class="inline-note">{node.note}</span>
+            {/if}
+            <span class="title" class:active={open && node.active}>{node.title}</span>
+            {#if node.pinned}
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.pinnedTitle}
+                title={t.treeItem.pinnedTitle}
+              >
+                <Icon name="pin" />
+              </span>
+            {/if}
+            {#if open && (node.audible || node.muted)}
+              <!-- Plays sound, or muted; a click switches. Inside the row's button
+                   like the star, so no button itself; keyboards use the context menu. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <span
+                class="locked sound"
+                class:muted={node.muted}
+                title={node.muted ? t.treeItem.mutedTitle : t.treeItem.soundTitle}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  if (node.type === 'tab') {
+                    client.send({ type: 'set-muted', nodeId: id, muted: !node.muted });
+                  }
+                }}
+                ondblclick={(event) => event.stopPropagation()}
+              >
+                <Icon name={node.muted ? 'muted' : 'sound'} /><span class="sr-only">
+                  {node.muted ? t.treeItem.mutedTitle : t.treeItem.soundTitle}
+                </span>
+              </span>
+            {/if}
+            {#if splitWith.length > 0 && splitFrame === undefined}
+              <!-- Side by side in Chrome's split view. -->
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.splitWith(splitWith.join(', '))}
+                title={t.treeItem.splitWith(splitWith.join(', '))}
+              >
+                <Icon name="split" />
+              </span>
+            {/if}
+            <!-- Like at windows: shown on hover, always for a favourite. -->
+            {@render favoriteStar()}
+          {/if}
+        </div>
+      {/if}
+      {#if splitFrame === 'top'}
+        <!-- On the line between the two rows of a split view, at the left, away from the
+             buttons; dragging it (like either row) moves both tabs. -->
+        <span class="split-mark" title={t.treeItem.splitMark(splitWith.join(', '))}>
+          <Icon name="split" />
+        </span>
+      {/if}
+
+      <!-- Always in this order, so that each button is in the same place on every row. -->
+      <span class="actions">
+        {#if !browserEntry || node.type === 'group'}
+          <button
+            tabindex="-1"
+            type="button"
+            class="action"
+            title={node.type === 'note'
+              ? t.treeItem.editNote
+              : node.type === 'group'
+                ? t.treeItem.nameGroup
+                : t.treeItem.changeText}
+            aria-label={node.type === 'note'
+              ? t.treeItem.editNote
+              : node.type === 'group'
+                ? t.treeItem.nameGroup
+                : t.treeItem.changeText}
+            onclick={() => client.startRename(id)}
+          >
+            <Icon name="rename" />
+          </button>
+        {:else if node.type === 'window'}
+          {#if tooTall}
+            <!-- Only for windows that do not fit into the page. -->
+            {#if open}
+              <button
+                tabindex="-1"
+                type="button"
+                class="action"
+                title={t.tree.toActiveTab}
+                aria-label={t.tree.toActiveTab}
+                onclick={() => client.jumpInWindow('active', id)}
+              >
+                <Icon name="to-active" />
+              </button>
+            {/if}
+            <button
+              tabindex="-1"
+              type="button"
+              class="action"
+              title={t.tree.toLastTab(lastTabKeys())}
+              aria-label={t.tree.toLastTab(lastTabKeys())}
+              onclick={() => client.jumpInWindow('last', id)}
+            >
+              <Icon name="to-last" />
+            </button>
+          {/if}
+          <button
+            tabindex="-1"
+            type="button"
+            class="action"
+            title={t.treeItem.nameWindow}
+            aria-label={t.treeItem.nameWindow}
+            onclick={() => client.startRename(id)}
+          >
+            <Icon name="rename" />
+          </button>
+        {/if}
+        {#if keeps}
+          <button
+            tabindex="-1"
+            type="button"
+            class="action"
+            title={t.treeItem.closeKeepSaved(kind)}
+            aria-label={t.treeItem.closeKeepSaved(kind)}
+            onclick={() => client.send({ type: 'save-close', nodeId: id })}
+          >
+            <Icon name="close" />
+          </button>
+        {/if}
+        <button
+          tabindex="-1"
+          type="button"
+          class="action danger"
+          title={deleteHint}
+          aria-label={deleteHint}
+          onclick={(event) =>
+            client.send({ type: 'delete', nodeId: id, withChildren: event.shiftKey })}
+        >
+          <Icon name="delete" />
+        </button>
+      </span>
+    </div>
+  </li>
+{/if}
+
+<style>
+  li {
+    /* Anchors the open marks below. */
+    position: relative;
+    list-style: none;
+  }
+
+  /* Open windows: their chevrons in the accent colour (their tabs': see in-open-window). */
+  .open-window .toggle {
+    color: var(--accent);
+  }
+
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 1.6rem;
+    border-radius: 4px;
+  }
+
+  /* A search in the whole list marks its matches; Next/Previous the current one. */
+  /* The two tabs of a split view as one unit, drawn over the rows without moving them. */
+  .row.split-top::after,
+  .row.split-bottom::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .split-mark {
+    position: absolute;
+    top: 100%;
+    /* Just left of the frame, over the tree lines: the row itself has no room there, its
+       icon starts at the edge. */
+    right: calc(100% - 0.1rem);
+    z-index: 1;
+    display: inline-flex;
+    padding: 0 0.1rem;
+    transform: translateY(-50%);
+    background: var(--bg);
+    color: color-mix(in srgb, var(--accent) 70%, var(--text));
+    line-height: 1;
+    cursor: grab;
+  }
+
+  .row.split-top::after {
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+  }
+
+  .row.split-bottom::after {
+    border-top: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
+    border-radius: 0 0 6px 6px;
+  }
+
+  .row.hit {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+
+  .row.current-hit {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .row:hover,
+  .row.menu-target {
+    background: var(--row-hover);
+  }
+
+  .row.selected {
+    background: var(--selected-bg);
+  }
+
+  .row.focused {
+    outline: 1px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+
+  .main:focus-visible {
+    outline: none;
+  }
+
+  /* What is dragged or moved: the row and everything below it (see `flat.dimmed`). */
+  .row.dragging {
+    opacity: 0.5;
+  }
+
+  .row.drop-before {
+    box-shadow: inset 0 2px 0 var(--drop);
+  }
+
+  .row.drop-after {
+    box-shadow: inset 0 -2px 0 var(--drop);
+  }
+
+  .row.drop-inside {
+    outline: 2px solid var(--drop);
+    outline-offset: -2px;
+  }
+
+  /*
+   * The tree is a virtual list: each row is an item of its own in one flat list, indented by
+   * its level, reaching to both edges of the list, so that the tint of an open window spans
+   * the full width. Gaps above windows, notes and sections are padding, not margin, so that
+   * a row's measured height is all the room it takes.
+   */
+  li.flat {
+    margin: 0 -0.5rem;
+    padding: 0 0.5rem 0 calc(0.5rem + var(--indent));
+  }
+
+  li.flat.window-item,
+  li.flat.top-item {
+    padding-top: 0.4rem;
+  }
+
+  li.flat.section-item {
+    padding-top: 0.8rem;
+  }
+
+  /* The gap below a window's block. */
+  li.flat.window-end {
+    padding-bottom: 0.1rem;
+  }
+
+  li.flat.open-window {
+    background: linear-gradient(transparent 0.3rem, var(--open-bg) 0.3rem);
+  }
+
+  li.flat.in-open-window {
+    background: var(--open-bg);
+  }
+
+  li.flat.in-open-window .toggle {
+    color: var(--accent);
+  }
+
+  /*
+   * Tree lines: each row draws the vertical lines of the levels above it and a connector to
+   * itself; the last child's line stops at the middle of its row. A level is 1.05rem: the
+   * line runs below the middle of the parent's chevron (0.4rem), and a child's chevron sits
+   * below the parent's icon (the chevron 1.1rem wide at -0.15rem, the icon right after it).
+   */
+  .guide,
+  .connector {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .guide {
+    top: 0;
+    bottom: 0;
+    border-left: 1px dotted var(--tree-line);
+  }
+
+  .guide.own.end {
+    bottom: auto;
+    height: 0.8rem;
+  }
+
+  .connector {
+    top: 0.8rem;
+    width: 0.45rem;
+    border-top: 1px dotted var(--tree-line);
+  }
+
+  li.leaf > .connector {
+    width: 1.25rem;
+  }
+
+  li.in-open-window > .guide,
+  li.in-open-window > .connector {
+    border-color: var(--accent);
+  }
+
+  button {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .toggle,
+  .toggle-space {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-left: -0.15rem;
+    padding: 0;
+    color: var(--text-muted);
+  }
+
+  /*
+   * Small to look at, 24 × 24 px to hit: the area around the symbol counts too,
+   * without moving the tree.
+   */
+  .toggle,
+  .favorite {
+    position: relative;
+  }
+
+  .toggle::after,
+  .favorite::after {
+    position: absolute;
+    inset: -0.2rem;
+    content: '';
+  }
+
+  .toggle :global(svg) {
+    transform: rotate(90deg);
+    transition: transform var(--motion);
+  }
+
+  .toggle.collapsed :global(svg) {
+    transform: none;
+  }
+
+  .locked {
+    display: grid;
+    flex: none;
+    place-items: center;
+    color: var(--text-muted);
+  }
+
+  /* Playing stands out; muted steps back, as many tabs may be muted at once. */
+  .sound {
+    color: var(--accent);
+    cursor: pointer;
+  }
+
+  .sound.muted {
+    color: var(--text-muted);
+    opacity: 0.65;
+  }
+
+  .sound:hover {
+    color: var(--text);
+    opacity: 1;
+  }
+
+  /* A favourite shows its star; other windows show an outline only under the mouse. */
+  .favorite {
+    display: grid;
+    flex: none;
+    place-items: center;
+    padding: 0.1rem;
+    border-radius: 4px;
+    color: var(--text-muted);
+    cursor: pointer;
+    visibility: hidden;
+  }
+
+  .favorite.on {
+    color: var(--favorite);
+    visibility: visible;
+  }
+
+  .row:hover .favorite,
+  .row:focus-within .favorite {
+    visibility: visible;
+  }
+
+  .favorite:hover {
+    background: var(--action-hover);
+  }
+
+  .name-input {
+    flex: 1;
+    min-width: 0;
+    margin: 0.1rem 0.4rem;
+    padding: 0.05rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+  }
+
+  /*
+   * Window labels are framed alike, so that every window looks like one: named ones
+   * in the colour of named windows, unnamed ones (italic) in grey; saved ones dashed.
+   */
+  .auto-label {
+    overflow: hidden;
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    outline: 1px solid var(--border);
+    outline-offset: -1px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-style: italic;
+  }
+
+  .auto-label.icons {
+    display: inline-flex;
+    flex: none;
+    gap: 0.25rem;
+    align-items: center;
+    padding: 0.15rem 0.5rem;
+  }
+
+  .site-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  /*
+   * An all-light icon on a light list (or all-dark on a dark one) would vanish. It
+   * sits on a small rounded cushion instead, the logo itself untouched, as brand rules ask
+   * for. light-dark() follows color-scheme.
+   */
+  .tone-light {
+    --cushion: light-dark(color-mix(in srgb, var(--text) 45%, var(--bg)), transparent);
+  }
+
+  .tone-dark {
+    --cushion: light-dark(transparent, color-mix(in srgb, var(--text) 45%, var(--bg)));
+  }
+
+  .tone-light,
+  .tone-dark {
+    border-radius: 5px;
+    background: var(--cushion);
+    box-shadow: 0 0 0 1.5px var(--cushion);
+  }
+
+  .more-sites {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: normal;
+  }
+
+  .saved > .row .auto-label {
+    outline-style: dashed;
+  }
+
+  .main {
+    display: flex;
+    flex: 1;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    min-height: 1.6rem;
+    padding: 0 0.4rem 0 0;
+    text-align: left;
+  }
+
+  /*
+   * Chrome starts no drag when Shift is held over an element inside the dragged row, so
+   * while Shift is held, the row's main part lets the pointer through to the row.
+   */
+  :global(main.shift-held) .main {
+    pointer-events: none;
+  }
+
+  /* A double click opens; the hand would promise that a single click does. */
+  .main.double {
+    cursor: default;
+  }
+
+  .actions {
+    display: none;
+    flex: none;
+    gap: 2px;
+    padding-right: 0.2rem;
+  }
+
+  .row:hover .actions,
+  .row:focus-within .actions {
+    display: flex;
+  }
+
+  /* At least 24 × 24 px. */
+  .action {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 4px;
+    color: var(--text-muted);
+  }
+
+  /* Deleting stands a little apart from the others. */
+  .action.danger {
+    margin-left: 0.4rem;
+  }
+
+  .action:hover {
+    background: var(--action-hover);
+    color: var(--text);
+  }
+
+  .action.danger:hover {
+    color: var(--danger);
+  }
+
+  .active {
+    font-weight: 600;
+  }
+
+  /* A long name is cut short rather than pushing the tab count onto a second line. */
+  .window-label {
+    overflow: hidden;
+    padding: 0.05rem 0.5rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-radius: 999px;
+    outline: 1.5px solid var(--named-window);
+    outline-offset: -1.5px;
+    font-weight: 600;
+  }
+
+  .count {
+    flex: none;
+    color: var(--text-muted);
+    font-size: 0.85em;
+    white-space: nowrap;
+  }
+
+  /*
+   * Rows without a chevron start at their icon, so that hover and selection do not
+   * light up an empty space; the icon stays where it was.
+   */
+  li.no-toggle > .row {
+    margin-left: 0.95rem;
+  }
+
+  li.no-toggle > .row > .toggle-space {
+    display: none;
+  }
+
+  .favicon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+
+  .placeholder {
+    border-radius: 3px;
+    background: var(--border);
+  }
+
+  .title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .inline-note {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    padding: 0 0.4rem;
+    border: 1px solid var(--note);
+    border-radius: 4px;
+    color: var(--note);
+    font-size: 0.9em;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .window-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    color: var(--text-muted);
+  }
+
+  /* Named windows stand out: their icon has a filled title bar in the accent colour. */
+  .window-icon.named {
+    color: var(--named-window);
+  }
+
+  .saved > .row .window-icon.named {
+    opacity: 0.7;
+  }
+
+  .saved > .row .main {
+    color: var(--text-saved);
+  }
+
+  /* Tab groups: a chip in the group's colour, as in Chrome. */
+  .group-chip {
+    overflow: hidden;
+    padding: 0.05rem 0.5rem;
+    border-radius: 4px;
+    background: var(--section-color);
+    /* Readable on every colour. */
+    color: var(--on-section, var(--bg));
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .group-chip.unnamed {
+    font-style: italic;
+    font-weight: 400;
+  }
+
+  /* Saved: the colour as a frame, the text in the colour of saved entries. */
+  .saved > .row .group-chip {
+    background: none;
+    outline: 2px solid var(--section-color);
+    outline-offset: -2px;
+    color: var(--text-saved);
+  }
+
+  /* Notes: their own colour, several lines. */
+  .note .main {
+    align-items: flex-start;
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    color: var(--note);
+  }
+
+  .note-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: 1.2rem;
+  }
+
+  .note-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .note-input {
+    flex: 1;
+    min-width: 0;
+    margin: 0.1rem 0.4rem;
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+    resize: none;
+  }
+
+  /* Separators: a line, with the text in the middle. */
+  .separator {
+    --section-color: var(--tree-line);
+  }
+
+  .separator .main {
+    gap: 0.5rem;
+    color: var(--text-muted);
+  }
+
+  .line {
+    flex: 1;
+    min-width: 1rem;
+    border-top: 1px solid var(--section-color);
+  }
+
+  .separator-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* A section heads the windows below it: bolder, in its colour. */
+  .section .main {
+    color: var(--text);
+  }
+
+  .section .line {
+    border-top-width: 2px;
+  }
+
+  .section .separator-text {
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  /* The name in the text colour, the line in the section's colour. */
+  .section.colored .separator-text {
+    color: var(--text);
+  }
+
+  .separator:not(.section) .line:first-child {
+    max-width: 1.5rem;
+  }
+
+  .section .line:first-child {
+    max-width: 0.75rem;
+  }
+
+  .saved > .row .favicon {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+
+  .saved > .row .window-label {
+    outline-style: dashed;
+  }
+
+  /* The list of an archived window: a quiet tag, not a note. */
+  .list-badge {
+    flex: none;
+    padding: 0 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    white-space: nowrap;
+  }
+</style>

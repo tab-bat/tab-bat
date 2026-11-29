@@ -1,0 +1,331 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { t as texts } from '../../i18n';
+import { fakeStrip } from '../../test/fake-strip';
+import { TreeSync } from '../../tree/sync';
+import { TestTree } from '../../tree/test-tree';
+import { Tree } from '../../tree/tree';
+import { PRIVATE_LIST } from '../../tree/types';
+import { WINDOW_CLOSE_GRACE_MS } from '../context';
+import { testBackground } from '../test-background';
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  vi.restoreAllMocks();
+});
+
+afterEach(() => vi.useRealTimers());
+
+async function withTree(build: (tree: TestTree) => void) {
+  const t = await testBackground();
+  const tree = new TestTree();
+  build(tree);
+  t.state.sync = new TreeSync(Tree.fromNodes(tree.nodes.values()), t.lists.treeOptions());
+  return t;
+}
+
+/** An open window w (1) that works through its tabs: a (tab 1) open, b and c saved. */
+const working = (tree: TestTree) => {
+  tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+  tree.tab('a', 'w', { chromeTabId: 1 });
+  tree.tab('b', 'w');
+  tree.tab('c', 'w');
+};
+
+/** The browser opens tabs in window 1 (a normal one). */
+function opensTabs() {
+  fakeStrip({ 1: [1] });
+  vi.spyOn(browser.windows, 'get').mockResolvedValue({
+    id: 1,
+    incognito: false,
+  } as never);
+  vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.system.display, 'getInfo').mockResolvedValue([] as never);
+  vi.spyOn(browser.windows, 'create').mockResolvedValue({
+    id: 1,
+    incognito: false,
+    tabs: [],
+  } as never);
+  let next = 10;
+  return vi.spyOn(browser.tabs, 'create').mockImplementation((properties) =>
+    Promise.resolve({
+      id: next++,
+      windowId: properties.windowId,
+      index: 1,
+      url: properties.url,
+      title: '',
+      pinned: false,
+      active: false,
+    } as Browser.tabs.Tab),
+  );
+}
+
+const restored = (t: { logged: { kind: string; data?: Record<string, unknown> }[] }) =>
+  t.logged.filter((entry) => entry.kind === 'restore').map((entry) => entry.data?.node);
+
+describe('open tabs of an entry', () => {
+  it("with what is below it or alone, and whether a tab is its window's only one", async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('below', 'a', { chromeTabId: 2 });
+      tree.window('one', { chromeWindowId: 2 });
+      tree.tab('only', 'one', { chromeTabId: 3 });
+    });
+    expect(t.actions.openTabIdsOf('w')).toEqual(['a', 'below']);
+    expect(t.actions.openTabIdsOf('a', false)).toEqual(['a']);
+    expect(t.actions.openTabIdsOf('gone')).toEqual([]);
+    expect(t.actions.onlyOpenTab('only')).toBe(true);
+    expect(t.actions.onlyOpenTab('a')).toBe(false);
+    expect(t.actions.onlyOpenTab('gone')).toBe(false);
+  });
+});
+
+describe('the next tab when tabs are deleted in Tab-Bat', () => {
+  it('opens before they go; tabs deleted together open only one', async () => {
+    const t = await withTree(working);
+    opensTabs();
+    await t.actions.openNextFirst(['a']);
+    expect(restored(t)).toEqual(['b']);
+    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { window: 'w', mode: 'order' } });
+    await t.actions.openNextFirst(['a']);
+    expect(restored(t)).toEqual(['b']);
+  });
+
+  it('none left: said; none for a plain window', async () => {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+      tree.tab('a', 'w', { chromeTabId: 1 });
+      tree.window('plain', { chromeWindowId: 2 });
+      tree.tab('p', 'plain', { chromeTabId: 2 });
+    });
+    await t.actions.openNextFirst(['p']);
+    expect(t.views).toEqual([]);
+    await t.actions.openNextFirst(['a']);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.nextTabDone,
+    });
+  });
+});
+
+describe('the next tab when a tab is closed in the browser', () => {
+  it('is worked out at once, and opens while the window is still open', async () => {
+    const t = await withTree(working);
+    opensTabs();
+    const plan = t.actions.nextFor('a');
+    expect(plan).toEqual({ windowId: 'w', next: 'b' });
+    // Closed together: only one.
+    expect(t.actions.nextFor('a')).toBeUndefined();
+    await t.actions.openNext(plan!);
+    expect(restored(t)).toEqual(['b']);
+  });
+
+  it('nothing for a window that stopped working through, a tab open by now, or none left', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.window('plain', { chromeWindowId: 2 });
+    });
+    await t.actions.openNext({ windowId: 'plain', next: 'b' });
+    await t.actions.openNext({ windowId: 'gone', next: 'b' });
+    await t.actions.openNext({ windowId: 'w', next: 'a' });
+    await t.actions.openNext({ windowId: 'w', next: 'gone' });
+    expect(restored(t)).toEqual([]);
+    await t.actions.openNext({ windowId: 'w' });
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.nextTabDone,
+    });
+  });
+});
+
+describe('a window that went with its last tab', () => {
+  const closing = (tree: TestTree) => {
+    working(tree);
+    (tree.nodes.get('w') as { closingSince?: number }).closingSince = 1000;
+  };
+
+  it('opens again with the next tab, and the closed tab goes as one step', async () => {
+    const t = await withTree(closing);
+    opensTabs();
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 3 }] as never);
+    const save = vi.spyOn(t.state.sync, 'saveTab');
+    await t.commit.inQueueAsync(() => t.actions.reopenWithNext({ windowId: 'w', next: 'b' }, 'a'));
+    await t.settle();
+    expect(save).toHaveBeenCalledWith('a');
+    expect(restored(t)).toEqual(['b']);
+    expect(t.state.sync.tree.get('a')).toBeUndefined();
+    expect(t.commit.undoState()).toMatchObject({ label: texts.background.tabClosed('a') });
+  });
+
+  it('not when other windows close with it, nor when it is not closing, nor without windows', async () => {
+    const t = await withTree((tree) => {
+      closing(tree);
+      tree.window('x', { closingSince: 1200 });
+      tree.window('open', { chromeWindowId: 2, nextOnClose: 'order' });
+    });
+    await t.actions.reopenWithNext({ windowId: 'w', next: 'b' }, 'a');
+    await t.actions.reopenWithNext({ windowId: 'open', next: 'b' }, 'a');
+    const skipped = t.logged.filter((e) => e.kind === 'next-tab-skip').map((e) => e.data?.reason);
+    expect(skipped).toEqual(['closing-together', 'not-closing']);
+    const alone = await withTree(closing);
+    vi.spyOn(browser.windows, 'getAll').mockRejectedValue(new Error('unknown'));
+    await alone.actions.reopenWithNext({ windowId: 'w', next: 'b' }, 'a');
+    expect(alone.logged).toContainEqual({ kind: 'next-tab-skip', data: { reason: 'no-window' } });
+    expect(restored(alone)).toEqual([]);
+  });
+
+  it('none left: said, and everything stays', async () => {
+    const t = await withTree(closing);
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 3 }] as never);
+    await t.actions.reopenWithNext({ windowId: 'w' }, 'gone');
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.nextTabDone,
+    });
+    expect(t.state.sync.tree.get('a')).toBeDefined();
+  });
+
+  it('a closed tab that came back meanwhile stays', async () => {
+    const t = await withTree(closing);
+    opensTabs();
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 3 }] as never);
+    // Still open when the step runs: the browser brought it back.
+    vi.spyOn(t.state.sync, 'saveTab').mockReturnValue(undefined as never);
+    vi.spyOn(t.state.sync, 'finishClosingOf').mockReturnValue(undefined as never);
+    await t.commit.inQueueAsync(() => t.actions.reopenWithNext({ windowId: 'w', next: 'b' }, 'a'));
+    await t.settle();
+    expect(t.state.sync.tree.get('a')).toBeDefined();
+  });
+});
+
+describe('closing saved', () => {
+  it('a tab or a window: saved, then closed in the browser', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.window('v', { chromeWindowId: 2 });
+      tree.tab('x', 'v', { chromeTabId: 5 });
+    });
+    const removeTab = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    const removeWindow = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    await t.actions.saveAndClose('a');
+    expect(removeTab).toHaveBeenCalledWith(1);
+    expect(t.state.sync.tree.get('a')).toMatchObject({ chromeTabId: null });
+    await t.actions.saveAndClose('v');
+    expect(removeWindow).toHaveBeenCalledWith(2);
+    expect(t.state.sync.tree.get('v')).toMatchObject({ chromeWindowId: null });
+    // Saved already, or gone: nothing.
+    await t.actions.saveAndClose('b');
+    await t.actions.saveAndClose('gone');
+    expect(removeTab).toHaveBeenCalledTimes(1);
+    expect(removeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('a private window or tab only closes', async () => {
+    const t = await withTree((tree) => {
+      tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+      tree.tab('pt', 'p', { chromeTabId: 7 });
+      tree.tab('ps', 'p');
+    });
+    const removeTab = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    const removeWindow = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    await t.actions.saveAndClose('pt');
+    await t.actions.saveAndClose('ps');
+    await t.actions.saveAndClose('p');
+    expect(removeTab).toHaveBeenCalledWith(7);
+    expect(removeWindow).toHaveBeenCalledWith(3);
+    expect(t.state.sync.tree.get('p')).toMatchObject({ chromeWindowId: 3 });
+  });
+
+  it('the current tab or window of the browser window used last', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('d', 'w', { chromeTabId: 4 });
+    });
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    const last = vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+      id: 1,
+      incognito: false,
+      tabs: [{ id: 4, active: true }],
+    } as never);
+    expect(await t.actions.saveCloseCurrent('tab')).toEqual({
+      label: texts.background.closed('d'),
+      reopen: ['d'],
+    });
+    expect(await t.actions.saveCloseCurrent('window')).toEqual({
+      label: texts.background.closed(texts.background.window),
+      reopen: ['w'],
+    });
+    // A window not in the tree, none at all: nothing.
+    last.mockResolvedValue({
+      id: 9,
+      incognito: false,
+      tabs: [],
+    } as never);
+    expect(await t.actions.saveCloseCurrent('window')).toBeUndefined();
+    expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
+    last.mockRejectedValue(new Error('no window'));
+    expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
+  });
+
+  it('the shortcuts do nothing in a private window: it is neither saved nor closed', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+      tree.tab('pt', 'p', { chromeTabId: 30 });
+    });
+    const removeTab = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    const removeWindow = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+      id: 3,
+      incognito: true,
+      tabs: [{ id: 30, active: true }],
+    } as never);
+    expect(await t.actions.saveCloseCurrent('window')).toBeUndefined();
+    expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
+    expect(removeTab).not.toHaveBeenCalled();
+    expect(removeWindow).not.toHaveBeenCalled();
+    expect(t.state.sync.tree.get('p')).toMatchObject({ chromeWindowId: 3 });
+    expect(t.state.sync.tree.get('pt')).toMatchObject({ chromeTabId: 30 });
+  });
+
+  it('everything, then the browser quits once the step is saved', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+    });
+    const removeWindow = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 9 }] as never);
+    await t.commit.inQueueAsync(async () => {
+      expect(await t.actions.saveCloseQuit()).toEqual({
+        label: texts.background.allWindowsClosed,
+        reopen: ['w'],
+      });
+    });
+    await t.settle();
+    expect(removeWindow.mock.calls.map(([id]) => id).sort()).toEqual([1, 3, 9]);
+    // Windows unknown: none closed.
+    vi.spyOn(browser.windows, 'getAll').mockRejectedValue(new Error('unknown'));
+    await t.commit.inQueueAsync(() => t.actions.saveCloseQuit());
+    await t.settle();
+  });
+
+  it('windows the user closed count as closed after the grace period', async () => {
+    const t = await withTree(working);
+    vi.useFakeTimers();
+    const finish = vi.spyOn(t.state.sync, 'finishPendingClosings').mockReturnValue(['w']);
+    const enqueue = vi.spyOn(t.commit, 'enqueue');
+    t.actions.finishClosingLater();
+    vi.advanceTimersByTime(WINDOW_CLOSE_GRACE_MS + 100);
+    const task = enqueue.mock.calls[0]![0];
+    expect(task()).toEqual({
+      label: texts.background.windowClosed,
+      reopen: ['w'],
+    });
+    finish.mockReturnValue([]);
+    expect(task()).toBeUndefined();
+  });
+});

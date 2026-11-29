@@ -1,0 +1,903 @@
+import { browser, type Browser } from 'wxt/browser';
+import { parseBackup, type BackupData } from '../backup';
+import {
+  DiagnosticLog,
+  cleanOldEntries,
+  describeMessage,
+  errorForLog,
+  type DiagnosticEntry,
+  type DiagnosticsFile,
+} from '../diagnostics';
+import { t } from '../i18n';
+import {
+  TREE_VIEW_PORT,
+  type FromViewMessage,
+  type SettingsSyncMessage,
+  type ToViewMessage,
+} from '../messages';
+import { clearPageTexts, extractPageText, PAGE_TEXT_MAX, readOpenPages } from '../page-text';
+import {
+  accessKeeper,
+  grantedAccess,
+  neededAccess,
+  pageTextAccess,
+  removalOf,
+} from '../permissions';
+import { isFirefox } from '../platform';
+import { openElsewhere, type RoomMember } from '../shared/presence';
+import {
+  arrangeTabStripSetting,
+  backupIntervalSetting,
+  backupsKeptSetting,
+  defaultListSetting,
+  defaultPrivateListSetting,
+  downloadBackupErrorSetting,
+  downloadBackupKeepSetting,
+  downloadBackupLastSetting,
+  downloadBackupSetting,
+  followActiveTabSetting,
+  listsSetting,
+  listStatusSetting,
+  machineIdSetting,
+  moveIntoSavedSetting,
+  newTabBelowSetting,
+  OPEN_WARNING_DEFAULT,
+  openWarningSetting,
+  parseBackupsKept,
+  parseOpenWarning,
+  privateCloseSetting,
+  quickListPopupSetting,
+  searchPageTextSetting,
+  serverSetting,
+  syncSetting,
+  syncTargets,
+} from '../settings';
+import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
+import { TreeStore } from '../storage/db';
+import { settleLists, topLevelIn } from '../tree/lists';
+import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
+import { MAIN_LIST, type TreeNode } from '../tree/types';
+import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
+import {
+  COMMANDS,
+  getTreeWindowId,
+  isTreePageUrl,
+  QUICK_LIST_COMMAND,
+  QUICK_LIST_PAGE,
+  showTreeWindow,
+  watchTreeWindowId,
+} from '../tree-window';
+import { createBrowserActions } from './browser-actions';
+import { createBrowserEvents } from './browser-events';
+import { createPageTexts } from './page-texts';
+import { browserWindows, gone } from './browser-io';
+import { Commit, errorText, notice, treeFromStore } from './commit';
+import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
+import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
+import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
+import { toggleQuickList } from './quick-list';
+import { allRemotes as allRemotesOf } from './remotes';
+import { startOmnibox } from './omnibox';
+import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
+import { ownOrigin } from '../placeholder';
+import { downloadBackupDue, writeDownloadBackup } from './download-backup';
+import type { ListActivity } from '../lists/usage';
+import { recordStore } from '../lists/record-store';
+import { createListSync, type ListSync } from './list-sync';
+import { answer, isListsMessage, ListsController } from './lists-controller';
+import { keepOwnSettings, takeWaitingSettings } from './settings-sync';
+import { picksOf } from '../settings-waiting';
+import { openBackupEnvelope } from '../sync/backup-envelope';
+import { loadSyncKey } from '../sync/keystore';
+import { createPrivateWindowsController } from './private-windows-controller';
+import { saveMark } from './save-mark';
+import { matchSession } from './session-start';
+import { startSyncEngine, type RemoteTree } from './sync-engine';
+import { UNDO_SESSION_KEY } from './undo-session';
+import {
+  backupBeforeUpdate,
+  backupUpgradeCopies,
+  beforeUpdate,
+  upgradeCopiesOf,
+} from './update-backup';
+import { createViewMessages } from './view-messages';
+import { newDeviceId, type DeviceId } from '../guards';
+
+const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSeen', {
+  fallback: false,
+});
+
+/** When saving started failing, while it fails: found by the next start if it stopped so. */
+const saveFailedItem = storage.defineItem<number | null>('local:saveFailedAt', {
+  fallback: null,
+});
+
+/** The diagnostic log, kept across restarts of the service worker and the browser. */
+const diagnosticsItem = storage.defineItem<DiagnosticEntry[]>('local:diagnostics', {
+  fallback: [],
+});
+const DIAGNOSTICS_SAVE_DELAY_MS = 1000;
+
+/** Where the private list waits in the session's memory. */
+const PRIVATE_SESSION_KEY = 'privateList';
+
+/**
+ * Follows the browser's windows and tabs, keeps the tree in storage up to date and
+ * pushes every change to open tree views.
+ *
+ * The service worker can be stopped at any time. Each start loads the tree from storage
+ * and reconciles it with the browser before any event is handled, and every event is
+ * written to storage before the next one runs.
+ *
+ * This only wires things together: the queue is `Commit`, the lists are the
+ * `ListsController`, and what happens on the browser's events and the views' requests is
+ * in `browser-events`, `view-messages`, `browser-actions` and the private windows' part.
+ */
+export function startTracker(): { beforeUpdate: (version: unknown) => Promise<void> } {
+  const state = newState({
+    moveIntoSaved: moveIntoSavedSetting.fallback,
+    openWarning: OPEN_WARNING_DEFAULT,
+  });
+  // Registered in the worker's first run: an alarm may be what woke it. Until the
+  // sync engine is there, its alarms wait.
+  const earlyAlarms = new Set<string>();
+  browser.alarms?.onAlarm.addListener((alarm) => {
+    if (state.syncEngine) state.syncEngine.alarm(alarm.name);
+    else earlyAlarms.add(alarm.name);
+  });
+  const views = new Set<Browser.runtime.Port>();
+  // How often to back up and how many backups to keep, from the settings.
+  let backupIntervalMs = 60 * 60 * 1000;
+  let backupsKept = 20;
+  // A value that is no number (from an older version) keeps the hour.
+  const applyInterval = (minutes: number) =>
+    (backupIntervalMs = (Number.isFinite(minutes) ? Math.max(1, minutes) : 60) * 60 * 1000);
+  const applyKept = (count: number) => (backupsKept = parseBackupsKept(count) ?? 20);
+  void backupIntervalSetting.getValue().then(applyInterval);
+  void backupsKeptSetting.getValue().then(applyKept);
+  backupIntervalSetting.watch(applyInterval);
+  backupsKeptSetting.watch(applyKept);
+  // From how many tabs opening at once the view asks first.
+  const applyOpenWarning = (count: number) =>
+    (state.openWarning = parseOpenWarning(count) ?? OPEN_WARNING_DEFAULT);
+  void openWarningSetting.getValue().then(applyOpenWarning);
+  openWarningSetting.watch(applyOpenWarning);
+  /** Set once the private windows' part exists; the log may be written before. */
+  const privateWindowsRef: { current?: { isPrivate: (windowId: number) => boolean } } = {};
+  const diagnostics = new DiagnosticLog();
+  let diagnosticsTimer: ReturnType<typeof setTimeout> | undefined;
+  const diagnosticsLoaded = diagnosticsItem
+    .getValue()
+    .then((entries) => diagnostics.load(cleanOldEntries(entries)))
+    // Not readable: the next save starts it anew, and says so in it.
+    .catch(() => diagnostics.add('diagnostics-unreadable'));
+
+  /**
+   * Notes an event or action in the diagnostic log, saved a moment later. Ids of private
+   * things are taken out: nodes of the private list (or never-stored ones), and browser
+   * windows and tabs of private windows. Before the tree and the parts exist nothing is
+   * private.
+   */
+  const log = privateScrubbedLog(
+    {
+      tree: () => (state.sync as TreeSync | undefined)?.tree,
+      held: (tree, id) => commit.privateFilter.isHeld(tree, id),
+      privateWindows: () => privateWindowsRef.current,
+    },
+    (kind, data) => {
+      diagnostics.add(kind, data);
+      clearTimeout(diagnosticsTimer);
+      diagnosticsTimer = setTimeout(() => {
+        void diagnosticsLoaded.then(() => diagnosticsItem.setValue(diagnostics.all()));
+      }, DIAGNOSTICS_SAVE_DELAY_MS);
+    },
+  );
+
+  /** Which browser window each open window node is linked to, for the log. */
+  const windowLinks = () => windowLinksOf(state.sync.tree);
+
+  /** A failed save, marked where it outlasts the background, and on the toolbar button. */
+  const saveMarker = saveMark({
+    read: () => saveFailedItem.getValue(),
+    write: (at) => saveFailedItem.setValue(at),
+    badge: async (on) => {
+      await browser.action.setBadgeText({ text: on ? '!' : '' });
+      if (on) await browser.action.setBadgeBackgroundColor({ color: '#c5221f' });
+    },
+    now: Date.now,
+    log,
+  });
+
+  const commit: Commit = new Commit({
+    store: () => state.store,
+    sync: () => state.sync,
+    broadcast,
+    now: Date.now,
+    log,
+    backupData: sealedBackup,
+    afterBackup,
+    backupsKept: () => backupsKept,
+    backupIntervalMs: () => backupIntervalMs,
+    saved: () => state.syncEngine?.changed(),
+    keptPrivate: () => listsCtl.keptPrivateIds(),
+    retryLater: (retry, ms) => void setTimeout(retry, ms),
+    saveFailing: (reason) => saveMarker.failing(reason),
+    // A failure is said and tried again by the queue.
+    keepInSession: async (nodes) => {
+      await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes });
+    },
+    readSession: readPrivateSession,
+    keepUndo: async (steps) => {
+      await browser.storage.session?.set({ [UNDO_SESSION_KEY]: steps });
+    },
+  });
+  const enqueue = commit.enqueue.bind(commit);
+
+  /** The private list as the session's memory keeps it; throws if it cannot be read. */
+  async function readPrivateSession(): Promise<TreeNode[] | undefined> {
+    const all = await browser.storage.session?.get(PRIVATE_SESSION_KEY);
+    return all?.[PRIVATE_SESSION_KEY] as TreeNode[] | undefined;
+  }
+
+  /** Everything as a backup, private lists sealed with their keys. */
+  function sealedBackup(): Promise<BackupData> {
+    return listsCtl.backupData();
+  }
+
+  /** After each backup: into the download folder, and old page texts go. */
+  async function afterBackup(data: BackupData): Promise<void> {
+    await downloadBackup(data).catch(async (error: unknown) => {
+      // Said, and tried again with the next backup.
+      const message = error instanceof Error ? error.message : String(error);
+      log('download-backup-error', { message: errorForLog(error) });
+      await downloadBackupErrorSetting.setValue(message);
+      notify(t.background.downloadBackupFailed(message));
+    });
+    // Now and then, the text of pages no longer in the tree (or only in a private list) goes.
+    await pageTexts.prune();
+  }
+
+  /** Into the download folder too, when switched on and due. */
+  async function downloadBackup(data: BackupData): Promise<void> {
+    const interval = await downloadBackupSetting.getValue();
+    const last = (await downloadBackupLastSetting.getValue()) ?? undefined;
+    if (!downloadBackupDue(interval, last, data.createdAt)) return;
+    const allowed = await browser.permissions
+      .contains({ permissions: ['downloads'] })
+      // ignore: unknown counts as not allowed: no download this time, tried with the next backup.
+      .catch(() => false);
+    if (!allowed || !browser.downloads) return;
+    await writeDownloadBackup(data, await downloadBackupKeepSetting.getValue());
+    await downloadBackupLastSetting.setValue(data.createdAt);
+    await downloadBackupErrorSetting.setValue(null);
+    log('download-backup', {});
+  }
+
+  function broadcast(message: ToViewMessage): void {
+    for (const port of views) {
+      try {
+        port.postMessage(message);
+      } catch {
+        // ignore: A view closing right now: it gets everything anew when it connects again, and
+        // the other views must still be told.
+      }
+    }
+  }
+
+  function notify(message: string, options?: { transient?: boolean }): void {
+    broadcast(notice(message, options));
+  }
+
+  /**
+   * Messages only the tree window acts on (not the quick list in the popup). If the tree
+   * window is still opening, they wait until its page connects.
+   */
+  let forTreeWindow: ToViewMessage[] = [];
+
+  /** The tree window's view; not the list in a side panel. */
+  function isTreeView(port: Browser.runtime.Port): boolean {
+    return isTreePageUrl(port.sender?.url) && !port.sender?.url?.includes(SIDE_PANEL_QUERY);
+  }
+
+  function toTreeWindow(message: ToViewMessage): void {
+    const ports = [...views].filter(isTreeView);
+    if (ports.length === 0) forTreeWindow.push(message);
+    for (const port of ports) port.postMessage(message);
+  }
+
+  /** The devices using the places, once the sync runs. */
+  let devicesOf: () => RoomMember[] = () => [];
+  /** When each list was changed last, once the sync runs. */
+  let listActivity: () => Promise<ListActivity[]> = async () => [];
+  /** Joining private lists, once the sync runs. */
+  let listJoins: ListSync | undefined;
+  let removeDevice: (id: DeviceId) => Promise<void> = async () => undefined;
+
+  /** The other computers (sync), the other rooms and the passive lists, read only. */
+  function allRemotes(): RemoteTree[] {
+    return allRemotesOf(state.syncEngine?.remotes() ?? [], listsCtl.passiveRemotes());
+  }
+
+  // --- Lists -----------------------------------------------------------------------
+
+  const listsCtl = new ListsController({
+    commit,
+    sync: () => state.sync,
+    store: () => state.store,
+    log,
+    changed: () => state.syncEngine?.changed(),
+    remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
+    closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
+    saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
+    notify: (message) => notify(message),
+    joins: () => listJoins,
+    // The list sync keeps records in memory too: both forgotten, once it is there.
+    records: {
+      forget: (id) => (listJoins ?? recordStore()).forget(id),
+      ids: () => recordStore().ids(),
+    },
+    syncNow: () => void state.syncEngine?.now(),
+  });
+  void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
+  defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
+  listsSetting.watch((value) => {
+    listsCtl.listsChanged(value);
+    // A list made private: its steps leave the session's memory with the next save, now,
+    // and what the page search kept for its pages goes.
+    enqueue(() => undefined);
+    void pageTexts.dropPrivate();
+  });
+  listStatusSetting.watch((value) => listsCtl.statusChanged(value));
+  defaultListSetting.watch((value) => (listsCtl.defaultList = value));
+
+  // --- The parts --------------------------------------------------------------------------
+
+  const bg: Background = {
+    state,
+    commit,
+    lists: listsCtl,
+    read: browserWindows,
+    log,
+    notify,
+    broadcast,
+    toTreeWindow,
+    showTreeWindow,
+    allRemotes,
+    windowLinks,
+  };
+  const actions = createBrowserActions(bg);
+  const privateWindows = createPrivateWindowsController(bg, actions);
+  privateWindowsRef.current = privateWindows;
+  const viewMessages = createViewMessages(bg, { actions, privateWindows, diagnosticsFile });
+  // The search from the address bar.
+  startOmnibox(bg, actions);
+  const events = createBrowserEvents(bg, {
+    actions,
+    privateWindows,
+    readPageText,
+    treeWindowId: getTreeWindowId,
+    hasBoundsEvent: Boolean(browser.windows.onBoundsChanged),
+    noWindow: browser.windows.WINDOW_ID_NONE,
+  });
+
+  // --- The quick list and the shortcuts ---------------------------------------------------
+
+  /**
+   * The shortcut: shows the quick list, in the popup if so set and possible, else in the
+   * tree window. An open quick list closes again: the popup always, the list in the tree
+   * window only if that window is in front (else it only comes to the front).
+   */
+  function openQuickList(): void {
+    toggleQuickList({
+      popups: () => [...views].filter((port) => port.sender?.url?.includes(QUICK_LIST_PAGE)),
+      inPopup: quickListPopup,
+      openPopup: () => browser.action.openPopup(),
+      treeInFront: async () => {
+        const treeId = await getTreeWindowId();
+        return treeId !== null && (await gone(browser.windows.get(treeId)))?.focused === true;
+      },
+      showTreeWindow,
+      toTreeWindow,
+    });
+  }
+
+  let quickListPopup = quickListPopupSetting.fallback;
+  const applyQuickListPopup = (popup: boolean) => {
+    quickListPopup = popup;
+    // With a popup, a click on the toolbar button opens it instead of the tree window.
+    void browser.action.setPopup({ popup: popup ? QUICK_LIST_PAGE : '' });
+  };
+  void quickListPopupSetting.getValue().then(applyQuickListPopup);
+  quickListPopupSetting.watch(applyQuickListPopup);
+  browser.commands?.onCommand.addListener((command, tab) => {
+    // The side panel may only open right on the key press, so before anything else.
+    if (command === COMMANDS.sidePanel) {
+      if (!openSidePanel(tab?.windowId)) {
+        // A browser without a side panel for extensions: say so in the tree window.
+        void showTreeWindow();
+        toTreeWindow(notice(t.background.sidePanelUnavailable));
+      }
+      return;
+    }
+    log('command', { command });
+    if (command === QUICK_LIST_COMMAND) openQuickList();
+    else if (command === COMMANDS.openTree) void showTreeWindow();
+    else if (command === COMMANDS.saveCloseAll) {
+      enqueue(async () => {
+        // The tree window keeps the browser running once all other windows are closed.
+        await showTreeWindow();
+        return { label: t.background.allWindowsClosed, reopen: await actions.saveAndCloseAll() };
+      });
+    } else if (command === COMMANDS.saveCloseQuit) enqueue(() => actions.saveCloseQuit());
+    else if (command === COMMANDS.saveCloseWindow) {
+      enqueue(() => actions.saveCloseCurrent('window'));
+    } else if (command === COMMANDS.saveCloseTab) enqueue(() => actions.saveCloseCurrent('tab'));
+    else if (command === COMMANDS.closePrivate) void privateWindows.closePrivate();
+    else if (command === COMMANDS.adoptPrivate) {
+      enqueue(() => privateWindows.adoptPrivate(privateWindows.privateWindowsNow()));
+    } else if (command === COMMANDS.newTabOther) {
+      void (state.newTabBelow ? actions.newTabAtEnd() : actions.newTabBelowCurrent());
+    }
+  });
+
+  // --- Settings the parts read ------------------------------------------------------------
+
+  // Tab-Bat arranges the tab strip after the tree, if wished.
+  void moveIntoSavedSetting.getValue().then((mode) => (state.moveIntoSaved = mode));
+  moveIntoSavedSetting.watch((mode) => (state.moveIntoSaved = mode));
+  void arrangeTabStripSetting.getValue().then((on) => (state.arrangeTabStrip = on));
+  arrangeTabStripSetting.watch((on) => (state.arrangeTabStrip = on));
+  void newTabBelowSetting.getValue().then((on) => (state.newTabBelow = on));
+  newTabBelowSetting.watch((on) => (state.newTabBelow = on));
+  /** Notices from the start, for the first view that opens. */
+  const startNotices: string[] = [];
+  /** The last run stopped while saving failed: said to the first view, then its mark goes. */
+  let lostBefore = false;
+
+  // Open windows of a room follow what was done elsewhere.
+  void followActiveTabSetting.getValue().then((on) => (state.mirrorActive = on));
+  followActiveTabSetting.watch((on) => (state.mirrorActive = on));
+
+  void browser.tabs.query({ active: true }).then((tabs) => {
+    for (const tab of tabs) if (tab.id !== undefined) state.inFront.set(tab.windowId, tab.id);
+  });
+
+  firefoxTabMenu();
+  /** Firefox lets extensions into the menu of the tab strip; Chrome does not. */
+  function firefoxTabMenu() {
+    const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
+    if (!menus) return;
+    // ignore: not there yet.
+    menus.remove('new-tab-below').catch(() => undefined);
+    menus.create({ id: 'new-tab-below', title: t.contextMenu.newTabBelow, contexts: ['tab'] });
+    menus.onClicked.addListener((info, tab) => {
+      if (info.menuItemId === 'new-tab-below' && tab?.id !== undefined) {
+        void actions.openTabBelow(tab.id);
+      }
+    });
+  }
+
+  // --- Page texts for the search ---------------------------------------------------
+
+  // Only while switched on and allowed; never of private tabs or tabs of private lists.
+  let pageTextOn = false;
+  async function extractText(tabId: number): Promise<string | undefined> {
+    // Access to all pages and `scripting`, both optional: an install from before scripting
+    // was optional may lack it (the settings page then asks again). Nothing is read without
+    // them, and what was read stays.
+    const allowed = await browser.permissions
+      .contains(pageTextAccess())
+      // ignore: unknown counts as not allowed: the page's text is not read.
+      .catch(() => false);
+    const scripting = browser.scripting as typeof browser.scripting | undefined;
+    if (!allowed || !scripting) return undefined;
+    const [result] = await scripting
+      .executeScript({ target: { tabId }, func: extractPageText, args: [PAGE_TEXT_MAX] })
+      // ignore: the page refuses scripts: its text is not read.
+      .catch(() => []);
+    const text = result?.result;
+    return typeof text === 'string' ? text : undefined;
+  }
+  const pageTexts = createPageTexts({
+    on: () => pageTextOn,
+    nodes: () => (state.sync as TreeSync | undefined)?.tree.all(),
+    tabNode: (tabId) => (state.sync as TreeSync | undefined)?.nodeOfTab(tabId),
+    isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
+    extract: extractText,
+  });
+  function readPageText(tabId: number, url: string | undefined): Promise<void> {
+    return pageTexts.read(tabId, url);
+  }
+  void searchPageTextSetting.getValue().then((on) => {
+    pageTextOn = on;
+  });
+  searchPageTextSetting.watch((on) => {
+    pageTextOn = on;
+    // Switched on: the open pages right away; switched off: what was read goes.
+    // ignore: what was read stays, never searched while off; removed when switched off again.
+    void (on
+      ? readOpenPages(() => browser.tabs.query({}), readPageText)
+      : clearPageTexts().catch(() => undefined));
+  });
+
+  // --- Access ----------------------------------------------------------------------
+
+  // Access nothing needs any more goes back (see `accessKeeper`): all of it when a browser
+  // session starts (from the start task below), on a change what that change made unneeded.
+  const access = accessKeeper({
+    needed: async () => {
+      const sync = await syncSetting.getValue();
+      const { server } = await serverSetting.getValue();
+      return neededAccess(
+        syncTargets(sync).includes('webdav') ? sync.url : undefined,
+        server && server.enabled !== false ? server.url : undefined,
+        await searchPageTextSetting.getValue(),
+        isFirefox,
+      );
+    },
+    // Firefox: the consent to send browsing activity goes with the last location that sends.
+    granted: async () =>
+      // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
+      grantedAccess(await browser.permissions.getAll().catch(() => ({ origins: [] }))),
+    remove: (entry) =>
+      // ignore: not removed: the access stays, and it is tried again with the next change.
+      browser.permissions.remove(removalOf(entry)).catch(() => false),
+    fixed: browser.runtime.getManifest().host_permissions ?? [],
+  });
+  syncSetting.watch(() => void access.changed());
+  serverSetting.watch(() => void access.changed());
+  searchPageTextSetting.watch(() => void access.changed());
+
+  // --- Private windows -------------------------------------------------------
+
+  void privateCloseSetting.getValue().then((mode) => (state.privateClose = mode));
+  privateCloseSetting.watch((mode) => (state.privateClose = mode));
+  browser.windows.onCreated.addListener(events.windowCreated);
+  void privateWindows.refreshPrivate();
+
+  // --- Updates ----------------------------------------------------------------------------
+
+  // An update waits while this listens (registered in the worker's first run, before any
+  // await): first a pinned backup named after the coming version, made by this version,
+  // then the reload that lets the update in. Not held up for long (`beforeUpdate`).
+  const update = beforeUpdate({
+    backup: backupBeforeUpdate(commit),
+    reload: () => browser.runtime.reload(),
+    log,
+    flushLog: async () => {
+      clearTimeout(diagnosticsTimer);
+      await diagnosticsLoaded;
+      await diagnosticsItem.setValue(diagnostics.all());
+    },
+  });
+  browser.runtime.onUpdateAvailable.addListener((details) => void update(details.version));
+
+  // --- The start --------------------------------------------------------------------------
+
+  enqueue(async () => {
+    let store: TreeStore;
+    try {
+      store = await TreeStore.open();
+    } catch (error) {
+      // Data of a newer Tab-Bat, or a database that does not open: said, and nothing else
+      // runs on it.
+      log('db-error', { message: errorForLog(error) });
+      startNotices.push(TreeStore.isNewer(error) ? t.background.dbNewer : t.background.dbFailed);
+      throw error;
+    }
+    state.store = store;
+    if (await saveMarker.atStart()) {
+      lostBefore = true;
+      startNotices.push(t.background.saveLostBefore);
+    }
+    // The browser keeps the list even when space runs short (with unlimitedStorage).
+    // ignore: not granted: the browser may clear storage only under pressure, as without it.
+    void navigator.storage?.persist?.().catch(() => false);
+    await listsCtl.load();
+    // The private list from the session's memory, after the background slept. Not readable:
+    // the private list starts from the open private windows, and the session keeps what it
+    // has until it can be read.
+    const kept = await unknownOnError(readPrivateSession());
+    const {
+      tree: loaded,
+      privateNodes,
+      healed,
+    } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
+    if (healed > 0) {
+      log('tree-healed', { nodes: healed });
+      startNotices.push(t.background.treeHealed(healed));
+    }
+    const sync = new TreeSync(loaded, {
+      archiveSize: DEFAULT_ARCHIVE_SIZE,
+      ...listsCtl.treeOptions(),
+    });
+    state.sync = sync;
+    commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
+    try {
+      await startWith(store, sync);
+    } catch (error) {
+      // The tree is matched (or unlinked) by now: the views work, but what follows (the sync
+      // among it) may not run. Said, with a next step.
+      startNotices.push(t.background.startFailed(errorText(error)));
+      throw error;
+    }
+  });
+
+  /** The start once the tree is in use: matched with the browser, then the lists and the sync. */
+  async function startWith(store: TreeStore, sync: TreeSync): Promise<void> {
+    // Older lists without list ids: everything is in the first list.
+    if (settleLists(sync.tree, MAIN_LIST) > 0) log('lists-settled', {});
+    // A backup time not readable counts as none: one backup too many rather than one missing.
+    // ignore: a backup is made with the next change.
+    commit.lastBackupAt = await store.latestBackupTime().catch(() => undefined);
+    const { newSession, windows, linkedBefore, matched } = await matchSession({
+      commit,
+      sync,
+      // Session storage is empty after a browser start (and after an extension update).
+      sessionSeen: {
+        get: () => browserSessionSeen.getValue(),
+        set: (seen) => browserSessionSeen.setValue(seen),
+      },
+      allWindows: () => browserWindows.allWindows(),
+      log,
+      backupFailed: (error) => {
+        startNotices.push(t.background.backupFailed(errorText(error)));
+      },
+      matchFailed: () => startNotices.push(t.background.startNotMatched),
+    });
+    if (matched && !newSession) {
+      // Woken in the same browser session: the undo steps from before it slept.
+      const steps = await unknownOnError(
+        browser.storage.session?.get(UNDO_SESSION_KEY).then((all) => all?.[UNDO_SESSION_KEY]) ??
+          Promise.resolve(undefined),
+      );
+      if (isKnown(steps)) commit.restoreSteps(steps, (id) => listsCtl.usableForUndo(id));
+      else log('undo-session-unread', {});
+      // A saved window it was opening when it stopped.
+      await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
+      setTimeout(
+        () =>
+          enqueue(async () => {
+            sync.dropStaleLinks(await browserWindows.allWindows());
+          }),
+        WINDOW_CLOSE_GRACE_MS * 2,
+      );
+    }
+    // Not matched: not known whether a session starts, so nothing is tidied up.
+    void access.started(matched && newSession);
+    // The page search on without the access it needs (an install from before `scripting`
+    // was optional): said once per browser session, nothing read meanwhile, nothing deleted.
+    if (matched && newSession && (await searchPageTextSetting.getValue())) {
+      // ignore: unknown counts as allowed: no notice.
+      const allowed = await browser.permissions.contains(pageTextAccess()).catch(() => true);
+      if (!allowed) startNotices.push(t.background.pageTextBlocked);
+    }
+    log('start', {
+      newSession,
+      browserWindows: windows
+        .filter((w) => !w.incognito)
+        .map((w) => ({ id: w.id, tabs: w.tabs.map((t) => t.id) })),
+      links: windowLinks(),
+    });
+    // The data kept before an upgrade of the database: into the backups, now that the lists
+    // and their keys are known. One that fails stays for the next start.
+    const version = browser.runtime.getManifest().version;
+    await backupUpgradeCopies(
+      upgradeCopiesOf(store, listsCtl, () => backupsKept, version, log),
+    ).catch((error: unknown) => log('upgrade-backup-error', { message: errorForLog(error) }));
+    // Lists loaded or not as this computer wants them.
+    await listsCtl.applyListStatus();
+    // Page texts kept for the pages of private lists (by a version that still read them) go.
+    void pageTexts.dropPrivate();
+    // The lists in the places; rooms are gone, the server is one of the places.
+    const listSync = createListSync({
+      inQueue: (step) => commit.inQueue(step),
+      inQueueSaved: (step) => commit.inQueueSaved(step),
+      follow: (applied) => {
+        actions.mirrorRoom(applied.mirror);
+        // Deleted elsewhere: closed here as well, after a backup, and only so many at once.
+        actions.closeDeletedElsewhere(applied.close);
+      },
+      lists: () => listsCtl.lists,
+      editLists: (change) => listsCtl.editLists(change),
+      statusOf: (id) => listsCtl.statusOf(id),
+      setStatus: (id, value) => listsCtl.setStatus(id, value),
+      deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
+      rekeyed: () => listsCtl.rekeyedForRound(),
+      rekeyDone: (id) => listsCtl.rekeyDone(id),
+      renameList: (from, to, name) =>
+        commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
+      log,
+      // Windows open on other devices: "open on …" and the hint when opening.
+      onJoinRequest: (name, listId) =>
+        notify(t.background.listJoinRequest(name, listsCtl.listName(listId))),
+      // Deleting safely: a list with open windows here is in use.
+      hasOpen: (id) => topLevelIn(state.sync.tree.map, id).some((w) => state.sync.tree.hasOpen(w)),
+      onDeletionAsks: (asks) => {
+        void listsCtl.takeDeletionAsks(asks).then(
+          (added) => {
+            for (const ask of added) {
+              log('list-deletion-asked', { list: ask.listId });
+              notify(t.background.listDeletionAsk(listsCtl.listName(ask.listId), ask.deletedBy));
+            }
+          },
+          // Not stored: the next round finds the asks again.
+          (error: unknown) => log('deletion-asks-error', { message: errorForLog(error) }),
+        );
+      },
+      onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
+      onSharedId: () => {
+        void machineIdSetting.setValue(newDeviceId());
+        log('sync-new-id', {});
+        notify(t.background.syncSharedId);
+      },
+      onDevices: (devices) => {
+        state.openOnOthers = openElsewhere(devices, Date.now());
+        broadcast({ type: 'presence', open: Object.fromEntries(state.openOnOthers) });
+      },
+    });
+    devicesOf = () => listSync.devices();
+    listActivity = () => listSync.activity();
+    listJoins = listSync;
+    removeDevice = (id) => listSync.removeDevice(id);
+    const syncEngine = startSyncEngine({
+      backup: sealedBackup,
+      lists: listSync,
+      onRemotes: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
+      onNotice: (text) => notify(text),
+      log,
+    });
+    state.syncEngine = syncEngine;
+    for (const name of earlyAlarms) syncEngine.alarm(name);
+    earlyAlarms.clear();
+  }
+
+  // --- The browser's events ---------------------------------------------------------------
+
+  browser.tabs.onCreated.addListener(events.tabCreated);
+  browser.tabs.onUpdated.addListener(events.tabUpdated);
+  browser.tabs.onRemoved.addListener(events.tabRemoved);
+  browser.tabs.onMoved.addListener(events.tabMoved);
+  browser.tabs.onAttached.addListener(events.tabAttached);
+  browser.tabs.onActivated.addListener(events.tabActivated);
+  browser.windows.onFocusChanged.addListener(events.focusChanged);
+  browser.tabs.onReplaced.addListener(events.tabReplaced);
+  watchTreeWindowId(events.treeWindowKnown);
+  browser.windows.onBoundsChanged?.addListener(events.boundsChanged);
+  browser.tabGroups?.onCreated.addListener(events.groupChanged('group-created'));
+  browser.tabGroups?.onUpdated.addListener(events.groupChanged('group-updated'));
+  browser.tabGroups?.onMoved.addListener(events.groupChanged('group-moved'));
+  browser.tabGroups?.onRemoved.addListener(events.groupChanged('group-removed'));
+  browser.windows.onRemoved.addListener(events.windowRemoved);
+
+  // --- The settings page and the views ----------------------------------------------------
+
+  const ownPage = (sender: Browser.runtime.MessageSender | undefined) =>
+    fromOwnPage(sender, browser.runtime.id, ownOrigin());
+
+  // The settings page sends single requests instead of keeping a connection.
+  browser.runtime.onMessage.addListener(
+    ownMessagesOnly(ownPage, (message: FromViewMessage) => {
+      if (message?.type !== 'clear-all') return;
+      log('settings', { type: message.type });
+      return new Promise<void>((resolve) => {
+        enqueue(async () => {
+          try {
+            return await actions.clearAllStep();
+          } finally {
+            resolve();
+          }
+        });
+      });
+    }),
+  );
+
+  // The settings page asks for a sync round right now, and manages the other
+  // computers in the target: it gets an answer to each request.
+  const settingsRequest = (message: SettingsSyncMessage) => {
+    // Needs the tree only, not the sync: after the start, in the queue.
+    if (message?.type === 'export-all') {
+      return answer(() => commit.inQueueAsync(() => sealedBackup()));
+    }
+    if (message?.type === 'import-unseal') {
+      return answer(() =>
+        actions.unsealForImport(parseBackup(JSON.stringify(message.data)), message.keys),
+      );
+    }
+    // Needs neither the tree nor the sync: the file, and the storage key on this device.
+    if (message?.type === 'import-envelope') {
+      return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
+    }
+    // Settings from another device that wait: neither the tree nor the sync.
+    if (message?.type === 'settings-take') {
+      return answer(() => takeWaitingSettings(picksOf(message.picks)));
+    }
+    if (message?.type === 'settings-keep') {
+      return answer(() => keepOwnSettings(picksOf(message.picks)));
+    }
+    if (!state.syncEngine) return;
+    const engine = state.syncEngine;
+    if (isListsMessage(message)) return listsCtl.handleMessage(message);
+    switch (message?.type) {
+      case 'devices':
+        return answer(async () => devicesOf());
+      case 'list-activity':
+        return answer(() => listActivity());
+      case 'devices-remove':
+        return answer(() => removeDevice(message.id));
+      case 'sync-now':
+        void engine.now();
+        return;
+    }
+  };
+  browser.runtime.onMessage.addListener(ownMessagesOnly(ownPage, settingsRequest));
+
+  const acceptView = (port: Browser.runtime.Port) => {
+    views.add(port);
+    port.onDisconnect.addListener(() => views.delete(port));
+    port.onMessage.addListener((message: FromViewMessage) => {
+      // Receiving the message is all a ping is for.
+      if (message.type === 'ping') return;
+      log('view', describeMessage(message as unknown as Record<string, unknown>));
+      enqueue(() =>
+        viewMessages.askBeforeOpening(message, port)
+          ? undefined
+          : viewMessages.handleViewMessage(message, port),
+      );
+    });
+    enqueue(async () => {
+      // Not started (the database did not open): only what went wrong.
+      if (!(state.sync as TreeSync | undefined)) {
+        for (const message of startNotices) {
+          port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
+        }
+        return;
+      }
+      const snapshot: ToViewMessage = { type: 'snapshot', nodes: [...state.sync.tree.all()] };
+      port.postMessage(snapshot);
+      // Something to say from the start (a healed tree): to the first view.
+      for (const message of startNotices.splice(0)) {
+        port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
+      }
+      if (lostBefore) {
+        lostBefore = false;
+        saveMarker.shown();
+      }
+      // Saving fails right now: said to every view that opens, until it works again.
+      const failing = commit.failingNotice;
+      if (failing) port.postMessage({ type: 'notice', message: failing } satisfies ToViewMessage);
+      // A view that opens wants the others' trees fresh.
+      state.syncEngine?.refresh();
+      if (allRemotes().length > 0) {
+        port.postMessage({ type: 'remotes', remotes: allRemotes() } satisfies ToViewMessage);
+      }
+      if (state.openOnOthers.size > 0) {
+        port.postMessage({
+          type: 'presence',
+          open: Object.fromEntries(state.openOnOthers),
+        } satisfies ToViewMessage);
+      }
+      port.postMessage(commit.undoState());
+      const active = await actions.activeTab();
+      state.reportedActiveTab = active.nodeId;
+      port.postMessage({ type: 'active-tab', ...active } satisfies ToViewMessage);
+      if (isTreeView(port)) {
+        for (const waiting of forTreeWindow) port.postMessage(waiting);
+        forTreeWindow = [];
+      }
+    });
+  };
+  browser.runtime.onConnect.addListener(ownPortsOnly(TREE_VIEW_PORT, ownPage, acceptView));
+
+  /** The diagnostic log with the tree as it is now, ready to be saved as a file. */
+  function diagnosticsFile(): DiagnosticsFile {
+    return diagnosticsFileOf(diagnostics.all(), state.sync.tree.all(), commit, {
+      version: browser.runtime.getManifest().version,
+      userAgent: navigator.userAgent,
+      now: Date.now(),
+      leftOut: inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id)),
+    });
+  }
+
+  return { beforeUpdate: update };
+}

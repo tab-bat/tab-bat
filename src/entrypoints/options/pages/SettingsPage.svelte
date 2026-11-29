@@ -1,0 +1,95 @@
+<script lang="ts">
+  import { t } from '@/lib/i18n';
+  import { isFirefox } from '@/lib/platform';
+  import Section from '../Section.svelte';
+  import Lists from '../Lists.svelte';
+  import SectionSync from '../marks/SectionSync.svelte';
+  import ClickMode from '../parts/ClickMode.svelte';
+  import PartialWindow from '../parts/PartialWindow.svelte';
+  import OpenWarning from '../parts/OpenWarning.svelte';
+  import Containers from '../parts/Containers.svelte';
+  import NewTab from '../parts/NewTab.svelte';
+  import ArrangeTabStrip from '../parts/ArrangeTabStrip.svelte';
+  import MoveIntoSaved from '../parts/MoveIntoSaved.svelte';
+  import Autostart from '../parts/Autostart.svelte';
+  import Dock, { canDock } from '../parts/Dock.svelte';
+  import QuickListPopup from '../parts/QuickListPopup.svelte';
+  import Colors from '../parts/Colors.svelte';
+  import WindowLabel from '../parts/WindowLabel.svelte';
+  import Motion from '../parts/Motion.svelte';
+  import Language from '../parts/Language.svelte';
+  import Search from '../parts/Search.svelte';
+  import CleanupInterval from '../parts/CleanupInterval.svelte';
+  import CleanupAge from '../parts/CleanupAge.svelte';
+  import PrivateIntro from '../parts/PrivateIntro.svelte';
+  import PrivateClose from '../parts/PrivateClose.svelte';
+  import PrivateAsks from '../parts/PrivateAsks.svelte';
+
+  /**
+   * The page "Settings": how Tab-Bat behaves, by the question one asks. Each section that
+   * can sync has its sync switch at the heading (one group per section, decision 0013).
+   */
+</script>
+
+<Section id="clicking" title={t.options.clicking}>
+  {#snippet markEnd()}<SectionSync groups={['clicking']} />{/snippet}
+  <ClickMode />
+  <PartialWindow />
+  <OpenWarning />
+  {#if isFirefox}
+    <Containers />
+  {/if}
+</Section>
+
+<Section id="new-tabs" title={t.options.newTabs}>
+  {#snippet markEnd()}<SectionSync groups={['newTabs']} />{/snippet}
+  <NewTab />
+  <ArrangeTabStrip />
+  <MoveIntoSaved />
+</Section>
+
+<Section id="window" title={t.options.tabBatWindow}>
+  {#snippet markEnd()}<SectionSync groups={['window']} />{/snippet}
+  <Autostart />
+  <QuickListPopup />
+  {#if canDock()}
+    <Section id="dock" level={3} title={t.options.dockHeading}>
+      <Dock />
+    </Section>
+  {/if}
+</Section>
+
+<Section id="appearance" title={t.options.appearance}>
+  {#snippet markEnd()}<SectionSync groups={['appearance']} />{/snippet}
+  <Colors />
+  <WindowLabel />
+  <Motion />
+  <Language />
+</Section>
+
+<Section id="search" title={t.options.searchHeading}>
+  {#snippet markEnd()}<SectionSync groups={['search']} />{/snippet}
+  <Search />
+</Section>
+
+<Lists />
+
+<Section id="cleanup" title={t.options.cleanupOld}>
+  {#snippet markEnd()}<SectionSync groups={['cleanup']} />{/snippet}
+  <p class="intro">{t.options.cleanupIntro}</p>
+  <CleanupInterval />
+  <CleanupAge />
+</Section>
+
+<Section id="private" title={t.options.privateHeading}>
+  {#snippet markEnd()}<SectionSync groups={['private']} />{/snippet}
+  <PrivateIntro />
+  <PrivateClose />
+  <PrivateAsks />
+</Section>
+
+<style>
+  .intro {
+    margin: 0 0 0.6rem;
+  }
+</style>

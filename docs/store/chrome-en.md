@@ -1,0 +1,185 @@
+# Chrome Web Store, English
+
+The listing in English and the privacy practices tab (the privacy practices are asked once, in English, for every language). Which form field each block goes into: [README](README.md). Copy the text inside the blocks; placeholders in angle brackets are filled in by the maintainer.
+
+## Store listing
+
+### Name
+
+Taken from the package (`extName` in `public/_locales/en/messages.json`):
+
+```text
+Tab-Bat
+```
+
+### Summary
+
+The Chrome Web Store takes the summary from the package: `extDescription` in `public/_locales/en/messages.json`, today "Manage windows and tabs as a tree". To show the longer one below instead, change `extDescription` (at most 132 characters) in a release.
+
+```text
+Windows and tabs as a tree: keep closed windows, sort them into lists, sync through your own storage location. Open source.
+```
+
+### Description
+
+```text
+Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while.
+
+WHAT IT DOES
+
+• The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
+• Close and keep: the windows you close are kept, named and favorite ones for good as saved windows, the others in the archive for a while. A click opens them again, as a whole or tab by tab.
+• Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads.
+• Private windows show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
+• Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).
+• Built for large trees: hundreds of windows and thousands of tabs stay smooth.
+• Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
+• The tree in the browser's side panel, and docking: the Tab-Bat window at the edge of the screen, browser windows next to it.
+• Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices, also between Chrome and Firefox. It can be a folder that your cloud's program syncs (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), a WebDAV server, or a Tab-Bat server you run yourself. By default everything is encrypted on your device, with a key only your devices have.
+• Safety net: automatic backups, export and import, also of bookmark files and of the export files of the extension named at the end, and a backup into the download folder if you want one.
+• Interface in English and German; light, dark and high-contrast themes.
+
+PRIVACY
+
+Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.
+
+There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. What is stored where, and what a storage location can still see: https://tab-bat.com/en/privacy/
+
+PERMISSIONS
+
+Tab-Bat needs access to your tabs to show them, and a few permissions the browser does not warn about, such as tab groups. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder.
+
+OPEN SOURCE
+
+Tab-Bat is free software under the GNU Affero General Public License (AGPL-3.0-or-later). Source code, questions and bug reports: https://github.com/tab-bat/tab-bat
+
+Tab-Bat is inspired by Tabs Outliner and imports its export files. It is an independent program without any code from it and has no affiliation with its developer.
+```
+
+### Category
+
+Suggestion: Productivity › Workflow & Planning. Alternative: Make Chrome Yours › Functionality & UI. Pick from the list the dashboard offers at the time.
+
+### Language
+
+English. The German listing is [chrome-de.md](chrome-de.md).
+
+### Graphics
+
+From `npm run screenshots` (needs the test browsers), in `local/store/chrome/en/`: the screenshots `01`–`05` (1280×800; the store takes five, so the sixth waits in `extra/` in case the dashboard ever takes one more) and the small promo tile `promo-440x280`. Which picture shows what: [README](README.md#screenshots). The store icon (128×128) is `public/icon/128.png`.
+
+### Additional fields
+
+- Official URL: https://tab-bat.com/ (once the domain is verified in the Google Search Console)
+- Homepage URL: https://tab-bat.com/
+- Support URL: https://github.com/tab-bat/tab-bat/issues
+- Mature content: no
+
+## Privacy practices
+
+### Single purpose
+
+```text
+Tab-Bat manages the browser's windows and tabs as a tree, and keeps closed windows so that they can be opened again.
+```
+
+### Permission justifications
+
+One block per permission of the Chrome manifest (`permissions`, `optional_permissions`, `optional_host_permissions` in `wxt.config.ts`). A unit test (`src/lib/store-texts.test.ts`) checks that the headings below are exactly those permissions. The longer table is in [PRIVACY.md](../PRIVACY.md#permissions).
+
+#### `tabs`
+
+```text
+Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension.
+```
+
+#### `tabGroups`
+
+```text
+Shows the browser's tab groups in the tree and keeps them (name, color, which tabs) when a window is saved and opened again.
+```
+
+#### `storage`
+
+```text
+Keeps the settings and the state of the views (which entries are collapsed, window positions) in the extension's own storage.
+```
+
+#### `unlimitedStorage`
+
+```text
+The tree of a heavy user holds thousands of windows and tabs plus automatic backups of them. Without this permission the browser may refuse to save them when the disk runs nearly full, and the user's saved windows could be lost.
+```
+
+#### `alarms`
+
+```text
+Starts a sync round with the storage locations the user set up every few minutes, also while the background service worker sleeps.
+```
+
+#### `system.display`
+
+```text
+Before a window opens at a remembered position, checks that this position is still on a connected screen, so that no window opens off screen. Also used to dock the Tab-Bat window at the edge of a screen when the user switches docking on.
+```
+
+#### `favicon`
+
+```text
+Shows the icons of tabs in the tree from the browser's own icon store, before the page's own icon is asked for from its website. This avoids loading icons over the network.
+```
+
+#### `sidePanel`
+
+```text
+Shows Tab-Bat in the browser's side panel when the user opens it (keyboard shortcut, the button in the quick list at the toolbar icon, or the browser's side panel menu).
+```
+
+#### `downloads`
+
+```text
+Optional, asked for when the user switches on the backup into the download folder (off by default): writes a backup file into Downloads/Tab-Bat daily or weekly and removes the oldest of those files. Given back when the user switches it off.
+```
+
+#### `scripting`
+
+```text
+Optional, asked for in one prompt together with access to all pages when the user switches on "Also search the text of pages" (off by default). It reads a short part of each page the user loads (description, headings, or else its beginning) so that the local search finds pages by their text. The text stays on the device and is never sent anywhere; pages in private windows and in private lists are never read. Given back when the search is switched off.
+```
+
+#### `<all_urls>`
+
+```text
+Optional host permission, never held at install. Asked for in two cases, each in the user's click: (1) access to all pages together with scripting when the user switches on the search in the text of pages (see scripting), given back when it is switched off; (2) access to one address only, the WebDAV or Tab-Bat server the user enters as a storage location, so that the extension can read and write the user's encrypted lists there. That access is given back when the storage location is removed.
+```
+
+### Remote code
+
+```text
+No, I am not using remote code. All code is in the package; nothing is fetched or evaluated at run time.
+```
+
+### Data usage
+
+What Tab-Bat handles, for the checkboxes "What user data do you plan to collect from users now or in the future?". Nothing reaches the developer; data leaves the browser only to a storage location the user sets up, encrypted by default. Tick:
+
+- **Web history:** yes. The addresses and titles of the user's tabs are the content of the tree; with a WebDAV or Tab-Bat server as storage location they are sent there, end-to-end encrypted unless the user chose no encryption.
+- **Website content:** yes, if the form counts data that stays on the device: with "Also search the text of pages" switched on (off by default), a short part of each page's text is stored locally for the search. It never leaves the device.
+- **Authentication information:** yes: the WebDAV password or the Tab-Bat server token the user enters is stored in the browser and sent only to that server, as its login.
+- Personally identifiable information, health, financial and payment information, personal communications, location, user activity: no.
+
+(The Firefox declaration names only browsing activity, because Mozilla counts only data that leaves the browser and a login sent to its own server; see [decision 0015](../decisions/0015-permissions-privacy.md). Whether the Chrome form expects data that stays on the device is for the maintainer to decide when filling it in; ticking it is the careful choice.)
+
+Certify all three:
+
+- I do not sell or transfer user data to third parties, outside of the approved use cases.
+- I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
+- I do not use or transfer user data to determine creditworthiness or for lending purposes.
+
+### Privacy policy URL
+
+```text
+https://tab-bat.com/en/privacy/
+```
+
+(The website shows PRIVACY.md; see RELEASING step 8: the website is updated before an upload when the statement changed.)

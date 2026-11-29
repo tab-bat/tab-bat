@@ -1,0 +1,51 @@
+# 0012. The Tab-Bat server
+
+The self-hosted server that stores encrypted packs so that changes reach other devices within seconds: what it is, what it knows, its limits, and how a backup of it is put back.
+
+## Context
+
+Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive within seconds. The server is run by one person for their own devices, and it must not become the one place whose loss loses data.
+
+## Decisions
+
+### An encrypted mailbox with one token
+
+- A small self-hosted server (Node, SQLite, WebSocket; shipped as a Docker image) stores encrypted packs per list and device, removes duplicates, and announces new data over the WebSocket. It understands no content and sees only list ids and ciphertext.
+- Access is one token per server plus the end-to-end key; no accounts. The token goes in the first WebSocket message, never in the address. Plain http outside the local network asks first and shows "not encrypted".
+- The server learns which lists each device holds: the WebSocket hello names every list id of the device, also of hidden, locked and private lists, so that it can announce their changes. Besides that it sees what any storage location sees ([0011](0011-private-lists.md)).
+- Whoever has the token can delete everything on the server; the README says so and recommends a proxy for rate limits.
+- Every device keeps the full state locally and uploads again after a server loss; the server is not a single point of failure.
+- Administration is a command line in the container, not the extension.
+
+### Validation and limits
+
+- Strict validation (device names, pack numbers, sizes) and guardrails: no deleting root folders, an optional total size limit, payload and room limits, errors without details to clients.
+- The file and body limits are settings (`MAX_FILE_MB`, default 4; `MAX_BODY_MB`, default 8, not below the file limit; each at most 256). An event may be as large as a file.
+- A page of events ends after 500 events or once the data of its events pass the body limit, whichever comes first; the first event always comes.
+- `/v1/health` reports `limits: {file, body, event, batch, pageEvents, pageBytes}` in bytes (the event limit in characters of its data), lists the feature `limits` and reports the server's `release`. A 413 answers `{error: 'too large', limit}`, also for an event whose data are too large.
+- Installations size their requests and files by `limits` when the server reports them, and keep their own defaults (4 and 8 MB) for an older server.
+- New endpoints must be safe to ignore for older servers, and the client says when a server is older.
+- Outside Docker the server listens on `127.0.0.1` unless `HOST` says otherwise.
+
+### The database id
+
+- The database has a random id, made with it. Every page of events carries it as `db`, behind the token; an installation that sees it change reads from the start.
+- A copy made by `tab-bat-server backup` gets a new id, and so does every restore (below), also the second from the same backup and one from a plain copy of the file. Only a copy put in place by hand keeps its id; the README recommends the commands.
+
+### Putting a backup back
+
+- A backup is put back with `tab-bat-server restore <file>`. Copying by hand is not a supported way: the server keeps its newest writes in a `-wal` file, which SQLite applies to whatever file has the name. The README and the message of a data file that cannot be opened name the command.
+- The command refuses while a server has the data file open (asked through SQLite's own lock, which the server holds while it runs). Asking for the lock opens the data file once, which writes a leftover `-wal` into it, as at every start.
+- The backup is read through SQLite and checked under another name before the data file is touched; a backup that cannot be read changes nothing. The backup file itself stays as it is.
+- What is in place is moved aside with its `-wal`, not deleted (`<file>.replaced-<date>-<time>`): it holds what was written after the backup, and whoever runs the server decides when it goes ([0001](0001-foundations.md)).
+- The command asks first, like the ones that delete; `--yes` skips the question. With Docker it runs in a container of its own while the server's is stopped (`docker run --rm -it -v … tab-bat-server tab-bat-server restore …`).
+
+## Rejected alternatives
+
+- Accounts and per-user tokens: more to run and to secure; one person runs the server for their own devices.
+- Only raising the default limits: moves the edge without telling anyone where it is.
+- The database id in the open health answer: the installations need it where they read positions, behind the token.
+- Telling the reader to delete `-wal` and `-shm` before copying a backup by hand: a manual step when things already went wrong, and the id stays a known one.
+- Deleting what is in place on a restore: after the wrong backup, nothing of the newer state would be left.
+- Asking the running server over its port whether it runs: says nothing when the command runs in another container or the server listens elsewhere; the lock on the file is where the two meet.
+- The server restoring by itself when its file is damaged: which backup is the right one is not the server's to decide.

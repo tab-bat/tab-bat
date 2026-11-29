@@ -1,0 +1,179 @@
+import { RuleTester } from 'eslint';
+import ts from 'typescript-eslint';
+import { describe, it } from 'vitest';
+import plugin, { JSON_PARSE_CAST, SHARED_SET_VALUE } from './index.js';
+import { builtinRules } from 'eslint/use-at-your-own-risk';
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+RuleTester.itOnly = it.only;
+
+const tester = new RuleTester({ languageOptions: { parser: ts.parser } });
+const silent = [{ messageId: 'silent' }];
+
+tester.run('no-silent-catch', plugin.rules['no-silent-catch'], {
+  valid: [
+    // The error is used or passed on.
+    'try { f(); } catch (error) { log(error); }',
+    'try { f(); } catch { throw new Error("failed"); }',
+    'try { f(); } catch { if (x) throw new Error("failed"); }',
+    'try { f(); } catch ({ message }) { log(message); }',
+    'p.catch((error) => log(error));',
+    'p.catch((error) => { throw error; });',
+    // Something is done, not just a constant returned.
+    'p.catch(() => setStatus("failed"));',
+    'p.catch(() => { report(); return undefined; });',
+    'p.catch(handle);',
+    'p.then(ok, () => undefined);',
+    // Said what happens next.
+    'try { f(); } catch {\n  // ignore: the caller keeps the old value\n}',
+    'try { f(); } catch { /* ignore: kept as it is */ }',
+    '// ignore: retried next round\ntry { f(); } catch {}',
+    'try {\n  f();\n  // ignore: kept as it is\n} catch {}',
+    'p.catch(() => undefined); // ignore: unknown, kept as it is',
+    '// ignore: the tab is gone\np.catch(() => undefined);',
+    'p\n  .then(a)\n  // ignore: shown again on the next change\n  .catch(() => {});',
+    'p.catch(() => {\n  /** ignore: nothing to undo */\n});',
+    // Right above the statement that holds it.
+    'function f() {\n  // ignore: the tab is gone\n  return ok\n    ? p.catch(() => undefined)\n    : q;\n}',
+  ],
+  invalid: [
+    { code: 'try { f(); } catch {}', errors: silent },
+    { code: 'try { f(); } catch (error) { log("failed"); }', errors: silent },
+    // A throw in a nested function does not pass the error on.
+    { code: 'try { f(); } catch { const g = () => { throw 1; }; }', errors: silent },
+    // A comment that does not say `ignore:` is not enough.
+    { code: 'try { f(); } catch {\n  // already gone\n}', errors: silent },
+    { code: 'p.catch(() => undefined);', errors: silent },
+    { code: 'p.catch(() => {});', errors: silent },
+    { code: 'p.catch((_error) => null);', errors: silent },
+    { code: 'p.catch(function () { return false; });', errors: silent },
+    { code: 'p.catch(() => []);', errors: silent },
+    { code: 'p.catch(() => ({ ok: false, reason: "x" }));', errors: silent },
+    { code: 'p.catch(() => -1);', errors: silent },
+    { code: 'p.catch(() => FALLBACK);', errors: silent },
+    { code: 'p.catch(() => `none`);', errors: silent },
+    { code: 'p.catch(() => undefined as string | undefined);', errors: silent },
+    // A comment two lines away does not count.
+    { code: '// ignore: far away\n\np.catch(() => undefined);', errors: silent },
+  ],
+});
+
+const restricted = builtinRules.get('no-restricted-syntax');
+tester.run('JSON.parse cast', restricted, {
+  valid: [
+    {
+      code: 'const value: unknown = JSON.parse(text);',
+      options: [JSON_PARSE_CAST],
+    },
+    { code: 'const value = parseAs(text, isThing);', options: [JSON_PARSE_CAST] },
+    { code: 'const value = other.parse(text) as Thing;', options: [JSON_PARSE_CAST] },
+  ],
+  invalid: [
+    {
+      code: 'const value = JSON.parse(text) as Thing;',
+      options: [JSON_PARSE_CAST],
+      errors: [{ message: JSON_PARSE_CAST.message }],
+    },
+    {
+      code: 'const value = <Thing>JSON.parse(text);',
+      options: [JSON_PARSE_CAST],
+      errors: [{ message: JSON_PARSE_CAST.message }],
+    },
+  ],
+});
+
+tester.run('shared state written whole', restricted, {
+  valid: [
+    {
+      code: 'await editValue(listStatusSetting, (now) => ({ ...now, [id]: to }));',
+      options: [SHARED_SET_VALUE],
+    },
+    { code: 'await listStatusSetting.getValue();', options: [SHARED_SET_VALUE] },
+    // A value with one writer and no parts.
+    { code: 'await defaultListSetting.setValue(id);', options: [SHARED_SET_VALUE] },
+  ],
+  invalid: [
+    'listsSetting',
+    'listStatusSetting',
+    'listsRekeyedSetting',
+    'listJoinsSetting',
+    'listRequestsSetting',
+    'removedDevicesSetting',
+    'listDeletionAsksSetting',
+    'settingsTimes',
+    'settingsWaiting',
+    'settingsRefused',
+  ].map((item) => ({
+    code: `await ${item}.setValue(next);`,
+    options: [SHARED_SET_VALUE],
+    errors: [{ message: SHARED_SET_VALUE.message }],
+  })),
+});
+
+// Type-aware: the key's type decides.
+const typed = new RuleTester({
+  languageOptions: {
+    parser: ts.parser,
+    parserOptions: {
+      projectService: { allowDefaultProject: ['*.ts'] },
+      tsconfigRootDir: import.meta.dirname,
+    },
+  },
+});
+const head = [
+  'declare const table: Record<string, number>;',
+  'declare const key: string;',
+  "type Id = string & { readonly __brand: 'Id' };",
+  'declare const id: Id;',
+  "declare const known: 'a' | 'b';",
+  'declare const list: number[];',
+  'declare const map: Map<string, number>;',
+  'declare const text: string;',
+  'declare const ok: boolean;',
+  '',
+].join('\n');
+const at = (code) => ({ code: head + code, filename: 'file.ts' });
+const bad = (code) => ({ ...at(code), errors: [{ messageId: 'lookup' }] });
+
+typed.run('no-string-key-lookup', plugin.rules['no-string-key-lookup'], {
+  valid: [
+    // Keys that cannot be any name.
+    at('table[known];'),
+    at("table['a'];"),
+    at('table[id];'),
+    at('table[id] = 1;'),
+    at('list[0];'),
+    at('text[0];'),
+    at('map.get(key);'),
+    at('id in table;'),
+    at('key in Object.prototype;'),
+    at('function f<K extends keyof typeof table & string>(k: K) { return table[k]; }'),
+    // Right behind Object.hasOwn on the same object and key.
+    at('Object.hasOwn(table, key) && table[key];'),
+    at('Object.hasOwn(table, key) ? table[key] : undefined;'),
+    at('if (Object.hasOwn(table, key)) { table[key] = 2; }'),
+    at('if (ok && Object.hasOwn(table, key)) table[key];'),
+    at('for (const k of [key]) { if (!Object.hasOwn(table, k)) continue; table[k] = 1; }'),
+    at('function f() { if (ok || !Object.hasOwn(table, key)) return; return table[key]; }'),
+    // Not a computed lookup.
+    at('table.key;'),
+  ],
+  invalid: [
+    bad('table[key];'),
+    bad('table[key] = 1;'),
+    bad('key in table;'),
+    bad('table[`x-${key}`];'),
+    bad('declare const either: string | number;\ntable[either];'),
+    // A check of another object or key, or one that does not hold where the lookup is.
+    bad('declare const other: Record<string, number>;\nObject.hasOwn(other, key) && table[key];'),
+    bad('declare const k2: string;\nObject.hasOwn(table, k2) && table[key];'),
+    bad('table[key] && Object.hasOwn(table, key);'),
+    bad('Object.hasOwn(table, key) ? 0 : table[key];'),
+    bad('if (Object.hasOwn(table, key)) {} else { table[key]; }'),
+    bad('Object.hasOwn(table, key) || table[key];'),
+    bad('function f() { table[key]; if (!Object.hasOwn(table, key)) return; }'),
+    bad('function f() { if (!Object.hasOwn(table, key)) log(); table[key]; }'),
+    bad('function f() { if (ok && !Object.hasOwn(table, key)) return; table[key]; }'),
+  ],
+});

@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { resolveTheme, THEME_PRESETS } from './themes';
+
+/**
+ * Contrast in every theme: the pairs the interface really shows, with the colours
+ * mixed as app.css mixes them. 4.5:1 for text, 3:1 for symbols and large bold text.
+ */
+const css = readFileSync('src/entrypoints/tree/app.css', 'utf8');
+const block = (selector: string) => css.slice(css.indexOf(selector)).split('}')[0]!;
+const BASE = {
+  light: block(':root {\n  color-scheme: light'),
+  dark: block(":root[data-theme='dark']"),
+};
+const variable = (text: string, name: string) =>
+  new RegExp(`${name}: (#[0-9a-f]{6});`).exec(text)?.[1];
+
+type Rgb = [number, number, number];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+/** `color-mix(in srgb, a p%, b)`: per channel, in sRGB. */
+const mix = (a: Rgb, p: number, b: Rgb): Rgb => a.map((c, i) => c * p + b[i]! * (1 - p)) as Rgb;
+const luminance = (c: Rgb) => {
+  const [r, g, b] = c.map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+const contrast = (a: Rgb, b: Rgb) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x! + 0.05) / (y! + 0.05);
+};
+
+const COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
+
+function themeColors(id: string) {
+  const preset = THEME_PRESETS.find((p) => p.id === id)!;
+  const base = BASE[preset.base];
+  const vars = resolveTheme(id, {}, preset.base === 'dark').variables;
+  const get = (name: string) => rgb(vars[name] ?? variable(base, name)!);
+  const bg = get('--bg');
+  const text = get('--text');
+  const accent = get('--accent');
+  const on = (name: string) =>
+    rgb(
+      vars[`--on-color-${name}`] ??
+        variable(base, `--on-color-${name}`) ??
+        vars['--bg'] ??
+        variable(base, '--bg')!,
+    );
+  return {
+    bg,
+    text,
+    saved: get('--text-saved'),
+    accent,
+    danger: get('--danger'),
+    favorite: get('--favorite'),
+    raised: mix(text, 0.05, bg),
+    archive: mix(text, 0.06, bg),
+    hover: mix(text, 0.09, bg),
+    muted: mix(text, MUTED, bg),
+    selected: mix(accent, 0.18, bg),
+    color: (name: string) => get(`--color-${name}`),
+    onColor: on,
+  };
+}
+
+/** How much of the text colour the muted text has (app.css `--text-muted`). */
+const MUTED = Number(/--text-muted: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
+
+describe('contrast in every theme', () => {
+  for (const preset of THEME_PRESETS) {
+    it(preset.id, () => {
+      const c = themeColors(preset.id);
+      const pairs: [string, Rgb, Rgb, number][] = [
+        ['text on bg', c.text, c.bg, 4.5],
+        ['saved on bg', c.saved, c.bg, 4.5],
+        ['saved on hover', c.saved, c.hover, 4.5],
+        // Archived windows are saved entries on the archive's ground.
+        ['saved on archive', c.saved, c.archive, 4.5],
+        ['muted on archive', c.muted, c.archive, 4.5],
+        ['muted on bg', c.muted, c.bg, 4.5],
+        ['muted on raised', c.muted, c.raised, 4.5],
+        ['muted on hover', c.muted, c.hover, 4.5],
+        ['muted on selected', c.muted, c.selected, 4.5],
+        ['on-accent on accent', c.bg, c.accent, 4.5],
+        ['on-accent on danger', c.bg, c.danger, 4.5],
+        ['danger on bg', c.danger, c.bg, 4.5],
+        ['danger on raised', c.danger, c.raised, 4.5],
+        ['danger on hover', c.danger, c.hover, 4.5],
+        ['favorite on bg', c.favorite, c.bg, 3],
+        ['favorite on selected', c.favorite, c.selected, 3],
+        ...COLORS.map(
+          (name) =>
+            [`chip ${name}`, c.onColor(name), c.color(name), 4.5] as [string, Rgb, Rgb, number],
+        ),
+      ];
+      const failing = pairs
+        .map(([name, a, b, min]) => [name, Math.round(contrast(a, b) * 100) / 100, min] as const)
+        .filter(([, ratio, min]) => ratio < min);
+      expect(failing).toEqual([]);
+    });
+  }
+});

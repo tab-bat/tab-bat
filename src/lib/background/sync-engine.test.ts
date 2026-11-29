@@ -1,0 +1,667 @@
+import { JOIN_MAX_AGE_MS } from '../limits';
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { MemoryStore } from '../lists/event-log';
+import { isDeviceId } from '../guards';
+import { serverSetting, syncSetting, syncStatusSetting, machineIdSetting } from '../settings';
+import type { SyncSettings } from '../settings';
+import { TabBatServer } from '../shared/server-client';
+import { saveKeyCheck } from '../sync/keystore';
+import { JOIN_FOLDER } from '../sync/join';
+import type { ListSync } from './list-sync';
+import { settingsTimes } from './settings-sync';
+import type { RoundDeps, RoundResult } from './sync-round';
+import { liveLasted, reconnectDelay, startSyncEngine, type RemoteTree } from './sync-engine';
+
+/** The round itself has its own tests (sync-round.test.ts): here only when rounds run. */
+const syncRound = vi.hoisted(() =>
+  vi.fn<
+    (
+      deps: RoundDeps,
+      settings: SyncSettings,
+      quick?: boolean,
+      progress?: { stage: string },
+    ) => Promise<RoundResult>
+  >(),
+);
+vi.mock('./sync-round', () => ({ syncRound }));
+/** The Firefox build, where the lists go out only with the consent to send browsing activity. */
+const platform = vi.hoisted(() => ({ firefox: false }));
+vi.mock('../platform', async (original) => ({
+  ...(await original<typeof import('../platform')>()),
+  get isFirefox() {
+    return platform.firefox;
+  },
+}));
+
+const NOW = 1_700_000_000_000;
+const SERVER = 'https://tab-bat.example';
+const ROOMS = ['list-a', 'list-b'];
+
+/** A WebSocket that only notes what happens; the test opens, answers and closes it. */
+class FakeSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static all: FakeSocket[] = [];
+  readyState = FakeSocket.CONNECTING;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((message: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+  }
+  send(text: string) {
+    this.sent.push(text);
+  }
+  close() {
+    this.readyState = FakeSocket.CLOSED;
+    this.onclose?.();
+  }
+  /** The server accepts the connection. */
+  open() {
+    this.readyState = FakeSocket.OPEN;
+    this.onopen?.();
+  }
+  /** The server (or the network) ends it. */
+  drop() {
+    this.readyState = FakeSocket.CLOSED;
+    this.onclose?.();
+  }
+  message(data: unknown) {
+    this.onmessage?.({ data: typeof data === 'string' ? data : JSON.stringify(data) });
+  }
+}
+
+/** Real turns of the event loop: the fake IndexedDB (key check) works with those. */
+async function flush() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(0);
+  }
+}
+
+/** Lets the time run on, with the promises and the database in between. */
+async function settle(ms = 0) {
+  await flush();
+  await vi.advanceTimersByTimeAsync(ms);
+  await flush();
+}
+const rounds = () => syncRound.mock.calls.map(([, , quick]) => (quick ? 'quick' : 'full'));
+const lastDeps = () => syncRound.mock.calls.at(-1)![0];
+
+let rooms = ROOMS;
+const lists = { ids: () => rooms } as unknown as ListSync;
+const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
+const onNotice = vi.fn<(text: string) => void>();
+const onRemotes = vi.fn<(remotes: RemoteTree[]) => void>();
+let alarms: { name: string; info: unknown }[] = [];
+let features: string[] | Error = ['auth-message'];
+let allowed = true;
+/** Firefox's consent to send browsing activity. */
+let consent = true;
+
+function start() {
+  return startSyncEngine({
+    backup: () => Promise.reject(new Error('not in these tests')),
+    lists,
+    onRemotes,
+    onNotice,
+    log,
+  });
+}
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  vi.setSystemTime(NOW);
+  FakeSocket.all = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+  rooms = ROOMS;
+  features = ['auth-message'];
+  allowed = true;
+  consent = true;
+  platform.firefox = false;
+  alarms = [];
+  log.mockReset();
+  onNotice.mockReset();
+  onRemotes.mockReset();
+  vi.spyOn(fakeBrowser.alarms, 'create').mockImplementation(((name: string, info: unknown) => {
+    alarms.push({ name, info });
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(fakeBrowser.permissions, 'contains').mockImplementation((asked) =>
+    Promise.resolve('data_collection' in asked ? consent : allowed),
+  );
+  vi.spyOn(fakeBrowser.runtime, 'getManifest').mockReturnValue({
+    manifest_version: 3,
+    name: 'Tab-Bat',
+    version: '9.9.9',
+  });
+  vi.spyOn(fakeBrowser.runtime, 'getPlatformInfo').mockResolvedValue({
+    os: 'linux',
+    arch: 'x86-64',
+  } as never);
+  vi.spyOn(TabBatServer.prototype, 'features').mockImplementation(() =>
+    features instanceof Error ? Promise.reject(features) : Promise.resolve(features),
+  );
+  vi.spyOn(TabBatServer.prototype, 'get').mockResolvedValue('{"check":1}');
+  vi.spyOn(TabBatServer.prototype, 'put').mockResolvedValue();
+  syncRound.mockReset();
+  // As the real round: the server place first, and the live connection follows it.
+  syncRound.mockImplementation(async (deps) => {
+    const server = await deps.serverPlace().catch(() => undefined);
+    deps.live?.(server);
+    return 'done';
+  });
+});
+
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function withServer(enabled = true) {
+  await serverSetting.setValue({ server: { url: SERVER, token: 'secret-token', enabled } });
+}
+
+describe('when rounds run', () => {
+  it('one round at the start, and an alarm every two minutes', async () => {
+    start();
+    await settle();
+    expect(rounds()).toEqual(['full']);
+    expect(alarms).toEqual([{ name: 'tab-bat-sync', info: { periodInMinutes: 2 } }]);
+  });
+
+  it('the alarms start a full round; other alarms do nothing', async () => {
+    const engine = start();
+    await settle();
+    engine.alarm('tab-bat-sync');
+    await settle();
+    engine.alarm('tab-bat-sync-soon');
+    await settle();
+    engine.alarm('tab-bat-backup');
+    await settle();
+    expect(rounds()).toEqual(['full', 'full', 'full']);
+  });
+
+  it('a change asks for one alarm half a minute later, not one per change', async () => {
+    const engine = start();
+    await settle();
+    engine.changed();
+    engine.changed();
+    engine.changed();
+    expect(alarms.slice(1)).toEqual([{ name: 'tab-bat-sync-soon', info: { when: NOW + 30_000 } }]);
+    // Once it went off, the next change asks again.
+    engine.alarm('tab-bat-sync-soon');
+    await settle();
+    engine.changed();
+    expect(alarms.slice(1).map((a) => a.name)).toEqual(['tab-bat-sync-soon', 'tab-bat-sync-soon']);
+    // Without a live connection, a change alone starts no round.
+    await settle(10_000);
+    expect(rounds()).toEqual(['full', 'full']);
+  });
+
+  it('a portable setting changed here goes out soon', async () => {
+    start();
+    await settle();
+    await settingsTimes.setValue({ motion: NOW });
+    await settle();
+    expect(alarms.slice(1)).toEqual([{ name: 'tab-bat-sync-soon', info: { when: NOW + 5000 } }]);
+  });
+
+  it('changed sync settings start a round right away', async () => {
+    start();
+    await settle();
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), machineName: 'Laptop' });
+    await settle();
+    expect(rounds()).toEqual(['full', 'full']);
+    expect(syncRound.mock.calls[1]![1].machineName).toBe('Laptop');
+  });
+
+  it('coming to the front looks again, but not within 20 seconds of the last round', async () => {
+    const engine = start();
+    await settle();
+    await settle(19_000);
+    engine.refresh();
+    await settle();
+    expect(rounds()).toEqual(['full']);
+    await settle(1000);
+    engine.refresh();
+    await settle();
+    expect(rounds()).toEqual(['full', 'full']);
+  });
+
+  it('rounds never overlap: the next one waits for the one running', async () => {
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () => new Promise<RoundResult>((resolve) => (finish = () => resolve('done'))),
+    );
+    const engine = start();
+    await settle();
+    const second = engine.now();
+    await settle(1000);
+    expect(syncRound).toHaveBeenCalledTimes(1);
+    finish();
+    await settle();
+    await second;
+    expect(syncRound).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed round is logged and shown with its step', async () => {
+    syncRound.mockImplementation((_deps, _settings, _quick, progress) => {
+      progress!.stage = 'lists';
+      return Promise.reject(new Error('timeout'));
+    });
+    const engine = start();
+    await settle();
+    // The log keeps the kind of the error, not its text; the notice shows the text.
+    expect(log).toHaveBeenCalledWith('sync-error', { message: 'Error', stage: 'lists' });
+    expect((await syncStatusSetting.getValue()).error).toBe('lists: timeout');
+    // Without a step: the message alone. And the engine goes on.
+    syncRound.mockImplementation((_deps, _settings, _quick, progress) => {
+      progress!.stage = '';
+      return Promise.reject('offline');
+    });
+    await engine.now();
+    expect((await syncStatusSetting.getValue()).error).toBe('offline');
+  });
+
+  it('switched off: the other computers are no longer shown', async () => {
+    const remote: RemoteTree = {
+      machine: { id: 'm', name: 'Other', browser: 'Firefox', app: '1' },
+      writtenAt: 1,
+      nodes: [],
+    };
+    syncRound.mockImplementationOnce((deps) => {
+      deps.onRemotes([remote]);
+      return Promise.resolve('done');
+    });
+    const engine = start();
+    await settle();
+    expect(engine.remotes()).toEqual([remote]);
+    expect(onRemotes).toHaveBeenLastCalledWith([remote]);
+    syncRound.mockResolvedValueOnce('off');
+    await engine.now();
+    expect(engine.remotes()).toEqual([]);
+    expect(onRemotes).toHaveBeenLastCalledWith([]);
+    // Off again: nothing new to say.
+    onRemotes.mockClear();
+    syncRound.mockResolvedValueOnce('off');
+    await engine.now();
+    expect(onRemotes).not.toHaveBeenCalled();
+  });
+});
+
+describe('this device as the others see it', () => {
+  it('gets an id once and keeps it; its name is set or made from the system', async () => {
+    start();
+    await settle();
+    const settings = await syncSetting.getValue();
+    const first = await lastDeps().machine(settings);
+    expect(first).toMatchObject({ name: 'Linux', browser: 'Chrome', app: '9.9.9' });
+    expect(first.id).toBe(await machineIdSetting.getValue());
+    expect(first.session).toBe(first.id);
+    const second = await lastDeps().machine({ ...settings, machineName: 'Laptop' });
+    expect(second.id).toBe(first.id);
+    expect(second.name).toBe('Laptop');
+  });
+
+  it('a stored id that is no device id (a path, a reserved name) is replaced, then kept', async () => {
+    await machineIdSetting.setValue('../other');
+    start();
+    await settle();
+    const settings = await syncSetting.getValue();
+    const first = await lastDeps().machine(settings);
+    expect(first.id).not.toBe('../other');
+    expect(isDeviceId(first.id)).toBe(true);
+    expect(await machineIdSetting.getValue()).toBe(first.id);
+    expect((await lastDeps().machine(settings)).id).toBe(first.id);
+  });
+});
+
+describe('the Tab-Bat server as a place', () => {
+  it('none set up or switched off: no place; not allowed: said', async () => {
+    start();
+    await settle();
+    const deps = lastDeps();
+    expect(await deps.serverPlace()).toBeUndefined();
+    await withServer(false);
+    expect(await deps.serverPlace()).toBeUndefined();
+    await withServer();
+    allowed = false;
+    // Left out and said, so that a server as the only place does not look switched off.
+    await expect(deps.serverPlace()).rejects.toThrow('no-access');
+    allowed = true;
+    const place = await deps.serverPlace();
+    expect(place?.id).toBe('server');
+    expect(place?.store).toBeInstanceOf(TabBatServer);
+  });
+
+  it('Firefox: without the consent to send browsing activity, nothing goes to the server', async () => {
+    platform.firefox = true;
+    start();
+    await settle();
+    await withServer();
+    consent = false;
+    const put = vi.mocked(TabBatServer.prototype.put);
+    await saveKeyCheck('{"check":"here"}');
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
+    await expect(lastDeps().serverPlace()).rejects.toThrow('no-consent');
+    expect(put).not.toHaveBeenCalled();
+    consent = true;
+    expect((await lastDeps().serverPlace())?.id).toBe('server');
+  });
+
+  it('Chrome has no such consent: the address is enough', async () => {
+    start();
+    await settle();
+    await withServer();
+    consent = false;
+    expect((await lastDeps().serverPlace())?.id).toBe('server');
+  });
+
+  it('the key check goes there when the server has none', async () => {
+    start();
+    await settle();
+    await withServer();
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
+    await lastDeps().serverPlace();
+    expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
+  });
+
+  it('the key check does not go there when the server could not be read', async () => {
+    start();
+    await settle();
+    await withServer();
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    // Unknown is not "none": the check there may be another key's.
+    vi.mocked(TabBatServer.prototype.get).mockRejectedValue(new Error('offline'));
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+  });
+});
+
+describe('live with the server', () => {
+  async function connected() {
+    await withServer();
+    const engine = start();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(1);
+    const socket = FakeSocket.all[0]!;
+    socket.open();
+    return { engine, socket };
+  }
+
+  it('connects with the token as the first message, never in the address', async () => {
+    const { socket } = await connected();
+    expect(socket.url).toBe('wss://tab-bat.example/v1/live');
+    expect(socket.sent).toEqual([JSON.stringify({ token: 'secret-token', rooms: ROOMS })]);
+  });
+
+  it('keeps the connection awake every 20 seconds while it is open', async () => {
+    const { socket } = await connected();
+    await settle(20_000);
+    expect(socket.sent.slice(1)).toEqual(['{"alive":1}']);
+    socket.readyState = FakeSocket.CLOSING;
+    await settle(20_000);
+    expect(socket.sent.slice(1)).toEqual(['{"alive":1}']);
+  });
+
+  it('news from the server makes a quick round shortly after; several make one', async () => {
+    const { socket } = await connected();
+    socket.message({ last: 12 });
+    socket.message({ file: true });
+    await settle(100);
+    expect(rounds()).toEqual(['full']);
+    await settle(50);
+    expect(rounds()).toEqual(['full', 'quick']);
+  });
+
+  it('a flood of news makes one quick round every few seconds, and is never put off', async () => {
+    const { socket } = await connected();
+    // A message every 100 ms for ten seconds.
+    for (let i = 0; i < 100; i++) {
+      socket.message({ last: i });
+      await settle(100);
+    }
+    const quick = rounds().filter((kind) => kind === 'quick').length;
+    expect(quick).toBeGreaterThanOrEqual(4);
+    expect(quick).toBeLessThanOrEqual(6);
+  });
+
+  it('a message not for Tab-Bat starts nothing', async () => {
+    const { socket } = await connected();
+    socket.message('not json');
+    socket.message({ alive: 1 });
+    socket.message({ last: 'x' });
+    await settle(5000);
+    expect(rounds()).toEqual(['full']);
+  });
+
+  it('a change here goes out with a quick round within a second', async () => {
+    const { engine } = await connected();
+    engine.changed();
+    await settle(799);
+    expect(rounds()).toEqual(['full']);
+    await settle(1);
+    expect(rounds()).toEqual(['full', 'quick']);
+    // The alarm for the other places is asked for as well.
+    expect(alarms.map((a) => a.name)).toContain('tab-bat-sync-soon');
+  });
+
+  it('the same server and lists keep the connection; other lists make a new one', async () => {
+    const { engine, socket } = await connected();
+    await engine.now();
+    expect(FakeSocket.all).toHaveLength(1);
+    rooms = [...ROOMS, 'list-c'];
+    await engine.now();
+    await settle();
+    expect(socket.readyState).toBe(FakeSocket.CLOSED);
+    expect(FakeSocket.all).toHaveLength(2);
+    FakeSocket.all[1]!.open();
+    expect(FakeSocket.all[1]!.sent[0]).toBe(
+      JSON.stringify({ token: 'secret-token', rooms: rooms }),
+    );
+    // Closed by the engine itself: no round to reconnect.
+    await settle(10_000);
+    expect(rounds()).toEqual(['full', 'full', 'full']);
+  });
+
+  it('dropped by the server: a quick round after 5 seconds connects again', async () => {
+    const { socket } = await connected();
+    socket.drop();
+    await settle(4999);
+    expect(rounds()).toEqual(['full']);
+    await settle(1);
+    expect(rounds()).toEqual(['full', 'quick']);
+    expect(FakeSocket.all).toHaveLength(2);
+    // The old connection's timer is gone.
+    await settle(20_000);
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it('the server switched off: the connection closes and stays closed', async () => {
+    const { engine, socket } = await connected();
+    await withServer(false);
+    await engine.now();
+    await settle(10_000);
+    expect(socket.readyState).toBe(FakeSocket.CLOSED);
+    expect(FakeSocket.all).toHaveLength(1);
+    // A change no longer goes out quickly.
+    syncRound.mockClear();
+    engine.changed();
+    await settle(1000);
+    expect(syncRound).not.toHaveBeenCalled();
+  });
+
+  // A proxy that does not pass WebSocket connections on, or a server older than 0.43, ends
+  // every connection at once: not a quick round every 5 seconds for good.
+  it('refused again and again: waits longer each time, up to the period of the rounds', async () => {
+    await withServer();
+    start();
+    await settle();
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const socket = FakeSocket.all.at(-1)!;
+      socket.drop();
+      const before = rounds().length;
+      let waited = 0;
+      while (rounds().length === before) {
+        await settle(1000);
+        waited += 1000;
+      }
+      waits.push(waited);
+    }
+    expect(waits).toEqual([5000, 10_000, 20_000, 40_000, 80_000, 120_000, 120_000, 120_000]);
+    expect(log.mock.calls.filter(([kind]) => kind === 'live-failing')).toEqual([
+      ['live-failing', { tries: 3 }],
+    ]);
+  });
+
+  it('a connection that held starts over at 5 seconds', async () => {
+    await withServer();
+    start();
+    await settle();
+    for (let i = 0; i < 3; i++) {
+      FakeSocket.all.at(-1)!.drop();
+      await settle(120_000);
+    }
+    const socket = FakeSocket.all.at(-1)!;
+    socket.open();
+    await settle(60_000);
+    socket.drop();
+    const before = rounds().length;
+    await settle(5000);
+    expect(rounds()).toHaveLength(before + 1);
+  });
+});
+
+describe('waiting before connecting live again', () => {
+  it('5 seconds, then twice as long after each refusal, at most two minutes', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 20].map(reconnectDelay)).toEqual([
+      5000, 5000, 10_000, 20_000, 40_000, 80_000, 120_000, 120_000,
+    ]);
+  });
+
+  it('a connection held when it was open for half a minute', () => {
+    expect(liveLasted(undefined, NOW)).toBe(false);
+    expect(liveLasted(NOW, NOW + 29_999)).toBe(false);
+    expect(liveLasted(NOW, NOW + 30_000)).toBe(true);
+  });
+});
+
+describe('requests to join', () => {
+  const folder = 'Tab-Bat';
+  const request = (name: string, createdAt: number) =>
+    JSON.stringify({ id: name, commit: 'c'.repeat(64), name, browser: 'Firefox', createdAt });
+
+  it('a notice once for each new request; old ones and those from the future are cleared away', async () => {
+    start();
+    await settle();
+    const store = new MemoryStore();
+    const at = (id: string) => `${folder}/${JOIN_FOLDER}/${id}`;
+    store.files.set(`${at('new')}/request.json`, request('Laptop', NOW - 1000));
+    store.files.set(`${at('old')}/request.json`, request('Old', NOW - JOIN_MAX_AGE_MS - 1));
+    store.files.set(`${at('future')}/request.json`, request('Future', NOW + 10 * 60 * 60 * 1000));
+    store.files.set(`${at('answered')}/request.json`, request('Done', NOW - 1000));
+    store.files.set(`${at('answered')}/answer.json`, '{}');
+    await lastDeps().noticeJoinRequests(store, folder);
+    expect(onNotice).toHaveBeenCalledTimes(1);
+    expect(onNotice.mock.calls[0]![0]).toContain('Laptop');
+    expect([...store.files.keys()].sort()).toEqual([
+      `${at('answered')}/answer.json`,
+      `${at('answered')}/request.json`,
+      `${at('new')}/request.json`,
+    ]);
+    // Seen: not again.
+    await lastDeps().noticeJoinRequests(store, folder);
+    expect(onNotice).toHaveBeenCalledTimes(1);
+    expect((await fakeBrowser.storage.session.get('noticedJoins')).noticedJoins).toEqual(['new']);
+  });
+
+  it('one that cannot be read goes only once it is known to be old', async () => {
+    start();
+    await settle();
+    // A storage location that knows when its files changed, as a local folder does.
+    const modified = new Map<string, number>();
+    const store = new MemoryStore();
+    const stat = store.stat.bind(store);
+    store.stat = async (path: string) => {
+      const entry = await stat(path);
+      return entry && modified.has(path) ? { ...entry, modified: modified.get(path)! } : entry;
+    };
+    const at = (id: string) => `${folder}/${JOIN_FOLDER}/${id}`;
+    // Damaged, or not arrived in full yet: of unknown age, recent, or old.
+    store.files.set(`${at('half')}/offer.json`, '{}');
+    store.files.set(`${at('unknown')}/request.json`, '{"id":1}');
+    store.files.set(`${at('recent')}/request.json`, '{"id":1}');
+    modified.set(`${at('recent')}/request.json`, NOW - 1000);
+    store.files.set(`${at('broken')}/request.json`, '{"id":1}');
+    modified.set(`${at('broken')}/request.json`, NOW - JOIN_MAX_AGE_MS - 1);
+    await lastDeps().noticeJoinRequests(store, folder);
+    expect(onNotice).not.toHaveBeenCalled();
+    expect([...store.files.keys()].sort()).toEqual([
+      `${at('half')}/offer.json`,
+      `${at('recent')}/request.json`,
+      `${at('unknown')}/request.json`,
+    ]);
+  });
+
+  it('a request without a name is shown by its browser', async () => {
+    start();
+    await settle();
+    const store = new MemoryStore();
+    store.files.set(
+      `${folder}/${JOIN_FOLDER}/x/request.json`,
+      JSON.stringify({
+        id: 'x',
+        commit: 'c'.repeat(64),
+        name: '',
+        browser: 'Firefox',
+        createdAt: NOW,
+      }),
+    );
+    await lastDeps().noticeJoinRequests(store, folder);
+    expect(onNotice.mock.calls[0]![0]).toContain('“Firefox”');
+  });
+});
+
+describe('a WebDAV location', () => {
+  const webdav = async () => ({
+    ...(await syncSetting.getValue()),
+    url: 'https://dav.example.com/remote.php/dav/files/me',
+  });
+
+  it('opens with access to its address; without it, says so', async () => {
+    start();
+    await settle();
+    const opened = await lastDeps().openStore(await webdav(), 'webdav');
+    expect('store' in opened).toBe(true);
+    allowed = false;
+    expect(await lastDeps().openStore(await webdav(), 'webdav')).toEqual({ error: 'no-access' });
+  });
+
+  it('Firefox: without the consent to send browsing activity, it pauses and says why', async () => {
+    platform.firefox = true;
+    start();
+    await settle();
+    consent = false;
+    expect(await lastDeps().openStore(await webdav(), 'webdav')).toEqual({ error: 'no-consent' });
+    consent = true;
+    expect('store' in (await lastDeps().openStore(await webdav(), 'webdav'))).toBe(true);
+  });
+});

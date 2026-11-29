@@ -1,0 +1,472 @@
+/**
+ * The sync with the storage locations: when rounds run (a change, an alarm,
+ * the live connection to the server), and what a round does (`sync-round.ts`). The lists
+ * go through `list-sync.ts`; what lies in a place:
+ *
+ *     <folder>/keycheck.json              when encrypted (see format.ts)
+ *     <folder>/lists/<list id>/…          the lists: description, events, snapshots
+ *     <folder>/devices/<device id>.json   each device's note
+ *     <folder>/backups/<device id>/…      each device's daily backup
+ *     <folder>/_removed/<device>--<time>/ own files put aside after a new key
+ *
+ * The places are WebDAV, a local folder and the Tab-Bat server, side by side, with
+ * the same key.
+ */
+import { errorForLog } from '../diagnostics';
+import { consentAccess } from '../permissions';
+import { isFirefox } from '../platform';
+import { browser } from 'wxt/browser';
+import { settingsTimes, syncSettingsFile } from './settings-sync';
+import type { BackupData } from '../backup';
+import { t } from '../i18n';
+import {
+  machineIdSetting,
+  serverSetting,
+  syncSetting,
+  syncStatusSetting,
+  type SyncSettings,
+  type SyncStatus,
+  type SyncTarget,
+} from '../settings';
+import { type MachineInfo } from '../sync/format';
+import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
+import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
+import { isDeviceId, isRecord, newDeviceId, parseAs, type DeviceId } from '../guards';
+import { UNKNOWN, unknownOnError } from '../unknown';
+import { folderAccess, LocalFolder } from '../sync/local-folder';
+import { browserName, defaultMachineName } from '../sync/machine-label';
+import { type SyncStore } from '../sync/store';
+import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
+import { ServerLog } from '../lists/event-log';
+import { placeIdOf } from '../lists/replica';
+import { TabBatServer } from '../shared/server-client';
+import type { ListPlace, ListSync } from './list-sync';
+import { syncRound, type RoundDeps } from './sync-round';
+import { WebDav } from '../sync/webdav';
+import type { TreeNode } from '../tree/types';
+
+const ALARM = 'tab-bat-sync';
+/** Shortly after a change: sooner than the next round, but not for every single change. */
+const SOON_ALARM = 'tab-bat-sync-soon';
+const SOON_MS = 30_000;
+/** With the server: a change goes out this soon, news from it is read this soon. */
+const QUICK_MS = 800;
+const LIVE_MS = 150;
+/** A message this often keeps the connection, and Chrome's background, awake. */
+const KEEP_ALIVE_MS = 20_000;
+const RECONNECT_MS = 5_000;
+/** How often it looks anyway: uploads a changed tree, reads the others. */
+const PERIOD_MINUTES = 2;
+/** A live connection open at least this long held; a shorter one counts as refused. */
+const LIVE_HELD_MS = 30_000;
+
+/**
+ * How long to wait before connecting live again: 5 seconds after a connection that held,
+ * then twice as long after each refused one, up to the period of the rounds (which look
+ * anyway). A proxy that never passes the connection on then costs a try every two minutes,
+ * not every five seconds.
+ */
+export function reconnectDelay(failures: number): number {
+  return Math.min(RECONNECT_MS * 2 ** Math.max(0, failures - 1), PERIOD_MINUTES * 60_000);
+}
+
+/** Whether a live connection held: it opened, and stayed open a while. */
+export function liveLasted(openedAt: number | undefined, closedAt: number): boolean {
+  return openedAt !== undefined && closedAt - openedAt >= LIVE_HELD_MS;
+}
+
+/**
+ * News from the server starts a quick round at most this often: a server (or a participant
+ * writing all the time) that sends message after message gets one round every few seconds,
+ * not one per message.
+ */
+const LIVE_EVERY_MS = 2_000;
+
+/** How long until the quick round for news from the server, after the last one at `last`. */
+export function liveDelay(now: number, last: number): number {
+  return Math.max(LIVE_MS, last + LIVE_EVERY_MS - now);
+}
+
+/** Looking again when Tab-Bat comes to the front, at most this often. */
+const REFRESH_MS = 20_000;
+
+/** Another computer's tree, as shown in the tree window. */
+export interface RemoteTree {
+  /** Its folder in the target (its machine id, unless the file is damaged). */
+  folder?: string;
+  machine: MachineInfo;
+  writtenAt: number;
+  nodes: TreeNode[];
+  /** Why it could not be read (newer Tab-Bat, wrong key …); then `nodes` is empty. */
+  error?: string;
+}
+
+export interface SyncEngine {
+  /** The tree changed; it goes up at the next round. */
+  changed(): void;
+  /** An alarm went off (registered at the worker's start). */
+  alarm(name: string): void;
+  /** A round right now (the "sync now" button, a view that opened). */
+  now(): Promise<void>;
+  /** The other computers as last read. */
+  remotes(): RemoteTree[];
+  /** Tab-Bat came to the front: read the others again, unless that was just now. */
+  refresh(): void;
+}
+
+/** A target as set in the settings, or why it cannot be used right now. */
+async function openStore(
+  settings: SyncSettings,
+  target: SyncTarget,
+): Promise<{ store: SyncStore; folder: string } | { error: string }> {
+  const folder = settings.folder.replace(/^\/+|\/+$/g, '') || 'Tab-Bat';
+  if (target === 'local') {
+    const handle = await loadSyncFolder();
+    if (!handle) return { error: 'no-folder' };
+    // ignore: unknown access counts as none: said as such, nothing is synced there.
+    if ((await folderAccess(handle).catch(() => 'denied')) !== 'granted') {
+      return { error: 'folder-access' };
+    }
+    return { store: new LocalFolder(handle), folder };
+  }
+  const origin = WebDav.originOf(settings.url);
+  // ignore: unknown access counts as none: said as such, nothing is synced there.
+  if (!(await browser.permissions.contains({ origins: [origin] }).catch(() => false))) {
+    return { error: 'no-access' };
+  }
+  if (!(await mayCarryOut())) return { error: 'no-consent' };
+  return { store: new WebDav(settings.url, settings.user, settings.password), folder };
+}
+
+/**
+ * Firefox: whether the lists may go out to a WebDAV or Tab-Bat server location, the consent
+ * to send browsing activity (decision 0015). Taken back in the add-ons manager, the sync
+ * there pauses with a message; nothing is deleted. Chrome has no such consent.
+ */
+async function mayCarryOut(): Promise<boolean> {
+  if (!isFirefox) return true;
+  // ignore: unknown counts as not given: nothing is sent, said as such.
+  return browser.permissions.contains(consentAccess()).catch(() => false);
+}
+
+export function startSyncEngine({
+  backup: makeBackup,
+  lists,
+  onRemotes,
+  onNotice,
+  log,
+}: {
+  /** A backup of everything, private lists sealed. */
+  backup: () => Promise<BackupData>;
+  /** The lists in the places: what each round brings together. */
+  lists: ListSync;
+  onRemotes: (remotes: RemoteTree[]) => void;
+  onNotice: (text: string) => void;
+  log: (kind: string, data?: Record<string, unknown>) => void;
+}): SyncEngine {
+  let lastRound = 0;
+  let soonPending = false;
+  let running: Promise<void> | undefined;
+  let remotes: RemoteTree[] = [];
+  /** What was read of each other computer, by target and folder, to read only what changed. */
+
+  async function status(change: Partial<SyncStatus>): Promise<void> {
+    await syncStatusSetting.setValue({ ...(await syncStatusSetting.getValue()), ...change });
+  }
+
+  async function machineId(): Promise<DeviceId> {
+    const stored = await machineIdSetting.getValue();
+    // Stored by an older version: taken only as the id it must be (a path segment, a key).
+    if (isDeviceId(stored)) return stored;
+    const id = newDeviceId();
+    await machineIdSetting.setValue(id);
+    return id;
+  }
+
+  /** Where the round is, so that a problem says which step and place it was (0.37.1). */
+  const progress = { stage: '' };
+
+  const roundDeps: RoundDeps = {
+    serverPlace,
+    live,
+    loadKey: loadSyncKey,
+    checks: { load: loadKeyCheck, save: saveKeyCheck },
+    openStore,
+    machine: async (settings) => {
+      const id = await machineId();
+      return {
+        id,
+        // Already written for the shared trees to come: one per computer for now.
+        session: id,
+        name:
+          settings.machineName ||
+          defaultMachineName(
+            // ignore: unknown system: a name without it.
+            (await browser.runtime.getPlatformInfo().catch(() => undefined))?.os,
+            browserName(),
+          ),
+        browser: browserName(),
+        app: browser.runtime.getManifest().version,
+      };
+    },
+    status: () => syncStatusSetting.getValue(),
+    // The round writes places as it read them; the live state may have changed meanwhile.
+    setStatus: (change) =>
+      status(
+        change.places && change.places.server?.liveRefused !== showLiveHint(liveFailures)
+          ? {
+              ...change,
+              places: {
+                ...change.places,
+                server: { ...change.places.server, liveRefused: showLiveHint(liveFailures) },
+              },
+            }
+          : change,
+      ),
+    backup: makeBackup,
+    noticeJoinRequests,
+    syncSettings: syncSettingsFile,
+    lists,
+    onRemotes: (found) => {
+      remotes = found;
+      onRemotes(remotes);
+    },
+    log,
+    now: Date.now,
+  };
+
+  async function round(settings: SyncSettings, quick = false): Promise<void> {
+    const result = await syncRound(roundDeps, settings, quick, progress);
+    // Switched off: the other computers are no longer shown.
+    if (result === 'off' && remotes.length > 0) {
+      remotes = [];
+      onRemotes(remotes);
+    }
+  }
+
+  /**
+   * The Tab-Bat server as a place for the lists, when one is connected: its files and
+   * its events. A key check is put there by the first device.
+   */
+  async function serverPlace(): Promise<ListPlace | undefined> {
+    const server = (await serverSetting.getValue()).server;
+    if (!server || server.enabled === false) return undefined;
+    const allowed = await browser.permissions
+      .contains({ origins: [TabBatServer.originOf(server.url)] })
+      // ignore: unknown access counts as none: the server is left out, said as such.
+      .catch(() => false);
+    // Left out this round, and said: the other places go on.
+    if (!allowed) throw new Error('no-access');
+    if (!(await mayCarryOut())) throw new Error('no-consent');
+    const api = new TabBatServer(server.url, server.token);
+    const check = await loadKeyCheck();
+    if (check) {
+      // Only where the server surely has none: one not read now may be another key's check.
+      const there = await unknownOnError(api.get('keycheck.json'));
+      if (there !== UNKNOWN && !there) await api.put('keycheck.json', check);
+    }
+    return { id: placeIdOf('server'), store: api, log: new ServerLog(api) };
+  }
+
+  /** Requests to join: a notice once each; old ones are cleared away. */
+  const noticedJoins = new Set<string>();
+  void browser.storage.session
+    ?.get('noticedJoins')
+    .then((stored) => {
+      for (const id of (stored.noticedJoins as string[] | undefined) ?? []) noticedJoins.add(id);
+    })
+    // ignore: not readable: a request may be told about once more.
+    .catch(() => undefined);
+  async function noticeJoinRequests(store: SyncStore, folder: string): Promise<void> {
+    for (const entry of await store.list(`${folder}/${JOIN_FOLDER}`)) {
+      if (!entry.folder) continue;
+      const path = `${folder}/${JOIN_FOLDER}/${entry.name}`;
+      const text = await store.get(`${path}/request.json`);
+      // Only a request of its shape; anything else goes once it is known to be old.
+      const request = text ? parseAs(text, isJoinRequest) : undefined;
+      const now = Date.now();
+      if (!request || joinExpired(request, now)) {
+        const modified = request
+          ? undefined
+          : (entry.modified ??
+            // ignore: age unknown: not taken as expired, nothing deleted.
+            (await store.stat(`${path}/request.json`).catch(() => undefined))?.modified);
+        if (joinExpired(request ?? { modified }, now)) await store.delete(path);
+        continue;
+      }
+      if (noticedJoins.has(entry.name) || (await store.stat(`${path}/answer.json`))) continue;
+      noticedJoins.add(entry.name);
+      // ignore: kept in memory only: a request may be told about once more after a sleep.
+      void browser.storage.session?.set({ noticedJoins: [...noticedJoins] }).catch(() => undefined);
+      onNotice(t.background.syncJoinRequest(request.name || request.browser));
+    }
+  }
+
+  // --- Live with the server -------------------------------------------------------
+
+  let socket: WebSocket | undefined;
+  let socketFor = '';
+  let quickTimer: ReturnType<typeof setTimeout> | undefined;
+  let keepAlive: ReturnType<typeof setInterval> | undefined;
+  /** Live connections in a row that did not hold. */
+  let liveFailures = 0;
+
+  /** Sets the count and tells the settings when the hint appears or goes. */
+  function setLiveFailures(count: number) {
+    const before = showLiveHint(liveFailures);
+    liveFailures = count;
+    if (showLiveHint(count) === before) return;
+    void syncStatusSetting
+      .getValue()
+      .then((current) =>
+        status({
+          places: {
+            ...current.places,
+            server: { ...current.places?.server, liveRefused: showLiveHint(count) },
+          },
+        }),
+      )
+      // ignore: the hint is not written now.
+      .catch(() => undefined); // The hint is only a hint; the next change writes it again.
+  }
+
+  /** When the quick round asked for starts, while one is asked for. */
+  let quickAt: number | undefined;
+  /** When the last quick round for news from the server was set to start. */
+  let liveAt = -Infinity;
+
+  /** A quick round with the server only, shortly; several wishes make one round. */
+  function quickSoon(delay = QUICK_MS) {
+    clearTimeout(quickTimer);
+    quickAt = Date.now() + delay;
+    quickTimer = setTimeout(() => {
+      quickAt = undefined;
+      void now(true);
+    }, delay);
+  }
+
+  /**
+   * News from the server: a quick round soon, unless one is coming anyway (it reads this
+   * news too). Never put off by the next message, and at most one per `LIVE_EVERY_MS`.
+   */
+  function newsSoon() {
+    if (quickAt !== undefined) return;
+    const delay = liveDelay(Date.now(), liveAt);
+    liveAt = Date.now() + delay;
+    quickSoon(delay);
+  }
+
+  /**
+   * Keeps a WebSocket to the server open while it is a place: it says when another device
+   * wrote to a list, and its traffic keeps Chrome's background awake.
+   */
+  function live(place: ListPlace | undefined) {
+    const api = place?.store instanceof TabBatServer ? place.store : undefined;
+    const rooms = lists.ids();
+    const key = api ? `${api.liveKey()}|${rooms.join(',')}` : '';
+    if (socketFor === key && socket && socket.readyState <= WebSocket.OPEN) return;
+    closeSocket();
+    if (!api) {
+      setLiveFailures(0);
+      return;
+    }
+    socketFor = key;
+    open(api, rooms);
+  }
+
+  /** The connection itself; the token goes as the first message. */
+  function open(api: TabBatServer, rooms: string[]) {
+    const ws = new WebSocket(api.liveUrl());
+    socket = ws;
+    let openedAt: number | undefined;
+    let heldTimer: ReturnType<typeof setTimeout> | undefined;
+    ws.onopen = () => {
+      openedAt = Date.now();
+      // Open for a while: it works, also when it never closes.
+      heldTimer = setTimeout(() => setLiveFailures(0), LIVE_HELD_MS);
+      ws.send(api.liveHello(rooms));
+      clearInterval(keepAlive);
+      keepAlive = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send('{"alive":1}');
+      }, KEEP_ALIVE_MS);
+    };
+    ws.onmessage = (message) => {
+      try {
+        const data: unknown = JSON.parse(String(message.data));
+        if (isRecord(data) && (data.file || typeof data.last === 'number')) newsSoon();
+      } catch {
+        // ignore: not for Tab-Bat.
+      }
+    };
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = undefined;
+      clearInterval(keepAlive);
+      // A connection that held counts as working; one refused or closed at once (a proxy
+      // that does not pass it on, a server older than 0.43) as a failure in a row.
+      clearTimeout(heldTimer);
+      setLiveFailures(nextLiveFailures(liveFailures, liveLasted(openedAt, Date.now())));
+      if (liveFailures === LIVE_FAILURES_HINT) log('live-failing', { tries: liveFailures });
+      setTimeout(() => void now(true), reconnectDelay(liveFailures));
+    };
+  }
+
+  function closeSocket() {
+    const ws = socket;
+    socket = undefined;
+    socketFor = '';
+    clearInterval(keepAlive);
+    ws?.close();
+  }
+
+  async function now(quick = false): Promise<void> {
+    lastRound = Date.now();
+    while (running) await running;
+    running = (async () => {
+      try {
+        await round(await syncSetting.getValue(), quick);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const stage = progress.stage;
+        log('sync-error', { message: errorForLog(error), stage });
+        await status({ error: stage ? `${stage}: ${message}` : message });
+      }
+    })().finally(() => (running = undefined));
+    await running;
+  }
+
+  // Every few minutes, also while no view is open; and right away when switched on.
+  void browser.alarms?.create(ALARM, { periodInMinutes: PERIOD_MINUTES });
+  // The listener itself is registered when the worker starts (it may be what woke it):
+  // see `alarm` below.
+  // A setting changed here: it goes out with a round soon.
+  settingsTimes.watch(() => {
+    if (soonPending) return;
+    soonPending = true;
+    void browser.alarms?.create(SOON_ALARM, { when: Date.now() + 5000 });
+  });
+  syncSetting.watch(() => {
+    void now();
+  });
+  void now();
+
+  return {
+    alarm: (name) => {
+      if (name === SOON_ALARM) soonPending = false;
+      if (name === ALARM || name === SOON_ALARM) void now();
+    },
+    changed: () => {
+      // With the server: out within a second or so; the others at the next full round.
+      if (socket) quickSoon();
+      // An alarm rather than a timer: the background may sleep in between.
+      if (soonPending) return;
+      soonPending = true;
+      void browser.alarms?.create(SOON_ALARM, { when: Date.now() + SOON_MS });
+    },
+    now,
+    remotes: () => remotes,
+    refresh: () => {
+      if (Date.now() - lastRound >= REFRESH_MS) void now();
+    },
+  };
+}

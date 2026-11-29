@@ -1,0 +1,59 @@
+# 0005. Backups and import
+
+Automatic backups, the backup file format, import and restore, and which node fields a backup carries.
+
+## Context
+
+Undo lives only for a while; a bug, a mistake noticed days later, a broken sync or an update that damages data need an older state. Backups, exports, imports from Tabs Outliner and bookmark files, and trees from other devices all come from outside the running tree and can be old, newer, damaged or hostile.
+
+## Decisions
+
+### Automatic backups
+
+- Backups of all lists (private lists sealed with their own key) in IndexedDB: at every browser start, at a chosen interval, and always before anything destructive (delete all, replace on import, delete or leave a list, shrink an archive, clean up).
+- Rotation is thinning, not a count: the newest N, one per day for 14 days and one per week for 8 weeks; backups taken before deleting are kept for a month; the largest is kept while the newest is less than half its size.
+- Optionally also into the download folder (optional `downloads` permission); a download counts only when the browser reports it complete, and only then are old ones removed.
+- Each storage location also gets a backup per device per day (an envelope: packed, and sealed with the storage key if the location has one, bound to its context, see [0007](0007-storage-and-keys.md)).
+- Backups in the browser's database are lost when the extension is removed; the settings say what protects against what (mistake, new browser, lost device).
+
+### A backup before every update
+
+- **Before the update, in the old code.** The background listens to `runtime.onUpdateAvailable` (Chrome and Firefox), registered in the worker's first run, so the browser waits with the update until the extension reloads. Tab-Bat then makes a pinned backup through the queue (after whatever came before it, through the same private filter and sealing as every backup), named with the coming version (`beforeUpdate` in its record, "before the update to 0.49.0" in the list), and calls `runtime.reload()`.
+- **Never held up for good.** A backup that fails, or takes longer than 30 seconds (`UPDATE_BACKUP_MS`), still leads to the reload; the diagnostic log says which (`update-backup`, `update-backup-error`, `update-backup-timeout`) and is written before the reload. Asked twice, it backs up and reloads once. A version from the browser that is not one to four numbers joined by dots is named as unknown ("before an update").
+- **In the new code, before a schema upgrade.** When the database is upgraded from an older version (`oldVersion > 0`), the upgrade first copies the stored tree and the parked lists as they are into the `beforeUpgrade` store, in the same transaction, before any migration step. A migration that throws aborts the whole upgrade and leaves the old data as it was; the copy is for a migration that succeeds and damages data all the same. The next start (once the lists and their keys are loaded) turns each copy into a pinned backup named like the one before an update and removes the copy in the same write. A copy whose backup fails stays and is tried again at the next start. A private list whose key is not here is left out of that backup, as out of every backup.
+- The local build (`npm run install:chrome`, `install:firefox`) goes the same way: the watcher in the old build reads the coming version from `local-build.json` and calls the same function before it reloads.
+- Chrome installs an update while the background is not running without sending the event; then only the upgrade's copy (if the database is upgraded) and the start backup cover it.
+
+### Import and restore
+
+- Import and restore add saved windows; nothing is overwritten. Windows that exist already (same addresses and notes) in the list they go into are not added twice; they only get what they lack (notes, stars, position). A twin in another list never counts, so nothing of a private list fills in a normal one. Private windows never count as existing.
+- "Replace" is a separate, red, confirmed path that clears only after the file was read, opened and checked, and takes a backup first.
+- Every file is made sound before use (`normalizeNodes`): one root, unique ids, no cycles, tabs only in windows, checked fields, a node limit, deeper entries lifted ([0006](0006-data-from-outside.md)); orphans go to "Recovered". Import runs without recursion and rolls back on error.
+- Sealed private lists go only into their own private list, never into another one, and are opened by the import's own step.
+- Restoring any automatic backup, including the one before an update: ⋯ → "Automatic backups …" → "Add".
+
+### The daily backup of a storage location
+
+- ⋯ → "Import (Tab-Bat or Tabs Outliner) …" recognizes a storage location's file by its format and hands it to the background, which opens it (`openBackupEnvelope`): with the key typed in, else with the storage key on this device; a file written without a key opens without one.
+- When no key here fits, the view asks for the key and tries again, until it fits or the user gives up. A typed key is used for that file only; it is not kept and does not become the storage key of this device.
+- What comes out is a backup like any other and goes the import's usual way: checked (`parseBackup`), its windows offered for choosing, added or replacing with the backup before it.
+- The user finds the file (`backups/<device id>/<time>.json` in the folder of a local or WebDAV storage location); FEATURES and the help say where. A Tab-Bat server keeps these backups in its database, not as files, so they cannot be picked this way yet.
+
+### Format and fields
+
+- The format has a version (`BACKUP_VERSION`, now 2). Only that version is read: a newer one is reported, not guessed; an older one is refused (the format floor is in [0007](0007-storage-and-keys.md)). New node types or file sections raise the version; new fields do not.
+- Every node field is in exactly one group: structural (`id`, `type`, `parentId`, `children`), common to all kinds (`COMMON`: `collapsed`, `listId`), device-only (`DEVICE_FIELDS` in `src/lib/tree/types.ts`), naming another node by id (`ID_FIELDS`), or backed up (`FIELDS` in `src/lib/tree/field-checks.ts`, with a type check per field). Making a file sound keeps only these and drops the rest.
+- The compiler holds `FIELDS` and `COMMON` to the node types (`satisfies`): a new field in none of the groups is a type error until it gets a check or is declared device-only; a check for a field the type does not have is an error too.
+- Import copies `{ ...source }` of the sound node minus device-only, id and placing fields, so the copy itself has no list to forget. Unknown node kinds become tabs (with an address) or notes.
+- `DEVICE_FIELDS` is the one list of this browser's fields: import leaves them out, and a test makes sure none of them is backed up or shared (`SHARED_FIELDS`).
+- A round-trip test over all fields guards the format, and asserts that its tree holds every field in `FIELDS`. An older Tab-Bat drops a field it does not know when it reads a newer file of the same version.
+
+## Rejected alternatives
+
+- Keeping the last N backups: after a large deletion the last good state disappeared within a day.
+- A backup only at the start of the new version: it is made after the upgrade, by the code that may have damaged the data.
+- A backup built inside the upgrade transaction: private lists must be sealed with keys read outside the database, and an IndexedDB upgrade cannot wait for anything else.
+- Waiting for the update backup without a limit: an update that never comes is worse than one without its own backup.
+- Copying all fields of a file unchecked: a file from outside could put any field of any type into the tree. A field list checked only by tests: it depends on the test tree being extended, the step that gets forgotten.
+- A part "In the storage location" in the list of automatic backups instead of the import: needs every kind of storage location read from the tree window; the import also works when the device no longer has the location set up. It can be added on top later.
+- No longer writing the daily backup to storage locations: the lists there follow every deletion that syncs; the daily backup is the copy that does not.

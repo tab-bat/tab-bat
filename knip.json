@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/entrypoints/background.ts",
+    "src/entrypoints/*/main.ts",
+    "src/entrypoints/*/index.html",
+    "scripts/*.mjs",
+    "tests/browser/*.mjs"
+  ],
+  "project": ["src/**/*.{ts,svelte}", "scripts/**/*.mjs", "tests/**/*.mjs"],
+  "ignore": ["server/**"],
+  "ignoreDependencies": ["@tsconfig/svelte"],
+  "ignoreUnresolved": ["virtual:wxt-setup"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["gitleaks"]
+}

@@ -1,0 +1,46 @@
+# 0019. Project, licence and publishing
+
+How the project is documented and published, its licence, how contributions come in, and the local build next to the store version.
+
+## Context
+
+Tab-Bat was planned in private ticket files, whose history is personal and German; a private planning repository would lock out other developers. What is pushed to a public repository stays public: forks and archives copy it. The licence, the terms for the name and icon, and the terms for contributions had to be written down where everyone sees them.
+
+## Decisions
+
+### Documentation in the repository
+
+- Lasting decisions are recorded in `docs/decisions/`, mistakes that must not repeat in `docs/PITFALLS.md`, how to work in `CONTRIBUTING.md`, releasing in `docs/RELEASING.md`, what changed for users in `CHANGELOG.md`, what Tab-Bat can do in `docs/FEATURES.md`. AI assistants read these (via `CLAUDE.md`) instead of a ticket archive.
+- Planned work and bugs are GitHub issues, versions are milestones; commit messages refer to issues ([0001](0001-foundations.md)).
+- The checklist for changes is part of the pull request template.
+
+### Publishing
+
+- The public repository starts with one commit of the current state; the earlier history stays private.
+- Commits use the GitHub noreply address; the repository names the maintainer by their GitHub handle. A real name appears only where the law requires it (imprint, store listing).
+- Before every push and in CI, `npm run check:publish` (`scripts/check-publish.mjs`) looks for secrets, personal terms (from a local, ignored file or a CI secret), foreign commit authors and files that must never be committed (samples, diagnostic logs, databases, local builds, test profiles). The name and address of author and committer are searched for the personal terms too.
+- A finding names the commit, file and line, never what matched; `--show` prints it, only outside CI.
+- For contributions: a pull request from a fork or from Dependabot gets no secrets, so the terms are skipped there and the log says so; everywhere else missing or empty terms are an error. A non-noreply address is a warning in a pull request from outside and on `main` for a commit GitHub itself committed; everywhere else it is an error. Pull requests from outside are merged with "Squash and merge".
+- The README says how Tab-Bat is made: by its maintainer together with Claude, an AI model by Anthropic.
+
+### Licence and contributions
+
+- AGPL-3.0-or-later for the extension and the server: whoever passes Tab-Bat on, or offers a changed server over a network, passes on the source under the same licence. The maintainer may later offer the server as a paid hosted service with its source open; the AGPL allows that without owning the contributions.
+- Name and icon are not licensed: `NOTICE` holds additional terms under section 7 of the AGPL (paragraphs c and e); a changed version that is passed on gets a name and icon of its own.
+- Contributions come in under AGPL-3.0-or-later with the Developer Certificate of Origin: each commit carries a `Signed-off-by:` line (`git commit -s`). Pull requests without one are asked for it before the merge.
+- Every package carries the licences: the build writes `LICENSE`, `NOTICE` and a generated `THIRD-PARTY-LICENSES.txt` into both extension packages, and `npm run zip` fails when one is missing. The server image carries `LICENSE`, `NOTICE` (copies in `server/`, kept equal by a test) and the licence of its dependency; a new server dependency fails the server's licence test until the Dockerfile copies its licence.
+- Security reports go through GitHub's private vulnerability reporting (`SECURITY.md`).
+
+### Local build and store version
+
+- The local Chrome build keeps its own fixed id and is not given the store's key: the store id exists only after the first upload, and both builds must be able to run side by side. Firefox uses the same id everywhere ([0017](0017-browser-support.md)).
+- Moving to the store version is export and import (or connecting the same storage location), described in the README, then removing the local build; until then both track the same windows.
+
+## Rejected alternatives
+
+- Publishing the ticket archive or moving it to issues: much work for little use. A private planning repository: other developers could not see or take part.
+- MIT: allows closed copies of Tab-Bat under its name in the stores. GPL without "Affero": a changed server offered over the network would not have to publish its source. A contributor licence agreement: puts off contributors and is needed only for a dual licence. Name and icon only as a request in the README: no effect.
+- Licence texts of other projects kept by hand: out of date with the next update; the build knows what it bundled.
+- Requiring the noreply address of every contributor: a red check and a rewritten history for an address they chose to publish; the rule protects the maintainers.
+- Giving pull requests from forks the secret (`pull_request_target`): runs with the repository's rights on code from outside. Relying on GitHub masking the secret: the terms match without regard to case.
+- The store's key for local builds: removing one build would delete the data of both.

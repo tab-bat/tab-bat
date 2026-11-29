@@ -1,0 +1,420 @@
+import { defineMessages } from '../define';
+
+/** Notices, undo steps and default names from the background and the tree logic. */
+export default defineMessages({
+  en: {
+    // Default names
+    window: 'Window',
+    note: 'Note',
+    separator: 'Separator',
+    group: 'Group',
+    tabsWithoutWindow: 'Tabs without a window',
+
+    // Undo steps
+    tabClosed: (title: string) => `Tab “${title}” closed`,
+    syncSharedId:
+      'This Tab-Bat shared its device identity with another one (a copied browser profile?) and got a new one. Give it its own name in the settings.',
+    roomJoined: 'Join a list',
+    syncJoinRequest: (name: string) =>
+      `“${name}” wants to join your sync. Confirm it in the settings under Storage location after checking that both devices show the same comparison code.`,
+    remoteCopied: (machine: string, windows: number, tabs: number) =>
+      `Copied from “${machine}”: ${windows === 1 ? '1 window' : `${windows} windows`}, ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
+    privateWindowsClosed: (list: string) =>
+      `“${list}” no longer opens in private windows: its private windows were closed and are kept as saved windows in the list.`,
+    remoteCopyPrivate:
+      'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
+    windowClosed: 'Window closed',
+    closed: (title: string) => `“${title}” closed`,
+    allWindowsClosed: 'All windows closed',
+    sidePanelUnavailable:
+      'This browser has no side panel for extensions. Tab-Bat shows all windows here in its own window instead.',
+    deleted: (title: string, withChildren: boolean) =>
+      `“${title}” ${withChildren ? 'with child tabs ' : ''}deleted`,
+    editNote: 'Edit note',
+    rename: 'Rename',
+    privateAdopted: 'Keep private windows',
+    privateAdoptedInto: (list: string) => `Kept as saved windows in the list “${list}”.`,
+    privateUpdated: (title: string) => `Update “${title}” from the private window`,
+    privateNotAllowed:
+      'Tab-Bat may not open private windows. Allow it on the extension’s page (Chrome: “Allow in Incognito”, Firefox: “Run in Private Windows”).',
+    privateNothing: 'There is no web page among them to open privately.',
+    lock: 'Open tabs one by one only',
+    unlock: 'Open as a whole again',
+    lockedWindow: (title: string) =>
+      `“${title}” opens one by one only, not as a whole. Open its tabs one by one or select several.`,
+    markFavorite: 'Mark as favorite',
+    unmarkFavorite: 'Remove favorite',
+    insertNote: 'Insert note',
+    insertSeparator: 'Insert separator',
+    changeColor: 'Change color',
+    collapseAll: 'Collapse all',
+    keepTabs: 'Keep tabs',
+    expandAll: 'Expand all',
+    linkOpenWindows: 'Link open windows',
+    paste: 'Paste',
+    copied: 'Copy',
+    importReplacing: 'Import (replaces everything)',
+    importStep: 'Import',
+    addBackup: 'Add backup',
+    moveToNewWindow: 'Move to new window',
+    groupTogether: 'Group tabs',
+    mergeWindows: 'Merge windows',
+    move: 'Move',
+    tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
+    windowsRecognized: (names: string) => `Window ${names} recognized`,
+    everythingDeleted: 'Everything deleted',
+
+    // Notices
+    noWindowMatches: 'No open window matches a saved one.',
+    windowsLinked: (count: number) =>
+      `${count} ${count === 1 ? 'open window' : 'open windows'} linked to saved ones.`,
+    itemsPasted: (count: number) => (count === 1 ? '1 entry pasted.' : `${count} entries pasted.`),
+    backupSaved: (count: number) => `Backup saved (${count} in total).`,
+    backupGone: 'This backup no longer exists.',
+    groupingRefused: 'The browser refused to group the tabs (for example pinned tabs).',
+    omniboxDefault: 'Search Tab-Bat: saved and open tabs and windows',
+    omniboxOpen: 'open',
+    omniboxSaved: 'saved',
+    omniboxWindow: 'window',
+    movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
+    undone: (label: string) => `Undone: ${label}`,
+    redone: (label: string) => `Redone: ${label}`,
+    tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
+    windowNotOpened: 'The window could not be opened. Try again in a moment.',
+    windowNotRemembered:
+      'The window was not opened: the browser has no room left to remember private windows until it is closed. It stays saved; try again in a moment, or close private windows to make room.',
+    openedAsPlaceholders: (titles: string[]) =>
+      `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    notOpenedPrivately: (titles: string[]) =>
+      `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    syncedTabsNotOpened: (count: number) =>
+      count === 1
+        ? '1 tab came from another device into a window open here: more than opens by itself. It is saved in the window; open it from the tree.'
+        : `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window; open them from the tree.`,
+    syncedCloseKept: (count: number) =>
+      count === 1
+        ? 'Another device deleted 1 tab that is open here: more than closes by itself. It stays open; once you close it, it is gone here too.'
+        : `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open; once you close them, they are gone here too.`,
+    quoted: (title: string) => `“${title}”`,
+    windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
+    windowMirrored: (names: string) =>
+      `This window is open on ${names} too: tabs opened, closed or moved follow along on both.`,
+    mainList: 'My list',
+    listNoKey: 'The key of this list is not on this device.',
+    listBadKey: 'That is not a key (TBK-…). Check it for typos.',
+    listGone: 'This list no longer exists.',
+    nextOnCloseStep: 'Tab by tab',
+    nextTabNone: 'No saved tab left in this window.',
+    splitRefused:
+      'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
+    nextTabDone: 'You have been through all tabs of this window.',
+    privateEntriesLeft: (count: number) =>
+      count === 1
+        ? '1 entry of a private list not loaded here left out'
+        : `${count} entries of private lists not loaded here left out`,
+    privateListsLocked: (count: number) =>
+      count === 1
+        ? '1 private list not imported: its key is missing'
+        : `${count} private lists not imported: their keys are missing`,
+    listNotInvite: 'That is not an invitation code (TBL-…).',
+    listJoinNoPlace: 'Joining needs a storage location (folder, WebDAV or Tab-Bat server).',
+    listJoinRequest: (device: string, list: string) =>
+      `${device} asks to join the private list “${list}”. Confirm in the settings under Lists.`,
+    listDeletionAsk: (list: string, by?: string) =>
+      `The list “${list}” was deleted ${by ? `on ${by}` : 'on another device'}, but you use it here. It stays until you decide in the settings under Lists.`,
+    listDeletedElsewhere: (list: string, by?: string) =>
+      `The list “${list}” was deleted ${by ? `on ${by}` : 'on another device'} and so here as well. A backup from before is under ⋯ → Automatic backups.`,
+    list: 'list',
+    lastList: 'The last list cannot be deleted.',
+    importedList: 'Imported list',
+    foundAgain: 'Found again',
+    downloadBackupFailed: (why: string) =>
+      `The backup into the download folder did not complete (${why}). Nothing was deleted there; it is tried again with the next backup.`,
+    tabsFilledIn: (count: number) =>
+      count === 1
+        ? '1 tab there got its note or favorite mark back'
+        : `${count} tabs there got their note or favorite mark back`,
+    replaceLocked:
+      'Nothing was replaced: a private list in the file could not be opened (key missing or mistyped).',
+    replaceEmpty: 'Nothing was replaced: the file has no windows.',
+    dbNewer:
+      'Your data was saved by a newer Tab-Bat. This version cannot read it; please update Tab-Bat. Nothing was changed.',
+    dbFailed:
+      'Tab-Bat could not open its database. Nothing was changed; restarting the browser may help.',
+    archiveShrunk: 'Archive made smaller',
+    archivedKeptSaved: (count: number) =>
+      count === 1
+        ? '1 archived window came in as a saved window: more than the archive keeps'
+        : `${count} archived windows came in as saved windows: more than the archive keeps`,
+    listPacksWaiting:
+      'Some changes from other devices cannot be read yet (not fully arrived, damaged, or from a newer version of Tab-Bat: then update it here). Tab-Bat tries again with every round.',
+    saveFailed: (reason: string) =>
+      `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
+    saveRecovered: 'Saving works again; nothing was lost.',
+    privateNotKept:
+      'The browser has no room left to remember the private windows’ entries until it is closed. While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
+    saveLostBefore:
+      'Saving failed until Tab-Bat stopped last time: its latest changes may be missing. Check the tree; earlier states are under ⋯ → Automatic backups.',
+    startNotMatched:
+      'Tab-Bat could not read the open windows at the start: they show as saved windows for now. Restart the browser to link them again.',
+    pageTextBlocked:
+      '“Also search the text of pages” is on, but the browser does not allow Tab-Bat to read pages right now: no new page text is kept. Allow it again under Settings → Search; what was read stays.',
+    startFailed: (reason: string) =>
+      `Tab-Bat did not start completely (${reason}). Restart the browser; if it happens again, save the diagnostic log (menu ⋯) and send it along.`,
+    backupFailed: (reason: string) =>
+      `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
+    backupFailedNothingDeleted: (reason: string) =>
+      `The backup before deleting failed (${reason}). Nothing was deleted.`,
+    backupMissing: (count: number) =>
+      count === 1
+        ? 'a private list could not go into it: its key is not on this device'
+        : `${count} private lists could not go into it: their keys are not on this device`,
+    backupMissingLists: (count: number) =>
+      `${count === 1 ? '1 private list is' : `${count} private lists are`} not in the backups: ${count === 1 ? 'its key is' : 'their keys are'} not on this device. Enter its key under Settings → Lists → “Join a private list”, or leave the list there; until then nothing is deleted that needs a backup first.`,
+    backupNothing: 'Nothing to back up: the tree is empty.',
+    passphraseTooShort: (min: number) => `The passphrase needs at least ${min} characters.`,
+    treeHealed: (count: number) =>
+      `The tree was damaged: ${count === 1 ? '1 entry could not be reached and is' : `${count} entries could not be reached and are`} back now (some in the window “Found again”).`,
+    allDeleted:
+      'All windows and tabs deleted. The previous state is under “Automatic backups”; Undo also brings it back.',
+    noNewWindows: 'No new windows',
+    windowsAdded: (windows: number, tabs: number) =>
+      `${windows === 1 ? '1 window' : `${windows} windows`} with ${tabs === 1 ? '1 tab' : `${tabs} tabs`} added`,
+    ofThemLinked: (count: number) =>
+      `${count} of them linked to ${count === 1 ? 'an open window' : 'open windows'}`,
+    alreadyPresent: (count: number) =>
+      count === 1
+        ? '1 window was already there and was only completed'
+        : `${count} windows were already there and were only completed`,
+    twinsDiffer: (count: number) =>
+      count === 1
+        ? '1 of them has another name or arrangement in the file: kept as it is here'
+        : `${count} of them have another name or arrangement in the file: kept as they are here`,
+    entriesRepaired: (count: number) =>
+      count === 1
+        ? '1 entry of the file was damaged and was repaired or left out'
+        : `${count} entries of the file were damaged and were repaired or left out`,
+    replaceFailed: (reason: string) =>
+      `Nothing was replaced (${reason}): everything is as it was. The backup made before is under ⋯ → Automatic backups.`,
+
+    // Import errors
+    notJson:
+      'The file is not valid JSON. Choose a Tab-Bat or Tabs Outliner export, a backup or a bookmark file.',
+    notAnExport: 'The file is neither a Tab-Bat nor a Tabs Outliner export.',
+    newerVersion:
+      'The file comes from a newer version of Tab-Bat. Update Tab-Bat, then import it again.',
+    oldBackup:
+      'This backup was made by a Tab-Bat older than 0.48.12 and can no longer be read. Make a new backup with the current version.',
+    damaged: 'The file is damaged. Try another one, for example an automatic backup (⋯ menu).',
+    fileTooLarge: (megabytes: number) =>
+      `The file is too large (more than ${megabytes} MB) for a backup, an export or settings. Check that you picked the right file.`,
+  },
+  de: {
+    window: 'Fenster',
+    note: 'Notiz',
+    separator: 'Trenner',
+    group: 'Gruppe',
+    tabsWithoutWindow: 'Tabs ohne Fenster',
+
+    tabClosed: (title: string) => `Tab „${title}“ geschlossen`,
+    syncSharedId:
+      'Dieses Tab-Bat teilte seine Geräte-Kennung mit einem anderen (kopiertes Browserprofil?) und hat eine neue bekommen. Gib ihm in den Einstellungen einen eigenen Namen.',
+    roomJoined: 'Liste beitreten',
+    syncJoinRequest: (name: string) =>
+      `„${name}“ möchte deinem Abgleich beitreten. Bestätige es in den Einstellungen unter Speicherort und vergleiche dabei den Vergleichscode.`,
+    remoteCopied: (machine: string, windows: number, tabs: number) =>
+      `Von „${machine}“ übernommen: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}, ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
+    privateWindowsClosed: (list: string) =>
+      `„${list}“ öffnet sich nicht mehr in privaten Fenstern: Die privaten Fenster der Liste wurden geschlossen und bleiben in ihr gespeichert.`,
+    remoteCopyPrivate:
+      'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
+    windowClosed: 'Fenster geschlossen',
+    closed: (title: string) => `„${title}“ geschlossen`,
+    allWindowsClosed: 'Alle Fenster geschlossen',
+    sidePanelUnavailable:
+      'Dieser Browser hat keine Seitenleiste für Erweiterungen. Tab-Bat zeigt alle Fenster stattdessen hier in seinem eigenen Fenster.',
+    deleted: (title: string, withChildren: boolean) =>
+      `„${title}“ ${withChildren ? 'mit Unter-Tabs ' : ''}gelöscht`,
+    editNote: 'Notiz bearbeiten',
+    rename: 'Umbenennen',
+    privateAdopted: 'Private Fenster übernehmen',
+    privateAdoptedInto: (list: string) =>
+      `Als gespeicherte Fenster in die Liste „${list}“ übernommen.`,
+    privateUpdated: (title: string) => `„${title}“ aus dem privaten Fenster aktualisieren`,
+    privateNotAllowed:
+      'Tab-Bat darf keine privaten Fenster öffnen. Erlaube es auf der Seite der Erweiterung (Chrome: „Im Inkognitomodus zulassen“, Firefox: „In privaten Fenstern ausführen“).',
+    privateNothing: 'Darunter ist keine Webseite, die sich privat öffnen ließe.',
+    lock: 'Nur einzeln öffnen',
+    unlock: 'Wieder als Ganzes öffnen',
+    lockedWindow: (title: string) =>
+      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Öffne die Tabs einzeln oder wähle mehrere aus.`,
+    markFavorite: 'Als Favorit markieren',
+    unmarkFavorite: 'Favorit entfernen',
+    insertNote: 'Notiz einfügen',
+    insertSeparator: 'Trenner einfügen',
+    changeColor: 'Farbe ändern',
+    collapseAll: 'Alle zuklappen',
+    keepTabs: 'Tabs behalten',
+    expandAll: 'Alle aufklappen',
+    linkOpenWindows: 'Offene Fenster verknüpfen',
+    paste: 'Einfügen',
+    copied: 'Kopieren',
+    importReplacing: 'Import (ersetzt alles)',
+    importStep: 'Import',
+    addBackup: 'Backup hinzufügen',
+    moveToNewWindow: 'In neues Fenster verschieben',
+    groupTogether: 'Als Gruppe zusammenfassen',
+    mergeWindows: 'Fenster zusammenführen',
+    move: 'Verschieben',
+    tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
+    windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
+    everythingDeleted: 'Alles gelöscht',
+
+    noWindowMatches: 'Kein offenes Fenster passt zu einem gespeicherten.',
+    windowsLinked: (count: number) =>
+      `${count} ${count === 1 ? 'offenes Fenster' : 'offene Fenster'} mit gespeicherten verknüpft.`,
+    itemsPasted: (count: number) =>
+      count === 1 ? '1 Eintrag eingefügt.' : `${count} Einträge eingefügt.`,
+    backupSaved: (count: number) => `Backup gespeichert (${count} vorhanden).`,
+    backupGone: 'Dieses Backup gibt es nicht mehr.',
+    groupingRefused:
+      'Der Browser hat das Gruppieren abgelehnt (zum Beispiel bei angehefteten Tabs).',
+    omniboxDefault: 'In Tab-Bat suchen: gespeicherte und offene Tabs und Fenster',
+    omniboxOpen: 'offen',
+    omniboxSaved: 'gespeichert',
+    omniboxWindow: 'Fenster',
+    movingRefused:
+      'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
+    undone: (label: string) => `Rückgängig: ${label}`,
+    redone: (label: string) => `Wiederholt: ${label}`,
+    tabNotOpened: (title: string) =>
+      `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
+    windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
+    windowNotRemembered:
+      'Das Fenster wurde nicht geöffnet: Der Browser hat keinen Platz mehr, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert; versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
+    openedAsPlaceholders: (titles: string[]) =>
+      `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    notOpenedPrivately: (titles: string[]) =>
+      `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    syncedTabsNotOpened: (count: number) =>
+      count === 1
+        ? '1 Tab ist von einem anderen Gerät in ein hier offenes Fenster gekommen: mehr, als sich von selbst öffnet. Er ist im Fenster gespeichert; öffne ihn aus dem Baum.'
+        : `${count} Tabs sind von einem anderen Gerät in ein hier offenes Fenster gekommen: zu viele, um sie auf einmal zu öffnen. Sie sind im Fenster gespeichert; öffne sie aus dem Baum.`,
+    syncedCloseKept: (count: number) =>
+      count === 1
+        ? 'Ein anderes Gerät hat 1 Tab gelöscht, der hier offen ist: mehr, als sich von selbst schließt. Er bleibt offen; sobald du ihn schließt, ist er auch hier weg.'
+        : `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen; sobald du sie schließt, sind sie auch hier weg.`,
+    quoted: (title: string) => `„${title}“`,
+    windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
+    windowMirrored: (names: string) =>
+      `Dieses Fenster ist auch auf ${names} offen: Tabs, die aufgehen, zugehen oder verschoben werden, ziehen auf beiden mit.`,
+    mainList: 'Meine Liste',
+    listNoKey: 'Der Schlüssel dieser Liste liegt nicht auf diesem Gerät.',
+    listBadKey: 'Das ist kein Schlüssel (TBK-…). Bitte auf Tippfehler prüfen.',
+    listGone: 'Diese Liste gibt es nicht mehr.',
+    nextOnCloseStep: 'Tab für Tab',
+    nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
+    splitRefused:
+      'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',
+    nextTabDone: 'Alle Tabs dieses Fensters sind durch.',
+    privateEntriesLeft: (count: number) =>
+      count === 1
+        ? '1 Eintrag einer hier nicht geladenen privaten Liste ausgelassen'
+        : `${count} Einträge hier nicht geladener privater Listen ausgelassen`,
+    privateListsLocked: (count: number) =>
+      count === 1
+        ? '1 private Liste nicht importiert: Schlüssel fehlt'
+        : `${count} private Listen nicht importiert: Schlüssel fehlen`,
+    listNotInvite: 'Das ist kein Einladungscode (TBL-…).',
+    listJoinNoPlace:
+      'Zum Beitreten braucht es einen Speicherort (Ordner, WebDAV oder Tab-Bat-Server).',
+    listJoinRequest: (device: string, list: string) =>
+      `${device} möchte der privaten Liste „${list}“ beitreten. Bestätigen in den Einstellungen unter Listen.`,
+    listDeletionAsk: (list: string, by?: string) =>
+      `Die Liste „${list}“ wurde ${by ? `auf ${by}` : 'auf einem anderen Gerät'} gelöscht, du nutzt sie aber hier. Sie bleibt, bis du in den Einstellungen unter Listen entscheidest.`,
+    listDeletedElsewhere: (list: string, by?: string) =>
+      `Die Liste „${list}“ wurde ${by ? `auf ${by}` : 'auf einem anderen Gerät'} gelöscht und darum auch hier. Ein Backup von vorher liegt unter ⋯ → Automatische Backups.`,
+    list: 'Liste',
+    lastList: 'Die letzte Liste lässt sich nicht löschen.',
+    importedList: 'Importierte Liste',
+    foundAgain: 'Wiedergefunden',
+    downloadBackupFailed: (why: string) =>
+      `Das Backup in den Download-Ordner ist nicht fertig geworden (${why}). Dort wurde nichts gelöscht; es wird mit dem nächsten Backup wieder versucht.`,
+    tabsFilledIn: (count: number) =>
+      count === 1
+        ? 'bei 1 vorhandenen Tab Notiz oder Favoritenmarke ergänzt'
+        : `bei ${count} vorhandenen Tabs Notiz oder Favoritenmarke ergänzt`,
+    replaceLocked:
+      'Nichts ersetzt: Eine private Liste in der Datei ließ sich nicht öffnen (Schlüssel fehlt oder vertippt).',
+    replaceEmpty: 'Nichts ersetzt: Die Datei enthält keine Fenster.',
+    dbNewer:
+      'Deine Daten hat ein neueres Tab-Bat gespeichert. Diese Version kann sie nicht lesen; bitte Tab-Bat aktualisieren. Es wurde nichts geändert.',
+    dbFailed:
+      'Tab-Bat konnte seine Datenbank nicht öffnen. Es wurde nichts geändert; ein Neustart des Browsers hilft vielleicht.',
+    archiveShrunk: 'Archiv verkleinert',
+    archivedKeptSaved: (count: number) =>
+      count === 1
+        ? '1 archiviertes Fenster als gespeichertes Fenster übernommen: mehr, als das Archiv behält'
+        : `${count} archivierte Fenster als gespeicherte Fenster übernommen: mehr, als das Archiv behält`,
+    listPacksWaiting:
+      'Einige Änderungen anderer Geräte lassen sich noch nicht lesen (noch nicht ganz angekommen, beschädigt oder von einer neueren Version von Tab-Bat: dann hier aktualisieren). Tab-Bat versucht es mit jeder Runde wieder.',
+    saveFailed: (reason: string) =>
+      `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
+    saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
+    privateNotKept:
+      'Der Browser hat keinen Platz mehr, um sich die Einträge der privaten Fenster zu merken, bis er geschlossen wird. Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
+    saveLostBefore:
+      'Beim letzten Mal schlug das Speichern fehl, bis Tab-Bat beendet wurde: Die letzten Änderungen fehlen vielleicht. Prüf den Baum; frühere Stände liegen unter ⋯ → Automatische Backups.',
+    startNotMatched:
+      'Tab-Bat konnte beim Start die offenen Fenster nicht lesen: Sie stehen vorerst als gespeicherte Fenster da. Starte den Browser neu, um sie wieder zu verknüpfen.',
+    pageTextBlocked:
+      '„Auch im Text der Seiten suchen“ ist an, aber der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen: Es kommt kein neuer Seitentext dazu. Erlaube es wieder unter Einstellungen → Suche; was schon gelesen ist, bleibt.',
+    startFailed: (reason: string) =>
+      `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu; tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
+    backupFailed: (reason: string) =>
+      `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
+    backupFailedNothingDeleted: (reason: string) =>
+      `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
+    backupMissing: (count: number) =>
+      count === 1
+        ? 'eine private Liste konnte nicht hinein: Der Schlüssel dieser Liste ist nicht auf diesem Gerät'
+        : `${count} private Listen konnten nicht hinein: Die Schlüssel dieser Listen sind nicht auf diesem Gerät`,
+    backupMissingLists: (count: number) =>
+      `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups: ${count === 1 ? 'Der Schlüssel dieser Liste ist' : 'Die Schlüssel dieser Listen sind'} nicht auf diesem Gerät. Gib den Schlüssel unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass die Liste dort; bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
+    backupNothing: 'Nichts zu sichern: Der Baum ist leer.',
+    passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
+    treeHealed: (count: number) =>
+      `Der Baum war beschädigt: ${count === 1 ? '1 Eintrag war nicht erreichbar und ist' : `${count} Einträge waren nicht erreichbar und sind`} wieder da (manches im Fenster „Wiedergefunden“).`,
+    allDeleted:
+      'Alle Fenster und Tabs gelöscht. Der Stand davor liegt unter „Automatische Backups“; Rückgängig holt ihn auch zurück.',
+    noNewWindows: 'Keine neuen Fenster',
+    windowsAdded: (windows: number, tabs: number) =>
+      `${windows} Fenster mit ${tabs} ${tabs === 1 ? 'Tab' : 'Tabs'} hinzugefügt`,
+    ofThemLinked: (count: number) =>
+      `davon ${count} mit ${count === 1 ? 'einem offenen Fenster' : 'offenen Fenstern'} verknüpft`,
+    alreadyPresent: (count: number) =>
+      `${count} ${count === 1 ? 'Fenster war' : 'Fenster waren'} schon vorhanden und ${count === 1 ? 'wurde' : 'wurden'} nur ergänzt`,
+    twinsDiffer: (count: number) =>
+      count === 1
+        ? 'davon hat 1 in der Datei einen anderen Namen oder Aufbau: so belassen, wie es hier ist'
+        : `davon haben ${count} in der Datei einen anderen Namen oder Aufbau: so belassen, wie sie hier sind`,
+    entriesRepaired: (count: number) =>
+      count === 1
+        ? '1 Eintrag der Datei war beschädigt und wurde repariert oder ausgelassen'
+        : `${count} Einträge der Datei waren beschädigt und wurden repariert oder ausgelassen`,
+    replaceFailed: (reason: string) =>
+      `Nichts ersetzt (${reason}): Alles ist wie vorher. Das Backup von vorher liegt unter ⋯ → Automatische Backups.`,
+
+    notJson:
+      'Die Datei ist kein gültiges JSON. Wähle einen Export von Tab-Bat oder Tabs Outliner, ein Backup oder eine Lesezeichen-Datei.',
+    notAnExport: 'Die Datei ist weder ein Tab-Bat- noch ein Tabs-Outliner-Export.',
+    newerVersion:
+      'Die Datei stammt aus einer neueren Tab-Bat-Version. Aktualisiere Tab-Bat und importiere sie dann noch einmal.',
+    oldBackup:
+      'Dieses Backup stammt von einem Tab-Bat älter als 0.48.12 und kann nicht mehr gelesen werden. Mach mit der aktuellen Version ein neues Backup.',
+    damaged:
+      'Die Datei ist beschädigt. Versuch eine andere, etwa ein automatisches Backup (Menü ⋯).',
+    fileTooLarge: (megabytes: number) =>
+      `Die Datei ist zu groß (mehr als ${megabytes} MB) für ein Backup, einen Export oder Einstellungen. Prüfe, ob du die richtige Datei gewählt hast.`,
+  },
+});

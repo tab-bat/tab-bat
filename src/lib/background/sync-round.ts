@@ -1,0 +1,301 @@
+/**
+ * One round of the sync, out of the sync engine so that it runs in a test:
+ * the places are opened, each gets a backup a day, the lists are brought together with them,
+ * and the status says how it went. The engine around it keeps the timing, the alarms and the
+ * live connection to the server.
+ */
+import { errorForLog } from '../diagnostics';
+import type { BackupData } from '../backup';
+import { t } from '../i18n';
+import { FileLog } from '../lists/event-log';
+import { placeIdOf, type PlaceId } from '../lists/replica';
+import {
+  syncTargets,
+  type PlaceStatus,
+  type SyncSettings,
+  type SyncStatus,
+  type SyncTarget,
+} from '../settings';
+import { parseKeyCheck } from '../sync/connect';
+import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
+import { within, type SyncStore } from '../sync/store';
+import type { ListPlace, ListSync } from './list-sync';
+import type { RemoteTree } from './sync-engine';
+
+/** A backup a day into every place. */
+export const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
+/** How many backups of a device a place keeps. */
+export const BACKUPS_KEPT = 14;
+
+/** The key check kept on this device (0.28.1). */
+export interface KeyChecks {
+  load(): Promise<string | undefined>;
+  save(text: string): Promise<void>;
+}
+
+/** Whether the key here still fits the key check in a target. */
+export async function keyStillFits(
+  store: SyncStore,
+  folder: string,
+  key: CryptoKey,
+  checks: KeyChecks,
+): Promise<boolean> {
+  const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
+  if (!text || text === (await checks.load())) return true;
+  const check = parseKeyCheck(text);
+  const fits = check !== undefined && (await keyMatches(key, check));
+  // Set up before 0.28.1, the check was not kept here yet.
+  if (fits) await checks.save(text);
+  return fits;
+}
+
+/** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */
+export async function uploadBackup(
+  dav: SyncStore,
+  dir: string,
+  backup: BackupData,
+  machine: MachineInfo,
+  key: CryptoKey | undefined,
+): Promise<void> {
+  await dav.makeFolders(dir);
+  const name = new Date(backup.createdAt).toISOString().replace(/[:.]/g, '-');
+  await dav.put(
+    `${dir}/${name}.json`,
+    await encodeEnvelope(backup, { kind: 'backup', machine, key }),
+  );
+  const old = (await dav.list(dir))
+    .filter((entry) => !entry.folder && entry.name.endsWith('.json'))
+    .map((entry) => entry.name)
+    .sort()
+    .slice(0, -BACKUPS_KEPT);
+  for (const name of old) await dav.delete(`${dir}/${name}`);
+}
+
+export interface RoundDeps {
+  /** The Tab-Bat server as a place, when one is connected; throws when not reachable. */
+  serverPlace(): Promise<ListPlace | undefined>;
+  /** The live connection follows the server place. */
+  live?(server: ListPlace | undefined): void;
+  /** The sync key on this device. */
+  loadKey(): Promise<CryptoKey | undefined>;
+  checks: KeyChecks;
+  /** A target as set in the settings, or why it cannot be used right now. */
+  openStore(
+    settings: SyncSettings,
+    target: SyncTarget,
+  ): Promise<{ store: SyncStore; folder: string } | { error: string }>;
+  /** This device as the others see it. */
+  machine(settings: SyncSettings): Promise<OwnMachine>;
+  status(): Promise<SyncStatus>;
+  setStatus(change: Partial<SyncStatus>): Promise<void>;
+  /** A backup of everything, private lists sealed. */
+  backup(): Promise<BackupData>;
+  /** Requests to join in a target: a notice once each. */
+  noticeJoinRequests(store: SyncStore, folder: string): Promise<void>;
+  /** The settings that go along; `device`: this device's name, written with what changed here. */
+  syncSettings(
+    store: SyncStore,
+    path: string,
+    key: CryptoKey | undefined,
+    device: string,
+  ): Promise<void>;
+  lists: ListSync;
+  /** The read-only lists as this round read them, for the views. */
+  onRemotes(remotes: RemoteTree[]): void;
+  log(kind: string, data?: Record<string, unknown>): void;
+  now(): number;
+}
+
+/** How a round ended: done, nothing to do, or sync is off (no place at all). */
+export type RoundResult = 'done' | 'skipped' | 'off';
+
+/**
+ * One round. `quick` (live with the server) leaves the other places for the next full
+ * one. `progress.stage` says where it is, so that a problem says which step and place it
+ * was (0.37.1).
+ */
+export async function syncRound(
+  deps: RoundDeps,
+  settings: SyncSettings,
+  quick = false,
+  progress: { stage: string } = { stage: '' },
+): Promise<RoundResult> {
+  const { lists, log } = deps;
+  const targets = quick ? [] : syncTargets(settings);
+  progress.stage = 'server';
+  // Not reachable: the other places go on without it.
+  const serverError: { message?: string } = {};
+  const server = await deps.serverPlace().catch((error: unknown) => {
+    serverError.message = error instanceof Error ? error.message : String(error);
+    return undefined;
+  });
+  deps.live?.(server);
+  // Quick, but no server (any more): nothing to do until the next full round.
+  if (quick && !server) return 'skipped';
+  // Only the server, and it cannot be used now: said, and nothing else to do.
+  if (targets.length === 0 && !server && serverError.message) {
+    await deps.setStatus({ error: serverError.message, errors: { server: serverError.message } });
+    return 'skipped';
+  }
+  // Switched off: the other computers are no longer shown.
+  if (targets.length === 0 && !server) return 'off';
+  const key = settings.encryption === 'none' ? undefined : await deps.loadKey();
+  if (settings.encryption !== 'none' && !key) {
+    await deps.setStatus({ error: 'no-key', errors: {} });
+    return 'skipped';
+  }
+  const errors: Partial<Record<SyncTarget | 'server' | 'lists', string>> = {};
+  if (serverError.message) errors.server = serverError.message;
+  const stores: { target: SyncTarget; store: SyncStore; folder: string }[] = [];
+  for (const target of targets) {
+    progress.stage = `open ${target}`;
+    // A place that cannot be reached stops only itself, not the others (0.37.1).
+    const opened = await deps.openStore(settings, target).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+      kind: errorForLog(error),
+    }));
+    if ('error' in opened) {
+      errors[target] = opened.error;
+      // A reason this code gave (`no-folder`) or the kind of an error, never its text.
+      log('sync-place-error', { target, message: 'kind' in opened ? opened.kind : opened.error });
+    } else stores.push({ target, ...opened });
+  }
+
+  progress.stage = 'device';
+  const machine = await deps.machine(settings);
+  const id = machine.id;
+
+  // The lists, and a backup a day into every place.
+  const current = await deps.status();
+  const writtenAt = deps.now();
+  // A backup a day into every place, the server too (0.37.4); made once, when one is due.
+  const placeStatus: Partial<Record<SyncTarget | 'server', PlaceStatus>> = {
+    ...(current.places ?? {}),
+  };
+  const backupDue = (place: SyncTarget | 'server') => {
+    // Before 0.37.4 there was one time for all file places.
+    const last =
+      placeStatus[place]?.lastBackup ?? (place === 'server' ? undefined : current.lastBackup);
+    return !last || writtenAt - last >= BACKUP_EVERY_MS;
+  };
+  progress.stage = 'backup';
+  let made: BackupData | undefined;
+  const backupNow = async () => (made ??= await deps.backup());
+  let backedUp = false;
+  const places: ListPlace[] = [];
+  /**
+   * One step of a place besides the lists (its backup, the join requests, the settings): one
+   * that fails is said and logged, and the place still takes part in the list sync. A backup
+   * too large for the place would otherwise keep the lists from it in every round, and on a
+   * full server the tidying up that frees space would never run.
+   */
+  const aside = async (
+    place: SyncTarget | 'server',
+    step: string,
+    work: () => Promise<void>,
+  ): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      errors[place] ??= message;
+      log('sync-step-error', { place, step, message });
+    }
+  };
+  for (const { target, store, folder } of stores) {
+    progress.stage = target;
+    try {
+      // The key was changed elsewhere: nothing more with the old one. Not known (the check
+      // cannot be read): the place is left out of this round.
+      if (key && !(await keyStillFits(store, folder, key, deps.checks))) {
+        errors[target] = 'key-changed';
+        continue;
+      }
+    } catch (error) {
+      errors[target] = error instanceof Error ? error.message : String(error);
+      continue;
+    }
+    if (backupDue(target)) {
+      progress.stage = `backup ${target}`;
+      await aside(target, 'backup', async () => {
+        // Backups of each device in a folder of their own (0.35.2; before in `<device>/backups`).
+        await uploadBackup(store, `${folder}/backups/${id}`, await backupNow(), machine, key);
+        placeStatus[target] = { ...placeStatus[target], lastBackup: writtenAt };
+        backedUp = true;
+      });
+    }
+    progress.stage = target;
+    await aside(target, 'joins', () => deps.noticeJoinRequests(store, folder));
+    await aside(target, 'settings', () =>
+      deps.syncSettings(store, `${folder}/settings.json`, key, machine.name),
+    );
+    const inside = within(store, folder);
+    places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
+  }
+  if (server) {
+    let fits = false;
+    try {
+      fits = !key || (await keyStillFits(server.store, '', key, deps.checks));
+      if (!fits) errors.server = 'key-changed';
+    } catch (error) {
+      errors.server = error instanceof Error ? error.message : String(error);
+    }
+    if (fits) {
+      if (backupDue('server')) {
+        progress.stage = 'backup server';
+        await aside('server', 'backup', async () => {
+          await uploadBackup(server.store, `backups/${id}`, await backupNow(), machine, key);
+          placeStatus.server = { ...placeStatus.server, lastBackup: writtenAt };
+          backedUp = true;
+        });
+      }
+      places.push(server);
+    }
+  }
+  let read = false;
+  progress.stage = 'lists';
+  try {
+    // Every place set up, also one left out of this round (quick, or not reachable): what
+    // it lacks is kept for it.
+    // The server counts when it is on and allowed: there, or not reachable right now.
+    const configured: PlaceId[] = [
+      ...syncTargets(settings),
+      ...(server || serverError.message !== undefined ? (['server'] as const) : []),
+    ].map(placeIdOf);
+    await lists.round(places, key, machine, configured);
+    read = places.length > 0;
+    // Packs that wait (a gap, one that does not open): said, not hidden.
+    if (lists.waiting().length > 0) errors.lists = t.background.listPacksWaiting;
+    // A list that failed: said; the others went on.
+    const [failed] = lists.listErrors().values();
+    if (failed !== undefined) errors.lists ??= failed;
+    // A place that failed: said with its name; the others went on.
+    for (const [placeId, message] of lists.placeErrors()) {
+      const target = placeId as SyncTarget | 'server';
+      errors[target] ??= message;
+    }
+    // "Synced now" only for the places the lists' round got through with: one that failed
+    // in it keeps the time of its last good round next to its error.
+    const syncedAt = deps.now();
+    for (const place of places) {
+      if (lists.placeErrors().has(place.id)) continue;
+      const placeId = place.id as SyncTarget | 'server';
+      placeStatus[placeId] = { ...placeStatus[placeId], lastSync: syncedAt };
+    }
+  } catch (error) {
+    errors.lists = error instanceof Error ? error.message : String(error);
+    log('lists-error', { message: errorForLog(error) });
+  }
+  progress.stage = 'status';
+  deps.onRemotes(lists.passive());
+  const firstError = Object.values(errors)[0];
+  await deps.setStatus({
+    ...(read ? { lastUpload: writtenAt } : {}),
+    ...(backedUp ? { lastBackup: writtenAt } : {}),
+    ...(read ? { lastFetch: deps.now() } : {}),
+    error: firstError,
+    errors,
+    places: placeStatus,
+  });
+  return 'done';
+}

@@ -1,0 +1,123 @@
+/**
+ * The import dialog given a storage location's daily backup: the background opens it (here
+ * the real function behind a fake message), the key is asked for when this device has none
+ * that fits, and the windows then show for choosing as with any backup.
+ */
+import { render, screen, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { createBackup } from '@/lib/backup';
+import { uploadBackup } from '@/lib/background/sync-round';
+import { MemoryStore } from '@/lib/lists/event-log';
+import type { FromViewMessage, SettingsAnswer } from '@/lib/messages';
+import { openBackupEnvelope, type OpenedEnvelope } from '@/lib/sync/backup-envelope';
+import { codeFromBytes, exportRaw, generateKey } from '@/lib/sync/format';
+import { deviceId, TestTree } from '@/lib/tree/test-tree';
+import { asking } from '@/lib/ui/ask.svelte';
+import { connectedView } from '@/test/view';
+import ImportDialog from './ImportDialog.svelte';
+
+/** The file a storage location holds for a device and day, sealed with `key` if given. */
+async function dailyBackup(key?: CryptoKey): Promise<File> {
+  const tree = new TestTree();
+  tree.window('w', { name: 'Work' });
+  tree.tab('a', 'w', { url: 'https://a.example/', title: 'A' });
+  const store = new MemoryStore();
+  const machine = { id: deviceId('dev-a'), name: 'Laptop', browser: 'Chrome', app: '1' };
+  await uploadBackup(
+    store,
+    'backups/dev-a',
+    createBackup([...tree.nodes.values()], 1),
+    machine,
+    key,
+  );
+  const [text] = [...store.files.values()];
+  return new File([text!], '1970-01-01T00-00-00-001Z.json');
+}
+
+/** The dialog, with a background that opens envelopes with `stored` as the key here. */
+function shown(stored?: CryptoKey) {
+  const { client, sent } = connectedView(new TestTree().nodes);
+  const asked: { type: string; code?: string }[] = [];
+  vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(((message: {
+    type: string;
+    text: string;
+    code?: string;
+  }) => {
+    asked.push({ type: message.type, ...(message.code ? { code: message.code } : {}) });
+    return openBackupEnvelope(message.text, message.code, () => Promise.resolve(stored)).then(
+      (value): SettingsAnswer<OpenedEnvelope> => ({ ok: true, value }),
+      (error: Error): SettingsAnswer<OpenedEnvelope> => ({ ok: false, error: error.message }),
+    );
+  }) as unknown as typeof browser.runtime.sendMessage);
+  const { component } = render(ImportDialog, { client });
+  return { client, sent, asked, open: (file: File) => component.open(file) };
+}
+
+const imports = (sent: FromViewMessage[]) => sent.filter((m) => m.type === 'import');
+
+describe('importing the daily backup of a storage location', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    asking.current = undefined;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('opened with the key on this device: its windows show for choosing', async () => {
+    const { key } = await generateKey();
+    const { client, asked, open } = shown(key);
+    await open(await dailyBackup(key));
+    expect(asked).toEqual([{ type: 'import-envelope' }]);
+    expect(asking.current).toBeUndefined();
+    expect(client.notice).toBeUndefined();
+    expect(await screen.findByText('Work')).toBeTruthy();
+  });
+
+  it('no key here: asked for; a wrong one is asked again, the right one opens it', async () => {
+    const { key } = await generateKey();
+    const other = codeFromBytes((await exportRaw((await generateKey()).key))!);
+    const code = codeFromBytes((await exportRaw(key))!);
+    const { asked, open } = shown();
+    const opening = open(await dailyBackup(key));
+    await waitFor(() => expect(asking.current).toBeDefined());
+    expect(asking.current!.text).toContain('this device has no key');
+    asking.current!.answer(other);
+    await waitFor(() => expect(asking.current?.text).toContain('does not open this backup'));
+    asking.current!.answer(` ${code} `);
+    await opening;
+    expect(asked).toEqual([
+      { type: 'import-envelope' },
+      { type: 'import-envelope', code: other },
+      { type: 'import-envelope', code },
+    ]);
+    expect(await screen.findByText('Work')).toBeTruthy();
+  });
+
+  it('another key here: said; giving up opens nothing and sends nothing', async () => {
+    const { key } = await generateKey();
+    const { client, sent, open } = shown((await generateKey()).key);
+    const opening = open(await dailyBackup(key));
+    await waitFor(() => expect(asking.current).toBeDefined());
+    expect(asking.current!.text).toContain('another key than the one on this device');
+    asking.current!.answer(undefined);
+    await opening;
+    expect(screen.queryByText('Work')).toBeNull();
+    expect(client.notice).toBeUndefined();
+    expect(imports(sent)).toEqual([]);
+  });
+
+  it('a damaged file from a storage location: a notice that says so, no dialog', async () => {
+    const { client, open } = shown();
+    await open(new File(['{"format":"tab-bat-sync","version":2,"data":7}'], 'x.json'));
+    expect(client.notice).toContain('damaged');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('no answer from the background: said, nothing opened', async () => {
+    const { client, open } = shown();
+    vi.mocked(browser.runtime.sendMessage).mockRejectedValue(new Error('gone'));
+    await open(await dailyBackup());
+    expect(client.notice).toBe('Tab-Bat did not answer. Try again.');
+  });
+});

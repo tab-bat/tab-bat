@@ -1,0 +1,75 @@
+# 0009. Sync engine
+
+How lists travel between devices: the event log, packs and read cursors, the merge, the bounds a round keeps, and how shared state is changed.
+
+## Context
+
+Several devices change the same list, often offline, through storage locations that only store files. Overwriting a shared file loses changes. Storage locations are unreliable: half-written files, login pages answered with status 200, out-of-order delivery by cloud sync programs, formats from newer versions, a service worker that dies mid-round. Events come from other devices and from places someone else may be able to write to. And a round awaits the network, while the user and other steps keep changing the same state.
+
+## Decisions
+
+### Event log and merge
+
+- A change is an event. Each device appends packs of events only to its own log (`lists/<list>/events/<device>/<n>`) and reads the others'. Nothing of another device is overwritten.
+- Times are hybrid logical clocks (wall time, counter, device), comparable as text. Each field of a node is last-writer-wins; a node's place (parent and the sibling it follows) is too. Deleting leaves a tombstone; a later change brings the node back. Cycles and missing parents land on the top level, the same on every device.
+- Only shared fields travel (`SHARED_FIELDS`): names, titles, addresses, notes, favourites, colours, archive marks. Open state, window positions, collapsed state, the active tab, sound and split view are device-only. A new node field must be classified: shared (and backed up), backed up only, or device-only.
+- A round first puts the changes made here into the state, as events stamped when the round takes them, then applies the shared state; the newest time wins field by field. A record that knows nothing yet keeps the old order. So when the same field is changed on two devices between two rounds, the change taken into a round last wins.
+- An entry deleted elsewhere and not changed here goes here too; if it is open, it is closed in the browser, and the delete is not sent back. What is below it and not deleted elsewhere itself (new here, moved in, changed here, or still present elsewhere) is lifted out first: what is open here moves up next to the deleted entry in its window, or, when the deleted entry is the open window itself, is closed and kept, saved, in a window "Found again"; the rest goes to its place in the shared tree, else into "Found again".
+- Nodes of unknown types from newer versions are kept and passed on, not shown and never sent as deleted.
+- The merge is pure and tested with randomized runs of several simulated devices: all end with the same tree, and nothing is lost.
+
+### Packs and numbers
+
+- Pack numbers are given out once. The record is saved before sending (the pack waits in it) and again after; appending never overwrites an existing pack, also not on the server.
+- A number already there with other content is refused: the server answers 409 `{error: 'taken', seq, last}` and stores nothing of that request; a folder or WebDAV reports `PackTaken` for a whole pack file with other content. The same content again is a pack sent twice and harmless; a file cut off is written again.
+- On "taken" the device moves past the last number there, reads that place again from the start (its own numbers up to there like another device's, `ownBefore`) and sends its whole state again under new numbers. Packs are not renumbered: the number is sealed into them ([0007](0007-storage-and-keys.md)). `ownBefore` is cleared only once every place read has read this device's numbers up to it.
+- A pack is dropped from the record only when every configured storage location has it; a location that missed packs gets the full state.
+
+### Reading: no pack is passed over
+
+- Every device's packs are read from number 1 on, also for a device this reader has never read. The read cursor moves only over packs read whole and without a gap.
+- A gap, a pack that does not open, or a pack with events left out waits: it is tried again every round until it is read or a snapshot covers it, and the status says "cannot be read yet". When a snapshot fills a gap, the packs held behind it are taken in the same round, and the server position never runs past a pack that still waits.
+- Of a pack, the events that fit the checks are taken in; the pack counts as read only when none was left out. A snapshot with events left out fills no gap and is no start for a new device; what fits of it is taken in.
+- Packs that wait longer than two days (`WAIT_AT_MOST_MS`, twice the snapshot interval) no longer hold back the ones after them: those are taken in each round, but the cursor stays at the hole and no snapshot claims it. A removed device's packs are handled this way at once ([0010](0010-devices-snapshots.md)).
+- This device's own packs count as known only if this record wrote them. A record made anew while its device already wrote to the list sets `ownBefore`: numbers from before it are read like another device's.
+- Anything that jumps over numbers (a place emptied, a new key, tidying up) writes a covering snapshot in the same round.
+
+### Errors and storage locations
+
+- Errors are handled per storage location: a failing location drops out of the round, the others go on, and the error is shown at that location. Requests time out after 30 seconds (`REQUEST_TIMEOUT_MS`). Any new transport must refuse to overwrite a pack, have a timeout and report errors per location.
+- Device notes and waiting packs are kept per storage location; a round replaces only what it actually read. State is saved around every network step, not only at the end of a round.
+
+### Bounds of a round
+
+- A stamp more than one day ahead of the local clock neither moves the clock nor enters the state. Such events are held, at most `MAX_HELD_AHEAD` (1000) per list, until their time comes, and travel on in snapshots.
+- Names from outside are looked up only among an object's own properties; names every object inherits are never fields or kinds.
+- One list's failure in a round stops only that list; it is reported in the status and tried again in the next round.
+- Sync never moves an entry between lists: an id the tree has in another list is left out, with what is below it, and nothing of it is sent.
+- For the sync, a list's status is the tree's: a list wanted active but still parked counts as not loaded and is neither read nor written.
+- Further checks on what comes in: [0006](0006-data-from-outside.md).
+
+### Shared state changes by edits
+
+- State that several steps change has no setter. It changes only through an edit function that gets the value as it is when the edit runs: `editLists` and `editStatus` (`ListSettings` in the lists controller), `edit(listId, change)` of the record store, `editValue(item, change)` for a stored value. This covers the lists, their status, a list's sync record, the join requests, the removed devices, the settings' times (`settingsTimes`), the marks of key changes (`listsRekeyed`), the deletion questions, the folded lists as the background changes them, and the switch of the retired browser sync. Lint refuses `.setValue` on them (`SHARED_SET_VALUE`), in the background and on pages.
+- A change function is pure and quick: it may run on two copies (memory and storage) and does not await. Edits of one value run one after the other; a change that gives the value back unchanged writes nothing.
+- The lists controller applies an edit to the lists in memory at once, before any await, and the same change to what is stored. What follows a change (private windows closed, a smaller archive) is worked out from the lists right before and right after that edit.
+- A page does not write shared state from its copy: the settings page asks the background to change a list's status (`lists-status`). The background changes it as it is there and gives new windows another list when theirs stops being active.
+- A list's record is forgotten in one step for every copy (`forget`). A round stores its record only while it is still the one held for the list.
+- A mark that says "still to do" is written before the change it stands for (a mark that says "done" after it): the mark of a key change comes before the new key is saved. A mark without its change only does the work once more. Such a mark is taken away only for the state the work started from: a round notes the key-change counts when it reads the marks (`rekeyedForRound`), and `rekeyDone` leaves the mark when the list's key changed since.
+- An incoming setting is stored value first, time last, and only if its time is still later than the time here, read after every stamp that waits to be written. Setting back to the defaults writes all chosen settings in one step.
+- A list's record is written only when it changed: the record store (`keptRecords`) leaves an edit unwritten when the record is the object last stored and unchanged since, told by the `Map`s of `state` and `known` and a count of changes made to them in place (`changedInPlace`), the pack objects, and the JSON text of the rest. Code that changes `state` or `known` in place must call `changedInPlace`; every unit test checks each edit left unwritten against the stored record (`src/test/setup.ts`). The order of the writes stays (sealed pack stored before it goes out, `sent` after).
+
+## Rejected alternatives
+
+- One shared file per list: lost updates.
+- Move algorithms and fractional indexing from the literature, conflict copies for notes, or an edit time per field in the tree: more than the merge needs; field-level last-writer-wins is enough.
+- Shared state first in a round: an unsent local change silently loses to an older one from elsewhere.
+- Closing everything inside a window deleted elsewhere: loses what is new or changed here.
+- Skipping what cannot be read, or accepting a gap after a while (moving the cursor past it): the missing pack is lost once it arrives, and snapshots pass the hole on.
+- Taking packs after a gap in at once: the tree would show half-applied changes during the usual short waits of folder sync programs.
+- Keeping events that fail the checks in the state to pass them on: they come from outside and failed the checks that keep the state safe.
+- Writing over a taken pack number, or renumbering waiting packs: loses the other pack's events, or the packs no longer open.
+- Taking any stamp and trusting device clocks, or dropping events stamped too far ahead: one wrong clock holds back all devices, or a device a little ahead loses its changes.
+- Reading again before each write instead of edits, or a lock around a whole round: has to be remembered at every new path, or the user's actions wait for the network.
+- A counter or time stored inside each mark: changes a stored format other versions read, for a case that only exists while one background runs.
+- Comparing or hashing the whole record to skip a write: as costly as writing it. Writing it once at the end of a list's turn: the store before sending is what makes a stop between sealing and sending lose nothing.

@@ -1,0 +1,15 @@
+{
+  "extName": { "message": "Tab-Bat" },
+  "extDescription": { "message": "Manage windows and tabs as a tree" },
+  "actionTitle": { "message": "Open Tab-Bat" },
+  "quickListCommand": { "message": "Open quick list" },
+  "openTreeCommand": { "message": "Open Tab-Bat" },
+  "sidePanelCommand": { "message": "Tab-Bat in the side panel or sidebar" },
+  "saveCloseAllCommand": { "message": "Close all windows and keep them" },
+  "saveCloseWindowCommand": { "message": "Close window and keep it" },
+  "saveCloseTabCommand": { "message": "Close tab and keep it" },
+  "closePrivateCommand": { "message": "Close private windows" },
+  "adoptPrivateCommand": { "message": "Keep private windows in a list" },
+  "newTabOtherCommand": { "message": "New tab, alternative behavior" },
+  "saveCloseQuitCommand": { "message": "Close all windows, keep them and quit" }
+}

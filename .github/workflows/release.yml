@@ -1,0 +1,93 @@
+# A pushed tag v* becomes a GitHub release: the checks, the three packages, and the
+# changelog section of that version as notes. It uploads to no store; the maintainer does that
+# by hand (docs/RELEASING.md, "Tag and GitHub release"). The CI workflow runs on the same tag
+# too, with the browser tests and every system: look at it before an upload.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# Read only, except for the one job that creates the release.
+permissions:
+  contents: read
+
+# One release per tag at a time; a second push of the same tag waits instead of racing.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+# Actions are pinned by commit as in ci.yml; the comment names the version.
+
+jobs:
+  build:
+    name: Checks and packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The whole history: check:pitfalls reads it.
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      # First, so that a wrong tag fails at once: the tag is v<version of package.json>, and
+      # CHANGELOG.md has a section for that version.
+      - name: Tag matches package.json and the changelog
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > /dev/null
+      - run: npm ci
+      # The server's packages too: the type check covers its files.
+      - run: npm ci
+        working-directory: server
+      - run: npm run coverage
+      - run: npx tsc --noEmit -p .
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run knip
+      - run: npm run check:pitfalls
+      # Builds both packages and the sources zip, and checks them: licence files in each
+      # package, only files from git in the sources zip.
+      - run: npm run zip
+      # Written after format:check, into the folder of the packages, so that it is not checked
+      # as a file of the repository.
+      - name: Release notes
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > .output/release-notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.ref_name }}
+          path: |
+            .output/*.zip
+            .output/release-notes.md
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    # Creating a release and attaching files needs write access to the repository's contents.
+    # Nothing from npm runs in this job.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.ref_name }}
+          path: dist
+      # Versions before 1.0.0 are marked as pre-releases.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          test "$(ls dist/*.zip | wc -l)" -eq 3
+          prerelease=""
+          case "$TAG" in v0.*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" dist/*.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Tab-Bat ${TAG#v}" \
+            --notes-file dist/release-notes.md \
+            $prerelease

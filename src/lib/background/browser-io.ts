@@ -1,0 +1,116 @@
+/**
+ * Reading the browser's windows for the tree, and small helpers around the browser's calls
+ * (out of the tracker).
+ */
+import { browser, type Browser } from 'wxt/browser';
+import { isFirefox } from '../platform';
+import { isNewTabPage } from '../tree/new-tab';
+import { openableUrl } from '../tree/openable';
+import type { BrowserGroup, BrowserWindow } from '../tree/sync';
+import type { SectionColor } from '../tree/types';
+import { getTreeWindowId } from '../tree-window';
+import { toBrowserWindow } from './browser-read';
+import type { WindowReader } from './context';
+
+// Plain strings instead of the WindowType enum, which Firefox does not provide at runtime.
+const TRACKED_WINDOW_TYPES = ['normal', 'popup'] as Browser.windows.WindowType[];
+
+/** All tracked windows with their tabs (not the tree window). */
+export async function readAllWindows(): Promise<BrowserWindow[]> {
+  const treeWindowId = await getTreeWindowId();
+  const windows = await browser.windows.getAll({
+    populate: true,
+    windowTypes: TRACKED_WINDOW_TYPES,
+  });
+  const groups = await readGroups();
+  return windows.flatMap((window) => {
+    // Private windows are in the tree, in the private list (never stored).
+    const converted = toBrowserWindow(window, groups);
+    return converted && converted.id !== treeWindowId ? [converted] : [];
+  });
+}
+
+/** The browser's tab groups, of one window or of all; undefined where there are none. */
+export async function readGroups(windowId?: number): Promise<BrowserGroup[] | undefined> {
+  if (!browser.tabGroups) return undefined;
+  try {
+    const groups = await browser.tabGroups.query(windowId === undefined ? {} : { windowId });
+    return groups.map((g) => ({
+      id: g.id,
+      windowId: g.windowId,
+      title: g.title || undefined,
+      color: g.color as SectionColor,
+      collapsed: g.collapsed,
+    }));
+  } catch {
+    // ignore: unknown groups: the tree keeps its links to them as they are (`reconcile`).
+    return undefined;
+  }
+}
+
+/** Reads one window with its tabs, or undefined if it is gone or not tracked. */
+export async function readWindow(windowId: number): Promise<BrowserWindow | undefined> {
+  if (windowId === (await getTreeWindowId())) return undefined;
+  try {
+    const window = await browser.windows.get(windowId, { populate: true });
+    if (!window.type || !TRACKED_WINDOW_TYPES.includes(window.type as Browser.windows.WindowType)) {
+      return undefined;
+    }
+    return toBrowserWindow(window, await readGroups(windowId));
+  } catch {
+    // ignore: gone (or not readable): the callers take it as a window no longer there.
+    return undefined;
+  }
+}
+
+/** Closing something that is already gone is not an error (`gone`, without its value). */
+export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
+  await gone(promise);
+}
+
+/**
+ * A call on a tab or window that may be gone meanwhile (closed by the user, or by the browser
+ * as it quits): what it gives, or undefined if the browser refuses it. Closing, moving or
+ * changing something that is already gone is not an error; nothing is to be done for it, and
+ * nothing is concluded from it. The one reason a failed browser call needs no comment.
+ */
+export async function gone<T>(promise: Promise<T>): Promise<T | undefined> {
+  try {
+    return await promise;
+  } catch {
+    // ignore: the tab or window is gone; there is nothing left to do for it.
+    return undefined;
+  }
+}
+
+/**
+ * Whether an address can open in a private window: web pages; local files only in
+ * Chrome (Firefox refuses them from extensions).
+ */
+export function canOpenPrivately(url: string, firefox = isFirefox): boolean {
+  if (/^https?:/i.test(url)) return true;
+  return /^file:/i.test(url) && !firefox;
+}
+
+/**
+ * How a saved tab opens: at its own address, as the placeholder page, or not at all (it
+ * stays saved). A private window never gets the placeholder page: it is a page of Tab-Bat,
+ * which a browser may refuse to load in a private window and open in a normal one instead,
+ * with the address and title of the private tab in it. So only what can open privately opens
+ * there.
+ */
+export function tabOpening(
+  url: string,
+  {
+    privateWindow,
+    ownOrigin,
+    firefox = isFirefox,
+  }: { privateWindow: boolean; ownOrigin: string; firefox?: boolean },
+): 'address' | 'placeholder' | 'stay-saved' {
+  if (isNewTabPage(url)) return 'address';
+  if (privateWindow) return canOpenPrivately(url, firefox) ? 'address' : 'stay-saved';
+  return openableUrl(url, ownOrigin) ? 'address' : 'placeholder';
+}
+
+/** The browser's windows as the tree sees them. */
+export const browserWindows: WindowReader = { window: readWindow, allWindows: readAllWindows };

@@ -1,0 +1,1090 @@
+/* global chrome -- code run in the extension pages and its worker */
+// Helpers for the tests in the real browser: the test Chrome from `.browsers/`,
+// headless, each run with fresh profiles and folders in the temp directory. Never the
+// everyday browser, never `local/`.
+//
+//   npm run test:browser                     builds, then runs tests/browser/*.test.mjs
+//   node --test tests/browser/undo.test.mjs  one flow, against the build in .output/
+//   TAB_BAT_BUILD=<folder> node --test …     against another build (an older version)
+//
+// Known findings that are still open run as `todo`: reported, but the run stays green.
+import puppeteer from 'puppeteer-core';
+import { spawn } from 'node:child_process';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+/** The build under test; `TAB_BAT_BUILD` points to another one (an older version, to compare). */
+export const BUILD = process.env.TAB_BAT_BUILD
+  ? resolve(process.env.TAB_BAT_BUILD)
+  : join(ROOT, '.output', 'chrome-mv3');
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The newest test Chrome in `.browsers/chrome` (from `npm run browsers:install`). */
+export function chromePath() {
+  const dir = join(ROOT, '.browsers', 'chrome');
+  if (!existsSync(dir)) throw new Error('No test Chrome: run `npm run browsers:install` first.');
+  const builds = readdirSync(dir)
+    .filter((name) => !name.startsWith('.'))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  for (const build of builds.reverse()) {
+    for (const exe of [
+      join(dir, build, 'chrome-win64', 'chrome.exe'),
+      join(dir, build, 'chrome-linux64', 'chrome'),
+      join(
+        dir,
+        build,
+        'chrome-mac-x64',
+        'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+      ),
+      join(
+        dir,
+        build,
+        'chrome-mac-arm64',
+        'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+      ),
+    ]) {
+      if (existsSync(exe)) return exe;
+    }
+  }
+  throw new Error('No test Chrome found in .browsers/chrome.');
+}
+
+const made = [];
+/** A fresh folder in the temp directory, removed at the end of the run. */
+export function tempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), `tab-bat-test-${prefix}-`));
+  made.push(dir);
+  return dir;
+}
+export function removeTempDirs() {
+  for (const dir of made.splice(0)) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // Chrome may still hold a file for a moment; the temp directory is cleaned anyway.
+    }
+  }
+}
+
+/**
+ * A copy of the built extension (so that a build during the run does not change it), with
+ * extra host and API permissions where a test needs access without the browser's question
+ * (the server on this computer, the page text of all pages with `scripting`). Copies of the
+ * same build at other paths get other ids: each is a device of its own.
+ */
+export function extensionCopy({ hosts = [], permissions = [] } = {}) {
+  if (!existsSync(join(BUILD, 'manifest.json')))
+    throw new Error('No build: run `npx wxt build -b chrome` first.');
+  const dir = join(tempDir('ext'), 'chrome-mv3');
+  cpSync(BUILD, dir, { recursive: true });
+  const file = join(dir, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  if (hosts.length > 0)
+    manifest.host_permissions = [...(manifest.host_permissions ?? []), ...hosts];
+  if (permissions.length > 0)
+    manifest.permissions = [...(manifest.permissions ?? []), ...permissions];
+  writeFileSync(file, JSON.stringify(manifest, null, 2));
+  return dir;
+}
+
+/**
+ * Web pages on this computer, so that no test needs the internet: every path is a page whose
+ * title is the path, with some text (for the page text search).
+ */
+export async function pageServer() {
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+    if (path === '/favicon.ico') {
+      response.writeHead(404).end();
+      return;
+    }
+    const name = path.slice(1) || 'start';
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end(
+      `<!doctype html><title>${name}</title><meta name="description" content="Description ${name}">` +
+        `<h1>Page ${name}</h1><p>Content of page ${name}, with some text to find.</p>`,
+    );
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    base,
+    url: (name) => `${base}/${name}`,
+    close: () => {
+      const closed = new Promise((r) => server.close(r));
+      server.closeAllConnections();
+      return closed;
+    },
+  };
+}
+
+/** A free port on this computer. */
+export async function freePort() {
+  const server = createServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  await new Promise((r) => server.close(r));
+  return port;
+}
+
+/**
+ * The Tab-Bat server from `server/`, on a free port, with a random token and its database
+ * in a temp folder.
+ */
+export async function tabBatServer() {
+  const port = await freePort();
+  const token = randomBytes(24).toString('base64url');
+  const data = join(tempDir('server'), 'tab-bat.sqlite');
+  const child = spawn(process.execPath, ['src/main.ts'], {
+    cwd: join(ROOT, 'server'),
+    env: { ...process.env, TAB_BAT_TOKEN: token, PORT: String(port), DATA: data },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (d) => (output += d));
+  child.stderr.on('data', (d) => (output += d));
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) {
+    const ok = await fetch(`${url}/v1/health`)
+      .then((r) => r.ok)
+      .catch(() => false);
+    if (ok) break;
+    if (child.exitCode !== null) throw new Error(`server does not start: ${output}`);
+    await sleep(100);
+  }
+  return {
+    url,
+    token,
+    data,
+    output: () => output,
+    stop: () =>
+      new Promise((r) => {
+        if (child.exitCode !== null) return r();
+        child.once('exit', r);
+        child.kill();
+        setTimeout(r, 3000).unref();
+      }),
+  };
+}
+
+/**
+ * A folder in the temp directory, reachable over WebDAV (the part Tab-Bat uses: GET, PUT,
+ * DELETE, MKCOL, MOVE, PROPFIND with depth 0 and 1). Two profiles against it are two
+ * computers sharing one folder, as with a local folder and a sync program, which Chrome's
+ * folder picker does not allow headless.
+ */
+export async function davFolder() {
+  const folder = tempDir('folder');
+  const state = { requests: 0, delay: 0 };
+  const fileOf = (pathname) => {
+    const parts = decodeURIComponent(pathname).split('/').filter(Boolean);
+    if (parts.some((p) => p === '..' || p.includes('\\'))) throw new Error('bad path');
+    return join(folder, ...parts);
+  };
+  const entry = (href, path) => {
+    const stat = statSync(path);
+    const dir = stat.isDirectory();
+    return (
+      `<d:response><d:href>${href}</d:href><d:propstat><d:prop>` +
+      `<d:resourcetype>${dir ? '<d:collection/>' : ''}</d:resourcetype>` +
+      `<d:getlastmodified>${stat.mtime.toUTCString()}</d:getlastmodified>` +
+      (dir ? '' : `<d:getetag>"${stat.mtimeMs}-${stat.size}"</d:getetag>`) +
+      `</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`
+    );
+  };
+  const server = createServer(async (request, response) => {
+    state.requests++;
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    if (state.delay) await sleep(state.delay);
+    const url = new URL(request.url, 'http://x');
+    let path;
+    try {
+      path = fileOf(url.pathname);
+    } catch {
+      return response.writeHead(400).end();
+    }
+    const exists = existsSync(path);
+    switch (request.method) {
+      case 'GET':
+        if (!exists || statSync(path).isDirectory()) return response.writeHead(404).end();
+        return response
+          .writeHead(200, { 'Content-Type': 'application/octet-stream' })
+          .end(readFileSync(path));
+      case 'PUT':
+        if (!existsSync(dirname(path))) return response.writeHead(409).end();
+        writeFileSync(path, Buffer.concat(chunks));
+        return response.writeHead(exists ? 204 : 201).end();
+      case 'DELETE':
+        if (!exists) return response.writeHead(404).end();
+        rmSync(path, { recursive: true, force: true });
+        return response.writeHead(204).end();
+      case 'MKCOL':
+        if (exists) return response.writeHead(405).end();
+        if (!existsSync(dirname(path))) return response.writeHead(409).end();
+        mkdirSync(path);
+        return response.writeHead(201).end();
+      case 'MOVE': {
+        const to = fileOf(new URL(request.headers.destination).pathname);
+        if (!exists) return response.writeHead(404).end();
+        if (existsSync(to) && request.headers.overwrite === 'F')
+          return response.writeHead(412).end();
+        renameSync(path, to);
+        return response.writeHead(201).end();
+      }
+      case 'PROPFIND': {
+        if (!exists) return response.writeHead(404).end();
+        const base =
+          url.pathname.endsWith('/') || !statSync(path).isDirectory()
+            ? url.pathname
+            : `${url.pathname}/`;
+        let body = entry(base, path);
+        if (request.headers.depth === '1' && statSync(path).isDirectory()) {
+          for (const name of readdirSync(path))
+            body += entry(`${base}${encodeURIComponent(name)}`, join(path, name));
+        }
+        response.writeHead(207, { 'Content-Type': 'application/xml; charset=utf-8' });
+        return response.end(
+          `<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">${body}</d:multistatus>`,
+        );
+      }
+      default:
+        return response.writeHead(405).end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${server.address().port}/`,
+    folder,
+    state,
+    close: () => {
+      const closed = new Promise((r) => server.close(r));
+      server.closeAllConnections();
+      return closed;
+    },
+  };
+}
+
+/**
+ * A slow line to a server: forwards everything (WebSocket too), each HTTP request after
+ * `delay` milliseconds. Makes a sync round last long enough to act in the middle of it.
+ */
+export async function slowProxy(target) {
+  const to = new URL(target);
+  const state = { delay: 0, requests: 0 };
+  const sockets = new Set();
+  const server = createServer((request, response) => {
+    state.requests++;
+    setTimeout(() => {
+      const forward = httpRequest(
+        {
+          host: to.hostname,
+          port: to.port,
+          path: request.url,
+          method: request.method,
+          headers: request.headers,
+        },
+        (answer) => {
+          response.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.pipe(response);
+        },
+      );
+      forward.on('error', () => response.destroy());
+      request.pipe(forward);
+    }, state.delay);
+  });
+  server.on('upgrade', (request, socket, head) => {
+    const upstream = connect(Number(to.port), to.hostname, () => {
+      const lines = [`${request.method} ${request.url} HTTP/1.1`];
+      for (let i = 0; i < request.rawHeaders.length; i += 2)
+        lines.push(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}`);
+      upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
+      if (head?.length) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    for (const s of [socket, upstream]) {
+      sockets.add(s);
+      s.on('error', () => undefined);
+      s.on('close', () => {
+        sockets.delete(s);
+        socket.destroy();
+        upstream.destroy();
+      });
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    state,
+    close: () => {
+      for (const s of sockets) s.destroy();
+      const closed = new Promise((r) => server.close(r));
+      server.closeAllConnections();
+      return closed;
+    },
+  };
+}
+
+/** Waits until `check` returns something truthy; returns that, or the last value on timeout. */
+export async function waitFor(check, { timeout = 10000, every = 200 } = {}) {
+  const end = Date.now() + timeout;
+  let value;
+  for (;;) {
+    value = await check().catch((error) => ({ error: String(error) }));
+    if (value && !value.error) return value;
+    if (Date.now() > end) return value && value.error ? undefined : value;
+    await sleep(every);
+  }
+}
+
+/** When a device last finished a sync round with a place (`server`, `webdav`, `local`). */
+export async function lastRound(session, place) {
+  return (await session.storage('syncStatus')).syncStatus?.places?.[place]?.lastSync ?? 0;
+}
+
+/**
+ * A sync round on each device, waited for until each has ended; true if they did in time
+ * (a round that fails does not count as ended).
+ */
+export async function rounds(sessions, place, timeout = 15000) {
+  const before = await Promise.all(sessions.map((s) => lastRound(s, place)));
+  await Promise.all(sessions.map((s) => s.send({ type: 'sync-now' })));
+  return Boolean(
+    await waitFor(
+      async () =>
+        (await Promise.all(sessions.map((s) => lastRound(s, place)))).every(
+          (at, i) => at > before[i],
+        ),
+      { timeout, every: 100 },
+    ),
+  );
+}
+
+const SCREEN = { left: 0, top: 0, width: 1600, height: 1000 };
+/** Run in the worker: the screen it reports is `area`. */
+function fixScreen(area) {
+  chrome.system.display.getInfo = async () => [
+    { id: '1', isPrimary: true, dpiX: 96, bounds: area, workArea: area },
+  ];
+}
+const SCREEN_PATCH = `(${fixScreen})(${JSON.stringify(SCREEN)})`;
+
+/**
+ * Starts the test Chrome headless with a profile and the extension. Same profile and same
+ * extension path again: the same device after a restart (`restore` like the everyday
+ * browser with "continue where you left off").
+ */
+export async function launch({ profile, extension, restore = false, incognito = true, args = [] }) {
+  const browser = await puppeteer.launch({
+    executablePath: chromePath(),
+    pipe: true,
+    ignoreDefaultArgs: true,
+    protocolTimeout: 60000,
+    args: [
+      '--headless=new',
+      '--remote-debugging-pipe',
+      `--user-data-dir=${profile}`,
+      '--screen-info={0,0 1600x1000}',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-search-engine-choice-screen',
+      '--enable-unsafe-extension-debugging',
+      '--lang=de',
+      // GitHub's Ubuntu runners do not allow Chrome's sandbox (user namespaces); only there.
+      ...(process.env.CI ? ['--no-sandbox'] : []),
+      ...(restore ? ['--restore-last-session'] : []),
+      ...args,
+    ],
+  });
+  const cdp = await browser.target().createCDPSession();
+  // Loaded once, the extension stays in the profile; loading it again from the same path
+  // keeps its id and data.
+  const { id } = await cdp.send('Extensions.loadUnpacked', {
+    path: extension,
+    enableInIncognito: incognito,
+  });
+  const session = new Session(browser, cdp, id);
+  try {
+    await session.keepScreen();
+    await session.fixWorker();
+    // No tree window of its own at the start: a view keeps the worker awake. On a new
+    // profile the start after installing has read the setting before (it opens the tree
+    // window then): that window goes again.
+    const fresh = await session.inWorker(() =>
+      chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
+    );
+    await session.inWorker(() => chrome.storage.local.set({ autostart: false }));
+    if (fresh) await session.closeTreeWindow();
+  } catch (error) {
+    await session.close();
+    throw error;
+  }
+  return session;
+}
+
+/**
+ * Loads a second extension into the browser a session runs in (as installing another build
+ * next to the first in the everyday browser): a session of its own, set up like the first.
+ */
+export async function addExtension(session, extension, { incognito = true } = {}) {
+  const { id } = await session.cdp.send('Extensions.loadUnpacked', {
+    path: extension,
+    enableInIncognito: incognito,
+  });
+  const other = new Session(session.browser, session.cdp, id);
+  await other.keepScreen();
+  await other.fixWorker();
+  const fresh = await other.inWorker(() =>
+    chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
+  );
+  await other.inWorker(() => chrome.storage.local.set({ autostart: false }));
+  if (fresh) await other.closeTreeWindow();
+  return other;
+}
+
+export class Session {
+  constructor(browser, cdp, id) {
+    this.browser = browser;
+    this.cdp = cdp;
+    this.id = id;
+    this.base = `chrome-extension://${id}`;
+    this.page = undefined;
+    this.errors = [];
+  }
+
+  /** The target id of the service worker, if it runs. */
+  async workerTarget() {
+    const { targetInfos } = await this.cdp.send('Target.getTargets');
+    return targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith(this.base))
+      ?.targetId;
+  }
+
+  /** Whether the service worker runs right now. */
+  async workerRunning() {
+    return Boolean(await this.workerTarget());
+  }
+
+  /**
+   * Runs a function in the service worker (waits for Chrome to start it). Through the
+   * protocol directly: puppeteer's worker handles go stale after a stop.
+   */
+  async inWorker(fn, ...args) {
+    // A worker that is just starting may not have its `chrome` yet.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.inWorkerOnce(fn, args);
+      } catch (error) {
+        if (
+          attempt >= 20 ||
+          !/chrome is not defined|context|Target closed|No target/i.test(String(error))
+        )
+          throw error;
+        await sleep(250);
+      }
+    }
+  }
+
+  async inWorkerOnce(fn, args) {
+    const targetId = await waitFor(() => this.workerTarget(), { timeout: 15000, every: 100 });
+    if (!targetId) throw new Error('No service worker');
+    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const session = this.cdp.connection().session(sessionId);
+    try {
+      const { result, exceptionDetails } = await session.send('Runtime.evaluate', {
+        expression: `(${fn})(...${JSON.stringify(args)})`,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (exceptionDetails)
+        throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    } finally {
+      await this.cdp.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Headless Chrome reports odd screens; a fixed one in the worker running now (later starts
+   * get it from `keepScreen`), and no setup at the top.
+   */
+  async fixWorker() {
+    // A new profile: the install handler sets `setupPending` on its own time; cleared before
+    // that lands, the setup would come back at the top of some test runs and not of others.
+    await waitFor(
+      () =>
+        this.inWorker(() =>
+          chrome.storage.local.get('setupPending').then((v) => 'setupPending' in v),
+        ),
+      { timeout: 5000, every: 50 },
+    );
+    await this.inWorker(fixScreen, SCREEN);
+    await this.inWorker(() => chrome.storage.local.set({ setupPending: false }));
+  }
+
+  /**
+   * The fixed screen in every run of the worker, also after it slept: in memory only, it
+   * went with a stop, and headless Chrome then crashed when the tree window placed a new
+   * window on the screen it reported (a window opened after a wake was missing from the
+   * tree). Each start of the worker waits for the debugger; the screen is set before its
+   * script runs.
+   *
+   * Puppeteer attaches to every new worker as well and lets it run at once, so the worker
+   * may run its script before the breakpoint here is set; then no pause comes. Waiting for
+   * one left that run without the screen (headless Chrome crashed when it opened a window)
+   * and kept this session attached with the breakpoint set, which paused the next start of
+   * the worker. So the screen is set at every pause and once more after letting it run,
+   * and the session always detaches.
+   */
+  async keepScreen() {
+    // A session of its own: the workers `inWorker` attaches to are reported on `cdp`.
+    const watch = await this.browser.target().createCDPSession();
+    watch.on('Target.attachedToTarget', ({ sessionId, targetInfo, waitingForDebugger }) => {
+      const worker = watch.connection().session(sessionId);
+      const setScreen = () => worker.send('Runtime.evaluate', { expression: SCREEN_PATCH });
+      const patch = async () => {
+        if (!targetInfo.url.startsWith(this.base)) return;
+        if (!waitingForDebugger) {
+          await setScreen();
+          return;
+        }
+        // Before its script (or any later one, the evaluation below included): set, and on.
+        worker.on('Debugger.paused', () => {
+          // ignore: a worker that stopped meanwhile; detaching lets a paused one run on.
+          setScreen()
+            .then(() => worker.send('Debugger.resume'))
+            .catch(() => undefined);
+        });
+        await worker.send('Debugger.enable');
+        await worker.send('Debugger.setInstrumentationBreakpoint', {
+          instrumentation: 'beforeScriptExecution',
+        });
+        await worker.send('Runtime.runIfWaitingForDebugger');
+        // Already running (let go by Puppeteer before the breakpoint was set): set now. Paused
+        // at the breakpoint instead: this runs in the pause, before the script.
+        await setScreen();
+      };
+      patch()
+        // ignore: a worker that stopped again needs no screen; its next start gets it.
+        .catch(() => undefined)
+        .then(() => waitingForDebugger && worker.send('Runtime.runIfWaitingForDebugger'))
+        .catch(() => undefined)
+        .then(() => watch.send('Target.detachFromTarget', { sessionId }))
+        .catch(() => undefined);
+    });
+    await watch.send('Target.setAutoAttach', {
+      autoAttach: true,
+      waitForDebuggerOnStart: true,
+      flatten: true,
+      filter: [{ type: 'service_worker' }],
+    });
+  }
+
+  /**
+   * Whether the worker running now has the fixed screen (see `keepScreen`): set up, and
+   * let go (no session of the test left attached to it, which would pause its next start).
+   */
+  async screenFixed() {
+    const attached = async () => {
+      const { targetInfos } = await this.cdp.send('Target.getTargets');
+      return targetInfos.some(
+        (t) => t.type === 'service_worker' && t.url.startsWith(this.base) && t.attached,
+      );
+    };
+    if (!(await waitFor(async () => !(await attached()), { timeout: 5000, every: 50 }))) {
+      return false;
+    }
+    return this.inWorker(() => String(chrome.system.display.getInfo).includes('isPrimary: true'));
+  }
+
+  /**
+   * Stops the service worker as Chrome does after 30 s without anything to do: its
+   * memory goes, `storage.session` stays. Through a web page's protocol session, as an
+   * extension page would keep the worker awake.
+   */
+  async stopWorker() {
+    // A web page that closes meanwhile (a tab Tab-Bat is just replacing) takes its protocol
+    // session along: the next one is tried.
+    for (let attempt = 0; ; attempt++) {
+      let page = (await this.browser.pages()).find((p) => !p.url().startsWith(this.base));
+      if (!page) page = await this.browser.newPage();
+      try {
+        return await this.stopWorkerFrom(page);
+      } catch (error) {
+        if (attempt >= 3 || !/Session closed|Target closed/i.test(String(error))) throw error;
+      }
+    }
+  }
+
+  async stopWorkerFrom(page) {
+    const session = await page.createCDPSession();
+    const versions = new Map();
+    session.on('ServiceWorker.workerVersionUpdated', (e) => {
+      for (const v of e.versions) versions.set(v.versionId, v);
+    });
+    try {
+      await session.send('ServiceWorker.enable');
+      await waitFor(
+        async () => [...versions.values()].some((v) => v.scriptURL.startsWith(this.base)),
+        {
+          timeout: 3000,
+          every: 50,
+        },
+      );
+      for (const v of versions.values()) {
+        if (v.scriptURL.startsWith(this.base) && v.runningStatus !== 'stopped') {
+          await session.send('ServiceWorker.stopWorker', { versionId: v.versionId });
+        }
+      }
+      return Boolean(
+        await waitFor(async () => !(await this.workerRunning()), { timeout: 5000, every: 50 }),
+      );
+    } finally {
+      await session.detach().catch(() => undefined);
+    }
+  }
+
+  /** Closes the tree window the background opened, once it is there (waits a moment for it). */
+  async closeTreeWindow() {
+    const tree = `${this.base}/tree.html`;
+    const open = await waitFor(
+      async () => this.extensionPages().some((t) => t.url().startsWith(tree)),
+      { timeout: 5000, every: 50 },
+    );
+    if (!open) return;
+    for (const target of this.extensionPages()) {
+      if (!target.url().startsWith(tree)) continue;
+      const page = await target.page();
+      await page.close();
+    }
+    const closed = await waitFor(
+      async () => !this.extensionPages().some((t) => t.url().startsWith(tree)),
+      { timeout: 5000, every: 50 },
+    );
+    if (!closed) throw new Error('The tree window did not close');
+  }
+
+  /** The extension pages Chrome shows (tree window, side panel, options). */
+  extensionPages() {
+    return this.browser
+      .targets()
+      .filter((t) => t.type() === 'page' && t.url().startsWith(this.base));
+  }
+
+  /**
+   * A tab of the extension that runs none of its code (its manifest): calls to the browser
+   * from there do not wake the service worker, unlike a view. Open it before the worker
+   * sleeps, as opening a tab wakes it.
+   */
+  async quiet() {
+    if (this.quietPage && (await this.quietPage.evaluate(() => true).catch(() => false)))
+      return this.quietPage;
+    // In a window of its own, so that closing test windows does not close it.
+    const url = `${this.base}/manifest.json#quiet-${Date.now()}`;
+    await this.run((u) => chrome.windows.create({ url: u, focused: false }), url);
+    const target = await this.browser.waitForTarget((t) => t.url() === url, { timeout: 10000 });
+    this.quietPage = await target.page();
+    return this.quietPage;
+  }
+
+  /** Closes all extension pages but the quiet one, so that nothing keeps the worker awake. */
+  async closeViews() {
+    for (const target of this.extensionPages()) {
+      if (target.url().includes('/manifest.json')) continue;
+      const page = await target.page().catch(() => null);
+      await page?.close().catch(() => undefined);
+    }
+    this.page = undefined;
+  }
+
+  /** A new tab with one of the extension's pages, loaded. */
+  async extensionPage(path) {
+    const page = await this.browser.newPage();
+    await page.goto(`${this.base}/${path}`);
+    return page;
+  }
+
+  /**
+   * An extension page to read and send from: the settings page, with a port like the tree
+   * view's that collects what the background sends.
+   */
+  async control() {
+    if (this.page && !this.page.isClosed()) return this.page;
+    const page = await this.extensionPage('options.html');
+    page.on('pageerror', (error) => this.errors.push(`options: ${error.message}`));
+    await page.evaluate((name) => {
+      window.__messages = [];
+      const connect = () => {
+        const port = chrome.runtime.connect({ name });
+        port.onMessage.addListener((m) => window.__messages.push(m));
+        port.onDisconnect.addListener(() => (window.__port = undefined));
+        window.__port = port;
+        return port;
+      };
+      window.__send = (m) => (window.__port ?? connect()).postMessage(m);
+    }, 'tree-view');
+    this.page = page;
+    return page;
+  }
+
+  /** Sends a message as the tree view does. */
+  async send(message) {
+    const page = await this.control();
+    await page.evaluate((m) => window.__send(m), message);
+  }
+
+  /** What the background sent to the port since the last call. */
+  async messages() {
+    const page = await this.control();
+    return page.evaluate(() => window.__messages.splice(0));
+  }
+
+  /** Asks the background as the settings page does; throws its error. */
+  async ask(message) {
+    const page = await this.control();
+    const answer = await page.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    if (answer && answer.ok === false) throw new Error(answer.error);
+    return answer?.value;
+  }
+
+  async storage(keys = null) {
+    const page = await this.control();
+    return page.evaluate((k) => chrome.storage.local.get(k), keys);
+  }
+
+  async setStorage(values) {
+    const page = await this.control();
+    await page.evaluate((v) => chrome.storage.local.set(v), values);
+  }
+
+  /** The tree as stored: all nodes in IndexedDB `tab-bat`, store `nodes`. */
+  async nodes() {
+    const page = await this.control();
+    return page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('tab-bat');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const request = open.result.transaction('nodes').objectStore('nodes').getAll();
+            request.onsuccess = () => {
+              open.result.close();
+              resolve(request.result);
+            };
+            request.onerror = () => reject(request.error);
+          };
+        }),
+    );
+  }
+
+  /** Everything the extension keeps in IndexedDB, all databases and stores, as text. */
+  async allIndexedDb() {
+    const page = await this.control();
+    return page.evaluate(async () => {
+      const out = {};
+      for (const { name } of await indexedDB.databases()) {
+        const db = await new Promise((res, rej) => {
+          const r = indexedDB.open(name);
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        });
+        for (const store of db.objectStoreNames) {
+          const values = await new Promise((res) => {
+            const r = db.transaction(store).objectStore(store).getAll();
+            r.onsuccess = () => res(r.result);
+            r.onerror = () => res([`(not readable: ${r.error})`]);
+          });
+          out[`${name}/${store}`] = JSON.stringify(values, (_, v) =>
+            typeof FileSystemHandle !== 'undefined' && v instanceof FileSystemHandle
+              ? `handle:${v.name}`
+              : v,
+          );
+        }
+        db.close();
+      }
+      return out;
+    });
+  }
+
+  /**
+   * The tree as the background has it now, private windows included: the snapshot a view
+   * gets when it connects.
+   */
+  async viewNodes() {
+    const page = await this.control();
+    return page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const port = chrome.runtime.connect({ name: 'tree-view' });
+          port.onMessage.addListener((m) => {
+            if (m.type === 'snapshot') {
+              port.disconnect();
+              resolve(m.nodes);
+            }
+          });
+        }),
+    );
+  }
+
+  /** The browser's windows with their tabs, as `windows.getAll` reports them. */
+  async windows() {
+    const page = await this.control();
+    return page.evaluate(() => chrome.windows.getAll({ populate: true }));
+  }
+
+  /** Runs a function in an extension page with the `chrome` API (not the worker). */
+  async run(fn, ...args) {
+    const page = await this.control();
+    return page.evaluate(fn, ...args);
+  }
+
+  async diagnostics() {
+    const page = await this.control();
+    return page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const port = chrome.runtime.connect({ name: 'tree-view' });
+          port.onMessage.addListener((m) => {
+            if (m.type === 'diagnostics') {
+              port.disconnect();
+              resolve(m.data.entries);
+            }
+          });
+          port.postMessage({ type: 'get-diagnostics' });
+        }),
+    );
+  }
+
+  /** Quits the browser as the user would (the session is saved); killed if it hangs. */
+  async close() {
+    const quit = this.browser.close().then(
+      () => true,
+      () => false,
+    );
+    const hang = new Promise((r) => setTimeout(() => r(false), 15000).unref());
+    if (!(await Promise.race([quit, hang]))) this.browser.process()?.kill();
+  }
+}
+
+/** A window or tab in the tree by a test, as a backup to import (the format of `import`). */
+export function backupOf(windows) {
+  const nodes = [{ id: 'root', type: 'root', children: [], parentId: null }];
+  for (const w of windows) {
+    nodes[0].children.push(w.id);
+    nodes.push({
+      id: w.id,
+      type: 'window',
+      name: w.name,
+      children: w.tabs.map((t) => t.id),
+      chromeWindowId: null,
+      createdAt: 0,
+      parentId: 'root',
+      ...(w.listId ? { listId: w.listId } : {}),
+    });
+    for (const t of w.tabs) {
+      nodes.push({
+        id: t.id,
+        type: 'tab',
+        url: t.url,
+        title: t.title ?? t.url,
+        children: [],
+        parentId: w.id,
+        chromeTabId: null,
+        pinned: false,
+        active: false,
+      });
+    }
+  }
+  return { format: 'tab-bat-backup', version: 2, createdAt: Date.now(), nodes };
+}
+
+/** The children of a node in the tree, in order. */
+export function childrenOf(nodes, id) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return (byId.get(id)?.children ?? []).map((c) => byId.get(c)).filter(Boolean);
+}
+
+/** All nodes below a node, depth first, in order. */
+export function descendants(nodes, id) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const out = [];
+  const walk = (nodeId) => {
+    for (const child of byId.get(nodeId)?.children ?? []) {
+      const node = byId.get(child);
+      if (!node) continue;
+      out.push(node);
+      walk(child);
+    }
+  };
+  walk(id);
+  return out;
+}
+
+/**
+ * How the stored tree differs from the browser: every normal window has exactly one window
+ * entry, every open tab exactly one tab entry in the right window and order, with its
+ * address; nothing is marked open that is not. Private windows are never stored.
+ */
+export function differences(nodes, windows, { extensionBase } = {}) {
+  const problems = [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const normal = windows.filter((w) => !w.incognito && w.type === 'normal');
+  const own = (w) =>
+    extensionBase && w.tabs.every((t) => (t.url || t.pendingUrl || '').startsWith(extensionBase));
+  const browserWindows = new Map(normal.filter((w) => !own(w)).map((w) => [w.id, w]));
+  const allTabs = new Map(windows.flatMap((w) => w.tabs.map((t) => [t.id, t])));
+  const windowNodes = nodes.filter((n) => n.type === 'window' && n.chromeWindowId !== null);
+  const seenWindows = new Map();
+  for (const node of windowNodes) {
+    if (seenWindows.has(node.chromeWindowId)) {
+      problems.push(
+        `window ${node.chromeWindowId} twice in the tree (${seenWindows.get(node.chromeWindowId)}, ${node.id})`,
+      );
+    }
+    seenWindows.set(node.chromeWindowId, node.id);
+    if (!windows.some((w) => w.id === node.chromeWindowId)) {
+      problems.push(
+        `entry ${node.id} (${node.name ?? 'no name'}) counts as open, window ${node.chromeWindowId} does not exist`,
+      );
+    }
+  }
+  for (const [id, w] of browserWindows) {
+    const node = windowNodes.find((n) => n.chromeWindowId === id);
+    if (!node) {
+      problems.push(`window ${id} (${w.tabs.length} tabs) missing from the tree`);
+      continue;
+    }
+    const open = descendants(nodes, node.id).filter(
+      (n) => n.type === 'tab' && n.chromeTabId !== null,
+    );
+    const inTree = open.map((n) => n.chromeTabId);
+    const inBrowser = w.tabs.map((t) => t.id);
+    const missing = inBrowser.filter((t) => !inTree.includes(t));
+    const extra = inTree.filter((t) => !inBrowser.includes(t));
+    if (missing.length)
+      problems.push(`window ${id}: tabs ${missing.join(',')} missing from the tree`);
+    if (extra.length)
+      problems.push(`window ${id}: tabs ${extra.join(',')} in the tree, but not in the window`);
+    if (!missing.length && !extra.length && inTree.join() !== inBrowser.join()) {
+      problems.push(
+        `window ${id}: order in the tree ${inTree.join(',')} instead of ${inBrowser.join(',')}`,
+      );
+    }
+    for (const n of open) {
+      const tab = allTabs.get(n.chromeTabId);
+      const url = tab && (tab.url || tab.pendingUrl);
+      if (tab && url && n.url !== url)
+        problems.push(`tab ${n.chromeTabId}: tree ${n.url}, browser ${url}`);
+    }
+  }
+  const tabIds = new Map();
+  for (const n of nodes) {
+    if (n.type !== 'tab' || n.chromeTabId === null) continue;
+    if (tabIds.has(n.chromeTabId)) problems.push(`tab ${n.chromeTabId} twice in the tree`);
+    tabIds.set(n.chromeTabId, n.id);
+    if (!allTabs.has(n.chromeTabId))
+      problems.push(`entry ${n.id} counts as open tab ${n.chromeTabId}, which does not exist`);
+    const parent = byId.get(n.parentId);
+    if (!parent) problems.push(`entry ${n.id} without parent ${n.parentId}`);
+  }
+  for (const n of nodes) {
+    for (const c of n.children ?? []) {
+      if (!byId.has(c)) problems.push(`${n.id} names child ${c}, which is missing`);
+      else if (byId.get(c).parentId !== n.id)
+        problems.push(`${c} is below ${n.id}, but names ${byId.get(c).parentId}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Waits until the stored tree matches the browser, and still does a moment later (late
+ * events); returns the differences left.
+ */
+export async function settled(session, timeout = 10000) {
+  let problems = [];
+  const check = async () => {
+    problems = differences(await session.nodes(), await session.windows(), {
+      extensionBase: session.base,
+    });
+    return problems.length === 0;
+  };
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await waitFor(check, { timeout: Math.max(0, end - Date.now()), every: 300 })) {
+      // A fixed wait: nothing may change the tree meanwhile (a late event).
+      await sleep(1000);
+      if (await check()) return [];
+    }
+  }
+  return problems;
+}
+
+/**
+ * A text with everything packed in it unpacked as well: the storage and the server get
+ * gzip in base64 (`H4sI…`), also inside the unpacked text. Without a key that is all; with
+ * one it stays sealed.
+ */
+export function readable(text) {
+  let out = text;
+  for (const match of text.match(/H4sI[A-Za-z0-9+/=_-]{8,}/g) ?? []) {
+    try {
+      out += `\n${readable(gunzipSync(Buffer.from(match, 'base64')).toString('utf8'))}`;
+    } catch {
+      // Not gzip after all.
+    }
+  }
+  return out;
+}
+
+/** Files below a folder, recursively. */
+export function filesBelow(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const path = join(d, name);
+      let stat;
+      try {
+        stat = statSync(path);
+      } catch {
+        continue;
+      }
+      if (stat.isDirectory()) walk(path);
+      else out.push(path);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  return out;
+}
+
+/** Which files below a folder contain a text (as UTF-8 or UTF-16). */
+export function filesContaining(dir, text) {
+  const needles = [Buffer.from(text, 'utf8'), Buffer.from(text, 'utf16le')];
+  return filesBelow(dir).filter((file) => {
+    let data;
+    try {
+      data = readFileSync(file);
+    } catch {
+      return false;
+    }
+    return needles.some((n) => data.includes(n));
+  });
+}

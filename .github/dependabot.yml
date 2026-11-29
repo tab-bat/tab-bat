@@ -1,0 +1,63 @@
+# Dependabot proposes updates once a week, a few pull requests instead of one per package.
+# Its pull requests get no repository secrets: the check "Nothing private published" skips the
+# personal terms there (docs/RELEASING.md). Security updates come on their own, at once.
+version: 2
+updates:
+  # The extension and its tooling.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Patch and minor versions together: one run of the checks covers them.
+      minor-and-patch:
+        update-types: [minor, patch]
+      # Each major version on its own: it may need changes in the code.
+    ignore:
+      # TypeScript 7.0 (the compiler in Go) has no programming interface yet; typescript-eslint,
+      # svelte-check and knip need it. Lift this once 7.1 is out and they support it.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  # The Tab-Bat server: one package at run time (ws), the rest is tooling.
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # TypeScript 7.0 (the compiler in Go) has no programming interface yet; typescript-eslint,
+      # svelte-check and knip need it. Lift this once 7.1 is out and they support it.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  # The workflow's actions, pinned by commit: Dependabot moves the pin and the version in the
+  # comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']
+
+  # The base image of the server (server/Dockerfile). A new Node major is proposed as soon as it
+  # is out, so it is not missed; it is merged only once it is LTS (since Node 27 every major
+  # becomes LTS in October, half a year after its release), together with the CI's node-version.
+  # Ignoring odd versions no longer works for that: 27 and later are all LTS in the end.
+  # Raise the major in all places at once: FROM in server/Dockerfile, node-version in
+  # .github/workflows/ci.yml, and "volta" and "engines" in package.json and server/package.json, and
+  # "Node N or newer" in README.md, server/README.md and docs/RELEASING.md
+  # (src/lib/node-version.test.ts checks that they agree).
+  - package-ecosystem: docker
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday

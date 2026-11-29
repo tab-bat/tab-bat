@@ -1,0 +1,151 @@
+# Checks on every push and pull request; packages for tags (v*). See docs/RELEASING.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+# Actions are pinned by commit and the gitleaks image by digest, so that a moved tag cannot
+# change what runs here; the comment names the version. Dependabot moves the actions' pins
+# (.github/dependabot.yml); the gitleaks image is updated by hand, tag and digest together.
+
+jobs:
+  publish:
+    name: Nothing private published
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      # Personal terms come from a repository secret, never from the repository. A pull
+      # request from a fork or from Dependabot gets no secrets: there the terms are skipped
+      # with a notice, and an author address that is not a noreply address is a warning
+      # (docs/decisions/0019). The report names commit, file and line, never what matched.
+      - name: check:publish
+        env:
+          TAB_BAT_PUBLISH_TERMS: ${{ secrets.TAB_BAT_PUBLISH_TERMS }}
+          TAB_BAT_WITHOUT_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            node scripts/check-publish.mjs --range HEAD
+          else
+            node scripts/check-publish.mjs --range "$BEFORE..HEAD"
+          fi
+      # The gitleaks program itself (free); its GitHub Action wants a license for organizations.
+      - name: gitleaks
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo
+          zricethezav/gitleaks:v8.18.4@sha256:75bdb2b2f4db213cde0b8295f13a88d6b333091bbfbf3012a4e083d00d31caba detect --source /repo --redact --verbose
+
+  checks:
+    name: Checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS minutes count several times in private repositories: only for tags there.
+        os: ${{ startsWith(github.ref, 'refs/tags/') && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The whole history: the coverage check compares with where the change started.
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The server's packages first: the type check covers its files too.
+      - run: npm ci
+        working-directory: server
+      # The unit tests, with the coverage floors per folder.
+      - run: npm run coverage
+      - run: npx tsc --noEmit -p .
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run knip
+      # New lines of docs/PITFALLS.md name their test (needs the whole history, see above).
+      - run: npm run check:pitfalls
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
+      - name: Server
+        working-directory: server
+        run: |
+          npm run check
+          npm test
+      # New and changed files against the coverage rule (CONTRIBUTING.md, "Tests"), with the
+      # reports of both test runs; once is enough, the numbers are the same on every system.
+      - name: Coverage of changed files
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            node scripts/check-coverage.mjs --base ""
+          else
+            node scripts/check-coverage.mjs --base "$BEFORE"
+          fi
+
+  server-image:
+    name: Server image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The image as people build it, started once: it must answer /v1/health.
+      - run: docker build -t tab-bat-server server
+      - name: Carries the licences
+        run: docker run --rm --entrypoint sh tab-bat-server -c 'test -s LICENSE && test -s NOTICE && grep -q "Permission is hereby granted" THIRD-PARTY-LICENSES.txt'
+      - name: Starts and answers
+        run: |
+          docker run -d --name tbs -p 8787:8787 -e TAB_BAT_TOKEN="$(openssl rand -base64 32)" tab-bat-server
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/v1/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs tbs
+          exit 1
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run browsers:install
+      # Both test browsers are there: a browser that failed to download must not turn its
+      # tests off (the Firefox flow also fails by itself when `CI` is set and Firefox is not there).
+      - name: Test browsers installed
+        run: node tests/browser/check-browsers.mjs
+      - run: npm run test:browser
+
+  package:
+    name: Packages
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [publish, checks, server-image, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tab-bat-${{ github.ref_name }}
+          path: .output/*.zip

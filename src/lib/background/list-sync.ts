@@ -1,0 +1,1397 @@
+/**
+ * The lists in the places: every round of the sync brings the lists here and in the
+ * places together (which lists there are, their names), then each list's events: active
+ * lists into the tree and back out, read-only lists into a picture to show, lists not
+ * loaded here not at all.
+ */
+import { errorForLog } from '../diagnostics';
+import { readOnlyNodes } from './remotes';
+import type { RemoteTree } from './sync-engine';
+import { localNode } from '../shared/apply';
+import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
+import type { Applied } from '../shared/apply';
+import { notFarAhead } from '../limits';
+import { listFolder } from '../lists/event-log';
+import { recordStore } from '../lists/record-store';
+import {
+  boundedMeta,
+  listsAfterRound,
+  mergeLists,
+  type DeletionAsk,
+  type ListMeta,
+} from '../lists/registry';
+import type { ListActivity } from '../lists/usage';
+import {
+  editValue,
+  lastWriteSetting,
+  listJoinsSetting,
+  listKeyWrongSetting,
+  listRequestsSetting,
+  lockedListsSetting,
+  removedDevicesSetting,
+} from '../settings';
+import {
+  approveJoin,
+  confirmListJoin,
+  dropJoin,
+  findRequests,
+  followJoin,
+  listOfInvite,
+  offerJoin,
+  requestJoin,
+  revealOf,
+  type IncomingJoin,
+  type OutgoingJoin,
+} from './list-join';
+import { keyStore } from '../sync/keystore';
+import {
+  changedHere,
+  clockFor,
+  EventsLeftOut,
+  exchange,
+  newListRecord,
+  pull,
+  pruneCovered,
+  push,
+  restart,
+  sealOwn,
+  snapshotPlaces,
+  SNAPSHOT_AFTER_PACKS,
+  writeSnapshots,
+  type ListRecord,
+  type Place,
+  type PlaceId,
+  type Seal,
+} from '../lists/replica';
+import type { ListStatus } from '../settings';
+import {
+  openForNote,
+  presenceDue,
+  readersOf,
+  type Presence,
+  type RoomMember,
+} from '../shared/presence';
+import { openText, sealText, SyncError } from '../sync/format';
+import type { SyncStore } from '../sync/store';
+import type { ListInfo } from '../tree/lists';
+import type { Tree } from '../tree/tree';
+import { isListId, MAIN_LIST, newListId, PRIVATE_LIST, type ListId } from '../tree/types';
+import {
+  isDeviceId,
+  isListMeta,
+  isPresence,
+  isRecord,
+  isRemovedNote,
+  parseAs,
+  roomEvents,
+  type DeviceId,
+} from '../guards';
+import { UNKNOWN, unknownOnError, type Unknown } from '../unknown';
+
+/** A place as the lists use it: its files (descriptions) and its events. */
+export interface ListPlace extends Place {
+  store: SyncStore;
+}
+
+export interface ListSyncDeps {
+  inQueue: <T>(step: (tree: Tree) => T) => Promise<T>;
+  /**
+   * A step in the queue, waited for until its changes were written; `saved`: they are in the
+   * database. A list's record says what the tree has (`known`): it is stored only once the
+   * tree is, else after a stop the old tree would meet the new record and differ from it.
+   */
+  inQueueSaved: <T>(step: (tree: Tree) => T) => Promise<{ value: T; saved: boolean }>;
+  /** What came in for open windows and what to close (deleted elsewhere). */
+  follow: (applied: Applied) => void;
+  lists: () => ListInfo[];
+  /**
+   * Changes the lists as they are at that moment (never writes back a copy read earlier):
+   * what changed here while a round awaited stays.
+   */
+  editLists: (change: (now: ListInfo[]) => ListInfo[]) => Promise<void>;
+  statusOf: (id: ListId) => ListStatus;
+  setStatus: (id: ListId, status: ListStatus) => Promise<void>;
+  /**
+   * Deletes a list here that was deleted elsewhere. Rejects when it could not (the backup
+   * before it failed, the last list): the list then stays as it is and is tried again.
+   */
+  deleteHere: (id: ListId) => Promise<void>;
+  /** Lists whose key changed here (made private, new key, public again), not yet out. */
+  rekeyed: () => Promise<ListId[]>;
+  rekeyDone: (id: ListId) => Promise<void>;
+  /** Gives a list another id (and name), everywhere here: the first list, once. */
+  renameList: (from: ListId, to: ListId, name: string) => Promise<void>;
+  log: (kind: string, data?: Record<string, unknown>) => void;
+  /** The devices changed. */
+  onDevices: (devices: RoomMember[]) => void;
+  /** Another device asks to join a private list. */
+  onJoinRequest: (name: string, listId: ListId) => void;
+  /** Another installation uses this device's id: this one takes a new one. */
+  onSharedId: () => void;
+  /**
+   * Whether a list has open windows here: deleted elsewhere, it is then kept and the
+   * user asked. Without it, none.
+   */
+  hasOpen?: (id: ListId) => boolean;
+  /** Lists deleted elsewhere that are in use here, as of this round. */
+  onDeletionAsks?: (asks: DeletionAsk[]) => void;
+  /** A list was deleted here because it was deleted elsewhere. */
+  onDeletedElsewhere?: (name: string, by: string | undefined) => void;
+  /**
+   * The databases for the lists' records and keys, by namespace: several devices in
+   * one test each have their own. Without one, this device's.
+   */
+  namespace?: string;
+}
+
+/** This device as the others see it. */
+export interface Device {
+  id: DeviceId;
+  name: string;
+  browser: string;
+  app: string;
+}
+
+export interface ListSync {
+  /** `configured`: every place set up, also those not in this round. */
+  round(
+    places: ListPlace[],
+    key: CryptoKey | undefined,
+    device: Device,
+    configured?: readonly PlaceId[],
+  ): Promise<boolean>;
+  /** Lists whose packs wait in the last round (a gap, or one that does not open). */
+  waiting(): ListId[];
+  /** Places that failed in the last round, with why. */
+  placeErrors(): ReadonlyMap<string, string>;
+  /** Lists that failed in the last round (the others went on), with why. */
+  listErrors(): ReadonlyMap<ListId, string>;
+  /** The read-only lists as last read. */
+  passive(): RemoteTree[];
+  /** The devices using the places, as last read. */
+  devices(): RoomMember[];
+  /** When each list was changed last and by which device, from its events. */
+  activity(): Promise<ListActivity[]>;
+  /** Takes a device's note out of the places (an old device). */
+  removeDevice(id: DeviceId): Promise<void>;
+  /** Forgets a list's record (the list left this device), in the database and in memory. */
+  forget(id: ListId): Promise<void>;
+  /** The lists to listen to, also one this device asked to join. */
+  ids(): ListId[];
+  /** Joining a private list with an invitation code, and answering such requests. */
+  join(code: string): Promise<void>;
+  cancelJoin(id: string): Promise<void>;
+  /** The new device: the user confirmed that both show the same code. */
+  confirmJoin(id: string): Promise<void>;
+  checkJoin(id: string): Promise<void>;
+  approveJoin(id: string): Promise<void>;
+  rejectJoin(id: string): Promise<void>;
+}
+
+/** A list changed here within this time counts as in use here. */
+export const IN_USE_MS = 30 * 24 * 60 * 60 * 1000;
+
+const metaPath = (id: ListId) => `${listFolder(id)}/meta.json`;
+/** A private list's description, sealed with its own key. */
+const secretPath = (id: ListId) => `${listFolder(id)}/secret.json`;
+const devicePath = (id: DeviceId) => `devices/${id}.json`;
+
+/** A private list's description sealed with its key here, in the form before 0.41 (`openMeta`). */
+const OLD_FORMAT = 'old-format';
+
+export function createListSync(deps: ListSyncDeps): ListSync {
+  // The lists' records, in memory and in the database: changed only by edits, forgotten in
+  // one step for both.
+  const records = recordStore(deps.namespace);
+  const vault = keyStore(deps.namespace);
+  /** Places that failed in the last round, with why: the others went on. */
+  let placeErrors = new Map<string, string>();
+  /** Lists that failed in the last round, with why. */
+  let listErrors = new Map<ListId, string>();
+  const placeError = (place: string, error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!placeErrors.has(place)) {
+      deps.log('list-place-error', { place, message: errorForLog(error) });
+    }
+    placeErrors.set(place, message);
+  };
+  /** Lists with packs that wait, from the last round. */
+  // Per place: a round with only some places (the quick one with the server) keeps
+  // what the others last found.
+  const waiting = new Map<string, Set<ListId>>();
+  const allWaiting = () => new Set([...waiting.values()].flatMap((lists) => [...lists]));
+  /** Private lists locked here, from the last round. */
+  let lockedIds = new Set<ListId>();
+  const passive = new Map<ListId, RemoteTree>();
+  let devices: RoomMember[] = [];
+  let written:
+    { open: string[]; seenAt: number; name: string; lists: ListId[]; reads: ListId[] } | undefined;
+  /**
+   * Every place set up, as last given: a round with only some of them (the quick one
+   * with the server) does not make the others disappear for removing a device or joining.
+   */
+  const knownPlaces = new Map<PlaceId, ListPlace>();
+  let lastPlaces: ListPlace[] = [];
+  /** The device notes found in each place, from the last round that read it. */
+  const notesByPlace = new Map<PlaceId, Map<DeviceId, Presence>>();
+  let lastSelf: Device | undefined;
+  /** The storage key of the last round, for removing a device between rounds. */
+  let lastKey: CryptoKey | undefined;
+
+  /**
+   * Forgets a list's record here, in the database and in memory: one kept in memory would
+   * come back with the list (joined again, or arrived again in the same lifetime of the
+   * background), and its `known` would send every entry as deleted here.
+   */
+  function forget(id: ListId): Promise<void> {
+    return records.forget(id);
+  }
+
+  function record(id: ListId, member: DeviceId, places: ListPlace[]): Promise<ListRecord> {
+    return records.take(id, async () => {
+      const made = newListRecord(id, member);
+      // Back on a device that wrote to this list before: going on with its numbers. What
+      // those packs hold is not in this new record's state: they are read like any others.
+      // Not read in a place: the record is not made now (the list waits for the next round),
+      // as with 0 the next pack would take a number this device used there before.
+      for (const place of places) {
+        made.seq = Math.max(made.seq, await place.log.lastSeq(id, member));
+      }
+      if (made.seq > 0) made.ownBefore = made.seq;
+      return made;
+    });
+  }
+
+  /**
+   * Stores what a round did to a list's record, as long as it is still the record held for
+   * the list: forgotten meanwhile (the list left), it stays forgotten.
+   */
+  function store(worked: ListRecord): Promise<unknown> {
+    return records.edit(worked.listId, (now) => (now === worked ? worked : undefined));
+  }
+
+  /**
+   * The descriptions in the places. A private one is opened with the list's key here,
+   * or with a key entered for it (which then becomes its key); one no key here opens is
+   * invisible for this device, one that could not be read this time is unsure.
+   */
+  async function readMetas(places: ListPlace[], key: CryptoKey | undefined) {
+    const metas = new Map<ListId, ListMeta>();
+    /** Per list, the places that hold its description and how new it is there. */
+    const seenIn = new Map<ListId, Map<string, number>>();
+    const invisible = new Map<ListId, number>();
+    const unsure = new Set<ListId>();
+    /** Lists private here whose public description carries a mark sealed with their key. */
+    const proven = new Set<ListId>();
+    const privateHere = new Set(
+      deps
+        .lists()
+        .filter((l) => l.private)
+        .map((l) => l.id),
+    );
+    let pending: { id: string; key: CryptoKey }[] | undefined;
+    const now = Date.now();
+    /** Times far ahead counted as now: the description goes back there as it counts here. */
+    const bound = (meta: ListMeta, place: ListPlace): ListMeta => {
+      const bounded = boundedMeta(meta, now);
+      if (!bounded) return meta;
+      deps.log('list-meta-ahead', { list: meta.id.slice(0, 8), place: place.id });
+      seenIn.get(meta.id)?.set(place.id, -1);
+      return bounded;
+    };
+    /** Entered keys tried on a list they did not open. */
+    const triedIn = new Set<string>();
+    let opener = false;
+    /**
+     * Places not read this time, as a whole or for one list's description: what is there is
+     * unknown, so nothing is written over it and nothing concluded from its absence.
+     */
+    const placesUnread = new Set<string>();
+    const unreadFor = new Map<ListId, Set<string>>();
+    const notRead = (id: ListId, place: ListPlace) => {
+      if (!unreadFor.has(id)) unreadFor.set(id, new Set());
+      unreadFor.get(id)!.add(place.id);
+    };
+    for (const place of places) {
+      const entries = await unknownOnError(place.store.list('lists'));
+      if (entries === UNKNOWN) {
+        placesUnread.add(place.id);
+        continue;
+      }
+      for (const entry of entries) {
+        // A folder whose name is no list id (the private windows', say) is no list.
+        if (!entry.folder || !isListId(entry.name)) continue;
+        const text = await unknownOnError(place.store.get(metaPath(entry.name)));
+        if (text === UNKNOWN) {
+          notRead(entry.name, place);
+          continue;
+        }
+        if (!text) continue;
+        let meta: ListMeta | undefined;
+        try {
+          meta = parseAs(await openText(key, text, { context: `meta|${entry.name}` }), isListMeta);
+        } catch {
+          // ignore: another key or damaged: the list stays unknown here.
+          continue;
+        }
+        // Not a list's description, or one for another folder.
+        if (!meta || meta.id !== entry.name) continue;
+        if (!seenIn.has(meta.id)) seenIn.set(meta.id, new Map());
+        seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
+        meta = bound(meta, place);
+        if (!meta.private && privateHere.has(meta.id)) {
+          const mark = await madePublic(place, meta.id);
+          if (mark === UNKNOWN) {
+            // Not read: neither proven nor disproven here; unsure unless another place says.
+            notRead(meta.id, place);
+            unsure.add(meta.id);
+            continue;
+          }
+          if (mark) proven.add(meta.id);
+        }
+        if (meta.private) {
+          const sealed = await unknownOnError(place.store.get(secretPath(meta.id)));
+          if (sealed === UNKNOWN) {
+            notRead(meta.id, place);
+            unsure.add(meta.id);
+            continue;
+          }
+          const own = await vault.loadListKey(meta.id);
+          let opened = own ? await openMeta(own, sealed, meta.id) : undefined;
+          if (opened === OLD_FORMAT) {
+            // Sealed with its key here, in the form before 0.41, which is no longer read: as
+            // if this place had no description of it, so that it is written anew here.
+            seenIn.get(meta.id)?.set(place.id, -1);
+            continue;
+          }
+          if (!opened && sealed) {
+            pending ??= await vault.pendingListKeys();
+            for (const entered of pending) {
+              const found = await openMeta(entered.key, sealed, meta.id);
+              // The key fits, the form is old: not wrong, it waits until it is written anew.
+              if (found === OLD_FORMAT) continue;
+              opened = found;
+              if (!opened) {
+                triedIn.add(entered.id);
+                continue;
+              }
+              opener = true;
+              await vault.saveListKey(meta.id, entered.key);
+              await vault.dropPendingListKey(entered.id);
+              pending = pending.filter((p) => p !== entered);
+              deps.log('list-key-found', {});
+              break;
+            }
+          }
+          // The mark of a list made public, but the description says private: written in
+          // between, or not by the list's devices. Unsure until the pair fits.
+          if (opened?.madePublicAt !== undefined) {
+            unsure.add(meta.id);
+            continue;
+          }
+          if (!opened) {
+            // Sealed, but with another key: locked here. Missing or damaged: unsure; neither
+            // deletes anything.
+            if (sealed && looksSealed(sealed)) {
+              invisible.set(meta.id, Math.max(meta.updatedAt, invisible.get(meta.id) ?? 0));
+            } else unsure.add(meta.id);
+            continue;
+          }
+          // Deleted only if the deletion is sealed with the list's own key.
+          meta =
+            opened.deletedAt !== undefined
+              ? {
+                  id: meta.id,
+                  name: '',
+                  updatedAt: meta.updatedAt,
+                  private: true,
+                  deletedAt: opened.deletedAt,
+                  ...(opened.deletedBy ? { deletedBy: opened.deletedBy } : {}),
+                }
+              : { ...opened, id: meta.id, updatedAt: meta.updatedAt, private: true };
+        }
+        meta = bound(meta, place);
+        const known = metas.get(meta.id);
+        if (!known || meta.updatedAt > known.updatedAt) metas.set(meta.id, meta);
+      }
+    }
+    // Opened in one place: not invisible or unsure because another place differs.
+    for (const id of metas.keys()) {
+      invisible.delete(id);
+      unsure.delete(id);
+    }
+    // An entered key that opened none of the private lists there: mistyped, most likely.
+    // Said once, and dropped.
+    const wrong = (pending ?? []).filter((entered) => triedIn.has(entered.id));
+    if (wrong.length > 0 && !opener && unsure.size === 0) {
+      for (const entered of wrong) await vault.dropPendingListKey(entered.id);
+      await listKeyWrongSetting.setValue(Date.now());
+      deps.log('list-key-wrong', {});
+    }
+    const unread = (id: ListId) => new Set([...placesUnread, ...(unreadFor.get(id) ?? [])]);
+    return { metas, invisible, unsure, seenIn, proven, unread };
+  }
+
+  /**
+   * Whether the place holds the mark that a list was made public, sealed with the list's
+   * key here: only someone holding the key can have written it.
+   */
+  async function madePublic(place: ListPlace, id: ListId): Promise<boolean | Unknown> {
+    const own = await vault.loadListKey(id);
+    if (!own) return false;
+    const sealed = await unknownOnError(place.store.get(secretPath(id)));
+    if (sealed === UNKNOWN) return UNKNOWN;
+    // A mark in the form before 0.41 proves nothing (marks came later; its content is not read).
+    const opened = await openMeta(own, sealed, id);
+    return opened !== OLD_FORMAT && opened?.madePublicAt !== undefined;
+  }
+
+  /**
+   * The mark that a list was made public, sealed with the key it had (kept on the devices
+   * that hold it). No name: the list is public, its name is in its description.
+   */
+  async function publicMark(own: CryptoKey, id: ListId, updatedAt: number): Promise<string> {
+    const mark: ListMeta = { id, name: '', updatedAt, madePublicAt: updatedAt };
+    return sealText(own, JSON.stringify(mark), `secret|${id}`);
+  }
+
+  /**
+   * Empties the places of this round that are still due after a new key, and puts
+   * the list's description there anew, sealed with the key of now.
+   */
+  async function clearWhatIsDue(
+    current: ListRecord,
+    places: ListPlace[],
+    list: ListInfo,
+    key: CryptoKey | undefined,
+  ): Promise<void> {
+    const due = places.filter((place) => current.clearPending?.includes(place.id));
+    if (due.length === 0) return;
+    const meta: ListMeta = {
+      id: list.id,
+      name: list.name,
+      updatedAt: list.updatedAt ?? Date.now(),
+      ...(list.archiveSize !== undefined ? { archiveSize: list.archiveSize } : {}),
+      ...(list.private ? { private: true } : {}),
+      ...(list.private && list.openPrivately ? { openPrivately: true } : {}),
+    };
+    // Public again: the key it had, kept for the mark that proves it.
+    const own = await vault.loadListKey(list.id);
+    for (const place of due) {
+      try {
+        await place.log.clear(list.id);
+        await place.store.makeFolders(listFolder(list.id));
+        if (list.private && own) {
+          await place.store.put(
+            secretPath(list.id),
+            await sealText(own, JSON.stringify(meta), `secret|${list.id}`),
+          );
+          const open = { id: list.id, name: '', updatedAt: meta.updatedAt, private: true };
+          await place.store.put(
+            metaPath(list.id),
+            await sealText(key, JSON.stringify(open), `meta|${list.id}`),
+          );
+        } else if (!list.private) {
+          // Without the key here the old secret stays: removing it proves nothing, and a
+          // device holding the key keeps the list private until the mark is there.
+          if (own) {
+            const mark = await publicMark(own, list.id, meta.updatedAt);
+            await place.store.put(secretPath(list.id), mark);
+          }
+          await place.store.put(
+            metaPath(list.id),
+            await sealText(key, JSON.stringify(meta), `meta|${list.id}`),
+          );
+        }
+        current.cursors[place.id] = {};
+        current.sent[place.id] = 0;
+        current.clearPending = current.clearPending?.filter((id) => id !== place.id);
+        deps.log('list-place-cleared', { list: list.id });
+      } catch (error) {
+        // Not now: the place stays due (neither read nor written for this list) and the next
+        // round tries again; said, so that a place that never empties does not go unnoticed.
+        deps.log('list-place-clear-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
+        placeError(place.id, error);
+      }
+    }
+    await store(current);
+  }
+
+  /** Whether a text has the form of a sealed file (as opposed to a damaged one). */
+  function looksSealed(text: string): boolean {
+    try {
+      const box: unknown = JSON.parse(text);
+      // Both formats (v2 since 0.41.0): else a list sealed with another key would
+      // count as damaged instead of locked.
+      return (
+        isRecord(box) &&
+        (box.v === 1 || box.v === 2) &&
+        typeof box.iv === 'string' &&
+        typeof box.d === 'string'
+      );
+    } catch {
+      // ignore: not JSON: damaged, not sealed.
+      return false;
+    }
+  }
+
+  /**
+   * A private list's sealed description, opened with a key; `OLD_FORMAT` if the key fits but
+   * the form is from before 0.41 (no longer read, its content not taken).
+   */
+  async function openMeta(
+    key: CryptoKey,
+    sealed: string | undefined,
+    listId: ListId,
+  ): Promise<ListMeta | typeof OLD_FORMAT | undefined> {
+    if (!sealed) return undefined;
+    try {
+      return parseAs(await openText(key, sealed, { context: `secret|${listId}` }), isListMeta);
+    } catch (error) {
+      if (error instanceof SyncError && error.reason === 'old-format') return OLD_FORMAT;
+      // ignore: another key or damaged: not opened; the caller takes it as locked or unsure.
+      return undefined;
+    }
+  }
+
+  /** The key a list's files and events are sealed with: its own if private. */
+  async function keyOf(list: { id: ListId; private?: boolean }, key: CryptoKey | undefined) {
+    return list.private ? await vault.loadListKey(list.id) : key;
+  }
+
+  /** Events left out this round because they do not fit, for the log. */
+  let droppedEvents = 0;
+
+  const sealWith = (key: CryptoKey | undefined): Seal => ({
+    seal: async (events: RoomEvent[], context?: string) =>
+      sealText(key, JSON.stringify(events), context),
+    open: async (data: string, context?: string) => {
+      // Events that do not fit are left out, said once per round; the pack then does not
+      // count as read (`EventsLeftOut`), so that nothing claims what was left out.
+      const { events, dropped } = roomEvents(JSON.parse(await openText(key, data, { context })));
+      if (dropped > 0) {
+        droppedEvents += dropped;
+        throw new EventsLeftOut(events, dropped);
+      }
+      return events;
+    },
+  });
+
+  async function round(
+    places: ListPlace[],
+    key: CryptoKey | undefined,
+    self: Device,
+    configured: readonly PlaceId[] = places.map((place) => place.id),
+  ): Promise<boolean> {
+    for (const id of [...knownPlaces.keys()]) {
+      if (!configured.includes(id)) knownPlaces.delete(id);
+    }
+    for (const id of [...notesByPlace.keys()]) {
+      if (!configured.includes(id)) notesByPlace.delete(id);
+    }
+    for (const place of places) knownPlaces.set(place.id, place);
+    lastPlaces = [...knownPlaces.values()];
+    // Errors of this round only, from its first write on.
+    placeErrors = new Map();
+    listErrors = new Map();
+    lastSelf = self;
+    lastKey = key;
+    if (places.length === 0) return false;
+    const member = self.id;
+    const device = self.name;
+
+    // The first list has the same id on every device: before it goes out the first time, it
+    // gets one of its own and the device's name, so that devices do not mix their lists.
+    if (
+      deps.lists().some((l) => l.id === MAIN_LIST) &&
+      !(await records.ids()).includes(MAIN_LIST)
+    ) {
+      const to = newListId();
+      await deps.renameList(MAIN_LIST, to, device);
+      deps.log('lists-first-renamed', {});
+    }
+
+    // Which lists there are.
+    const { metas, invisible, unsure, seenIn, proven, unread } = await readMetas(places, key);
+    const synced = new Set(await records.ids());
+    const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
+    // In use here: changed here lately, or with open windows. Deleted elsewhere, such
+    // a list is kept and the user asked. Only asked of lists with a deletion mark.
+    const now = Date.now();
+    const inUse = new Set<ListId>();
+    for (const list of deps.lists()) {
+      if (deps.statusOf(list.id) !== 'active') continue;
+      if (metas.get(list.id)?.deletedAt === undefined) continue;
+      const record = await records.load(list.id);
+      const own = record ? lastChange(record.state, record.member) : undefined;
+      // Changes made since the last round are not in the record yet: they count too.
+      const pending = async () =>
+        record !== undefined && (await deps.inQueue((tree) => changedHere(record, tree)));
+      if ((own && now - own.at < IN_USE_MS) || deps.hasOpen?.(list.id) || (await pending())) {
+        inUse.add(list.id);
+      }
+    }
+    // The lists as this round read them: what changes here while it awaits is kept.
+    const local = deps.lists();
+    const merged = mergeLists(local, metas, synced, now, {
+      invisible,
+      unsure,
+      inUse: (id) => inUse.has(id),
+      device: `${self.name} · ${self.browser}`,
+      proven,
+    });
+    if (merged.keptPrivate.length > 0) {
+      deps.log('list-public-unproven', { count: merged.keptPrivate.length });
+    }
+    deps.onDeletionAsks?.(merged.asked);
+    lockedIds = new Set(merged.locked);
+    if (JSON.stringify(merged.locked) !== JSON.stringify(await lockedListsSetting.getValue())) {
+      await lockedListsSetting.setValue(merged.locked);
+    }
+    const notDeleted = new Set<ListId>();
+    for (const id of merged.deleteHere) {
+      const name = deps.lists().find((list) => list.id === id)?.name ?? '';
+      try {
+        await deps.deleteHere(id);
+      } catch (error) {
+        // Not deleted here: the list, its record and its entries stay as they are, and the
+        // next round tries again. Dropping it anyway would leave its entries without a list,
+        // and they would be taken into another one (a private list's into a normal one).
+        notDeleted.add(id);
+        deps.log('list-delete-failed', {
+          list: id,
+          message: error instanceof Error ? error.name : 'error',
+        });
+        continue;
+      }
+      deps.onDeletedElsewhere?.(name, metas.get(id)?.deletedBy);
+      await forget(id);
+      passive.delete(id);
+    }
+    // Applied to the lists as they are now, with no await in between: a list renamed, made
+    // private, deleted or made here while the round awaited stays as the user left it (a
+    // new one in place of the last, too).
+    const deletedHere = new Set(merged.deleteHere.filter((id) => !notDeleted.has(id)));
+    await deps.editLists((current) => listsAfterRound(current, local, merged.lists, deletedHere));
+    // What the rest of the round works on: the lists it merged, as they are here now.
+    const mergedIds = new Set(merged.lists.map((list) => list.id));
+    const roundLists = deps.lists().filter((list) => mergedIds.has(list.id));
+    // A list from elsewhere is read only here until it is switched on.
+    for (const id of merged.arrived) await deps.setStatus(id, 'passive');
+    /**
+     * Writes a list's description into some places (its secret too, if private). Gives the
+     * places it went into, or `null` if it cannot go out at all (private, no key here).
+     */
+    const writeMeta = async (
+      meta: ListMeta,
+      targets: readonly ListPlace[],
+    ): Promise<PlaceId[] | null> => {
+      let secret: string | undefined;
+      let open: ListMeta = meta;
+      if (meta.private) {
+        // In the clear only that it is private (and whether it was deleted), no name.
+        open = { id: meta.id, name: '', updatedAt: meta.updatedAt, private: true };
+        const own = await vault.loadListKey(meta.id);
+        // Private without its key here: nothing goes out, not even a deletion.
+        if (!own) return null;
+        if (meta.deletedAt !== undefined) {
+          open.deletedAt = meta.deletedAt;
+          // The deletion counts only sealed with the list's key.
+          secret = await sealText(
+            own,
+            JSON.stringify({
+              id: meta.id,
+              name: '',
+              updatedAt: meta.updatedAt,
+              deletedAt: meta.deletedAt,
+              ...(meta.deletedBy ? { deletedBy: meta.deletedBy } : {}),
+            }),
+            `secret|${meta.id}`,
+          );
+        } else secret = await sealText(own, JSON.stringify(meta), `secret|${meta.id}`);
+      } else {
+        // Public, and the key it had is here: the mark that it was made public goes along.
+        // Without the key, `secret.json` is left as it is (a mark written before stays).
+        const own = await vault.loadListKey(meta.id);
+        if (own) secret = await publicMark(own, meta.id, meta.updatedAt);
+      }
+      const text = await sealText(key, JSON.stringify(open), `meta|${meta.id}`);
+      const done: PlaceId[] = [];
+      for (const place of targets) {
+        try {
+          // WebDAV wants the folder first (409 otherwise).
+          await place.store.makeFolders(listFolder(meta.id));
+          // The secret first: a device reading in between finds the new pair or the old one.
+          if (secret) await place.store.put(secretPath(meta.id), secret);
+          await place.store.put(metaPath(meta.id), text);
+          done.push(place.id);
+        } catch (error) {
+          placeError(place.id, error);
+        }
+      }
+      return done;
+    };
+    /** Every place set up is in this round: what all of them took is everywhere. */
+    const allPlacesHere = configured.every((id) => places.some((place) => place.id === id));
+    /**
+     * A list deleted here keeps its record until its mark is in every place set up: without
+     * the record, its description still alive in a place would make it arrive again, and the
+     * deletion would never go out. Kept, the next round writes the mark again.
+     */
+    const markedEverywhere = (id: ListId, wrote: PlaceId[] | null, targets: readonly ListPlace[]) =>
+      wrote === null || (allPlacesHere && unread(id).size === 0 && wrote.length === targets.length);
+    /** The places whose description of a list was read: only there is one written. */
+    const readFor = (id: ListId, targets: readonly ListPlace[]) =>
+      targets.filter((place) => !unread(id).has(place.id));
+    for (const meta of merged.write) {
+      const targets = readFor(meta.id, places);
+      const wrote = await writeMeta(meta, targets);
+      if (meta.deletedAt !== undefined && markedEverywhere(meta.id, wrote, targets)) {
+        await forget(meta.id);
+      }
+    }
+    // A place that missed a description (away then, or set up later) gets the newest one,
+    // as it gets the events: else a device using only that place never sees the list.
+    const written = new Set(merged.write.map((meta) => meta.id));
+    for (const meta of metas.values()) {
+      if (written.has(meta.id)) continue;
+      const there = seenIn.get(meta.id);
+      const missing = readFor(meta.id, places).filter(
+        (place) => (there?.get(place.id) ?? -1) < meta.updatedAt,
+      );
+      const wrote = missing.length > 0 ? await writeMeta(meta, missing) : [];
+      // Deleted here, its mark not everywhere then: its record goes once the mark is.
+      const deletedHere =
+        meta.deletedAt !== undefined &&
+        synced.has(meta.id) &&
+        !deps.lists().some((list) => list.id === meta.id);
+      if (deletedHere && markedEverywhere(meta.id, wrote, missing)) await forget(meta.id);
+    }
+
+    // Only lists whose id is a list id go out: never the private windows, never a path,
+    // whatever got into the lists here (an older import, say). Such a list stays here.
+    const sendable = roundLists.filter((list) => isListId(list.id));
+
+    // Key changed here: its old events leave the places, and it goes out anew.
+    const rekeyed = new Set(await deps.rekeyed());
+    for (const list of sendable) {
+      // Made private or public elsewhere: what this device sent with the other key is gone.
+      const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
+      if (!rekeyed.has(list.id) && !there) continue;
+      const listKey = await keyOf(list, key);
+      if (list.private && !listKey) continue;
+      try {
+        const current = await record(list.id, member, places);
+        if (rekeyed.has(list.id)) {
+          // Every place set up is emptied, also one not in this round.
+          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];
+          await clearWhatIsDue(current, places, list, key);
+        }
+        await restart(current, sealWith(listKey));
+        await store(current);
+        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);
+        deps.log('list-rekeyed', { here: rekeyed.has(list.id) });
+      } catch (error) {
+        // Not done (a place not read, say): still to do, tried again next round; the other
+        // lists go on.
+        records.drop(list.id);
+        deps.log('list-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
+      }
+    }
+
+    // Each list's events.
+    let changed = false;
+    const waitingNow = new Map<string, Set<ListId>>();
+    const loggedWaits = new Set<string>();
+    const reading = new Set<ListId>();
+    for (const list of sendable) {
+      try {
+        if (unsure.has(list.id)) continue;
+        // Locked here: its key no longer fits; nothing in or out until it does.
+        if (lockedIds.has(list.id)) continue;
+        const listKey = await keyOf(list, key);
+        // Private, and its key not here (yet): it waits.
+        if (list.private && !listKey) continue;
+        const seal = sealWith(listKey);
+        const status = deps.statusOf(list.id);
+        if (status === 'unloaded') {
+          passive.delete(list.id);
+          continue;
+        }
+        // Read here (active or read only): said in the note, for tidying up.
+        reading.add(list.id);
+        const current = await record(list.id, member, places);
+        if (current.member !== member) {
+          current.member = member;
+          current.seq = 0;
+          // Not read in a place: the list waits for the next round (see `record`).
+          for (const place of places) {
+            current.seq = Math.max(current.seq, await place.log.lastSeq(list.id, member));
+          }
+          const before = current.seq;
+          await restart(current, seal);
+          // Packs this device wrote under this id before: not in the state, so read.
+          if (before > 0) current.ownBefore = before;
+        }
+        // Once after 0.42.1: a snapshot right away, so that gaps before whole-state packs of
+        // 0.41/0.42 get covered on the devices that wait at them.
+        if ((current.snapshotFix ?? 0) < 1) {
+          current.packsSince = Math.max(current.packsSince ?? 0, SNAPSHOT_AFTER_PACKS);
+          current.snapshotFix = 1;
+        }
+        // A place back after a key change elsewhere is emptied first; one still to be
+        // emptied is left out of reading and writing.
+        if (current.clearPending?.length) await clearWhatIsDue(current, places, list, key);
+        const ready = places.filter((place) => !current.clearPending?.includes(place.id));
+        const active = status === 'active';
+        // Loaded again: what came in meanwhile goes into the tree.
+        const loadedNow = active && !current.active;
+        if (loadedNow) current.fresh = true;
+        current.active = active;
+        const clock = clockFor(current);
+        const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
+        const heldBefore = current.ahead?.length ?? 0;
+        const pulled = await pull(
+          current,
+          ready,
+          seal,
+          clock,
+          (place, blocked) => {
+            if (!waitingNow.has(place)) waitingNow.set(place, new Set());
+            waitingNow.get(place)!.add(list.id);
+            // Once per round and device: which list, which device (shortened id), where it
+            // waits and why. Ids and numbers only, nothing of the content.
+            const key = `${list.id}|${place}|${blocked.member}`;
+            if (loggedWaits.has(key)) return;
+            loggedWaits.add(key);
+            deps.log('list-pack-waiting', {
+              list: list.id.slice(0, 8),
+              place,
+              member: blocked.member.slice(0, 8),
+              own: blocked.member === member,
+              why: blocked.why,
+              at: blocked.at,
+              found: blocked.found,
+              ...(blocked.reason ? { reason: blocked.reason } : {}),
+              private: Boolean(list.private),
+            });
+          },
+          placeError,
+          gone,
+        );
+        // Stamped too far ahead of this device's clock: held, said (how many, not what).
+        const heldNow = (current.ahead?.length ?? 0) - heldBefore;
+        if (heldNow > 0) {
+          deps.log('list-events-ahead', { list: list.id.slice(0, 8), count: heldNow });
+        }
+        // Still loaded and still here, checked in the queue itself: hidden, unloaded or left
+        // while reading, the list would look emptied, and that would go out as deleted.
+        const stillHere = () =>
+          deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
+        if (active) {
+          passive.delete(list.id);
+          const { value: result, saved } = await deps.inQueueSaved((tree) =>
+            stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
+          );
+          if (!result) {
+            deps.log('list-round-skipped', { list: list.id });
+            if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
+            continue;
+          }
+          const { applied, events, foreign } = result;
+          if (applied) deps.follow(applied);
+          // Named entries of another list here: left where they are, said (a count only).
+          if (foreign) {
+            deps.log('list-foreign-skipped', { list: list.id.slice(0, 8), count: foreign });
+          }
+          if (!saved) {
+            // The tree is not in the database: the record goes back to the one stored before
+            // this round, and nothing goes out. Stored with the new `known`, a stop now would
+            // leave the old tree beside it, and the next round would send what came from
+            // elsewhere as deleted here. The round stores the record first after the exchange
+            // (before it only when emptying a place, before reading), so the stored one is from
+            // before it; what was read since is read again, as after a stop. It is taken into
+            // the tree again (`fresh`). Read back, not copied up front: a copy of a large list
+            // in every round would cost more than the whole round.
+            records.drop(list.id);
+            await records.edit(list.id, (now) =>
+              now && !now.fresh ? { ...now, fresh: true } : undefined,
+            );
+            deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
+            continue;
+          }
+          // Sealed into the record's packs before the record is stored: its `known` holds the
+          // change from now on, so only a pack kept beside it still carries it out. Should
+          // sealing fail, nothing is stored and the record is taken again as it was.
+          await sealOwn(current, events, seal);
+          // Noted before it goes out, and again after: a stop in between loses no number and
+          // no change (the pack waits in the record and goes out with the next round).
+          await store(current);
+          try {
+            await push(current, ready, seal, [], configured, placeError);
+          } finally {
+            await store(current);
+          }
+          changed ||= pulled || events.length > 0;
+        } else if (pulled || !passive.has(list.id)) {
+          passive.set(list.id, {
+            folder: `list:${list.id}`,
+            machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
+            writtenAt: Date.now(),
+            // Outside: bounded in depth as a loaded list is by its lift.
+            ...readOnlyNodes([...materialize(current.state).values()].map(localNode)),
+          });
+          changed = true;
+        } else {
+          // Renamed (here or elsewhere): the read-only list shows its new name (0.35.4).
+          const shown = passive.get(list.id)!;
+          if (shown.machine.name !== list.name) {
+            passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
+            changed = true;
+          }
+        }
+        // Now and then the whole state as a snapshot; what all devices have then goes. Each
+        // place on its own: one that fails is said and left out, the others still get the
+        // snapshot, and tidying up follows only where it was written.
+        const snapshotTo = snapshotPlaces(current, ready, Date.now());
+        if (snapshotTo.length > 0) {
+          const written = await writeSnapshots(
+            current,
+            snapshotTo,
+            seal,
+            Date.now(),
+            (place, error) => {
+              deps.log('list-snapshot-error', {
+                list: list.id.slice(0, 8),
+                place,
+                message: error instanceof Error ? error.name : 'error',
+              });
+              placeError(place, error);
+            },
+          );
+          if (written.length > 0) {
+            await pruneCovered(list.id, written, readersOf(devices, list.id, member), seal);
+          }
+        }
+        // Left or deleted meanwhile: its record goes, it is not written back.
+        if (!deps.lists().some((l) => l.id === list.id)) {
+          await forget(list.id);
+          continue;
+        }
+        await store(current);
+      } catch (error) {
+        // One list that cannot be synced (something in its state or a step that throws) stops
+        // only itself: the other lists, the device notes and the joins go on. Its record is
+        // taken again as saved, so that the next round tries it from there.
+        records.drop(list.id);
+        listErrors.set(list.id, error instanceof Error ? error.message : String(error));
+        deps.log('list-error', {
+          list: list.id.slice(0, 8),
+          message: error instanceof Error ? error.name : 'error',
+        });
+      }
+    }
+    for (const id of [...passive.keys()]) {
+      if (!roundLists.some((l) => l.id === id)) passive.delete(id);
+    }
+    if (droppedEvents > 0) {
+      deps.log('list-events-dropped', { count: droppedEvents });
+      droppedEvents = 0;
+    }
+    const waitedBefore = allWaiting().size;
+    for (const place of places) waiting.set(place.id, waitingNow.get(place.id) ?? new Set());
+    const after = allWaiting().size;
+    if (after > 0 && after !== waitedBefore) deps.log('list-packs-waiting', { lists: after });
+    await presence(places, key, self, sendable, reading);
+    changed = (await joins(places, sendable)) || changed;
+    return changed;
+  }
+
+  /** Joining private lists: this device's requests, and those of others. */
+  let joinIds: ListId[] = [];
+  async function joins(places: ListPlace[], lists: ListInfo[]): Promise<boolean> {
+    const stores = places.map((place) => place.store);
+    let changed = false;
+    /** What this round made of each join it followed: the join as it stands, or gone. */
+    const followed = new Map<string, OutgoingJoin | null>();
+    for (const join of await listJoinsSetting.getValue()) {
+      // The key is kept only if it opens the list's description.
+      const fits = async (key: CryptoKey) => {
+        for (const place of places) {
+          // ignore: not read there: the key is not kept on its word; the join waits a round.
+          const sealed = await place.store.get(secretPath(join.listId)).catch(() => undefined);
+          if (await openMeta(key, sealed, join.listId)) return true;
+        }
+        return false;
+      };
+      // The offer noted is saved before this device shows its key.
+      const remember = async (noted: OutgoingJoin) => {
+        await editValue(listJoinsSetting, (all) => all.map((j) => (j.id === noted.id ? noted : j)));
+      };
+      // ignore: the join stays as it is and is followed again next round.
+      const next = await followJoin(stores, join, { fits, remember, vault }).catch(() => join);
+      if (next === 'done') {
+        deps.log('list-joined', {});
+        changed = true;
+        followed.set(join.id, null);
+        continue;
+      }
+      if (next === 'expired') {
+        followed.set(join.id, null);
+        continue;
+      }
+      followed.set(join.id, next);
+    }
+    // Applied to the joins as they are now: one asked for, cancelled or confirmed by the user
+    // while this round ran stays as the user left it.
+    const kept = await editValue(listJoinsSetting, (now) => {
+      const next = now.flatMap((join) => {
+        if (!followed.has(join.id)) return [join];
+        const done = followed.get(join.id);
+        if (!done) return [];
+        return [join.confirmed ? confirmListJoin(done) : done];
+      });
+      return JSON.stringify(next) === JSON.stringify(now) ? now : next;
+    });
+    joinIds = kept.map((join) => join.listId);
+    const own = lists.filter((list) => list.private).map((list) => list.id);
+    const { found, unread } = await findRequests(stores, own, vault);
+    const before = await listRequestsSetting.getValue();
+    /** Codes shown by the devices this one offered to, read this round. */
+    const revealed = new Map<string, Partial<IncomingJoin>>();
+    for (const join of found) {
+      const known = before.find((b) => b.id === join.id);
+      if (!known) deps.onJoinRequest(`${join.name} · ${join.browser}`, join.listId);
+      const now: IncomingJoin = known ? { ...join, ...known } : join;
+      if (now.offered && !now.code) {
+        // ignore: no code yet: read again next round.
+        const shown = await revealOf(stores, now, vault).catch(() => undefined);
+        if (shown) revealed.set(join.id, shown);
+      }
+    }
+    // Applied to the requests as they are now: one offered to, approved or rejected while
+    // this round read stays as the user left it.
+    await editValue(listRequestsSetting, (current) => {
+      // Of a list whose requests were not all read now, those not found stay as they are:
+      // unknown is not gone, and what this device noted of them first must not be lost.
+      const kept = current.filter(
+        (join) => unread.has(join.listId) && !found.some((f) => f.id === join.id),
+      );
+      const next = [...kept, ...found].flatMap((join) => {
+        if (kept.includes(join)) return [join];
+        const known = current.find((b) => b.id === join.id);
+        // Answered meanwhile: not taken in again from the place.
+        if (!known && before.some((b) => b.id === join.id)) return [];
+        // What this device noted first counts, not what the place says now.
+        let value: IncomingJoin = known ? { ...join, ...known } : join;
+        const shown = revealed.get(join.id);
+        if (shown && value.offered && !value.code) value = { ...value, ...shown };
+        return [value];
+      });
+      return JSON.stringify(next) === JSON.stringify(current) ? current : next;
+    });
+    return changed;
+  }
+
+  const stores = () => lastPlaces.map((place) => place.store);
+  async function incoming(id: string) {
+    const join = (await listRequestsSetting.getValue()).find((j) => j.id === id);
+    if (!join) throw new Error('gone');
+    return join;
+  }
+
+  /**
+   * This device's note in the places: name, browser, when it was last there, its open
+   * windows and active lists; written when that changes, else every few minutes. The others'
+   * notes are read every round.
+   */
+  async function presence(
+    places: ListPlace[],
+    key: CryptoKey | undefined,
+    self: Device,
+    lists: ListInfo[],
+    reading: ReadonlySet<ListId>,
+  ) {
+    // Private windows and windows of private lists never go out, not even as an id.
+    const kept = new Set(
+      deps
+        .lists()
+        .filter((list) => list.private)
+        .map((list) => list.id),
+    );
+    const open = await deps.inQueue((tree) =>
+      openForNote(
+        tree.root.children.map((id) => tree.get(id)),
+        (listId) => listId === PRIVATE_LIST || kept.has(listId),
+      ),
+    );
+    const now = Date.now();
+    // Its own note, newer than this device last wrote it: another installation with the same
+    // id writes there (a copied browser profile). This one takes a new id.
+    const lastOwn = await lastWriteSetting.getValue();
+    if (lastOwn !== null) {
+      for (const place of places) {
+        // ignore: not read there: no other installation is concluded from it.
+        const text = await place.store.get(devicePath(self.id)).catch(() => undefined);
+        if (!text) continue;
+        const note = await openText(key, text, { context: `presence|${self.id}` })
+          .then((plain) => parseAs(plain, isPresence))
+          // ignore: not opened: no other installation is concluded from it.
+          .catch(() => undefined);
+        if (note && note.seenAt > lastOwn) {
+          await lastWriteSetting.setValue(null);
+          deps.onSharedId();
+          return;
+        }
+      }
+    }
+    const active = lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id);
+    const reads = [...reading];
+    if (presenceDue(written, { open, name: self.name, lists: active, reads }, now)) {
+      const note: Presence = {
+        name: self.name,
+        browser: self.browser,
+        app: self.app,
+        seenAt: now,
+        open,
+        lists: active,
+        reads,
+      };
+      const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
+      // Noted before it is written: stopped in between (an update, a place that
+      // fails), the note there is never newer than what this device knows it wrote.
+      await lastWriteSetting.setValue(now);
+      let stored = false;
+      for (const place of places) {
+        // A place that refuses it is noted; the round goes on.
+        try {
+          await place.store.makeFolders('devices');
+          await place.store.put(devicePath(self.id), text);
+          stored = true;
+        } catch (error) {
+          placeError(place.id, error);
+        }
+      }
+      // Refused everywhere: not counted as written, so the next round tries again instead of
+      // waiting for the interval.
+      if (stored) written = { open, seenAt: now, name: self.name, lists: active, reads };
+    }
+    /** Removed devices: up to which of its notes (their own time) each counts as removed. */
+    const removed = { ...(await removedDevicesSetting.getValue()) };
+    let learned = false;
+    for (const place of places) {
+      let entries;
+      try {
+        entries = await place.store.list('devices');
+      } catch {
+        // ignore: not reachable now: what it showed last time stays.
+        continue;
+      }
+      const notes = new Map<DeviceId, Presence>();
+      const before = notesByPlace.get(place.id);
+      for (const entry of entries) {
+        if (entry.folder || !entry.name.endsWith('.json')) continue;
+        const id = entry.name.slice(0, -'.json'.length);
+        // Only devices' notes: the name is a device's id, used as a key and in paths.
+        if (!isDeviceId(id)) continue;
+        const text = await unknownOnError(place.store.get(devicePath(id)));
+        if (text === UNKNOWN) {
+          // Not read now: the note read before stays (a device left out would not be waited
+          // for when tidying up).
+          const known = before?.get(id);
+          if (known) notes.set(id, known);
+          continue;
+        }
+        if (!text) continue;
+        let plain: string;
+        try {
+          plain = await openText(key, text, { context: `presence|${id}` });
+        } catch {
+          // ignore: another key: a device that has not got this one yet.
+          continue;
+        }
+        const note = parseAs(plain, isPresence);
+        const gone = removed[id];
+        if (note && id !== self.id && gone !== undefined && note.seenAt <= gone) {
+          // A note from before its removal, in a place the removal did not reach (away
+          // then, failing, or not known yet): the removal is finished here now.
+          await finishRemoval(place, id, gone, key);
+          continue;
+        }
+        if (note) {
+          notes.set(id, note);
+          continue;
+        }
+        // Removed on another device: not waited for here either, and not shown.
+        const mark = parseAs(plain, isRemovedNote);
+        if (!mark || id === self.id) continue;
+        // A mark from far ahead counts as made now, and goes back there so: else it would
+        // hide the device for good, and the others would pass over its gaps.
+        const upTo = notFarAhead(mark.removed, now);
+        if (upTo !== mark.removed) {
+          deps.log('device-mark-ahead', { place: place.id });
+          await finishRemoval(place, id, upTo, key);
+        }
+        if (upTo > (removed[id] ?? -Infinity)) {
+          removed[id] = upTo;
+          learned = true;
+        }
+      }
+      notesByPlace.set(place.id, notes);
+    }
+    // Every place set up, also those not read in this round; with where each note is.
+    const found = new Map<DeviceId, RoomMember>();
+    for (const [placeId, notes] of notesByPlace) {
+      for (const [id, note] of notes) {
+        // From before its removal (read in an earlier round, or the removal was learned
+        // from another place just now): not shown.
+        if (id !== self.id && note.seenAt <= (removed[id] ?? -Infinity)) continue;
+        const known = found.get(id);
+        const where = [...(known?.places ?? []), placeId];
+        found.set(
+          id,
+          !known || note.seenAt > known.seenAt
+            ? { ...note, member: id, self: id === self.id, places: where }
+            : { ...known, places: where },
+        );
+      }
+    }
+    // Its own note is gone (an emptied place): written again next round.
+    if (!found.has(self.id)) written = undefined;
+    // A removed device that is there again (written after it was removed): waited for
+    // again like any other.
+    const back = Object.keys(removed)
+      .filter(isDeviceId)
+      .filter((id) => found.has(id));
+    if (back.length > 0 || learned) {
+      // Merged with the setting as it is now: a removal clicked while the notes were read
+      // stays.
+      await editValue(removedDevicesSetting, (now) => {
+        const current = { ...now };
+        for (const [id, upTo] of Object.entries(removed)) {
+          if (isDeviceId(id) && upTo > (current[id] ?? -Infinity)) current[id] = upTo;
+        }
+        for (const id of back) {
+          if (found.get(id)!.seenAt > (current[id] ?? -Infinity)) delete current[id];
+        }
+        return current;
+      });
+    }
+    devices = [...found.values()].sort(
+      (a, b) => Number(b.self) - Number(a.self) || b.seenAt - a.seenAt,
+    );
+    deps.onDevices(devices);
+  }
+
+  /**
+   * A removed device's note in a place gives way to a mark saying up to which of its notes it
+   * is removed: the other devices learn it from there, stop waiting for its packs and do not
+   * show it. A note it writes later is newer and takes the mark's place: it is back. Its
+   * snapshots stay: tidying up may have left one of them the only cover of events that are
+   * gone, for a device that loads the list later. A place that fails is tried again in a
+   * later round.
+   */
+  async function finishRemoval(
+    place: ListPlace,
+    id: DeviceId,
+    upTo: number,
+    key: CryptoKey | undefined,
+  ): Promise<void> {
+    try {
+      const mark = await sealText(key, JSON.stringify({ removed: upTo }), `presence|${id}`);
+      await place.store.makeFolders('devices');
+      await place.store.put(devicePath(id), mark);
+    } catch (error) {
+      deps.log('device-remove-failed', {
+        place: place.id,
+        message: error instanceof Error ? error.name : 'error',
+      });
+    }
+  }
+
+  async function removeDevice(id: DeviceId) {
+    // Up to its last note, in its own time: a note it writes later is newer, whatever the
+    // clock here says.
+    const upTo = devices.find((device) => device.member === id)?.seenAt ?? Date.now();
+    // Nothing more comes from it: its packs are no longer waited for.
+    await editValue(removedDevicesSetting, (removed) => ({
+      ...removed,
+      [id]: Math.max(removed[id] ?? -Infinity, upTo),
+    }));
+    // Each place on its own: one that fails does not keep the others from it.
+    for (const place of lastPlaces) await finishRemoval(place, id, upTo, lastKey);
+    for (const notes of notesByPlace.values()) notes.delete(id);
+    devices = devices.filter((device) => device.member !== id);
+    deps.onDevices(devices);
+    deps.log('device-removed', {});
+  }
+
+  return {
+    round,
+    waiting: () => [...allWaiting()],
+    placeErrors: () => placeErrors,
+    listErrors: () => listErrors,
+    passive: () => [...passive.values()],
+    devices: () => devices,
+    activity: async () =>
+      Promise.all(
+        deps.lists().map(async (list) => {
+          const record = await records.load(list.id);
+          const last = record ? lastChange(record.state) : undefined;
+          return {
+            listId: list.id,
+            ...(last ? { changedAt: last.at, changedBy: last.member } : {}),
+            self: last !== undefined && last.member === record?.member,
+          };
+        }),
+      ),
+    removeDevice,
+    forget,
+    ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
+    join: async (code) => {
+      const listId = listOfInvite(code);
+      if (!listId) throw new Error('not-an-invite');
+      const self = lastSelf;
+      if (lastPlaces.length === 0 || !self) throw new Error('no-place');
+      const join = await requestJoin(stores(), listId, self, vault);
+      joinIds = [...joinIds, listId];
+      await editValue(listJoinsSetting, (joins) => [...joins, join]);
+    },
+    cancelJoin: async (id) => {
+      const join = (await listJoinsSetting.getValue()).find((j) => j.id === id);
+      if (join) await dropJoin(stores(), join.listId, id, vault);
+      // The joins as they are after dropping it: a round may have changed them meanwhile.
+      await editValue(listJoinsSetting, (joins) => joins.filter((j) => j.id !== id));
+    },
+    confirmJoin: async (id) => {
+      await editValue(listJoinsSetting, (joins) => {
+        if (!joins.find((j) => j.id === id)?.code) throw new Error('not-ready');
+        return joins.map((j) => (j.id === id ? confirmListJoin(j) : j));
+      });
+    },
+    checkJoin: async (id) => {
+      const join = await incoming(id);
+      await offerJoin(stores(), join, lastSelf?.name ?? '', vault);
+      // The code follows once the new device showed its key (next rounds).
+      await editValue(listRequestsSetting, (all) =>
+        all.map((j) => (j.id === id ? { ...j, offered: true } : j)),
+      );
+    },
+    approveJoin: async (id) => {
+      await approveJoin(stores(), await incoming(id), vault);
+      await editValue(listRequestsSetting, (all) => all.filter((j) => j.id !== id));
+      deps.log('list-join-approved', {});
+    },
+    rejectJoin: async (id) => {
+      const join = await incoming(id);
+      await dropJoin(stores(), join.listId, id, vault);
+      await editValue(listRequestsSetting, (all) => all.filter((j) => j.id !== id));
+    },
+  };
+}

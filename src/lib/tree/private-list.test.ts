@@ -1,0 +1,397 @@
+import { describe, expect, it } from 'vitest';
+import type { ListInfo } from './lists';
+import {
+  crossings,
+  keptPrivate,
+  keptPrivateIds,
+  listPrivacy,
+  opensPrivately,
+  PrivateFilter,
+  privateListsLeft,
+  putBack,
+  stoppedOpeningPrivately,
+} from './private-list';
+import { Tree } from './tree';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TabNode, type WindowNode } from './types';
+import { listId } from './test-tree';
+
+const tab = (id: string, url = `https://${id}`) => ({
+  id,
+  type: 'tab' as const,
+  chromeTabId: 1,
+  url,
+  title: id,
+  pinned: false,
+  active: false,
+});
+
+function setup() {
+  const tree = Tree.empty();
+  const filter = new PrivateFilter();
+  tree.insert(
+    { id: 'n', type: 'window', chromeWindowId: 1, createdAt: 0, listId: listId('main') },
+    ROOT_ID,
+  );
+  tree.insert(tab('nt'), 'n');
+  tree.insert(
+    { id: 'p', type: 'window', chromeWindowId: 2, createdAt: 0, listId: PRIVATE_LIST },
+    ROOT_ID,
+  );
+  tree.insert(tab('pt', 'https://geheim.example'), 'p');
+  tree.insert(tab('pt2'), 'pt');
+  return { tree, filter };
+}
+
+/** What the filter lets through of the tree's changes, written: its memory moves. */
+function written(filter: PrivateFilter, tree: Tree) {
+  const storable = filter.storable(tree, tree.takeChanges());
+  filter.stored(storable);
+  return storable.changes;
+}
+
+describe('the private list is never stored', () => {
+  it('nothing of it goes into the database, not even as a child of the root', () => {
+    const { tree, filter } = setup();
+    const stored = written(filter, tree);
+    const text = JSON.stringify(stored.upserts);
+    expect(text).not.toContain('geheim.example');
+    expect(stored.upserts.map((n) => n.id).sort()).toEqual(['n', 'nt', ROOT_ID].sort());
+    expect(stored.upserts.find((n) => n.id === ROOT_ID)?.children).toEqual(['n']);
+    const storable = filter.storableNodes(tree, tree.all());
+    expect(storable.map((n) => n.id)).not.toContain('pt');
+    // The root of a backup or an export does not list the private windows either.
+    expect(storable.find((n) => n.id === ROOT_ID)?.children).toEqual(['n']);
+    expect(filter.heldNodes(tree).map((n) => n.id)).toEqual(['p', 'pt', 'pt2']);
+  });
+
+  it('what is deleted is not held any longer', () => {
+    const { tree, filter } = setup();
+    const held = () => (filter as unknown as { held: Set<string> }).held;
+    written(filter, tree);
+    expect([...held()].sort()).toEqual(['p', 'pt', 'pt2']);
+    tree.remove('p');
+    written(filter, tree);
+    expect(held().size).toBe(0);
+  });
+
+  it('an entry moved into it leaves the database; one moved out goes in whole', () => {
+    const { tree, filter } = setup();
+    written(filter, tree);
+    tree.move('nt', 'p');
+    let stored = written(filter, tree);
+    expect(stored.deletes).toContain('nt');
+    expect(stored.upserts.map((n) => n.id)).not.toContain('nt');
+
+    tree.move('pt', 'n');
+    stored = written(filter, tree);
+    expect(stored.upserts.map((n) => n.id)).toEqual(expect.arrayContaining(['pt', 'pt2']));
+  });
+
+  it('its memory moves only once a write went through: a failed one is worked out again', () => {
+    const { tree, filter } = setup();
+    written(filter, tree);
+    tree.update('p', { listId: listId('main') });
+    const changes = tree.takeChanges();
+    // The write of this fails: nothing moves.
+    const failed = filter.storable(tree, changes);
+    const again = filter.storable(tree, changes);
+    expect(again.changes.upserts.map((n) => n.id).sort()).toEqual(
+      failed.changes.upserts.map((n) => n.id).sort(),
+    );
+    expect(again.changes.upserts.map((n) => n.id)).toEqual(
+      expect.arrayContaining(['p', 'pt', 'pt2', ROOT_ID]),
+    );
+    filter.stored(again);
+    tree.update('p', { listId: PRIVATE_LIST });
+    const into = tree.takeChanges();
+    filter.storable(tree, into);
+    expect(filter.storable(tree, into).changes.deletes).toEqual(
+      expect.arrayContaining(['p', 'pt', 'pt2']),
+    );
+  });
+
+  it('an entry on the top level moved in or out writes the root as well', () => {
+    const { tree, filter } = setup();
+    written(filter, tree);
+    tree.update('n', { listId: PRIVATE_LIST });
+    let stored = written(filter, tree);
+    expect(stored.upserts.find((n) => n.id === ROOT_ID)?.children).toEqual([]);
+    tree.update('n', { listId: listId('main') });
+    stored = written(filter, tree);
+    expect(stored.upserts.find((n) => n.id === ROOT_ID)?.children).toEqual(['n']);
+  });
+
+  it('a change inside it goes nowhere', () => {
+    const { tree, filter } = setup();
+    written(filter, tree);
+    tree.update('pt2', { collapsed: true });
+    const stored = written(filter, tree);
+    expect(stored.upserts).toEqual([]);
+  });
+});
+
+describe('opensPrivately', () => {
+  it('the private windows, and private lists set so', () => {
+    const lists = [
+      { id: listId('a'), name: 'A' },
+      { id: listId('b'), name: 'B', private: true },
+      { id: listId('c'), name: 'C', private: true, openPrivately: true },
+      { id: listId('d'), name: 'D', openPrivately: true },
+    ];
+    expect(['private', 'a', 'b', 'c', 'd'].map((id) => opensPrivately(lists, listId(id)))).toEqual([
+      true,
+      false,
+      false,
+      true,
+      false,
+    ]);
+  });
+});
+
+describe('lists that stop opening privately', () => {
+  const vault = { id: listId('vault'), name: 'Vault', private: true, openPrivately: true };
+  const main = { id: MAIN_LIST, name: 'Main' };
+  const before = [main, vault];
+
+  it('made public, or set to open in normal windows', () => {
+    expect(stoppedOpeningPrivately(before, [main, { id: listId('vault'), name: 'Vault' }])).toEqual(
+      [listId('vault')],
+    );
+    expect(
+      stoppedOpeningPrivately(before, [
+        main,
+        { id: listId('vault'), name: 'Vault', private: true },
+      ]),
+    ).toEqual([listId('vault')]);
+  });
+
+  it('not when it keeps opening privately, starts to, is gone, or never did', () => {
+    expect(stoppedOpeningPrivately(before, [main, { ...vault, name: 'New' }])).toEqual([]);
+    expect(stoppedOpeningPrivately([main, { ...vault, openPrivately: false }], before)).toEqual([]);
+    // A deleted list's windows go to the private windows (see deleting a list).
+    expect(stoppedOpeningPrivately(before, [main])).toEqual([]);
+    expect(stoppedOpeningPrivately([], [])).toEqual([]);
+    // The private windows themselves always open privately.
+    expect(
+      stoppedOpeningPrivately(before, [...before, { id: listId('private'), name: '' }]),
+    ).toEqual([]);
+  });
+});
+
+describe('the three senses of private', () => {
+  const lists: ListInfo[] = [
+    { id: listId('a'), name: 'A' },
+    { id: listId('b'), name: 'B', private: true },
+    { id: listId('c'), name: 'C', private: true, openPrivately: true },
+    { id: listId('d'), name: 'D', openPrivately: true },
+  ];
+  const ids = ['private', 'a', 'b', 'c', 'd', 'gone'].map(listId);
+
+  it('kept private: the private windows and every private list, opening privately or not', () => {
+    expect(ids.map((id) => keptPrivate(lists, id))).toEqual([
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect([...keptPrivateIds(lists)].sort()).toEqual(['b', 'c', 'private']);
+  });
+
+  it('each sense contains the one before it', () => {
+    const privacy = listPrivacy(() => lists);
+    for (const id of ids) {
+      if (privacy.neverStored(id)) expect(privacy.opensPrivately(id)).toBe(true);
+      if (privacy.opensPrivately(id)) expect(privacy.keptPrivate(id)).toBe(true);
+    }
+    expect(ids.filter((id) => privacy.neverStored(id))).toEqual([PRIVATE_LIST]);
+  });
+
+  it('asks the lists anew every time', () => {
+    let now: ListInfo[] = [{ id: listId('a'), name: 'A' }];
+    const privacy = listPrivacy(() => now);
+    expect(privacy.keptPrivate(listId('a'))).toBe(false);
+    now = [{ id: listId('a'), name: 'A', private: true }];
+    expect(privacy.keptPrivate(listId('a'))).toBe(true);
+  });
+});
+
+describe('privateListsLeft: the private lists a move or copy leaves', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const C = listId('c');
+  const lists: ListInfo[] = [
+    { id: A, name: 'A' },
+    { id: B, name: 'B', private: true },
+    { id: C, name: 'C', private: true, openPrivately: true },
+  ];
+
+  it('out of a private list, also one whose windows are normal windows, into a normal list', () => {
+    expect(privateListsLeft(lists, [B, B, A, C], A)).toEqual([B, C]);
+  });
+
+  it('out of one private list into another, and out of the private windows', () => {
+    expect(privateListsLeft(lists, [B], C)).toEqual([B]);
+    expect(privateListsLeft(lists, [PRIVATE_LIST], C)).toEqual([PRIVATE_LIST]);
+    expect(privateListsLeft(lists, [PRIVATE_LIST], A)).toEqual([PRIVATE_LIST]);
+  });
+
+  it('nothing within a list, out of a normal list, or into the private windows', () => {
+    expect(privateListsLeft(lists, [B], B)).toEqual([]);
+    expect(privateListsLeft(lists, [A, MAIN_LIST], B)).toEqual([]);
+    expect(privateListsLeft(lists, [B, C], PRIVATE_LIST)).toEqual([]);
+  });
+});
+
+describe('crossings: entries that changed between private and normal', () => {
+  /** Main and work (normal), vault (private), the private windows; a window with a tab in each. */
+  function fourLists() {
+    const tree = Tree.empty();
+    for (const [id, list] of [
+      ['m', MAIN_LIST],
+      ['v', listId('vault')],
+      ['p', PRIVATE_LIST],
+      ['w', listId('work')],
+    ] as const) {
+      tree.insert(
+        { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: list },
+        ROOT_ID,
+      );
+      tree.insert(tab(`${id}t`), id);
+    }
+    tree.takeChanges();
+    return tree;
+  }
+  const isPrivate = (id: string) => id === 'vault' || id === PRIVATE_LIST;
+  const found = (tree: Tree) => crossings(tree.pendingChanges(), tree.map, isPrivate);
+
+  it('names a window whose list changed, not the tabs that came along', () => {
+    const tree = fourLists();
+    tree.update('v', { listId: MAIN_LIST });
+    expect(found(tree)).toEqual([{ id: 'v', from: 'vault', to: MAIN_LIST }]);
+  });
+
+  it('names a tab moved below a window of the other kind, both ways', () => {
+    const tree = fourLists();
+    tree.move('mt', 'p');
+    tree.move('vt', 'w');
+    expect(found(tree)).toEqual([
+      { id: 'mt', from: MAIN_LIST, to: PRIVATE_LIST },
+      { id: 'vt', from: 'vault', to: 'work' },
+    ]);
+  });
+
+  it('not between two normal lists, two private ones, or within one', () => {
+    const tree = fourLists();
+    tree.update('m', { listId: listId('work') });
+    tree.move('pt', 'v');
+    tree.update<TabNode>('vt', { title: 'renamed' });
+    expect(found(tree)).toEqual([]);
+  });
+
+  it('not for new or deleted entries, nor a list that only changed its kind', () => {
+    const tree = fourLists();
+    tree.insert(tab('new'), 'v');
+    tree.remove('m');
+    tree.update<WindowNode>('w', { name: 'Work' });
+    expect(found(tree)).toEqual([]);
+    expect(crossings(tree.pendingChanges(), tree.map, (id) => id === 'work')).toEqual([]);
+  });
+
+  it('outer entries first', () => {
+    const tree = fourLists();
+    tree.move('vt', 'm');
+    tree.update('v', { listId: MAIN_LIST });
+    expect(found(tree).map((c) => c.id)).toEqual(['v', 'vt']);
+  });
+
+  it('an empty change has none', () => {
+    expect(crossings({ previous: new Map(), lists: new Map() }, new Map(), isPrivate)).toEqual([]);
+  });
+});
+
+describe('putBack: a refused crossing goes back into its list', () => {
+  const rescue = { id: () => 'found', now: 5 };
+  function twoLists() {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('vault') },
+      ROOT_ID,
+    );
+    tree.insert(tab('a'), 'v');
+    tree.insert(tab('b'), 'v');
+    tree.insert(tab('b1'), 'b');
+    tree.insert(
+      { id: 'm', type: 'window', chromeWindowId: null, createdAt: 0, listId: MAIN_LIST },
+      ROOT_ID,
+    );
+    tree.takeChanges();
+    return tree;
+  }
+  const back = (tree: Tree) => {
+    const pending = tree.pendingChanges();
+    putBack(
+      tree,
+      crossings(pending, tree.map, (id) => id === 'vault'),
+      pending.previous,
+      rescue,
+    );
+  };
+
+  it('a window on the top level gets its list back', () => {
+    const tree = twoLists();
+    tree.update('v', { listId: MAIN_LIST });
+    back(tree);
+    expect(tree.get('v')?.listId).toBe('vault');
+  });
+
+  it('a tab goes back below its old parent, in its old place, with what is below it', () => {
+    const tree = twoLists();
+    tree.move('b', 'm');
+    tree.move('a', 'm');
+    back(tree);
+    expect(tree.get('v')?.children).toEqual(['a', 'b']);
+    expect(tree.get('b')?.children).toEqual(['b1']);
+    expect(tree.get('m')?.children).toEqual([]);
+  });
+
+  it('into a saved window "found again" of its list when the old parent is gone', () => {
+    const tree = twoLists();
+    tree.move('a', 'm');
+    tree.move('b', 'm');
+    tree.remove('v');
+    back(tree);
+    const found = tree.get('found');
+    expect(found?.type === 'window' && [found.listId, found.chromeWindowId]).toEqual([
+      'vault',
+      null,
+    ]);
+    expect([...(found?.children ?? [])].sort()).toEqual(['a', 'b']);
+    // Nothing deleted.
+    expect(tree.get('b1')?.parentId).toBe('b');
+  });
+
+  it('a window that went below another window goes back to the top level', () => {
+    const tree = twoLists();
+    tree.insert(
+      { id: 'n', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('vault') },
+      ROOT_ID,
+    );
+    tree.takeChanges();
+    tree.move('n', 'm');
+    back(tree);
+    expect(tree.get('n')?.parentId).toBe(ROOT_ID);
+    expect(tree.get('n')?.listId).toBe('vault');
+  });
+
+  it('leaves an entry alone that is back in its list already', () => {
+    const tree = twoLists();
+    tree.move('a', 'm');
+    const pending = tree.pendingChanges();
+    tree.move('a', 'v');
+    putBack(tree, [{ id: 'a', from: listId('vault'), to: MAIN_LIST }], pending.previous, rescue);
+    expect(tree.get('a')?.parentId).toBe('v');
+    expect(tree.get('found')).toBeUndefined();
+  });
+});

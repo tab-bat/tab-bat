@@ -1,0 +1,686 @@
+/**
+ * What the tree's context menu offers: built from the tree and the entry as a
+ * pure function, so that it can be tested; ContextMenu.svelte shows it. The items' `run`
+ * calls the client, which sends to the background.
+ */
+import { isMac } from '@/lib/platform';
+import { openOptions } from '@/lib/options-link';
+import { tabsOf, windowLabel } from '@/lib/tree/labels';
+import { listOf } from '@/lib/tree/lists';
+import { closesKept } from '@/lib/tree/tree-actions';
+import {
+  canBeFavorite,
+  isOpen,
+  PRIVATE_LIST,
+  ROOT_ID,
+  SECTION_COLORS,
+  type ListId,
+  type NodeId,
+  type SectionColor,
+  type TreeNode,
+  type WindowNode,
+} from '@/lib/tree/types';
+import { t } from '@/lib/i18n';
+import type { TreeClient } from './tree-client.svelte';
+
+export interface MenuItem {
+  label: string;
+  run: () => void;
+  danger?: boolean;
+  /** Keeps the menu open, for items that switch to another list. */
+  stay?: boolean;
+  /** A colour sample in front of the label. */
+  color?: SectionColor;
+  /** The key that does the same, shown on the right. */
+  key?: string;
+  /** Shown but not usable; `hint` says why. */
+  disabled?: boolean;
+  hint?: string;
+}
+type Item = MenuItem;
+
+/**
+ * The menus are split into groups by lines, always in this order, so that things
+ * are in the same place for every kind of entry: open and show, arrange, properties,
+ * insert, copy, and closing and deleting at the bottom. Groups may be empty.
+ */
+export type MenuGroups = MenuItem[][];
+type Groups = MenuGroups;
+
+/** A list of choices the menu shows instead of its entries (merge into, colours …). */
+export type Choosing = 'merge' | 'color' | 'insert' | 'move' | 'tabByTab' | undefined;
+
+/** What the menu needs from the tree view. */
+export type MenuClient = Omit<
+  Pick<
+    TreeClient,
+    | 'nodes'
+    | 'windowLabel'
+    | 'collapsedLists'
+    | 'send'
+    | 'open'
+    | 'openMany'
+    | 'saveAndClose'
+    | 'delete'
+    | 'isOpen'
+    | 'selectedFor'
+    | 'targetsFor'
+    | 'splitPartners'
+    | 'sectionWindows'
+    | 'lastOpenTabs'
+    | 'canFlatten'
+    | 'worksThrough'
+    | 'groupOf'
+    | 'tabsIn'
+    | 'startMoving'
+    | 'moveToEdge'
+    | 'groupTabs'
+    | 'mergeWindows'
+    | 'toggleFavorite'
+    | 'toggleLocked'
+    | 'copyTree'
+    | 'copyAsCode'
+    | 'copyAddresses'
+    | 'startRename'
+    | 'insertBelow'
+    | 'insertAbove'
+    | 'startSectionAt'
+    | 'toggleSectionHeading'
+    | 'openLastOpen'
+    | 'flatten'
+    | 'toggleList'
+  >,
+  'nodes'
+> & { nodes: ReadonlyMap<NodeId, TreeNode> };
+
+export interface MenuOptions {
+  choosing: Choosing;
+  choose(choosing: Choosing): void;
+  /**
+   * Whether private windows can be opened: with the right to them; Chrome opens
+   * them without it, too (unseen by Tab-Bat), Firefox does not.
+   */
+  privateAllowed: boolean;
+  /** Chrome's split view; Firefox has none. */
+  canSplit: boolean;
+}
+
+/** The keys shown next to the entries. */
+function keysText() {
+  const keys = t.shortcuts.keys;
+  return {
+    enter: keys.enter,
+    rename: 'F2',
+    favorite: 'F',
+    copy: isMac ? '⌘C' : `${keys.ctrl}+C`,
+    del: isMac ? '⌫' : keys.delete,
+    delWithChildren: isMac ? '⇧⌫' : `${keys.shift}+${keys.delete}`,
+    note: 'N',
+    separator: isMac ? '⇧N' : `${keys.shift}+N`,
+    collapse: '←',
+    expand: '→',
+    move: isMac ? '⌘X' : `${keys.ctrl}+X`,
+    toStart: isMac ? '⌥⇧⌘←' : `Alt+${keys.shift}+${keys.home}`,
+    toEnd: isMac ? '⌥⇧⌘→' : `Alt+${keys.shift}+${keys.end}`,
+    lastOpen: isMac ? '⌥Enter' : `Alt+${keys.enter}`,
+  };
+}
+type Keys = ReturnType<typeof keysText>;
+
+/**
+ * The menu for an entry or a list's head: its groups of items, empty ones included (the
+ * menu leaves them out).
+ */
+export function menuFor(
+  client: MenuClient,
+  target: { nodeId: NodeId; listId?: ListId },
+  options: MenuOptions,
+): MenuGroups {
+  if (target.listId !== undefined) return listGroups(client, target.listId);
+  return nodeGroups(client, target.nodeId, options, keysText());
+}
+
+/** The selected entries the menu acts on, if it belongs to a selection of several. */
+export function menuSelection(client: MenuClient, nodeId: NodeId): NodeId[] {
+  if (!client.nodes.has(nodeId)) return [];
+  const each = client.selectedFor(nodeId);
+  return each.length > 1 ? each : [];
+}
+
+/** Opens entries in a new private window. */
+const privateItem = (client: MenuClient, ids: NodeId[], o: MenuOptions): Item => ({
+  label: t.contextMenu.openPrivate,
+  run: () => client.send({ type: 'open-private', nodeIds: ids }),
+  disabled: !o.privateAllowed,
+  hint: o.privateAllowed ? undefined : t.contextMenu.openPrivateNotAllowed,
+});
+
+/** The way into the list of ways to move. */
+const moveEntry = (o: MenuOptions): Item => ({
+  label: t.contextMenu.move,
+  stay: true,
+  run: () => o.choose('move'),
+});
+
+/** Moving with a click instead of dragging, or to the start or end of the level. */
+function moveItems(client: MenuClient, ids: NodeId[], k: Keys): Item[] {
+  const text = t.contextMenu;
+  return [
+    { label: text.moveByClick, key: k.move, run: () => client.startMoving(ids) },
+    { label: text.moveToStart, key: k.toStart, run: () => client.moveToEdge(ids, 'start') },
+    { label: text.moveToEnd, key: k.toEnd, run: () => client.moveToEdge(ids, 'end') },
+  ];
+}
+
+/** The other windows in the main list (not the archive), as merge targets. */
+export function mergeTargetsOf(client: MenuClient, node: TreeNode | undefined): WindowNode[] {
+  if (node?.type !== 'window') return [];
+  return (client.nodes.get(ROOT_ID)?.children ?? [])
+    .map((id) => client.nodes.get(id))
+    .filter(
+      (w): w is WindowNode =>
+        w?.type === 'window' && w.id !== node.id && w.archivedAt === undefined,
+    );
+}
+
+function hasSavedTab(client: MenuClient, nodeId: NodeId): boolean {
+  return tabsOf(client.nodes, nodeId).some((tab) => tab.chromeTabId === null);
+}
+
+/**
+ * Actions on several selected nodes at once: opening, closing and deleting act on each of
+ * them (`ids`), moving and copying on the outermost ones (`outerIds`), whose sub-entries
+ * go along.
+ */
+function selectionGroups(
+  client: MenuClient,
+  ids: NodeId[],
+  outerIds: NodeId[],
+  o: MenuOptions,
+  k: Keys,
+): Groups {
+  const nodes = outerIds.map((id) => client.nodes.get(id)!).filter(Boolean);
+  const each = ids.map((id) => client.nodes.get(id)!).filter(Boolean);
+  const windows = nodes.filter((n) => n.type === 'window');
+  const tabs = nodes.filter((n) => n.type === 'tab');
+  const text = t.contextMenu;
+  const show: Item[] = [];
+  const arrange: Item[] = [];
+  const properties: Item[] = [];
+  const copy: Item[] = [];
+  const close: Item[] = [];
+  if (each.some((n) => (n.type === 'window' || n.type === 'tab') && !client.isOpen(n))) {
+    show.push({ label: text.open, key: k.enter, run: () => client.openMany(ids) });
+  }
+  const privately = each.filter((n) => n.type === 'window' || n.type === 'tab');
+  if (privately.length > 0)
+    show.push(
+      privateItem(
+        client,
+        privately.map((n) => n.id),
+        o,
+      ),
+    );
+  arrange.push(moveEntry(o));
+  if (tabs.length > 0) {
+    arrange.push(
+      {
+        label: text.moveToNewWindow,
+        run: () => client.send({ type: 'new-window', nodeIds: tabs.map((t) => t.id) }),
+      },
+      { label: text.groupTogether, run: () => client.groupTabs(outerIds) },
+    );
+  }
+  // Two tabs: side by side in Chrome's split view, or no longer.
+  const pair = each.filter((n) => n.type === 'tab');
+  if (pair.length === 2 && each.length === 2 && o.canSplit) {
+    const [one, other] = pair as [(typeof pair)[0], (typeof pair)[0]];
+    arrange.push(
+      client.splitPartners(one.id).includes(other.id)
+        ? { label: text.unsplit, run: () => client.send({ type: 'unsplit', nodeId: one.id }) }
+        : {
+            label: text.split,
+            run: () => client.send({ type: 'split', nodeIds: [one.id, other.id] }),
+          },
+    );
+  }
+  if (windows.length > 1) {
+    arrange.push({
+      label: text.mergeWindows,
+      run: () => client.mergeWindows(windows.map((w) => w.id)),
+    });
+  }
+  const markable = each.filter(canBeFavorite);
+  if (markable.length > 0) {
+    const allFavorites = markable.every((n) => n.favoriteAt !== undefined);
+    properties.push({
+      label: allFavorites ? text.unmarkFavorites : text.markFavorites,
+      key: k.favorite,
+      run: () => client.toggleFavorite(ids),
+    });
+  }
+  if (windows.length > 0) {
+    const allLocked = windows.every((w) => w.locked);
+    properties.push({
+      label: allLocked ? text.unlockMany : text.lockMany,
+      run: () => client.toggleLocked(outerIds),
+    });
+  }
+  if (client.tabsIn(outerIds).length > 0) {
+    copy.push(
+      { label: text.copy, key: k.copy, run: () => void client.copyTree(outerIds) },
+      { label: text.copyAsCode, run: () => void client.copyAsCode(outerIds) },
+      { label: text.copyAddresses, run: () => void client.copyAddresses(outerIds) },
+    );
+  }
+  // Del closes what is open and deletes the rest; the menu keeps the two apart.
+  const anyOpen = each.some((n) => client.isOpen(n));
+  // Private windows are never kept: there is only closing.
+  const allPrivate = each.every((n) => listOf(client.nodes, n.id) === PRIVATE_LIST);
+  if (each.some((n) => closesKept(client.nodes, n.id))) {
+    close.push({ label: text.closeManyKeepSaved, run: () => client.saveAndClose(ids) });
+  }
+  close.push({
+    label: allPrivate ? text.close : text.delete,
+    key: anyOpen ? undefined : k.del,
+    danger: true,
+    run: () => client.delete(ids),
+  });
+  if (each.some((n) => client.worksThrough(n.id))) {
+    close.push({
+      label: text.deleteSkipNext,
+      danger: true,
+      run: () => client.delete(ids, { skipNext: true }),
+    });
+  }
+  return [show, arrange, properties, copy, close];
+}
+
+/** The menu of an entry, or of the selection it is part of. */
+function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Groups {
+  const node = client.nodes.get(id);
+  if (!node || node.type === 'root') return [];
+  const text = t.contextMenu;
+  const back: Item = {
+    label: text.back,
+    stay: true,
+    run: () => o.choose(undefined),
+  };
+  const selection = menuSelection(client, node.id);
+  const outer = selection.length > 0 ? client.targetsFor(node.id) : [];
+  if (o.choosing === 'move') {
+    return [moveItems(client, selection.length > 0 ? outer : [node.id], k), [back]];
+  }
+  if (selection.length > 0 && o.choosing !== 'merge') {
+    return selectionGroups(client, selection, outer, o, k);
+  }
+  const mergeTargets = mergeTargetsOf(client, node);
+  const nodeId = node.id;
+  const open = isOpen(node);
+  const send = client.send.bind(client);
+  if (o.choosing === 'tabByTab' && node.type === 'window') {
+    // Tab by tab: one at random, or the next one after each closed tab.
+    const mode = node.nextOnClose;
+    return [
+      [
+        { label: text.openRandomTab, run: () => send({ type: 'open-random-tab', nodeId }) },
+        {
+          label: `${mode === 'order' ? '✓ ' : ''}${text.nextOnCloseOrder}`,
+          run: () =>
+            send({ type: 'set-next-on-close', nodeId, mode: mode === 'order' ? null : 'order' }),
+        },
+        {
+          label: `${mode === 'random' ? '✓ ' : ''}${text.nextOnCloseRandom}`,
+          run: () =>
+            send({
+              type: 'set-next-on-close',
+              nodeId,
+              mode: mode === 'random' ? null : 'random',
+            }),
+        },
+      ],
+      [back],
+    ];
+  }
+  if (o.choosing === 'color') {
+    return [
+      [
+        ...SECTION_COLORS.map((color) => ({
+          label: text.colors[color],
+          color,
+          run: () => send({ type: 'set-color', nodeId, color }),
+        })),
+        ...(node.type === 'group'
+          ? []
+          : [{ label: text.noColor, run: () => send({ type: 'set-color', nodeId }) }]),
+      ],
+      [back],
+    ];
+  }
+  if (o.choosing === 'merge') {
+    return [
+      mergeTargets.map((w) => ({
+        label: `${windowLabel(client.nodes, w, client.windowLabel)}${isOpen(w) ? '' : text.savedSuffix}`,
+        run: () => client.mergeWindows([w.id, nodeId]),
+      })),
+      [back],
+    ];
+  }
+  const isSection = node.type === 'separator' && node.parentId === ROOT_ID;
+  const archived = node.type === 'window' && node.archivedAt !== undefined;
+  if (o.choosing === 'insert') {
+    const insert: Item[] = [
+      { label: text.insertNote, key: k.note, run: () => client.insertBelow('note', nodeId) },
+      { label: text.insertNoteAbove, run: () => client.insertAbove(nodeId) },
+      {
+        label: text.insertSeparator,
+        key: k.separator,
+        run: () => client.insertBelow('separator', nodeId),
+      },
+    ];
+    if (node.parentId === ROOT_ID && !isSection && !archived) {
+      insert.push({ label: text.newSectionHere, run: () => client.startSectionAt(nodeId) });
+    }
+    if (node.parentId === ROOT_ID && !archived) {
+      insert.push({
+        label: text.openNewWindowHere,
+        run: () => send({ type: 'new-window-after', afterId: nodeId }),
+      });
+    }
+    return [insert, [back]];
+  }
+
+  const show: Item[] = [];
+  const arrange: Item[] = [moveEntry(o)];
+  const properties: Item[] = [];
+  const insert: Item[] = [{ label: text.insert, stay: true, run: () => o.choose('insert') }];
+  const copy: Item[] = [];
+  const close: Item[] = [];
+  const rename = (label: string, key?: string): Item => ({
+    label,
+    key,
+    run: () => client.startRename(nodeId),
+  });
+  const color: Item = { label: text.color, stay: true, run: () => o.choose('color') };
+  const favoriteItem = (on: boolean): Item => ({
+    label: on ? text.unmarkFavorite : text.markFavorite,
+    key: k.favorite,
+    run: () => client.toggleFavorite([nodeId]),
+  });
+
+  if (node.type === 'note') {
+    properties.push(rename(text.edit, k.rename));
+  } else if (node.type === 'group') {
+    const tabs = tabsOf(client.nodes, nodeId);
+    if (tabs.some((t) => t.chromeTabId === null)) {
+      show.push({
+        label: open ? text.openRemainingTabs : text.open,
+        key: k.enter,
+        run: () => client.open(nodeId),
+      });
+    } else if (open) {
+      show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
+    }
+    properties.push(rename(text.rename), color);
+  } else if (node.type === 'separator') {
+    if (isSection) {
+      const windows = client
+        .sectionWindows(nodeId)
+        .map((id) => client.nodes.get(id)!)
+        .filter(Boolean);
+      const saved = windows.filter((w) => !client.isOpen(w));
+      const opened = windows.filter((w) => client.isOpen(w));
+      if (saved.length > 0) {
+        show.push({
+          label: text.openAllWindows,
+          run: () => client.openMany(saved.map((w) => w.id)),
+        });
+      }
+      if (opened.length > 0) {
+        show.push({
+          label: text.closeAllWindows,
+          run: () => client.saveAndClose(opened.map((w) => w.id)),
+        });
+      }
+      if (windows.length > 0) {
+        show.push({
+          label: node.collapsed ? text.expand : text.collapse,
+          key: node.collapsed ? k.expand : k.collapse,
+          run: () => send({ type: 'set-collapsed', nodeId, collapsed: !node.collapsed }),
+        });
+      }
+      arrange.push({
+        label: text.moveIntoWindowBelow,
+        run: () => client.toggleSectionHeading(nodeId),
+      });
+    } else if (client.nodes.get(node.parentId ?? '')?.type === 'window') {
+      arrange.push({
+        label: text.makeSection,
+        run: () => client.toggleSectionHeading(nodeId),
+      });
+    }
+    properties.push(rename(isSection ? text.rename : text.changeText, k.rename), color);
+    if (isSection) properties.push(favoriteItem(node.favoriteAt !== undefined));
+  } else if (node.type === 'window') {
+    if (node.locked) {
+      // A locked window opens tab by tab only.
+      if (open) {
+        show.push({
+          label: text.bringToFront,
+          key: k.enter,
+          run: () => send({ type: 'activate', nodeId }),
+        });
+      }
+    } else if (open && hasSavedTab(client, nodeId)) {
+      show.push(
+        { label: text.openAllTabs, run: () => send({ type: 'open-all-tabs', nodeId }) },
+        { label: text.bringToFrontOnly, run: () => send({ type: 'activate', nodeId }) },
+      );
+    } else {
+      show.push(
+        open
+          ? {
+              label: text.bringToFront,
+              key: k.enter,
+              run: () => send({ type: 'activate', nodeId }),
+            }
+          : { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
+      );
+    }
+    const lastOpen = client.lastOpenTabs(nodeId).length;
+    if (lastOpen > 0 && lastOpen < tabsOf(client.nodes, nodeId).length) {
+      show.push({
+        label: text.openLastOpen(lastOpen),
+        key: k.lastOpen,
+        run: () => client.openLastOpen(nodeId),
+      });
+    }
+    show.push(privateItem(client, [nodeId], o));
+    if (open) {
+      show.push({
+        label: text.newTabInWindow,
+        run: () => send({ type: 'new-tab', windowNodeId: nodeId }),
+      });
+    }
+    if (mergeTargets.length > 0) {
+      arrange.push({
+        label: text.mergeWith,
+        stay: true,
+        run: () => o.choose('merge'),
+      });
+    }
+    properties.push(
+      rename(text.rename, k.rename),
+      {
+        label: node.favoriteAt !== undefined ? text.unmarkFavorite : text.markFavorite,
+        key: k.favorite,
+        run: () => client.toggleFavorite([nodeId]),
+      },
+      {
+        label: node.locked ? text.unlock : text.lock,
+        run: () => client.toggleLocked([nodeId]),
+      },
+    );
+    // Tab by tab: rarely used, so behind one entry.
+    properties.push({
+      label: text.tabByTab,
+      stay: true,
+      run: () => o.choose('tabByTab'),
+    });
+  } else if (node.type === 'tab') {
+    show.push(
+      open
+        ? { label: text.show, key: k.enter, run: () => send({ type: 'activate', nodeId }) }
+        : { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
+      privateItem(client, [nodeId], o),
+    );
+    if (open) {
+      show.push({
+        label: text.newTabBelow,
+        run: () => send({ type: 'new-tab-below', nodeId }),
+      });
+    }
+    arrange.push({
+      label: text.moveToNewWindow,
+      run: () => send({ type: 'new-window', nodeIds: [nodeId] }),
+    });
+    if (client.groupOf(nodeId) === undefined) {
+      arrange.push({ label: text.addToNewGroup, run: () => client.groupTabs([nodeId]) });
+    }
+    if (client.splitPartners(nodeId).length > 0) {
+      arrange.push({ label: text.unsplit, run: () => send({ type: 'unsplit', nodeId }) });
+    }
+    // Sound: for the keyboard too, as the speaker in the row is no button.
+    if (open && (node.audible || node.muted)) {
+      show.push({
+        label: node.muted ? text.unmute : text.mute,
+        run: () => send({ type: 'set-muted', nodeId, muted: !node.muted }),
+      });
+    }
+    // Pinned: an open tab in the browser, a saved one when it opens again.
+    arrange.push({
+      label: node.pinned ? text.unpin : text.pin,
+      run: () => send({ type: 'set-pinned', nodeId, pinned: !node.pinned }),
+    });
+    properties.push(
+      rename(node.note ? text.editTabNote : text.addTabNote, k.rename),
+      favoriteItem(node.favoriteAt !== undefined),
+    );
+    copy.push({
+      label: text.copyAddress,
+      run: () => void navigator.clipboard.writeText(node.url),
+    });
+  }
+  if (
+    (node.type === 'window' || node.type === 'group' || node.type === 'tab') &&
+    client.canFlatten(nodeId)
+  ) {
+    arrange.push({ label: text.flatten, run: () => client.flatten(nodeId) });
+  }
+  if (node.children.length > 0 && !isSection) {
+    show.push({
+      label: node.collapsed ? text.expand : text.collapse,
+      key: node.collapsed ? k.expand : k.collapse,
+      run: () => send({ type: 'set-collapsed', nodeId, collapsed: !node.collapsed }),
+    });
+  }
+  copy.push(
+    { label: text.copy, key: k.copy, run: () => void client.copyTree([nodeId]) },
+    { label: text.copyAsCode, run: () => void client.copyAsCode([nodeId]) },
+  );
+  // Private windows are never kept: closing one deletes it.
+  const keeps = closesKept(client.nodes, nodeId);
+  if (keeps) {
+    close.push({
+      label: text.closeKeepSaved,
+      key: k.del,
+      run: () => send({ type: 'save-close', nodeId }),
+    });
+  }
+  close.push({
+    label:
+      node.type === 'group'
+        ? text.ungroup
+        : open
+          ? keeps
+            ? text.closeAndDelete
+            : text.close
+          : isSection && client.sectionWindows(nodeId).length > 0
+            ? text.dissolveSection
+            : text.delete,
+    key: open || node.type === 'group' ? undefined : k.del,
+    danger: node.type !== 'group',
+    run: () => send({ type: 'delete', nodeId }),
+  });
+  // Tab by tab: done with it, but no next one now.
+  if (client.worksThrough(nodeId)) {
+    close.push({
+      label: text.deleteSkipNext,
+      danger: true,
+      run: () => send({ type: 'delete', nodeId, skipNext: true }),
+    });
+  }
+  if (
+    (node.type === 'tab' || node.type === 'note' || node.type === 'group') &&
+    node.children.length > 0
+  ) {
+    close.push({
+      label:
+        node.type === 'tab'
+          ? text.deleteWithSubtabs
+          : node.type === 'group'
+            ? text.deleteGroupWithTabs
+            : text.deleteWithChildren,
+      key: k.delWithChildren,
+      danger: true,
+      run: () => send({ type: 'delete', nodeId, withChildren: true }),
+    });
+  }
+  return [show, arrange, properties, insert, copy, close];
+}
+
+/** The menu of a list's head. */
+export function listGroups(client: MenuClient, listId: ListId): Groups {
+  const text = t.contextMenu;
+  const collapsed = client.collapsedLists.includes(listId);
+  // The private windows: take them all into a list, or close them all.
+  const privateItems =
+    listId === PRIVATE_LIST
+      ? [
+          {
+            label: t.privateWindows.adoptAll,
+            run: () => client.send({ type: 'private-adopt', windows: [] }),
+          },
+        ]
+      : [];
+  // Closing them all at the bottom, as everywhere.
+  const closeAll =
+    listId === PRIVATE_LIST
+      ? [
+          [
+            {
+              label: t.privateWindows.closeAll,
+              danger: true,
+              run: () => client.send({ type: 'private-close' }),
+            },
+          ],
+        ]
+      : [];
+  return [
+    [
+      {
+        label: listId === PRIVATE_LIST ? text.newPrivateWindow : text.newWindowInList,
+        run: () => client.send({ type: 'new-window-in-list', listId }),
+      },
+      ...privateItems,
+    ],
+    [
+      {
+        label: collapsed ? text.expand : text.collapse,
+        run: () => client.toggleList(listId),
+      },
+      { label: text.listSettings, run: () => void openOptions('lists') },
+    ],
+    ...closeAll,
+  ];
+}

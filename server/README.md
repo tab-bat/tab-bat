@@ -1,0 +1,185 @@
+# Tab-Bat server
+
+A storage location for Tab-Bat that you run yourself: several devices share their lists
+through it. It is a mailbox: it stores what the installations send it and tells them when
+there is something new.
+If a **key** is set in Tab-Bat, the lists, notes and settings arrive end-to-end encrypted: the
+server cannot read tabs, titles or list names. What it still sees (device names on backups,
+ids, sizes, times) is in [PRIVACY.md](../docs/PRIVACY.md#what-a-storage-location-still-sees). Without a key (encryption "none") sync works too, but titles and
+addresses then sit **readable** in the SQLite file.
+
+## The token
+
+There is one token for everything: whoever has it can read (unless encrypted), overwrite and
+delete all lists, backups and device notes on the server, including those of other devices.
+Private lists protect reading, not deleting. Therefore:
+
+- Only enter the token on your own devices, do not pass it on
+- Use a random token, for example `openssl rand -base64 32` (the server does not start with
+  fewer than 16 characters or with too few different ones)
+- The random token is the protection: 16 or more random characters cannot be tried out. The
+  server writes to its log, at most once a minute, how many requests it refused for a wrong
+  token, so that you see somebody trying. A rate limit at the reverse proxy adds to it, but
+  plain Caddy (below) has none built in
+
+## Starting
+
+With Docker:
+
+```sh
+docker build -t tab-bat-server .
+docker run -d --name tab-bat --restart unless-stopped \
+  -e TAB_BAT_TOKEN="a-long-random-token" \
+  -p 127.0.0.1:8787:8787 -v tab-bat-data:/data tab-bat-server
+```
+
+`127.0.0.1:` keeps the unencrypted port open on your own computer only; from outside, access
+goes through the reverse proxy with HTTPS (see below).
+
+With Docker Compose (`compose.yaml`):
+
+```yaml
+services:
+  tab-bat:
+    build: .
+    container_name: tab-bat
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - '127.0.0.1:8787:8787'
+    volumes:
+      - tab-bat-data:/data
+volumes:
+  tab-bat-data:
+```
+
+Without Docker (Node 26 or newer): copy `.env.example` to `.env`, fill in the token, then
+
+```sh
+npm ci --omit=dev
+npm start
+```
+
+Without Docker the server listens on this computer only (`127.0.0.1`), for the reverse proxy
+on the same machine. `HOST=0.0.0.0` opens it to the network, in plain HTTP: the token would
+then travel unencrypted, so do that only behind a proxy with HTTPS.
+
+`npm start` reads the `.env` by itself (it does not go into the repository). With Docker, the
+same file works like this: `docker run --env-file .env …`.
+
+| Variable        | Meaning                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `TAB_BAT_TOKEN` | Access token that you enter in Tab-Bat (at least 16 characters, random)                         |
+| `PORT`          | Port, default `8787`                                                                            |
+| `HOST`          | Address it listens on, default `127.0.0.1` (Docker image: `0.0.0.0`)                            |
+| `DATA`          | SQLite file, default `./data/tab-bat.sqlite` (Docker: `/data/…`)                                |
+| `MAX_DATA_MB`   | Optional: from this much data on, the server accepts nothing more (507); empty or `0`: no limit |
+| `MAX_FILE_MB`   | One file (snapshot, backup) or one pack at most, default `4`                                    |
+| `MAX_BODY_MB`   | One request at most, default `8` (not below `MAX_FILE_MB`)                                      |
+
+A value that does not fit (`MAX_DATA_MB=500MB`, a `PORT` that is not a number) stops the server
+with a message. The limit counts the data in use: what devices tidy up or you delete makes room
+again at once; `compact` (below) also gives the space back to the disk.
+
+What is larger than `MAX_FILE_MB` or `MAX_BODY_MB` is refused (413, with the limit); raise them
+if Tab-Bat reports a list or backup too large for the server (up to 256 each). A page of events
+the server sends is cut at about `MAX_BODY_MB` as well.
+
+Whether it is running: `curl http://localhost:8787/v1/health` shows version, capabilities and
+limits, without a token. The Docker image checks this itself (`HEALTHCHECK`). Web pages cannot
+read it (it sends no CORS header); Tab-Bat can, with its permission for the server's address.
+
+## HTTPS
+
+Use `https://` (and with it `wss://`): put the server behind a reverse proxy with a
+certificate, such as Caddy (below). Over plain `http://` Tab-Bat asks first, since the token,
+and without encryption the data, are then readable on the way.
+
+```
+tabbat.example.com {
+  reverse_proxy localhost:8787
+}
+```
+
+The token for the live connection goes as the first message, never in the address, so it
+does not end up in a proxy's access log.
+
+## Backing up
+
+Everything is in one SQLite file (`/data/tab-bat.sqlite`). For a backup while it is running:
+`docker exec tab-bat tab-bat-server backup /data/backup-2026-01-01.sqlite` (without Docker:
+`npm run admin -- backup <file>`). Copying the `.sqlite` file alone is not enough while the
+server runs: the newest writes are still in the `-wal` file next to it. If the server is
+lost, the devices upload again what they hold: every list loaded on at least one device.
+Lists no device loads, and the server's daily backups, are lost without a backup of the server.
+
+### Putting a backup back
+
+If the data file is damaged, the server does not start and says so. Put the last backup in
+its place with `restore`, while the server is stopped:
+
+```sh
+docker stop tab-bat
+docker run --rm -it -v tab-bat-data:/data tab-bat-server   tab-bat-server restore /data/backup-2026-01-01.sqlite
+docker start tab-bat
+```
+
+Without Docker: stop the server, then `npm run admin -- restore <file>`.
+
+Do not copy the backup over `tab-bat.sqlite` by hand. After a hard stop (a kill, a power cut)
+the files `tab-bat.sqlite-wal` and `tab-bat.sqlite-shm` of the old database are still next to
+it, and SQLite applies them to whatever file has the name: the copied backup is then reported
+as damaged as well, or its content is the old one again. `restore` takes care of that:
+
+- it refuses while the server has the data file open
+- it reads and checks the backup first; a backup that cannot be read changes nothing
+- it moves what is in place aside instead of deleting it
+  (`tab-bat.sqlite.replaced-<date>-<time>`, with its `-wal`); delete that when you no longer
+  need it
+- it gives the restored database a new id, every time. By the id the devices see that this is
+  not the database they knew, read it from the start and send what they have that the backup
+  lacks
+
+The backup file itself stays as it is.
+
+## Administration
+
+A small command-line tool, next to the running server (if the data from the devices is
+encrypted, the overview shows only ids and sizes anyway):
+
+```
+docker exec -it tab-bat tab-bat-server stats
+docker exec -it tab-bat tab-bat-server delete-list <id>
+docker exec -it tab-bat tab-bat-server delete-device <id>
+docker exec -it tab-bat tab-bat-server compact
+docker exec -it tab-bat tab-bat-server backup <file>
+```
+
+and, with the server stopped, `restore <file>` (see "Putting a backup back").
+
+- `stats`: lists with events and size, devices with their last write, backups per device
+- `delete-list`: a list with its events. Devices that still have it write it back at the next
+  sync; deleting it for good is done in Tab-Bat (Settings, Lists)
+- `delete-device`: a device's note and backups (its part of the lists stays, it is their
+  content)
+- `compact`: gives the space of deleted data back to the disk (the file only shrinks then;
+  `delete-list` and `delete-device` do it by themselves)
+- `backup`: a copy of the data to a new file, also while the server runs (an existing file is
+  never overwritten)
+
+- `restore`: a backup in the place of the data; what was there is kept next to it
+
+Deleting and restoring ask first; `--yes` skips the question. Without Docker: `npm run admin -- stats`
+(with `DATA` as for the server; if the file does not exist, the tool aborts, except for
+`restore`).
+
+## API and development
+
+The API is described at the top of `src/server.ts`. For development `npm ci`, then
+
+```sh
+npm test               # tests
+npm run check          # type check
+npm run lint           # ESLint
+npm run format:check   # Prettier
+```

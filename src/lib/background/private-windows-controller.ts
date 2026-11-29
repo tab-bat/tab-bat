@@ -1,0 +1,324 @@
+/**
+ * Private windows, out of the tracker: which windows are private,
+ * opening saved entries in a private window, closing private windows and tabs, keeping
+ * their tabs when asked. What is private is in the private list (never stored); this part
+ * only knows their ids, and which saved window a private one was opened from.
+ */
+import { errorForLog } from '../diagnostics';
+import { browser } from 'wxt/browser';
+import { createBackup } from '../backup';
+import { t } from '../i18n';
+import { privateWindowsAsBackup, type PrivateWindow } from '../private-windows';
+import { listOf } from '../tree/lists';
+import { neverStored } from '../tree/private-list';
+import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
+import type { Undoable } from './commit';
+import { canOpenPrivately, gone, ignoreGone } from './browser-io';
+import type { createBrowserActions } from './browser-actions';
+import type { Background } from './context';
+
+type Actions = Pick<
+  ReturnType<typeof createBrowserActions>,
+  'refuseLocked' | 'createWindowAt' | 'addFromBackup' | 'titleOf' | 'finishClosingLater'
+>;
+
+/** Session storage, where what must outlive the background going to sleep is kept. */
+export interface SessionStore {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+const browserSession: SessionStore | undefined = browser.storage.session && {
+  get: (key) => browser.storage.session.get(key),
+  set: (items) => browser.storage.session.set(items),
+};
+
+export function createPrivateWindowsController(
+  bg: Background,
+  actions: Actions,
+  session: SessionStore | undefined = browserSession,
+) {
+  const { state, log, notify, toTreeWindow, lists: listsCtl } = bg;
+  const { refuseLocked, createWindowAt, addFromBackup } = actions;
+  const listName = (id: ListId) => listsCtl.listName(id);
+  const activeDefault = () => listsCtl.activeDefault();
+
+  // Private windows. They never reach the database, backups or the diagnostic log; they
+  // are in the tree, in the private list. Undo (kept in memory only) puts their entries
+  // back into the private list, never into another one (see `Tree.repair`).
+  const privateWindowIds = new Set<number>();
+
+  const isPrivate = (windowId: number | undefined) =>
+    windowId !== undefined && privateWindowIds.has(windowId);
+
+  // Their ids are kept in the session's memory too: an event that wakes the background
+  // (a private window closing, say) comes before anything else is known, and must still be
+  // recognized as private, for the diagnostic log and for "keep its tabs?".
+  const keepPrivateIds = () =>
+    // ignore: in memory only: after a sleep, private windows are known again by their events.
+    void session?.set({ privateWindowIds: [...privateWindowIds] }).catch(() => undefined);
+  let idsKnown = false;
+  const idsLoaded: Promise<void> = (
+    session?.get('privateWindowIds') ?? Promise.resolve<Record<string, unknown>>({})
+  )
+    .then((stored) => {
+      const ids = stored.privateWindowIds;
+      if (!Array.isArray(ids)) return;
+      for (const id of ids) if (Number.isSafeInteger(id)) privateWindowIds.add(id as number);
+    })
+    // ignore: not readable: only what is seen from now on is known.
+    .catch(() => undefined)
+    .finally(() => (idsKnown = true));
+
+  /**
+   * Runs `step` once the private windows saved before the background slept are known: at once
+   * when they are, else right after loading them, in the order of the calls.
+   */
+  function whenKnown(step: () => void): void {
+    if (idsKnown) step();
+    else void idsLoaded.then(step);
+  }
+
+  function notePrivate(windowId: number): void {
+    if (privateWindowIds.has(windowId)) return;
+    privateWindowIds.add(windowId);
+    keepPrivateIds();
+  }
+
+  /**
+   * Saved windows opened privately, by their private window: kept in memory only,
+   * so that closing it can offer to update the entry instead of adding a second one.
+   */
+  const privateSources = new Map<number, NodeId>();
+  // Kept in the session's memory, so that waking up does not lose it.
+  const keepPrivateSources = () =>
+    // ignore: in memory only: after a sleep, closing the window adds a new entry instead.
+    void session?.set({ privateSources: [...privateSources] }).catch(() => undefined);
+  void session
+    ?.get('privateSources')
+    .then((stored) => {
+      for (const [windowId, nodeId] of (stored.privateSources as [number, NodeId][] | undefined) ??
+        []) {
+        if (!privateSources.has(windowId)) privateSources.set(windowId, nodeId);
+      }
+    })
+    // ignore: not readable: closing a window opened before adds a new entry instead of updating it.
+    .catch(() => undefined);
+
+  /** A window opened: private ones are noted. */
+  function windowCreated(window: { id?: number; incognito: boolean }): void {
+    if (window.incognito && window.id !== undefined) notePrivate(window.id);
+  }
+
+  /** A tab of a private window showed up. */
+  function tabSeen(tab: { windowId: number; incognito: boolean }): void {
+    if (tab.incognito) notePrivate(tab.windowId);
+  }
+
+  /**
+   * A private window closed: gone for good; only if so set, the tree window offers to
+   * keep its tabs. False if it was no private window. Asked inside `whenKnown`.
+   */
+  function windowRemoved(windowId: number): boolean {
+    if (!isPrivate(windowId)) return false;
+    privateWindowIds.delete(windowId);
+    keepPrivateIds();
+    const sourceId = privateSources.get(windowId);
+    privateSources.delete(windowId);
+    keepPrivateSources();
+    // In the queue: an event that woke the background comes before the tree is there.
+    bg.commit.enqueue(() => {
+      const closed = privateWindowOf(windowId);
+      // A window of a list kept in memory only goes at once. One of a saved list that
+      // opens privately is closed like any other window: kept, after the grace; nothing to
+      // offer then, and its tabs never go into another list by an offer.
+      if (state.sync.privateWindowClosed(windowId) === undefined) {
+        state.sync.windowRemoved(windowId);
+        actions.finishClosingLater();
+        return;
+      }
+      // Opened from a saved window: offer to update that one, whatever the setting.
+      const source = sourceId === undefined ? undefined : state.sync.tree.get(sourceId);
+      const fromSaved = source?.type === 'window' && source.chromeWindowId === null;
+      if (closed && closed.tabs.length > 0 && fromSaved) {
+        toTreeWindow({
+          type: 'private-closed',
+          window: closed,
+          sourceId: source.id,
+          sourceTitle: actions.titleOf(source.id),
+        });
+      } else if (state.privateClose === 'ask' && closed && closed.tabs.length > 0) {
+        toTreeWindow({ type: 'private-closed', window: closed });
+      }
+    });
+    return true;
+  }
+
+  async function refreshPrivate(): Promise<void> {
+    // ignore: windows unknown: those already noted stay private.
+    const all = await browser.windows.getAll().catch(() => []);
+    for (const window of all) {
+      if (window.incognito && window.id !== undefined) notePrivate(window.id);
+    }
+  }
+
+  /** A private window as the tree has it: its open tabs, for "keep its tabs". */
+  function privateWindowOf(windowId: number): PrivateWindow | undefined {
+    const node = state.sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+    if (!node) return undefined;
+    return {
+      id: windowId,
+      focused: false,
+      tabs: state.sync.tree.descendantsOf(node.id).flatMap((n) =>
+        n.type === 'tab' && n.chromeTabId !== null
+          ? [
+              {
+                id: n.chromeTabId,
+                title: n.title,
+                url: n.url,
+                favIconUrl: n.favIconUrl,
+                active: n.active,
+              },
+            ]
+          : [],
+      ),
+    };
+  }
+
+  /** All private windows as the tree has them. */
+  function privateWindowsNow(): PrivateWindow[] {
+    return state.sync.tree
+      .childrenOf(ROOT_ID)
+      .flatMap((n) =>
+        n.type === 'window' &&
+        n.chromeWindowId !== null &&
+        neverStored(listOf(state.sync.tree.map, n.id))
+          ? [privateWindowOf(n.chromeWindowId)!]
+          : [],
+      );
+  }
+
+  /**
+   * Closes a private tab, a private window, or all private windows. A view names the id; one
+   * that is not of a private window is left alone, so that a mistake in a view never closes
+   * a normal window or tab.
+   */
+  async function closePrivate(windowId?: number, tabId?: number): Promise<void> {
+    await idsLoaded;
+    if (tabId !== undefined) {
+      const tab = await gone(browser.tabs.get(tabId));
+      if (!isPrivate(tab?.windowId)) return;
+      state.quietTabs.add(tabId);
+      return ignoreGone(browser.tabs.remove(tabId));
+    }
+    if (windowId !== undefined && !isPrivate(windowId)) return;
+    const ids = windowId !== undefined ? [windowId] : [...privateWindowIds];
+    await Promise.all(ids.map((id) => ignoreGone(browser.windows.remove(id))));
+  }
+
+  /** The tabs that opening entries privately opens: of a window or group all, else the tab. */
+  function privateTabsOf(nodeIds: readonly NodeId[]): TabNode[] {
+    const seen = new Set<NodeId>();
+    const tabs: TabNode[] = [];
+    for (const nodeId of nodeIds) {
+      const node = state.sync.tree.get(nodeId);
+      if (!node) continue;
+      const found =
+        node.type === 'tab'
+          ? [node]
+          : node.type === 'window' || node.type === 'group'
+            ? state.sync.tree.descendantsOf(nodeId).filter((n): n is TabNode => n.type === 'tab')
+            : [];
+      for (const tab of found) {
+        if (seen.has(tab.id) || !canOpenPrivately(tab.url)) continue;
+        seen.add(tab.id);
+        tabs.push(tab);
+      }
+    }
+    return tabs;
+  }
+
+  /**
+   * Opens entries in a new private window: only their addresses, nothing of the
+   * normal session. The entries stay as they are. Without the right to private windows,
+   * Chrome still opens it (Tab-Bat then does not see it); Firefox refuses.
+   */
+  async function openPrivate(nodeIds: NodeId[]): Promise<void> {
+    const lockedWindow = nodeIds.find((id) => {
+      const node = state.sync.tree.get(id);
+      return node?.type === 'window' && node.locked;
+    });
+    if (lockedWindow !== undefined) return refuseLocked(lockedWindow);
+    const tabs = privateTabsOf(nodeIds);
+    if (tabs.length === 0) return notify(t.background.privateNothing);
+    const activeIndex = Math.max(
+      0,
+      tabs.findIndex((tab) => tab.active),
+    );
+    log('open-private', { nodes: nodeIds.length, tabs: tabs.length });
+    let created: Browser.windows.Window | undefined;
+    try {
+      created = await createWindowAt(undefined, {
+        incognito: true,
+        url: tabs.map((tab) => tab.url),
+      });
+    } catch (error) {
+      console.warn('Tab-Bat: private window refused', errorForLog(error));
+      return notify(t.background.privateNotAllowed);
+    }
+    if (created?.id === undefined) return;
+    const single = nodeIds.length === 1 ? state.sync.tree.get(nodeIds[0]!) : undefined;
+    if (single?.type === 'window') {
+      privateSources.set(created.id, single.id);
+      keepPrivateSources();
+    }
+    const activeTab = created.tabs?.[activeIndex];
+    if (activeIndex > 0 && activeTab?.id !== undefined) {
+      await ignoreGone(browser.tabs.update(activeTab.id, { active: true }));
+    }
+  }
+
+  /**
+   * Keeps private windows' tabs in the list new windows go into. Open ones from the tree,
+   * and only those of the private windows: a window of any other list is where it belongs
+   * already (and one of a private list must never be copied into a normal one). Without one
+   * open, the windows as the view sent them: those the tree window was offered on closing.
+   */
+  async function adoptPrivate(windows: PrivateWindow[]): Promise<Undoable | void> {
+    const withTabs = windows.filter((window) => window.tabs.length > 0);
+    if (withTabs.length === 0) return;
+    // From the tree: with names, nesting and notes, as saved windows.
+    const ids = new Set(withTabs.map((window) => window.id));
+    const open = state.sync.tree
+      .childrenOf(ROOT_ID)
+      .filter((n) => n.type === 'window' && n.chromeWindowId !== null && ids.has(n.chromeWindowId));
+    const tops = open.filter((n) => neverStored(listOf(state.sync.tree.map, n.id)));
+    if (open.length > 0 && tops.length === 0) return;
+    const nodes = tops.flatMap((n) => [n, ...state.sync.tree.descendantsOf(n.id)]);
+    await addFromBackup(() =>
+      tops.length > 0
+        ? createBackup([{ ...state.sync.tree.root, children: tops.map((n) => n.id) }, ...nodes])
+        : privateWindowsAsBackup(withTabs),
+    );
+    // Where they went: the list new windows go into.
+    notify(t.background.privateAdoptedInto(listName(activeDefault())), { transient: true });
+    return { label: t.background.privateAdopted };
+  }
+
+  return {
+    isPrivate,
+    whenKnown,
+    windowCreated,
+    tabSeen,
+    windowRemoved,
+    refreshPrivate,
+    privateWindowOf,
+    privateWindowsNow,
+    closePrivate,
+    privateTabsOf,
+    openPrivate,
+    adoptPrivate,
+  };
+}

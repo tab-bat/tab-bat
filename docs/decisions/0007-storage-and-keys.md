@@ -1,0 +1,62 @@
+# 0007. Storage locations and keys
+
+Where Tab-Bat writes outside the browser, how it is encrypted, how a device gets the key, and which older formats are still read.
+
+## Context
+
+Users wanted their tree on several devices and a copy outside the browser, without an account with Tab-Bat and without the maintainers seeing anything. A storage location may be writable by someone else, so every file in it, and every step of handing over a key through it, has to hold up against a writer who has the place but not the user's trust.
+
+## Decisions
+
+### Storage locations
+
+- Tab-Bat writes into a storage location the user chooses: a local folder (Chrome, File System Access; any cloud's sync program carries it), WebDAV (Nextcloud, most NAS), or a self-hosted Tab-Bat server ([0012](0012-server.md)). Several can be connected at once, all behind one interface (`SyncStore`).
+- The WebDAV client is hand-written (no XML parser in the background).
+- Access to a WebDAV address or the server is an optional host permission, asked for in the click that connects.
+
+### Encryption and the key
+
+- Everything is compressed and encrypted on the device (AES-GCM, WebCrypto). One key per storage setup, shared by all connected locations: a generated 256-bit key (`TBK-…`, recommended) or a passphrase (PBKDF2). The key never goes into a storage location; a key check there makes a wrong key fail at once. With a key set, a file without encryption is rejected.
+- Lose the key on all devices and the data in the storage location is lost; the interface says to write it down.
+
+### A new key
+
+- A connected location never gets a new key silently; a key that does not fit asks for the right one.
+- After a key change, every place follows by the same rule, the Tab-Bat server included: a place holding only this device's files (its backups, its note) gets the new key check, and those files are set aside into `_removed/<device>--<time>/` (tidied after 30 days), never deleted. A place with lists or other devices' files keeps its key and is reported, with the step that works there: "Create a new key for all devices …".
+- "Create a new key for all devices …" writes the new key check to the server first, so that an unreachable server stops it before the other places have the new key. A server not reachable while the key changes stays at "key changed" until the key is changed again with it reachable.
+- The server's files lie at its root (folder `''`); a move happens only below one of its top folders and never removes a top folder. Where a store cannot move a folder as a whole, it copies file by file and then removes what is in it; the copy comes first. The server itself needs nothing new for this.
+- Files sealed with the old key stay readable for whoever still has it: other devices' daily backups until they rotate out, and what was set aside for its 30 days. A new key protects what is written from then on.
+
+### Ciphertexts bound to their context
+
+- Every sealed text carries its context as additional authenticated data (`tab-bat|<kind>|<list>|<device>|<number>`): packs, snapshots, list descriptions, secrets, device notes, settings and sealed backup parts (bound to `backup|<list>`). Sealed format 2. Every format sniffer (for example the check whether something looks sealed) must know all versions.
+- A daily backup in a storage location (an envelope) binds its outside fields (kind, the writing device with its name, browser and version, the time) as additional data; envelope version 2. The import reads such envelopes ([0005](0005-backups-import.md)).
+- A join's answer key comes from HKDF-SHA-256 over the ECDH output, with the join's context (the text its comparison code is made from) in `info`; the same context is the answer's additional data. A request says `seal: 2`, such an answer `v: 2`.
+- Not bound, on purpose: the key check (binding it would make older devices see a wrong key) and the access block of a settings file (its key is made from a password with a fresh salt for that file alone, so there is nothing to swap it with).
+- A sealed text of format 1 (bound to nothing) is refused where a context is expected. It still tells whether the key fits: another key is `wrong-key`, the right key `old-format`. Its content is never used.
+- A refused file is handled like one that cannot be read, never as "not there" with a conclusion: a pack waits (a snapshot covers it), a snapshot does not count, a device note is passed over. Files the device itself writes are written anew in the current format: a list description or a private list's sealed description sealed with the key here (taken as not there, not as locked), the settings file (taken as empty).
+
+### Joining a storage location or a private list
+
+- Joining uses ECDH (P-256) through files in the storage location: request, offer, reveal, answer. The request contains only a hash of the new device's public key, which is revealed after the offer (commitment). No server is needed; any storage location both devices can write to works.
+- Both devices show a short comparison code derived from both public keys and the context (which storage location or list, which request). Each side computes only with values it remembered itself.
+- Both sides confirm: the device that hands out the key sends it only after the user compared there, and the new device opens the answer and keeps the key only after the user confirmed the same code on it too ("Same comparison code: confirm"). Until then the new device writes nothing but its request and its reveal.
+- A received list key is kept only if it opens the list's description. Requests expire after 30 minutes; join files are validated.
+
+### Which formats are read
+
+- Only the current formats are read: backup format version 2 (`BACKUP_VERSION`, `src/lib/backup.ts`), sealed format 2, envelope version 2 (`SYNC_VERSION`, `src/lib/sync/format.ts`), joins with `seal: 2` and `v: 2`. That is what 0.48.12 writes. Every format says "newer Tab-Bat" for anything above, instead of guessing.
+- Anything older is refused with one message in every path (an import, adding an automatic backup, the import dialog, an envelope): the backup was made by a Tab-Bat older than 0.48.12 and can no longer be read; make a new backup with the current version. A sealed part of format 1 says so only when the key fits (another key: locked); one such part refuses the whole backup, before anything in the tree changes.
+- A join with an older Tab-Bat is refused (`join-older`): a device with the key refuses an older request at "Check" (and at approving), before anything goes out for it; a new device that gets an older answer stops waiting and says so. The message: the other device runs a Tab-Bat older than 0.48.12; update it there, then start again.
+- Not affected: the import from Tabs Outliner and from bookmark files, and the local database's schema upgrades.
+- From 1.0.0 on, a format change needs a reader for the format before it, as other installations exist then.
+- Until 1.0.0: a backup made before 0.48.12 can only be opened in Tab-Bat 0.48.12 to 0.48.x, to make a new backup there.
+
+## Rejected alternatives
+
+- A hosted sync service with accounts: costs, trust, and data on someone else's server.
+- `storage.sync` (too small), the downloads API (write only), FTP (not possible in browsers).
+- Direct Dropbox, Google Drive and OneDrive: need registered apps and a fixed store id; a folder synced by their desktop apps covers them for now.
+- Overwriting a place's key check whenever this device has another key: other devices' lists there would no longer open and could look deleted. Dropping this device's old files instead of setting them aside: they are the only copy of old backups there ([0001](0001-foundations.md)). A new server endpoint to move a top folder: older servers would refuse it, and copying needs nothing new.
+- Longer comparison codes without commitment: weaker and harder to compare.
+- Comparing only on the device that hands out the key, or trusting the location's key check to reject a wrong key: the same writer can play the other side towards the new device and replace the key check too.

@@ -1,0 +1,200 @@
+/* global chrome -- code run in the extension pages */
+// The interface without a mouse or eyes: Tab from the toolbar reaches a row of the tree
+// (roving tabindex, exactly one row with tabindex 0) and the arrow keys go on from there;
+// the clean-up dialog names each copy of a duplicate and says in visible text what "Keep"
+// does; a scroll event that comes late does not close the context menu; small windows keep
+// the setup's buttons in view.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  extensionCopy,
+  launch,
+  pageServer,
+  removeTempDirs,
+  settled,
+  sleep,
+  tempDir,
+  waitFor,
+} from './lib.mjs';
+
+let pages;
+let s;
+let tree;
+
+before(async () => {
+  pages = await pageServer();
+  s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
+  // Two windows with the same address: a duplicate for the clean-up dialog.
+  for (const name of ['first', 'second']) {
+    await s.run(
+      (url) => chrome.windows.create({ url, focused: false }),
+      [pages.url('same'), pages.url(name)],
+    );
+  }
+  await settled(s, 15000);
+  // The interface in English: the test looks for its labels.
+  await s.setStorage({ language: 'en' });
+  tree = await s.browser.newPage();
+  tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+  await tree.setViewport({ width: 500, height: 700 });
+  await tree.goto(`${s.base}/tree.html`);
+  await tree.waitForSelector('.tree .row');
+});
+after(async () => {
+  await s?.close();
+  await pages?.close();
+  removeTempDirs();
+});
+
+test('Tab reaches the tree before it leaves the page', { timeout: 60000 }, async () => {
+  const stops = await tree.$$eval(
+    '[role="treeitem"]',
+    (items) => items.filter((item) => item.getAttribute('tabindex') === '0').length,
+  );
+  assert.equal(stops, 1, 'exactly one row is a tab stop before any click');
+
+  const focused = () =>
+    tree.evaluate(() => {
+      const element = document.activeElement;
+      return {
+        role: element?.getAttribute('role') ?? null,
+        id: element?.closest('.row')?.getAttribute('data-id') ?? null,
+      };
+    });
+  let reached;
+  for (let i = 0; i < 40 && !reached; i++) {
+    await tree.keyboard.press('Tab');
+    const now = await focused();
+    if (now.role === 'treeitem') reached = now;
+  }
+  assert.ok(reached, 'a row of the tree takes the focus');
+
+  const order = await tree.$$eval('[role="treeitem"]', (items) =>
+    items.map((item) => item.closest('.row')?.getAttribute('data-id')),
+  );
+  assert.ok(order.length > 1, 'several rows');
+  await tree.keyboard.press('ArrowDown');
+  const next = await focused();
+  assert.equal(next.role, 'treeitem');
+  assert.equal(next.id, order[order.indexOf(reached.id) + 1], 'the arrow goes on from there');
+});
+
+test('the clean-up dialog explains "Keep" and names each copy', { timeout: 60000 }, async () => {
+  await tree.click('.menu-button');
+  const item = await tree.waitForSelector('.menu-items ::-p-text(Clean up …)');
+  await item.click();
+  const dialog = await tree.waitForSelector('dialog[aria-labelledby="cleanup-title"][open]');
+
+  const hint = await dialog.$eval('#cleanup-hint', (p) => p.textContent);
+  assert.match(hint, /“Keep”/, 'what Keep does is in the visible text');
+  const keep = await dialog.$eval('[aria-describedby="cleanup-hint"]', (b) => b.textContent);
+  assert.match(keep, /^Keep/);
+
+  const modes = await dialog.$$eval('.modes button', (buttons) =>
+    buttons.map((b) => [b.getAttribute('role'), b.getAttribute('aria-pressed')]),
+  );
+  assert.deepEqual(modes, [
+    [null, 'true'],
+    [null, 'false'],
+  ]);
+  const duplicates = await dialog.$('::-p-text(Duplicate tabs)');
+  await duplicates.click();
+  await dialog.waitForSelector('input[type="radio"][aria-label]');
+  const names = await dialog.$$eval('input[type="radio"][aria-label]', (radios) =>
+    radios.map((radio) => radio.getAttribute('aria-label')),
+  );
+  assert.equal(names.length, 2, names.join(' | '));
+  assert.equal(new Set(names).size, names.length, `every copy has its own name: ${names}`);
+  for (const name of names) assert.match(name, /^Keep copy \d of 2, in .+, (open|saved)/);
+  await tree.keyboard.press('Escape');
+  assert.deepEqual(s.errors, []);
+});
+
+test('a late scroll event does not close the context menu; scrolling does', async () => {
+  const menuOpen = () => tree.$('.context-menu').then(Boolean);
+  // Clicking scrolls the row into view first; that scroll event can come after the menu opened.
+  await tree.click('.tree .row', { button: 'right' });
+  await tree.waitForSelector('.context-menu');
+  await tree.evaluate(() => window.dispatchEvent(new Event('scroll')));
+  // A fixed wait: the menu must not close meanwhile.
+  await sleep(100);
+  assert.ok(await menuOpen(), 'a scroll event without movement leaves the menu open');
+  await tree.evaluate(() => {
+    document.body.style.minHeight = '300vh';
+    window.scrollBy(0, 50);
+  });
+  await waitFor(async () => !(await menuOpen()), { timeout: 3000 });
+  assert.equal(await menuOpen(), false, 'scrolling the list closes the menu');
+  await tree.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.body.style.minHeight = '';
+  });
+  assert.deepEqual(s.errors, []);
+});
+
+// The key lists of the help and the settings: the keys never broke, so in a narrow place
+// (the side panel, a small window, a zoomed page) what the keys do was squeezed or out of
+// view. German has the longer key names ("Strg", "Umschalt", "Bild↑").
+test(
+  'small windows: the key lists fit, in the help and the settings, German and English',
+  { timeout: 60000 },
+  async () => {
+    const sideways = (page, selector) =>
+      page.$eval(selector, (element) => element.scrollWidth - element.clientWidth);
+    for (const language of ['de', 'en']) {
+      await s.setStorage({ language });
+      for (const width of [320, 500]) {
+        const page = await s.browser.newPage();
+        await page.setViewport({ width, height: 700 });
+        await page.goto(`${s.base}/tree.html`);
+        await page.waitForSelector('.tree .row');
+        await page.click('.help-button');
+        await page.waitForSelector('dialog[open] [data-testid="tree-shortcuts"]');
+        const over = await sideways(page, 'dialog[open]');
+        assert.ok(over <= 0, `help at ${width} px (${language}): ${over} px out of view`);
+        // What the keys do is as wide as a few words at least, not a sliver.
+        const narrowest = await page.$$eval(
+          'dialog[open] [data-testid="tree-shortcuts"] td:last-child',
+          (cells) => Math.min(...cells.map((cell) => cell.getBoundingClientRect().width)),
+        );
+        assert.ok(narrowest >= 180, `help at ${width} px (${language}): ${narrowest} px for texts`);
+        await page.close();
+      }
+      const options = await s.browser.newPage();
+      await options.setViewport({ width: 400, height: 700 });
+      await options.goto(`${s.base}/options.html#shortcuts`);
+      await options.waitForSelector('[data-page="shortcuts"] [data-testid="tree-shortcuts"]');
+      const over = await sideways(options, 'html');
+      assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
+      await options.close();
+    }
+    await s.setStorage({ language: 'en' });
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test('small windows: nothing to scroll sideways, the setup keeps Next in view', async () => {
+  await tree.setViewport({ width: 320, height: 600 });
+  const sideways = await tree.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  assert.ok(sideways <= 0, `the tree at 320 px scrolls ${sideways} px sideways`);
+
+  // About a 600x500 window at 150 % zoom, with the setup open (the test browser starts
+  // without it).
+  await tree.setViewport({ width: 450, height: 380 });
+  await s.setStorage({ setupPending: true });
+  await tree.waitForSelector('.setup footer');
+  const steps = await tree.$eval('.setup .step', (e) => Number(/(\d+)\D*$/.exec(e.textContent)[1]));
+  for (let step = 1; step < steps; step++) {
+    const inView = await tree.$$eval('.setup footer .btn-primary, .setup footer .link', (buttons) =>
+      buttons.every((b) => {
+        const box = b.getBoundingClientRect();
+        return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+      }),
+    );
+    assert.ok(inView, `Next and Skip are in view at step ${step}`);
+    await tree.click('.setup footer .btn-primary');
+  }
+  assert.deepEqual(s.errors, []);
+});

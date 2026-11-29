@@ -1,0 +1,240 @@
+<script lang="ts">
+  import { browserFeatures, isFirefox } from '@/lib/platform';
+  import { composing } from '@/lib/ui/composing';
+  import { menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
+  import { t } from '@/lib/i18n';
+  import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
+  import type { TreeClient } from './tree-client.svelte';
+
+  let { client }: { client: TreeClient } = $props();
+
+  /**
+   * Whether private windows can be opened: with the right to them; Chrome opens
+   * them without it, too (unseen by Tab-Bat), Firefox does not.
+   */
+  let privateAllowed = $state(true);
+  void browser.extension
+    .isAllowedIncognitoAccess()
+    .then((allowed) => (privateAllowed = allowed || !isFirefox))
+    // ignore: unknown: the entries for private windows stay offered.
+    .catch(() => undefined);
+
+  /** Chrome's split view; Firefox and some Chromium browsers have none. */
+  const canSplit = browserFeatures(browser).splitView;
+
+  let menu = $state<HTMLElement>();
+  const target = $derived(client.contextMenu);
+  /** A list of choices instead of the entries: windows to merge into, colours … */
+  let choosing = $state<Choosing>();
+
+  $effect(() => {
+    void client.contextMenu;
+    choosing = undefined;
+  });
+
+  /** The selected nodes the menu acts on, if the menu belongs to a selection of several. */
+  const selection = $derived(target ? menuSelection(client, target.nodeId) : []);
+
+  /** What the menu offers (built in context-menu-items.ts). */
+  const groups = $derived(
+    target
+      ? menuFor(client, target, {
+          choosing,
+          choose: (next) => (choosing = next),
+          privateAllowed,
+          canSplit,
+        })
+      : [],
+  );
+
+  /** The groups that have something in them. */
+  const shown = $derived(groups.filter((group) => group.length > 0));
+
+  /** Keeps the menu inside the window. */
+  const position = $derived.by(() => {
+    if (!target || !menu) return { left: target?.x ?? 0, top: target?.y ?? 0 };
+    const { width, height } = menu.getBoundingClientRect();
+    return {
+      left: Math.max(4, Math.min(target.x, window.innerWidth - width - 4)),
+      top: Math.max(4, Math.min(target.y, window.innerHeight - height - 4)),
+    };
+  });
+
+  function close() {
+    client.contextMenu = undefined;
+  }
+
+  function choose(item: MenuItem) {
+    if (!item.stay) close();
+    item.run();
+  }
+
+  function onWindowPointerDown(event: PointerEvent) {
+    if (target && !menu?.contains(event.target as Node)) close();
+  }
+
+  /**
+   * Where the page stood when the menu opened. The scroll event of scrolling just before
+   * the right-click (the row brought into view) can come after the menu opened; it does
+   * not close the menu, only scrolling after it opened does.
+   */
+  let openedAt: ScrollSpot | undefined;
+  $effect.pre(() => {
+    openedAt = target ? { x: window.scrollX, y: window.scrollY } : undefined;
+  });
+
+  function onWindowScroll() {
+    if (target && scrolledSince(openedAt, { x: window.scrollX, y: window.scrollY })) close();
+  }
+
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (target && event.key === 'Escape' && !composing(event)) close();
+  }
+
+  function focusFirst(element: HTMLElement) {
+    element.querySelector('button')?.focus();
+  }
+</script>
+
+<svelte:window
+  onpointerdown={onWindowPointerDown}
+  onkeydown={onWindowKeydown}
+  onblur={close}
+  onscroll={onWindowScroll}
+/>
+
+{#if target && shown.length > 0}
+  <div
+    bind:this={menu}
+    class="context-menu"
+    role="menu"
+    style:left="{position.left}px"
+    style:top="{position.top}px"
+    use:menuKeys={{ onClose: close, focusFirst: false }}
+    {@attach focusFirst}
+  >
+    {#if choosing === 'merge'}
+      <div class="heading">{t.contextMenu.mergeWithHeading}</div>
+    {:else if choosing === 'color'}
+      <div class="heading">{t.contextMenu.colorHeading}</div>
+    {:else if choosing === 'insert'}
+      <div class="heading">{t.contextMenu.insertHeading}</div>
+    {:else if choosing === 'move'}
+      <div class="heading">{t.contextMenu.moveHeading}</div>
+    {:else if choosing === 'tabByTab'}
+      <div class="heading">{t.contextMenu.tabByTabHeading}</div>
+    {:else if selection.length > 0}
+      <div class="heading">{t.contextMenu.selectedCount(selection.length)}</div>
+    {/if}
+    {#each shown as group, groupIndex (groupIndex)}
+      {#if groupIndex > 0}<hr />{/if}
+      {#each group as item, index (index)}
+        <button
+          type="button"
+          role="menuitem"
+          class:danger={item.danger}
+          disabled={item.disabled}
+          title={item.hint}
+          onclick={() => choose(item)}
+        >
+          <span class="label">
+            {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"
+              ></span>{/if}{item.label}
+          </span>
+          {#if item.key}<kbd>{item.key}</kbd>{/if}
+        </button>
+      {/each}
+    {/each}
+  </div>
+{/if}
+
+<style>
+  .context-menu {
+    animation: tab-bat-appear var(--motion) ease-out;
+    position: fixed;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    min-width: 12rem;
+    max-width: min(22rem, calc(100vw - 8px));
+    /* Every entry reachable, also in a low window or at 200 %. */
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-raised);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+  }
+
+  button {
+    display: flex;
+    align-items: baseline;
+    gap: 1.5rem;
+    padding: 0.35rem 0.6rem;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .label {
+    flex: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* The key that does the same: on the right, quiet. */
+  kbd {
+    flex: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 0.85em;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  button:hover:not(:disabled) {
+    background: var(--row-hover);
+  }
+
+  /* The keyboard focus is clearly not just the mouse. */
+  button:focus-visible {
+    background: var(--row-hover);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .danger {
+    color: var(--danger);
+  }
+
+  hr {
+    width: 100%;
+    margin: 0.25rem 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .swatch {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-right: 0.5rem;
+    border-radius: 50%;
+    vertical-align: -0.05rem;
+  }
+
+  .heading {
+    padding: 0.25rem 0.6rem;
+    color: var(--text-muted);
+    font-size: 0.85em;
+  }
+</style>

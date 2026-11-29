@@ -1,0 +1,55 @@
+# 0003. Tree and browser
+
+How the tree is built, and how it stays in step with the browser's windows, tabs and groups.
+
+## Context
+
+- Browser tab and window ids change with every browser session and are reused. The tree has to survive restarts, sync and undo.
+- After a browser restart, windows and tabs come back with new ids. After the service worker slept within one session, ids are the same but events may be pending.
+- Tabs Outliner showed that a tree of windows, tabs and notes works. Tab-Bat added tab groups, sections and several lists.
+- Users move tabs in the tab strip and in Tab-Bat. If both kept their own order, the tree would drift away from what the user sees.
+
+## Decisions
+
+### Node ids and storage
+
+- Every node has its own id (a UUID), independent of browser ids.
+- Whether a node is open or saved is not a field: it is open while a browser id is attached (`chromeTabId`, `chromeWindowId`, `chromeGroupId`), saved when it is null.
+- Storage is IndexedDB with a schema version. Browser events go through one serial queue; each change is saved before the next event is handled, so the service worker may stop at any time without losing anything. Views get updates over a port.
+- Anything tied to the browser (ids, split view, sound) is device-only and never synced or backed up (see [0009](0009-sync-engine.md)).
+
+### Tree model
+
+- Node types: `root`, `window`, `tab`, `group`, `note`, `separator`. What may contain what is defined in one place (`src/lib/tree/rules.ts`): windows only under the root, groups only directly in a window and never nested, tabs only somewhere inside a window (also under tabs and notes), notes and separators anywhere, separators hold nothing.
+- Tabs can be nested under tabs. This hierarchy exists only in Tab-Bat; the browser knows a flat strip.
+- Sections are not folders: a separator on the top level starts a section, and the windows below it belong to it up to the next separator. Dragging a heading moves its block.
+- Several lists (see [0008](0008-lists.md)) share one tree: there is no list node; every top-level entry carries a `listId`, and its children belong to the same list. Entries without one belong to the first list (`main`). Per-list views (list order, sections, archive, quick list, undo) filter the top level by `listId`.
+- A new node type or field has to be handled by backup, import, sync and normalization (see [0005](0005-backups-import.md), [0009](0009-sync-engine.md)).
+
+### Recognizing windows
+
+- A new browser session is detected by an empty `storage.session`.
+- On a new session, previously open windows are first detached, then paired with the restored ones by their tab addresses: a pair counts if at least half of the tabs match, measured against the larger window; the best pairs go first. Windows open at shutdown come first, then saved and archived ones. Tab groups are matched by the tabs they contain. Matching is a pure function with tests; changing the threshold changes behaviour for everyone with a large tree.
+- The same rule links windows that other programs open (reopen closed window, history), retried for some seconds because tabs arrive one by one. Only windows without an identity of their own (unnamed, only open tabs) are linked automatically; "link open windows" in the menu is a looser manual variant.
+- Waking within the same session trusts tab ids: a tab keeps its node even if its address changed, and links that no event resolves are saved after twice the closing grace period (see [0004](0004-closing-archive-undo.md)).
+- The "session seen" marker is set only after the matching is saved.
+- An interrupted opening of a saved window (recorded in `storage.session`) is resumed when exactly one window fits.
+
+### Order of open tabs
+
+- For open tabs, the browser order wins. On every window sync a pure function keeps the longest increasing run of tabs and moves the others behind their predecessor; trees heal themselves.
+- New tabs go under the tab they were opened from, if it is in the same window.
+- Optional: Tab-Bat arranges the tab strip after the tree (children follow when dragged), and places a new tab under the current one.
+
+### Tab groups
+
+- Tab groups sync both ways: read from the browser on every window sync; a pure group plan applies groups after move, restore and undo.
+- A saved group gets a new browser group when its tabs open; a group that vanishes in the browser stays if it holds saved tabs.
+- Pinned tabs cannot be grouped; the user is told. In Firefox, `tabs.group` always gets the window id.
+
+## Rejected alternatives
+
+- Windows inside windows as in Tabs Outliner: sections and merging windows cover it with a flat top level.
+- A node per list under the root: much code assumes windows hang directly under the root.
+- Matching windows by browser ids across sessions: they are reused.
+- The tree as the only authority over tab order: extensions cannot control every move in the tab strip, and Chrome refuses some moves while the mouse is down.

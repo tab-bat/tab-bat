@@ -1,0 +1,227 @@
+/**
+ * A row of the tree, rendered with a real `TreeClient` behind a fake connection to the
+ * background: naming a window and editing a note, as the keyboard does it. Rows are drawn as
+ * the view draws them, by the virtual list (a small tree: every row).
+ */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { FromViewMessage } from '@/lib/messages';
+import { TestTree } from '@/lib/tree/test-tree';
+import { PRIVATE_LIST } from '@/lib/tree/types';
+import { connectedView } from '@/test/view';
+import type { TreeClient } from './tree-client.svelte';
+import VirtualTree from './VirtualTree.svelte';
+
+/** A view of a window with a tab and a note; what it sent to the background. */
+function view() {
+  const tree = new TestTree();
+  tree.window('w', { chromeWindowId: 1, name: 'Old name' });
+  tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+  tree.note('n', 'w', { text: 'A note' });
+  return connectedView(tree.nodes);
+}
+
+/** The rows of these top-level entries and everything shown inside them. */
+function draw(client: TreeClient, ...ids: string[]) {
+  const list = document.createElement('ul');
+  document.body.append(list);
+  return render(VirtualTree, {
+    target: list,
+    props: { client, list, groups: [{ ids }], shown: () => true },
+  });
+}
+
+const renames = (sent: FromViewMessage[]) => sent.filter((m) => m.type === 'rename');
+
+describe('renaming in a row', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('the rename button opens the name, Enter sends the new one', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    await fireEvent.click(screen.getByRole('button', { name: 'Name window' }));
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Window name' });
+    expect(input.value).toBe('Old name');
+    expect(document.activeElement).toBe(input);
+    await fireEvent.input(input, { target: { value: 'Work' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(renames(sent)).toEqual([{ type: 'rename', nodeId: 'w', name: 'Work' }]);
+    expect(client.renamingId).toBeUndefined();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('Escape keeps the old name and sends nothing', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    client.startRename('w');
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Window name' });
+    await fireEvent.input(input, { target: { value: 'Typo' } });
+    await fireEvent.keyDown(input, { key: 'Escape' });
+    expect(renames(sent)).toEqual([]);
+    expect(client.renamingId).toBeUndefined();
+  });
+
+  it('Enter and Escape of an input method composing the name leave the field open', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    client.startRename('w');
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Window name' });
+    await fireEvent.input(input, { target: { value: 'しごと' } });
+    // Enter picks the candidate, Escape drops it: neither ends the rename.
+    await fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    await fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    // Where the key is reported after the composition's end, only its code marks it.
+    await fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(renames(sent)).toEqual([]);
+    expect(client.renamingId).toBe('w');
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(renames(sent)).toEqual([{ type: 'rename', nodeId: 'w', name: 'しごと' }]);
+  });
+
+  it('a note: Ctrl+Enter and Escape of an input method neither save nor drop it', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    client.startRename('n');
+    const area = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    await fireEvent.input(area, { target: { value: 'メモ' } });
+    await fireEvent.keyDown(area, { key: 'Enter', ctrlKey: true, isComposing: true });
+    await fireEvent.keyDown(area, { key: 'Escape', isComposing: true });
+    expect(renames(sent)).toEqual([]);
+    expect(client.renamingId).toBe('n');
+  });
+
+  it('leaving the field saves what was typed', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    client.startRename('w');
+    const input = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Window name' });
+    await fireEvent.input(input, { target: { value: 'Kept' } });
+    await fireEvent.blur(input);
+    expect(renames(sent)).toEqual([{ type: 'rename', nodeId: 'w', name: 'Kept' }]);
+  });
+
+  it('a note takes Enter as a new line and saves with Ctrl+Enter', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit note' }));
+    const area = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    await fireEvent.input(area, { target: { value: 'Line one\nLine two' } });
+    await fireEvent.keyDown(area, { key: 'Enter' });
+    expect(renames(sent)).toEqual([]);
+    await fireEvent.keyDown(area, { key: 'Enter', ctrlKey: true });
+    expect(renames(sent)).toEqual([{ type: 'rename', nodeId: 'n', name: 'Line one\nLine two' }]);
+  });
+
+  it('a note emptied and saved is deleted, not kept empty', async () => {
+    const { client, sent } = view();
+    draw(client, 'w');
+    client.startRename('n');
+    const area = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+    await fireEvent.input(area, { target: { value: '  ' } });
+    await fireEvent.keyDown(area, { key: 'Enter', ctrlKey: true });
+    expect(sent.filter((m) => m.type === 'delete')).toEqual([{ type: 'delete', nodeId: 'n' }]);
+    expect(renames(sent)).toEqual([]);
+  });
+});
+
+describe('the arrow of a window row', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('names the window, by its name or else by what the row shows', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.window('v', { chromeWindowId: 2, collapsed: true });
+    tree.tab('b', 'v', { chromeTabId: 20, title: 'Mail' });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 'v');
+    expect(screen.getByRole('button', { name: 'Collapse window “Work”' })).toBeTruthy();
+    const unnamed = screen.getByRole('button', { name: /^Expand window “.+”$/ });
+    expect(unnamed.getAttribute('aria-label')).not.toBe('Expand window “”');
+  });
+});
+
+describe('the hover buttons of an open entry', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('close and keep in a normal list; under the private windows only closing', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.window('p', { chromeWindowId: 2, name: 'Secret', listId: PRIVATE_LIST });
+    tree.tab('b', 'p', { chromeTabId: 20, title: 'Hidden' });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 'p');
+    const buttons = (id: string) =>
+      [...document.querySelectorAll(`.row[data-id="${id}"] button.action`)].map((b) =>
+        b.getAttribute('aria-label'),
+      );
+    expect(buttons('w')).toContain('Close window and keep it');
+    expect(buttons('a')).toContain('Close tab and keep it');
+    expect(buttons('w')).toContain('Close window and delete it from the list');
+    for (const id of ['p', 'b']) {
+      expect(buttons(id).filter((label) => label?.includes('keep'))).toEqual([]);
+    }
+    expect(buttons('p')).toContain('Close window');
+    expect(buttons('b')).toContain('Close tab');
+  });
+});
+
+describe('what a row shows of the view', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-id="${id}"]`)!;
+  const stop = (id: string) => row(id).querySelector('[role="treeitem"]')!.getAttribute('tabindex');
+
+  it('the selection, the focus, the tab stop, the menu and a drag reach their rows', async () => {
+    const { client } = view();
+    draw(client, 'w');
+    await tick();
+    expect(row('a').matches('.selected, .focused, .menu-target, .dragging')).toBe(false);
+    // Before any focus the first row of the view is the one Tab reaches.
+    expect([stop('w'), stop('a'), stop('n')]).toEqual(['0', '-1', '-1']);
+
+    client.select('a');
+    client.focusRow('a');
+    await tick();
+    expect(row('a').matches('.selected.focused')).toBe(true);
+    expect(row('n').matches('.selected, .focused')).toBe(false);
+    expect([stop('w'), stop('a'), stop('n')]).toEqual(['-1', '0', '-1']);
+
+    // The mouse hides the focus; another row gets it, the menu and a drag beside it.
+    client.showFocus = false;
+    client.select('n', { toggle: true });
+    client.contextMenu = { nodeId: 'n', x: 0, y: 0 };
+    client.dragIds = ['a'];
+    await tick();
+    expect(row('a').matches('.selected.dragging:not(.focused)')).toBe(true);
+    expect(row('n').matches('.selected.menu-target:not(.dragging)')).toBe(true);
+    expect([stop('a'), stop('n')]).toEqual(['-1', '0']);
+
+    client.dropTarget = { id: 'n', position: 'before' };
+    await tick();
+    expect(row('n').matches('.drop-before')).toBe(true);
+    expect(row('a').matches('.drop-before')).toBe(false);
+
+    client.selection.clear();
+    client.contextMenu = undefined;
+    client.dragIds = [];
+    client.dropTarget = undefined;
+    await tick();
+    expect(document.querySelector('.selected, .menu-target, .dragging, .drop-before')).toBeNull();
+  });
+
+  it('a row that goes away is no longer told', async () => {
+    const { client } = view();
+    const { unmount } = draw(client, 'w');
+    await tick();
+    expect(client.rows.size).toBe(3);
+    unmount();
+    expect(client.rows.size).toBe(0);
+  });
+});
