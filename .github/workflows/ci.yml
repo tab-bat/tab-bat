@@ -35,7 +35,10 @@ jobs:
           TAB_BAT_WITHOUT_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+          # A new branch has no "before"; after a force push the old commit is not in the
+          # history any more: then everything is checked, as for a first push.
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] ||
+            ! git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
             node scripts/check-publish.mjs --range HEAD
           else
             node scripts/check-publish.mjs --range "$BEFORE..HEAD"
@@ -90,7 +93,10 @@ jobs:
         env:
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+          # A new branch has no "before"; after a force push the old commit is not in the
+          # history any more: then everything is checked, as for a first push.
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] ||
+            ! git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
             node scripts/check-coverage.mjs --base ""
           else
             node scripts/check-coverage.mjs --base "$BEFORE"
