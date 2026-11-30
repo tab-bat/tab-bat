@@ -61,6 +61,8 @@ jobs:
             .output/*.zip
             .output/release-notes.md
           if-no-files-found: error
+          # `.output` starts with a dot: upload-artifact leaves such folders out unless told.
+          include-hidden-files: true
 
   release:
     name: GitHub release
