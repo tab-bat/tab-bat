@@ -11,7 +11,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { addedLines, pitfallProblems } from '../src/lib/pitfalls-check.ts';
 
 /** The commit the rule starts after: lines added or changed since need a test. */
-const CUT_OFF = '45f7807';
+// The first public commit ("Tab-Bat 1.0.0"): the history before it was squashed into it.
+const CUT_OFF = '87bedbb';
 const FILE = 'docs/PITFALLS.md';
 
 const git = (...args) =>
