@@ -227,6 +227,7 @@ const DOCUMENT_EXCEPTIONS: Record<Language, string[]> = {
     'All code',
     'The code is',
     'No code is',
+    'own code never',
     'npm ci',
     'Add-on URL',
     'This add-on',

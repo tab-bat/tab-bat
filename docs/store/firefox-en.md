@@ -126,7 +126,7 @@ Pasted into "Notes to Reviewers" with each version, together with the sources zi
 
 ```text
 BUILD
-Build with Node 26 or newer: npm ci, then npm run build:firefox. The extension is in .output/firefox-mv3 and is the same, file for file, as the uploaded package. The sources zip holds the files of the git repository that the build needs (dotfiles and the optional sync server are left out). The code is TypeScript and Svelte (in src/), bundled and minified by WXT (Vite); the readable sources are in the zip. No code is fetched, generated or evaluated at run time.
+Build on Windows, macOS or Linux with Node 26 or newer and the npm that comes with it (https://nodejs.org): npm ci, then npm run build:firefox. The extension is in .output/firefox-mv3 and is the same, file for file, as the uploaded package. The sources zip holds the files of the git repository that the build needs (dotfiles and the optional sync server are left out). The code is TypeScript and Svelte (in src/), bundled and minified by WXT (Vite); the readable sources are in the zip. No code is fetched, generated or evaluated at run time. The innerHTML assignment the validator reports is in the Svelte runtime (it creates the compiled, static component templates from strings and clones them); Tab-Bat's own code never uses innerHTML or Svelte's {@html}, and page titles, addresses and notes are always set as text.
 
 WHAT IT DOES
 Tab-Bat shows the windows and tabs as a tree in an extension page (tree.html) and keeps closed windows. It opens at browser start, with Alt+Shift+Q, and from the quick list that the toolbar button shows ("In the Tab-Bat window", or "In the sidebar" for the sidebar); with that quick list switched off, the button opens it directly.
@@ -137,7 +137,7 @@ Optional, asked for in the click that needs them and given back when the feature
 incognito: spanning, so that private windows can be shown while open and kept out of everything stored.
 
 TESTING SYNC
-Sync is optional; everything else works without it. A local folder as storage location works only in Chrome. In Firefox, use a WebDAV server: Settings -> Data and devices -> Storage location -> WebDAV, with the address, user name and an app password of any WebDAV account (for example a Nextcloud). Firefox then asks for the address and "browsing activity" in one prompt. Tab-Bat writes into a folder "Tab-Bat" there; a key is shown once at setup. <Optional: a test WebDAV account for the review: address, user name, password.>
+Sync is optional; everything else works without it. A local folder as storage location works only in Chrome. In Firefox, use a WebDAV server: Settings -> Data and devices -> Storage location -> WebDAV, with the address, user name and an app password of any WebDAV account (for example a Nextcloud). Firefox then asks for the address and "browsing activity" in one prompt. Tab-Bat writes into a folder "Tab-Bat" there; a key is shown once at setup.
 
 PRIVACY POLICY
 https://tab-bat.com/en/privacy/
