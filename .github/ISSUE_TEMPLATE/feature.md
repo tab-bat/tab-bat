@@ -10,4 +10,4 @@ labels: idea
 
 **How you imagine it** (optional)
 
-<!-- For maintainers, once planned: which items of the checklist in CONTRIBUTING.md apply (help, info texts, feature description, store texts, tests, data loss, private data, security, Firefox). -->
+<!-- Leave this comment as it is: maintainers fill it in once planned. Which items of the checklist in CONTRIBUTING.md apply (help, info texts, feature description, store texts, tests, data loss, private data, security, Firefox). -->
