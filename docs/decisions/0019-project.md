@@ -17,7 +17,8 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 ### Issues (2026-12-02, #143)
 
 - A new feature request gets the label `idea` from its template: not looked at yet. A bug gets `bug`.
-- Looking at it replaces `idea` with the area labels (`enhancement`, `features`, `ux` …) and `needs-maintainer` (waiting for the maintainer or for an answer) or `ready` (can be worked on).
+- Looking at it replaces `idea` with the area labels (`enhancement`, `features`, `ux` …) and who is next: `needs-maintainer` (waiting for the maintainer), `needs-author` (waiting for whoever opened it: an answer, details or a test) or `ready` (can be worked on).
+- An issue with `needs-author` and no answer for 30 days is closed with a friendly note that it can be reopened whenever it matters again.
 - Milestones are versions only. An issue without a milestone is accepted but not planned; it gets the milestone of a version (`1.1.0`) once the maintainer plans it. There is no "backlog" milestone: no milestone says the same.
 - Answers, questions and the planning note (which items of the checklist apply) are comments. The text of someone else's issue is never edited, so that it stays theirs, also as credit for the idea.
 
