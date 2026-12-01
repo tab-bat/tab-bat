@@ -12,7 +12,7 @@ Without a storage location everything stays in the browser; with one, your lists
 
 The interface is available in English and German and follows the browser's language.
 
-Status: before version 1.0, in everyday testing.
+Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-bat/ndoedkiidiahnjfdgijfabcjeccimnmk) (Chrome 116 or newer); the Firefox version (Firefox 140 or newer) is in review at Firefox Add-ons. See [Official versions](#official-versions).
 
 - [What Tab-Bat can do](docs/FEATURES.md)
 - [Contributing](CONTRIBUTING.md), [decisions](docs/decisions/README.md), [pitfalls](docs/PITFALLS.md), [releasing](docs/RELEASING.md)
@@ -184,7 +184,10 @@ Tab-Bat is made by its maintainer together with Claude, an AI model by Anthropic
 
 ## Official versions
 
-Tab-Bat is not in the stores yet. Once it is, the links to the Chrome Web Store and to Firefox Add-ons will be here; only those and the releases of this repository are Tab-Bat.
+- Chrome: [Tab-Bat in the Chrome Web Store](https://chromewebstore.google.com/detail/tab-bat/ndoedkiidiahnjfdgijfabcjeccimnmk)
+- Firefox: in review at Firefox Add-ons; the link follows here once the listing is public.
+
+Only these listings and the [releases of this repository](https://github.com/tab-bat/tab-bat/releases) are Tab-Bat.
 
 ## License
 
