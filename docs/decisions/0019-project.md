@@ -14,6 +14,13 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Planned work and bugs are GitHub issues, versions are milestones; commit messages refer to issues ([0001](0001-foundations.md)).
 - The checklist for changes is part of the pull request template.
 
+### Issues (2026-12-02, #143)
+
+- A new feature request gets the label `idea` from its template: not looked at yet. A bug gets `bug`.
+- Looking at it replaces `idea` with the area labels (`enhancement`, `features`, `ux` …) and `needs-maintainer` (waiting for the maintainer or for an answer) or `ready` (can be worked on).
+- Milestones are versions only. An issue without a milestone is accepted but not planned; it gets the milestone of a version (`1.1.0`) once the maintainer plans it. There is no "backlog" milestone: no milestone says the same.
+- Answers, questions and the planning note (which items of the checklist apply) are comments. The text of someone else's issue is never edited, so that it stays theirs, also as credit for the idea.
+
 ### Publishing
 
 - The public repository starts with one commit of the current state; the earlier history stays private.
@@ -38,7 +45,8 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 
 ## Rejected alternatives
 
-- Publishing the ticket archive or moving it to issues: much work for little use. A private planning repository: other developers could not see or take part.
+- Publishing the ticket archive or moving it to issues: much work for little use.
+- A planning note as a hidden comment in the issue template, filled in by the maintainers: it means editing the author's text, and authors did not know whether to keep it. A private planning repository: other developers could not see or take part.
 - MIT: allows closed copies of Tab-Bat under its name in the stores. GPL without "Affero": a changed server offered over the network would not have to publish its source. A contributor licence agreement: puts off contributors and is needed only for a dual licence. Name and icon only as a request in the README: no effect.
 - Licence texts of other projects kept by hand: out of date with the next update; the build knows what it bundled.
 - Requiring the noreply address of every contributor: a red check and a rewritten history for an address they chose to publish; the rule protects the maintainers.
