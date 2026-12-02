@@ -335,6 +335,8 @@ export async function testBackground({
         }
       : {}),
     joins: () => listSync,
+    // As in the tracker; `actions` are made below, from `bg`, and only called later.
+    saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
   });
   const bg: Background = {
     state,

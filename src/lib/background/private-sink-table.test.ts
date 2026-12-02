@@ -6,10 +6,14 @@
  *
  * The first two tables are typed over all messages and events: a new one does not compile
  * until it has a row, saying how it is exercised on a private entry, or why not (`noNode`).
- * Vitest does not check types: for the events a test compares the rows with the events the
- * background has; for the messages only `tsc` sees a missing row (there is no list of them
- * at runtime). A third table takes the keyboard shortcuts and the tab menu. Not in them: the
- * settings page's requests, the alarms and the address bar.
+ * Vitest does not check types: a test compares the rows of each with what the background
+ * really has (its events, and the messages its handlers take). A third table takes the
+ * keyboard shortcuts and the tab menu. Not in them, after a look at each: the settings page's
+ * requests (the lists requests that move or delete entries are in the private-list table, the
+ * export is a sink checked by `expectNoSink`, the rest carry settings, files the user chose,
+ * or device and list metadata), the alarms (they start a sync round, which runs inside every
+ * row's check) and the address bar (its hits leave out private lists; Enter opens through
+ * rows that are there).
  */
 import 'fake-indexeddb/auto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -591,6 +595,13 @@ describe('the check itself', () => {
 });
 
 describe('every message from a view, on a private window', () => {
+  // The type of the table makes a missing row a compile error, which only `tsc` sees; this
+  // makes it a failing test too, from the messages the handlers really take.
+  it('has a row for each of them', async () => {
+    const t = await background([MAIN]);
+    expect(Object.keys(messages).sort()).toEqual([...t.viewMessages.messageTypes].sort());
+  });
+
   rowTests(messages);
 
   it('close and keep on a private group only closes its tabs: nothing of it is kept', async () => {
@@ -838,6 +849,16 @@ const paths: Record<string, Path> = {
       node.type === 'tab' ? [{ url: node.url, title: node.title }] : [],
     );
     await k.t.fromView({ type: 'remote-open', machineId: remote.machine.id, tabs, asWindow: true });
+  },
+  // Settings → Lists: "Close the open windows" of the list the private entries are kept in.
+  'its open windows closed from the settings': async (k) => {
+    if (k.keptIn === undefined) return;
+    await k.t.lists.handleMessage({ type: 'lists-close-open', listId: k.keptIn });
+    await k.t.settle();
+    // It closed what was open, so that the sinks see the window as it was saved.
+    if (k.openWindow !== undefined) {
+      expect(k.t.browserModel.windows.has(k.openWindow)).toBe(false);
+    }
   },
   'the list deleted': async (k) => {
     if (k.keptIn === undefined) return;

@@ -530,5 +530,7 @@ export function createViewMessages(
     handleViewMessage,
     batch,
     listBackups,
+    /** The messages it handles, at run time: the privacy tests check their table by it. */
+    messageTypes: Object.keys(handlers) as FromViewMessage['type'][],
   };
 }
