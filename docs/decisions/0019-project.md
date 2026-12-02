@@ -23,6 +23,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Answers, questions and the planning note (which items of the checklist apply) are comments. The answer to the author stays short; the details go into a comment of their own, folded (`<details><summary>Planning notes</summary>`), which the maintainers extend as plans change. Issues are public: security details go into a draft security advisory of the repository instead. The text of someone else's issue is never edited, so that it stays theirs, also as credit for the idea.
 - An issue someone else opened gets one comment when its fix is released: when the release branch is merged into `main` and the issue closes, a short note names the version and that it is on its way to the stores. No comment when the fix is merged into the release branch; the milestone already says it is coming. Earlier only when the author waits for an answer or wants to test.
 - `feedback-wanted` asks people who use a feature how it should work (for example #164); such an issue explains the options with pictures and asks plain questions, and its answers decide the next step.
+- `implemented` marks an issue that is done on the open release branch: GitHub closes it only when the release reaches `main`, so the label tells done from still to do in the meantime. It is set when the issue's branch is merged into the release branch, and goes with the issue when the release closes it.
 
 ### Branches and releases (2026-12-02, #163)
 
