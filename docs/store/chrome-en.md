@@ -47,7 +47,7 @@ There is no account, no server of the developer, no tracking and no advertising.
 
 PERMISSIONS
 
-Tab-Bat needs access to your tabs to show them, and a few permissions the browser does not warn about, such as tab groups. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder.
+Tab-Bat needs access to your tabs and tab groups to show them, and a few permissions the browser does not warn about, such as the one for regular sync rounds. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder.
 
 OPEN SOURCE
 

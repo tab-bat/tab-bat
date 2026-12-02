@@ -10,7 +10,7 @@ Every permission is a warning at install time and a risk. With a WebDAV or Tab-B
 
 ### Permissions
 
-- Fixed permissions are those without which Tab-Bat cannot work, preferably ones without an install warning: tabs, tab groups, storage, unlimited storage, alarms; in Chrome also display info, favicons, side panel.
+- Fixed permissions are those without which Tab-Bat cannot work, preferably ones without an install warning: tabs, tab groups, storage, unlimited storage, alarms; in Chrome also display info, favicons, side panel. Of these, Chrome warns for tabs ("Read browsing history") and tab groups ("View and manage tab groups"; checked 2026-12-03 with `management.getPermissionWarningsByManifest`), the others not.
 - Everything else is optional and asked for in the click that needs it: access to a WebDAV or server address, access to all pages and `scripting` for the page search, downloads for backups into the download folder, `cookies` for Firefox containers ([0017](0017-browser-support.md)). When a feature is switched off, its permission is given back.
 - Host permissions and kept optional permissions that nothing needs are dropped when a browser session starts, not on every start of the background: the settings page may hold access it has not saved an address for yet. The access keeper counts `scripting` (`permission:scripting`) and the Firefox data consent (`data_collection:browsingActivity`) like origins; it never touches the fixed permissions, nor `downloads` and `cookies`, which their own switches give back.
 - New features need no new permission when possible (the address bar keyword needs none). A new permission is a decision of its own, with its justification for the stores.
