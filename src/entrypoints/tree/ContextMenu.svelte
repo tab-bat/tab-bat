@@ -2,6 +2,7 @@
   import { browserFeatures, isFirefox } from '@/lib/platform';
   import { composing } from '@/lib/ui/composing';
   import { menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
+  import { placeMenu } from '@/lib/ui/menu-place';
   import { t } from '@/lib/i18n';
   import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
   import type { TreeClient } from './tree-client.svelte';
@@ -50,14 +51,30 @@
   /** The groups that have something in them. */
   const shown = $derived(groups.filter((group) => group.length > 0));
 
-  /** Keeps the menu inside the window. */
-  const position = $derived.by(() => {
-    if (!target || !menu) return { left: target?.x ?? 0, top: target?.y ?? 0 };
-    const { width, height } = menu.getBoundingClientRect();
-    return {
-      left: Math.max(4, Math.min(target.x, window.innerWidth - width - 4)),
-      top: Math.max(4, Math.min(target.y, window.innerHeight - height - 4)),
+  /**
+   * The menu's size as laid out, measured again whenever it changes: a list of choices
+   * (tab by tab, colours …) is wider or taller than the entries it replaces.
+   */
+  let size = $state<{ width: number; height: number }>();
+  let viewWidth = $state(window.innerWidth);
+  let viewHeight = $state(window.innerHeight);
+
+  function measure(element: HTMLElement) {
+    const observer = new ResizeObserver(() => {
+      const { width, height } = element.getBoundingClientRect();
+      size = { width, height };
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      size = undefined;
     };
+  }
+
+  /** Towards the side with room, inside the window (see menu-place.ts). */
+  const position = $derived.by(() => {
+    if (!target || !size) return { left: target?.x ?? 0, top: target?.y ?? 0 };
+    return placeMenu({ x: target.x, y: target.y, ...size, viewWidth, viewHeight });
   });
 
   function close() {
@@ -101,6 +118,8 @@
   onkeydown={onWindowKeydown}
   onblur={close}
   onscroll={onWindowScroll}
+  bind:innerWidth={viewWidth}
+  bind:innerHeight={viewHeight}
 />
 
 {#if target && shown.length > 0}
@@ -112,6 +131,7 @@
     style:top="{position.top}px"
     use:menuKeys={{ onClose: close, focusFirst: false }}
     {@attach focusFirst}
+    {@attach measure}
   >
     {#if choosing === 'merge'}
       <div class="heading">{t.contextMenu.mergeWithHeading}</div>
@@ -155,7 +175,9 @@
     z-index: 10;
     display: flex;
     flex-direction: column;
-    min-width: 12rem;
+    /* As wide as its longest entry, independent of where it stands; a longer one wraps. */
+    width: max-content;
+    min-width: min(12rem, calc(100vw - 8px));
     max-width: min(22rem, calc(100vw - 8px));
     /* Every entry reachable, also in a low window or at 200 %. */
     max-height: calc(100vh - 8px);
@@ -181,11 +203,11 @@
     cursor: pointer;
   }
 
+  /* A long entry wraps instead of being cut off (a narrow side panel, longer languages). */
   .label {
     flex: 1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   /* The key that does the same: on the right, quiet. */

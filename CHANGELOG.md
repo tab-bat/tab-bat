@@ -9,6 +9,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Shift+click (or Shift+Enter) on "Show active tab" switches "Follow the active tab" on or off; screen readers hear whether the tree follows.
 - Firefox: a box in a tab's row marks a tab that is in a container, open or saved (the tooltip says "In a Firefox container"; it does not name the container).
 - The help can be searched: Ctrl+F in the open help goes to a field at its top that shows only the parts with a match; Enter goes to the next match. Ctrl+F no longer reaches the tree's search behind the help, and no key acts on the tree while a dialog is open.
+- Context menus open towards the side with room and stay inside the window, also in the narrow side panel; long entries (such as the "Tab by tab" choices in German) wrap instead of being cut off.
 - The Tab-Bat server 1.0.1: an internal error is written to the server's log in full, also for an address with a letter such as "é" in it; before, the error could be missing from the line.
 
 ## 1.0.0 – 2026-11-30
