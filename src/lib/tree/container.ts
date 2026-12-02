@@ -26,3 +26,13 @@ export function hasContainerTabs(nodes: Iterable<TreeNode>): boolean {
   for (const node of nodes) if (node.type === 'tab' && isContainerId(node.container)) return true;
   return false;
 }
+
+/**
+ * Whether a row shows the container mark: a tab in a container, in Firefox only. The mark is
+ * neutral (no name, no color: those need `contextualIdentities`, see decision 0017) and does
+ * not depend on whether saved tabs open in their container. A Chrome that took over a backup
+ * from Firefox keeps the field but shows nothing, as it has no containers.
+ */
+export function showsContainerMark(node: TreeNode, firefox: boolean): boolean {
+  return firefox && node.type === 'tab' && isContainerId(node.container);
+}

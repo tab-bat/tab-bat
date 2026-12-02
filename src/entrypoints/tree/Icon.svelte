@@ -28,6 +28,7 @@
       | 'next'
       | 'split'
       | 'pin'
+      | 'container'
       | 'sound'
       | 'muted'
       | 'private'
@@ -124,6 +125,10 @@
     <!-- Two panes side by side: Chrome's split view. -->
     <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
     <path d="M8 3.5v9" />
+  {:else if name === 'container'}
+    <!-- A box with a lid: the tab lives in a Firefox container (neutral, not its color). -->
+    <rect x="1.5" y="3" width="13" height="3" rx="0.5" />
+    <path d="M2.5 6v6.5a1 1 0 001 1h9a1 1 0 001-1V6M6.5 8.5h3" />
   {:else if name === 'pin'}
     <!-- A pushpin: the tab is pinned in the browser. -->
     <path d="M6 2.5h4M6.75 2.5v4L4.5 9h7L9.25 6.5v-4M8 9v4.5" />

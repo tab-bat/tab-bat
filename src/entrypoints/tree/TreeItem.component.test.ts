@@ -14,6 +14,15 @@ import { connectedView } from '@/test/view';
 import type { TreeClient } from './tree-client.svelte';
 import VirtualTree from './VirtualTree.svelte';
 
+/** Which browser the rows are drawn for (a build-time constant in the extension). */
+const platform = vi.hoisted(() => ({ firefox: false }));
+vi.mock('@/lib/platform', async (original) => ({
+  ...(await original<typeof import('@/lib/platform')>()),
+  get isFirefox() {
+    return platform.firefox;
+  },
+}));
+
 /** A view of a window with a tab and a note; what it sent to the background. */
 function view() {
   const tree = new TestTree();
@@ -141,6 +150,41 @@ describe('the arrow of a window row', () => {
     expect(screen.getByRole('button', { name: 'Collapse window “Work”' })).toBeTruthy();
     const unnamed = screen.getByRole('button', { name: /^Expand window “.+”$/ });
     expect(unnamed.getAttribute('aria-label')).not.toBe('Expand window “”');
+  });
+});
+
+describe('the container mark of a tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => (platform.firefox = false));
+
+  function containers() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Bank', container: 'firefox-container-2' });
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'News' });
+    tree.window('s', { name: 'Saved' });
+    tree.tab('c', 's', { title: 'Mail', container: 'firefox-container-3' });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 's');
+  }
+  const marks = (id: string) =>
+    [...document.querySelectorAll(`.row[data-id="${id}"] [role="img"]`)]
+      .map((mark) => mark.getAttribute('aria-label'))
+      .filter((label) => label === 'In a Firefox container');
+
+  it('Firefox: shown for a tab in a container, open or saved, read out and as a tooltip', () => {
+    platform.firefox = true;
+    containers();
+    expect(marks('a')).toHaveLength(1);
+    expect(marks('c')).toHaveLength(1);
+    expect(marks('b')).toEqual([]);
+    const mark = screen.getAllByRole('img', { name: 'In a Firefox container' })[0]!;
+    expect(mark.getAttribute('title')).toBe('In a Firefox container');
+  });
+
+  it('Chrome: nothing, also for a tab that kept its container from a backup', () => {
+    containers();
+    expect(screen.queryAllByRole('img', { name: 'In a Firefox container' })).toEqual([]);
   });
 });
 

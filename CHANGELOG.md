@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Firefox: a box in a tab's row marks a tab that is in a container, open or saved (the tooltip says "In a Firefox container"; it does not name the container).
+
 ## 1.0.0 – 2026-11-30
 
 The first version in the Chrome Web Store and on Firefox Add-ons.
