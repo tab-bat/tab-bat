@@ -731,10 +731,22 @@ export class Session {
 
   /** Closes all extension pages but the quiet one, so that nothing keeps the worker awake. */
   async closeViews() {
-    for (const target of this.extensionPages()) {
-      if (target.url().includes('/manifest.json')) continue;
-      const page = await target.page().catch(() => null);
-      await page?.close().catch(() => undefined);
+    // A page the extension is still opening (the setup at install) can leave puppeteer's
+    // attach or close waiting for good: each gets a limit, and a page left open is tried
+    // once more after a moment.
+    const limit = (promise) =>
+      Promise.race([promise.catch(() => 'failed'), sleep(5000).then(() => 'timeout')]);
+    for (let round = 0; round < 2; round++) {
+      let stuck = false;
+      for (const target of this.extensionPages()) {
+        if (target.url().includes('/manifest.json')) continue;
+        const page = await limit(target.page());
+        if (page === 'timeout') stuck = true;
+        if (!page || typeof page === 'string') continue;
+        if ((await limit(page.close())) === 'timeout') stuck = true;
+      }
+      if (!stuck) break;
+      await sleep(500);
     }
     this.page = undefined;
   }
