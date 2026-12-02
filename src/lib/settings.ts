@@ -387,6 +387,14 @@ export interface SyncStatus {
   /** The first problem, for the heading; `errors` has them per target. */
   error?: string;
   errors?: Partial<Record<SyncTarget | 'server' | 'lists', string>>;
+  /** When the last round that ended with a problem ended: the time `error` is from. */
+  failedAt?: number;
+  /**
+   * A round running now: since when, and the places it goes to. Read through `syncState`
+   * (`src/lib/sync/sync-state.ts`), which does not trust it past a bound: a background that
+   * stopped in the middle of a round leaves it behind.
+   */
+  syncing?: { since: number; places: (SyncTarget | 'server')[] };
   /** Per place (0.37.4): when it was last synced with, and when it last got a backup. */
   places?: Partial<Record<SyncTarget | 'server', PlaceStatus>>;
 }
@@ -394,6 +402,8 @@ export interface SyncStatus {
 export interface PlaceStatus {
   lastSync?: number;
   lastBackup?: number;
+  /** When a round last failed at this place: the time its entry in `errors` is from. */
+  failedAt?: number;
   /** The server only: the live connection was refused several times in a row. */
   liveRefused?: boolean;
 }

@@ -367,7 +367,7 @@ A storage location keeps your lists outside the browser: needed for several devi
 - **WebDAV** (Nextcloud, ownCloud, most NAS): address, user name and password (an app password is recommended); Tab-Bat uses a folder "Tab-Bat" there.
 - **Tab-Bat server** (self-hosted): address and access token. The quickest: it tells the other devices about changes at once (about a second). Other storage locations sync every two minutes. When the live connection to the server is refused several times in a row (a proxy that does not pass WebSocket connections, a server older than 0.43), the server's section says that live updates do not work right now; the regular rounds go on, and the hint goes away when a live connection holds again.
 - Unencrypted `http://` addresses ask first, since passwords or tokens would travel in plain text.
-- "Sync now" starts a round at once.
+- "Sync now" starts a round at once, and so does changing a storage location's settings (address, token, key, its switch). A round asked for while another runs follows it once, however often it was asked for.
 
 ### The key
 
@@ -379,7 +379,7 @@ A storage location keeps your lists outside the browser: needed for several devi
 
 ### Status
 
-A sync badge in the Tab-Bat toolbar shows when it last synced, or what went wrong; a click opens the storage location settings. Errors are worded with a next step.
+A sync badge in the Tab-Bat toolbar shows when it last synced ("Last synced 10:45"; with the date on another day), a ring while a round runs, or a "!" with what went wrong; a click opens the storage location settings. Each storage location's status in the settings says the same: "last synced 10:45", "syncing …", or a problem with its time ("Last attempt failed at 10:42: … Tab-Bat tries again on its own."; "Trying again …" while it does). A problem only you can solve (no access, no key, another key) names its next step instead of promising to try again. The problem goes once a round gets through. A problem that comes or goes is said to screen readers; a round that only ran is not, and after "Sync now" its start and its end are said too. Errors are worded with a next step.
 
 ### What syncs and what not
 

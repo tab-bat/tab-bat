@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
   import { explainError } from '@/lib/errors';
   import { confirmAction } from '@/lib/ui/ask.svelte';
-  import { t } from '@/lib/i18n';
+  import { intlLocale, t } from '@/lib/i18n';
   import {
     connectedTargets,
     machineIdSetting,
@@ -60,7 +60,14 @@
   import ServerSettings from './ServerSettings.svelte';
 
   import DefaultChoice from './marks/DefaultChoice.svelte';
-  import { syncErrorText } from '@/lib/sync/badge';
+  import {
+    syncAnnouncement,
+    syncState,
+    syncStateLine,
+    syncStateShort,
+    type StateOf,
+    type SyncState,
+  } from '@/lib/sync/sync-state';
 
   let {
     level = 2,
@@ -80,8 +87,23 @@
   let settings = $state<SyncSettings>(syncSetting.fallback);
   let status = $state<SyncStatus>({});
   void syncSetting.getValue().then((value) => (settings = value));
-  void syncStatusSetting.getValue().then((value) => (status = value));
-  syncStatusSetting.watch((value) => (status = value));
+  /** Whether the status was read once: the first read is not news for the live region. */
+  let statusRead = $state(false);
+  /** Ticks now and then: a round marked as running is not believed for ever. */
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
+  void syncStatusSetting.getValue().then((value) => {
+    status = value;
+    statusRead = true;
+  });
+  syncStatusSetting.watch((value) => {
+    status = value;
+    statusRead = true;
+    now = Date.now();
+  });
 
   /** What an empty name stands for: the operating system. */
   let defaultName = $state('');
@@ -121,8 +143,6 @@
   let messagePlace = $state<SyncTarget | 'key'>('key');
 
   const folder = () => settings.folder.replace(/^\/+|\/+$/g, '') || 'Tab-Bat';
-
-  const errorText = syncErrorText;
 
   /** The Tab-Bat server as set up: a place the key follows too, while it is on. */
   let server = $state<ServerConfig['server']>();
@@ -213,6 +233,9 @@
     if (target === 'webdav') settings.webdav = true;
     else settings.local = true;
     await syncSetting.setValue($state.snapshot(settings));
+    // Also when nothing in the settings changed (the same place, a key typed again): the
+    // round's result replaces the old message.
+    syncNow();
     messagePlace = target;
     if (!message?.error) message = { text: t.options.syncConnected };
     return true;
@@ -544,25 +567,43 @@
     message = undefined;
   }
 
-  const headStatus = $derived.by(() => {
-    if (!active) return undefined;
-    if (status.error) return { text: t.options.syncStateError, error: true };
-    return status.lastUpload
-      ? { text: t.options.syncStateLast(when(status.lastUpload)) }
-      : { text: t.options.syncStateConnected };
-  });
+  /** The state of a place, of the lists or of all, as the status says it now. */
+  const stateOf = (of: StateOf) => syncState(status, of, now);
+  /** That state as a line: "Last synced 10:45", "Last attempt failed at 10:42: …". */
+  const lineOf = (of: StateOf) => syncStateLine(stateOf(of), now, intlLocale());
+  const allState = $derived(stateOf('all'));
+
+  const headStatus = $derived(active ? syncStateShort(allState, now, intlLocale()) : undefined);
   const connected = $derived(connectedTargets(settings));
   const targetStatus = (on: boolean, target: SyncTarget) =>
     !on
       ? { text: t.options.syncStateOff }
-      : status.errors?.[target] && connected.includes(target)
-        ? { text: t.options.syncStateError, error: true }
-        : connected.includes(target)
-          ? { text: connectedSince(status.places?.[target]?.lastSync) }
-          : { text: t.options.syncStateNotConnected };
-  /** "connected · 2 minutes ago" (0.37.4). */
-  const connectedSince = (at: number | undefined) =>
-    at ? `${t.options.syncStateConnected} · ${ago(at)}` : t.options.syncStateConnected;
+      : connected.includes(target)
+        ? syncStateShort(stateOf(target), now, intlLocale())
+        : { text: t.options.syncStateNotConnected };
+
+  /** The line next to "Sync now": syncing, or when it last went through. */
+  const allLine = $derived(
+    allState.kind === 'syncing' || allState.kind === 'retrying'
+      ? t.options.syncRunning
+      : syncStateLine({ kind: 'idle', lastSync: allState.lastSync }, now, intlLocale()),
+  );
+
+  /**
+   * What the live region says: a problem that came or went; after "Sync now" also that it
+   * runs and how it ended. Rounds that only ran say nothing.
+   */
+  let said = $state('');
+  let asked = false;
+  let before: SyncState | undefined;
+  $effect(() => {
+    if (!statusRead) return;
+    const news = syncAnnouncement(before, allState, asked);
+    before = allState;
+    if (!news) return;
+    said = syncStateLine(news, Date.now(), intlLocale());
+    if (news.kind === 'idle' || news.kind === 'failed') asked = false;
+  });
 
   /** Whether the server is a place now (0.37.2): for the common line below. */
   let serverOn = $state(false);
@@ -584,17 +625,12 @@
           : 'WebDAV';
 
   function syncNow() {
+    asked = true;
     // ignore: the background syncs on its own schedule anyway.
     void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
   }
 
   // The other computers are lists now: see the section Lists; each device is shown with its list.
-
-  /** When the lists were last synced, with any place (0.37.4). */
-  const lastSync = $derived(
-    Math.max(0, ...Object.values(status.places ?? {}).map((place) => place?.lastSync ?? 0)) ||
-      status.lastFetch,
-  );
 </script>
 
 <Section
@@ -657,7 +693,7 @@
       </p>
     {/if}
     {#if webdavOn && status.errors?.webdav}
-      <p class="message error">{errorText(status.errors.webdav)}</p>
+      <p class="message error">{lineOf('webdav')}</p>
     {/if}
   </Section>
 
@@ -703,7 +739,7 @@
         </p>
       {/if}
       {#if localOn && status.errors?.local}
-        <p class="message error">{errorText(status.errors.local)}</p>
+        <p class="message error">{lineOf('local')}</p>
       {/if}
     {/if}
   </Section>
@@ -869,15 +905,16 @@
   {#if active || serverOn}
     <!-- For all places together, the server too; each place shows its own problems. -->
     <div class="sync-row">
-      <span class="hint">{t.options.syncLast(lastSync ? ago(lastSync) : t.options.syncNever)}</span>
+      <span class="hint">{allLine}</span>
       <button class="btn" type="button" onclick={syncNow}>{t.options.syncNow}</button>
     </div>
     {#if status.errors?.lists}
-      <p class="message error">{placeName('lists')}: {errorText(status.errors.lists)}</p>
+      <p class="message error">{placeName('lists')}: {lineOf('lists')}</p>
     {:else if status.error && Object.keys(status.errors ?? {}).length === 0}
-      <p class="message error">{errorText(status.error)}</p>
+      <p class="message error">{lineOf('all')}</p>
     {/if}
   {/if}
+  <span class="sr-only" role="status">{said}</span>
 </Section>
 
 <style>

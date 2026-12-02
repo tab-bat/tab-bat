@@ -475,6 +475,55 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     );
   });
 
+  await t.test(
+    'the status: syncing, then its time; a problem with its time, gone after a good round',
+    async () => {
+      const page = await b.extensionPage('options.html#server');
+      const head = () =>
+        page.evaluate(() => document.querySelector('#server > .head > .status')?.textContent ?? '');
+      const problem = () =>
+        page.evaluate(() => document.querySelector('#server .message.error')?.textContent ?? '');
+      const synced = /last synced|zuletzt abgeglichen/i;
+      assert.ok(await waitFor(async () => synced.test(await head())), `a time (${await head()})`);
+      // A slow line: the round takes long enough to be seen running.
+      line.state.delay = 1500;
+      const before = await lastRound(b, 'server');
+      await b.send({ type: 'sync-now' });
+      assert.ok(
+        await waitFor(async () => /syncing|wird abgeglichen/i.test(await head()), { every: 50 }),
+        `shown as syncing (${await head()})`,
+      );
+      assert.ok(
+        await waitFor(async () => (await lastRound(b, 'server')) > before, { timeout: 60000 }),
+        "B's slow round ended",
+      );
+      line.state.delay = 0;
+      assert.ok(
+        await waitFor(async () => synced.test(await head())),
+        `then its time (${await head()})`,
+      );
+
+      // A wrong token: the change starts a round at once, and the problem shows with its time.
+      const { rooms } = await b.storage('rooms');
+      await b.setStorage({ rooms: { server: { ...rooms.server, token: 'wrong-token' } } });
+      assert.ok(
+        await waitFor(async () => /failed at|um .+ fehlgeschlagen/i.test(await problem()), {
+          timeout: 20000,
+        }),
+        `the problem with its time (${await problem()}; ${JSON.stringify((await b.storage('syncStatus')).syncStatus)})`,
+      );
+      // The right token again: a round at once, and the problem goes.
+      await b.setStorage({ rooms });
+      assert.ok(
+        await waitFor(async () => (await problem()) === '' && synced.test(await head()), {
+          timeout: 20000,
+        }),
+        `the problem went (${await problem()})`,
+      );
+      await page.close();
+    },
+  );
+
   await t.test('deleting a whole window arrives', async () => {
     const win = windowNamed(await a.nodes(), 'Renamed');
     await a.send({ type: 'delete', nodeId: win.id });

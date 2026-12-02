@@ -63,10 +63,6 @@
     "lines": 54.54,
     "branches": 33.33
   },
-  "src/lib/sync/badge.ts": {
-    "lines": 75,
-    "branches": 76.19
-  },
   "src/lib/theme.ts": {
     "lines": 0,
     "branches": 0

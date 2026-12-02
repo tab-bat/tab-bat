@@ -1,7 +1,7 @@
 <script lang="ts">
   import { explainError } from '@/lib/errors';
   import { confirmAction } from '@/lib/ui/ask.svelte';
-  import { t } from '@/lib/i18n';
+  import { intlLocale, t } from '@/lib/i18n';
   import { TabBatServer } from '@/lib/shared/server-client';
   import { insecureUrl } from '@/lib/sync/insecure';
   import { sendingAccess } from '@/lib/permissions';
@@ -16,9 +16,9 @@
   import { generateKey, keyFromCode, keyMatches, makeKeyCheck } from '@/lib/sync/format';
   import { parseKeyCheck } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
-  import { syncErrorText } from '@/lib/sync/badge';
+  import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
-  import { ago, when } from './time';
+  import { when } from './time';
 
   let { level = 3 }: { level?: 2 | 3 } = $props();
 
@@ -40,8 +40,17 @@
   serverSetting.watch((value) => (settings = value));
   /** Switched on: set up and not switched off (0.37.2). */
   const on = $derived(Boolean(settings.server) && settings.server?.enabled !== false);
+  /** Ticks now and then: a round marked as running is not believed for ever. */
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
   void syncStatusSetting.getValue().then((value) => (status = value));
-  syncStatusSetting.watch((value) => (status = value));
+  syncStatusSetting.watch((value) => {
+    status = value;
+    now = Date.now();
+  });
   void syncSetting.getValue().then((value) => (encryption = value.encryption));
   syncSetting.watch((value) => (encryption = value.encryption));
   void loadSyncKey().then((key) => (hasKey = Boolean(key)));
@@ -165,16 +174,12 @@
     }
   }
 
+  /** The server's state: synced, syncing, failed or trying again (said by the storage section). */
+  const serverState = $derived(syncState(status, 'server', now));
   const headStatus = $derived(
     !on
       ? { text: settings.server ? t.options.syncStateOff : t.options.syncStateNotConnected }
-      : status.errors?.server
-        ? { text: t.options.syncStateError, error: true }
-        : {
-            text: status.places?.server?.lastSync
-              ? `${t.options.syncStateConnected} · ${ago(status.places.server.lastSync)}`
-              : t.options.syncStateConnected,
-          },
+      : syncStateShort(serverState, now, intlLocale()),
   );
 </script>
 
@@ -214,7 +219,7 @@
     </p>
   {/if}
   {#if on && status.errors?.server}
-    <p class="message error">{syncErrorText(status.errors.server)}</p>
+    <p class="message error">{syncStateLine(serverState, now, intlLocale())}</p>
   {/if}
   {#if on && status.places?.server?.liveRefused}
     <p class="hint">{t.options.serverLiveRefused}</p>

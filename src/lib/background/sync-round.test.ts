@@ -337,6 +337,56 @@ describe('sync round: places, backups and status', () => {
     expect(t.logged).toContain('lists-error');
   });
 
+  it('a problem keeps the time it happened; a good round takes the problem away', async () => {
+    const t = setup();
+    t.unreachable.add('webdav');
+    await syncRound(t.deps, settings());
+    const failedAt = t.clock.now;
+    expect(t.status().places?.webdav?.failedAt).toBe(failedAt);
+    expect(t.status().places?.local?.failedAt).toBeUndefined();
+    expect(t.status().failedAt).toBe(failedAt);
+    // Through again: no problem, and the time of the success.
+    t.unreachable.clear();
+    t.clock.now += 60_000;
+    await syncRound(t.deps, settings());
+    expect(t.status().errors).toEqual({});
+    expect(t.status().error).toBeUndefined();
+    expect(t.status().places?.webdav?.lastSync).toBe(t.clock.now);
+  });
+
+  it('a quick round keeps the problems of the places it did not go to', async () => {
+    const t = setup({ server: true });
+    t.unreachable.add('webdav');
+    await syncRound(t.deps, settings());
+    const failedAt = t.clock.now;
+    t.clock.now += 1000;
+    await syncRound(t.deps, settings(), true);
+    expect(t.status().errors).toEqual({ webdav: 'no-access' });
+    expect(t.status().error).toBe('no-access');
+    expect(t.status().places?.webdav?.failedAt).toBe(failedAt);
+    // Not a new problem: the time stays the one it happened at.
+    expect(t.status().failedAt).toBe(failedAt);
+    // A place switched off meanwhile: its problem goes with the next quick round.
+    await syncRound(t.deps, settings({ connected: ['local'] }), true);
+    expect(t.status().errors).toEqual({});
+    // A full round that gets through takes it away.
+    t.unreachable.clear();
+    await syncRound(t.deps, settings(), true);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors).toEqual({});
+  });
+
+  it('the server alone, or no key here: the problem with its time', async () => {
+    const t = setup({ server: true });
+    t.unreachable.add('server');
+    await syncRound(t.deps, settings({ connected: [], target: 'off' }));
+    expect(t.status().failedAt).toBe(t.clock.now);
+    expect(t.status().places?.server?.failedAt).toBe(t.clock.now);
+    const k = setup();
+    await syncRound(k.deps, settings({ encryption: 'key' }));
+    expect(k.status()).toMatchObject({ error: 'no-key', failedAt: k.clock.now });
+  });
+
   it('says where it was when something throws', async () => {
     const t = setup();
     t.deps.machine = () => Promise.reject(new Error('no device'));

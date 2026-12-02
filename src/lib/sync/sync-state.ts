@@ -1,0 +1,180 @@
+/**
+ * What a storage location's status says, as one state: synced (with when), syncing right
+ * now, failed (with when and what), or trying again after a failure. One function of the
+ * stored status for the settings and the tree, and the words for each. Pure.
+ */
+import { t } from '../i18n';
+import { clockText } from '../relative-time';
+import type { SyncStatus, SyncTarget } from '../settings';
+import { syncErrorText } from './badge';
+
+/** A storage location as the status keeps it. */
+export type PlaceKey = SyncTarget | 'server';
+
+/**
+ * A round marked as running longer than this is not believed: the background stopped in the
+ * middle of it (a round's requests time out after 30 seconds each).
+ */
+export const SYNCING_STALE_MS = 10 * 60_000;
+
+export type SyncState =
+  | { kind: 'idle'; lastSync?: number }
+  | { kind: 'syncing'; lastSync?: number }
+  | { kind: 'failed'; error: string; failedAt?: number; lastSync?: number }
+  | { kind: 'retrying'; error: string; failedAt?: number; lastSync?: number };
+
+/**
+ * Problems that only the user can solve: their words already name the step. A round still
+ * runs every few minutes, but saying "tries again" would promise what it cannot do alone.
+ */
+const NEEDS_THE_USER = new Set([
+  'no-access',
+  'no-consent',
+  'no-key',
+  'folder-access',
+  'no-folder',
+  'key-changed',
+]);
+
+/** Whether Tab-Bat may get past this problem by itself, by trying again. */
+export function triesAgain(error: string): boolean {
+  return !NEEDS_THE_USER.has(error);
+}
+
+/** The latest of some times, or none. */
+function latest(times: (number | undefined)[]): number | undefined {
+  const known = times.filter((at): at is number => at !== undefined && at > 0);
+  return known.length > 0 ? Math.max(...known) : undefined;
+}
+
+/** What a state is asked for: a storage location, the lists in all of them, or everything. */
+export type StateOf = PlaceKey | 'lists' | 'all';
+
+/** Whether a round runs now that goes to `place` (any place for the lists and for all). */
+function running(status: SyncStatus, place: StateOf, now: number): boolean {
+  const syncing = status.syncing;
+  if (!syncing || now - syncing.since >= SYNCING_STALE_MS || now < syncing.since - 60_000) {
+    return false;
+  }
+  return place === 'all' || place === 'lists'
+    ? syncing.places.length > 0
+    : syncing.places.includes(place);
+}
+
+/**
+ * The state of one storage location, of the lists (their problems, which no one place has),
+ * or of all together (`'all'`: the first problem, the latest success). `now` decides whether
+ * a round marked as running still counts.
+ */
+export function syncState(status: SyncStatus, place: StateOf, now: number): SyncState {
+  const places = status.places ?? {};
+  const all = place === 'all';
+  const own = all || place === 'lists' ? undefined : places[place];
+  const error = all
+    ? (status.error ?? Object.values(status.errors ?? {}).find(Boolean))
+    : status.errors?.[place];
+  const lastSync = all
+    ? latest([...Object.values(places).map((p) => p?.lastSync), status.lastFetch])
+    : own?.lastSync;
+  const failedAt = own?.failedAt ?? status.failedAt;
+  const busy = running(status, place, now);
+  const withLast = <T extends object>(state: T) => ({
+    ...state,
+    ...(lastSync !== undefined ? { lastSync } : {}),
+  });
+  if (error) {
+    const problem = { error, ...(failedAt !== undefined ? { failedAt } : {}) };
+    return withLast({ kind: busy ? 'retrying' : 'failed', ...problem } as const);
+  }
+  return withLast({ kind: busy ? 'syncing' : 'idle' } as const);
+}
+
+/** A text as a sentence: ends with a full stop unless it ends with one of its own. */
+function sentence(text: string): string {
+  return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
+/** "Last attempt failed at 10:42: …", with "tries again" where it does. */
+function failedLine(
+  state: { error: string; failedAt?: number },
+  now: number,
+  locale: string,
+  again: boolean,
+): string {
+  const what = sentence(syncErrorText(state.error) ?? state.error);
+  const time = state.failedAt === undefined ? undefined : clockText(state.failedAt, now, locale);
+  return t.options.syncFailedAt(time, what, again && triesAgain(state.error));
+}
+
+/** The state as a line: "Last synced 10:45", "Syncing …", the problem with its time. */
+export function syncStateLine(state: SyncState, now: number, locale: string): string {
+  switch (state.kind) {
+    case 'idle':
+      return state.lastSync === undefined
+        ? t.options.syncNotYet
+        : t.options.syncSyncedAt(clockText(state.lastSync, now, locale));
+    case 'syncing':
+      return t.options.syncRunning;
+    case 'retrying':
+      return `${t.options.syncRetrying} ${failedLine(state, now, locale, false)}`;
+    case 'failed':
+      return failedLine(state, now, locale, true);
+  }
+}
+
+/** The state in a few words, for a section's heading; `error` marks a problem. */
+export function syncStateShort(
+  state: SyncState,
+  now: number,
+  locale: string,
+): { text: string; error?: boolean } {
+  switch (state.kind) {
+    case 'idle':
+      return {
+        text:
+          state.lastSync === undefined
+            ? t.options.syncStateConnected
+            : t.options.syncStateLastSynced(clockText(state.lastSync, now, locale)),
+      };
+    case 'syncing':
+      return { text: t.options.syncStateSyncing };
+    case 'retrying':
+      return { text: t.options.syncStateRetrying, error: true };
+    case 'failed':
+      return { text: t.options.syncStateError, error: true };
+  }
+}
+
+const problemOf = (state: SyncState | undefined) =>
+  state?.kind === 'failed' || state?.kind === 'retrying' ? state.error : undefined;
+
+/**
+ * What a live region says when the state changes from `before` to `after`, or nothing: a
+ * problem that is new or another, and a problem that went away. Rounds that run and end
+ * without news say nothing, so that a screen reader does not hear the same every few
+ * minutes. `asked`: the user just started a round here ("Sync now"); its start and its end
+ * are said too. Nothing on the first look (`before` unknown).
+ *
+ * A round writes its result before its running mark goes, so a problem can come or go
+ * while the state still says the round runs: that is said as the round's end.
+ */
+export function syncAnnouncement(
+  before: SyncState | undefined,
+  after: SyncState,
+  asked = false,
+): SyncState | undefined {
+  if (before === undefined) return undefined;
+  const was = problemOf(before);
+  const is = problemOf(after);
+  if (after.kind === 'failed' || after.kind === 'retrying') {
+    if (is !== was) return { ...after, kind: 'failed' };
+  } else if (was !== undefined) {
+    return after.lastSync === undefined
+      ? { kind: 'idle' }
+      : { kind: 'idle', lastSync: after.lastSync };
+  }
+  if (!asked) return undefined;
+  const busy = (state: SyncState) => state.kind === 'syncing' || state.kind === 'retrying';
+  if (busy(after) !== busy(before)) return after;
+  return undefined;
+}
