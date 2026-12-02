@@ -483,6 +483,8 @@ Four pages, with a navigation on the left (above the content on a narrow window)
 
 The ? button (or ?) opens the help: states, controls, search, quick list, private windows, tab by tab, groups, notes and sections, lists and devices, copy and paste, safety net (with the Tabs Outliner import), bug reports and all keyboard shortcuts, with links to each part at the top. It follows the click mode, and the settings sections that need it link to their part of the help.
 
+A search field at the top of the help searches it (Ctrl+F in the open help goes there, in the Tab-Bat window and in the side panel or sidebar): only the parts with a line that holds every word stay, with the words marked and the number of matches shown and announced; Enter / Shift+Enter go from match to match, Esc clears the field and, when it is empty, closes the help. While the help or any other dialog is open, no key acts on the tree behind it.
+
 ### Labs
 
 Settings → Advanced → Labs ("Reset settings" and "Start over" stay together at the end of the page) has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back. While there is no experiment, the section, its part of the help and its part of "Reset settings" are not shown.

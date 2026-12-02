@@ -2,8 +2,8 @@
 // The interface without a mouse or eyes: Tab from the toolbar reaches a row of the tree
 // (roving tabindex, exactly one row with tabindex 0) and the arrow keys go on from there;
 // the clean-up dialog names each copy of a duplicate and says in visible text what "Keep"
-// does; a scroll event that comes late does not close the context menu; small windows keep
-// the setup's buttons in view.
+// does; a scroll event that comes late does not close the context menu; the help searches
+// itself on Ctrl+F; small windows keep the setup's buttons in view.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -172,6 +172,61 @@ test(
     assert.deepEqual(s.errors, []);
   },
 );
+
+// The help over the tree: Ctrl+F searched the tree behind it. Its own search, in the
+// Tab-Bat window and in the side panel (the same page with ?panel=1).
+test('Ctrl+F in the open help searches the help, Enter goes on, Esc clears, then closes', async () => {
+  for (const address of ['tree.html', 'tree.html?panel=1']) {
+    const page = await s.browser.newPage();
+    await page.setViewport({ width: 400, height: 700 });
+    await page.goto(`${s.base}/${address}`);
+    await page.waitForSelector('.tree .row');
+    await page.click('.help-button');
+    await page.waitForSelector('dialog[open] #help-copy');
+    const state = () =>
+      page.evaluate(() => ({
+        focus: document.activeElement?.getAttribute('aria-label') ?? null,
+        value: document.querySelector('dialog .find input')?.value,
+        status: document.querySelector('dialog .found')?.textContent.trim(),
+        open: document.querySelector('dialog[open]') !== null,
+        parts: [...document.querySelectorAll('dialog section[data-part]')]
+          .filter((section) => !section.hidden)
+          .map((section) => section.dataset.part),
+        current: document.querySelector('[data-help-current]')?.textContent ?? '',
+        marked: CSS.highlights.get('help-match')?.size ?? 0,
+      }));
+    await page.keyboard.down('Control');
+    await page.keyboard.press('f');
+    await page.keyboard.up('Control');
+    let now = await state();
+    assert.equal(now.focus, 'Search the help', `${address}: Ctrl+F goes to the help's field`);
+    await page.keyboard.type('archive');
+    now = await waitFor(async () => {
+      const seen = await state();
+      return seen.status?.startsWith('Match 1 of') ? seen : undefined;
+    });
+    assert.ok(now, `${address}: the first match is counted`);
+    assert.ok(!now.parts.includes('bugs'), `${address}: parts without a match are hidden`);
+    assert.ok(now.marked > 0, `${address}: the words are marked`);
+    const first = now.current;
+    await page.keyboard.press('Enter');
+    now = await state();
+    assert.match(now.status, /^Match 2 of/);
+    assert.notEqual(now.current, first);
+    await page.keyboard.press('Escape');
+    now = await state();
+    assert.equal(now.value, '', `${address}: Esc clears the field`);
+    assert.equal(now.open, true, `${address}: the first Esc leaves the help open`);
+    assert.equal(now.marked, 0);
+    await page.keyboard.press('Escape');
+    const closed = await waitFor(async () => !(await state()).open);
+    assert.ok(closed, `${address}: Esc on the empty field closes the help`);
+    // The tree's search was never touched.
+    assert.equal(await page.$eval('.search input', (input) => input.value), '');
+    await page.close();
+  }
+  assert.deepEqual(s.errors, []);
+});
 
 test('small windows: nothing to scroll sideways, the setup keeps Next in view', async () => {
   await tree.setViewport({ width: 320, height: 600 });

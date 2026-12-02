@@ -26,6 +26,7 @@ Tabs Outliner has one global window; browsers offer side panels, but they belong
 - Ctrl while dragging copies (⌥ on a Mac), Shift moves a section heading without its windows.
 - Dialogs name the action on their button; destructive entries come last. Every user action is one undo step ([0004](0004-closing-archive-undo.md)).
 - Keyboard shortcuts are defined in one place and appear in the help and the settings.
+- 2026-12-02 (#157): while a dialog is open, no key goes to the tree behind it, Ctrl+F included; a dialog handles its own keys. The help has its own search at its top (Ctrl+F there): it shows only the parts with a line that holds every word (as the tree's search without "own words"), marks the words, outlines the match Enter or Shift+Enter went to and announces "Match 1 of 5". Esc clears the field first, then closes the help, as in the quick list. Filtering by part keeps the help short in a narrow side panel; hiding the lines without a match inside a part was left out, as it tears lists and the states' table apart.
 
 ### Texts and translation
 
