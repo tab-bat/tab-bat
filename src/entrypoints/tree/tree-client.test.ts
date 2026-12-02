@@ -73,6 +73,15 @@ describe('TreeClient', () => {
     expect(client.nodes.has('a')).toBe(false);
   });
 
+  it('keeps what the small window of a link is told', () => {
+    const { client, background } = connectedView();
+    const link = { url: 'https://a.example/', title: 'A', fromPrivate: {} };
+    background.receive({ type: 'link', token: 'k', link });
+    expect(client.linkWaiting).toEqual({ token: 'k', link, added: undefined });
+    background.receive({ type: 'link', token: 'k', added: true });
+    expect(client.linkWaiting).toEqual({ token: 'k', link: undefined, added: true });
+  });
+
   it('a snapshot again (the background started anew) takes only what changed', () => {
     const { client, background, tree } = connectedView();
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });

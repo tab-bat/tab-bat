@@ -36,6 +36,14 @@ export function isTreePageUrl(url: string | undefined): boolean {
   return !!url && url.startsWith(browser.runtime.getURL(TREE_PAGE_PATH));
 }
 
+/**
+ * Whether an address is the quick list's page: in a tab only as Tab-Bat's small window for a
+ * link from the browser's menu, which is no window of the tree.
+ */
+export function isQuickListUrl(url: string | undefined): boolean {
+  return !!url && url.startsWith(browser.runtime.getURL(QUICK_LIST_PAGE));
+}
+
 /** Calls back with the id of the tree window whenever it changes. */
 export function watchTreeWindowId(callback: (id: number | null) => void): () => void {
   return treeWindowId.watch(callback);

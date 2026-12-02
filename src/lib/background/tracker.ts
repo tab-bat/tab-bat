@@ -36,6 +36,10 @@ import {
   downloadBackupLastSetting,
   downloadBackupSetting,
   followActiveTabSetting,
+  languageSetting,
+  linkMenuRecentSetting,
+  linkMenuSetting,
+  linkTargetsUsedSetting,
   listsSetting,
   listStatusSetting,
   machineIdSetting,
@@ -78,6 +82,8 @@ import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context'
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
+import { createLinkMenu, type LinkMenus, type LinkSourceTab } from './link-menu';
+import { DEFAULT_LINK_RECENT, parseLinkRecent } from '../tree/link-targets';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
@@ -220,7 +226,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     afterBackup,
     backupsKept: () => backupsKept,
     backupIntervalMs: () => backupIntervalMs,
-    saved: () => state.syncEngine?.changed(),
+    saved: () => {
+      state.syncEngine?.changed();
+      // The browser's menu on links follows the tree.
+      linkMenu.changed();
+    },
     keptPrivate: () => listsCtl.keptPrivateIds(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
     saveFailing: (reason) => saveMarker.failing(reason),
@@ -370,7 +380,45 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
   privateWindowsRef.current = privateWindows;
-  const viewMessages = createViewMessages(bg, { actions, privateWindows, diagnosticsFile });
+  // --- "Tab-Bat: Add link to ›" in the browser's menu on links ------------------------------
+
+  const menus = browserMenus();
+  const linkMenu = createLinkMenu(bg, actions, {
+    menus: menus && linkMenusOf(menus),
+    ampersands: isFirefox,
+    on: () => linkMenuSetting.getValue(),
+    recentCount: async () =>
+      parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
+    used: linkTargetsUsedSetting,
+    // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
+    openWindow: async (token) => {
+      await browser.windows.create({
+        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}`),
+        type: 'popup',
+        width: 420,
+        height: 560,
+        focused: true,
+      });
+    },
+  });
+  // At once, also in a woken background: a click may be what woke it.
+  menus?.onClicked.addListener((info, tab) =>
+    linkMenu.clicked(info, tab as LinkSourceTab | undefined),
+  );
+  // Firefox says on which tab the menu opens: a private page marks the targets (Chrome cannot).
+  menus?.onShown?.addListener((info, tab) => {
+    if (info.contexts.includes('link')) linkMenu.shown(tab as LinkSourceTab | undefined);
+  });
+  for (const setting of [linkMenuSetting, linkMenuRecentSetting, languageSetting, listsSetting]) {
+    (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
+  }
+
+  const viewMessages = createViewMessages(bg, {
+    actions,
+    privateWindows,
+    diagnosticsFile,
+    links: linkMenu,
+  });
   // The search from the address bar.
   startOmnibox(bg, actions);
   const events = createBrowserEvents(bg, {
@@ -466,6 +514,44 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   });
 
   firefoxTabMenu();
+  /** The browser's menus for extensions: Firefox's `menus`, Chrome's `contextMenus`. */
+  function browserMenus() {
+    const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
+    return (menus ?? browser.contextMenus) as
+      | (typeof browser.contextMenus & {
+          onShown?: {
+            addListener(
+              callback: (info: { contexts: string[] }, tab?: Browser.tabs.Tab) => void,
+            ): void;
+          };
+          refresh?: () => void;
+        })
+      | undefined;
+  }
+  /**
+   * The menus as the link menu uses them: Chrome reports failures in `lastError` to a
+   * callback (a promise only in newer versions), Firefox with promises.
+   */
+  function linkMenusOf(api: NonNullable<ReturnType<typeof browserMenus>>): LinkMenus {
+    const settled = (resolve: () => void) => () => {
+      // ignore: an entry not there to remove, or one there already: built again next time.
+      void browser.runtime.lastError;
+      resolve();
+    };
+    return {
+      create: (item) =>
+        new Promise((resolve) => {
+          // The typings know no separator without a title; the browsers do.
+          api.create(item as Browser.contextMenus.CreateProperties, settled(resolve));
+        }),
+      remove: (id) =>
+        isFirefox
+          ? // ignore: not there yet.
+            Promise.resolve(api.remove(id)).catch(() => undefined)
+          : new Promise((resolve) => void api.remove(id, settled(resolve))),
+      ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
+    };
+  }
   /** Firefox lets extensions into the menu of the tab strip; Chrome does not. */
   function firefoxTabMenu() {
     const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
@@ -753,6 +839,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     state.syncEngine = syncEngine;
     for (const name of earlyAlarms) syncEngine.alarm(name);
     earlyAlarms.clear();
+    // The menu on links as the tree is now (Firefox keeps none across starts).
+    linkMenu.changed();
   }
 
   // --- The browser's events ---------------------------------------------------------------

@@ -130,6 +130,15 @@ describe('menuFor', () => {
     expect(labels(stubClient(tree.nodes, ['a', 'b']), 'a')).not.toContain(text.closeOthersKept);
   });
 
+  it('a tab group is marked as a favorite and unmarked', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.group('g', 'w');
+    tree.group('f', 'w', { favoriteAt: 1 });
+    expect(labels(stubClient(tree.nodes), 'g')).toContain(text.markFavorite);
+    expect(labels(stubClient(tree.nodes), 'f')).toContain(text.unmarkFavorite);
+  });
+
   it('a saved tab opens and is deleted', () => {
     const tree = new TestTree();
     tree.window('w');

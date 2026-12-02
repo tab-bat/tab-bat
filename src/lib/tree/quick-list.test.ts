@@ -225,3 +225,67 @@ describe('quickList', () => {
     });
   });
 });
+
+describe('tab groups in the quick list', () => {
+  /** The sample with the group "Docs" (open, around tab b) in w1 and an unnamed one in w3. */
+  function withGroups(favorite: boolean): Map<NodeId, TreeNode> {
+    const nodes = sample();
+    nodes.set('w1', { ...nodes.get('w1')!, children: ['a', 'gr'] });
+    nodes.set('gr', {
+      id: 'gr',
+      type: 'group',
+      parentId: 'w1',
+      children: ['b'],
+      chromeGroupId: 3,
+      title: 'Docs',
+      color: 'blue',
+      ...(favorite ? { favoriteAt: 4 } : {}),
+    });
+    nodes.set('b', { ...nodes.get('b')!, parentId: 'gr' });
+    nodes.set('w3', { ...nodes.get('w3')!, children: ['d', 'gu'] });
+    nodes.set('gu', {
+      id: 'gu',
+      type: 'group',
+      parentId: 'w3',
+      children: [],
+      chromeGroupId: null,
+      color: 'red',
+    });
+    return nodes;
+  }
+
+  it('lists a favourite group with the favourites, others not', () => {
+    const list = quickListOf(withGroups(true), { unnamedGroup: 'Group' });
+    expect(quickSection(list, 'favorites').map((e) => `${e.kind}:${e.id}`)).toEqual([
+      'group:gr',
+      'window:w2',
+      'window:w4',
+    ]);
+    expect(quickSection(list, 'favorites')[0]).toMatchObject({
+      label: 'Docs · Office',
+      open: true,
+      tabCount: 1,
+    });
+    expect(quickOrder(quickListOf(withGroups(false))).some((e) => e.kind === 'group')).toBe(false);
+  });
+
+  it('as targets: every usable window with its groups, no tabs or sections', () => {
+    const nodes = withGroups(false);
+    nodes.set('a', { ...nodes.get('a')!, favoriteAt: 1 } as TreeNode);
+    nodes.set('s', { ...nodes.get('s')!, favoriteAt: 1 } as TreeNode);
+    const list = quickListOf(nodes, { targets: true, unnamedGroup: 'Group' });
+    expect(quickOrder(list).map((e) => `${e.kind}:${e.id}`)).toEqual([
+      'window:w2',
+      'window:w4',
+      'window:w1',
+      'group:gr',
+      'window:w6',
+      'window:w3',
+      'group:gu',
+    ]);
+    expect(quickOrder(list).find((e) => e.id === 'gu')?.label).toBe('Group · Old');
+    // Found by the group's name.
+    const found = quickListOf(nodes, { targets: true, query: 'docs' });
+    expect(quickOrder(found).map((e) => e.id)).toEqual(['gr']);
+  });
+});

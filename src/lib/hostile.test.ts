@@ -413,7 +413,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
   },
   note: { text: ['text'] },
   separator: { text: ['text'], color: [], favoriteAt: ['time'] },
-  group: { title: ['text'], color: [] },
+  group: { title: ['text'], color: [], favoriteAt: ['time'] },
 };
 
 /** Kinds of each portable setting, for `checkPortable`; every portable setting is here. */
@@ -422,6 +422,8 @@ const SETTING_KINDS: Record<string, readonly FieldKind[]> = {
   quickListPopup: ['flag'],
   newTabBelow: ['flag'],
   arrangeTabStrip: ['flag'],
+  linkMenu: ['flag'],
+  linkMenuRecent: [],
   openWarningTabs: [],
   partialWindow: [],
   quickSort: [],

@@ -432,7 +432,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     } else if (open) {
       show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
     }
-    properties.push(rename(text.rename), color);
+    properties.push(rename(text.rename), color, favoriteItem(node.favoriteAt !== undefined));
   } else if (node.type === 'separator') {
     if (isSection) {
       const windows = client

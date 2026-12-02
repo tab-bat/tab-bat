@@ -85,7 +85,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
   },
   note: { text: isText },
   separator: { text: isText, color: isColor, favoriteAt: isTime },
-  group: { title: isText, color: isColor },
+  group: { title: isText, color: isColor, favoriteAt: isTime },
 } satisfies { [K in TreeNode['type']]: Record<BackedUpField<K>, Check> };
 
 /**

@@ -11,6 +11,7 @@
   import NewTab from '../parts/NewTab.svelte';
   import ArrangeTabStrip from '../parts/ArrangeTabStrip.svelte';
   import MoveIntoSaved from '../parts/MoveIntoSaved.svelte';
+  import LinkMenu from '../parts/LinkMenu.svelte';
   import Autostart from '../parts/Autostart.svelte';
   import Dock, { canDock } from '../parts/Dock.svelte';
   import QuickListPopup from '../parts/QuickListPopup.svelte';
@@ -46,6 +47,7 @@
   <NewTab />
   <ArrangeTabStrip />
   <MoveIntoSaved />
+  <LinkMenu />
 </Section>
 
 <Section id="window" title={t.options.tabBatWindow}>

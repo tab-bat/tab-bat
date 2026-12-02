@@ -56,7 +56,23 @@ export type ToViewMessage =
   | { type: 'confirm-open'; count: number; request: ConfirmableMessage }
   /** A private window closed, and the settings say to offer keeping it. Tree window only. */
   /** `sourceId`: the saved window it was opened from, to update that instead. */
-  | { type: 'private-closed'; window: PrivateWindow; sourceId?: NodeId; sourceTitle?: string };
+  | { type: 'private-closed'; window: PrivateWindow; sourceId?: NodeId; sourceTitle?: string }
+  /**
+   * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
+   * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
+   * `added`: it went in, the window closes.
+   */
+  | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean };
+
+/** A link from the browser's menu as Tab-Bat's small window shows it. */
+export interface LinkWaiting {
+  url: string;
+  title: string;
+  /** From a page kept private: a private window, or the private list of this name. */
+  fromPrivate?: { list?: string };
+  /** The target to confirm before the link leaves the private page's list. */
+  ask?: { targetId: NodeId; label: string };
+}
 
 /** Messages from a tree view to the background script. */
 export type FromViewMessage =
@@ -206,6 +222,15 @@ export type FromViewMessage =
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
     }
+  /** What waits in Tab-Bat's small window under a token: answered with `link`. */
+  | { type: 'link-ask'; token: string }
+  /**
+   * Adds the link waiting under a token to a target. From a page kept private into a normal
+   * list only with `leave`, the user's yes; without it the background asks (`link` with `ask`).
+   */
+  | { type: 'link-add'; token: string; targetId: NodeId; leave?: boolean }
+  /** The small window closed without adding: the link waits no longer. */
+  | { type: 'link-cancel'; token: string }
   /** Saves an automatic backup right now. */
   | { type: 'backup-now' }
   /** Asks for the list of automatic backups. */

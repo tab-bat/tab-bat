@@ -66,7 +66,7 @@ export default defineMessages({
     renameText: ' names a window. Named windows stay in the list when you close them.',
     favorite: 'Favorite',
     favoriteText:
-      ' (or F) marks a window, tab or section as a favorite. A favorite window stays in the list when you close it, like a named window. All favorites show in the quick list.',
+      ' (or F) marks a window, tab, tab group or section as a favorite. A favorite window, or one with a favorite tab group, stays in the list when you close it, like a named window. All favorites show in the quick list.',
     privateText:
       'Private windows show under their own head “Private windows” if the browser allows Tab-Bat in them, with everything a list can do, but never saved. Right-click the head to keep them all in a list or close them all; Ctrl+drag copies one into a list. A private list can open its windows privately (settings, Lists).',
     lock: 'One by one',
@@ -93,6 +93,10 @@ export default defineMessages({
       ' on the chosen row) puts them next to a row, ',
       kbd('Esc'),
       ' cancels. Open tabs moved into a closed window open the window with just these tabs; Settings → New and moved tabs can open all its tabs or close the moved ones instead.',
+    ] as HelpPart[],
+    addLinkItem: [
+      b('Add link to'),
+      ': right-click a link in a page, then “Tab-Bat: Add link to ›” and a target: a window or tab group used last, a favorite, a window set to “Open tabs one by one only”, an open window, or “Find a target …” to search them all. A window open here gets the link opened in the background (unless it opens tabs one by one only); any other target gets it as a saved tab at its end. A link from a private window goes into a normal list only after Tab-Bat asks. Settings → New and moved tabs can turn it off.',
     ] as HelpPart[],
     lastOpenItem: [
       b('Open the tabs open last'),
@@ -377,7 +381,7 @@ export default defineMessages({
     renameText: ' benennt ein Fenster. Benannte Fenster bleiben beim Schließen in der Liste.',
     favorite: 'Favorit',
     favoriteText:
-      ' (oder F) markiert ein Fenster, einen Tab oder einen Abschnitt als Favorit. Ein Fenster als Favorit bleibt beim Schließen in der Liste wie ein benanntes Fenster. Alle Favoriten erscheinen in der Schnellwahl.',
+      ' (oder F) markiert ein Fenster, einen Tab, eine Tabgruppe oder einen Abschnitt als Favorit. Ein Fenster als Favorit, oder eines mit einer Tabgruppe als Favorit, bleibt beim Schließen in der Liste wie ein benanntes Fenster. Alle Favoriten erscheinen in der Schnellwahl.',
     privateText:
       'Private Fenster stehen unter einem eigenen Kopf „Private Fenster“, wenn der Browser Tab-Bat dort erlaubt, mit allem, was eine Liste kann, aber nie gespeichert. Ein Rechtsklick auf den Kopf übernimmt alle in eine Liste oder schließt alle; Strg+Ziehen kopiert eines in eine Liste. Eine private Liste kann ihre Fenster privat öffnen (Einstellungen, Listen).',
     lock: 'Einzeln öffnen',
@@ -405,6 +409,10 @@ export default defineMessages({
       kbd('Esc'),
       ' bricht ab. Offene Tabs, die in ein geschlossenes Fenster kommen, öffnen das Fenster nur mit diesen Tabs; unter Einstellungen → Neue und verschobene Tabs lassen sich stattdessen alle seine Tabs öffnen oder die verschobenen schließen.',
     ],
+    addLinkItem: [
+      b('Link hinzufügen zu'),
+      ': Rechtsklick auf einen Link in einer Seite, dann „Tab-Bat: Link hinzufügen zu ›“ und ein Ziel: ein zuletzt benutztes Fenster oder eine Tabgruppe, ein Favorit, ein Fenster mit „Nur einzeln öffnen“, ein offenes Fenster oder „Ziel suchen …“, um alle zu durchsuchen. Ein hier offenes Fenster bekommt den Link im Hintergrund geöffnet (außer es öffnet Tabs nur einzeln); jedes andere Ziel bekommt ihn als gespeicherten Tab an seinem Ende. Ein Link aus einem privaten Fenster kommt erst nach einer Nachfrage von Tab-Bat in eine normale Liste. Einstellungen → Neue und verschobene Tabs kann es ausschalten.',
+    ] as HelpPart[],
     lastOpenItem: [
       b('Zuletzt offene Tabs öffnen'),
       ': Bei einem gespeicherten Fenster öffnet das Kontextmenü (oder ',

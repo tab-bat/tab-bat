@@ -54,8 +54,8 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - **Open**: the window or tab is open in the browser. Open windows have a lightly colored background, open tabs colored icons.
 - **Saved**: closed in the browser but kept in the tree, in gray text with a gray icon. Opening it reopens it in its place. A tab you open yourself with the same address stays a tab of its own: the saved entry stays saved, also when that tab closes.
 - **Archive**: unnamed windows you close in the browser go to the archive at the end of each list, set apart on a gray ground with a fixed heading. Each list keeps the last 20 closed windows by default; the size is set per list (Settings → Lists → "More …" → Archive: a number up to 500, "Keep all windows" or "No archive"). Making an archive smaller asks first, takes a backup, and can be undone; if the backup fails, nothing is deleted and the archive keeps its size. A smaller size set on another device takes the same way here (backup first, undoable). "Clear archive" at the archive heading deletes all archived windows (undoable).
-- A window stays saved as a whole (not archived) when you close it in the browser if it is named, a favorite or set to open one by one only. A window that holds notes, section headings, saved tabs or marked tabs keeps just those; its other open tabs go to the archive as a window of their own. A tab with a note or a favorite mark stays saved when it or its window is closed.
-- The archive never deletes what you chose to keep: a window you named, marked as favorite or set to open one by one only, or one with a note or a tab with a note or favorite mark in it. Naming, marking as favorite or setting one by one only takes a window out of the archive; such windows do not count toward the archive size.
+- A window stays saved as a whole (not archived) when you close it in the browser if it is named, a favorite, holds a favorite tab group or is set to open one by one only. A window that holds notes, section headings, saved tabs or marked tabs keeps just those; its other open tabs go to the archive as a window of their own. A tab with a note or a favorite mark stays saved when it or its window is closed.
+- The archive never deletes what you chose to keep: a window you named, marked as favorite or set to open one by one only, one with a favorite tab group, or one with a note or a tab with a note or favorite mark in it. Naming, marking as favorite or setting one by one only takes a window out of the archive; such windows do not count toward the archive size.
 - When the browser quits, its windows are not archived: at the next start Tab-Bat recognizes them again and links them to their entries. Windows opened from outside (session restore, other programs) are recognized as saved windows where the tabs match. "Link open windows to saved ones" in ⋯ does this on demand, for example after an import.
 
 ### Closing, keeping and deleting
@@ -69,7 +69,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 ### Named, favorite and one-by-one windows
 
 - **Named**: "Rename …" or F2 names a window (also in the quick list popup). Named windows stay in the list when closed and always show their name.
-- **Favorite**: "Mark as favorite" or F marks a window, tab or section with a favorite mark (★). A favorite window stays in the list when closed, like a named one. All favorites show in the quick list.
+- **Favorite**: "Mark as favorite" or F marks a window, tab, tab group or section with a favorite mark (★). A favorite window, or one with a favorite tab group, stays in the list when closed, like a named one. All favorites show in the quick list and among the targets of "Add link to".
 - **One by one**: context menu → "Open tabs one by one only". Such a window never opens as a whole, only tab by tab or as a selection: for windows with very many tabs. A mark (a tab coming out of a window) shows in the row. When you set a window to one by one, Tab-Bat offers to switch on "Tab by tab" for it.
 
 ### Several lists in the tree
@@ -125,6 +125,14 @@ Active lists each show under their own head ("My list" is the first list); read-
 ### Dropping links from outside
 
 Links from a web page, the address bar or another program can be dragged into the tree. They become tabs at the drop mark, in one undo step: in a window that is open in the browser they open there, in the background and at that place in the tab strip; elsewhere (a saved window, a section) they become saved tabs to open later. Above the limit of "Ask before opening" they stay saved. Only web addresses (http, https) and files are taken.
+
+### Add link to (the browser's right-click menu)
+
+- Right-click a link in a web page: "Tab-Bat: Add link to ›" lists targets, windows and tab groups, in sections: the targets used last (0 to 10, 3 by default), the favorites, the windows set to "Open tabs one by one only", "Open windows ›" and "Find a target …". A window with groups is a submenu with "(whole window)" first. At most 15 entries on a level; everything else through "Find a target …", a small Tab-Bat window with the quick list's search.
+- A window open in this browser gets the link opened in the background at its end (in an open group, inside the group). A closed window, one set to open tabs one by one only, one worked through "Tab by tab" and a closed group get it as a saved tab at their end. A window open only on another device gets it saved; that device opens it there, as it does with every tab added to a window open on it. One undo step takes the link away (and closes it if it was opened).
+- Private: the browser's menu shows no window of a private list or a private window; those are reachable through "Find a target …". A link on a page in a private window (or in a private list) goes into a normal list only after a question in the small Tab-Bat window; in Firefox the targets are marked ⚠ already in the menu. Into the private windows, or within its own private list, it goes without a question.
+- Firefox: the link opens in the container most of the target's tabs are in.
+- Settings → New and moved tabs: "Offer “Add link to” in the browser’s right-click menu" (on by default) and "Targets used last at the top of that menu".
 
 ### Pinned tabs and sound
 

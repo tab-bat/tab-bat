@@ -9,6 +9,7 @@ import contextMenu from './messages/contextMenu';
 import dialogs from './messages/dialogs';
 import errors from './messages/errors';
 import help from './messages/help';
+import linkMenu from './messages/linkMenu';
 import news from './messages/news';
 import options from './messages/options';
 import placeholder from './messages/placeholder';
@@ -30,6 +31,7 @@ const parts = {
   dialogs,
   errors,
   help,
+  linkMenu,
   news,
   options,
   placeholder,

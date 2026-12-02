@@ -17,6 +17,7 @@ Every permission is a warning at install time and a risk. With a WebDAV or Tab-B
 - `scripting` is optional in both browsers. Switching the page search on asks for access to all pages and `scripting` in one `permissions.request` in the click (`pageTextAccess` in `src/lib/permissions.ts`); switching it off gives both back. The background reads a page only when the browser confirms both and the `scripting` API is there.
 - With the page search on and its access missing, nothing new is read and nothing is deleted: stored page texts stay and are still searched. The settings show a notice under the switch with a button that asks again, and the first view after a new browser session says it once. (This covers installs from before `scripting` became optional; it can go at the first store version.)
 - Browser tests that need the page search add `scripting` next to `<all_urls>` to their copy of the extension (`extensionCopy({ permissions })`).
+- 2026-12-02 (#143): `contextMenus` (Chrome) is a fixed permission, for "Tab-Bat: Add link to ›" in the browser's menu on links. It shows no install warning (checked with `management.getPermissionWarningsByManifest` in the test Chrome), so it is not made optional. Firefox already held `menus` for its tab strip's menu.
 
 ### One privacy statement
 

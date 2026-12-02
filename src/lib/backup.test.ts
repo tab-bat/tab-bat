@@ -289,6 +289,7 @@ describe('every field comes through export and import', () => {
         title: 'Group',
         color: 'cyan',
         collapsed: true,
+        favoriteAt: 3,
       },
       'w',
     );
