@@ -20,7 +20,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Looking at it replaces `idea` with the area labels (`enhancement`, `features`, `ux` …) and who is next: `needs-maintainer` (waiting for the maintainer), `needs-author` (waiting for whoever opened it: an answer, details or a test) or `ready` (can be worked on).
 - An issue with `needs-author` and no answer for 30 days is closed with a friendly note that it can be reopened whenever it matters again.
 - Milestones are versions only. An issue without a milestone is accepted but not planned; it gets the milestone of a version (`1.1.0`) once the maintainer plans it. There is no "backlog" milestone: no milestone says the same.
-- Answers, questions and the planning note (which items of the checklist apply) are comments. The text of someone else's issue is never edited, so that it stays theirs, also as credit for the idea.
+- Answers, questions and the planning note (which items of the checklist apply) are comments. The answer to the author stays short; the details go into a comment of their own, folded (`<details><summary>Planning notes</summary>`), which the maintainers extend as plans change. Issues are public: security details go into a draft security advisory of the repository instead. The text of someone else's issue is never edited, so that it stays theirs, also as credit for the idea.
 
 ### Publishing
 
