@@ -451,6 +451,7 @@
     background: none;
     color: var(--text-muted);
     text-decoration: underline;
+    cursor: pointer;
   }
 
   /* The same caption as at a default choice on the settings page (DefaultChoice.svelte). */

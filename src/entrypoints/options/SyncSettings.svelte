@@ -948,6 +948,7 @@
     color: var(--accent);
     font-size: inherit;
     text-decoration: underline;
+    cursor: pointer;
   }
 
   button.link:hover {
