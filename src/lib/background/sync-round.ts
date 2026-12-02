@@ -134,14 +134,21 @@ export async function syncRound(
   if (quick && !server) return 'skipped';
   // Only the server, and it cannot be used now: said, and nothing else to do.
   if (targets.length === 0 && !server && serverError.message) {
-    await deps.setStatus({ error: serverError.message, errors: { server: serverError.message } });
+    const failedAt = deps.now();
+    const current = await deps.status();
+    await deps.setStatus({
+      error: serverError.message,
+      errors: { server: serverError.message },
+      failedAt,
+      places: { ...current.places, server: { ...current.places?.server, failedAt } },
+    });
     return 'skipped';
   }
   // Switched off: the other computers are no longer shown.
   if (targets.length === 0 && !server) return 'off';
   const key = settings.encryption === 'none' ? undefined : await deps.loadKey();
   if (settings.encryption !== 'none' && !key) {
-    await deps.setStatus({ error: 'no-key', errors: {} });
+    await deps.setStatus({ error: 'no-key', errors: {}, failedAt: deps.now() });
     return 'skipped';
   }
   const errors: Partial<Record<SyncTarget | 'server' | 'lists', string>> = {};
@@ -288,6 +295,22 @@ export async function syncRound(
   }
   progress.stage = 'status';
   deps.onRemotes(lists.passive());
+  const endedAt = deps.now();
+  const failed = Object.keys(errors).length > 0;
+  // Each problem of this round with its time, for "Last attempt failed at …".
+  for (const place of Object.keys(errors)) {
+    if (place === 'lists') continue;
+    const placeId = place as SyncTarget | 'server';
+    placeStatus[placeId] = { ...placeStatus[placeId], failedAt: endedAt };
+  }
+  // A quick round goes to the server alone: the problems of the places it left out stay as
+  // they are until a round that goes there says otherwise.
+  if (quick) {
+    for (const target of syncTargets(settings)) {
+      const before = current.errors?.[target];
+      if (before !== undefined) errors[target] ??= before;
+    }
+  }
   const firstError = Object.values(errors)[0];
   await deps.setStatus({
     ...(read ? { lastUpload: writtenAt } : {}),
@@ -295,6 +318,7 @@ export async function syncRound(
     ...(read ? { lastFetch: deps.now() } : {}),
     error: firstError,
     errors,
+    ...(failed ? { failedAt: endedAt } : {}),
     places: placeStatus,
   });
   return 'done';

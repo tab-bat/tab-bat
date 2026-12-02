@@ -1,0 +1,210 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLocale, t } from '../i18n';
+import { clockText } from '../relative-time';
+import type { SyncStatus } from '../settings';
+import {
+  SYNCING_STALE_MS,
+  syncAnnouncement,
+  syncState,
+  syncStateLine,
+  syncStateShort,
+  triesAgain,
+  type SyncState,
+} from './sync-state';
+
+/** 10:45 on a day, local time; 10:42 the same day. */
+const NOW = new Date(2026, 11, 2, 10, 45).getTime();
+const AT_1042 = new Date(2026, 11, 2, 10, 42).getTime();
+const YESTERDAY = new Date(2026, 11, 1, 18, 5).getTime();
+
+afterEach(() => setLocale('en'));
+
+describe('the states, as a function of the stored status', () => {
+  it('idle: with the last success of the place, or of any place for all', () => {
+    const status: SyncStatus = {
+      lastFetch: 3,
+      places: { webdav: { lastSync: 5 }, server: { lastSync: 9 } },
+    };
+    expect(syncState(status, 'webdav', NOW)).toEqual({ kind: 'idle', lastSync: 5 });
+    expect(syncState(status, 'local', NOW)).toEqual({ kind: 'idle' });
+    expect(syncState(status, 'all', NOW)).toEqual({ kind: 'idle', lastSync: 9 });
+    expect(syncState({ lastFetch: 3 }, 'all', NOW)).toEqual({ kind: 'idle', lastSync: 3 });
+    expect(syncState({}, 'all', NOW)).toEqual({ kind: 'idle' });
+  });
+
+  it('syncing: only the places the running round goes to', () => {
+    const status: SyncStatus = {
+      syncing: { since: NOW - 1000, places: ['webdav'] },
+      places: { webdav: { lastSync: 5 } },
+    };
+    expect(syncState(status, 'webdav', NOW)).toEqual({ kind: 'syncing', lastSync: 5 });
+    expect(syncState(status, 'server', NOW)).toEqual({ kind: 'idle' });
+    expect(syncState(status, 'all', NOW).kind).toBe('syncing');
+    expect(syncState(status, 'lists', NOW).kind).toBe('syncing');
+    // A round with no place is not shown as one.
+    expect(syncState({ syncing: { since: NOW, places: [] } }, 'all', NOW).kind).toBe('idle');
+  });
+
+  it('a mark left behind by a background that stopped is not believed after a while', () => {
+    const status: SyncStatus = { syncing: { since: NOW, places: ['local'] } };
+    expect(syncState(status, 'local', NOW + SYNCING_STALE_MS - 1).kind).toBe('syncing');
+    expect(syncState(status, 'local', NOW + SYNCING_STALE_MS).kind).toBe('idle');
+    // Nor one dated far ahead of this clock; a little ahead is a clock read a moment before.
+    expect(syncState(status, 'local', NOW - 30_000).kind).toBe('syncing');
+    expect(syncState(status, 'local', NOW - 120_000).kind).toBe('idle');
+  });
+
+  it('failed: the problem of the place with its own time, else the round’s', () => {
+    const status: SyncStatus = {
+      error: 'offline',
+      errors: { server: 'offline', lists: 'damaged' },
+      failedAt: 7,
+      places: { server: { lastSync: 4, failedAt: 6 } },
+    };
+    expect(syncState(status, 'server', NOW)).toEqual({
+      kind: 'failed',
+      error: 'offline',
+      failedAt: 6,
+      lastSync: 4,
+    });
+    expect(syncState(status, 'lists', NOW)).toEqual({
+      kind: 'failed',
+      error: 'damaged',
+      failedAt: 7,
+    });
+    expect(syncState(status, 'webdav', NOW)).toEqual({ kind: 'idle' });
+    expect(syncState(status, 'all', NOW)).toMatchObject({ kind: 'failed', error: 'offline' });
+    // Only the map: its first problem; no time known (stored by an older version).
+    expect(syncState({ errors: { local: 'no-folder' } }, 'all', NOW)).toEqual({
+      kind: 'failed',
+      error: 'no-folder',
+    });
+  });
+
+  it('retrying: a problem while a round goes there again', () => {
+    const status: SyncStatus = {
+      errors: { webdav: '507' },
+      syncing: { since: NOW, places: ['webdav', 'local'] },
+      places: { webdav: { failedAt: AT_1042 } },
+    };
+    expect(syncState(status, 'webdav', NOW)).toEqual({
+      kind: 'retrying',
+      error: '507',
+      failedAt: AT_1042,
+    });
+    expect(syncState(status, 'local', NOW).kind).toBe('syncing');
+  });
+
+  it('the problems only the user can solve are not said to be tried again', () => {
+    for (const code of ['no-access', 'no-consent', 'no-key', 'folder-access', 'no-folder']) {
+      expect(triesAgain(code)).toBe(false);
+    }
+    expect(triesAgain('key-changed')).toBe(false);
+    expect(triesAgain('offline')).toBe(true);
+  });
+});
+
+describe('the states in words', () => {
+  const failed: SyncState = { kind: 'failed', error: 'timeout', failedAt: AT_1042 };
+
+  it('a line for each state, with the time of today, or the date before', () => {
+    const at = (time: number) => clockText(time, NOW, 'en');
+    expect(syncStateLine({ kind: 'idle', lastSync: NOW }, NOW, 'en')).toBe(
+      `Last synced ${at(NOW)}`,
+    );
+    expect(at(AT_1042)).not.toMatch(/2026|26/);
+    expect(at(YESTERDAY)).toMatch(/26/);
+    expect(syncStateLine({ kind: 'idle' }, NOW, 'en')).toBe('Not synced yet');
+    expect(syncStateLine({ kind: 'syncing' }, NOW, 'en')).toBe('Syncing …');
+    expect(syncStateLine(failed, NOW, 'en')).toBe(
+      `Last attempt failed at ${at(AT_1042)}: ${t.errors.timeout} Tab-Bat tries again on its own.`,
+    );
+    expect(syncStateLine({ ...failed, kind: 'retrying' }, NOW, 'en')).toBe(
+      `Trying again … Last attempt failed at ${at(AT_1042)}: ${t.errors.timeout}`,
+    );
+  });
+
+  it('a problem that needs the user names its step, without promising to try again', () => {
+    expect(syncStateLine({ kind: 'failed', error: 'no-key' }, NOW, 'en')).toBe(
+      `Last attempt failed: ${t.options.syncNoKey}`,
+    );
+    // A text from elsewhere ends as a sentence.
+    expect(syncStateLine({ kind: 'failed', error: 'lists: boom' }, NOW, 'en')).toMatch(
+      /: .+\. Tab-Bat tries again on its own\.$/,
+    );
+  });
+
+  it('in German', () => {
+    setLocale('de');
+    const at = clockText(AT_1042, NOW, 'de');
+    expect(at).toMatch(/^10:42/);
+    expect(syncStateLine(failed, NOW, 'de')).toBe(
+      `Letzter Versuch um ${at} fehlgeschlagen: ${t.errors.timeout} Tab-Bat versucht es von selbst erneut.`,
+    );
+    expect(syncStateLine({ kind: 'syncing' }, NOW, 'de')).toBe('Wird abgeglichen …');
+    expect(syncStateLine({ ...failed, kind: 'retrying' }, NOW, 'de')).toMatch(/^Neuer Versuch … /);
+    expect(syncStateLine({ kind: 'idle', lastSync: AT_1042 }, NOW, 'de')).toBe(
+      `Zuletzt abgeglichen ${at}`,
+    );
+    expect(syncStateShort({ kind: 'syncing' }, NOW, 'de').text).toBe('wird abgeglichen …');
+  });
+
+  it('a few words for a heading; problems marked', () => {
+    expect(syncStateShort({ kind: 'idle' }, NOW, 'en')).toEqual({
+      text: t.options.syncStateConnected,
+    });
+    expect(syncStateShort({ kind: 'idle', lastSync: AT_1042 }, NOW, 'en')).toEqual({
+      text: `last synced ${clockText(AT_1042, NOW, 'en')}`,
+    });
+    expect(syncStateShort({ kind: 'syncing' }, NOW, 'en')).toEqual({ text: 'syncing …' });
+    expect(syncStateShort({ ...failed, kind: 'retrying' }, NOW, 'en')).toEqual({
+      text: 'trying again …',
+      error: true,
+    });
+    expect(syncStateShort(failed, NOW, 'en')).toEqual({
+      text: t.options.syncStateError,
+      error: true,
+    });
+  });
+});
+
+describe('what a screen reader hears', () => {
+  const idle: SyncState = { kind: 'idle', lastSync: 1 };
+  const syncing: SyncState = { kind: 'syncing', lastSync: 1 };
+  const failed: SyncState = { kind: 'failed', error: 'offline', failedAt: 2 };
+  const retrying: SyncState = { ...failed, kind: 'retrying' };
+
+  it('nothing on the first look, nor for rounds that run and end as before', () => {
+    expect(syncAnnouncement(undefined, failed)).toBeUndefined();
+    expect(syncAnnouncement(idle, syncing)).toBeUndefined();
+    expect(syncAnnouncement(syncing, idle)).toBeUndefined();
+    // The same problem again, every few minutes: said once.
+    expect(syncAnnouncement(failed, retrying)).toBeUndefined();
+    expect(syncAnnouncement(retrying, failed)).toBeUndefined();
+  });
+
+  it('a problem that comes or changes, and one that goes', () => {
+    expect(syncAnnouncement(syncing, failed)).toEqual(failed);
+    const other: SyncState = { ...failed, error: 'timeout' };
+    expect(syncAnnouncement(retrying, other)).toEqual(other);
+    expect(syncAnnouncement(retrying, idle)).toEqual(idle);
+    expect(syncAnnouncement(failed, { kind: 'idle' })).toEqual({ kind: 'idle' });
+  });
+
+  it('a result written while the round is still marked as running is said as its end', () => {
+    // Gone: said as synced, not as "Syncing …"; the mark going later says nothing more.
+    expect(syncAnnouncement(retrying, syncing)).toEqual(idle);
+    expect(syncAnnouncement(syncing, idle)).toBeUndefined();
+    // Come: said as failed, not as tried again; the mark going later says nothing more.
+    expect(syncAnnouncement(syncing, retrying)).toEqual(failed);
+    expect(syncAnnouncement(retrying, failed)).toBeUndefined();
+  });
+
+  it('after "Sync now": that it runs, and how it ended', () => {
+    expect(syncAnnouncement(idle, syncing, true)).toBe(syncing);
+    expect(syncAnnouncement(syncing, idle, true)).toBe(idle);
+    expect(syncAnnouncement(failed, retrying, true)).toBe(retrying);
+    expect(syncAnnouncement(retrying, failed, true)).toEqual(failed);
+    expect(syncAnnouncement(idle, idle, true)).toBeUndefined();
+  });
+});

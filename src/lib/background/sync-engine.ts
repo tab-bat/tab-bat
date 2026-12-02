@@ -20,10 +20,12 @@ import { settingsTimes, syncSettingsFile } from './settings-sync';
 import type { BackupData } from '../backup';
 import { t } from '../i18n';
 import {
+  editValue,
   machineIdSetting,
   serverSetting,
   syncSetting,
   syncStatusSetting,
+  syncTargets,
   type SyncSettings,
   type SyncStatus,
   type SyncTarget,
@@ -167,11 +169,41 @@ export function startSyncEngine({
   let lastRound = 0;
   let soonPending = false;
   let running: Promise<void> | undefined;
+  /**
+   * A round asked for while another runs: it starts once that one ended, and what is asked
+   * for meanwhile joins it (it has not started yet, so it reads everything as it is then).
+   * Several wishes while a round runs (a settings change, "Sync now") make one round after
+   * it, not one each.
+   */
+  let queued: { quick: boolean; done: Promise<void> } | undefined;
   let remotes: RemoteTree[] = [];
-  /** What was read of each other computer, by target and folder, to read only what changed. */
 
+  /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
-    await syncStatusSetting.setValue({ ...(await syncStatusSetting.getValue()), ...change });
+    await editValue(syncStatusSetting, (current) => ({ ...current, ...change }));
+  }
+
+  /** The round marked as running is over (or never was): the mark goes. */
+  async function notSyncing(): Promise<void> {
+    await editValue(syncStatusSetting, (current) => {
+      if (current.syncing === undefined) return current;
+      const next = { ...current };
+      delete next.syncing;
+      return next;
+    });
+  }
+
+  /**
+   * The places a full round goes to, for the status to show them as syncing. Quick rounds
+   * (the server, after each change) are not marked: they take a moment and follow every
+   * change, so the status would blink with each one.
+   */
+  async function roundPlaces(settings: SyncSettings): Promise<(SyncTarget | 'server')[]> {
+    const server = (await serverSetting.getValue()).server;
+    return [
+      ...syncTargets(settings),
+      ...(server && server.enabled !== false ? (['server'] as const) : []),
+    ];
   }
 
   async function machineId(): Promise<DeviceId> {
@@ -316,16 +348,13 @@ export function startSyncEngine({
     const before = showLiveHint(liveFailures);
     liveFailures = count;
     if (showLiveHint(count) === before) return;
-    void syncStatusSetting
-      .getValue()
-      .then((current) =>
-        status({
-          places: {
-            ...current.places,
-            server: { ...current.places?.server, liveRefused: showLiveHint(count) },
-          },
-        }),
-      )
+    void editValue(syncStatusSetting, (current) => ({
+      ...current,
+      places: {
+        ...current.places,
+        server: { ...current.places?.server, liveRefused: showLiveHint(count) },
+      },
+    }))
       // ignore: the hint is not written now.
       .catch(() => undefined); // The hint is only a hint; the next change writes it again.
   }
@@ -421,18 +450,42 @@ export function startSyncEngine({
 
   async function now(quick = false): Promise<void> {
     lastRound = Date.now();
-    while (running) await running;
+    if (queued) {
+      // A full round covers a quick one.
+      if (!quick) queued.quick = false;
+      return queued.done;
+    }
+    if (running === undefined) return start(quick);
+    const wish: { quick: boolean; done: Promise<void> } = { quick, done: Promise.resolve() };
+    queued = wish;
+    wish.done = (async () => {
+      while (running !== undefined) await running;
+      queued = undefined;
+      await start(wish.quick);
+    })();
+    return wish.done;
+  }
+
+  /** A round now; none runs. */
+  function start(quick: boolean): Promise<void> {
     running = (async () => {
       try {
-        await round(await syncSetting.getValue(), quick);
+        const settings = await syncSetting.getValue();
+        const places = quick ? [] : await roundPlaces(settings);
+        // Shown while it runs: also an old error is then said to be tried again.
+        if (places.length > 0) await status({ syncing: { since: Date.now(), places } });
+        await round(settings, quick);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const stage = progress.stage;
         log('sync-error', { message: errorForLog(error), stage });
-        await status({ error: stage ? `${stage}: ${message}` : message });
+        await status({ error: stage ? `${stage}: ${message}` : message, failedAt: Date.now() });
+      } finally {
+        // ignore: a mark left behind is not believed after a while (`SYNCING_STALE_MS`).
+        await notSyncing().catch(() => undefined);
       }
     })().finally(() => (running = undefined));
-    await running;
+    return running;
   }
 
   // Every few minutes, also while no view is open; and right away when switched on.
@@ -445,7 +498,12 @@ export function startSyncEngine({
     soonPending = true;
     void browser.alarms?.create(SOON_ALARM, { when: Date.now() + 5000 });
   });
+  // A storage location's settings changed (address, token, key, a switch): a round at
+  // once, whose result replaces the old message.
   syncSetting.watch(() => {
+    void now();
+  });
+  serverSetting.watch(() => {
     void now();
   });
   void now();

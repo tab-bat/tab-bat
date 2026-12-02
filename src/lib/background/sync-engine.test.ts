@@ -255,6 +255,86 @@ describe('when rounds run', () => {
     expect(syncRound).toHaveBeenCalledTimes(2);
   });
 
+  it('changed server settings start a round right away', async () => {
+    start();
+    await settle();
+    await withServer();
+    await settle();
+    expect(rounds()).toEqual(['full', 'full']);
+    await withServer(false);
+    await settle();
+    expect(rounds()).toEqual(['full', 'full', 'full']);
+  });
+
+  it('what is asked for while a round runs makes one round after it, not one each', async () => {
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () => new Promise<RoundResult>((resolve) => (finish = () => resolve('done'))),
+    );
+    const engine = start();
+    await settle();
+    // A settings change and the "Sync now" the page sends after it, while the first runs.
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), machineName: 'Laptop' });
+    const asked = engine.now();
+    await settle();
+    expect(syncRound).toHaveBeenCalledTimes(1);
+    finish();
+    await asked;
+    await settle();
+    expect(rounds()).toEqual(['full', 'full']);
+    // The round waited for reads the settings as they are when it starts.
+    expect(syncRound.mock.calls[1]![1].machineName).toBe('Laptop');
+  });
+
+  it('a full round asked for while a quick one waits makes the waiting one full', async () => {
+    await withServer();
+    const engine = start();
+    await settle();
+    FakeSocket.all[0]!.open();
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () => new Promise<RoundResult>((resolve) => (finish = () => resolve('done'))),
+    );
+    const running = engine.now();
+    await settle();
+    // A change goes out quickly: waits behind the running round; then "Sync now".
+    engine.changed();
+    await settle(800);
+    const asked = engine.now();
+    await settle();
+    finish();
+    await running;
+    await asked;
+    await settle();
+    expect(rounds()).toEqual(['full', 'full', 'full']);
+  });
+
+  it('a full round is marked as running, with its places, until it ended; a quick one not', async () => {
+    await withServer();
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      connected: ['webdav'],
+      target: 'webdav',
+      url: 'https://dav.example/',
+      webdav: true,
+    });
+    const seen: [boolean, unknown][] = [];
+    syncRound.mockImplementation(async (deps, _settings, quick) => {
+      seen.push([Boolean(quick), (await syncStatusSetting.getValue()).syncing]);
+      const server = await deps.serverPlace().catch(() => undefined);
+      deps.live?.(server);
+      return 'done';
+    });
+    const engine = start();
+    await settle();
+    expect(seen).toEqual([[false, { since: NOW, places: ['webdav', 'server'] }]]);
+    expect((await syncStatusSetting.getValue()).syncing).toBeUndefined();
+    FakeSocket.all[0]!.open();
+    engine.changed();
+    await settle(800);
+    expect(seen.at(-1)).toEqual([true, undefined]);
+  });
+
   it('a failed round is logged and shown with its step', async () => {
     syncRound.mockImplementation((_deps, _settings, _quick, progress) => {
       progress!.stage = 'lists';
@@ -265,6 +345,9 @@ describe('when rounds run', () => {
     // The log keeps the kind of the error, not its text; the notice shows the text.
     expect(log).toHaveBeenCalledWith('sync-error', { message: 'Error', stage: 'lists' });
     expect((await syncStatusSetting.getValue()).error).toBe('lists: timeout');
+    // With its time; the round no longer counts as running.
+    expect((await syncStatusSetting.getValue()).failedAt).toBe(NOW);
+    expect((await syncStatusSetting.getValue()).syncing).toBeUndefined();
     // Without a step: the message alone. And the engine goes on.
     syncRound.mockImplementation((_deps, _settings, _quick, progress) => {
       progress!.stage = '';

@@ -104,6 +104,7 @@ tester.run('shared state written whole', restricted, {
     'settingsTimes',
     'settingsWaiting',
     'settingsRefused',
+    'syncStatusSetting',
   ].map((item) => ({
     code: `await ${item}.setValue(next);`,
     options: [SHARED_SET_VALUE],
