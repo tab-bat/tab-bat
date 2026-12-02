@@ -30,7 +30,7 @@ Each item is a question; for "no" or "does not apply", say why in one line. Deta
 
 - [ ] 12. **Help and texts:** help, hints, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary (English is enough, the maintainers help with other languages)
 - [ ] 13. **Outside texts:** store and website texts, the store's data declarations, the privacy policy (`docs/PRIVACY.md` and its German version `docs/PRIVACY.de.md`, which change together), the README and the screenshots checked
-- [ ] 14. **Records:** a lasting decision recorded in its topic's file in `docs/decisions/`, a PITFALLS line with its test for a bug that teaches something general, a line in the changelog
+- [ ] 14. **Records:** a lasting decision recorded in its topic's file in `docs/decisions/`, a PITFALLS line with its test for a bug that teaches something general, a line in the changelog, and for a change users notice its news in `src/lib/i18n/messages/news.ts`
 
 - [ ] All checks pass (`docs/RELEASING.md`, step 1)
 
