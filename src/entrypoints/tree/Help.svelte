@@ -523,6 +523,8 @@
   .find {
     display: flex;
     flex-basis: 100%;
+    /* Not as wide as the field would like to be: with a wider font it pushed the help sideways. */
+    min-width: 0;
     align-items: center;
     gap: var(--space-2);
   }

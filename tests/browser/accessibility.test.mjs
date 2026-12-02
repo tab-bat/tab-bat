@@ -142,48 +142,70 @@ test(
   async () => {
     const sideways = (page, selector) =>
       page.$eval(selector, (element) => element.scrollWidth - element.clientWidth);
-    for (const language of ['de', 'en']) {
-      await s.setStorage({ language });
-      for (const width of [320, 500]) {
-        const page = await s.browser.newPage();
-        await page.setViewport({ width, height: 700 });
-        await page.goto(`${s.base}/tree.html`);
-        await page.waitForSelector('.tree .row');
-        await page.click('.help-button');
-        await page.waitForSelector('dialog[open] [data-testid="tree-shortcuts"]');
-        const over = await sideways(page, 'dialog[open]');
-        assert.ok(over <= 0, `help at ${width} px (${language}): ${over} px out of view`);
-        // What the keys do is as wide as a few words at least, not a sliver.
-        const narrowest = await page.$$eval(
-          'dialog[open] [data-testid="tree-shortcuts"] td:last-child',
-          (cells) => Math.min(...cells.map((cell) => cell.getBoundingClientRect().width)),
-        );
-        assert.ok(narrowest >= 180, `help at ${width} px (${language}): ${narrowest} px for texts`);
-        // The states and their explanations: all in one column, wide enough to read, also the
-        // clean-up's second and third, which once took the term's column and left a sliver.
-        const texts = await page.$$eval('dialog[open] dl dd', (all) =>
-          all.map((dd) => {
-            const rect = dd.getBoundingClientRect();
-            return { left: Math.round(rect.left), width: rect.width };
-          }),
-        );
-        for (const [i, text] of texts.entries()) {
-          assert.ok(
-            text.left === texts[0].left && text.width >= 180,
-            `help at ${width} px (${language}): explanation ${i} at ${text.left} px, ${text.width} px wide`,
+    // A failure must not leave German or open pages behind for the tests after it.
+    try {
+      for (const language of ['de', 'en']) {
+        await s.setStorage({ language });
+        for (const width of [320, 500]) {
+          const page = await s.browser.newPage();
+          await page.setViewport({ width, height: 700 });
+          await page.goto(`${s.base}/tree.html`);
+          await page.waitForSelector('.tree .row');
+          await page.click('.help-button');
+          await page.waitForSelector('dialog[open] [data-testid="tree-shortcuts"]');
+          const over = await sideways(page, 'dialog[open]');
+          assert.ok(over <= 0, `help at ${width} px (${language}): ${over} px out of view`);
+          // What the keys do is as wide as a few words at least, not a sliver.
+          const narrowest = await page.$$eval(
+            'dialog[open] [data-testid="tree-shortcuts"] td:last-child',
+            (cells) => Math.min(...cells.map((cell) => cell.getBoundingClientRect().width)),
           );
+          assert.ok(
+            narrowest >= 180,
+            `help at ${width} px (${language}): ${narrowest} px for texts`,
+          );
+          // The states and their explanations: all in one column, wide enough to read, also the
+          // clean-up's second and third, which once took the term's column and left a sliver.
+          const texts = await page.$$eval('dialog[open] dl dd', (all) =>
+            all.map((dd) => {
+              const rect = dd.getBoundingClientRect();
+              return { left: Math.round(rect.left), width: rect.width };
+            }),
+          );
+          for (const [i, text] of texts.entries()) {
+            assert.ok(
+              text.left === texts[0].left && text.width >= 180,
+              `help at ${width} px (${language}): explanation ${i} at ${text.left} px, ${text.width} px wide`,
+            );
+          }
+          // Wider letters and a wider search field, as with the fonts on Linux (CI): the field
+          // once pushed the help 14 px sideways there and not here.
+          if (width === 320) {
+            await page.addStyleTag({
+              content:
+                '* { letter-spacing: 0.06em !important; } input { font-size: 1.2em !important; }',
+            });
+            const wider = await sideways(page, 'dialog[open]');
+            assert.ok(wider <= 0, `help at ${width} px (${language}), wider letters: ${wider} px`);
+          }
+          await page.close();
         }
-        await page.close();
+        const options = await s.browser.newPage();
+        await options.setViewport({ width: 400, height: 700 });
+        await options.goto(`${s.base}/options.html#shortcuts`);
+        await options.waitForSelector('[data-page="shortcuts"] [data-testid="tree-shortcuts"]');
+        const over = await sideways(options, 'html');
+        assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
+        await options.close();
       }
-      const options = await s.browser.newPage();
-      await options.setViewport({ width: 400, height: 700 });
-      await options.goto(`${s.base}/options.html#shortcuts`);
-      await options.waitForSelector('[data-page="shortcuts"] [data-testid="tree-shortcuts"]');
-      const over = await sideways(options, 'html');
-      assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
-      await options.close();
+    } finally {
+      for (const page of await s.browser.pages()) {
+        if (/tree\.html$|options\.html#shortcuts$/.test(page.url()) && page !== tree) {
+          await page.close().catch(() => undefined);
+        }
+      }
+      await s.setStorage({ language: 'en' });
     }
-    await s.setStorage({ language: 'en' });
     assert.deepEqual(s.errors, []);
   },
 );
