@@ -1547,12 +1547,20 @@ function whenShown(id: NodeId, then: () => void, tries = 20): void {
   else if (tries > 0) setTimeout(() => whenShown(id, then, tries - 1), 50);
 }
 
-/** Scrolls a row into view, if it is not in view already. */
+/**
+ * Where the list's view begins: below the part that stays at the top (toolbar, search, the
+ * line of what is new). A row above it is covered.
+ */
+function viewTop(): number {
+  return document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0;
+}
+
+/** Scrolls a row into view, if it is not in view already (not covered by the top). */
 function scrollToRow(id: NodeId): void {
   const row = rowElement(id);
   if (!row) return;
   const rect = row.getBoundingClientRect();
-  if (rect.top >= 0 && rect.bottom <= window.innerHeight) return;
+  if (rect.top >= viewTop() && rect.bottom <= window.innerHeight) return;
   placeRow(id);
 }
 
@@ -1575,7 +1583,7 @@ function placeRow(id: NodeId): void {
   }
   const box = row.getBoundingClientRect();
   const delta = scrollDelta({
-    viewTop: document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0,
+    viewTop: viewTop(),
     viewBottom: window.innerHeight,
     row: { top: box.top, bottom: box.bottom },
     windowRow: windowTop === undefined ? undefined : { top: windowTop },
@@ -1584,10 +1592,9 @@ function placeRow(id: NodeId): void {
   window.scrollBy(0, delta);
 }
 
-/** The first row of the list that is fully in view, below the toolbar, and where it is. */
+/** The first row of the list that is fully in view, below the top, and where it is. */
 function topVisibleRow(): { id: NodeId; top: number } | undefined {
-  const toolbar =
-    document.querySelector('.toolbar-area, .search')?.getBoundingClientRect().bottom ?? 0;
+  const toolbar = viewTop();
   for (const row of document.querySelectorAll<HTMLElement>('main .row[data-id]')) {
     const rect = row.getBoundingClientRect();
     if (rect.height > 0 && rect.top >= toolbar) return { id: row.dataset.id!, top: rect.top };

@@ -16,8 +16,8 @@
 
   /**
    * What is new, once after a bigger update (decision 0020): a slim line at the top of the
-   * tree, "New in 1.1: …", with "More" for the list (each with a link into the help) and ×,
-   * which hides it. Once the line is in the page, it does not come again on this device.
+   * tree that stays in view while the list scrolls, "New in 1.1: …", with "More" for the
+   * list (each with a link into the help) and ×, which hides it. Once the line is in the page, it does not come again on this device.
    */
   let {
     onHelp,
@@ -92,7 +92,17 @@
     >
       <Icon name="close" />
     </button>
-    <div id="news-list" class="list" hidden={!open}>
+    <!-- Scrolls by itself when tall, so the line never covers the whole tree; focusable, so
+         that the keyboard can scroll it too. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div
+      id="news-list"
+      class="list"
+      role="region"
+      aria-label={t.news.label}
+      tabindex="0"
+      hidden={!open}
+    >
       <NewsList milestones={shown.milestones} {onHelp} />
     </div>
   {/if}
@@ -132,6 +142,15 @@
 
   .list {
     flex-basis: 100%;
+    /* The line stays in view over the tree: tall news scroll inside, the tree stays usable. */
+    max-height: 40vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .list:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .list[hidden] {

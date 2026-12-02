@@ -502,13 +502,15 @@
   {#if !client.panel}
     <Setup {client} />
   {/if}
+  <!-- What is new after a bigger update: stays in view under the search, however far down
+       the list one is; its height counts in the top, so rows reached by keys or a jump do
+       not end up under it. -->
+  <News
+    onHelp={(part) => help.open(part)}
+    onClosed={() =>
+      (main.querySelector<HTMLElement>('.tree [tabindex="0"]') ?? searchInput).focus()}
+  />
 </div>
-
-<!-- What is new after a bigger update: above the list, scrolling with it. -->
-<News
-  onHelp={(part) => help.open(part)}
-  onClosed={() => (main.querySelector<HTMLElement>('.tree [tabindex="0"]') ?? searchInput).focus()}
-/>
 
 <!-- Floats over the list, so that the list never jumps when a notice comes or goes. -->
 {#if client.notice}
