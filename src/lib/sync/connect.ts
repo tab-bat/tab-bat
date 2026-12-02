@@ -58,6 +58,10 @@ export type Encryption = 'none' | 'key' | 'passphrase';
 export const kindOf = (encryption: Encryption): KeyCheck['kind'] =>
   encryption === 'key' ? 'code' : 'passphrase';
 
+/** The encryption setting for a key made that way: what a storage location in use asks for. */
+export const encryptionOf = (kind: KeyCheck['kind']): 'key' | 'passphrase' =>
+  kind === 'code' ? 'key' : 'passphrase';
+
 /** A salt is 16 bytes; anything far longer is no salt. */
 const MAX_SALT_LENGTH = 1024;
 
@@ -249,6 +253,30 @@ async function moveEntry(
   for (const entry of await store.list(from)) await store.delete(`${from}/${entry.name}`);
 }
 
+/**
+ * The key of a storage location in use by other devices (`placeKeyState` 'in-use' or
+ * 'other-key'), from what was typed for it and checked against its key check; nothing is
+ * read or written there. Another kind of key than chosen, or nothing typed, says what the
+ * storage location is and where its key is found (`join`: whether a device that has it can
+ * confirm this one instead); a wrong generated key says where the right one is.
+ */
+export async function placeKeyFromEntry(
+  check: KeyCheck,
+  state: 'in-use' | 'other-key',
+  encryption: 'key' | 'passphrase',
+  entered: EnteredKey,
+  join: boolean,
+): Promise<{ key: CryptoKey } | { error: string }> {
+  if (check.kind !== kindOf(encryption)) return { error: placeKeyText(state, check.kind, join) };
+  const entry = await keyFromEntry(check, encryption, entered);
+  if (!('error' in entry)) return { key: entry.key };
+  if (entry.reason === 'missing') return { error: placeKeyText(state, check.kind, join) };
+  if (entry.reason === 'wrong' && check.kind === 'code') {
+    return { error: `${entry.error} ${t.options.keyWhere}` };
+  }
+  return { error: entry.error };
+}
+
 export interface ConnectOptions {
   /** The folder in the place (`Tab-Bat` unless set otherwise). */
   folder: string;
@@ -356,20 +384,8 @@ export async function connectTarget(
       placeKind: check.kind,
       ...(text ? { placeCheck: text } : {}),
     } as const;
-    // Another kind than chosen, or nothing typed: what the place is, and where its key is.
-    if (check.kind !== kindOf(encryption)) {
-      return { ...asked, error: placeKeyText(state, check.kind, true) };
-    }
-    const entry = await keyFromEntry(check, encryption, options.entered);
-    if ('error' in entry) {
-      const error =
-        entry.reason === 'missing'
-          ? placeKeyText(state, check.kind, true)
-          : entry.reason === 'wrong' && check.kind === 'code'
-            ? `${entry.error} ${t.options.keyWhere}`
-            : entry.error;
-      return { ...asked, error };
-    }
+    const entry = await placeKeyFromEntry(check, state, encryption, options.entered, true);
+    if ('error' in entry) return { ...asked, error: entry.error };
     // The place's own key, checked against its key check: nothing is written there.
     return { status: 'ready', key: entry.key, checkText: text, changed: entry.key !== stored };
   }

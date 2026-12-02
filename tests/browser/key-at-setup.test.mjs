@@ -4,11 +4,17 @@
 // where to find it, refuses a wrong one and syncs with the right one. The same for WebDAV,
 // where joining with a comparison code is offered beside the key field.
 //
+// A server used with a passphrase asks for that passphrase in its own section, on a device
+// with no other storage location too; a device that takes the server's key there brings its
+// other storage locations along: one with other devices' files keeps its key and says so.
+//
 // The access to the addresses is in the manifest of the test copy: headless Chrome cannot
 // answer the browser's question. Not with a local folder: its picker cannot be answered
 // headless either.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   backupOf,
   davFolder,
@@ -26,6 +32,12 @@ let dav;
 let a;
 let b;
 let c;
+/** A second server and folder, used with a passphrase. */
+let server2;
+let dav2;
+let d;
+let e;
+const PASSPHRASE = 'the passphrase of D';
 /** The key the first device made, as it showed it. */
 let made;
 
@@ -57,13 +69,21 @@ before(async () => {
   a = await device('Device A');
   b = await device('Device B');
   c = await device('Device C');
+  server2 = await tabBatServer();
+  dav2 = await davFolder();
+  d = await device('Device D');
+  e = await device('Device E');
 });
 after(async () => {
   await a?.close();
   await b?.close();
   await c?.close();
+  await d?.close();
+  await e?.close();
   await server?.stop();
   await dav?.close();
+  await server2?.stop();
+  await dav2?.close();
   removeTempDirs();
 });
 
@@ -80,9 +100,9 @@ async function settingsAt(s, section) {
 }
 
 /** Fills in the Tab-Bat server and connects (on this computer: no question about http://). */
-async function connectServer(page) {
-  await page.type('#server input[type="url"]', server.url);
-  await page.type('#server input[type="password"]', server.token);
+async function connectServer(page, to = server) {
+  await page.type('#server input[type="url"]', to.url);
+  await page.type('#server input[autocomplete="off"]', to.token);
   await (await page.waitForSelector('#server ::-p-text(Save and connect)')).click();
 }
 
@@ -224,6 +244,120 @@ test(
           'the key is taken',
         );
         assert.ok(await rounds([c], 'webdav', 20000), 'C syncs with the folder');
+        assert.deepEqual(page.errors, []);
+        await page.close();
+      },
+    );
+  },
+);
+
+/** The server's key box when it asks for a passphrase (the token field is a password too). */
+const SERVER_PASSPHRASE = '#server input[autocomplete="current-password"]';
+
+/** Waits for the server section's message to contain `part`; returns the message. */
+const serverSays = (page, part, timeout = 15000) =>
+  waitFor(
+    async () => {
+      const text = await textOf(page, '#server-message');
+      return text.includes(part) ? text : undefined;
+    },
+    { timeout },
+  );
+
+test(
+  'a server used with a passphrase, and the other locations follow its key',
+  { timeout: 180000 },
+  async (t) => {
+    await t.test('D sets up a folder with a passphrase, then the server with it', async () => {
+      const key = await settingsAt(d, 'sync-key');
+      await (await key.waitForSelector('#sync-key ::-p-text(With a passphrase)')).click();
+      await key.waitForSelector('#sync-key input[autocomplete="new-password"]');
+      const fields = await key.$$('#sync-key input[autocomplete="new-password"]');
+      assert.equal(fields.length, 2);
+      for (const field of fields) await field.type(PASSPHRASE);
+      await key.type('#sync-webdav input[type="url"]', dav2.url);
+      await (await key.waitForSelector('#sync-webdav ::-p-text(Save and connect)')).click();
+      assert.ok(
+        await waitFor(async () =>
+          (await textOf(key, '#webdav-message')).includes('encrypted with your passphrase'),
+        ),
+        'the empty folder takes the passphrase',
+      );
+      assert.deepEqual(key.errors, []);
+      await key.close();
+
+      const page = await settingsAt(d, 'server');
+      await connectServer(page, server2);
+      assert.ok(await serverSays(page, 'Connected to the server'), 'D is connected');
+      await d.send({
+        type: 'import',
+        data: backupOf([{ id: 'w', name: 'From D', tabs: [{ id: 't', url: 'https://d.test/' }] }]),
+      });
+      // Its round puts its key check on the server and syncs.
+      assert.ok(await rounds([d], 'server', 20000), 'D syncs with the server');
+      const { syncStatus } = await d.storage('syncStatus');
+      assert.equal(syncStatus?.errors?.server, undefined, JSON.stringify(syncStatus));
+      await page.close();
+    });
+
+    await t.test('E, with no other storage location, is asked for the passphrase', async () => {
+      const page = await settingsAt(e, 'server');
+      await connectServer(page, server2);
+      const asked = await serverSays(page, 'encrypted with their passphrase');
+      assert.ok(asked, 'says that the server uses a passphrase');
+      assert.equal(await page.$('#server ::-p-text(Make a new key)'), null);
+      assert.equal(await page.$('#server input[placeholder="TBK-…"]'), null);
+      assert.equal(
+        await page.evaluate(() => document.activeElement?.getAttribute('autocomplete')),
+        'current-password',
+      );
+      const field = await page.waitForSelector(SERVER_PASSPHRASE);
+      await field.type('not the passphrase');
+      await (await page.waitForSelector('#server ::-p-text(Use this key)')).click();
+      assert.ok(await serverSays(page, 'That key does not fit'), 'a wrong one is refused');
+      await field.click({ count: 3 });
+      await field.type(PASSPHRASE);
+      await (await page.waitForSelector('#server ::-p-text(Use this key)')).click();
+      assert.ok(await serverSays(page, 'Key saved'), 'the passphrase is taken');
+      assert.equal((await e.storage('sync')).sync?.encryption, 'passphrase');
+      const listOfD = (await d.storage('lists')).lists?.[0]?.id;
+      assert.ok(listOfD, 'D has a list');
+      assert.ok(
+        await waitFor(
+          async () => {
+            await rounds([d, e], 'server');
+            return ((await e.storage('lists')).lists ?? []).some((l) => l.id === listOfD);
+          },
+          { timeout: 30000, every: 600 },
+        ),
+        'E knows the list of D',
+      );
+      assert.deepEqual(page.errors, []);
+      await page.close();
+    });
+
+    await t.test(
+      "C takes the server's passphrase; its WebDAV with A's files keeps A's key and says so",
+      async () => {
+        const davCheck = () => readFileSync(join(dav.folder, 'Tab-Bat', 'keycheck.json'), 'utf8');
+        const before = davCheck();
+        const page = await settingsAt(c, 'server');
+        await connectServer(page, server2);
+        assert.ok(
+          await serverSays(page, 'not with this device’s key'),
+          'says that the server uses another key than this device',
+        );
+        await (await page.waitForSelector(SERVER_PASSPHRASE)).type(PASSPHRASE);
+        await (await page.waitForSelector('#server ::-p-text(Use this key)')).click();
+        const said = await serverSays(page, 'holds other devices’ files with another key');
+        assert.ok(said, 'says that WebDAV keeps its key');
+        assert.ok(said.includes('WebDAV'), said);
+        // WebDAV is left as it is: nothing of A's becomes unreadable.
+        assert.equal(davCheck(), before);
+        assert.equal((await c.storage('sync')).sync?.encryption, 'passphrase');
+        assert.ok(await rounds([c], 'server', 20000), 'C syncs with the server');
+        const { syncStatus } = await c.storage('syncStatus');
+        assert.equal(syncStatus?.errors?.server, undefined, JSON.stringify(syncStatus));
         assert.deepEqual(page.errors, []);
         await page.close();
       },
