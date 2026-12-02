@@ -112,18 +112,33 @@ export function milestoneBefore(version: string): string | undefined {
 }
 
 /**
- * The milestones the developer menu offers for a range: the one before the first with news
- * (where an update could come from), and every milestone of the catalog, oldest first.
+ * The milestones the developer menu offers for a range: every milestone of the catalog and
+ * the one before each (where an update to it could come from), oldest first, each once.
  */
 export function rangeChoices(catalog: NewsCatalog): string[] {
-  const milestones = Object.keys(catalog)
-    .map((milestone) => versionParts(milestone))
-    .filter((parts) => parts !== undefined)
-    .sort((a, b) => compareMilestones(a, b));
-  const first = milestones[0];
-  if (!first) return [];
-  const before = milestoneBefore(`${first[0]}.${first[1]}`);
-  return [...(before ? [before] : []), ...milestones.map(([major, minor]) => `${major}.${minor}`)];
+  const choices = new Map<string, [number, number, number]>();
+  for (const milestone of Object.keys(catalog)) {
+    const parts = versionParts(milestone);
+    if (!parts) continue;
+    const own = `${parts[0]}.${parts[1]}`;
+    const before = milestoneBefore(own);
+    if (before) choices.set(before, versionParts(before)!);
+    choices.set(own, parts);
+  }
+  return [...choices]
+    .sort(([, a], [, b]) => compareMilestones(a, b))
+    .map(([milestone]) => milestone);
+}
+
+/**
+ * The catalog with the developer menu's made-up milestones (decision 0021), only while its
+ * "Include sample news" is on (`on` is the stored flag: anything but true is off). A real
+ * milestone of the same version keeps its own news.
+ */
+export function withSamples(catalog: NewsCatalog, samples: NewsCatalog, on: unknown): NewsCatalog {
+  if (on !== true) return catalog;
+  const added = Object.entries(samples).filter(([milestone]) => !Object.hasOwn(catalog, milestone));
+  return { ...Object.fromEntries(added), ...catalog };
 }
 
 /**

@@ -183,3 +183,39 @@ test(
     assert.deepEqual(s.errors, []);
   },
 );
+
+test(
+  '"Include sample news": two made-up versions to pick; hiding the menu switches them off',
+  { timeout: 60000 },
+  async () => {
+    await s.setStorage({ language: 'en' });
+    const page = await settings('#developer');
+    await page.waitForSelector('#dev-news select');
+    const choices = () =>
+      page.$eval('#dev-news select', (select) => [...select.options].map((o) => o.value));
+    assert.ok(!(await choices()).includes('0.98'));
+    const box = await page.waitForSelector('#dev-news input[type="checkbox"]');
+    assert.equal(
+      await box.evaluate((input) => input.closest('label').textContent.trim()),
+      'Include sample news',
+    );
+    await box.click();
+    assert.ok(
+      await waitFor(async () => (await s.storage('devNewsSamples')).devNewsSamples === true),
+    );
+    await page.waitForFunction(() =>
+      [...document.querySelector('#dev-news select').options].some((o) => o.value === '0.98'),
+    );
+    const all = await choices();
+    assert.ok(all.includes('0.98') && all.includes('0.99'), all.join(', '));
+    // Picked anew: from the oldest, so that one click shows several versions.
+    await page.waitForFunction(() => document.querySelector('#dev-news select').value === '0.97');
+
+    // Hidden: the samples go with the menu.
+    await page.$$eval('.hide button', (buttons) => buttons[0].click());
+    assert.ok(await waitFor(async () => (await s.storage('devMenu')).devMenu === false));
+    assert.equal((await s.storage('devNewsSamples')).devNewsSamples, false);
+    await page.close();
+    assert.deepEqual(s.errors, []);
+  },
+);

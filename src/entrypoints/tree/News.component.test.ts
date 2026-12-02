@@ -8,9 +8,16 @@ import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { t } from '@/lib/i18n';
 import { NOTHING_TO_SHOW, rangePending, type NewsCatalog } from '@/lib/news';
-import { newsPendingSetting } from '@/lib/settings';
+import { devNewsSamplesSetting, newsPendingSetting } from '@/lib/settings';
 import News from './News.svelte';
-import { NEWS_DEPS, newsRange, newsTitles, readNews, type NewsDeps } from './news-notice';
+import {
+  NEWS_DEPS,
+  newsCatalog,
+  newsRange,
+  newsTitles,
+  readNews,
+  type NewsDeps,
+} from './news-notice';
 
 const CATALOG: NewsCatalog = {
   '1.1': [
@@ -173,8 +180,33 @@ describe('the line in the tree window', () => {
     });
     expect(NEWS_DEPS.pending).toBe(newsPendingSetting);
     expect(NEWS_DEPS.version).toBe('1.1.0');
-    expect(NEWS_DEPS.catalog()).toBe(t.news.milestones);
     expect(NEWS_DEPS.browserName).toBe('chrome');
     vi.restoreAllMocks();
+  });
+
+  it('the news of the interface; the samples only while the developer menu has them on', async () => {
+    expect(await NEWS_DEPS.catalog()).toBe(t.news.milestones);
+    await devNewsSamplesSetting.setValue(true);
+    const withSamples = await NEWS_DEPS.catalog();
+    expect(Object.keys(withSamples)).toEqual(
+      expect.arrayContaining(['0.98', '0.99', ...Object.keys(t.news.milestones)]),
+    );
+    await devNewsSamplesSetting.setValue(false);
+    expect(await NEWS_DEPS.catalog()).toBe(t.news.milestones);
+    // A failed read: the real news only.
+    const failing = { getValue: () => Promise.reject(new Error('storage gone')) };
+    expect(await newsCatalog(failing)).toBe(t.news.milestones);
+  });
+
+  it('a range over the samples shows two milestones in the line', async () => {
+    const { deps } = fakeDeps(rangePending('0.98', '1.1'));
+    const shown = await readNews({
+      ...deps,
+      catalog: () => newsCatalog({ getValue: () => Promise.resolve(true) }),
+    });
+    expect(shown && newsRange(shown)).toEqual(['0.99', '1.1']);
+    // Without the samples, 0.98 to 1.1 is the news of 1.1 alone.
+    const real = await readNews({ ...deps, catalog: () => t.news.milestones });
+    expect(real && newsRange(real)).toEqual(['1.1', '1.1']);
   });
 });

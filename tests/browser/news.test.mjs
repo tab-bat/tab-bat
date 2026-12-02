@@ -4,7 +4,7 @@
 // with the version updated from), the line shows at the top of the tree once, announced,
 // with "More" and ×; it does not come again. A fresh install shows nothing. The line stays in
 // view while a long list scrolls, without covering rows reached by keys or a drop at the
-// top.
+// top; the developer menu's sample news show a range over several milestones.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -333,6 +333,67 @@ test(
     } finally {
       await page.mouse.up().catch(() => {});
     }
+    await page.close();
+    assert.deepEqual(fresh.errors, []);
+  },
+);
+
+test(
+  'the developer menu’s sample news: a range over two milestones, in the line and the help',
+  { timeout: 90000 },
+  async () => {
+    const minor = version.split('.').slice(0, 2).join('.');
+    await fresh.setStorage({ devNewsSamples: true, newsPendingSince: `0.98>${minor}` });
+    const page = await treeView(fresh);
+    await page.waitForFunction(() => document.querySelector('.news .line')?.textContent.trim(), {
+      timeout: 20000,
+    });
+    assert.match(
+      await lineText(page),
+      new RegExp(`^New in 0\\.99 to ${minor.replace('.', '\\.')}:`),
+    );
+    await page.click('.news .more');
+    await page.waitForSelector('#news-list:not([hidden]) li');
+    const headings = await page.$$eval('#news-list h2', (hs) =>
+      hs.map((h) => h.textContent.trim()),
+    );
+    assert.deepEqual(headings, [`Version ${minor}`, 'Version 0.99']);
+    const titles = await page.$$eval('#news-list li b', (bs) => bs.map((b) => b.textContent));
+    assert.ok(
+      titles.some((title) => title.startsWith('Sample: ')),
+      titles.join(', '),
+    );
+    // Chrome: the sample only Firefox has is not listed.
+    assert.ok(!titles.includes('Sample: only in Firefox:'), titles.join(', '));
+
+    /** The versions the help's "Show what is new" lists, opened anew. */
+    const helpHeadings = async () => {
+      await page.click('.help-button');
+      await page.waitForSelector('dialog[open]');
+      const button = await page.waitForSelector('dialog button[aria-controls="help-news"]');
+      // Closed first, if it was left open: it reads the news each time it opens.
+      if ((await button.evaluate((b) => b.getAttribute('aria-expanded'))) === 'true') {
+        await button.click();
+      }
+      await button.click();
+      await page.waitForSelector('#help-news:not([hidden]) li');
+      await frame(page);
+      const found = await page.$$eval('#help-news h4', (hs) => hs.map((h) => h.textContent.trim()));
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+      return found.join(', ');
+    };
+    assert.ok(
+      await waitFor(
+        async () => (await helpHeadings()) === `Version ${minor}, Version 0.99, Version 0.98`,
+      ),
+      'the help lists the samples while they are on',
+    );
+    await fresh.setStorage({ devNewsSamples: false });
+    assert.ok(
+      await waitFor(async () => (await helpHeadings()) === `Version ${minor}`),
+      'without the samples, the help lists the real news only',
+    );
     await page.close();
     assert.deepEqual(fresh.errors, []);
   },

@@ -9,11 +9,12 @@ import {
   newsSince,
   pendingRange,
   rangeFits,
+  withSamples,
   type MilestoneShown,
   type NewsCatalog,
 } from '@/lib/news';
 import { isFirefox } from '@/lib/platform';
-import { newsPendingSetting, type StoredValue } from '@/lib/settings';
+import { devNewsSamplesSetting, newsPendingSetting, type StoredValue } from '@/lib/settings';
 
 /** What the line reads and uses; the browser's and the stored ones in the tree window. */
 export interface NewsDeps {
@@ -22,7 +23,8 @@ export interface NewsDeps {
   };
   /** The version running now. */
   version: string;
-  catalog: () => NewsCatalog;
+  /** The news of every milestone: read once per check. */
+  catalog: () => NewsCatalog | Promise<NewsCatalog>;
   browserName: 'chrome' | 'firefox';
 }
 
@@ -31,9 +33,24 @@ export const NEWS_DEPS: NewsDeps = {
   get version() {
     return browser.runtime.getManifest().version;
   },
-  catalog: () => t.news.milestones,
+  catalog: () => newsCatalog(devNewsSamplesSetting),
   browserName: isFirefox ? 'firefox' : 'chrome',
 };
+
+/**
+ * The news of the interface, with the developer menu's sample milestones while its "Include
+ * sample news" is on (decision 0021): for the line and the help's list on this device.
+ */
+export async function newsCatalog(samples: Pick<StoredValue<boolean>, 'getValue'>) {
+  let on: unknown = false;
+  try {
+    // Stored by the settings page: `withSamples` takes only true.
+    on = await samples.getValue();
+  } catch {
+    // ignore: unknown: the real news only; the samples are for testing.
+  }
+  return withSamples(t.news.milestones, t.devMenu.sampleNews, on);
+}
 
 /** The news the line shows: the version updated from, and each milestone since, newest first. */
 export interface NewsShown {
@@ -62,7 +79,9 @@ export async function readNews(deps: NewsDeps): Promise<NewsShown | undefined> {
     range?.until !== undefined && !rangeFits(deps.version, range.until)
       ? range.until
       : deps.version;
-  const milestones = range ? newsSince(range.from, until, deps.catalog(), deps.browserName) : [];
+  const milestones = range
+    ? newsSince(range.from, until, await deps.catalog(), deps.browserName)
+    : [];
   if (milestones.length > 0 && typeof from === 'string') return { from, milestones };
   await markShown(deps, from);
   return undefined;

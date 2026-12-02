@@ -6,8 +6,10 @@
   import { composing } from '@/lib/ui/composing';
   import { LAB_IDS } from '@/lib/labs';
   import { isFirefox } from '@/lib/platform';
-  import { allNews } from '@/lib/news';
+  import { allNews, type NewsCatalog } from '@/lib/news';
+  import { devNewsSamplesSetting } from '@/lib/settings';
   import Icon from './Icon.svelte';
+  import { newsCatalog } from './news-notice';
   import NewsList from './NewsList.svelte';
 
   /** Where bugs and wishes go: the project's issues, public. */
@@ -34,7 +36,12 @@
 
   /** "Show what is new": every milestone's news, for this browser, newest first. */
   let newsOpen = $state(false);
-  const everyNews = $derived(allNews(t.news.milestones, isFirefox ? 'firefox' : 'chrome'));
+  /** Read again each time it opens: the developer menu's samples may have been switched. */
+  let catalog = $state<NewsCatalog>(t.news.milestones);
+  $effect(() => {
+    if (newsOpen) void newsCatalog(devNewsSamplesSetting).then((read) => (catalog = read));
+  });
+  const everyNews = $derived(allNews(catalog, isFirefox ? 'firefox' : 'chrome'));
 
   /** The parts it shows: no Labs while there is no experiment. */
   const shown = shownHelpParts(LAB_IDS.length);

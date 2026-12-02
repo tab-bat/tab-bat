@@ -19,9 +19,11 @@ import {
   rangePending,
   rememberUpdate,
   versionParts,
+  withSamples,
   type NewsCatalog,
   type NewsEntry,
 } from './news';
+import devMenuMessages from './i18n/messages/devMenu';
 import type { StoredValue } from './settings';
 
 const entry = (title: string, only?: NewsEntry['only']): NewsEntry => ({
@@ -206,6 +208,54 @@ describe('all the news, for the help', () => {
   it('nothing for a catalog without news, or with names that are not milestones', () => {
     expect(allNews({}, 'chrome')).toEqual([]);
     expect(allNews({ '1.1': NOTHING_TO_SHOW, soon: [entry('x')] }, 'chrome')).toEqual([]);
+  });
+});
+
+describe('the sample news of the developer menu', () => {
+  const SAMPLES: NewsCatalog = {
+    '0.98': [entry('Sample: one'), entry('Sample: two')],
+    '0.99': [entry('Sample: three')],
+    '1.1': [entry('Sample: not taken')],
+  };
+
+  it('only while switched on: two more milestones, a range over several of them', () => {
+    expect(withSamples(CATALOG, SAMPLES, false)).toBe(CATALOG);
+    const both = withSamples(CATALOG, SAMPLES, true);
+    expect(Object.keys(both).sort()).toEqual(['0.98', '0.99', '1.1', '1.2', '1.3', '2.0']);
+    // From 0.98 to 1.1: two milestones in the line.
+    expect(newsSince('0.98', '1.1.0', both, 'chrome').map(({ milestone }) => milestone)).toEqual([
+      '1.1',
+      '0.99',
+    ]);
+    expect(rangeChoices(both)).toEqual(['0.97', '0.98', '0.99', '1.0', '1.1', '1.2', '1.3', '2.0']);
+  });
+
+  it('a real milestone keeps its own news', () => {
+    expect(withSamples(CATALOG, SAMPLES, true)['1.1']).toBe(CATALOG['1.1']);
+  });
+
+  it('anything stored but true is off', () => {
+    for (const stored of [undefined, null, 'true', 1, {}, [true]]) {
+      expect(withSamples(CATALOG, SAMPLES, stored), JSON.stringify(stored)).toBe(CATALOG);
+    }
+  });
+
+  it('are made up, titled as samples, the same in every language, and not real milestones', () => {
+    const catalogs = LOCALES.map((language) => textsIn(devMenuMessages, language).sampleNews);
+    const real = textsIn(newsMessages, 'en').milestones;
+    for (const catalog of catalogs) {
+      expect(Object.keys(catalog)).toEqual(['0.98', '0.99']);
+      for (const [milestone, news] of Object.entries(catalog)) {
+        expect(Object.hasOwn(real, milestone), milestone).toBe(false);
+        expect(news).not.toBe(NOTHING_TO_SHOW);
+        if (news === NOTHING_TO_SHOW) continue;
+        expect(news.length).toBeGreaterThanOrEqual(2);
+        for (const { title, help } of news) {
+          expect(title).toMatch(/^(Sample|Beispiel): /);
+          if (help) expect(HELP_PARTS).toContain(help);
+        }
+      }
+    }
   });
 });
 
