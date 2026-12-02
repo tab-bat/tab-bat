@@ -6,6 +6,7 @@ Lasting decisions about Tab-Bat, one file per topic. Each file states what holds
 
 - **One file per topic, stating the current state.** No history: what was replaced is removed, not kept beside the new rule.
 - **A new decision on an existing topic amends that file:** a dated paragraph (or bullets) in the right sub-heading that names the issue, for example "2026-12-03 (#140): …", and the content it supersedes removed in the same change.
+- **A decision goes in with the change that makes it true.** Until it is built, it is a comment on its issue ("Decided: …"); the commit or pull request that builds it moves it here, so that these files never describe code that does not exist yet. At once only what holds already: rules for how we work, facts about the current state, and rejections ("not this, because …").
 - **A new file only for a genuinely new topic**, with the next free number. Numbers are not reused.
 - **Record a decision only when there were real alternatives** and someone would later ask "why is it so?". Everything else is a code comment or a line in [FEATURES.md](../FEATURES.md); lists that grow with the code (node types, shortcuts, settings) belong in the code and in FEATURES.md, not here.
 - **Mention a decision by its file**: a link (`[0009](0009-sync-engine.md)`) in documents, "decision 0009" in code. `src/lib/docs-links.test.ts` fails on a mention of a number that has no file.
