@@ -61,6 +61,8 @@ export type MenuClient = Omit<
     | 'open'
     | 'openMany'
     | 'saveAndClose'
+    | 'closesOthers'
+    | 'closeOthers'
     | 'delete'
     | 'isOpen'
     | 'selectedFor'
@@ -115,6 +117,8 @@ function keysText() {
     copy: isMac ? '⌘C' : `${keys.ctrl}+C`,
     del: isMac ? '⌫' : keys.delete,
     delWithChildren: isMac ? '⇧⌫' : `${keys.shift}+${keys.delete}`,
+    // Not on a Mac, whose ⌫ deletes (see lib/shortcuts.ts).
+    closeOthers: isMac ? undefined : `${keys.shift}+${keys.backspace}`,
     note: 'N',
     separator: isMac ? '⇧N' : `${keys.shift}+N`,
     collapse: '←',
@@ -279,6 +283,13 @@ function selectionGroups(
   const allPrivate = each.every((n) => listOf(client.nodes, n.id) === PRIVATE_LIST);
   if (each.some((n) => closesKept(client.nodes, n.id))) {
     close.push({ label: text.closeManyKeepSaved, run: () => client.saveAndClose(ids) });
+  }
+  if (client.closesOthers(ids)) {
+    close.push({
+      label: text.closeOthersKept,
+      key: k.closeOthers,
+      run: () => client.closeOthers(ids),
+    });
   }
   close.push({
     label: allPrivate ? text.close : text.delete,
@@ -595,6 +606,13 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       label: text.closeKeepSaved,
       key: k.del,
       run: () => send({ type: 'save-close', nodeId }),
+    });
+  }
+  if (client.closesOthers([nodeId])) {
+    close.push({
+      label: text.closeOthersKept,
+      key: k.closeOthers,
+      run: () => client.closeOthers([nodeId]),
     });
   }
   close.push({

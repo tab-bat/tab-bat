@@ -355,6 +355,7 @@ const messages: Record<FromViewMessage['type'], Row> = {
   ping: { noNode: 'answered on arrival, before the queue; it names nothing' },
   activate: (w) => send(w, { type: 'activate', nodeId: w.one }),
   'save-close': (w) => send(w, { type: 'save-close', nodeId: w.one }),
+  'save-close-others': (w) => send(w, { type: 'save-close-others', nodeIds: [w.one] }),
   'save-close-all': (w) => send(w, { type: 'save-close-all' }),
   'save-close-quit': (w) => send(w, { type: 'save-close-quit' }),
   'open-all-tabs': (w) => send(w, { type: 'open-all-tabs', nodeId: w.window }),
@@ -565,6 +566,10 @@ const shortcuts: Record<string, Row> = {
     privateInFront(w);
     w.t.commit.enqueue(() => w.t.actions.saveCloseCurrent('tab'));
   },
+  'close the other tabs of the current window and keep them': async (w) => {
+    privateInFront(w);
+    w.t.commit.enqueue(() => w.t.actions.saveCloseOthersCurrent());
+  },
   'a new tab at the end of the current window': async (w) => {
     privateInFront(w);
     await w.t.actions.newTabAtEnd();
@@ -623,6 +628,17 @@ describe('every message from a view, on a private window', () => {
     await expectNoSink(w.t, w.secret, {
       ids: { ...w.ids, nodes: [...(w.ids.nodes ?? []), group] },
     });
+  });
+});
+
+describe('close the other tabs and keep them, in a private window', () => {
+  it('closes nothing there: there is nothing to keep', async () => {
+    const w = await privateWorld();
+    await send(w, { type: 'save-close-others', nodeIds: [w.one] });
+    await w.t.settle();
+    expect(w.t.browserModel.tab(TAB_ONE)).toBeDefined();
+    expect(w.t.browserModel.tab(TAB_TWO)).toBeDefined();
+    expect(w.t.state.sync.tree.get(w.two)).toMatchObject({ chromeTabId: TAB_TWO });
   });
 });
 

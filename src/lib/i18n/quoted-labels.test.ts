@@ -12,6 +12,7 @@ const QUOTES: [string, () => string, () => string][] = [
   ['the import help', () => t.help.importText, () => t.dialogs.import],
   ['the import help', () => t.help.importText, () => t.dialogs.linkOpenWindows],
   ['the bookmarks help', () => t.help.bookmarksText, () => t.dialogs.import],
+  ['the close-others help', () => t.help.closeOthersText, () => t.contextMenu.closeOthersKept],
   ['the close-all help', () => t.help.closeAllText, () => t.tree.closeAll],
   ['the close-all help', () => t.help.closeAllText, () => t.tree.closeAllQuit],
   ['the search help', () => t.help.searchWordsText, () => t.options.searchWords],

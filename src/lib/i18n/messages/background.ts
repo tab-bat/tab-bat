@@ -25,6 +25,8 @@ export default defineMessages({
       'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
     closed: (title: string) => `“${title}” closed`,
+    othersClosed: (count: number) =>
+      count === 1 ? '1 other tab closed' : `${count} other tabs closed`,
     allWindowsClosed: 'All windows closed',
     sidePanelUnavailable:
       'This browser has no side panel for extensions. Tab-Bat shows all windows here in its own window instead.',
@@ -230,6 +232,8 @@ export default defineMessages({
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
     closed: (title: string) => `„${title}“ geschlossen`,
+    othersClosed: (count: number) =>
+      count === 1 ? '1 anderer Tab geschlossen' : `${count} andere Tabs geschlossen`,
     allWindowsClosed: 'Alle Fenster geschlossen',
     sidePanelUnavailable:
       'Dieser Browser hat keine Seitenleiste für Erweiterungen. Tab-Bat zeigt alle Fenster stattdessen hier in seinem eigenen Fenster.',

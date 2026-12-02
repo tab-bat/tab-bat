@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TestTree } from '@/lib/tree/test-tree';
+import { othersClosedKept } from '@/lib/tree/tree-actions';
+import { PRIVATE_LIST } from '@/lib/tree/types';
 import type { FromViewMessage } from '@/lib/messages';
 import type { NodeId } from '@/lib/tree/types';
 import { handleTreeKey, ownsKey, ownsPaste, routeKey } from './keyboard';
@@ -9,7 +11,7 @@ import type { TreeClient } from './tree-client.svelte';
  * w1 (saved): a, b (c below b)
  * w2 (open): d (open)
  */
-function sample() {
+function sample(more?: (tree: TestTree) => void) {
   const tree = new TestTree();
   tree.window('w1');
   tree.tab('a', 'w1');
@@ -17,12 +19,17 @@ function sample() {
   tree.tab('c', 'b');
   tree.window('w2', { chromeWindowId: 1 });
   tree.tab('d', 'w2', { chromeTabId: 1 });
+  more?.(tree);
   return tree.nodes;
 }
 
 /** A tree view that records what the keys ask of it. */
-function stubClient({ focus, selected = [] }: { focus?: NodeId; selected?: NodeId[] } = {}) {
-  const nodes = sample();
+function stubClient({
+  focus,
+  selected = [],
+  more,
+}: { focus?: NodeId; selected?: NodeId[]; more?: (tree: TestTree) => void } = {}) {
+  const nodes = sample(more);
   const calls: unknown[][] = [];
   const sent: FromViewMessage[] = [];
   const record =
@@ -60,6 +67,8 @@ function stubClient({ focus, selected = [] }: { focus?: NodeId; selected?: NodeI
     // The keys that destroy: what they ask for is recorded, nothing is done.
     saveAndClose: record('saveAndClose'),
     closeOrDelete: record('closeOrDelete'),
+    closeOthers: record('closeOthers'),
+    closesOthers: (ids: NodeId[]) => othersClosedKept(nodes, ids).close.length > 0,
     delete: record('delete'),
     clearSelection: () => selection.clear(),
     isOpen: (node: { type: string; chromeTabId?: unknown; chromeWindowId?: unknown }) =>
@@ -180,6 +189,32 @@ describe('the keys that close and delete (not on a Mac)', () => {
     // Also with Shift: Backspace is never the key that deletes.
     expect(handle(saved, press('Backspace', { shiftKey: true }))).toBe(false);
     expect(saved.calls).toEqual([]);
+  });
+
+  it('Shift+Backspace closes the other tabs of the window and keeps them', () => {
+    const more = (tree: TestTree) => tree.tab('e', 'w2', { chromeTabId: 2 });
+    const stub = stubClient({ focus: 'd', more });
+    expect(handle(stub, press('Backspace', { shiftKey: true }))).toBe(true);
+    expect(stub.calls).toEqual([['closeOthers', ['d']]]);
+    // The selection stays open together.
+    const both = stubClient({ focus: 'd', selected: ['d', 'e'], more });
+    expect(handle(both, press('Backspace', { shiftKey: true }))).toBe(false);
+    expect(both.calls).toEqual([]);
+  });
+
+  it('Shift+Backspace with no other tab, or in the private windows: nothing', () => {
+    const alone = stubClient({ focus: 'd' });
+    expect(handle(alone, press('Backspace', { shiftKey: true }))).toBe(false);
+    const secret = stubClient({
+      focus: 'd',
+      more: (tree) => {
+        const window = tree.nodes.get('w2')!;
+        tree.nodes.set('w2', { ...window, listId: PRIVATE_LIST } as typeof window);
+        tree.tab('e', 'w2', { chromeTabId: 2 });
+      },
+    });
+    expect(handle(secret, press('Backspace', { shiftKey: true }))).toBe(false);
+    expect([...alone.calls, ...secret.calls]).toEqual([]);
   });
 
   it('Delete takes each selected entry and keeps what is below it', () => {

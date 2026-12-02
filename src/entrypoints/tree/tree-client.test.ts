@@ -217,6 +217,19 @@ describe('TreeClient', () => {
     expect([...client.selection]).toEqual(['a']);
   });
 
+  it('closes the other tabs and keeps them only when there are any', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.sent.length = 0;
+    expect(client.closesOthers(['a', 'b'])).toBe(false);
+    client.closeOthers(['a', 'b']);
+    expect(background.sent).toEqual([]);
+    expect(client.closesOthers(['a'])).toBe(true);
+    client.closeOthers(['a']);
+    expect(background.sent).toEqual([{ type: 'save-close-others', nodeIds: ['a'] }]);
+  });
+
   it('sends what the view asks for through the port', () => {
     const { client, background } = connectedView();
     client.showActive();

@@ -433,6 +433,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     else if (command === COMMANDS.saveCloseWindow) {
       enqueue(() => actions.saveCloseCurrent('window'));
     } else if (command === COMMANDS.saveCloseTab) enqueue(() => actions.saveCloseCurrent('tab'));
+    else if (command === COMMANDS.saveCloseOthers) enqueue(() => actions.saveCloseOthersCurrent());
     else if (command === COMMANDS.closePrivate) void privateWindows.closePrivate();
     else if (command === COMMANDS.adoptPrivate) {
       enqueue(() => privateWindows.adoptPrivate(privateWindows.privateWindowsNow()));

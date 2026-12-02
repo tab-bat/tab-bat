@@ -8,6 +8,7 @@
   "saveCloseAllCommand": { "message": "Close all windows and keep them" },
   "saveCloseWindowCommand": { "message": "Close window and keep it" },
   "saveCloseTabCommand": { "message": "Close tab and keep it" },
+  "saveCloseOthersCommand": { "message": "Close the other tabs and keep them" },
   "closePrivateCommand": { "message": "Close private windows" },
   "adoptPrivateCommand": { "message": "Keep private windows in a list" },
   "newTabOtherCommand": { "message": "New tab, alternative behavior" },

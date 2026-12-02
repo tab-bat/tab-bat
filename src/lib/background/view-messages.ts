@@ -63,6 +63,7 @@ export function createViewMessages(
     openTabIdsOf,
     openNextFirst,
     saveAndClose,
+    saveCloseOthers,
     saveCloseQuit,
     saveAndCloseAll,
     openAllTabs,
@@ -128,6 +129,7 @@ export function createViewMessages(
       await saveAndClose(message.nodeId);
       return { label: t.background.closed(title), reopen: [message.nodeId] };
     },
+    'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
       label: t.background.allWindowsClosed,
       reopen: await saveAndCloseAll(),

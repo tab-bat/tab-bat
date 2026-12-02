@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Close the other tabs and keep them" in the context menu of a tab (Shift+Backspace in the tree, not on a Mac; a browser shortcut can be set): every other open tab of the window closes and stays saved in its place, pinned ones and those in tab groups too, while the selected tabs stay open. One undo opens them all again. Not offered in private windows.
 - The Tab-Bat server 1.0.1: an internal error is written to the server's log in full, also for an address with a letter such as "é" in it; before, the error could be missing from the line.
 
 ## 1.0.0 – 2026-11-30

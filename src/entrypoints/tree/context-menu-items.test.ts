@@ -4,7 +4,7 @@ import { tabsOf } from '@/lib/tree/labels';
 import { listOf } from '@/lib/tree/lists';
 import { sectionMembers } from '@/lib/tree/sections';
 import { TestTree } from '@/lib/tree/test-tree';
-import { countsAsOpen, worksThrough } from '@/lib/tree/tree-actions';
+import { countsAsOpen, othersClosedKept, worksThrough } from '@/lib/tree/tree-actions';
 import { PRIVATE_LIST, type NodeId, type TreeNode } from '@/lib/tree/types';
 import { menuFor, type Choosing, type MenuClient, type MenuOptions } from './context-menu-items';
 import { listId } from '../../lib/tree/test-tree';
@@ -26,6 +26,7 @@ function stubClient(nodes: Map<NodeId, TreeNode>, selected: NodeId[] = []): Menu
     worksThrough: (id) => worksThrough(nodes, id),
     groupOf: () => undefined,
     tabsIn: (ids) => ids.flatMap((id) => tabsOf(nodes, id)),
+    closesOthers: (ids) => othersClosedKept(nodes, ids).close.length > 0,
   };
   return new Proxy(queries, {
     get: (target, key: string) => (key in target ? target[key as never] : () => undefined),
@@ -86,6 +87,47 @@ describe('menuFor', () => {
     const close = menuFor(stubClient(tree.nodes), { nodeId: 'a' }, options()).at(-1)!;
     expect(close.map((item) => item.label)).toEqual([text.closeKeepSaved, text.closeAndDelete]);
     expect(close[1]!.danger).toBe(true);
+  });
+
+  it('a tab with other open tabs in its window closes them and keeps them', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w', { chromeTabId: 2, pinned: true });
+    tree.tab('c', 'w');
+    const asked: NodeId[][] = [];
+    const client = stubClient(tree.nodes);
+    Object.assign(client, { closeOthers: (ids: NodeId[]) => asked.push(ids) });
+    const close = menuFor(client, { nodeId: 'a' }, options()).at(-1)!;
+    expect(close.map((item) => item.label)).toEqual([
+      text.closeKeepSaved,
+      text.closeOthersKept,
+      text.closeAndDelete,
+    ]);
+    close[1]!.run();
+    const selected = stubClient(tree.nodes, ['a', 'c']);
+    Object.assign(selected, { closeOthers: (ids: NodeId[]) => asked.push(ids) });
+    menuFor(selected, { nodeId: 'a' }, options())
+      .flat()
+      .find((item) => item.label === text.closeOthersKept)!
+      .run();
+    expect(asked).toEqual([['a'], ['a', 'c']]);
+    // Selected together: both stay open, nothing else is open, so it is not offered.
+    expect(labels(stubClient(tree.nodes, ['a', 'b']), 'a')).not.toContain(text.closeOthersKept);
+    // Selected with a saved tab: the open one stays, the other open one closes.
+    expect(labels(stubClient(tree.nodes, ['a', 'c']), 'a')).toContain(text.closeOthersKept);
+    // The window and the saved tab: not offered.
+    expect(labels(stubClient(tree.nodes), 'w')).not.toContain(text.closeOthersKept);
+    expect(labels(stubClient(tree.nodes), 'c')).not.toContain(text.closeOthersKept);
+  });
+
+  it('a private tab is not offered closing the others: there is nothing to keep', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, listId: PRIVATE_LIST });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w', { chromeTabId: 2 });
+    expect(labels(stubClient(tree.nodes), 'a')).not.toContain(text.closeOthersKept);
+    expect(labels(stubClient(tree.nodes, ['a', 'b']), 'a')).not.toContain(text.closeOthersKept);
   });
 
   it('a saved tab opens and is deleted', () => {

@@ -80,6 +80,7 @@ import {
   movingIds,
   openManyMessages,
   openMessages,
+  othersClosedKept,
   saveAndCloseMessages,
   savedTabCount,
   worksThrough,
@@ -889,6 +890,19 @@ export class TreeClient {
   saveAndClose(ids: NodeId[]): void {
     const messages = saveAndCloseMessages(this.nodes, ids);
     this.sendBatch(t.tree.undoClosed(messages.length), messages);
+  }
+
+  /** Whether "close the other tabs and keep them" would close anything for these nodes. */
+  closesOthers(ids: readonly NodeId[]): boolean {
+    return othersClosedKept(this.nodes, ids).close.length > 0;
+  }
+
+  /**
+   * Keeps the open tabs among the nodes open and closes the other tabs of their windows,
+   * which stay saved; the background decides which on the tree as it is then.
+   */
+  closeOthers(ids: NodeId[]): void {
+    if (this.closesOthers(ids)) this.send({ type: 'save-close-others', nodeIds: ids });
   }
 
   delete(ids: NodeId[], { withChildren = false, skipNext = false } = {}): void {

@@ -54,6 +54,8 @@ export default defineMessages({
       ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab; a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too: they become tabs at the mark, open in a window that is open, otherwise saved for later.',
     ] as HelpPart[],
     closeText: ' closes it in the browser; the entry stays saved.',
+    closeOthersText:
+      '“Close the other tabs and keep them” (right-click a tab) closes every other open tab of its window, pinned ones and those in tab groups too; the selected tabs stay open. Each closed tab stays saved where it was: a pinned one is pinned again when you open it, and undo opens them all again.',
     delete: 'Delete',
     deleteText: [
       ' deletes it from the list; open entries are closed in the browser as well. Child tabs move up; with ',
@@ -334,6 +336,8 @@ export default defineMessages({
       ': Tabs und Fenster umsortieren. Ein Tab auf die Mitte eines Tabs wird zum Unter-Tab, ein Fenster auf die Mitte eines Fensters führt beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm lassen sich hineinziehen: Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
     ],
     closeText: ' schließt im Browser, der Eintrag bleibt gespeichert.',
+    closeOthersText:
+      '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tab-Gruppen; die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert: Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
     delete: 'Löschen',
     deleteText: [
       ' löscht aus der Liste, offene Einträge werden dabei auch im Browser geschlossen. Unter-Tabs rücken hoch, mit ',

@@ -122,6 +122,7 @@
     <li>
       <span class="icon" title={t.common.close}><Icon name="close" /></span>{t.help.closeText}
     </li>
+    <li>{t.help.closeOthersText}</li>
     <li>
       <span class="icon" title={t.help.delete}><Icon name="delete" /></span>{@render rich(
         t.help.deleteText,
