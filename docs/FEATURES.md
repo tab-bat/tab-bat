@@ -514,6 +514,8 @@ At the moment there is none. "Virtual tree" proved itself and is now how the tre
 
 ⋯ → "Save diagnostic log …" saves the latest 500 events (browser events, actions, sync rounds, matching at startup) for a bug report. It contains identifiers, positions, counts and flags only: no page titles, addresses (not even in a hashed form; tabs showing the same page share a number in the file), notes or names, and nothing from private windows or private lists.
 
+Bugs and wishes go to the [issues on GitHub](https://github.com/tab-bat/tab-bat/issues); the help's part "Reporting bugs" links there.
+
 ### Permissions
 
 Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons and side panel; in Firefox menus (the tab strip's "New tab below").

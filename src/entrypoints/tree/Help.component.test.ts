@@ -42,6 +42,21 @@ describe('the help', () => {
   });
 });
 
+describe('reporting bugs', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.spyOn(fakeBrowser.commands, 'getAll').mockResolvedValue([] as never);
+  });
+
+  it('links to the issues on GitHub, in a new tab', () => {
+    render(Help, { client: { clickMode: 'double' } as TreeClient });
+    const link = screen.getByRole('link', { name: t.help.bugsLink, hidden: true });
+    expect(link.getAttribute('href')).toBe('https://github.com/tab-bat/tab-bat/issues');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+  });
+});
+
 describe('the search in the help', () => {
   beforeEach(() => {
     fakeBrowser.reset();
@@ -152,11 +167,14 @@ describe('the search in the help', () => {
     expect(container.querySelectorAll('[data-help-current]')).toHaveLength(1);
   });
 
-  it('no match: says so and shows no part', async () => {
+  it('no match: says so and hides nothing, so that the help stays to read', async () => {
     const { field, container } = await openHelp();
+    const all = shownParts(container);
+    expect(all.length).toBeGreaterThan(5);
     await type(field, 'zzzqqq');
     expect(status()).toBe(t.help.noMatches);
-    expect(shownParts(container)).toEqual([]);
+    expect(shownParts(container)).toEqual(all);
+    expect(container.querySelectorAll('[data-help-match]')).toHaveLength(0);
     await fireEvent.keyDown(field, { key: 'Enter' });
     expect(status()).toBe(t.help.noMatches);
     expect(

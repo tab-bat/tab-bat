@@ -311,6 +311,9 @@ export default defineMessages({
     bugsHeading: 'Reporting bugs',
     bugsText:
       'If Tab-Bat behaves oddly, “Save diagnostic log …” in the ⋯ menu helps. The file contains the latest events with identifiers, but no page titles or addresses.',
+    bugsReport:
+      'Found a bug, or missing something? Tell us on GitHub, with the diagnostic log if it helps:',
+    bugsLink: 'Tab-Bat’s issues on GitHub',
 
     labsHeading: 'Labs',
     labsText:
@@ -618,6 +621,9 @@ export default defineMessages({
     bugsHeading: 'Fehler melden',
     bugsText:
       'Verhält sich Tab-Bat seltsam, hilft „Diagnose-Protokoll speichern …“ im Menü ⋯. Die Datei enthält die letzten Ereignisse mit Kennungen, aber keine Seitentitel oder Adressen.',
+    bugsReport:
+      'Einen Fehler gefunden oder fehlt dir etwas? Schreib es uns auf GitHub, wenn es hilft mit dem Diagnose-Protokoll:',
+    bugsLink: 'Die Issues von Tab-Bat auf GitHub',
 
     labsHeading: 'Labor',
     labsText:

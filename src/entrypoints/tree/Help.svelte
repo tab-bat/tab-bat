@@ -7,6 +7,9 @@
   import { LAB_IDS } from '@/lib/labs';
   import { isFirefox } from '@/lib/platform';
   import Icon from './Icon.svelte';
+
+  /** Where bugs and wishes go: the project's issues, public. */
+  const ISSUES_URL = 'https://github.com/tab-bat/tab-bat/issues';
   import Shortcuts from './Shortcuts.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
@@ -43,7 +46,9 @@
   let matchElements: HTMLElement[] = [];
 
   const searching = $derived(found.terms.length > 0);
-  const partShown = (part: HelpPart) => !searching || found.parts.includes(part);
+  // Nothing found hides nothing: the status says so, and the help stays to read.
+  const partShown = (part: HelpPart) =>
+    !searching || found.matches.length === 0 || found.parts.includes(part);
   const status = $derived(
     !searching
       ? ''
@@ -432,6 +437,10 @@
   <section data-part="bugs" hidden={!partShown('bugs')}>
     <h3 id="help-bugs">{t.help.bugsHeading}</h3>
     <p>{t.help.bugsText}</p>
+    <p>
+      {t.help.bugsReport}
+      <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer">{t.help.bugsLink}</a>
+    </p>
   </section>
 
   {#if shown.includes('labs')}
