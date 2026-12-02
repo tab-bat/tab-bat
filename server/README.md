@@ -26,7 +26,7 @@ Private lists protect reading, not deleting. Therefore:
 
 The image is published on the GitHub Container Registry as `ghcr.io/tab-bat/tab-bat-server`,
 for `linux/amd64` and `linux/arm64` (NAS, Raspberry Pi). Tags: the server's version
-(`0.48.23`), its minor version (`0.48`) and `latest`. The server's version is the version of
+(`1.0.0`), its minor version (`1.0`) and `latest`. The server's version is the version of
 the Tab-Bat release that last changed it, so it can lag behind the extension's: a newer
 extension works with it as long as it does not say the server is too old.
 
@@ -58,7 +58,7 @@ volumes:
   host works too (`./data:/data`); it must be writable for user id 1000 (the image runs as
   user `node`) and lie on a local disk, not on a network share (SQLite can damage its file
   there).
-- A fixed version (`:0.48.23`) instead of `latest` updates only when you change it.
+- A fixed version (`:1.0.0`) instead of `latest` updates only when you change it.
 - Each image carries a signed record of how GitHub built it from this repository:
   `gh attestation verify oci://ghcr.io/tab-bat/tab-bat-server:latest --repo tab-bat/tab-bat`.
 

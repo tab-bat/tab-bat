@@ -20,7 +20,7 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 ### The published image (2026-12-02, #132)
 
 - The image is published on the GitHub Container Registry, `ghcr.io/tab-bat/tab-bat-server`, for `linux/amd64` and `linux/arm64`: free for a public repository, next to the code, no account of its own. The Dockerfile stays for those who build it themselves.
-- The server's version is the version of the Tab-Bat release that last changed it (gaps are fine: 1.0.0, 1.0.4, 1.3.0); a release raises it only when the server changed. Compatibility is the protocol's business, not the version's.
+- The server's version is the version of the Tab-Bat release that last changed it (gaps are fine: 1.0.0, 1.0.4, 1.3.0); a release raises it only when the server changed. The first published version is 1.0.0, like the extension's first store version, though the server did not change since 0.48.23: a 0.x image would look like a test version. Compatibility is the protocol's business, not the version's.
 - A release tag builds the image when its server version is not published yet, and pushes it with the version, the minor version and `latest`. A version is never pushed twice, and `latest` never goes back to an older version.
 - Each image is signed with a GitHub artifact attestation (its build provenance): no keys to keep.
 - The base image is pinned by digest; Dependabot proposes new ones.

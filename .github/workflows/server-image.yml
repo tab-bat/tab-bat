@@ -3,7 +3,8 @@
 # server/package.json, which a release raises only when the server changed: a release that left
 # the server alone finds that version published already and pushes nothing. A version is never
 # pushed twice. By hand (Actions → Server image → Run workflow) for a release tag that exists,
-# for example to publish the image of an earlier release.
+# for example to publish the image of an earlier release, or for main when the server's
+# version there is meant to be published before the next release (the first image, 1.0.0).
 name: Server image
 
 on:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build from, for example v1.0.0'
+        description: 'Release tag to build from (v1.0.0), or main'
         required: true
 
 permissions:
@@ -48,7 +49,7 @@ jobs:
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          case "$TAG" in v[0-9]*) ;; *) echo "::error::Not a release tag: $TAG"; exit 1 ;; esac
+          case "$TAG" in v[0-9]* | main) ;; *) echo "::error::Not a release tag or main: $TAG"; exit 1 ;; esac
           version=$(node -p "require('./server/package.json').version")
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::server/package.json has no plain version: $version"; exit 1
