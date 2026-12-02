@@ -328,8 +328,25 @@
     margin: 0;
   }
 
+  dt {
+    grid-column: 1;
+  }
+
+  /* Always in the second column, also where a term has more than one explanation (clean-up). */
   dd {
+    grid-column: 2;
     margin: 0;
+  }
+
+  /* Narrow (the side panel): each explanation below its term, not a sliver beside it. */
+  @media (max-width: 30rem) {
+    dl {
+      display: block;
+    }
+
+    dd {
+      margin: 0.2rem 0 0.6rem 0.8rem;
+    }
   }
 
   .sample {
