@@ -243,7 +243,8 @@ export function createTabBatServer(
         return send(response, error.status, { error: error.message, ...error.extra });
       }
       // The caller learns nothing of the inside; whoever runs the server finds it in the log.
-      console.error(`${request.method} ${pathOnly(request.url)}:`, error);
+      // A fixed format: the path comes from outside, and `%c` or `%d` in it would take the error.
+      console.error('%s %s:', request.method, pathOnly(request.url), error);
       send(response, 500, { error: 'server' });
     });
   });
