@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
+import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
@@ -598,5 +599,45 @@ describe('TreeClient', () => {
       removeOther();
       removeOwner();
     }
+  });
+});
+
+describe('saving the diagnostic log', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollTo: () => undefined });
+    vi.stubGlobal('CSS', { escape: (text: string) => text });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('offers the file under its name, as the developer menu does', () => {
+    const link = { href: '', download: '', click: vi.fn() };
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => link,
+    });
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    const { client, background } = connectedView();
+    const createdAt = Date.UTC(2026, 11, 2, 15, 30);
+    background.receive({
+      type: 'diagnostics',
+      data: {
+        format: 'tab-bat-diagnostics',
+        createdAt,
+        version: '1.1.0',
+        userAgent: 'test',
+        entries: [],
+        tree: [],
+      },
+    });
+    expect(link.download).toBe(diagnosticsFileName(createdAt));
+    expect(link.download).toBe('tab-bat-diagnose-202612021530.json');
+    expect(link.click).toHaveBeenCalled();
+    expect(client.notice).toBe(t.tree.diagnosticsSaved);
   });
 });

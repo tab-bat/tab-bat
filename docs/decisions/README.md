@@ -47,6 +47,7 @@ Lasting decisions about Tab-Bat, one file per topic. Each file states what holds
 - [0016. Interface and texts](0016-interface.md): tree window and side panel, interaction defaults, translation and glossary.
 - [0014. Diagnostic log and search](0014-diagnostics-search.md): the two features that read what is open.
 - [0020. What is new](0020-news.md): a line once after an update to a new milestone, its texts per milestone, kept with each change.
+- [0021. The developer menu](0021-dev-menu.md): a hidden page of the settings for testing, opened by clicking the version; hidden is not protection.
 
 ### Browsers, permissions, privacy
 

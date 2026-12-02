@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import * as backupCheck from './backup-check';
+import * as devMenu from './dev-menu';
 import * as fieldChecks from './tree/field-checks';
 import * as guards from './guards';
 import * as eventLog from './lists/event-log';
@@ -296,6 +297,13 @@ const ROWS: Record<string, Record<string, Row>> = {
       allowed: (error) => error instanceof Error && error.message === 'not-a-list-id',
     },
   },
+  devMenu: {
+    isDevMenuMessage: {
+      sample: { type: 'dev-big-tree', size: 'small' },
+      fields: { type: [], size: [] },
+      takes: guard(devMenu.isDevMenuMessage),
+    },
+  },
   locationBackups: {
     isBackupFileName: {
       sample: '2026-12-01T10-20-30-123Z.json',
@@ -349,6 +357,13 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     postParts: 'cuts packs written here into parts; reads nothing from outside',
     PackTaken: 'an error a place gives for a number taken; reads nothing from outside',
   },
+  devMenu: {
+    versionClick: 'counts clicks on the version on this page',
+    devMenuShown: 'takes only true as stored (dev-menu.test.ts)',
+    countsPerList: 'counts the tree of this device',
+    placeRows: 'reads the sync status this device wrote',
+    bigTreeBackup: 'makes a backup here',
+  },
   locationBackups: {
     listLocationBackups:
       'reads listings: names checked by isDeviceId and backupFileTime (location-backups.test.ts)',
@@ -366,6 +381,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   format,
   eventLog,
   locationBackups,
+  devMenu,
 };
 
 /** The hostile value put in last, to recognise it in what a guard gives back. */

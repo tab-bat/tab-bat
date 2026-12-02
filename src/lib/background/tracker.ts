@@ -11,6 +11,7 @@ import {
 import { t } from '../i18n';
 import {
   TREE_VIEW_PORT,
+  type DevMenuMessage,
   type FromViewMessage,
   type SettingsSyncMessage,
   type ToViewMessage,
@@ -31,6 +32,7 @@ import {
   backupsKeptSetting,
   defaultListSetting,
   defaultPrivateListSetting,
+  devTestListSetting,
   downloadBackupErrorSetting,
   downloadBackupKeepSetting,
   downloadBackupLastSetting,
@@ -108,6 +110,8 @@ import {
   upgradeCopiesOf,
 } from './update-backup';
 import { createViewMessages } from './view-messages';
+import { createDevMenu } from './dev-menu';
+import { isDevMenuMessage } from '../dev-menu';
 import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
 import { appVersion } from '../version';
 
@@ -883,9 +887,30 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }),
   );
 
+  // The hidden developer menu on the settings page (decision 0021).
+  const devMenu = createDevMenu({
+    inQueue: (step) => commit.inQueueAsync(step),
+    backup: () => commit.inQueueAsync(() => commit.backup()),
+    updateBackup: backupBeforeUpdate(commit),
+    backupCount: async () => (await state.store.listBackups()).length,
+    version: browser.runtime.getManifest().version,
+    nodes: () => listsCtl.nodesWithParked(),
+    lists: () => listsCtl.lists,
+    partSizes: () => state.store.partSizes(),
+    diagnosticsFile: () => diagnosticsFile(),
+    failOnce: (place) => state.syncEngine?.failOnce(place),
+    createList: (id, name) =>
+      listsCtl.applyEdit({ kind: 'create', id, name, archiveSize: DEFAULT_ARCHIVE_SIZE }),
+    addInto: (data, id) => actions.addFromBackup(() => data, id),
+    deleteList: (id) => listsCtl.deleteList(id),
+    testList: devTestListSetting,
+    log,
+    now: Date.now,
+  });
+
   // The settings page asks for a sync round right now, and manages the other
   // computers in the target: it gets an answer to each request.
-  const settingsRequest = (message: SettingsSyncMessage) => {
+  const settingsRequest = (message: SettingsSyncMessage | DevMenuMessage) => {
     // Needs the tree only, not the sync: after the start, in the queue.
     if (message?.type === 'export-all') {
       return answer(() => commit.inQueueAsync(() => sealedBackup()));
@@ -925,6 +950,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     if (!state.syncEngine) return;
     const engine = state.syncEngine;
+    // Checked: the settings page is outside the background.
+    if (isDevMenuMessage(message)) return devMenu(message);
     if (isListsMessage(message)) return listsCtl.handleMessage(message);
     switch (message?.type) {
       case 'devices':

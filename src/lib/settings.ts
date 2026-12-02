@@ -600,6 +600,20 @@ export const newsPendingSetting = storage.defineItem<string | null>('local:newsP
 });
 
 /**
+ * The hidden developer menu (decision 0021): opened on this device by clicking the version
+ * on the settings page, until it is switched off in the menu itself. Not portable.
+ */
+export const devMenuSetting = storage.defineItem<boolean>('local:devMenu', { fallback: false });
+
+/**
+ * The test list the developer menu filled with many windows and tabs, to take it away again;
+ * null when there is none. Stored only after the list is filled (the work first).
+ */
+export const devTestListSetting = storage.defineItem<string | null>('local:devTestList', {
+  fallback: null,
+});
+
+/**
  * Firefox: the offer to open saved tabs in their container was answered (switched on there, or
  * closed), or the switch in the settings was used. It is not made again on this device.
  */

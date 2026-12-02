@@ -26,6 +26,12 @@ export interface DiagnosticsFile {
   tree: Record<string, unknown>[];
 }
 
+/** The name the diagnostic log is saved under: `tab-bat-diagnose-202612021530.json` (UTC). */
+export function diagnosticsFileName(createdAt: number): string {
+  const stamp = new Date(createdAt).toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  return `tab-bat-diagnose-${stamp}.json`;
+}
+
 /**
  * The latest events and actions of the background script, for bug reports about things that
  * are hard to reproduce. Holds ids, never titles, addresses or anything derived from them.

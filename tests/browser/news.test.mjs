@@ -60,6 +60,39 @@ test('a fresh install shows no news', { timeout: 60000 }, async () => {
   await page.close();
 });
 
+test(
+  'the help lists every milestone’s news at any time, and shows no line',
+  { timeout: 60000 },
+  async () => {
+    const page = await treeView(fresh);
+    await page.click('.help-button');
+    await page.waitForSelector('dialog[open]');
+    const button = await page.waitForSelector('dialog button[aria-controls="help-news"]');
+    assert.equal(await button.evaluate((b) => b.textContent.trim()), 'Show what is new');
+    assert.equal(await button.evaluate((b) => b.getAttribute('aria-expanded')), 'false');
+    await button.click();
+    await page.waitForSelector('#help-news:not([hidden]) li');
+    assert.equal(await button.evaluate((b) => b.getAttribute('aria-expanded')), 'true');
+    const minor = version.split('.').slice(0, 2).join('.');
+    const headings = await page.$$eval('#help-news h4', (hs) =>
+      hs.map((h) => h.textContent.trim()),
+    );
+    assert.equal(headings[0], `Version ${minor}`);
+    // Chrome: the news only Firefox has are not listed.
+    const titles = await page.$$eval('#help-news li b', (bs) => bs.map((b) => b.textContent));
+    assert.ok(!titles.includes('Tabs in containers marked:'), titles.join(', '));
+    // A link goes to its part of the help.
+    await page.click('#help-news .help-link');
+    // Only opened, not shown as after an update: no line, nothing stored.
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+    assert.equal(await lineText(page), '');
+    assert.equal((await fresh.storage('newsPendingSince')).newsPendingSince, undefined);
+    await page.close();
+    assert.deepEqual(fresh.errors, []);
+  },
+);
+
 test('after the update from 1.0.0: once, with "More" and ×', { timeout: 90000 }, async () => {
   assert.equal((await updated.storage('newsPendingSince')).newsPendingSince, undefined);
   // As in the everyday browser: the tree window opens by itself after the update, in English.

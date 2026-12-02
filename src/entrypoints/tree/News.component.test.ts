@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { t } from '@/lib/i18n';
-import { NOTHING_TO_SHOW, type NewsCatalog } from '@/lib/news';
+import { NOTHING_TO_SHOW, rangePending, type NewsCatalog } from '@/lib/news';
 import { newsPendingSetting } from '@/lib/settings';
 import News from './News.svelte';
 import { NEWS_DEPS, newsRange, newsTitles, readNews, type NewsDeps } from './news-notice';
@@ -127,6 +127,23 @@ describe('which news to show', () => {
       expect(await readNews(deps)).toBeUndefined();
       expect(pending.value).toBeNull();
     }
+  });
+
+  it('a range from the developer menu: the news up to where it ends, then forgotten', async () => {
+    const { deps, pending } = fakeDeps(rangePending('1.0', '1.1'), '1.3.0');
+    const shown = await readNews(deps);
+    expect(shown && newsRange(shown)).toEqual(['1.1', '1.1']);
+    expect(shown?.from).toBe('1.0>1.1');
+    show(deps);
+    await waitFor(() => expect(line().textContent).toContain('New in 1.1:'));
+    await waitFor(() => expect(pending.value).toBeNull());
+    // Up to the version running, when it ends later.
+    const later = fakeDeps(rangePending('1.0', '1.3'), '1.1.0');
+    expect((await readNews(later.deps))?.milestones.map((m) => m.milestone)).toEqual(['1.1']);
+    // A range with nothing in it is forgotten as a patch is.
+    const empty = fakeDeps(rangePending('1.1', '1.2'), '1.3.0');
+    expect(await readNews(empty.deps)).toBeUndefined();
+    expect(empty.pending.value).toBeNull();
   });
 
   it('a failed read: nothing now, and the version stays for the next view', async () => {

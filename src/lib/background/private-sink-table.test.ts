@@ -11,7 +11,9 @@
  * keyboard shortcuts and the tab menu. Not in them, after a look at each: the settings page's
  * requests (the lists requests that move or delete entries are in the private-list table, the
  * export is a sink checked by `expectNoSink`, the rest carry settings, files the user chose,
- * or device and list metadata), the alarms (they start a sync round, which runs inside every
+ * or device and list metadata), the developer menu's requests (its counts leave the private
+ * windows out, its diagnostic log is the help's, its test list is a normal list of its own;
+ * `dev-menu.test.ts`), the alarms (they start a sync round, which runs inside every
  * row's check) and the address bar (its hits leave out private lists; Enter opens through
  * rows that are there).
  */
