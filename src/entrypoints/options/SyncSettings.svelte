@@ -16,7 +16,14 @@
     type SyncTarget,
   } from '@/lib/settings';
   import { TabBatServer } from '@/lib/shared/server-client';
-  import { exportRaw, generateKey, toBase64, makeKeyCheck, type KeyCheck } from '@/lib/sync/format';
+  import {
+    codeFromBytes,
+    exportRaw,
+    generateKey,
+    toBase64,
+    makeKeyCheck,
+    type KeyCheck,
+  } from '@/lib/sync/format';
   import {
     clearSyncKey,
     loadKeyCheck,
@@ -135,8 +142,10 @@
   let code = $state('');
   let passphrase = $state('');
   let passphraseAgain = $state('');
-  /** A new recovery code, shown once to be copied. */
+  /** A key to copy: new, made for an empty place, or asked for with "Show key". */
   let newCode = $state<string | undefined>();
+  /** What the key is shown with. */
+  let newCodeText = $state('');
   let busy = $state(false);
   let message = $state<{ text: string; error?: boolean } | undefined>();
   /** Which box the message shows in: the place it is about, or the key (0.37.3). */
@@ -198,11 +207,18 @@
     } else if (result.status === 'needs-key') {
       if (result.error) message = { text: result.error, error: true };
       keyEntry = true;
+      // The place decides how its key is made: the field asks for that kind.
+      if (result.placeKind)
+        settings.encryption = result.placeKind === 'code' ? 'key' : 'passphrase';
       // Instead of typing the key: another computer can confirm this one.
       if (result.placeCheck) joinable = { store, target, checkText: result.placeCheck };
       return false;
     } else {
-      if (result.newCode) newCode = result.newCode;
+      if (result.newCode) {
+        newCode = result.newCode;
+        newCodeText = result.made ? t.options.placeEmptyMade : t.options.syncNewCode;
+      }
+      if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };
       await saveSyncKey(result.key);
       if (result.checkText) await saveKeyCheck(result.checkText);
       if (result.changed && result.checkText) {
@@ -237,7 +253,8 @@
     // round's result replaces the old message.
     syncNow();
     messagePlace = target;
-    if (!message?.error) message = { text: t.options.syncConnected };
+    // Kept: an error, or what was said about the key (made here for an empty place).
+    if (!message) message = { text: t.options.syncConnected };
     return true;
   }
 
@@ -262,8 +279,8 @@
   let joinTimer: ReturnType<typeof setInterval> | undefined;
 
   async function startJoin() {
-    messagePlace = 'key';
     if (!joinable) return;
+    messagePlace = joinable.target;
     const { store, target, checkText } = joinable;
     let current = await requestStorageJoin(store, folder(), {
       name: settings.machineName || defaultName,
@@ -425,6 +442,7 @@
       hasKey = true;
       storedKind = 'code';
       newCode = generated.code;
+      newCodeText = t.options.syncNewCode;
       settings.encryption = 'key';
       // A change of the settings makes the background write everything with the new key.
       await syncSetting.setValue({ ...$state.snapshot(settings), keyChangedAt: Date.now() });
@@ -434,9 +452,31 @@
     }
   }
 
+  /**
+   * The key here, to write down or enter on another device: only a generated one, and only
+   * one that can be read back (made or entered since 0.29.0).
+   */
+  async function showKey() {
+    messagePlace = 'key';
+    message = undefined;
+    try {
+      const key = await loadSyncKey();
+      const raw = key ? await exportRaw(key) : undefined;
+      if (!raw) {
+        message = { text: t.options.syncKeyNotShown, error: true };
+        return;
+      }
+      newCode = codeFromBytes(raw);
+      newCodeText = t.options.syncShownKey;
+    } catch (error) {
+      message = { text: explainError(error), error: true };
+    }
+  }
+
   /** Saves the key typed in, checked against a connected storage (it has to fit there). */
   async function saveKey() {
-    messagePlace = 'key';
+    // Asked for at the place that needs it: the answer shows there too.
+    messagePlace = joinable?.target ?? 'key';
     message = undefined;
     const targets = connectedTargets(settings);
     if (targets.length === 0 && !joinable) {
@@ -630,8 +670,99 @@
     void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
   }
 
+  /** The field for a key asked for at a place takes the focus as it appears. */
+  const focusNow = (input: HTMLInputElement) => input.focus();
+
   // The other computers are lists now: see the section Lists; each device is shown with its list.
 </script>
+
+{#snippet shownKey()}
+  <div class="code">
+    <p>{newCodeText}</p>
+    <code>{newCode}</code>
+    <button class="btn" type="button" onclick={() => void navigator.clipboard.writeText(newCode!)}>
+      {t.options.syncCopy}
+    </button>
+  </div>
+{/snippet}
+
+<!--
+  Below a place's button: what connecting said and, for a place in use by other devices, its
+  key asked for right there (#158), with joining by a comparison code beside it; or the key
+  this device made for an empty place.
+-->
+{#snippet placeKey(target: SyncTarget)}
+  {#if message && messagePlace === target}
+    <p class="message" class:error={message.error} id="{target}-message">{message.text}</p>
+  {/if}
+  {#if joinable?.target === target && askKey}
+    <div class="place-key">
+      <label class="field">
+        {settings.encryption === 'passphrase' ? t.options.syncPassphrase : t.options.syncCode}
+        {#if settings.encryption === 'passphrase'}
+          <input
+            type="password"
+            autocomplete="current-password"
+            aria-describedby={message ? `${target}-message` : undefined}
+            bind:value={passphrase}
+            {@attach focusNow}
+          />
+        {:else}
+          <input
+            type="text"
+            placeholder="TBK-…"
+            aria-describedby={message ? `${target}-message` : undefined}
+            bind:value={code}
+            {@attach focusNow}
+          />
+        {/if}
+      </label>
+      <div class="buttons">
+        <button
+          class="btn btn-primary"
+          type="button"
+          disabled={busy || (settings.encryption === 'passphrase' ? !passphrase : !code.trim())}
+          onclick={() => void saveKey()}
+        >
+          {t.options.syncKeySave}
+        </button>
+      </div>
+      {#if !joining}
+        <div class="buttons">
+          <button class="btn" type="button" onclick={() => void startJoin()}>
+            {t.options.joinAsk}
+          </button>
+        </div>
+        <p class="hint">{t.options.joinAskHint}</p>
+      {:else}
+        <div class="code">
+          {#if joining.code}
+            <p>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
+            <code>{joining.code}</code>
+            {#if joining.confirmed}
+              <p>{t.options.joinConfirmed}</p>
+            {/if}
+          {:else}
+            <p>{t.options.joinWaiting}</p>
+          {/if}
+          <div class="buttons">
+            <button class="btn" type="button" onclick={() => void cancelJoin()}>
+              {t.common.cancel}
+            </button>
+            {#if joining.code && !joining.confirmed}
+              <button class="btn btn-primary" type="button" onclick={confirmJoin}>
+                {t.options.joinConfirm}
+              </button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
+  {#if newCode && messagePlace === target}
+    {@render shownKey()}
+  {/if}
+{/snippet}
 
 <Section
   id="sync"
@@ -681,9 +812,7 @@
         {t.options.syncConnect}
       </button>
     </div>
-    {#if message && messagePlace === 'webdav'}
-      <p class="message" class:error={message.error}>{message.text}</p>
-    {/if}
+    {@render placeKey('webdav')}
     {#if webdavOn && connected.includes('webdav')}
       <p class="hint">
         {t.options.placeTimes(
@@ -727,9 +856,7 @@
           </button>
         {/if}
       </div>
-      {#if message && messagePlace === 'local'}
-        <p class="message" class:error={message.error}>{message.text}</p>
-      {/if}
+      {@render placeKey('local')}
       {#if localOn && connected.includes('local')}
         <p class="hint">
           {t.options.placeTimes(
@@ -764,7 +891,9 @@
           <span class="hint">{t.options.syncEncryptionHints[value]}</span>
         </label>
       {/each}
-      {#if settings.encryption === 'key' && askKey}
+      {#if joinable}
+        <!-- Asked for at the place that needs it, above. -->
+      {:else if settings.encryption === 'key' && askKey}
         <label class="field">
           {t.options.syncCode}
           <input type="text" placeholder="TBK-…" bind:value={code} />
@@ -781,7 +910,9 @@
           <span class="hint">{t.options.syncPassphraseHint}</span>
         </label>
       {/if}
-      {#if askKey && (connected.length > 0 || joinable)}
+      {#if joinable}
+        <!-- The button is at the place too. -->
+      {:else if askKey && connected.length > 0}
         <div class="buttons">
           <button
             class="btn"
@@ -804,53 +935,18 @@
             {t.options.syncKeyOther}
           </button>
         </p>
+        {#if settings.encryption === 'key'}
+          <div class="buttons">
+            <button class="btn" type="button" onclick={() => void showKey()}>
+              {t.options.syncShowKey}
+            </button>
+          </div>
+        {/if}
       {/if}
     </fieldset>
 
-    {#if joinable && !joining && askKey}
-      <div class="buttons">
-        <button class="btn" type="button" onclick={() => void startJoin()}>
-          {t.options.joinAsk}
-        </button>
-      </div>
-      <p class="hint">{t.options.joinAskHint}</p>
-    {/if}
-    {#if joining}
-      <div class="code">
-        {#if joining.code}
-          <p>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
-          <code>{joining.code}</code>
-          {#if joining.confirmed}
-            <p>{t.options.joinConfirmed}</p>
-          {/if}
-        {:else}
-          <p>{t.options.joinWaiting}</p>
-        {/if}
-        <div class="buttons">
-          <button class="btn" type="button" onclick={() => void cancelJoin()}>
-            {t.common.cancel}
-          </button>
-          {#if joining.code && !joining.confirmed}
-            <button class="btn btn-primary" type="button" onclick={confirmJoin}>
-              {t.options.joinConfirm}
-            </button>
-          {/if}
-        </div>
-      </div>
-    {/if}
-
-    {#if newCode}
-      <div class="code">
-        <p>{t.options.syncNewCode}</p>
-        <code>{newCode}</code>
-        <button
-          class="btn"
-          type="button"
-          onclick={() => void navigator.clipboard.writeText(newCode!)}
-        >
-          {t.options.syncCopy}
-        </button>
-      </div>
+    {#if newCode && messagePlace === 'key'}
+      {@render shownKey()}
     {/if}
     {#if active}
       {#if joins.length > 0}
@@ -967,6 +1063,10 @@
     margin: 0.3rem 0;
     font-size: 1.4em;
     letter-spacing: 0.1em;
+  }
+
+  .place-key {
+    margin: 0.5rem 0;
   }
 
   .code code {

@@ -13,9 +13,16 @@
     type ServerConfig,
     type SyncStatus,
   } from '@/lib/settings';
-  import { generateKey, keyFromCode, keyMatches, makeKeyCheck } from '@/lib/sync/format';
+  import {
+    generateKey,
+    keyFromCode,
+    keyMatches,
+    makeKeyCheck,
+    type KeyCheck,
+  } from '@/lib/sync/format';
   import { parseKeyCheck } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+  import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
   import { when } from './time';
@@ -61,6 +68,8 @@
   let message = $state<{ text: string; error?: boolean } | undefined>();
   let code = $state('');
   let newCode = $state<string | undefined>();
+  /** What the new key is shown with: made for an empty server, or by the button. */
+  let newCodeText = $state('');
 
   const fail = (error: unknown) => (message = { text: explainError(error), error: true });
 
@@ -100,12 +109,19 @@
       busy = true;
       try {
         const features = await new TabBatServer(url, token).check();
+        // Empty, in use by other devices, or with this device's key: decided before the first
+        // round, so that the key is asked for (or made) right here.
+        keyState = await readKeyState(url, token);
+        const made = keyState?.state === 'empty' && encryption === 'key' && !hasKey;
+        if (made) await makeKey(true);
         await serverSetting.setValue({ server: { url, token, enabled: true } });
         // An older server works, but without what came since.
+        const connected = features.includes('auth-message')
+          ? t.options.serverConnected
+          : `${t.options.serverConnected} ${t.options.serverOlder}`;
+        const asks = askedFor(keyState);
         message = {
-          text: features.includes('auth-message')
-            ? t.options.serverConnected
-            : `${t.options.serverConnected} ${t.options.serverOlder}`,
+          text: asks ? `${connected} ${placeKeyText(asks.state, asks.kind, false)}` : connected,
         };
         // ignore: the background syncs on its own schedule anyway.
         void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
@@ -139,16 +155,67 @@
     connect();
   }
 
-  /** The first device: a new key for all places; its code goes to the other devices. */
-  async function makeKey() {
+  /**
+   * What the server needs from the key here (#158), with how its key is made; undefined while
+   * not known (not read yet, or not readable now: the key box stays as it was, and the round
+   * says what is wrong). Only read, never written: the background puts this device's key
+   * check there, and only where the server has none.
+   */
+  let keyState = $state<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined>();
+  async function readKeyState(
+    serverUrl: string,
+    serverToken: string,
+  ): Promise<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined> {
+    try {
+      const api = new TabBatServer(serverUrl, serverToken);
+      const check = parseKeyCheck(await api.get('keycheck.json'));
+      const key = await loadSyncKey();
+      const fits = key !== undefined && check !== undefined && (await keyMatches(key, check));
+      // A server with only this device's files and another key is left to "Create a new key
+      // for all devices …" (`rekeyTargets`): here it counts as in use with another key.
+      const state = placeKeyState({
+        check: check !== undefined,
+        keyHere: key !== undefined,
+        fits,
+        onlyOwn: false,
+      });
+      return { state, kind: check?.kind ?? 'code' };
+    } catch {
+      // ignore: not readable now: unknown, the key box stays as it was.
+      return undefined;
+    }
+  }
+  /** The server is in use with a key this device does not have: it is asked for. */
+  const askedFor = (known: typeof keyState) =>
+    known && (known.state === 'in-use' || known.state === 'other-key')
+      ? { state: known.state, kind: known.kind }
+      : undefined;
+  const asking = $derived(encryption !== 'none' ? askedFor(keyState) : undefined);
+  /** Read once the page knows the server is on, so that a reload asks the same. */
+  let keyStateAsked = false;
+  $effect(() => {
+    if (!on || keyStateAsked || !settings.server) return;
+    keyStateAsked = true;
+    void readKeyState(settings.server.url, settings.server.token).then(
+      (known) => (keyState ??= known),
+    );
+  });
+
+  /**
+   * The first device: a new key for all places; it goes to the other devices. `connecting`:
+   * made for an empty server while connecting, which syncs right after.
+   */
+  async function makeKey(connecting = false) {
     const made = await generateKey();
     const check = JSON.stringify(await makeKeyCheck(made.key, 'code'));
     await saveSyncKey(made.key);
     await saveKeyCheck(check);
     hasKey = true;
     newCode = made.code;
+    newCodeText = connecting ? t.options.placeEmptyMade : t.options.serverKeyText;
+    if (keyState?.state === 'empty') keyState = { ...keyState, state: 'fits' };
     // ignore: the background syncs on its own schedule anyway.
-    void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+    if (!connecting) void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
   }
 
   /** Another device: the key of the first one, checked against the server's. */
@@ -156,22 +223,31 @@
     message = undefined;
     try {
       const key = await keyFromCode(code);
-      if (!key || !settings.server) throw new Error(t.options.syncWrongKey);
+      if (!key || !settings.server) throw new Error(wrongKey());
       const api = new TabBatServer(settings.server.url, settings.server.token);
       const check = (await api.get('keycheck.json')) ?? (await loadKeyCheck());
       const parsed = parseKeyCheck(check);
       if (check && !(parsed && (await keyMatches(key, parsed)))) {
-        throw new Error(t.options.syncWrongKey);
+        throw new Error(wrongKey());
       }
       await saveSyncKey(key);
       if (check) await saveKeyCheck(check);
       hasKey = true;
+      if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';
+      message = { text: t.options.syncKeySaved };
       // ignore: the background syncs on its own schedule anyway.
       void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
     } catch (error) {
       fail(error);
     }
+  }
+  /** A key that does not fit, and where the right one is found. */
+  const wrongKey = () => `${t.options.syncWrongKey} ${t.options.keyWhere}`;
+
+  /** The field for the key takes the focus when it is asked for after connecting. */
+  function focusKey(input: HTMLInputElement) {
+    if (asking) input.focus();
   }
 
   /** The server's state: synced, syncing, failed or trying again (said by the storage section). */
@@ -218,31 +294,45 @@
       )}
     </p>
   {/if}
-  {#if on && status.errors?.server}
+  {#if on && status.errors?.server && !(asking && status.errors.server === 'key-changed')}
     <p class="message error">{syncStateLine(serverState, now, intlLocale())}</p>
   {/if}
   {#if on && status.places?.server?.liveRefused}
     <p class="hint">{t.options.serverLiveRefused}</p>
   {/if}
-  {#if on && encryption !== 'none' && !hasKey}
+  {#if message}
+    <p class="message" class:error={message.error} id="server-message">{message.text}</p>
+  {/if}
+  {#if on && encryption !== 'none' && (!hasKey || asking)}
     <h4>{t.options.serverKey}</h4>
-    <p class="hint">{t.options.serverKeyHint}</p>
+    {#if !asking}
+      <p class="hint">{t.options.serverKeyHint}</p>
+    {/if}
     <label class="field">
       {t.options.serverKeyLabel}
-      <input type="text" placeholder="TBK-…" bind:value={code} />
+      <input
+        type="text"
+        placeholder="TBK-…"
+        aria-describedby={asking && message ? 'server-message' : undefined}
+        bind:value={code}
+        {@attach focusKey}
+      />
     </label>
     <div class="buttons">
       <button class="btn" type="button" disabled={!code.trim()} onclick={() => void enterKey()}>
         {t.options.serverKeyEnter}
       </button>
-      <button class="btn" type="button" onclick={() => void makeKey()}>
-        {t.options.serverKeyMake}
-      </button>
+      {#if !asking}
+        <!-- Not for a server in use: a new key here would not open what is there. -->
+        <button class="btn" type="button" onclick={() => void makeKey()}>
+          {t.options.serverKeyMake}
+        </button>
+      {/if}
     </div>
   {/if}
   {#if newCode}
     <div class="code">
-      <p>{t.options.serverKeyText}</p>
+      <p>{newCodeText}</p>
       <code>{newCode}</code>
       <button
         class="btn"
@@ -252,9 +342,6 @@
         {t.options.syncCopy}
       </button>
     </div>
-  {/if}
-  {#if message}
-    <p class="message" class:error={message.error}>{message.text}</p>
   {/if}
 </Section>
 

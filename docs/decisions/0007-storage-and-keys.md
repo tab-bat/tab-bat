@@ -18,6 +18,7 @@ Users wanted their tree on several devices and a copy outside the browser, witho
 
 - Everything is compressed and encrypted on the device (AES-GCM, WebCrypto). One key per storage setup, shared by all connected locations: a generated 256-bit key (`TBK-…`, recommended) or a passphrase (PBKDF2). The key never goes into a storage location; a key check there makes a wrong key fail at once. With a key set, a file without encryption is rejected.
 - Lose the key on all devices and the data in the storage location is lost; the interface says to write it down.
+- 2026-12-02 (#158): connecting a storage location decides from its key check first (`placeKeyState`, `src/lib/sync/place-key.ts`): empty, this device makes the key; in use by other devices, or in use with another key than this device's, its key is asked for in the same flow, at the storage location, and nothing is written there until it is here and fits. A generated key can be shown again on any device that has it ("Show key"), like a private list's key: the next device needs it, and a key shown only once was lost for those who did not note it at that moment. Whoever can open the settings of a device can read the key from its storage anyway. A passphrase is never shown; a key made before 0.29.0 cannot be read back and is not shown until entered again.
 
 ### A new key
 

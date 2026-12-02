@@ -21,6 +21,17 @@ const QUOTES: [string, () => string, () => string][] = [
   ['the private windows help', () => t.help.privateKeepText, () => t.options.privateAsk],
   ['the clean-up hint', () => t.dialogs.cleanupHint, () => t.dialogs.cleanupKeep(0)],
   ['the paused clean-up', () => t.dialogs.cleanupAwaySaid, () => t.dialogs.cleanupBack],
+  ['where the key is', () => t.options.keyWhere, () => t.options.syncShowKey],
+  ['the key made for an empty place', () => t.options.placeEmptyMade, () => t.options.syncShowKey],
+  ['a place in use', () => t.options.placeInUse(false, true), () => t.options.syncShowKey],
+  [
+    'a place with another key',
+    () => t.options.placeOtherKey(false, true),
+    () => t.options.syncShowKey,
+  ],
+  ['a new key', () => t.options.syncNewCode, () => t.options.syncShowKey],
+  ['the storage help', () => t.help.storageText, () => t.options.syncShowKey],
+  ['an old key', () => t.options.syncKeyNotShown, () => t.options.syncKeyOther],
 ];
 
 /** The opening and closing quotes of each language. */
