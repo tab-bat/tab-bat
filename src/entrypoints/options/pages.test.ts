@@ -20,6 +20,7 @@ describe('the pages of the settings', () => {
   it('shows a page by its own hash, or the page of a section', () => {
     expect(pageOf('#data')).toBe('data');
     expect(pageOf('#shortcuts')).toBe('shortcuts');
+    expect(pageOf('#news')).toBe('news');
     expect(pageOf('#sync')).toBe('data');
     expect(pageOf('#labs')).toBe('advanced');
     expect(pageOf('#search')).toBe('settings');
@@ -43,7 +44,7 @@ describe('the pages of the settings', () => {
     for (const section of Object.keys(SECTION_PAGE)) {
       expect(source, section).toMatch(new RegExp(`id="${section}"`));
     }
-    expect(PAGES).toEqual(['settings', 'data', 'advanced', 'shortcuts', 'developer']);
+    expect(PAGES).toEqual(['settings', 'data', 'advanced', 'shortcuts', 'news', 'developer']);
   });
 
   it('every link from elsewhere to a section has its page', () => {

@@ -1,5 +1,5 @@
 /**
- * The settings page: its four pages by the hash, the sync switch at a section's heading
+ * The settings page: its pages by the hash, the sync switch at a section's heading
  * and the ticks under "Also sync these settings" changing the same choice, and no sync or
  * device marks while no storage location is set up.
  */
@@ -78,6 +78,13 @@ describe('the settings page', () => {
     location.hash = '#shortcuts';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await vi.waitFor(() => expect(pageShown('shortcuts')).toBe(true));
+    // "What is new" after it.
+    location.hash = '#news';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await vi.waitFor(() => expect(pageShown('news')).toBe(true));
+    expect(within(nav).getByRole('link', { name: t.options.pages.news }).getAttribute('href')).toBe(
+      '#news',
+    );
   });
 
   it('seven clicks on the version open the developer menu, counted down; it stays until hidden', async () => {
@@ -100,7 +107,12 @@ describe('the settings page', () => {
     expect(note()).toBe(t.devMenu.opened);
     await vi.waitFor(async () => expect(await devMenuSetting.getValue()).toBe(true));
     await vi.waitFor(() => expect(pageShown('developer')).toBe(true));
-    expect(within(nav).getByRole('link', { name: t.devMenu.page })).toBeTruthy();
+    // Last, after "What is new".
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['#settings', '#data', '#advanced', '#shortcuts', '#news', '#developer']);
     // No experiment: said so.
     expect(section('dev-labs').textContent).toContain(t.devMenu.labsNone);
     await fireEvent.click(version);

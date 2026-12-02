@@ -62,15 +62,9 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { t } from '@/lib/i18n';
-  import { HELP_FOR_SECTION, helpRequestSetting, type HelpPart } from '@/lib/help-links';
+  import { HELP_FOR_SECTION } from '@/lib/help-links';
   import { own } from '@/lib/guards';
-  import { showTreeWindow } from '@/lib/tree-window';
-
-  /** The help at a part, in the tree window. */
-  async function openHelp(part: HelpPart) {
-    await helpRequestSetting.setValue({ part, at: Date.now() });
-    await showTreeWindow();
-  }
+  import { openHelp } from './open-help';
 
   /**
    * A section of the settings page that folds open and shut. With `enabled`, it has
