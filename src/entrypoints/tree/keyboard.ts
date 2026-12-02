@@ -285,6 +285,12 @@ export function handleTreeKey(
       return true;
     case 'Backspace':
     case 'Delete': {
+      if (event.key === 'Backspace' && !isMac && shift) {
+        // The other tabs of the window close and stay saved; never in the private windows.
+        if (!client.closesOthers(each())) return false;
+        client.closeOthers(each());
+        return true;
+      }
       if (event.key === 'Backspace' && !isMac) {
         // As in TO: close and keep saved, never delete. The Mac's ⌫ deletes, below.
         // Private windows are never kept, so the key leaves them alone.

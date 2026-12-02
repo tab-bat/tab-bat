@@ -15,6 +15,7 @@ export const COMMANDS = {
   saveCloseQuit: 'save-close-quit',
   saveCloseWindow: 'save-close-window',
   saveCloseTab: 'save-close-tab',
+  saveCloseOthers: 'save-close-others',
   closePrivate: 'close-private',
   adoptPrivate: 'adopt-private',
   sidePanel: 'side-panel',

@@ -63,7 +63,8 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 - **Close and keep** (the close button, Delete on an open entry, Backspace, context menu "Close and keep") closes the window or tab in the browser; the entry stays saved. Backspace never deletes.
 - **Delete** (the delete button, Delete on a saved entry, context menu "Delete" or "Close and delete") removes the entry from the tree; open entries are closed in the browser as well. Child tabs move up; Shift+Delete deletes them too, open ones included.
 - Both work on every selected entry at once. Both can be undone.
-- In private windows there is only "Close": they are never kept. The close button, the menu and the quick list offer no "Close and keep" there, Backspace leaves them open, Delete closes them.
+- **Close the other tabs and keep them** (context menu of a tab, Shift+Backspace, not on a Mac; a browser shortcut can be set for the current window): every other open tab of the tab's window closes in the browser and stays saved in its place, pinned ones and those in tab groups too (a group stays in the tree with its saved tabs). The selected tabs stay open; with tabs selected in several windows, each window keeps its own. Saved tabs, notes and sections stay as they are, and the window stays open. A saved pinned tab is pinned again when it opens. One undo opens them all again. Not offered in private windows (nothing there is kept).
+- In private windows there is only "Close": they are never kept. The close button, the menu and the quick list offer no "Close and keep" or "Close the other tabs and keep them" there, Backspace and Shift+Backspace leave them open, Delete closes them.
 
 ### Named, favorite and one-by-one windows
 
@@ -97,8 +98,8 @@ Active lists each show under their own head ("My list" is the first list); read-
 - Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, and "Lists in the settings …"; the head of the private windows also offers "Keep all" and "Close all".
 - Main entries by kind:
   - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Close and keep, Delete / Close and delete.
-  - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Delete, Delete with child tabs.
-  - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Close and keep, Delete.
+  - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
+  - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
 
 ### Drag and drop
 
@@ -169,6 +170,7 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 | Ctrl+A                      | Select the whole window, a second time everything                       |
 | Delete                      | Close (open) or delete (saved)                                          |
 | Backspace                   | Close, stays saved (never deletes; not on a Mac)                        |
+| Shift+Backspace             | Close the other tabs of the window and keep them (not on a Mac)         |
 | Shift+Delete                | Delete with child tabs, open ones too                                   |
 | F2                          | Rename window or section, edit a note or the note on a tab              |
 | F                           | Mark as favorite or remove the mark                                     |
@@ -203,6 +205,7 @@ Shortcuts anywhere in the browser (changeable in the browser's extension shortcu
 | (not set)   | Close all windows, keep them and quit                                                                                       |
 | (not set)   | Close window and keep it                                                                                                    |
 | (not set)   | Close tab and keep it                                                                                                       |
+| (not set)   | Close the other tabs of the window and keep them (the selected tabs stay)                                                   |
 | (not set)   | Close private windows                                                                                                       |
 | (not set)   | Keep private windows in a list                                                                                              |
 

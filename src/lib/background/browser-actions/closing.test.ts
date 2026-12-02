@@ -271,6 +271,115 @@ describe('closing saved', () => {
     expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
   });
 
+  describe('close the other tabs and keep them', () => {
+    /** w (window 1): a (tab 1), b (tab 2, pinned, in front), c (saved), group g with d (tab 4). */
+    const others = (tree: TestTree) => {
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 1 });
+      tree.tab('b', 'w', { chromeTabId: 2, pinned: true, active: true });
+      tree.tab('c', 'w');
+      tree.group('g', 'w', { chromeGroupId: 7 });
+      tree.tab('d', 'g', { chromeTabId: 4 });
+    };
+
+    it('the others close one by one and stay saved in their places, as one step', async () => {
+      const t = await withTree(others);
+      const calls: string[] = [];
+      vi.spyOn(browser.tabs, 'update').mockImplementation((id) => {
+        calls.push(`front ${String(id)}`);
+        return Promise.resolve({} as never);
+      });
+      vi.spyOn(browser.tabs, 'remove').mockImplementation((id) => {
+        calls.push(`close ${String(id)}`);
+        return Promise.resolve();
+      });
+      const before = t.state.sync.tree.childrenOf('w').map((n) => n.id);
+      expect(await t.actions.saveCloseOthers(['a'])).toEqual({
+        label: texts.background.othersClosed(2),
+        reopen: ['b', 'd'],
+      });
+      // The kept tab comes to the front before the one in front closes.
+      expect(calls).toEqual(['front 1', 'close 2', 'close 4']);
+      expect(t.state.sync.tree.get('a')).toMatchObject({ chromeTabId: 1 });
+      // Pinned stays pinned, so that it opens pinned again; the group stays with its tab.
+      expect(t.state.sync.tree.get('b')).toMatchObject({ chromeTabId: null, pinned: true });
+      expect(t.state.sync.tree.get('d')).toMatchObject({ chromeTabId: null, parentId: 'g' });
+      expect(t.state.sync.tree.get('g')).toBeDefined();
+      expect(t.state.sync.tree.childrenOf('w').map((n) => n.id)).toEqual(before);
+    });
+
+    it('a tab that closed meanwhile, or nothing to close: nothing more happens', async () => {
+      const t = await withTree(others);
+      const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+      // The tab in front is kept: nothing comes to the front.
+      const update = vi.spyOn(browser.tabs, 'update').mockImplementation(() => {
+        // Closed by the user while the kept tab came forward.
+        t.state.sync.saveTab('d');
+        return Promise.resolve({} as never);
+      });
+      expect(await t.actions.saveCloseOthers(['a', 'd'])).toEqual({
+        label: texts.background.othersClosed(1),
+        reopen: ['b'],
+      });
+      expect(update).toHaveBeenCalledWith(1, { active: true });
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(await t.actions.saveCloseOthers(['a'])).toBeUndefined();
+      expect(await t.actions.saveCloseOthers(['c', 'w'])).toBeUndefined();
+    });
+
+    it('all of them closed meanwhile: no step', async () => {
+      const t = await withTree(others);
+      vi.spyOn(browser.tabs, 'update').mockImplementation(() => {
+        t.state.sync.saveTab('b');
+        t.state.sync.saveTab('d');
+        return Promise.resolve({} as never);
+      });
+      const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+      expect(await t.actions.saveCloseOthers(['a'])).toBeUndefined();
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('from a view: one step to undo', async () => {
+      const t = await withTree(others);
+      vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+      vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+      await t.fromView({ type: 'save-close-others', nodeIds: ['a'] });
+      expect(t.commit.undoState()).toMatchObject({ label: texts.background.othersClosed(2) });
+      expect(t.commit.latest('undo')?.reopen).toEqual(['b', 'd']);
+    });
+
+    it('the shortcut: the selected tabs of the window used last stay, or the one in front', async () => {
+      const t = await withTree(others);
+      vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+      const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+      const last = vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+        id: 1,
+        incognito: false,
+        tabs: [
+          { id: 1, active: false, highlighted: true },
+          { id: 2, active: true, highlighted: true },
+          { id: 4, active: false, highlighted: false },
+          { id: 99, active: false, highlighted: true },
+        ],
+      } as never);
+      expect(await t.actions.saveCloseOthersCurrent()).toEqual({
+        label: texts.background.othersClosed(1),
+        reopen: ['d'],
+      });
+      expect(remove).toHaveBeenCalledWith(4);
+      // Not in the tree, no window, a private one: nothing.
+      last.mockResolvedValue({ id: 9, incognito: false, tabs: [{ active: true }] } as never);
+      expect(await t.actions.saveCloseOthersCurrent()).toBeUndefined();
+      last.mockResolvedValue({ id: 9, incognito: false } as never);
+      expect(await t.actions.saveCloseOthersCurrent()).toBeUndefined();
+      last.mockResolvedValue({ id: 3, incognito: true, tabs: [{ id: 1, active: true }] } as never);
+      expect(await t.actions.saveCloseOthersCurrent()).toBeUndefined();
+      last.mockRejectedValue(new Error('no window'));
+      expect(await t.actions.saveCloseOthersCurrent()).toBeUndefined();
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('the shortcuts do nothing in a private window: it is neither saved nor closed', async () => {
     const t = await withTree((tree) => {
       working(tree);

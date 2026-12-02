@@ -6,6 +6,7 @@ import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { windowOf } from '../../tree/rules';
+import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { PRIVATE_LIST, ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
@@ -128,6 +129,52 @@ export function createClosingActions(
     }
   }
 
+  /**
+   * "Close the other tabs and keep them": decided on the tree as it is now (`othersClosedKept`),
+   * each tab closed by `saveAndClose` like "Close and keep", as one step to undo. A kept tab
+   * comes to the front first where the tab in front closes.
+   */
+  async function saveCloseOthers(keepIds: readonly NodeId[]): Promise<Undoable | void> {
+    const { close, front } = othersClosedKept(state.sync.tree.map, keepIds);
+    if (close.length === 0) return;
+    for (const id of front) {
+      const tab = state.sync.tree.get(id);
+      if (tab?.type === 'tab' && tab.chromeTabId !== null) {
+        await ignoreGone(browser.tabs.update(tab.chromeTabId, { active: true }));
+      }
+    }
+    // Each is looked at again after the awaits before it: one closed meanwhile, or in a list
+    // that became private meanwhile, is left as it is.
+    const closed: NodeId[] = [];
+    for (const id of close) {
+      if (!closesKept(state.sync.tree.map, id)) continue;
+      await saveAndClose(id);
+      closed.push(id);
+    }
+    if (closed.length === 0) return;
+    log('save-close-others', { tabs: closed.length });
+    return { label: t.background.othersClosed(closed.length), reopen: closed };
+  }
+
+  /**
+   * The shortcut for "close the other tabs and keep them": in the normal window used last,
+   * its selected tabs (or the one in front) stay open.
+   */
+  async function saveCloseOthersCurrent(): Promise<Undoable | void> {
+    const window = await browser.windows
+      .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: nothing is saved or closed.
+      .catch(() => undefined);
+    if (window?.id === undefined || window.incognito) return;
+    const keep = (window.tabs ?? [])
+      .filter((tab) => tab.highlighted || tab.active)
+      .flatMap((tab) => {
+        const node = tab.id === undefined ? undefined : state.sync.nodeOfTab(tab.id);
+        return node ? [node.id] : [];
+      });
+    return saveCloseOthers(keep);
+  }
+
   /** The shortcuts for the current window or tab: of the normal window used last. */
   async function saveCloseCurrent(what: 'window' | 'tab'): Promise<Undoable | void> {
     const window = await browser.windows
@@ -223,6 +270,8 @@ export function createClosingActions(
     reopenWithNext,
     saveAndClose,
     saveCloseCurrent,
+    saveCloseOthers,
+    saveCloseOthersCurrent,
     saveCloseQuit,
     saveAndCloseAll,
     finishClosingLater,

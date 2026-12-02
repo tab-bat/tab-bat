@@ -284,6 +284,7 @@ export default defineConfig({
       'save-close-quit': { description: '__MSG_saveCloseQuitCommand__' },
       'save-close-window': { description: '__MSG_saveCloseWindowCommand__' },
       'save-close-tab': { description: '__MSG_saveCloseTabCommand__' },
+      'save-close-others': { description: '__MSG_saveCloseOthersCommand__' },
       'close-private': { description: '__MSG_closePrivateCommand__' },
       'adopt-private': { description: '__MSG_adoptPrivateCommand__' },
       // Ctrl+T cannot be taken over; this one does the other thing than Ctrl+T. Chrome

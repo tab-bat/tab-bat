@@ -8,6 +8,7 @@
   "saveCloseAllCommand": { "message": "Alle Fenster schließen und behalten" },
   "saveCloseWindowCommand": { "message": "Fenster schließen und behalten" },
   "saveCloseTabCommand": { "message": "Tab schließen und behalten" },
+  "saveCloseOthersCommand": { "message": "Andere Tabs schließen und behalten" },
   "closePrivateCommand": { "message": "Private Fenster schließen" },
   "adoptPrivateCommand": { "message": "Private Fenster in eine Liste übernehmen" },
   "newTabOtherCommand": { "message": "Neuer Tab, Alternativverhalten" },

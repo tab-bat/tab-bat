@@ -65,6 +65,11 @@ export type FromViewMessage =
   | { type: 'activate'; nodeId: NodeId }
   /** Closes an open tab or window in the browser but keeps it in the tree. */
   | { type: 'save-close'; nodeId: NodeId }
+  /**
+   * Keeps the open tabs among the nodes open and closes the other open tabs of their
+   * windows, which stay in the tree (see `othersClosedKept`). One step to undo.
+   */
+  | { type: 'save-close-others'; nodeIds: NodeId[] }
   /** Closes all open windows in the browser but keeps them in the tree. */
   | { type: 'save-close-all' }
   /** All windows closed, saved, then Tab-Bat's own: the browser quits. */
