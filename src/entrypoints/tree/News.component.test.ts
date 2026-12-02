@@ -6,9 +6,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { t } from '@/lib/i18n';
 import { NOTHING_TO_SHOW, type NewsCatalog } from '@/lib/news';
+import { newsPendingSetting } from '@/lib/settings';
 import News from './News.svelte';
-import { newsRange, newsTitles, readNews, type NewsDeps } from './news-notice';
+import { NEWS_DEPS, newsRange, newsTitles, readNews, type NewsDeps } from './news-notice';
 
 const CATALOG: NewsCatalog = {
   '1.1': [
@@ -142,5 +144,20 @@ describe('which news to show', () => {
     show(deps);
     await waitFor(() => expect(line().textContent).toContain('New in 1.1:'));
     expect(pending.value).toBe('1.0.0');
+  });
+});
+
+describe('the line in the tree window', () => {
+  it('reads the stored version, this build and the news of the interface', () => {
+    vi.spyOn(browser.runtime, 'getManifest').mockReturnValue({
+      manifest_version: 3,
+      name: 'Tab-Bat',
+      version: '1.1.0',
+    });
+    expect(NEWS_DEPS.pending).toBe(newsPendingSetting);
+    expect(NEWS_DEPS.version).toBe('1.1.0');
+    expect(NEWS_DEPS.catalog()).toBe(t.news.milestones);
+    expect(NEWS_DEPS.browserName).toBe('chrome');
+    vi.restoreAllMocks();
   });
 });
