@@ -10,8 +10,13 @@ import {
   forgetShown,
   milestoneOf,
   newsSince,
+  milestoneBefore,
   NOTHING_TO_SHOW,
   pendingAfterUpdate,
+  pendingRange,
+  rangeChoices,
+  rangeFits,
+  rangePending,
   rememberUpdate,
   versionParts,
   type NewsCatalog,
@@ -141,6 +146,47 @@ describe('the news since a version', () => {
     expect(newsSince(null, '1.1.0', CATALOG, 'chrome')).toEqual([]);
     expect(newsSince('1.0.0', 'dev', CATALOG, 'chrome')).toEqual([]);
     expect(newsSince('1.0.0', '1.1.0', { soon: [entry('x')] }, 'chrome')).toEqual([]);
+  });
+});
+
+describe('a range the developer menu sets', () => {
+  it('reads the version updated from, or a range from one version to another', () => {
+    expect(pendingRange('1.0.0')).toEqual({ from: '1.0.0' });
+    expect(pendingRange(rangePending('1.0', '1.1'))).toEqual({ from: '1.0', until: '1.1' });
+    expect(rangePending('1.0.0', '1.1.0')).toBe('1.0.0>1.1.0');
+  });
+
+  it('nothing else', () => {
+    for (const value of [null, undefined, 42, '', 'one', '1.0>', '>1.1', '1.0>1.1>1.2', '1.0>x']) {
+      expect(pendingRange(value), String(value)).toBeUndefined();
+    }
+  });
+
+  it('a range goes forward, from milestone to milestone', () => {
+    expect(rangeFits('1.0', '1.1')).toBe(true);
+    expect(rangeFits('1.1', '1.1')).toBe(false);
+    expect(rangeFits('1.1.0', '1.1.4')).toBe(false);
+    expect(rangeFits('1.2', '1.1')).toBe(false);
+    expect(rangeFits('x', '1.1')).toBe(false);
+    expect(rangeFits('1.0', 'x')).toBe(false);
+  });
+
+  it('offers the milestone before the first with news, and each with news, oldest first', () => {
+    expect(rangeChoices(CATALOG)).toEqual(['1.0', '1.1', '1.2', '1.3', '2.0']);
+    expect(rangeChoices({ '2.0': NOTHING_TO_SHOW, soon: [] })).toEqual(['2.0']);
+    expect(rangeChoices({})).toEqual([]);
+    expect(milestoneBefore('1.1.3')).toBe('1.0');
+    expect(milestoneBefore('2.0.0')).toBeUndefined();
+    expect(milestoneBefore('dev')).toBeUndefined();
+  });
+
+  it('a patch keeps the range; a real update to a new milestone takes its place', () => {
+    const range = rangePending('1.0', '1.1');
+    expect(pendingAfterUpdate(range, '1.1.0', '1.1.1')).toBe(range);
+    expect(pendingAfterUpdate(range, undefined, '1.1.0')).toBe(range);
+    expect(pendingAfterUpdate(range, '1.1.0', '1.2.0')).toBe('1.1.0');
+    // Older than the update, it would still end where it said: the update's own news first.
+    expect(pendingAfterUpdate(rangePending('0.9', '1.0'), '1.1.0', '1.2.0')).toBe('1.1.0');
   });
 });
 

@@ -501,6 +501,20 @@ Settings → Advanced → Labs ("Reset settings" and "Start over" stay together 
 
 At the moment there is none. "Virtual tree" proved itself and is now how the tree is always drawn (see "The tree window" and "Side panel"); "Skip drawing windows out of view" had no effect beside it and was dropped. Choices stored for them are ignored.
 
+### Developer menu (for contributors)
+
+A hidden page of the settings for testing Tab-Bat; the help does not mention it. Seven clicks in a row on the version number at the top of the settings (Enter on it counts as a click; a pause of more than two seconds starts anew) open it; from four clicks before, a short note counts down, and screen readers hear it. In a test build ("1.1.0-dev …") it is always there. Once opened it stays on this device, as "Developer" after "Keyboard shortcuts" in the navigation, until "Hide the developer menu" at its end; it is not synced and not in settings files.
+
+- What is new: pick "Updated from" and "To" (for example 1.0 to 1.1) and "Show as after this update": the line comes at the top of the tree as after a real update, with the news of those milestones that this browser has (never past the version running). "Forget that it was seen" shows this version's news again in the next view, "Clear what waits" takes back what is set. A real update to a new milestone replaces what was set here.
+- Setup and hints: the setup again (as the button at the top of the settings), and the hints and offers that come once (the container offer in Firefox, the hint when locking a window) once more.
+- Sync: a round now; each storage location's state as stored here (last synced, last backup, last problem and its message); "Make it fail once" lets the next round take that storage location as unreachable before anything is read or written there, so that the status shows its message as for a real problem. Logged as such in the diagnostic log.
+- Backups: the automatic backup now, and the backup before an update (named after this version and pinned) without an update.
+- Look inside: windows, tabs and entries per list (the private windows left out), the records and approximate size of each part of the database, the number of entries in the diagnostic log, and the diagnostic log saved as the help saves it.
+- Big trees: after asking, a new list "Test: many tabs" with 50 windows and 500 tabs, or 450 windows and 6,300 tabs, all saved, with addresses of example.com, to try the tree with real sizes; "Remove the test list" deletes it as any list is deleted (after a backup). The test list syncs like any list.
+- Labs: the experiments' switches, or that there are none right now.
+
+Hidden is not protection: the menu shows nothing the settings do not already show (no keys, nothing from private windows), and what changes data asks first and works on the test list.
+
 ## 12. Privacy and permissions
 
 ### What is stored where

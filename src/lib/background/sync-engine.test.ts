@@ -767,6 +767,36 @@ describe('a WebDAV location', () => {
   });
 });
 
+describe('a storage location made to fail by the developer menu', () => {
+  const webdav = async () => ({
+    ...(await syncSetting.getValue()),
+    url: 'https://dav.example.com/remote.php/dav/files/me',
+  });
+
+  it('fails once, as an unreachable one does, before anything is read there; a round starts', async () => {
+    const engine = start();
+    await settle();
+    await withServer();
+    await settle();
+    // Rounds that open no place, so that the test opens them.
+    syncRound.mockImplementation(() => Promise.resolve('done'));
+    const before = syncRound.mock.calls.length;
+    const get = vi.mocked(TabBatServer.prototype.get);
+    get.mockClear();
+    engine.failOnce('webdav');
+    engine.failOnce('server');
+    await settle();
+    expect(syncRound.mock.calls.length).toBeGreaterThan(before);
+    const deps = lastDeps();
+    await expect(deps.openStore(await webdav(), 'webdav')).rejects.toThrow('Failed to fetch');
+    await expect(deps.serverPlace()).rejects.toThrow('Failed to fetch');
+    expect(get).not.toHaveBeenCalled();
+    // Once only: then as it is.
+    expect('store' in (await deps.openStore(await webdav(), 'webdav'))).toBe(true);
+    expect((await deps.serverPlace())?.id).toBe('server');
+  });
+});
+
 describe('the storage locations, opened to read their daily backups', () => {
   it('each one set up and on, with its name, or why it cannot be read now', async () => {
     expect(await openLocations()).toEqual([]);

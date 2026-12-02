@@ -116,6 +116,16 @@ export interface SyncEngine {
   remotes(): RemoteTree[];
   /** Tab-Bat came to the front: read the others again, unless that was just now. */
   refresh(): void;
+  /**
+   * The developer menu (decision 0021): the next round fails at this place as an unreachable
+   * one does, before anything is read or written there; a round starts now.
+   */
+  failOnce(place: SyncTarget | 'server'): void;
+}
+
+/** What a place made to fail says: the browser's words for no network. */
+function simulatedFailure(): Error {
+  return new TypeError('Failed to fetch');
 }
 
 /** A target as set in the settings, or why it cannot be used right now. */
@@ -269,12 +279,17 @@ export function startSyncEngine({
   /** Where the round is, so that a problem says which step and place it was (0.37.1). */
   const progress = { stage: '' };
 
+  /** Places the developer menu made fail in the next round that opens them. */
+  const failing = new Set<SyncTarget | 'server'>();
+
   const roundDeps: RoundDeps = {
-    serverPlace,
+    serverPlace: () =>
+      failing.delete('server') ? Promise.reject(simulatedFailure()) : serverPlace(),
     live,
     loadKey: loadSyncKey,
     checks: { load: loadKeyCheck, save: saveKeyCheck },
-    openStore,
+    openStore: (settings, target) =>
+      failing.delete(target) ? Promise.reject(simulatedFailure()) : openStore(settings, target),
     machine: async (settings) => {
       const id = await machineId();
       return {
@@ -569,6 +584,10 @@ export function startSyncEngine({
     remotes: () => remotes,
     refresh: () => {
       if (Date.now() - lastRound >= REFRESH_MS) void now();
+    },
+    failOnce: (place) => {
+      failing.add(place);
+      void now();
     },
   };
 }

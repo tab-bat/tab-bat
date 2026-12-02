@@ -20,6 +20,12 @@ export function shownVersion(version: string, devBuild: string | undefined): str
   return devBuild ? `${version}-dev (${devBuild})` : version;
 }
 
+/** Whether this is a test build ("1.1.0-dev …"): the developer menu shows by itself there. */
+export function isDevBuild(): boolean {
+  const devBuild: unknown = import.meta.env.TB_DEV_BUILD;
+  return typeof devBuild === 'string' && devBuild !== '';
+}
+
 /** The version of this build as people see it. */
 export function appVersion(): string {
   const devBuild: unknown = import.meta.env.TB_DEV_BUILD;

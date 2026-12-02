@@ -8,7 +8,14 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { settingsSyncConfig } from '@/lib/background/settings-sync';
-import { serverSetting } from '@/lib/settings';
+import { BIG_TREE_SIZES } from '@/lib/dev-menu';
+import { t } from '@/lib/i18n';
+import {
+  containerOfferAnsweredSetting,
+  devMenuSetting,
+  newsPendingSetting,
+  serverSetting,
+} from '@/lib/settings';
 import App from './App.svelte';
 
 const SYNC_SWITCH = 'Sync the settings of this section';
@@ -71,6 +78,80 @@ describe('the settings page', () => {
     location.hash = '#shortcuts';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await vi.waitFor(() => expect(pageShown('shortcuts')).toBe(true));
+  });
+
+  it('seven clicks on the version open the developer menu, counted down; it stays until hidden', async () => {
+    render(App);
+    const nav = screen.getByRole('navigation');
+    expect(within(nav).queryByRole('link', { name: t.devMenu.page })).toBeNull();
+    // Its hash shows the first page while it is hidden.
+    location.hash = '#developer';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await vi.waitFor(() => expect(pageShown('settings')).toBe(true));
+    expect(document.querySelector('[data-page="developer"]')).toBeNull();
+
+    const version = screen.getByRole('button', { name: '1.0.0' });
+    const note = () => document.querySelector('.version-note')!.textContent;
+    expect(document.querySelector('.version-note')!.getAttribute('role')).toBe('status');
+    for (let i = 1; i <= 6; i++) await fireEvent.click(version);
+    expect(note()).toBe(t.devMenu.clicksLeft(1));
+    expect(await devMenuSetting.getValue()).toBe(false);
+    await fireEvent.click(version);
+    expect(note()).toBe(t.devMenu.opened);
+    await vi.waitFor(async () => expect(await devMenuSetting.getValue()).toBe(true));
+    await vi.waitFor(() => expect(pageShown('developer')).toBe(true));
+    expect(within(nav).getByRole('link', { name: t.devMenu.page })).toBeTruthy();
+    // No experiment: said so.
+    expect(section('dev-labs').textContent).toContain(t.devMenu.labsNone);
+    await fireEvent.click(version);
+    expect(note()).toBe(t.devMenu.already);
+
+    // Hidden again in the menu itself: gone from the navigation, the first page shows.
+    await fireEvent.click(screen.getByRole('button', { name: t.devMenu.hide }));
+    await vi.waitFor(() => expect(pageShown('settings')).toBe(true));
+    await vi.waitFor(() =>
+      expect(within(nav).queryByRole('link', { name: t.devMenu.page })).toBeNull(),
+    );
+    expect(await devMenuSetting.getValue()).toBe(false);
+  });
+
+  it('the developer menu sets the line of what is new for a range, and asks before filling a list', async () => {
+    await devMenuSetting.setValue(true);
+    location.hash = '#developer';
+    render(App);
+    await vi.waitFor(() => expect(pageShown('developer')).toBe(true));
+    const news = section('dev-news');
+    expect(news.textContent).toContain(t.devMenu.newsNothingWaiting);
+    await fireEvent.click(within(news).getByRole('button', { name: t.devMenu.newsShow }));
+    await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBe('1.0>1.1'));
+    await vi.waitFor(() => expect(news.textContent).toContain(t.devMenu.newsWaiting('1.0', '1.1')));
+    await fireEvent.click(within(news).getByRole('button', { name: t.devMenu.newsClear }));
+    await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBeNull());
+
+    // Hints once more: the flags that keep them away go.
+    await containerOfferAnsweredSetting.setValue(true);
+    await fireEvent.click(screen.getByRole('button', { name: t.devMenu.hintsAgain }));
+    await vi.waitFor(async () =>
+      expect(await containerOfferAnsweredSetting.getValue()).toBe(false),
+    );
+
+    // Filling a test list asks first; "Cancel" sends nothing.
+    const send = vi.mocked(fakeBrowser.runtime.sendMessage);
+    send.mockClear();
+    const { windows, tabs } = BIG_TREE_SIZES.small;
+    await fireEvent.click(
+      within(section('dev-big-tree')).getByRole('button', {
+        name: t.devMenu.bigFill(windows, tabs),
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: t.devMenu.bigFillTitle,
+      hidden: true,
+    });
+    await fireEvent.click(
+      within(dialog).getByRole('button', { name: t.common.cancel, hidden: true }),
+    );
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('names the key bound here in a hint, and links to the shortcuts', async () => {
