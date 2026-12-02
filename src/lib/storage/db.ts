@@ -318,6 +318,27 @@ export class TreeStore {
     return cursor?.value.createdAt;
   }
 
+  /**
+   * Each part of the database: how many records, and about how many bytes they take as JSON
+   * (the developer menu's "Look inside"). Reads one record after the other, keeping none.
+   */
+  async partSizes(): Promise<{ part: string; records: number; bytes: number }[]> {
+    const db = await this.conn();
+    const sizes: { part: string; records: number; bytes: number }[] = [];
+    for (const part of [...db.objectStoreNames].sort()) {
+      let records = 0;
+      let bytes = 0;
+      let cursor = await db.transaction(part).store.openCursor();
+      while (cursor) {
+        records++;
+        bytes += JSON.stringify(cursor.value).length;
+        cursor = await cursor.continue();
+      }
+      sizes.push({ part, records, bytes });
+    }
+    return sizes;
+  }
+
   close(): void {
     this.closed = true;
     this.db?.close();

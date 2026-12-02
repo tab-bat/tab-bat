@@ -63,12 +63,67 @@ export function pendingAfterUpdate(
   previous: string | undefined,
   current: string,
 ): string | null {
-  const kept = versionParts(pending) ? (pending as string) : null;
+  const range = pendingRange(pending);
+  const kept = range ? (pending as string) : null;
   const from = versionParts(previous);
   const to = versionParts(current);
   if (!from || !to || compareMilestones(to, from) <= 0) return kept;
-  if (kept && compareMilestones(versionParts(kept)!, from) < 0) return kept;
+  // A range the developer menu set gives way to a real update; an older version stays.
+  if (range && range.until === undefined && compareMilestones(versionParts(range.from)!, from) < 0)
+    return kept;
   return previous!;
+}
+
+/** Between the two versions of a range the developer menu sets: "1.0.0>1.1.0". */
+const RANGE_MARK = '>';
+
+/**
+ * What is stored as waiting: the version updated from, or a range the developer menu set
+ * (decision 0021), whose news end at `until` instead of the version running. Anything else
+ * (older data, outside) is undefined.
+ */
+export function pendingRange(stored: unknown): { from: string; until?: string } | undefined {
+  if (typeof stored !== 'string') return undefined;
+  if (versionParts(stored)) return { from: stored };
+  const [from, until, ...rest] = stored.split(RANGE_MARK);
+  if (rest.length > 0 || !versionParts(from) || !versionParts(until)) return undefined;
+  return { from: from!, until: until! };
+}
+
+/** The range the developer menu stores: the news after `from` up to `until`, as after an update. */
+export function rangePending(from: string, until: string): string {
+  return `${from}${RANGE_MARK}${until}`;
+}
+
+/** Whether a range goes forward: `until`'s milestone after `from`'s. */
+export function rangeFits(from: string, until: string): boolean {
+  const a = versionParts(from);
+  const b = versionParts(until);
+  return a !== undefined && b !== undefined && compareMilestones(b, a) > 0;
+}
+
+/**
+ * The milestone before a version's, where an update to it came from ("1.0" for 1.1.3); none
+ * for the first of a major version, whose predecessor is not known here.
+ */
+export function milestoneBefore(version: string): string | undefined {
+  const parts = versionParts(version);
+  return parts && parts[1] > 0 ? `${parts[0]}.${parts[1] - 1}` : undefined;
+}
+
+/**
+ * The milestones the developer menu offers for a range: the one before the first with news
+ * (where an update could come from), and every milestone of the catalog, oldest first.
+ */
+export function rangeChoices(catalog: NewsCatalog): string[] {
+  const milestones = Object.keys(catalog)
+    .map((milestone) => versionParts(milestone))
+    .filter((parts) => parts !== undefined)
+    .sort((a, b) => compareMilestones(a, b));
+  const first = milestones[0];
+  if (!first) return [];
+  const before = milestoneBefore(`${first[0]}.${first[1]}`);
+  return [...(before ? [before] : []), ...milestones.map(([major, minor]) => `${major}.${minor}`)];
 }
 
 /**
@@ -85,11 +140,32 @@ export function newsSince(
   const from = versionParts(previous);
   const to = versionParts(current);
   if (!from || !to) return [];
+  return newsWhere(
+    catalog,
+    browserName,
+    (at) => compareMilestones(at, from) > 0 && compareMilestones(at, to) <= 0,
+  );
+}
+
+/**
+ * The news of every milestone, newest first, with what each has for this browser: the list
+ * the help shows at any time ("Show what is new"). Milestones with nothing to show, or with
+ * nothing for this browser, are left out.
+ */
+export function allNews(catalog: NewsCatalog, browserName: 'chrome' | 'firefox'): MilestoneShown[] {
+  return newsWhere(catalog, browserName, () => true);
+}
+
+/** The milestones `within` takes, newest first, each with what it has for this browser. */
+function newsWhere(
+  catalog: NewsCatalog,
+  browserName: 'chrome' | 'firefox',
+  within: (at: [number, number, number]) => boolean,
+): MilestoneShown[] {
   const shown: MilestoneShown[] = [];
   for (const [milestone, news] of Object.entries(catalog)) {
     const at = versionParts(milestone);
-    if (!at || news === NOTHING_TO_SHOW) continue;
-    if (compareMilestones(at, from) <= 0 || compareMilestones(at, to) > 0) continue;
+    if (!at || news === NOTHING_TO_SHOW || !within(at)) continue;
     const entries = news.filter((entry) => !entry.only || entry.only === browserName);
     if (entries.length > 0) shown.push({ milestone, entries });
   }

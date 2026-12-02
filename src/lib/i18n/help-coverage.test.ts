@@ -48,6 +48,14 @@ const NO_HELP_NEEDED: Record<string, string> = {
   'also-sync': 'the choice of what syncs; its introduction says what it does',
   'take-along': 'for moving settings by hand; its introduction and each part explain the steps',
   export: 'one button whose introduction says what it does',
+  // The hidden developer menu (decision 0021): for contributors, described in FEATURES.md.
+  'dev-news': 'the hidden developer menu, not in the help',
+  'dev-setup': 'the hidden developer menu, not in the help',
+  'dev-sync': 'the hidden developer menu, not in the help',
+  'dev-backups': 'the hidden developer menu, not in the help',
+  'dev-inside': 'the hidden developer menu, not in the help',
+  'dev-big-tree': 'the hidden developer menu, not in the help',
+  'dev-labs': 'the hidden developer menu, not in the help',
 };
 
 /** Sections that still lack the link; a ratchet like the gaps below. */
@@ -219,6 +227,9 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   Help: { none: 'the help itself' },
   'What is new': { part: 'controls', mentioned: /says once what is new/ },
   Labs: { part: 'labs', mentioned: /experiments/ },
+  'Developer menu (for contributors)': {
+    none: 'hidden on purpose (decision 0021): for testing, described here for contributors',
+  },
   // 12. Privacy and permissions
   'Diagnostic log': { part: 'bugs', mentioned: /Save diagnostic log/ },
 };

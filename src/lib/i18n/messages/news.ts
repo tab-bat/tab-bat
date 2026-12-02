@@ -20,6 +20,8 @@ export default defineMessages({
     close: 'Hide what is new',
     inHelp: 'In the help',
     label: 'What is new',
+    showAll: 'Show what is new',
+    nothingYet: 'Nothing new to show yet.',
     milestones: {
       '1.1': news(
         {
@@ -69,6 +71,8 @@ export default defineMessages({
     close: 'Neuigkeiten ausblenden',
     inHelp: 'In der Hilfe',
     label: 'Neuigkeiten',
+    showAll: 'Zeigen, was neu ist',
+    nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
       '1.1': news(
         {

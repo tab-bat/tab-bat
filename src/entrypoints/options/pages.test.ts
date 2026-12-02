@@ -25,6 +25,13 @@ describe('the pages of the settings', () => {
     expect(pageOf('#search')).toBe('settings');
   });
 
+  it('shows the developer menu only where it is shown, else the first page', () => {
+    expect(pageOf('#developer', true)).toBe('developer');
+    expect(pageOf('#developer')).toBe('settings');
+    expect(pageOf('#developer', false)).toBe('settings');
+    expect(pageOf('#data', true)).toBe('data');
+  });
+
   it('shows the first page for no hash, an unknown one, or a name every object has', () => {
     expect(pageOf('')).toBe('settings');
     expect(pageOf('#usage')).toBe('settings');
@@ -36,7 +43,7 @@ describe('the pages of the settings', () => {
     for (const section of Object.keys(SECTION_PAGE)) {
       expect(source, section).toMatch(new RegExp(`id="${section}"`));
     }
-    expect(PAGES).toEqual(['settings', 'data', 'advanced', 'shortcuts']);
+    expect(PAGES).toEqual(['settings', 'data', 'advanced', 'shortcuts', 'developer']);
   });
 
   it('every link from elsewhere to a section has its page', () => {

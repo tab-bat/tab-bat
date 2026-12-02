@@ -90,7 +90,9 @@ test(
     );
     assert.ok(
       await waitFor(() =>
-        page.evaluate(() => document.querySelector('[role="status"]')?.textContent === 'Saved'),
+        page.evaluate(
+          () => document.querySelector('header .saved[role="status"]')?.textContent === 'Saved',
+        ),
       ),
       '"Saved" is shown',
     );

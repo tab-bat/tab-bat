@@ -4,7 +4,8 @@ import type { DiagnosticsFile } from './diagnostics';
 import type { DeviceId } from './guards';
 import type { LeaveCopyMade } from './lists/leave';
 import type { PrivateWindow } from './private-windows';
-import type { ListStatus } from './settings';
+import type { BigTreeSize } from './dev-menu';
+import type { ListStatus, SyncTarget } from './settings';
 import type { WaitingPick } from './settings-waiting';
 import type { BackupInfo } from './storage/db';
 import type { LocationKind } from './sync/location-backups';
@@ -337,6 +338,24 @@ export type SettingsSyncMessage =
    */
   | { type: 'settings-take'; picks: WaitingPick[] }
   | { type: 'settings-keep'; picks: WaitingPick[] };
+
+/**
+ * What the hidden developer menu on the settings page asks the background (decision 0021),
+ * checked by `isDevMenuMessage` (`src/lib/dev-menu.ts`). Answered like a `SettingsSyncMessage`.
+ * "Sync now" is the settings' own `sync-now`.
+ */
+export type DevMenuMessage =
+  /** Counts per list, the sizes of the database's parts, the length of the diagnostic log. */
+  | { type: 'dev-inside' }
+  /** The diagnostic log as the help saves it (identifiers only, private ones replaced). */
+  | { type: 'dev-diagnostics' }
+  /** The automatic backup now, or the backup before an update (named, pinned) for this version. */
+  | { type: 'dev-backup'; kind: 'automatic' | 'update' }
+  /** One storage location fails in the next round as an unreachable one does; nothing is written. */
+  | { type: 'dev-fail-round'; place: SyncTarget | 'server' }
+  /** A new test list filled with many saved windows and tabs, and taking it away again. */
+  | { type: 'dev-big-tree'; size: BigTreeSize }
+  | { type: 'dev-big-tree-remove' };
 
 /** The answer to a `SettingsSyncMessage`. */
 export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: string };

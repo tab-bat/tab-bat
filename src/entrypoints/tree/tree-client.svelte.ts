@@ -7,6 +7,7 @@ import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { browser, type Browser } from 'wxt/browser';
 import { downloadJson } from '@/lib/download';
+import { diagnosticsFileName } from '@/lib/diagnostics';
 import { iconFromSite } from '@/lib/favicon';
 import { t } from '@/lib/i18n';
 import {
@@ -1452,13 +1453,7 @@ export class TreeClient {
         break;
       }
       case 'diagnostics': {
-        // A one-off value for the file name, not state.
-        // eslint-disable-next-line svelte/prefer-svelte-reactivity
-        const stamp = new Date(message.data.createdAt)
-          .toISOString()
-          .slice(0, 16)
-          .replace(/[-:T]/g, '');
-        downloadJson(message.data, `tab-bat-diagnose-${stamp}.json`);
+        downloadJson(message.data, diagnosticsFileName(message.data.createdAt));
         this.showNotice(t.tree.diagnosticsSaved, { transient: true });
         break;
       }
