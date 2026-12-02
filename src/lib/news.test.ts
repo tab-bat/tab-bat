@@ -6,6 +6,7 @@ import { textsIn } from './i18n/define';
 import { LOCALES } from './i18n/locale';
 import newsMessages from './i18n/messages/news';
 import {
+  allNews,
   forgetShown,
   milestoneOf,
   newsSince,
@@ -140,6 +141,25 @@ describe('the news since a version', () => {
     expect(newsSince(null, '1.1.0', CATALOG, 'chrome')).toEqual([]);
     expect(newsSince('1.0.0', 'dev', CATALOG, 'chrome')).toEqual([]);
     expect(newsSince('1.0.0', '1.1.0', { soon: [entry('x')] }, 'chrome')).toEqual([]);
+  });
+});
+
+describe('all the news, for the help', () => {
+  it('every milestone with news for this browser, newest first', () => {
+    expect(allNews(CATALOG, 'chrome')).toEqual([
+      { milestone: '2.0', entries: [entry('Two')] },
+      { milestone: '1.3', entries: [entry('Side by side', 'chrome')] },
+      { milestone: '1.1', entries: [entry('Close others')] },
+    ]);
+    expect(allNews(CATALOG, 'firefox')).toEqual([
+      { milestone: '2.0', entries: [entry('Two')] },
+      { milestone: '1.1', entries: [entry('Close others'), entry('Containers', 'firefox')] },
+    ]);
+  });
+
+  it('nothing for a catalog without news, or with names that are not milestones', () => {
+    expect(allNews({}, 'chrome')).toEqual([]);
+    expect(allNews({ '1.1': NOTHING_TO_SHOW, soon: [entry('x')] }, 'chrome')).toEqual([]);
   });
 });
 

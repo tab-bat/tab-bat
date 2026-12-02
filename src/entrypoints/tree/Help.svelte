@@ -6,7 +6,9 @@
   import { composing } from '@/lib/ui/composing';
   import { LAB_IDS } from '@/lib/labs';
   import { isFirefox } from '@/lib/platform';
+  import { allNews } from '@/lib/news';
   import Icon from './Icon.svelte';
+  import NewsList from './NewsList.svelte';
 
   /** Where bugs and wishes go: the project's issues, public. */
   const ISSUES_URL = 'https://github.com/tab-bat/tab-bat/issues';
@@ -29,6 +31,10 @@
     if (target) target.scrollIntoView({ block: 'start' });
     else dialog.scrollTop = 0;
   }
+
+  /** "Show what is new": every milestone's news, for this browser, newest first. */
+  let newsOpen = $state(false);
+  const everyNews = $derived(allNews(t.news.milestones, isFirefox ? 'firefox' : 'chrome'));
 
   /** The parts it shows: no Labs while there is no experiment. */
   const shown = shownHelpParts(LAB_IDS.length);
@@ -344,7 +350,29 @@
       </li>
       <li>{t.help.closeAllText}</li>
       <li>{t.help.placeholderItem}</li>
-      <li>{t.help.newsText}</li>
+      <li>
+        {t.help.newsText}
+        <!-- Every milestone's news at any time; the line after an update stays as it is. -->
+        <button
+          type="button"
+          class="news-toggle"
+          aria-expanded={newsOpen}
+          aria-controls="help-news"
+          onclick={() => (newsOpen = !newsOpen)}
+        >
+          {t.news.showAll}
+        </button>
+        <div id="help-news" hidden={!newsOpen}>
+          <!-- Only while open: the help's search does not find what is folded away. -->
+          {#if newsOpen}
+            {#if everyNews.length > 0}
+              <NewsList milestones={everyNews} onHelp={open} headings="always" level={4} />
+            {:else}
+              <p>{t.news.nothingYet}</p>
+            {/if}
+          {/if}
+        </div>
+      </li>
     </ul>
   </section>
 
@@ -643,6 +671,22 @@
 
   li {
     margin: 0.3rem 0;
+  }
+
+  .news-toggle {
+    min-height: 24px;
+    margin-left: 0.3rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-raised);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  #help-news[hidden] {
+    display: none;
   }
 
   kbd {

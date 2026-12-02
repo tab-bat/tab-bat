@@ -85,11 +85,32 @@ export function newsSince(
   const from = versionParts(previous);
   const to = versionParts(current);
   if (!from || !to) return [];
+  return newsWhere(
+    catalog,
+    browserName,
+    (at) => compareMilestones(at, from) > 0 && compareMilestones(at, to) <= 0,
+  );
+}
+
+/**
+ * The news of every milestone, newest first, with what each has for this browser: the list
+ * the help shows at any time ("Show what is new"). Milestones with nothing to show, or with
+ * nothing for this browser, are left out.
+ */
+export function allNews(catalog: NewsCatalog, browserName: 'chrome' | 'firefox'): MilestoneShown[] {
+  return newsWhere(catalog, browserName, () => true);
+}
+
+/** The milestones `within` takes, newest first, each with what it has for this browser. */
+function newsWhere(
+  catalog: NewsCatalog,
+  browserName: 'chrome' | 'firefox',
+  within: (at: [number, number, number]) => boolean,
+): MilestoneShown[] {
   const shown: MilestoneShown[] = [];
   for (const [milestone, news] of Object.entries(catalog)) {
     const at = versionParts(milestone);
-    if (!at || news === NOTHING_TO_SHOW) continue;
-    if (compareMilestones(at, from) <= 0 || compareMilestones(at, to) > 0) continue;
+    if (!at || news === NOTHING_TO_SHOW || !within(at)) continue;
     const entries = news.filter((entry) => !entry.only || entry.only === browserName);
     if (entries.length > 0) shown.push({ milestone, entries });
   }

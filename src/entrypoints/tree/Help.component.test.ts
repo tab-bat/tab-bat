@@ -9,6 +9,8 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { setLocale, t } from '@/lib/i18n';
 import type { HelpPart } from '@/lib/i18n/messages/help';
 import { LAB_IDS } from '@/lib/labs';
+import { allNews } from '@/lib/news';
+import { newsPendingSetting } from '@/lib/settings';
 import Help from './Help.svelte';
 import type { TreeClient } from './tree-client.svelte';
 
@@ -54,6 +56,57 @@ describe('reporting bugs', () => {
     expect(link.getAttribute('href')).toBe('https://github.com/tab-bat/tab-bat/issues');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
+  });
+});
+
+describe('what is new, in the help', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.spyOn(fakeBrowser.commands, 'getAll').mockResolvedValue([] as never);
+  });
+
+  it('“Show what is new” lists every milestone’s news, and leaves the line after an update as it is', async () => {
+    await newsPendingSetting.setValue('1.0.0');
+    const { component, container } = render(Help, {
+      client: { clickMode: 'double' } as TreeClient,
+    });
+    component.open();
+    await tick();
+    const button = screen.getByRole('button', { name: t.news.showAll, hidden: true });
+    const list = container.querySelector<HTMLElement>('#help-news')!;
+    expect(button.getAttribute('aria-controls')).toBe('help-news');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(list.hidden).toBe(true);
+    // Folded away: nothing in the page for the help's search to find.
+    expect(list.querySelector('li')).toBeNull();
+
+    await fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(list.hidden).toBe(false);
+    const milestones = allNews(t.news.milestones, 'chrome');
+    const headings = [...list.querySelectorAll('h4')].map((h) => h.textContent?.trim());
+    expect(headings).toEqual(milestones.map(({ milestone }) => t.news.version(milestone)));
+    const titles = [...list.querySelectorAll('li b')].map((b) => b.textContent);
+    expect(titles).toEqual(
+      milestones.flatMap(({ entries }) => entries.map((entry) => `${entry.title}:`)),
+    );
+    // Firefox-only news only in Firefox.
+    const firefoxOnly = Object.values(t.news.milestones)
+      .flatMap((news) => (Array.isArray(news) ? news : []))
+      .filter((entry) => entry.only === 'firefox');
+    for (const entry of firefoxOnly) expect(titles).not.toContain(`${entry.title}:`);
+
+    // A link goes to its part of the help.
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const link = list.querySelector<HTMLButtonElement>('.help-link')!;
+    await fireEvent.click(link);
+    expect(scrolled).toHaveBeenCalled();
+    // The line after an update is not touched.
+    expect(await newsPendingSetting.getValue()).toBe('1.0.0');
+
+    await fireEvent.click(button);
+    expect(list.hidden).toBe(true);
+    scrolled.mockRestore();
   });
 });
 

@@ -493,6 +493,8 @@ A search field at the top of the help searches it (Ctrl+F in the open help goes 
 
 After an update to a new milestone (1.1, 1.2 …), a slim line at the top of the tree says once what is new ("New in 1.1: …", the titles of its news); "More" opens the list, each with a sentence and a link to its part of the help, and × hides the line. Someone who skipped milestones sees all their news together ("New in 1.1 to 1.3"), newest first. Patch versions show nothing, nor does a fresh install (the setup guides there). It comes once on each device: once the line was shown, it does not come again there, also if it was not closed. Shown in the Tab-Bat window and in the side panel, in the language of the interface; news of a feature only one browser has show only in that browser.
 
+The help lists the news of every milestone at any time: "Show what is new" at the line about what is new (part "Controls") opens them, grouped by version, newest first, with the same links into the help. It changes nothing about the line after an update.
+
 ### Labs
 
 Settings → Advanced → Labs ("Reset settings" and "Start over" stay together at the end of the page) has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back. While there is no experiment, the section, its part of the help and its part of "Reset settings" are not shown.

@@ -3,6 +3,7 @@
   import type { HelpPart } from '@/lib/help-links';
   import { t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
+  import NewsList from './NewsList.svelte';
   import {
     markShown,
     NEWS_DEPS,
@@ -92,30 +93,7 @@
       <Icon name="close" />
     </button>
     <div id="news-list" class="list" hidden={!open}>
-      {#each shown.milestones as { milestone, entries } (milestone)}
-        {#if shown.milestones.length > 1}
-          <h2>{t.news.version(milestone)}</h2>
-        {/if}
-        <ul aria-label={t.news.version(milestone)}>
-          {#each entries as entry (entry.title)}
-            <li>
-              <b>{entry.title}:</b>
-              {entry.text}
-              {#if entry.help}
-                {@const part = entry.help}
-                <button
-                  type="button"
-                  class="help-link"
-                  aria-label="{t.news.inHelp}: {entry.title}"
-                  onclick={() => onHelp(part)}
-                >
-                  {t.news.inHelp}
-                </button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/each}
+      <NewsList milestones={shown.milestones} {onHelp} />
     </div>
   {/if}
 </div>
@@ -158,35 +136,5 @@
 
   .list[hidden] {
     display: none;
-  }
-
-  h2 {
-    margin: var(--space-2) 0 0;
-    font-size: 1em;
-  }
-
-  ul {
-    margin: var(--space-1) 0;
-    padding-left: 1.2rem;
-  }
-
-  li {
-    margin: var(--space-1) 0;
-  }
-
-  .help-link {
-    min-height: 24px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-decoration: underline;
-    cursor: pointer;
-  }
-
-  .help-link:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
   }
 </style>

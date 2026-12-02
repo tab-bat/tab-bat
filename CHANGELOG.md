@@ -19,6 +19,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - What is new: after an update to a new milestone (from 1.1 on), a slim line at the top of the tree says once what is new ("New in 1.1: …"); "More" lists the news with links to the help, × hides the line. Patch versions and a fresh install show nothing; it comes once on each device.
 - The Tab-Bat server's section asks for the passphrase of a server that other devices use with a passphrase, also on a device with no other storage location; before, it took only a generated key (TBK-…). Taking the server's key there brings this device's other storage locations along, as taking the key of a folder or WebDAV does: one with only this device's files takes the key (those files are set aside), one with other devices' files keeps its key and the settings say so. Before, they were left behind and said "key changed".
 - The help's part "Reporting bugs" links to Tab-Bat's issues on GitHub.
+- The help lists what is new in every version at any time: "Show what is new" in its part about the controls, grouped by version, with the same links into the help as the line after an update.
 - The Tab-Bat server 1.0.1: an internal error is written to the server's log in full, also for an address with a letter such as "é" in it; before, the error could be missing from the line.
 
 ## 1.0.0 – 2026-11-30
