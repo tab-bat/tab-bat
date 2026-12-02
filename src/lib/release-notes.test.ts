@@ -26,6 +26,15 @@ const CHANGELOG = [
   '',
 ].join('\r\n');
 
+/** The changelog collects under "## Unreleased" and no heading names the version yet. */
+function unreleased(changelog: string, version: string): boolean {
+  const headings = changelog.split(/\r?\n/).filter((line) => line.startsWith('## '));
+  return (
+    headings.some((line) => line.trim() === '## Unreleased') &&
+    !headings.some((line) => headingVersions(line.slice(3)).includes(version))
+  );
+}
+
 describe('release notes from the changelog', () => {
   it('reads the versions of a heading', () => {
     expect(headingVersions('1.0.0 – 2027-01-01')).toEqual(['1.0.0']);
@@ -64,6 +73,17 @@ describe('release notes from the changelog', () => {
 
   it('finds the notes of the current version in CHANGELOG.md', () => {
     const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
-    expect(releaseNotes(readFileSync('CHANGELOG.md', 'utf8'), version)).toMatch(/\S/);
+    const changelog = readFileSync('CHANGELOG.md', 'utf8');
+    // On a release branch the version is not released yet: its notes are under "## Unreleased",
+    // which the release renames (the release workflow checks that the tag's notes are there).
+    if (unreleased(changelog, version)) return;
+    expect(releaseNotes(changelog, version)).toMatch(/\S/);
+  });
+
+  it('takes a version as unreleased only while no heading names it', () => {
+    const changelog = '## Unreleased\n\n## 1.0.0 – 2026-11-30\n\n- First.';
+    expect(unreleased(changelog, '1.1.0')).toBe(true);
+    expect(unreleased(changelog, '1.0.0')).toBe(false);
+    expect(unreleased('## 1.0.0 – 2026-11-30', '1.1.0')).toBe(false);
   });
 });
