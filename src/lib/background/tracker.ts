@@ -92,7 +92,8 @@ import { loadSyncKey } from '../sync/keystore';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
-import { startSyncEngine, type RemoteTree } from './sync-engine';
+import { openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
   backupBeforeUpdate,
@@ -101,7 +102,7 @@ import {
   upgradeCopiesOf,
 } from './update-backup';
 import { createViewMessages } from './view-messages';
-import { newDeviceId, type DeviceId } from '../guards';
+import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
 import { appVersion } from '../version';
 
 const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSeen', {
@@ -809,6 +810,23 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // Needs neither the tree nor the sync: the file, and the storage key on this device.
     if (message?.type === 'import-envelope') {
       return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
+    }
+    // The daily backups in the storage locations: read there, the names of the devices
+    // as their notes say; one opened like a picked file. Nothing of them is kept here.
+    if (message?.type === 'location-backups') {
+      return answer(async () => {
+        const self = await machineIdSetting.getValue();
+        const names = new Map(devicesOf().map((device) => [device.member, device.name]));
+        return listLocationBackups(await openLocations(), {
+          self: isDeviceId(self) ? self : undefined,
+          names,
+        });
+      });
+    }
+    if (message?.type === 'location-backup-open') {
+      return answer(async () =>
+        openLocationBackup(await openLocations(), message, message.code, loadSyncKey),
+      );
     }
     // Settings from another device that wait: neither the tree nor the sync.
     if (message?.type === 'settings-take') {

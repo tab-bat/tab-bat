@@ -7,6 +7,7 @@ import type { PrivateWindow } from './private-windows';
 import type { ListStatus } from './settings';
 import type { WaitingPick } from './settings-waiting';
 import type { BackupInfo } from './storage/db';
+import type { LocationKind } from './sync/location-backups';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
@@ -314,6 +315,19 @@ export type SettingsSyncMessage =
    * storage key on this device, or with the key typed in (`code`).
    */
   | { type: 'import-envelope'; text: string; code?: string }
+  /** The daily backups in the storage locations, per storage location and device. */
+  | { type: 'location-backups' }
+  /**
+   * One of them opened, as a picked file is (`import-envelope`): with the storage key on this
+   * device, or with the key typed in (`code`).
+   */
+  | {
+      type: 'location-backup-open';
+      place: LocationKind;
+      device: DeviceId;
+      file: string;
+      code?: string;
+    }
   /** The devices using the places, and taking an old one out. */
   | { type: 'devices' }
   | { type: 'devices-remove'; id: DeviceId }

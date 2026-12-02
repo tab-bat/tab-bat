@@ -7,12 +7,12 @@ import { ROOT_ID, type TreeNode } from '../tree/types';
 import type { ListPlace, ListSync } from './list-sync';
 import {
   BACKUP_EVERY_MS,
-  BACKUPS_KEPT,
   keyStillFits,
   syncRound,
   uploadBackup,
   type RoundDeps,
 } from './sync-round';
+import { BACKUPS_KEPT } from '../limits';
 import { deviceId, placeId } from '../tree/test-tree';
 
 const DAY = BACKUP_EVERY_MS;

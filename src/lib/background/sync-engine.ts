@@ -37,7 +37,9 @@ import { isDeviceId, isRecord, newDeviceId, parseAs, type DeviceId } from '../gu
 import { UNKNOWN, unknownOnError } from '../unknown';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
-import { type SyncStore } from '../sync/store';
+import { within, type SyncStore } from '../sync/store';
+import type { OpenedLocation } from '../sync/location-backups';
+import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
 import { placeIdOf } from '../lists/replica';
@@ -138,6 +140,55 @@ async function openStore(
   }
   if (!(await mayCarryOut())) return { error: 'no-consent' };
   return { store: new WebDav(settings.url, settings.user, settings.password), folder };
+}
+
+/**
+ * The Tab-Bat server set up and switched on, to talk to: undefined when there is none.
+ * Throws when it may not be used now (no access to its address, or in Firefox no consent).
+ */
+async function openServer(): Promise<TabBatServer | undefined> {
+  const server = (await serverSetting.getValue()).server;
+  if (!server || server.enabled === false) return undefined;
+  const allowed = await browser.permissions
+    .contains({ origins: [TabBatServer.originOf(server.url)] })
+    // ignore: unknown access counts as none: the server is left out, said as such.
+    .catch(() => false);
+  if (!allowed) throw new Error('no-access');
+  if (!(await mayCarryOut())) throw new Error('no-consent');
+  return new TabBatServer(server.url, server.token);
+}
+
+/**
+ * Every storage location this device syncs with, opened to read its daily backups (⋯ →
+ * "Backup from a storage location …"), or why it cannot be read now. Each one on its own:
+ * one that fails leaves the others.
+ */
+export async function openLocations(): Promise<OpenedLocation[]> {
+  const settings = await syncSetting.getValue();
+  const opened: OpenedLocation[] = [];
+  for (const target of syncTargets(settings)) {
+    // ignore: a folder not readable now: shown without its name.
+    const handle = target === 'local' ? await loadSyncFolder().catch(() => undefined) : undefined;
+    const name = target === 'webdav' ? hostOf(settings.url) : handle?.name;
+    const head = { place: target, ...(name ? { name } : {}) };
+    const store = await openStore(settings, target).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    opened.push(
+      'store' in store
+        ? { ...head, store: within(store.store, store.folder) }
+        : { ...head, error: store.error },
+    );
+  }
+  const url = (await serverSetting.getValue()).server?.url;
+  const head = { place: 'server' as const, ...(url ? { name: hostOf(url) } : {}) };
+  try {
+    const server = await openServer();
+    if (server) opened.push({ ...head, store: server });
+  } catch (error) {
+    opened.push({ ...head, error: error instanceof Error ? error.message : String(error) });
+  }
+  return opened;
 }
 
 /**
@@ -281,16 +332,9 @@ export function startSyncEngine({
    * its events. A key check is put there by the first device.
    */
   async function serverPlace(): Promise<ListPlace | undefined> {
-    const server = (await serverSetting.getValue()).server;
-    if (!server || server.enabled === false) return undefined;
-    const allowed = await browser.permissions
-      .contains({ origins: [TabBatServer.originOf(server.url)] })
-      // ignore: unknown access counts as none: the server is left out, said as such.
-      .catch(() => false);
-    // Left out this round, and said: the other places go on.
-    if (!allowed) throw new Error('no-access');
-    if (!(await mayCarryOut())) throw new Error('no-consent');
-    const api = new TabBatServer(server.url, server.token);
+    // Not allowed: left out this round, and said; the other places go on.
+    const api = await openServer();
+    if (!api) return undefined;
     const check = await loadKeyCheck();
     if (check) {
       // Only where the server surely has none: one not read now may be another key's check.

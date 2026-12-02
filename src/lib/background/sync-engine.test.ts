@@ -12,7 +12,14 @@ import { JOIN_FOLDER } from '../sync/join';
 import type { ListSync } from './list-sync';
 import { settingsTimes } from './settings-sync';
 import type { RoundDeps, RoundResult } from './sync-round';
-import { liveLasted, reconnectDelay, startSyncEngine, type RemoteTree } from './sync-engine';
+import {
+  liveLasted,
+  openLocations,
+  reconnectDelay,
+  startSyncEngine,
+  type RemoteTree,
+} from './sync-engine';
+import { WebDav } from '../sync/webdav';
 
 /** The round itself has its own tests (sync-round.test.ts): here only when rounds run. */
 const syncRound = vi.hoisted(() =>
@@ -26,6 +33,16 @@ const syncRound = vi.hoisted(() =>
   >(),
 );
 vi.mock('./sync-round', () => ({ syncRound }));
+/** The local folder's handle cannot be read (its database fails). */
+const folder = vi.hoisted(() => ({ fails: false }));
+vi.mock('../sync/keystore', async (original) => {
+  const real = await original<typeof import('../sync/keystore')>();
+  return {
+    ...real,
+    loadSyncFolder: () =>
+      folder.fails ? Promise.reject(new Error('broken')) : real.loadSyncFolder(),
+  };
+});
 /** The Firefox build, where the lists go out only with the consent to send browsing activity. */
 const platform = vi.hoisted(() => ({ firefox: false }));
 vi.mock('../platform', async (original) => ({
@@ -127,6 +144,7 @@ beforeEach(() => {
   allowed = true;
   consent = true;
   platform.firefox = false;
+  folder.fails = false;
   alarms = [];
   log.mockReset();
   onNotice.mockReset();
@@ -746,5 +764,68 @@ describe('a WebDAV location', () => {
     expect(await lastDeps().openStore(await webdav(), 'webdav')).toEqual({ error: 'no-consent' });
     consent = true;
     expect('store' in (await lastDeps().openStore(await webdav(), 'webdav'))).toBe(true);
+  });
+});
+
+describe('the storage locations, opened to read their daily backups', () => {
+  it('each one set up and on, with its name, or why it cannot be read now', async () => {
+    expect(await openLocations()).toEqual([]);
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'webdav',
+      connected: ['webdav', 'local'],
+      url: 'https://dav.example.com/remote.php/dav/files/me',
+    });
+    await withServer();
+    const put = vi.mocked(TabBatServer.prototype.put);
+    const opened = await openLocations();
+    expect(opened.map(({ place, name }) => ({ place, name }))).toEqual([
+      { place: 'webdav', name: 'dav.example.com' },
+      { place: 'local', name: undefined },
+      { place: 'server', name: 'tab-bat.example' },
+    ]);
+    expect('store' in opened[0]!).toBe(true);
+    // No folder picked on this device: said, not taken as empty.
+    expect(opened[1]).toMatchObject({ error: 'no-folder' });
+    expect((opened[2] as { store: unknown }).store).toBeInstanceOf(TabBatServer);
+    // Nothing is written to the server for reading it (no key check put there).
+    expect(put).not.toHaveBeenCalled();
+
+    allowed = false;
+    expect(await openLocations()).toEqual([
+      { place: 'webdav', name: 'dav.example.com', error: 'no-access' },
+      { place: 'local', error: 'no-folder' },
+      { place: 'server', name: 'tab-bat.example', error: 'no-access' },
+    ]);
+    // Switched off: not read.
+    await withServer(false);
+    expect((await openLocations()).map((location) => location.place)).toEqual(['webdav', 'local']);
+  });
+
+  it('a WebDAV location reads inside its folder', async () => {
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'webdav',
+      folder: '/Mine/',
+      url: 'https://dav.example.com/files/me',
+    });
+    const list = vi.spyOn(WebDav.prototype, 'list').mockResolvedValue([]);
+    const [webdav] = await openLocations();
+    await (webdav as { store: { list(path: string): Promise<unknown> } }).store.list('backups');
+    expect(list).toHaveBeenCalledWith('Mine/backups');
+  });
+
+  it('a folder that cannot be read is said, and the others are still opened', async () => {
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'local',
+      connected: ['local', 'webdav'],
+      url: 'https://dav.example.com/files/me',
+    });
+    folder.fails = true;
+    expect(await openLocations()).toMatchObject([
+      { place: 'local', error: 'broken' },
+      { place: 'webdav', name: 'dav.example.com' },
+    ]);
   });
 });

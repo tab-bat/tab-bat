@@ -73,6 +73,8 @@ export default defineMessages({
     itemsPasted: (count: number) => (count === 1 ? '1 entry pasted.' : `${count} entries pasted.`),
     backupSaved: (count: number) => `Backup saved (${count} in total).`,
     backupGone: 'This backup no longer exists.',
+    locationBackupGone:
+      'This backup is no longer in the storage location: a newer one has taken its place. Open the list again and choose another one.',
     groupingRefused: 'The browser refused to group the tabs (for example pinned tabs).',
     omniboxDefault: 'Search Tab-Bat: saved and open tabs and windows',
     omniboxOpen: 'open',
@@ -281,6 +283,8 @@ export default defineMessages({
       count === 1 ? '1 Eintrag eingefügt.' : `${count} Einträge eingefügt.`,
     backupSaved: (count: number) => `Backup gespeichert (${count} vorhanden).`,
     backupGone: 'Dieses Backup gibt es nicht mehr.',
+    locationBackupGone:
+      'Dieses Backup ist nicht mehr im Speicherort: Ein neueres hat seinen Platz eingenommen. Öffne die Liste noch einmal und wähle ein anderes.',
     groupingRefused:
       'Der Browser hat das Gruppieren abgelehnt (zum Beispiel bei angehefteten Tabs).',
     omniboxDefault: 'In Tab-Bat suchen: gespeicherte und offene Tabs und Fenster',

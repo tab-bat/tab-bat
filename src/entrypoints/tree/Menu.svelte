@@ -8,6 +8,7 @@
   import { backupLabel } from '@/lib/storage/backup-label';
   import { backupIntervalSetting } from '@/lib/settings';
   import ImportDialog from './ImportDialog.svelte';
+  import LocationBackups from './LocationBackups.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
   let {
@@ -26,6 +27,7 @@
   let fileInput: HTMLInputElement;
   let backupsDialog: HTMLDialogElement;
   let importDialog: ImportDialog;
+  let locationBackups: LocationBackups;
 
   const dateFormat = new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: 'medium',
@@ -82,6 +84,11 @@
     client.send({ type: 'list-backups' });
     setTimeout(() => (backupsTimedOut = client.backups === undefined), BACKUPS_TIMEOUT_MS);
     backupsDialog.showModal();
+  }
+
+  function showLocationBackups() {
+    menuOpen = false;
+    void locationBackups.open();
   }
 
   function backupNow() {
@@ -163,6 +170,9 @@
       <button type="button" role="menuitem" onclick={showBackups}>
         {t.dialogs.autoBackupsMenu}
       </button>
+      <button type="button" role="menuitem" onclick={showLocationBackups}>
+        {t.dialogs.locationBackupsMenu}
+      </button>
       <hr />
       <button
         type="button"
@@ -226,6 +236,7 @@
 />
 
 <ImportDialog bind:this={importDialog} {client} />
+<LocationBackups bind:this={locationBackups} {client} />
 
 <dialog aria-labelledby="menu-title" bind:this={backupsDialog}>
   <h2 id="menu-title">{t.dialogs.autoBackups}</h2>
