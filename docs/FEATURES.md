@@ -134,6 +134,10 @@ Links from a web page, the address bar or another program can be dragged into th
 
 Select two tabs, then "Show side by side" shows them in Chrome's split view. In the tree a frame joins the two, with a mark on the left between them; they stay together when moved (drag either row or the mark); "No longer side by side" ends it. Chrome refuses if one is pinned and the other not, or they are in different groups.
 
+### Containers (Firefox only)
+
+A box at the end of a tab's title marks a tab that is in a Firefox container, open or saved, with the tooltip "In a Firefox container". It is shown whether or not "Open saved tabs in their Firefox container" is on. It does not say which container: names and colors would need a permission that switches Firefox's containers on for every user (see [decision 0017](decisions/0017-browser-support.md)). The container stays on this device: other devices' trees and synced entries show no box.
+
 ### Undo and redo
 
 - Ctrl+Z (or the Undo button in the toolbar) takes back almost every change: deleting, closing, moving, merging, importing, cleaning up, collapsing all, even deleting everything. Ctrl+Y or Ctrl+Shift+Z (or the Redo button) redoes it. The buttons' tooltips name the step.
@@ -520,18 +524,18 @@ The address bar keyword `tb` needs no permission. The justification of each perm
 
 Supported are Chrome and Firefox. Edge, Brave, Vivaldi, Opera and other Chromium browsers run the Chrome version and should work, but are not tested; where one lacks a feature (the side panel, split view), Tab-Bat leaves it out or says so. The [README](../README.md#browsers-and-systems) lists what is tested on which system.
 
-|                                          | Chrome 116 or newer (and Chromium browsers)                              | Firefox (140 or newer)                                                                     |
-| ---------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Side panel                               | Side panel (a browser without one says so on the shortcut)               | Sidebar                                                                                    |
-| Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                          |
-| Docking                                  | Yes                                                                      | No                                                                                         |
-| Side by side (split view)                | Yes, where the browser has split view                                    | No                                                                                         |
-| Favicons                                 | From the browser's icon cache, then the page                             | From the page only; saved tabs of private lists a neutral icon                             |
-| Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                              |
-| Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                |
-| Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                                                             |
-| "New tab below" in the tab strip menu    | No (Chrome does not allow it)                                            | Yes                                                                                        |
-| Containers                               | None                                                                     | A tab's container is kept; saved tabs open in it again when switched on (this device only) |
-| Extension identity                       | Store version differs from development builds                            | Same in every build                                                                        |
+|                                          | Chrome 116 or newer (and Chromium browsers)                              | Firefox (140 or newer)                                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Side panel                               | Side panel (a browser without one says so on the shortcut)               | Sidebar                                                                                                                      |
+| Local folder as storage location         | Yes                                                                      | No; use WebDAV, the server or the download backup                                                                            |
+| Docking                                  | Yes                                                                      | No                                                                                                                           |
+| Side by side (split view)                | Yes, where the browser has split view                                    | No                                                                                                                           |
+| Favicons                                 | From the browser's icon cache, then the page                             | From the page only; saved tabs of private lists a neutral icon                                                               |
+| Window positions checked against screens | Yes                                                                      | No (positions are read when leaving a window)                                                                                |
+| Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                                                  |
+| Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                                                                                               |
+| "New tab below" in the tab strip menu    | No (Chrome does not allow it)                                            | Yes                                                                                                                          |
+| Containers                               | None                                                                     | A box marks a tab in a container; the container is kept, and saved tabs open in it again when switched on (this device only) |
+| Extension identity                       | Store version differs from development builds                            | Same in every build                                                                                                          |
 
 On Linux with Wayland, the window manager decides where windows appear: restored windows, the tree window and the quick list may open in the middle or on the active screen, and docking does not work. Starting the browser through XWayland (`--ozone-platform=x11`) brings the positions back.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { containerOf, hasContainerTabs, isContainerId } from './container';
+import { containerOf, hasContainerTabs, isContainerId, showsContainerMark } from './container';
 import { TestTree } from './test-tree';
 
 describe('Firefox containers', () => {
@@ -32,5 +32,22 @@ describe('Firefox containers', () => {
     expect(hasContainerTabs(tree.nodes.values())).toBe(false);
     tree.tab('c', 'w', { container: 'firefox-container-4' });
     expect(hasContainerTabs(tree.nodes.values())).toBe(true);
+  });
+
+  it('marks a tab in a container in Firefox only, open or saved', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', { chromeTabId: 1, container: 'firefox-container-2' });
+    tree.tab('b', 'w', { container: 'firefox-container-3' });
+    tree.tab('c', 'w', { chromeTabId: 2 });
+    tree.tab('d', 'w', { container: 'firefox-default' });
+    const node = (id: string) => tree.nodes.get(id)!;
+    expect(showsContainerMark(node('a'), true)).toBe(true);
+    expect(showsContainerMark(node('b'), true)).toBe(true);
+    expect(showsContainerMark(node('c'), true)).toBe(false);
+    expect(showsContainerMark(node('d'), true)).toBe(false);
+    expect(showsContainerMark(node('w'), true)).toBe(false);
+    // Chrome: a backup from Firefox keeps the field, the row shows nothing.
+    expect(showsContainerMark(node('a'), false)).toBe(false);
   });
 });

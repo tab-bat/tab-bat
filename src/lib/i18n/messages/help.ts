@@ -110,6 +110,11 @@ export default defineMessages({
       b('Pinned and sound'),
       ': a pin marks a tab pinned in the browser (it opens pinned again); “Pin tab” and “Unpin tab” in the context menu switch it. A loudspeaker shows an open tab that plays sound, crossed out when it is muted; a click on it, or “Mute tab” in the context menu, switches.',
     ] as HelpPart[],
+    /** Shown in Firefox only. */
+    containerItem: [
+      b('Containers'),
+      ': a box marks a tab that is in a Firefox container, open or saved. It does not say which one. With “Open saved tabs in their Firefox container” in the settings, a saved tab opens in its container again, on this device only.',
+    ] as HelpPart[],
     /** Firefox has a sidebar of the current window instead of the side panel, and no docking. */
     sidePanelItem: (firefox: boolean): HelpPart[] =>
       firefox
@@ -389,6 +394,10 @@ export default defineMessages({
     soundItem: [
       b('Angeheftet und Ton'),
       ': Eine Nadel zeigt einen Tab, der im Browser angeheftet ist (er öffnet sich auch wieder angeheftet); „Tab anheften“ und „Tab lösen“ im Kontextmenü schalten um. Ein Lautsprecher zeigt einen offenen Tab, der Ton abspielt, durchgestrichen, wenn er stummgeschaltet ist; ein Klick darauf oder „Tab stummschalten“ im Kontextmenü schaltet um.',
+    ],
+    containerItem: [
+      b('Container'),
+      ': Eine Kiste zeigt einen Tab, der in einem Firefox-Container ist, offen oder gespeichert. In welchem, zeigt sie nicht. Mit „Gespeicherte Tabs in ihrem Firefox-Container öffnen“ in den Einstellungen öffnet sich ein gespeicherter Tab wieder in seinem Container, nur auf diesem Gerät.',
     ],
     sidePanelItem: (firefox: boolean): HelpPart[] =>
       firefox

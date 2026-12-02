@@ -139,6 +139,9 @@
     <li>{@render rich(t.help.lastOpenItem)}</li>
     <li>{@render rich(t.help.splitItem)}</li>
     <li>{@render rich(t.help.soundItem)}</li>
+    {#if isFirefox}
+      <li>{@render rich(t.help.containerItem)}</li>
+    {/if}
     <li>{@render rich(t.help.sidePanelItem(isFirefox))}</li>
     <li>{t.help.buttonsHint}</li>
     <li>
