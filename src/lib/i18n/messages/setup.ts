@@ -131,9 +131,9 @@ export default defineMessages({
     backupText: (folder: boolean) =>
       `Richte einen Speicherort ein: ${folder ? 'einen Ordner, WebDAV' : 'WebDAV'} oder einen Tab-Bat-Server.`,
     backupButton: 'Zu den Einstellungen für den Speicherort',
-    containersTitle: 'Tabs in Containern',
+    containersTitle: 'Tabs in Tab-Umgebungen',
     containersText:
-      'Gespeicherte Tabs öffnen nur in ihrem Container, wenn das eingeschaltet ist (Firefox fragt dann nach dem Recht dazu).',
+      'Gespeicherte Tabs öffnen nur in ihrer Tab-Umgebung, wenn das eingeschaltet ist (Firefox fragt dann nach dem Recht dazu).',
     containersButton: 'Zur Einstellung',
   },
 });

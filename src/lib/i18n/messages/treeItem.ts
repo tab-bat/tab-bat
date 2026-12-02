@@ -116,7 +116,7 @@ export default defineMessages({
     nameWindow: 'Fenster benennen',
     lockedTitle: 'Einzeln öffnen: Tabs öffnen sich nur einzeln, nie das ganze Fenster',
     pinnedTitle: 'Im Browser angeheftet',
-    containerTitle: 'In einem Firefox-Container',
+    containerTitle: 'In einer Tab-Umgebung von Firefox',
     soundTitle: 'Spielt Ton ab; Klick schaltet stumm',
     mutedTitle: 'Stummgeschaltet; Klick schaltet wieder laut',
     openElsewhere: (names: string) => `Auch offen auf ${names} (gespiegelt)`,

@@ -147,7 +147,10 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
   'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },
-  'Containers (Firefox only)': { part: 'controls', mentioned: /a box marks a tab/ },
+  'Containers (Firefox only)': {
+    part: 'controls',
+    mentioned: /marks a tab that is in a Firefox container/,
+  },
   'Undo and redo': { part: 'safety', mentioned: /takes back almost every change/ },
   'Collapse and expand': { part: 'controls', mentioned: /folds or unfolds all/ },
   Keyboard: { part: 'shortcuts', mentioned: /Toggle selection/ },

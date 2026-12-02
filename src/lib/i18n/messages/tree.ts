@@ -145,12 +145,12 @@ export default defineMessages({
         : `${count} Einstellungen von einem anderen Gerät warten auf dich: Sie wurden nicht von selbst übernommen.`,
     settingsWaitingShow: 'Anzeigen',
     containersOffer:
-      'Einige deiner Tabs sind in Firefox-Containern. Sollen gespeicherte Tabs beim Öffnen wieder in ihrem Container öffnen?',
-    containersOfferOn: 'In ihren Containern öffnen',
+      'Einige deiner Tabs sind in Tab-Umgebungen von Firefox. Sollen gespeicherte Tabs beim Öffnen wieder in ihrer Tab-Umgebung öffnen?',
+    containersOfferOn: 'In ihren Tab-Umgebungen öffnen',
     containersOn:
-      'Gespeicherte Tabs öffnen jetzt in ihrem Container. Einstellungen → Klicken und Öffnen schaltet das aus.',
+      'Gespeicherte Tabs öffnen jetzt in ihrer Tab-Umgebung. Einstellungen → Klicken und Öffnen schaltet das aus.',
     containersNotOn:
-      'Firefox hat es nicht erlaubt. Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrem Firefox-Container öffnen“ schaltet es ein.',
+      'Firefox hat es nicht erlaubt. Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ schaltet es ein.',
     connecting: 'Verbinde …',
     nothingFound: 'Nichts gefunden.',
     noWindowsBefore: 'Keine Fenster. Mit ',

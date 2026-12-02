@@ -115,7 +115,7 @@ export default defineMessages({
     /** Shown in Firefox only. */
     containerItem: [
       b('Containers'),
-      ': a box marks a tab that is in a Firefox container, open or saved. It does not say which one. With “Open saved tabs in their Firefox container” in the settings, a saved tab opens in its container again, on this device only.',
+      ': a symbol (a box) marks a tab that is in a Firefox container, open or saved. It does not say which one. With “Open saved tabs in their Firefox container” in the settings, a saved tab opens in its container again, on this device only.',
     ] as HelpPart[],
     /** Firefox has a sidebar of the current window instead of the side panel, and no docking. */
     sidePanelItem: (firefox: boolean): HelpPart[] =>
@@ -419,8 +419,8 @@ export default defineMessages({
       ': Eine Nadel zeigt einen Tab, der im Browser angeheftet ist (er öffnet sich auch wieder angeheftet); „Tab anheften“ und „Tab lösen“ im Kontextmenü schalten um. Ein Lautsprecher zeigt einen offenen Tab, der Ton abspielt, durchgestrichen, wenn er stummgeschaltet ist; ein Klick darauf oder „Tab stummschalten“ im Kontextmenü schaltet um.',
     ],
     containerItem: [
-      b('Container'),
-      ': Eine Kiste zeigt einen Tab, der in einem Firefox-Container ist, offen oder gespeichert. In welchem, zeigt sie nicht. Mit „Gespeicherte Tabs in ihrem Firefox-Container öffnen“ in den Einstellungen öffnet sich ein gespeicherter Tab wieder in seinem Container, nur auf diesem Gerät.',
+      b('Tab-Umgebungen'),
+      ': Ein Symbol (eine Kiste) zeigt einen Tab, der in einer Tab-Umgebung von Firefox ist, offen oder gespeichert. In welcher, zeigt es nicht. Mit „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ in den Einstellungen öffnet sich ein gespeicherter Tab wieder in seiner Tab-Umgebung, nur auf diesem Gerät.',
     ],
     sidePanelItem: (firefox: boolean): HelpPart[] =>
       firefox

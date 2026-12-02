@@ -34,7 +34,7 @@ WAS ES KANN
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, auch im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät).
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
-• Der Baum in der Seitenleiste von Firefox, „Neuer Tab darunter“ im Menü der Tableiste, und auf Wunsch öffnen gespeicherte Tabs wieder in ihrem Container.
+• Der Baum in der Seitenleiste von Firefox, „Neuer Tab darunter“ im Menü der Tableiste, und auf Wunsch öffnen gespeicherte Tabs wieder in ihrer Tab-Umgebung.
 • Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab, auch zwischen Firefox und Chrome. In Firefox ist das ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst (ein lokaler Ordner geht nur in Chrome). Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
 • Sicherheitsnetz: automatische Backups, Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung, und auf Wunsch ein Backup in den Download-Ordner.
 • Oberfläche auf Deutsch und Englisch; helle, dunkle und kontrastreiche Farben.
@@ -47,7 +47,7 @@ Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-
 
 BERECHTIGUNGEN
 
-Tab-Bat braucht Zugriff auf deine Tabs, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für Tab-Gruppen. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner, und Cookies, um gespeicherte Tabs in ihrem Container zu öffnen (Firefox braucht das dafür; Tab-Bat liest keine Cookies).
+Tab-Bat braucht Zugriff auf deine Tabs, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für Tab-Gruppen. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner, und Cookies, um gespeicherte Tabs in ihrer Tab-Umgebung zu öffnen (Firefox braucht das dafür; Tab-Bat liest keine Cookies).
 
 OPEN SOURCE
 

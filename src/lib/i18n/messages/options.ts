@@ -977,9 +977,9 @@ export default defineMessages({
     openWarningHint:
       '0 fragt nie. Sehr große Fenster lassen sich außerdem auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
     newTabLegend: 'Strg+T setzt den neuen Tab',
-    containers: 'Gespeicherte Tabs in ihrem Firefox-Container öffnen',
+    containers: 'Gespeicherte Tabs in ihrer Tab-Umgebung öffnen',
     containersHint:
-      'Ein Tab in einem Container (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Nur auf diesem Gerät: Andere Geräte öffnen ihn ohne Container. Firefox fragt nach dem Recht, Container zu übergeben (Cookies liest Tab-Bat nicht).',
+      'Ein Tab in einer Tab-Umgebung (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Nur auf diesem Gerät: Andere Geräte öffnen ihn ohne Tab-Umgebung. Firefox fragt nach dem Recht, Tab-Umgebungen zu übergeben (Cookies liest Tab-Bat nicht).',
     newTabBelowChoice: 'Unter den aktuellen Tab',
     newTabBelowHint: 'Im Baum, und in der Tab-Leiste direkt daneben.',
     newTabEndChoice: 'Ans Ende des Fensters',
