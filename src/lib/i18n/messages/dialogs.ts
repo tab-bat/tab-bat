@@ -131,6 +131,19 @@ export default defineMessages({
     restoreBackup: 'Add',
     downloadBackup: 'Download',
     downloadBackupTitle: 'Save this backup as a file',
+    locationBackupsMenu: 'Backup from a storage location …',
+    locationBackups: 'Backups in the storage locations',
+    locationBackupsExplain: (kept: number) =>
+      `Each storage location keeps a backup of every device that uses it, one a day, the last ${kept}. Adding puts the windows of a backup back as saved windows, each into the list it was in; nothing is overwritten. Private lists only go back into themselves.`,
+    locationNoBackups: 'No backups there yet.',
+    locationUnreadable: (reason: string) => `Not everything could be read. ${reason}`,
+    locationDevice: (name: string | undefined, self: boolean, id: string) =>
+      self
+        ? name
+          ? `${name} (this device)`
+          : 'This device'
+        : (name ?? `Device ${id.slice(0, 8)}`),
+    locationBackupAdd: (device: string, date: string) => `Add the backup of ${device} from ${date}`,
 
     archive: 'Archive',
     archiveKeepsAll: 'keeps all closed windows',
@@ -323,6 +336,20 @@ export default defineMessages({
     restoreBackup: 'Hinzufügen',
     downloadBackup: 'Herunterladen',
     downloadBackupTitle: 'Dieses Backup als Datei speichern',
+    locationBackupsMenu: 'Backup aus einem Speicherort …',
+    locationBackups: 'Backups in den Speicherorten',
+    locationBackupsExplain: (kept: number) =>
+      `Jeder Speicherort hält von jedem Gerät, das ihn nutzt, ein Backup am Tag, die letzten ${kept}. Hinzufügen holt die Fenster eines Backups als gespeicherte Fenster zurück, jedes in die Liste, in der es war; es wird nichts überschrieben. Private Listen gehen nur in sich selbst zurück.`,
+    locationNoBackups: 'Dort gibt es noch keine Backups.',
+    locationUnreadable: (reason: string) => `Nicht alles ließ sich lesen. ${reason}`,
+    locationDevice: (name: string | undefined, self: boolean, id: string) =>
+      self
+        ? name
+          ? `${name} (dieses Gerät)`
+          : 'Dieses Gerät'
+        : (name ?? `Gerät ${id.slice(0, 8)}`),
+    locationBackupAdd: (device: string, date: string) =>
+      `Das Backup von ${device} vom ${date} hinzufügen`,
 
     archive: 'Archiv',
     archiveKeepsAll: 'behält alle geschlossenen Fenster',

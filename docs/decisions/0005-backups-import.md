@@ -37,7 +37,14 @@ Undo lives only for a while; a bug, a mistake noticed days later, a broken sync 
 - ⋯ → "Import (Tab-Bat or Tabs Outliner) …" recognizes a storage location's file by its format and hands it to the background, which opens it (`openBackupEnvelope`): with the key typed in, else with the storage key on this device; a file written without a key opens without one.
 - When no key here fits, the view asks for the key and tries again, until it fits or the user gives up. A typed key is used for that file only; it is not kept and does not become the storage key of this device.
 - What comes out is a backup like any other and goes the import's usual way: checked (`parseBackup`), its windows offered for choosing, added or replacing with the backup before it.
-- The user finds the file (`backups/<device id>/<time>.json` in the folder of a local or WebDAV storage location); FEATURES and the help say where. A Tab-Bat server keeps these backups in its database, not as files, so they cannot be picked this way yet.
+- The user finds the file (`backups/<device id>/<time>.json` in the folder of a local or WebDAV storage location); FEATURES and the help say where. A Tab-Bat server keeps these backups in its database, not as files to pick; they are reached through the list below.
+
+### Choosing one in Tab-Bat (2026-12-02, #127)
+
+- ⋯ → "Backup from a storage location …" lists the daily backups of every storage location this device syncs with (the ones switched on, and the Tab-Bat server when it is on), per storage location, device and day, with "Add" as in the automatic backups. The same for every kind: each is read as a `SyncStore` (`backups/` and its device folders listed, one file fetched), so the Tab-Bat server needs nothing new; its file routes already list and fetch them.
+- The background reads the storage locations; the view sees only names and times. Device names come from the device notes this device read; a device it does not know is shown by the start of its id. Only folders named like a device id and files named like a backup's time count, at most `MAX_BACKUP_DEVICES` devices and the newest `MAX_BACKUPS_LISTED` of each. A storage location, or a device's folder, that cannot be read says so and leaves the others (unknown, not "none").
+- "Add" has the background fetch that one file and open it with `openBackupEnvelope`, as a picked file; the key is asked for the same way and used for that backup only. The opened backup goes the import's way, every window into its list (`target: 'keep'`), without a choice of windows: like restoring an automatic backup, it only adds. Nothing of the backups is stored or cached on the way.
+- A storage location set up but switched off is not read: it was switched off on purpose; its files can still be picked in the import.
 
 ### Format and fields
 
@@ -55,5 +62,7 @@ Undo lives only for a while; a bug, a mistake noticed days later, a broken sync 
 - A backup built inside the upgrade transaction: private lists must be sealed with keys read outside the database, and an IndexedDB upgrade cannot wait for anything else.
 - Waiting for the update backup without a limit: an update that never comes is worse than one without its own backup.
 - Copying all fields of a file unchecked: a file from outside could put any field of any type into the tree. A field list checked only by tests: it depends on the test tree being extended, the step that gets forgotten.
-- A part "In the storage location" in the list of automatic backups instead of the import: needs every kind of storage location read from the tree window; the import also works when the device no longer has the location set up. It can be added on top later.
+- A part "In the storage location" in the list of automatic backups instead of the import: needs every kind of storage location read from the tree window; the import also works when the device no longer has the location set up. Added on top since (#127), as a list of its own, read by the background.
+- A new server endpoint for the backups (#127): the server's file routes already list and fetch them, and a new route would leave older servers out.
+- Choosing windows from a storage location's backup in the list (#127): "Add" restores like the automatic backups; choosing stays with the import of a picked file.
 - No longer writing the daily backup to storage locations: the lists there follow every deletion that syncs; the daily backup is the copy that does not.

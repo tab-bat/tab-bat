@@ -19,13 +19,12 @@ import {
 import { parseKeyCheck } from '../sync/connect';
 import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
 import { within, type SyncStore } from '../sync/store';
+import { BACKUPS_KEPT } from '../limits';
 import type { ListPlace, ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
 
 /** A backup a day into every place. */
 export const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
-/** How many backups of a device a place keeps. */
-export const BACKUPS_KEPT = 14;
 
 /** The key check kept on this device (0.28.1). */
 export interface KeyChecks {

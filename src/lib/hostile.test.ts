@@ -12,6 +12,7 @@ import * as guards from './guards';
 import * as eventLog from './lists/event-log';
 import * as portableValues from './portable-values';
 import * as format from './sync/format';
+import * as locationBackups from './sync/location-backups';
 import { t } from './i18n';
 import { PORTABLE_GROUP_IDS, portableKeys } from './portable-settings';
 import {
@@ -295,6 +296,18 @@ const ROWS: Record<string, Record<string, Row>> = {
       allowed: (error) => error instanceof Error && error.message === 'not-a-list-id',
     },
   },
+  locationBackups: {
+    isBackupFileName: {
+      sample: '2026-12-01T10-20-30-123Z.json',
+      fields: { '': [] },
+      takes: guard(locationBackups.isBackupFileName),
+    },
+    backupFileTime: {
+      sample: '2026-12-01T10-20-30-123Z.json',
+      fields: { '': [] },
+      takes: (name) => locationBackups.backupFileTime(name) !== undefined,
+    },
+  },
 };
 
 /**
@@ -336,6 +349,13 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     postParts: 'cuts packs written here into parts; reads nothing from outside',
     PackTaken: 'an error a place gives for a number taken; reads nothing from outside',
   },
+  locationBackups: {
+    listLocationBackups:
+      'reads listings: names checked by isDeviceId and backupFileTime (location-backups.test.ts)',
+    readLocationBackup:
+      'checks the request by isDeviceId and isBackupFileName (location-backups.test.ts)',
+    openLocationBackup: 'reads through readLocationBackup and openBackupEnvelope',
+  },
 };
 
 const MODULES: Record<string, Record<string, unknown>> = {
@@ -345,6 +365,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   portableValues,
   format,
   eventLog,
+  locationBackups,
 };
 
 /** The hostile value put in last, to recognise it in what a guard gives back. */

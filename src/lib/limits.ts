@@ -131,3 +131,14 @@ export const MAX_DEVICE_NAME_LENGTH = 200;
 
 /** How long one request to a storage location or the server may take. */
 export const REQUEST_TIMEOUT_MS = 30_000;
+
+/** How many daily backups of a device a storage location keeps (the oldest beyond go). */
+export const BACKUPS_KEPT = 14;
+
+/**
+ * The list of a storage location's daily backups reads at most this many devices' folders,
+ * and shows at most this many backups of each (the newest): someone who can write there
+ * could otherwise make it read thousands of folders. Each device keeps `BACKUPS_KEPT`.
+ */
+export const MAX_BACKUP_DEVICES = 100;
+export const MAX_BACKUPS_LISTED = 60;

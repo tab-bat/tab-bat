@@ -135,6 +135,11 @@ server runs: the newest writes are still in the `-wal` file next to it. If the s
 lost, the devices upload again what they hold: every list loaded on at least one device.
 Lists no device loads, and the server's daily backups, are lost without a backup of the server.
 
+The daily backups the devices keep on the server (one per device and day) are put back one at
+a time in Tab-Bat itself: ⋯ → "Backup from a storage location …" → "Add". That adds the windows
+of one backup on the device and leaves the server as it is; `restore` below puts back the
+whole server.
+
 ### Putting a backup back
 
 If the data file is damaged, the server does not start and says so. Put the last backup in
