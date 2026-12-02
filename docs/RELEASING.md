@@ -12,6 +12,21 @@ A version is made on its release branch (`release/1.1.0`) and released from `mai
 - **Taking an issue out of a version:** make the release branch again from `main` and bring back the issues that stay, in their order. An issue's own commits are those between the two parents of its merge commit in the old branch; an issue branch also holds the issues merged before it, so merging it whole would bring the removed one back. For each: `git switch -c <issue branch>` on the new release branch, `git cherry-pick <merge>^1..<merge>^2`, then `git merge --no-ff` into the new release branch as usual. Keep the old branch under another name until the new one is checked. Merge commits are not reverted: merging the issue again later would bring nothing back.
 - **An urgent fix of a released version:** `hotfix/1.0.1` from `main`, all steps there, merged into `main` with `--no-ff`, then `main` into the open release branch.
 
+## What CI runs
+
+Each commit is checked in full once ([0019](decisions/0019-project.md)). The first job of `.github/workflows/ci.yml`, "Scope" (`scripts/ci-scope.mjs`, the rules in `src/lib/ci-scope.ts`), decides what a run checks and says why in a notice:
+
+| Event                                                                                                                                    | What runs                                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Push to `release/**`, `hotfix/**`, a fix on `main`, a pull request (Dependabot too)                                                      | Everything: the publish check, the checks on Ubuntu and Windows, the browser tests, the server image                        |
+| The release merge on `main`: a merge commit with the tree of its second parent, and CI succeeded for a push of that parent               | Only the publish check; the other jobs show as skipped                                                                      |
+| Only documentation changed since a commit CI succeeded for (files under `docs/` or `*.md`, not `CHANGELOG.md`, nothing under `.github/`) | The publish check and the checks on Ubuntu (tests read FEATURES.md and the help); no Windows, browser tests or server image |
+| Tag `v*`                                                                                                                                 | No CI run: `release.yml` (step 7) and `server-image.yml`                                                                    |
+
+Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
+
+To see that a release ran once: in the Actions list, the release branch's last push has the full CI run; the release merge on `main` has a CI run with only "Scope" and "Nothing private published" (its notice names the run that checked the same files); the tag has only "Release" and "Server image", no CI run.
+
 ## 1. Checks
 
 All of them must pass:
@@ -119,7 +134,7 @@ git tag v<version>      # exactly the version of package.json, for example v1.0.
 git push origin v<version>
 ```
 
-The tag starts `.github/workflows/release.yml`: it checks that the tag is `v` plus the version of `package.json` and that CHANGELOG.md has a section for it (`scripts/release-notes.mjs`), runs the checks of step 1 (without the browser tests and the mutation spot check), builds the packages with `npm run zip` (with the package and sources checks), and creates a GitHub release for the tag with the changelog section as its notes and the three zips attached. Versions before 1.0.0 are marked as pre-releases. Only that last job may write to the repository; it uploads to no store. The CI workflow runs on the same tag with the browser tests and on every system: it must be green before an upload.
+The tag starts `.github/workflows/release.yml`: it checks that the tag is `v` plus the version of `package.json` and that CHANGELOG.md has a section for it (`scripts/release-notes.mjs`), then waits for the CI run of the tagged commit (the release merge, see [What CI runs](#what-ci-runs)) and stops unless it succeeded; it checks nothing CI checked already. Then it runs the checks of step 1 on macOS (the one system CI leaves out, as CI runs them: without the browser tests and the mutation spot check), builds the packages with `npm run zip` (with the package and sources checks), and creates a GitHub release for the tag with the changelog section as its notes and the three zips attached. Versions before 1.0.0 are marked as pre-releases. Only that last job may write to the repository; it uploads to no store. Push `main` before the tag: without a CI run of the commit within ten minutes, the release stops. When CI failed for it: fix it on `main`, then delete the tag and tag again (below).
 
 The tag also starts `.github/workflows/server-image.yml`: when the version in `server/package.json` is not published yet (the release changed the server, step 3), it builds the server image for amd64 and arm64, starts it once, and pushes it to `ghcr.io/tab-bat/tab-bat-server` with the server's version, signed with a GitHub artifact attestation. Then it moves the tags of the major and minor version (`1`, `1.0`) and `latest` to the newest version they cover; they never go back. A release that left the server alone builds nothing. A version is never pushed twice. To publish the image of an earlier release: Actions → "Server image" → "Run workflow" with its tag (or `main`, for a server version meant to be published before the next release).
 

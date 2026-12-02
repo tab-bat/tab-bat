@@ -1,20 +1,55 @@
-# Checks on every push and pull request; packages for tags (v*). See docs/RELEASING.md.
+# Checks on every push and pull request. A tag runs no CI: release.yml looks up the run of its
+# commit instead. What runs when: docs/RELEASING.md, "What CI runs".
 name: CI
 
 on:
   push:
     branches: [main, 'release/**', 'hotfix/**']
-    tags: ['v*']
   pull_request:
 
 permissions:
   contents: read
+
+# A newer push to the same branch or pull request cancels the run still going for the older
+# one. Never on main: each run there has a group of its own, so that the run of a release
+# merge, which the release workflow looks up for the tag, always finishes.
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 # Actions are pinned by commit and the gitleaks image by digest, so that a moved tag cannot
 # change what runs here; the comment names the version. Dependabot moves the actions' pins
 # (.github/dependabot.yml); the gitleaks image is updated by hand, tag and digest together.
 
 jobs:
+  # What this run checks (scripts/ci-scope.mjs, the rules in src/lib/ci-scope.ts): `checked`
+  # for the release merge on main whose files CI checked already on the release branch (only
+  # the publish check), `docs` when only documentation changed (no Windows, browser tests or
+  # server image), `full` otherwise. Whatever it cannot find out means `full`; when the job
+  # itself fails, the others still run everything.
+  scope:
+    name: Scope
+    runs-on: ubuntu-latest
+    # Reading the CI runs of other commits.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Scope
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci-scope.mjs
+
   publish:
     name: Nothing private published
     runs-on: ubuntu-latest
@@ -51,11 +86,14 @@ jobs:
 
   checks:
     name: Checks (${{ matrix.os }})
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' }}
     strategy:
       fail-fast: false
       matrix:
-        # macOS minutes count several times in private repositories: only for tags there.
-        os: ${{ startsWith(github.ref, 'refs/tags/') && fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
+        # Windows in every full run, not for documentation alone. macOS once per release, in
+        # release.yml.
+        os: ${{ needs.scope.outputs.scope == 'docs' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,6 +142,8 @@ jobs:
 
   server-image:
     name: Server image
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -123,6 +163,8 @@ jobs:
 
   browser:
     name: Browser tests
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,21 +179,3 @@ jobs:
       - name: Test browsers installed
         run: node tests/browser/check-browsers.mjs
       - run: npm run test:browser
-
-  package:
-    name: Packages
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [publish, checks, server-image, browser]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: npm
-      - run: npm ci
-      - run: npm run zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tab-bat-${{ github.ref_name }}
-          path: .output/*.zip
