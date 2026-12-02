@@ -14,6 +14,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - In the help, the explanations of open, saved and archived entries and of the clean-up stand in one column again, and below their terms in a narrow window; two of them had squeezed the others into a sliver.
 - In German, Firefox's containers are called „Tab-Umgebungen“, as in Firefox itself.
 - Each storage location's status, in the settings and at the sync mark in the tree, shows when a round runs ("Syncing …"), the time of the last successful round ("Last synced 10:45") and, for a problem, when the last attempt failed and that Tab-Bat tries again ("Trying again …" while it does). The problem goes away once a round gets through, and changing a storage location's settings starts a round at once. Screen readers hear a problem when it comes and when it goes.
+- Connecting a storage location (folder, WebDAV or Tab-Bat server) that other devices already use asks for its key right there, and says where to find it on one of those devices: the new "Show key" under Settings → Data and devices → Storage location → Key that encrypts the storage location. An empty one says that this device made the key, and where it is shown again later. Before, the connection seemed to work and only an error afterwards said that the data was encrypted.
 - The Tab-Bat server 1.0.1: an internal error is written to the server's log in full, also for an address with a letter such as "é" in it; before, the error could be missing from the line.
 
 ## 1.0.0 – 2026-11-30

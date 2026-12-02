@@ -28,6 +28,7 @@ import {
   fromBase64,
   type KeyCheck,
 } from './format';
+import { placeKeyState, placeKeyText } from './place-key';
 import { copyFolder, type SyncStore } from './store';
 
 export const KEY_CHECK = 'keycheck.json';
@@ -92,12 +93,16 @@ export interface EnteredKey {
 export type EnteredResult =
   | {
       key: CryptoKey;
-      /** A new recovery code, shown once to be copied. */
+      /** A new key, shown to be copied. */
       newCode?: string;
       /** The salt of a new passphrase, for its key check. */
       salt?: Uint8Array<ArrayBuffer>;
     }
-  | { error: string };
+  | {
+      error: string;
+      /** For a place with a key check: nothing was typed (`missing`), or what was does not fit. */
+      reason?: 'missing' | 'wrong';
+    };
 
 /**
  * The key from what was typed, for a place with or without a key check: a new place
@@ -121,8 +126,11 @@ export async function keyFromEntry(
       const generated = await generateKey();
       return { key: generated.key, newCode: generated.code };
     }
+    if (!entered.code.trim()) return { error: t.options.syncKeyNeeded, reason: 'missing' };
     const key = await keyFromCode(entered.code);
-    if (!key || !(await keyMatches(key, check))) return { error: t.options.syncKeyNeeded };
+    if (!key || !(await keyMatches(key, check))) {
+      return { error: t.options.syncWrongKey, reason: 'wrong' };
+    }
     return { key };
   }
   if (!check) {
@@ -133,13 +141,13 @@ export async function keyFromEntry(
     const salt = crypto.getRandomValues(new Uint8Array(16));
     return { key: await keyFromPassphrase(entered.passphrase, salt), salt };
   }
-  if (!entered.passphrase) return { error: t.options.syncKeyNeeded };
+  if (!entered.passphrase) return { error: t.options.syncKeyNeeded, reason: 'missing' };
   const key = await keyFromPassphrase(
     entered.passphrase,
     fromBase64(check.salt ?? ''),
     check.rounds,
   );
-  if (!(await keyMatches(key, check))) return { error: t.options.syncWrongKey };
+  if (!(await keyMatches(key, check))) return { error: t.options.syncWrongKey, reason: 'wrong' };
   return { key };
 }
 
@@ -265,22 +273,27 @@ export type ConnectResult =
       /** Whether the key differs from the one on this computer (the other places follow). */
       changed: boolean;
       newCode?: string;
+      /** The place was empty and this device made its key (a new one, or a new passphrase). */
+      made?: true;
       /** Where this computer's old files went, if they were moved aside. */
       movedAside?: string;
     }
   | {
       status: 'needs-key';
-      /** Why the typed key did not do (shown to the user). */
+      /** What is missing, with where the key is found (shown to the user). */
       error?: string;
       /** The place's key check: another computer can confirm this one instead. */
       placeCheck?: string;
+      /** How the place's key is made: the page asks for that kind. */
+      placeKind?: KeyCheck['kind'];
     };
 
 /**
  * Sets up a place with the one key of this computer (0.28.1): a new place gets it (and its
  * key check); a place with a key check needs the key that fits it. A place that holds only
  * this computer's own files takes this computer's key; those files move aside. Writes only
- * into the place; saving the key here is up to the caller.
+ * into the place, and into one in use by other devices only with its own key, once it is
+ * here (`placeKeyState`); saving the key here is up to the caller.
  */
 export async function connectTarget(
   store: SyncStore,
@@ -293,55 +306,85 @@ export async function connectTarget(
   const text = await store.get(path);
   const check = parseKeyCheck(text);
   const storedCheck = parseKeyCheck(storedCheckText);
-  const storedFits =
+  const own =
     stored !== undefined &&
+    storedCheckText !== undefined &&
     storedCheck !== undefined &&
     storedCheck.kind === kindOf(encryption) &&
-    (await keyMatches(stored, storedCheck));
-  if (storedFits && (!check || (await keyMatches(stored, check)))) {
-    if (!check) await store.put(path, storedCheckText!);
+    (await keyMatches(stored, storedCheck))
+      ? { key: stored, checkText: storedCheckText }
+      : undefined;
+  const fits = own !== undefined && check !== undefined && (await keyMatches(own.key, check));
+  const state = placeKeyState({
+    check: check !== undefined,
+    keyHere: own !== undefined,
+    fits,
+    onlyOwn:
+      own !== undefined &&
+      check !== undefined &&
+      !fits &&
+      (await onlyOwnFiles(store, folder, options.machineId)),
+  });
+  if (own && state === 'fits') {
+    if (!check) await store.put(path, own.checkText);
     return {
       status: 'ready',
-      key: stored,
-      checkText: check ? text : storedCheckText,
+      key: own.key,
+      checkText: check ? text : own.checkText,
       changed: false,
     };
   }
-  if (storedFits && check && (await onlyOwnFiles(store, folder, options.machineId))) {
+  if (own && state === 'own') {
     const movedAside = await moveOwnAside(
       store,
       folder,
       options.machineId,
       options.now ?? Date.now(),
     );
-    await store.put(path, storedCheckText!);
+    await store.put(path, own.checkText);
     return {
       status: 'ready',
-      key: stored,
-      checkText: storedCheckText,
+      key: own.key,
+      checkText: own.checkText,
       changed: false,
       ...(movedAside ? { movedAside } : {}),
     };
   }
-  const entry = await keyFromEntry(check, encryption, options.entered);
-  if ('error' in entry) {
-    return {
+  if (check && (state === 'in-use' || state === 'other-key')) {
+    const asked = {
       status: 'needs-key',
-      error: entry.error,
-      ...(check && text ? { placeCheck: text } : {}),
-    };
+      placeKind: check.kind,
+      ...(text ? { placeCheck: text } : {}),
+    } as const;
+    // Another kind than chosen, or nothing typed: what the place is, and where its key is.
+    if (check.kind !== kindOf(encryption)) {
+      return { ...asked, error: placeKeyText(state, check.kind, true) };
+    }
+    const entry = await keyFromEntry(check, encryption, options.entered);
+    if ('error' in entry) {
+      const error =
+        entry.reason === 'missing'
+          ? placeKeyText(state, check.kind, true)
+          : entry.reason === 'wrong' && check.kind === 'code'
+            ? `${entry.error} ${t.options.keyWhere}`
+            : entry.error;
+      return { ...asked, error };
+    }
+    // The place's own key, checked against its key check: nothing is written there.
+    return { status: 'ready', key: entry.key, checkText: text, changed: entry.key !== stored };
   }
-  let checkText = text;
-  if (!check) {
-    checkText = JSON.stringify(await makeKeyCheck(entry.key, kindOf(encryption), entry.salt));
-    await store.put(path, checkText);
-  }
+  // Empty: this device makes the key (or takes the one typed), and the place its key check.
+  const entry = await keyFromEntry(undefined, encryption, options.entered);
+  if ('error' in entry) return { status: 'needs-key', error: entry.error };
+  const checkText = JSON.stringify(await makeKeyCheck(entry.key, kindOf(encryption), entry.salt));
+  await store.put(path, checkText);
   return {
     status: 'ready',
     key: entry.key,
     checkText,
     changed: entry.key !== stored,
     ...(entry.newCode ? { newCode: entry.newCode } : {}),
+    ...(entry.newCode || entry.salt ? { made: true as const } : {}),
   };
 }
 

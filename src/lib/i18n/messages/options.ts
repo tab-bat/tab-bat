@@ -178,14 +178,33 @@ export default defineMessages({
     } as Record<'key' | 'passphrase' | 'none', string>,
     syncCode: 'Key of your other devices',
     syncCodeHint:
-      'Leave it empty for the first device: Tab-Bat then makes a new key. Without the key the data in the storage location cannot be read, by anyone.',
+      'Leave it empty to start: when you connect, Tab-Bat makes a new key for an empty storage location, and asks for the key of one already in use. Without the key the data in the storage location cannot be read, by anyone.',
     syncPassphrase: 'Passphrase',
     syncPassphraseAgain: 'Passphrase again',
     syncPassphraseHint:
       'At least 8 characters; on your other devices the same one. If it is forgotten, the data in the storage location cannot be read any more.',
     syncKeySet: 'The key is set up on this device and applies to every storage location.',
     syncNewCode:
-      'Your key. Keep it safe now (password manager) and enter it on your other devices. Tab-Bat shows it only this once:',
+      'Your new key. Keep it safe now (password manager) and enter it on your other devices. “Show key” shows it again:',
+    placeEmptyMade:
+      'This storage location was empty, so this device made its key. Keep it safe (a password manager is best): your other devices need it when they connect. Later any device that has it shows it again: Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
+    placeEmptyPassphrase:
+      'This storage location was empty, so it is now encrypted with your passphrase. Your other devices need the same passphrase when they connect.',
+    placeInUse: (passphrase: boolean, join: boolean) =>
+      passphrase
+        ? `This storage location is already used by other devices and is encrypted with their passphrase. Enter that passphrase here${join ? ', or let one of those devices confirm this one' : ''}.`
+        : `This storage location is already used by other devices and is encrypted. Enter its key (TBK-…) here${join ? ', or let one of those devices confirm this one' : ''}. You find the key on one of those devices under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.`,
+    placeOtherKey: (passphrase: boolean, join: boolean) =>
+      passphrase
+        ? `This storage location is used by other devices and is encrypted with their passphrase, not with this device’s key. To sync with them, enter that passphrase here${join ? ', or let one of those devices confirm this one' : ''}; this device then uses it for every storage location.`
+        : `This storage location is used by other devices with another key than this device’s. To sync with them, enter its key (TBK-…) here${join ? ', or let one of those devices confirm this one' : ''}; this device then uses it for every storage location. You find the key on one of those devices under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.`,
+    keyWhere:
+      'You find the key on a device that has it: Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
+    syncShowKey: 'Show key',
+    syncShownKey:
+      'The key of the storage location. Enter it on your other devices when they connect:',
+    syncKeyNotShown:
+      'This key was set up with a Tab-Bat older than 0.29 and cannot be shown. Enter it here once more (“Enter the key of your other devices”); after that it can.',
     syncCopy: 'Copy',
     syncConnect: 'Save and connect',
     syncNow: 'Sync now',
@@ -849,14 +868,33 @@ export default defineMessages({
     },
     syncCode: 'Schlüssel deiner anderen Geräte',
     syncCodeHint:
-      'Beim ersten Gerät leer lassen: Tab-Bat erzeugt dann einen neuen. Ohne den Schlüssel kann niemand die Daten im Speicherort lesen.',
+      'Zum Start leer lassen: Beim Verbinden erzeugt Tab-Bat für einen leeren Speicherort einen neuen Schlüssel und fragt bei einem schon genutzten nach dessen Schlüssel. Ohne den Schlüssel kann niemand die Daten im Speicherort lesen.',
     syncPassphrase: 'Passphrase',
     syncPassphraseAgain: 'Passphrase wiederholen',
     syncPassphraseHint:
       'Mindestens 8 Zeichen; auf den anderen Geräten dieselbe. Ist sie vergessen, lassen sich die Daten im Speicherort nicht mehr lesen.',
     syncKeySet: 'Der Schlüssel ist auf diesem Gerät eingerichtet und gilt für alle Speicherorte.',
     syncNewCode:
-      'Dein Schlüssel. Heb ihn jetzt sicher auf (Passwortmanager) und gib ihn auf deinen anderen Geräten ein. Tab-Bat zeigt ihn nur dieses eine Mal:',
+      'Dein neuer Schlüssel. Heb ihn jetzt sicher auf (Passwortmanager) und gib ihn auf deinen anderen Geräten ein. „Schlüssel zeigen“ zeigt ihn wieder:',
+    placeEmptyMade:
+      'Dieser Speicherort war leer, also hat dieses Gerät seinen Schlüssel erzeugt. Heb ihn sicher auf (am besten im Passwortmanager): Deine anderen Geräte brauchen ihn, wenn sie sich verbinden. Später zeigt ihn jedes Gerät, das ihn hat: Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
+    placeEmptyPassphrase:
+      'Dieser Speicherort war leer, also ist er jetzt mit deiner Passphrase verschlüsselt. Deine anderen Geräte brauchen dieselbe Passphrase, wenn sie sich verbinden.',
+    placeInUse: (passphrase: boolean, join: boolean) =>
+      passphrase
+        ? `Dieser Speicherort wird schon von anderen Geräten genutzt und ist mit ihrer Passphrase verschlüsselt. Gib diese Passphrase hier ein${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}.`
+        : `Dieser Speicherort wird schon von anderen Geräten genutzt und ist verschlüsselt. Gib hier seinen Schlüssel ein (TBK-…)${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}. Du findest den Schlüssel auf einem dieser Geräte unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.`,
+    placeOtherKey: (passphrase: boolean, join: boolean) =>
+      passphrase
+        ? `Dieser Speicherort wird von anderen Geräten genutzt und ist mit ihrer Passphrase verschlüsselt, nicht mit dem Schlüssel dieses Geräts. Um mit ihnen abzugleichen, gib diese Passphrase hier ein${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}; dieses Gerät nutzt sie dann für alle Speicherorte.`
+        : `Dieser Speicherort wird von anderen Geräten mit einem anderen Schlüssel als dem dieses Geräts genutzt. Um mit ihnen abzugleichen, gib hier seinen Schlüssel ein (TBK-…)${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}; dieses Gerät nutzt ihn dann für alle Speicherorte. Du findest den Schlüssel auf einem dieser Geräte unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.`,
+    keyWhere:
+      'Du findest den Schlüssel auf einem Gerät, das ihn hat: Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
+    syncShowKey: 'Schlüssel zeigen',
+    syncShownKey:
+      'Der Schlüssel des Speicherorts. Gib ihn auf deinen anderen Geräten ein, wenn sie sich verbinden:',
+    syncKeyNotShown:
+      'Dieser Schlüssel wurde mit einem Tab-Bat vor 0.29 eingerichtet und lässt sich nicht zeigen. Gib ihn hier einmal neu ein („Schlüssel deiner anderen Geräte eingeben“); danach geht es.',
     syncCopy: 'Kopieren',
     syncConnect: 'Speichern und verbinden',
     syncNow: 'Jetzt abgleichen',

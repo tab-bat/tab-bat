@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { keyStillFits } from '../background/sync-round';
-import { generateKey, keyMatches, makeKeyCheck } from './format';
+import { t } from '../i18n';
+import { generateKey, keyFromPassphrase, keyMatches, makeKeyCheck } from './format';
+import { placeKeyText } from './place-key';
 import {
   checkFromPlaces,
   connectTarget,
@@ -223,6 +225,123 @@ describe('connectTarget', () => {
     });
     expect(store.files.get(`${F}/keycheck.json`)).toBe(here.check);
     expect(store.files.get(`${F}/_removed/${ME}--1000/backups/${ME}/1.json`)).toBe('old');
+  });
+
+  it('says that an empty place got the key made here, not one typed in', async () => {
+    const made = await connectTarget(new MemoryStore(), options());
+    expect(made).toMatchObject({ status: 'ready', made: true });
+    const typed = await newKey();
+    const brought = await connectTarget(
+      new MemoryStore(),
+      options({ entered: { ...noEntry, code: typed.code } }),
+    );
+    expect(brought.status).toBe('ready');
+    expect('made' in brought).toBe(false);
+    const passphrase = await connectTarget(
+      new MemoryStore(),
+      options({
+        encryption: 'passphrase',
+        entered: { ...noEntry, passphrase: 'long enough', passphraseAgain: 'long enough' },
+      }),
+    );
+    expect(passphrase).toMatchObject({ status: 'ready', made: true });
+    expect('newCode' in passphrase).toBe(false);
+  });
+
+  /** The files of a place, to show that nothing was written. */
+  const filesOf = (store: MemoryStore) => new Map(store.files);
+
+  it('a second device without a key: asks for the key of a place in use, writes nothing', async () => {
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    await store.put(`${F}/devices/${OTHER}.json`, 'note');
+    const before = filesOf(store);
+    const result = await connectTarget(store, options());
+    expect(result).toEqual({
+      status: 'needs-key',
+      error: placeKeyText('in-use', 'code', true),
+      placeCheck: there.check,
+      placeKind: 'code',
+    });
+    expect(filesOf(store)).toEqual(before);
+  });
+
+  it('in use with another key than the one here: says so, writes nothing', async () => {
+    const here = await newKey();
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    await store.put(`${F}/devices/${OTHER}.json`, 'note');
+    const before = filesOf(store);
+    const result = await connectTarget(
+      store,
+      options({ stored: here.key, storedCheck: here.check }),
+    );
+    expect(result).toMatchObject({
+      status: 'needs-key',
+      error: placeKeyText('other-key', 'code', true),
+    });
+    expect(filesOf(store)).toEqual(before);
+  });
+
+  it('a wrong key typed: refused, with where the right one is; nothing written', async () => {
+    const there = await newKey();
+    const wrong = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    const before = filesOf(store);
+    const result = await connectTarget(
+      store,
+      options({ entered: { ...noEntry, code: wrong.code } }),
+    );
+    expect(result).toMatchObject({
+      status: 'needs-key',
+      error: `${t.options.syncWrongKey} ${t.options.keyWhere}`,
+    });
+    // Not a key at all (a typo) is refused the same way.
+    const typo = await connectTarget(store, options({ entered: { ...noEntry, code: 'TBK-1' } }));
+    expect(typo).toMatchObject({ status: 'needs-key', error: expect.stringContaining('fit') });
+    expect(filesOf(store)).toEqual(before);
+  });
+
+  it('the right key of a place in use: taken, its key check stays, nothing written', async () => {
+    const there = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, there.check);
+    const before = filesOf(store);
+    const result = await connectTarget(
+      store,
+      options({ entered: { ...noEntry, code: there.code } }),
+    );
+    expect(result).toMatchObject({ status: 'ready', checkText: there.check, changed: true });
+    expect(filesOf(store)).toEqual(before);
+  });
+
+  it('a place with a passphrase while a key is chosen: asks for its passphrase', async () => {
+    const salt = new Uint8Array(16);
+    const key = await keyFromPassphrase('the right one', salt);
+    const check = JSON.stringify(await makeKeyCheck(key, 'passphrase', salt));
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, check);
+    const before = filesOf(store);
+    expect(await connectTarget(store, options())).toMatchObject({
+      status: 'needs-key',
+      error: placeKeyText('in-use', 'passphrase', true),
+      placeKind: 'passphrase',
+    });
+    const passphrase = (typed: string) =>
+      connectTarget(
+        store,
+        options({ encryption: 'passphrase', entered: { ...noEntry, passphrase: typed } }),
+      );
+    expect(await passphrase('')).toMatchObject({
+      error: placeKeyText('in-use', 'passphrase', true),
+    });
+    // No key to show for a passphrase: the error says only that it does not fit.
+    expect(await passphrase('a wrong one')).toMatchObject({ error: t.options.syncWrongKey });
+    expect(await passphrase('the right one')).toMatchObject({ status: 'ready' });
+    expect(filesOf(store)).toEqual(before);
   });
 
   it('says what is wrong with a typed key', async () => {
