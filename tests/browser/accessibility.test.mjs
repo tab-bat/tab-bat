@@ -2,7 +2,8 @@
 // The interface without a mouse or eyes: Tab from the toolbar reaches a row of the tree
 // (roving tabindex, exactly one row with tabindex 0) and the arrow keys go on from there;
 // the clean-up dialog names each copy of a duplicate and says in visible text what "Keep"
-// does; a scroll event that comes late does not close the context menu; small windows keep
+// does; a scroll event that comes late does not close the context menu; in the side panel
+// the context menu and its lists of choices stay inside the window; small windows keep
 // the setup's buttons in view.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -168,6 +169,52 @@ test(
       assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
       await options.close();
     }
+    await s.setStorage({ language: 'en' });
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+// The side panel in German: "Tab für Tab ›" replaced the menu's entries with longer ones,
+// which went past the window's right edge and were cut off with "…".
+test(
+  'side panel: the tab by tab choices open inside the window, no entry cut off',
+  { timeout: 60000 },
+  async () => {
+    await s.setStorage({ language: 'de' });
+    const panel = await s.browser.newPage();
+    panel.on('pageerror', (error) => s.errors.push(`panel: ${error.message}`));
+    await panel.setViewport({ width: 320, height: 600 });
+    await panel.goto(`${s.base}/tree.html?panel=1`);
+    await panel.bringToFront();
+    const row = await panel.waitForSelector('.tree .row.window');
+    // At the right edge of the row: the menu has no room to its right.
+    const box = await row.boundingBox();
+    await panel.mouse.click(box.x + box.width - 4, box.y + box.height / 2, { button: 'right' });
+    const item = await panel.waitForSelector('.context-menu ::-p-text(Tab für Tab ›)');
+    await item.click();
+    await panel.waitForSelector('.context-menu ::-p-text(Nach dem Schließen eines Tabs)');
+    const fits = () =>
+      panel.$eval('.context-menu', (menu) => {
+        const box = menu.getBoundingClientRect();
+        return {
+          inside:
+            box.left >= 0 &&
+            box.top >= 0 &&
+            box.right <= window.innerWidth &&
+            box.bottom <= window.innerHeight,
+          cut: [...menu.querySelectorAll('button, button *')]
+            .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth)
+            .map((e) => e.textContent.trim()),
+          entries: menu.querySelectorAll('button').length,
+        };
+      });
+    // The menu is placed again once its new size is measured.
+    await waitFor(async () => (await fits()).inside, { timeout: 3000 });
+    const result = await fits();
+    assert.ok(result.inside, 'the menu is inside the window');
+    assert.deepEqual(result.cut, [], 'no entry is cut off');
+    assert.equal(result.entries, 4, 'the three choices and back');
+    await panel.close();
     await s.setStorage({ language: 'en' });
     assert.deepEqual(s.errors, []);
   },

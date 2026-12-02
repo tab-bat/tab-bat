@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Context menus open towards the side with room and stay inside the window, also in the narrow side panel; long entries (such as the "Tab by tab" choices in German) wrap instead of being cut off.
+
 ## 1.0.0 – 2026-11-30
 
 The first version in the Chrome Web Store and on Firefox Add-ons.
