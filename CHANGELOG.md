@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Shift+click (or Shift+Enter) on "Show active tab" switches "Follow the active tab" on or off; screen readers hear whether the tree follows.
+
 ## 1.0.0 – 2026-11-30
 
 The first version in the Chrome Web Store and on Firefox Add-ons.

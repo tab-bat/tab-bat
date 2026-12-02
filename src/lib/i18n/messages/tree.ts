@@ -12,7 +12,8 @@ export default defineMessages({
     redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
-    showActiveTitle: 'Show the active tab in the tree',
+    showActiveTitle:
+      'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
     followTitle: 'The tree follows the active tab',
     closeAllTitle: 'Close all windows, they stay saved',
@@ -126,7 +127,7 @@ export default defineMessages({
     redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',
-    showActiveTitle: 'Aktiven Tab im Baum zeigen',
+    showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     followTitle: 'Der Baum folgt dem aktiven Tab',
     closeAllTitle: 'Alle Fenster schließen, sie bleiben gespeichert',

@@ -139,7 +139,7 @@ export default defineMessages({
       'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly: a placeholder page says why and offers “Open anyway”. Not in a private window: there such a tab stays saved and does not open.',
     showActive: 'Show active tab',
     showActiveText:
-      ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, the tree keeps up with every tab switch.',
+      ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, or Shift+click (Shift+Enter) on the button, the tree keeps up with every tab switch; the button is then highlighted, and the same again switches it off.',
     omniboxItem: [
       b('From the address bar'),
       ': type ',
@@ -418,7 +418,7 @@ export default defineMessages({
       'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an. Nicht in einem privaten Fenster: Dort bleibt ein solcher Tab gespeichert und öffnet sich nicht.',
     showActive: 'Aktiven Tab zeigen',
     showActiveText:
-      ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ läuft der Baum bei jedem Tab-Wechsel mit.',
+      ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ oder Umschalt+Klick (Umschalt+Enter) auf den Knopf läuft der Baum bei jedem Tab-Wechsel mit; der Knopf ist dann hervorgehoben, und dasselbe noch einmal schaltet es aus.',
     omniboxItem: [
       b('Aus der Adressleiste'),
       ': ',
