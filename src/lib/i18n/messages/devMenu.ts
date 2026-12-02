@@ -119,7 +119,7 @@ export default defineMessages({
     bigIntro:
       'Fills a new list with many saved windows and tabs (addresses of example.com), to try the tree with them. It syncs to your storage locations like any list: remove it when you are done.',
     bigFill: (windows: number, tabs: number) =>
-      `Fill a test list: ${windows} windows, ${windows * tabs} tabs`,
+      `Fill a test list: ${windows.toLocaleString('en-US')} windows, ${(windows * tabs).toLocaleString('en-US')} tabs`,
     bigFillTitle: 'Fill a test list?',
     bigFillText:
       'A new list with saved windows and tabs comes into the tree, and goes to your storage locations and other devices like any list.',
@@ -249,7 +249,7 @@ export default defineMessages({
     bigIntro:
       'Füllt eine neue Liste mit vielen gespeicherten Fenstern und Tabs (Adressen von example.com), um den Baum damit auszuprobieren. Sie wird wie jede Liste mit deinen Speicherorten abgeglichen: Entferne sie, wenn du fertig bist.',
     bigFill: (windows: number, tabs: number) =>
-      `Testliste füllen: ${windows} Fenster, ${windows * tabs} Tabs`,
+      `Testliste füllen: ${windows.toLocaleString('de-DE')} Fenster, ${(windows * tabs).toLocaleString('de-DE')} Tabs`,
     bigFillTitle: 'Testliste füllen?',
     bigFillText:
       'Eine neue Liste mit gespeicherten Fenstern und Tabs kommt in den Baum und geht wie jede Liste an deine Speicherorte und anderen Geräte.',

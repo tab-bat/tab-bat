@@ -210,6 +210,11 @@ test(
     assert.ok(all.includes('0.98') && all.includes('0.99'), all.join(', '));
     // Picked anew: from the oldest, so that one click shows several versions.
     await page.waitForFunction(() => document.querySelector('#dev-news select').value === '0.97');
+    // The bigger test list is offered too.
+    const fills = await page.$$eval('#dev-big-tree button', (buttons) =>
+      buttons.map((b) => b.textContent.trim()),
+    );
+    assert.ok(fills.includes('Fill a test list: 1,000 windows, 20,000 tabs'), fills.join(' | '));
 
     // Hidden: the samples go with the menu.
     await page.$$eval('.hide button', (buttons) => buttons[0].click());

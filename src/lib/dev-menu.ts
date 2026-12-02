@@ -65,10 +65,14 @@ export function devMenuShown(stored: unknown, devBuild: boolean): boolean {
 
 // --- What the settings page asks the background -----------------------------------------
 
-/** The sizes of the test list for big trees: a quick one, and the size tests use. */
+/**
+ * The sizes of the test list for big trees: a quick one, the size tests use, and one far
+ * beyond it (21,001 entries, well below `MAX_BACKUP_NODES`).
+ */
 export const BIG_TREE_SIZES = {
   small: { windows: 50, tabs: 10 },
   large: { windows: 450, tabs: 14 },
+  huge: { windows: 1000, tabs: 20 },
 } as const;
 export type BigTreeSize = keyof typeof BIG_TREE_SIZES;
 
