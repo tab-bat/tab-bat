@@ -22,6 +22,7 @@
   import QuickList from './QuickList.svelte';
   import RemoteMachines from './RemoteMachines.svelte';
   import StickyWindow from './StickyWindow.svelte';
+  import ShowActiveButton from './ShowActiveButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, ownsPaste, routeKey } from './keyboard';
@@ -441,16 +442,7 @@
       </button>
     {:else}
       <!-- Moving around the list: the active tab, the open windows, folding. -->
-      <button
-        type="button"
-        class="tool locate"
-        class:following={client.followActive}
-        title={t.tree.showActiveTitle}
-        aria-label={t.tree.showActive}
-        onclick={() => client.showActive()}
-      >
-        <Icon name="locate" />
-      </button>
+      <ShowActiveButton {client} />
       <button
         type="button"
         class="tool"
@@ -676,7 +668,8 @@
     flex: 1;
   }
 
-  .tool {
+  /* Global within the search bar: some of its buttons are components of their own. */
+  .search :global(.tool) {
     display: grid;
     flex: none;
     place-items: center;
@@ -688,29 +681,24 @@
     cursor: pointer;
   }
 
-  .tool:hover:not(:disabled) {
+  .search :global(.tool:hover:not(:disabled)) {
     background: var(--row-hover);
   }
 
-  .tool:disabled {
+  .search :global(.tool:disabled) {
     opacity: 0.4;
     cursor: default;
   }
 
-  .tool.mode[aria-pressed='true'] {
+  /* A switched-on button, such as the search mode or following the active tab, says so. */
+  .search :global(.tool[aria-pressed='true']) {
     border-color: var(--accent);
     color: var(--accent);
   }
 
-  .search .tool + .tool,
-  .search .tool + .collapse {
+  .search :global(.tool + .tool),
+  .search :global(.tool + .collapse) {
     margin-left: -0.3rem;
-  }
-
-  /* While the list follows the active tab, the button says so. */
-  .locate.following {
-    border-color: var(--accent);
-    color: var(--accent);
   }
 
   .collapse {

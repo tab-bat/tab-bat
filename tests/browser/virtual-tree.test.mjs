@@ -225,7 +225,7 @@ test(
       const tree = await openTree();
       await tree.type('.search input', 'Story 20-3');
       // The matches in the whole tree, not alone: the jump has a way to go.
-      const mode = await tree.waitForSelector('.search button[aria-pressed]');
+      const mode = await tree.waitForSelector('.search button.mode[aria-pressed]');
       const inContext = () => mode.evaluate((button) => button.getAttribute('aria-pressed'));
       const was = await inContext();
       if (was === 'false') await mode.click();
