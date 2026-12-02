@@ -568,6 +568,15 @@ export const setupPendingSetting = storage.defineItem<boolean>('local:setupPendi
 });
 
 /**
+ * What is new (`news.ts`): the version of an update whose news were not shown yet on this
+ * device, or null. Set from `runtime.onInstalled`, forgotten once the line was shown; never
+ * set on a fresh install. Not portable: each device shows the news once.
+ */
+export const newsPendingSetting = storage.defineItem<string | null>('local:newsPendingSince', {
+  fallback: null,
+});
+
+/**
  * Firefox: the offer to open saved tabs in their container was answered (switched on there, or
  * closed), or the switch in the settings was used. It is not made again on this device.
  */

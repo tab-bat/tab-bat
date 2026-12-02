@@ -19,6 +19,7 @@
   import Icon from './Icon.svelte';
   import Help from './Help.svelte';
   import Menu from './Menu.svelte';
+  import News from './News.svelte';
   import QuickList from './QuickList.svelte';
   import RemoteMachines from './RemoteMachines.svelte';
   import StickyWindow from './StickyWindow.svelte';
@@ -502,6 +503,12 @@
     <Setup {client} />
   {/if}
 </div>
+
+<!-- What is new after a bigger update: above the list, scrolling with it. -->
+<News
+  onHelp={(part) => help.open(part)}
+  onClosed={() => (main.querySelector<HTMLElement>('.tree [tabindex="0"]') ?? searchInput).focus()}
+/>
 
 <!-- Floats over the list, so that the list never jumps when a notice comes or goes. -->
 {#if client.notice}

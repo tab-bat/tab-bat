@@ -339,6 +339,7 @@
       </li>
       <li>{t.help.closeAllText}</li>
       <li>{t.help.placeholderItem}</li>
+      <li>{t.help.newsText}</li>
     </ul>
   </section>
 

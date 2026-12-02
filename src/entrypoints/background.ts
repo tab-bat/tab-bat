@@ -3,7 +3,8 @@ import { startSettingsSync } from '@/lib/background/settings-sync';
 import { startTracker } from '@/lib/background/tracker';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
 import { reopenAfterLocalUpdate, watchLocalBuild } from '@/lib/local-build';
-import { autostartSetting, setupPendingSetting } from '@/lib/settings';
+import { rememberUpdate } from '@/lib/news';
+import { autostartSetting, newsPendingSetting, setupPendingSetting } from '@/lib/settings';
 import {
   closeRestoredTreeWindows,
   handleBoundsChanged,
@@ -24,9 +25,16 @@ export default defineBackground(() => {
   startAttach();
   startSettingsSync(() => undefined);
 
-  // After installing (not after an update): the setup in a few steps.
-  browser.runtime.onInstalled.addListener(({ reason }) => {
+  // After installing: the setup in a few steps. After an update: what is new, once, when
+  // the update reaches a new milestone (decision 0020); the browser names the version
+  // updated from only in this event, so it is registered at once, also in a woken worker.
+  browser.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
     if (reason === 'install') void setupPendingSetting.setValue(true);
+    if (reason === 'update') {
+      const current = browser.runtime.getManifest().version;
+      // ignore: not stored: this update shows no news; nothing else depends on it.
+      void rememberUpdate(newsPendingSetting, previousVersion, current).catch(() => undefined);
+    }
   });
 
   browser.action.onClicked.addListener(() => {

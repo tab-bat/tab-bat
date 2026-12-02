@@ -46,6 +46,7 @@ Lasting decisions about Tab-Bat, one file per topic. Each file states what holds
 - [0013. Settings and Labs](0013-settings-labs.md): where settings live and how they travel, changes that wait for a look, the settings page, Labs.
 - [0016. Interface and texts](0016-interface.md): tree window and side panel, interaction defaults, translation and glossary.
 - [0014. Diagnostic log and search](0014-diagnostics-search.md): the two features that read what is open.
+- [0020. What is new](0020-news.md): a line once after an update to a new milestone, its texts per milestone, kept with each change.
 
 ### Browsers, permissions, privacy
 

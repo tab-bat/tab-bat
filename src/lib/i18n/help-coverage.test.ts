@@ -217,6 +217,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Docking (Chrome only)': { part: 'controls', mentioned: /Docking/ },
   'The settings page': { none: 'the page itself; the help links to it with its "Settings" button' },
   Help: { none: 'the help itself' },
+  'What is new': { part: 'controls', mentioned: /says once what is new/ },
   Labs: { part: 'labs', mentioned: /experiments/ },
   // 12. Privacy and permissions
   'Diagnostic log': { part: 'bugs', mentioned: /Save diagnostic log/ },

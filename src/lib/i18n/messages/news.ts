@@ -1,0 +1,113 @@
+import type { MilestoneNews, NewsEntry } from '../../news';
+import { defineMessages } from '../define';
+
+/** A milestone's news, typed so that every language has the same shape. */
+const news = (...entries: NewsEntry[]): MilestoneNews => entries;
+
+/**
+ * What is new, once after a bigger update (decision 0020): the line at the top of the tree
+ * and the news of each milestone (minor version). A change that users notice adds its news
+ * here with the change, in its milestone's entry; a milestone with nothing to show says so
+ * with `NOTHING_TO_SHOW` (`src/lib/news.ts`). Short, in the words of the interface: a few
+ * words as the title for the line, one or two sentences for the list.
+ */
+export default defineMessages({
+  en: {
+    newIn: (oldest: string, newest: string) =>
+      oldest === newest ? `New in ${newest}:` : `New in ${oldest} to ${newest}:`,
+    version: (milestone: string) => `Version ${milestone}`,
+    more: 'More',
+    close: 'Hide what is new',
+    inHelp: 'In the help',
+    label: 'What is new',
+    milestones: {
+      '1.1': news(
+        {
+          title: 'Close the other tabs and keep them',
+          text: 'In the context menu of a tab: every other open tab of the window closes and stays saved in its place. One undo opens them all again.',
+          help: 'controls',
+        },
+        {
+          title: 'Search in the help',
+          text: 'Ctrl+F in the open help goes to a search field at its top that shows only the parts with a match.',
+          help: 'search',
+        },
+        {
+          title: 'When the sync last ran',
+          text: 'A storage location’s status shows when a round runs, when the last one got through, and when Tab-Bat tries again after a problem.',
+          help: 'lists',
+        },
+        {
+          title: 'The key right when connecting',
+          text: 'Connecting a storage location your other devices already use asks for its key right there, and says where to find it: “Show key” in the settings of a device that has it.',
+          help: 'lists',
+        },
+        {
+          title: 'Backups from storage locations',
+          text: '⋯ → “Backup from a storage location …” lists the daily backups of every storage location, the Tab-Bat server included, to bring one back.',
+          help: 'safety',
+        },
+        {
+          title: 'Follow the active tab with Shift+click',
+          text: 'Shift+click on “Show active tab” switches following the active tab on or off.',
+          help: 'controls',
+        },
+        {
+          title: 'Tabs in containers marked',
+          text: 'A box in a tab’s row marks a tab that is in a Firefox container, open or saved.',
+          help: 'controls',
+          only: 'firefox',
+        },
+      ),
+    },
+  },
+  de: {
+    newIn: (oldest: string, newest: string) =>
+      oldest === newest ? `Neu in ${newest}:` : `Neu in ${oldest} bis ${newest}:`,
+    version: (milestone: string) => `Version ${milestone}`,
+    more: 'Mehr',
+    close: 'Neuigkeiten ausblenden',
+    inHelp: 'In der Hilfe',
+    label: 'Neuigkeiten',
+    milestones: {
+      '1.1': news(
+        {
+          title: 'Andere Tabs schließen und behalten',
+          text: 'Im Kontextmenü eines Tabs: Alle anderen offenen Tabs des Fensters schließen und bleiben an ihrem Platz gespeichert. Einmal Rückgängig öffnet sie alle wieder.',
+          help: 'controls',
+        },
+        {
+          title: 'Suche in der Hilfe',
+          text: 'Strg+F in der offenen Hilfe führt zu einem Suchfeld oben, das nur die Teile mit einem Treffer zeigt.',
+          help: 'search',
+        },
+        {
+          title: 'Wann zuletzt abgeglichen wurde',
+          text: 'Der Status eines Speicherorts zeigt, wann ein Abgleich läuft, wann der letzte durchkam und wann Tab-Bat es nach einem Problem wieder versucht.',
+          help: 'lists',
+        },
+        {
+          title: 'Der Schlüssel gleich beim Verbinden',
+          text: 'Verbindest du einen Speicherort, den deine anderen Geräte schon nutzen, fragt Tab-Bat gleich dort nach seinem Schlüssel und sagt, wo er steht: „Schlüssel zeigen“ in den Einstellungen eines Geräts, das ihn hat.',
+          help: 'lists',
+        },
+        {
+          title: 'Backups aus Speicherorten',
+          text: '⋯ → „Backup aus einem Speicherort …“ zeigt die täglichen Backups aller Speicherorte, auch des Tab-Bat-Servers, um eines zurückzuholen.',
+          help: 'safety',
+        },
+        {
+          title: 'Dem aktiven Tab folgen mit Umschalt+Klick',
+          text: 'Umschalt+Klick auf „Aktiven Tab zeigen“ schaltet das Folgen ein oder aus.',
+          help: 'controls',
+        },
+        {
+          title: 'Tabs in Tab-Umgebungen markiert',
+          text: 'Ein Kästchen in der Zeile eines Tabs zeigt, dass er in einer Tab-Umgebung von Firefox ist, offen oder gespeichert.',
+          help: 'controls',
+          only: 'firefox',
+        },
+      ),
+    },
+  },
+});
