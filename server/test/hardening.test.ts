@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { format } from 'node:util';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 import { readEnv } from '../src/env.ts';
@@ -309,6 +310,41 @@ describe('hardening', () => {
         assert.equal(response.status, 500);
         assert.deepEqual(await response.json(), { error: 'server' });
         assert.equal(errors.length, 1);
+      } finally {
+        console.error = log;
+        other.close();
+        other.closeAllConnections();
+      }
+    });
+
+    it('a path with format characters does not bend the logged line', async () => {
+      // `%s` alone is no address (a 400 before anything is logged); an "é" (`%c3%a9`) or a
+      // Cyrillic letter (`%d0%b0`) in a file name is, and `%c` and `%d` are what
+      // `console.error` would read as a format, taking the error as their value.
+      const broken = new Store(join(dir(), 'closed.sqlite'));
+      const other = createTabBatServer(broken, TOKEN);
+      await new Promise<void>((done) => other.listen(0, done));
+      broken.close();
+      const path = '/v1/files/caf%c3%a9-%d0%b0.json';
+      const errors: unknown[][] = [];
+      const log = console.error;
+      console.error = (...args: unknown[]) => errors.push(args);
+      try {
+        const port = (other.address() as AddressInfo).port;
+        const answer = await raw(
+          port,
+          [`GET ${path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${TOKEN}\r\n\r\n`],
+          (text) => text.includes('"server"'),
+        );
+        assert.match(answer, /^HTTP\/1\.1 500/);
+        assert.equal(errors.length, 1);
+        const args = errors[0]!;
+        const error = args.at(-1);
+        assert.ok(error instanceof Error);
+        // What the console writes: the arguments formatted as `console.error` formats them.
+        const line = format(...args);
+        assert.ok(line.startsWith(`GET ${path}: `), line);
+        assert.ok(line.includes(error.message), line);
       } finally {
         console.error = log;
         other.close();

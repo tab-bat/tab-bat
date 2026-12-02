@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- The Tab-Bat server 1.0.1: an internal error is written to the server's log in full, also for an address with a letter such as "é" in it; before, the error could be missing from the line.
+
 ## 1.0.0 – 2026-11-30
 
 The first version in the Chrome Web Store and on Firefox Add-ons.
