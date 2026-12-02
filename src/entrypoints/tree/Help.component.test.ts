@@ -136,6 +136,22 @@ describe('the search in the help', () => {
     expect(status()).toBe(t.help.matchOf(count, count));
   });
 
+  it('the arrows beside the field go to the next and the previous match, as Enter does', async () => {
+    const { field, container } = await openHelp();
+    const previous = screen.getByRole('button', { name: t.tree.previousHit });
+    const next = screen.getByRole('button', { name: t.tree.nextHit });
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+    await type(field, 'archive');
+    const count = container.querySelectorAll('[data-help-match]').length;
+    expect((next as HTMLButtonElement).disabled).toBe(false);
+    await fireEvent.click(next);
+    expect(status()).toBe(t.help.matchOf(2, count));
+    await fireEvent.click(previous);
+    await fireEvent.click(previous);
+    expect(status()).toBe(t.help.matchOf(count, count));
+    expect(container.querySelectorAll('[data-help-current]')).toHaveLength(1);
+  });
+
   it('no match: says so and shows no part', async () => {
     const { field, container } = await openHelp();
     await type(field, 'zzzqqq');
@@ -143,6 +159,9 @@ describe('the search in the help', () => {
     expect(shownParts(container)).toEqual([]);
     await fireEvent.keyDown(field, { key: 'Enter' });
     expect(status()).toBe(t.help.noMatches);
+    expect(
+      (screen.getByRole('button', { name: t.tree.nextHit }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it('Esc clears the field first; on an empty field it closes the help as before', async () => {

@@ -128,6 +128,12 @@
     });
   }
 
+  /** To the next (1) or previous (-1) match: Enter, Shift+Enter, or the arrows beside the field. */
+  function step(by: 1 | -1) {
+    current = stepMatch(current, found.matches.length, by);
+    showCurrent();
+  }
+
   /**
    * Enter and Shift+Enter go from match to match, as in the tree's search; Esc clears the
    * field first and closes the help only when it is empty, as the quick list does.
@@ -136,8 +142,7 @@
     if (composing(event)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      current = stepMatch(current, found.matches.length, event.shiftKey ? -1 : 1);
-      showCurrent();
+      step(event.shiftKey ? -1 : 1);
     } else if (event.key === 'Escape' && query) {
       event.preventDefault();
       search('');
@@ -228,6 +233,27 @@
         onkeydown={onSearchKeydown}
       />
       <span class="found" role="status">{status}</span>
+      <!-- As in the tree's search: not everyone knows Enter and Shift+Enter. -->
+      <button
+        type="button"
+        class="btn-icon"
+        title={t.tree.previousHit}
+        aria-label={t.tree.previousHit}
+        disabled={found.matches.length === 0}
+        onclick={() => step(-1)}
+      >
+        <Icon name="hit-up" />
+      </button>
+      <button
+        type="button"
+        class="btn-icon"
+        title={t.tree.nextHit}
+        aria-label={t.tree.nextHit}
+        disabled={found.matches.length === 0}
+        onclick={() => step(1)}
+      >
+        <Icon name="hit-down" />
+      </button>
     </div>
   </header>
 
