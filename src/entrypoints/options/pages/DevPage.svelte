@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import {
     BIG_TREE_SIZES,
     placeRows,
@@ -20,10 +21,12 @@
     rangeChoices,
     rangeFits,
     rangePending,
+    withSamples,
   } from '@/lib/news';
   import {
     containerOfferAnsweredSetting,
     devMenuSetting,
+    devNewsSamplesSetting,
     devTestListSetting,
     listsSetting,
     newsPendingSetting,
@@ -40,6 +43,7 @@
   import { isDevBuild } from '@/lib/version';
   import Section from '../Section.svelte';
   import Labs from '../parts/Labs.svelte';
+  import { save } from '../parts/save.svelte';
   import { setupAgain } from '../setup-again';
 
   /**
@@ -71,9 +75,22 @@
 
   // --- What is new ------------------------------------------------------------------------
 
-  const choices = rangeChoices(t.news.milestones);
-  let from = $state(choices[0] ?? '');
-  let to = $state(choices.at(-1) ?? '');
+  let samples = $state(false);
+  void devNewsSamplesSetting.getValue().then((value) => (samples = value === true));
+  devNewsSamplesSetting.watch((value) => (samples = value === true));
+  const choices = $derived(
+    rangeChoices(withSamples(t.news.milestones, t.devMenu.sampleNews, samples)),
+  );
+  let from = $state('');
+  let to = $state('');
+  // The oldest and the newest, at first and again when the samples come or go.
+  $effect(() => {
+    const now = choices;
+    untrack(() => {
+      from = now[0] ?? '';
+      to = now.at(-1) ?? '';
+    });
+  });
   const fits = $derived(rangeFits(from, to));
   let waiting = $state<string | null>(null);
   void newsPendingSetting.getValue().then((value) => (waiting = value));
@@ -255,6 +272,8 @@
   // --- Hiding it --------------------------------------------------------------------------
 
   async function hide() {
+    // The samples first: they belong to the menu and go with it.
+    await devNewsSamplesSetting.setValue(false);
     await devMenuSetting.setValue(false);
     location.hash = 'settings';
   }
@@ -279,6 +298,17 @@
     </label>
   </div>
   {#if !fits}<p class="hint">{t.devMenu.newsBadRange}</p>{/if}
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={samples}
+      aria-describedby="dev-news-samples-hint"
+      onchange={(event) =>
+        void save(devNewsSamplesSetting.setValue((samples = event.currentTarget.checked)))}
+    />
+    {t.devMenu.newsSamples}
+  </label>
+  <p class="hint" id="dev-news-samples-hint">{t.devMenu.newsSamplesHint}</p>
   <div class="actions">
     <button
       type="button"
@@ -487,6 +517,14 @@
 
   .table {
     overflow-x: auto;
+  }
+
+  .check {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    min-height: 24px;
+    margin: 0.4rem 0 0;
   }
 
   table {

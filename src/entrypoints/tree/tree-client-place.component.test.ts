@@ -98,3 +98,73 @@ describe('where a jump puts a tab', () => {
     expect(await jump()).toBeUndefined();
   });
 });
+
+/**
+ * The part that stays at the top of the page (toolbar, search, the line of what is new),
+ * ending this far down the view.
+ */
+function top(bottom: number): HTMLElement {
+  const element = document.createElement('div');
+  element.className = 'top';
+  element.getBoundingClientRect = () => new DOMRect(0, 0, 400, bottom);
+  return element;
+}
+
+describe('the part that stays at the top covers rows', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.stubGlobal('innerHeight', 800);
+  });
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** A search in the whole list for the tab; how far the page scrolled to its first match. */
+  async function firstMatch(): Promise<number | undefined> {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    const { client } = connectedView(tree.nodes);
+    client.setSearchMode('context');
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+    client.setSearch('Example', { now: true });
+    await tick();
+    await tick();
+    return scrollBy.mock.calls[0]?.[1] as number | undefined;
+  }
+
+  it('a match under it is not in view: the search brings it out', async () => {
+    document.body.append(top(150), item('flat', 'w', row('w', 40), row('a', 100)));
+    expect(await firstMatch()).toBeDefined();
+  });
+
+  it('a match below it is in view already: nothing moves', async () => {
+    document.body.append(top(150), item('flat', 'w', row('w', 140), row('a', 200)));
+    expect(await firstMatch()).toBeUndefined();
+  });
+
+  it('clearing the search keeps the first row below it in its place, not one under it', async () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'Other' });
+    const { client } = connectedView(tree.nodes);
+    const main = document.createElement('main');
+    const covered = row('a', 100);
+    const below = row('b', 200);
+    main.append(covered, below);
+    document.body.append(top(150), main);
+    client.setSearch('Example', { now: true });
+    await tick();
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+    client.setSearch('', { now: true });
+    // The rows come back above them: the one under the top moves 40 px, the one below 60.
+    covered.getBoundingClientRect = () => new DOMRect(0, 140, 400, 24);
+    below.getBoundingClientRect = () => new DOMRect(0, 260, 400, 24);
+    await tick();
+    await tick();
+    expect(scrollBy.mock.calls[0]?.[1]).toBe(60);
+  });
+});

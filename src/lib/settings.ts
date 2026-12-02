@@ -614,6 +614,15 @@ export const devTestListSetting = storage.defineItem<string | null>('local:devTe
 });
 
 /**
+ * The developer menu's "Include sample news" (decision 0021): while true, the line of what is
+ * new and the help's list take two made-up milestones along, on this device. Switched off
+ * with "Hide the developer menu". Not portable.
+ */
+export const devNewsSamplesSetting = storage.defineItem<boolean>('local:devNewsSamples', {
+  fallback: false,
+});
+
+/**
  * Firefox: the offer to open saved tabs in their container was answered (switched on there, or
  * closed), or the switch in the settings was used. It is not made again on this device.
  */

@@ -12,6 +12,7 @@ import {
   versionClick,
   type ClickRun,
 } from './dev-menu';
+import { MAX_BACKUP_NODES } from './limits';
 import { listId, TestTree } from './tree/test-tree';
 import { MAIN_LIST, PRIVATE_LIST } from './tree/types';
 
@@ -79,6 +80,7 @@ describe('the requests of the developer menu', () => {
       { type: 'dev-fail-round', place: 'server' },
       { type: 'dev-big-tree', size: 'small' },
       { type: 'dev-big-tree', size: 'large' },
+      { type: 'dev-big-tree', size: 'huge' },
     ]) {
       expect(isDevMenuMessage(message), JSON.stringify(message)).toBe(true);
     }
@@ -95,7 +97,7 @@ describe('the requests of the developer menu', () => {
       { type: 'dev-backup', kind: 'pinned' },
       { type: 'dev-fail-round', place: 'lists' },
       { type: 'dev-fail-round', place: 'toString' },
-      { type: 'dev-big-tree', size: 'huge' },
+      { type: 'dev-big-tree', size: 'giant' },
       { type: 'dev-big-tree', size: 'constructor' },
       { type: 'dev-big-tree', size: 450 },
       { type: 'toString' },
@@ -197,5 +199,15 @@ describe('a test list for big trees', () => {
     ).toBe(true);
     expect(read.createdAt).toBe(5);
     expect(BIG_TREE_SIZES.large.windows * BIG_TREE_SIZES.large.tabs).toBeGreaterThanOrEqual(6000);
+  });
+
+  it('the biggest: 1,000 windows and 20,000 tabs, within what an import takes', () => {
+    const data = bigTreeBackup(listId('test'), 'huge', 5);
+    expect(BIG_TREE_SIZES.huge).toEqual({ windows: 1000, tabs: 20 });
+    expect(data.nodes.filter((node) => node.type === 'tab')).toHaveLength(20_000);
+    // The root, the windows and the tabs: an import refuses more than `MAX_BACKUP_NODES`.
+    expect(data.nodes).toHaveLength(21_001);
+    expect(data.nodes.length).toBeLessThanOrEqual(MAX_BACKUP_NODES);
+    expect(() => parseBackup(JSON.stringify(data))).not.toThrow();
   });
 });

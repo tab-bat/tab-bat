@@ -1,4 +1,12 @@
+import type { MilestoneNews, NewsEntry } from '../../news';
 import { defineMessages } from '../define';
+
+/**
+ * A sample milestone's news, for "Include sample news" (decision 0021): made up, titled
+ * "Sample: …", and kept here rather than with the real news, so that neither the release nor
+ * the check that every milestone has its news sees them.
+ */
+const news = (...entries: NewsEntry[]): MilestoneNews => entries;
 
 /**
  * The hidden developer menu on the settings page (decision 0021): not in the help, but in
@@ -31,6 +39,39 @@ export default defineMessages({
     newsNothingWaiting: 'Nothing waits to be shown.',
     newsSet: 'Set: the line shows in the Tab-Bat window.',
     newsClear: 'Clear what waits',
+    newsSamples: 'Include sample news',
+    newsSamplesHint:
+      'Adds two made-up versions, 0.98 and 0.99, to the line and to the help’s list on this device, to see several versions together. Hiding the developer menu switches them off.',
+    sampleNews: {
+      '0.98': news(
+        {
+          title: 'Sample: a first made-up feature',
+          text: 'A sample of the developer menu, not a real feature: it shows how a piece of news looks in the list.',
+          help: 'controls',
+        },
+        {
+          title: 'Sample: a second one',
+          text: 'Another sample without a part of the help.',
+        },
+      ),
+      '0.99': news(
+        {
+          title: 'Sample: a longer title, to see how the line wraps',
+          text: 'A sample of the developer menu with a longer text, to see how the list wraps it in a narrow window and in the side panel.',
+          help: 'search',
+        },
+        {
+          title: 'Sample: lists',
+          text: 'A sample that links to the part of the help about lists.',
+          help: 'lists',
+        },
+        {
+          title: 'Sample: only in Firefox',
+          text: 'A sample shown only in Firefox.',
+          only: 'firefox',
+        },
+      ),
+    },
 
     setupHeading: 'Setup and hints',
     hintsAgain: 'Show the hints once more',
@@ -78,7 +119,7 @@ export default defineMessages({
     bigIntro:
       'Fills a new list with many saved windows and tabs (addresses of example.com), to try the tree with them. It syncs to your storage locations like any list: remove it when you are done.',
     bigFill: (windows: number, tabs: number) =>
-      `Fill a test list: ${windows} windows, ${windows * tabs} tabs`,
+      `Fill a test list: ${windows.toLocaleString('en-US')} windows, ${(windows * tabs).toLocaleString('en-US')} tabs`,
     bigFillTitle: 'Fill a test list?',
     bigFillText:
       'A new list with saved windows and tabs comes into the tree, and goes to your storage locations and other devices like any list.',
@@ -124,6 +165,39 @@ export default defineMessages({
     newsNothingWaiting: 'Nichts wartet darauf, gezeigt zu werden.',
     newsSet: 'Gesetzt: Die Zeile erscheint im Tab-Bat-Fenster.',
     newsClear: 'Wartendes löschen',
+    newsSamples: 'Beispiel-Neuigkeiten einschließen',
+    newsSamplesHint:
+      'Fügt der Zeile und der Liste in der Hilfe auf diesem Gerät zwei erfundene Versionen hinzu, 0.98 und 0.99, um mehrere Versionen zusammen zu sehen. Das Ausblenden des Entwicklermenüs schaltet sie aus.',
+    sampleNews: {
+      '0.98': news(
+        {
+          title: 'Beispiel: eine erste erfundene Funktion',
+          text: 'Ein Beispiel des Entwicklermenüs, keine echte Funktion: Es zeigt, wie eine Neuigkeit in der Liste aussieht.',
+          help: 'controls',
+        },
+        {
+          title: 'Beispiel: eine zweite',
+          text: 'Noch ein Beispiel, ohne Teil der Hilfe.',
+        },
+      ),
+      '0.99': news(
+        {
+          title: 'Beispiel: ein längerer Titel, um zu sehen, wie die Zeile umbricht',
+          text: 'Ein Beispiel des Entwicklermenüs mit längerem Text, um zu sehen, wie die Liste ihn in einem schmalen Fenster und in der Seitenleiste umbricht.',
+          help: 'search',
+        },
+        {
+          title: 'Beispiel: Listen',
+          text: 'Ein Beispiel, das auf den Teil der Hilfe über Listen verweist.',
+          help: 'lists',
+        },
+        {
+          title: 'Beispiel: nur in Firefox',
+          text: 'Ein Beispiel, das nur in Firefox erscheint.',
+          only: 'firefox',
+        },
+      ),
+    },
 
     setupHeading: 'Einrichtung und Hinweise',
     hintsAgain: 'Hinweise noch einmal zeigen',
@@ -175,7 +249,7 @@ export default defineMessages({
     bigIntro:
       'Füllt eine neue Liste mit vielen gespeicherten Fenstern und Tabs (Adressen von example.com), um den Baum damit auszuprobieren. Sie wird wie jede Liste mit deinen Speicherorten abgeglichen: Entferne sie, wenn du fertig bist.',
     bigFill: (windows: number, tabs: number) =>
-      `Testliste füllen: ${windows} Fenster, ${windows * tabs} Tabs`,
+      `Testliste füllen: ${windows.toLocaleString('de-DE')} Fenster, ${(windows * tabs).toLocaleString('de-DE')} Tabs`,
     bigFillTitle: 'Testliste füllen?',
     bigFillText:
       'Eine neue Liste mit gespeicherten Fenstern und Tabs kommt in den Baum und geht wie jede Liste an deine Speicherorte und anderen Geräte.',
