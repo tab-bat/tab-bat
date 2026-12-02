@@ -4,7 +4,7 @@ Which browsers and systems Tab-Bat supports, how the code tells them apart, and 
 
 ## Context
 
-Tab-Bat is built with WXT for Chrome and Firefox from one code base. They differ in APIs and in what extensions may do. Edge, Brave, Vivaldi and Opera install the Chrome version but lack some of Chrome's APIs (the side panel, split view). Nobody runs Tab-Bat on a Mac or on Linux before a release; CI runs the unit tests on Linux and Windows (macOS for tags) and the browser tests in headless Chrome on Linux.
+Tab-Bat is built with WXT for Chrome and Firefox from one code base. They differ in APIs and in what extensions may do. Edge, Brave, Vivaldi and Opera install the Chrome version but lack some of Chrome's APIs (the side panel, split view). Nobody runs Tab-Bat on a Mac or on Linux before a release; CI runs the unit tests on Linux and Windows, the release workflow once more on macOS and the browser tests in headless Chrome on Linux.
 
 ## Decisions
 

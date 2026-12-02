@@ -34,6 +34,12 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - At the release, the release branch is merged into `main` with `--no-ff` (a merge commit, not a squash: the commits stay as they were), `## Unreleased` becomes the version's heading, and the tag is set on `main`.
 - Local builds for the everyday browser made from any branch other than `main` show "1.1.0-dev (3f2a9c1)" in the settings, the tree window's title and the diagnostic log, and in Chrome on the extensions page (`src/lib/version.ts`), so that a test build is never mistaken for the store version. CI runs on `release/**` and `hotfix/**` as on `main`.
 
+### CI checks a commit once (2026-12-02, #141)
+
+- Each commit is checked in full once. CI runs on pushes to `main`, `release/**` and `hotfix/**` and on pull requests, not on tags. Its first job decides the scope (`src/lib/ci-scope.ts`): the release merge on `main`, whose tree is its second parent's and whose second parent CI checked successfully, runs only the publish check; a change of documentation alone after a checked commit runs the publish check and the checks on Ubuntu; everything else runs everything, Windows included. What the job cannot establish counts as not checked, and then everything runs.
+- The release workflow checks nothing again: it waits for the successful CI run of the tagged commit, runs the checks once on macOS (the one system CI leaves out), builds the packages and makes the release. The server image stays on the tag.
+- A newer push to the same branch or pull request cancels the older run, never on `main` and never for tags or releases.
+
 ### Publishing
 
 - The public repository starts with one commit of the current state; the earlier history stays private.
@@ -66,3 +72,4 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Giving pull requests from forks the secret (`pull_request_target`): runs with the repository's rights on code from outside. Relying on GitHub masking the secret: the terms match without regard to case.
 - The store's key for local builds: removing one build would delete the data of both.
 - A permanent `develop` branch next to `main` (classic git-flow): one more branch to keep in step, while the release branches already hold what is not released yet. Working on `main` only, with unfinished features switched off: a store release could not leave a half-done feature out without that switch. Squashing a release branch into `main`: the commits behind a change would be lost, and the next merge of `main` into the release branch would conflict.
+- CI as a reusable workflow that the release calls again: the release merge would still be checked a second time. Path filters on the workflow (`paths-ignore`): a skipped workflow shows no run at all, and the release could not tell "not needed" from "not run". Skipping by commit message (`[skip ci]`): depends on remembering it.
