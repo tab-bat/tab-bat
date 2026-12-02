@@ -28,6 +28,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "lint": "eslint .",
     "knip": "knip",
+    "knip:production": "knip --production --no-exit-code",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "icons": "node scripts/render-icons.mjs",

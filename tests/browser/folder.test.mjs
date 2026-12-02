@@ -19,6 +19,7 @@ import {
   readable,
   removeTempDirs,
   rounds,
+  roundsEnded,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -246,8 +247,8 @@ test('two profiles against one folder', { timeout: 240000 }, async (t) => {
           "B's slow round ended",
         );
         dav.state.delay = 0;
-        // Rounds on both for a while: nothing may go from A meanwhile.
-        await arrives(a, async () => false, 4000);
+        // Rounds on both that ended, counted: nothing may go from A meanwhile.
+        await roundsEnded([a, b], 'webdav');
         assert.deepEqual(
           await content(),
           before,

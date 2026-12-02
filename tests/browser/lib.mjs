@@ -379,6 +379,19 @@ export async function rounds(sessions, place, timeout = 15000) {
   );
 }
 
+/**
+ * `count` sync rounds on each device, one after the other, each of which must end. The
+ * positive sign before checking that nothing arrived meanwhile: without it, such a check
+ * would also hold when no round ran at all.
+ */
+export async function roundsEnded(sessions, place, count = 3) {
+  for (let i = 1; i <= count; i++) {
+    if (!(await rounds(sessions, place))) {
+      throw new Error(`sync round ${i} of ${count} with ${place} did not end on every device`);
+    }
+  }
+}
+
 const SCREEN = { left: 0, top: 0, width: 1600, height: 1000 };
 /** Run in the worker: the screen it reports is `area`. */
 function fixScreen(area) {
@@ -618,27 +631,34 @@ export class Session {
   /**
    * Stops the service worker as Chrome does after 30 s without anything to do: its
    * memory goes, `storage.session` stays. Through a web page's protocol session, as an
-   * extension page would keep the worker awake.
+   * extension page would keep the worker awake. True once it is stopped; with `mayWake`, once
+   * Chrome reported it stopped, even if something (a browser event) woke it again at once.
    */
-  async stopWorker() {
+  async stopWorker({ mayWake = false } = {}) {
     // A web page that closes meanwhile (a tab Tab-Bat is just replacing) takes its protocol
     // session along: the next one is tried.
     for (let attempt = 0; ; attempt++) {
       let page = (await this.browser.pages()).find((p) => !p.url().startsWith(this.base));
       if (!page) page = await this.browser.newPage();
       try {
-        return await this.stopWorkerFrom(page);
+        return await this.stopWorkerFrom(page, { mayWake });
       } catch (error) {
         if (attempt >= 3 || !/Session closed|Target closed/i.test(String(error))) throw error;
       }
     }
   }
 
-  async stopWorkerFrom(page) {
+  async stopWorkerFrom(page, { mayWake = false } = {}) {
     const session = await page.createCDPSession();
     const versions = new Map();
+    /** Versions told to stop; one of them reported stopped. */
+    const stopping = new Set();
+    let reportedStopped = false;
     session.on('ServiceWorker.workerVersionUpdated', (e) => {
-      for (const v of e.versions) versions.set(v.versionId, v);
+      for (const v of e.versions) {
+        versions.set(v.versionId, v);
+        if (stopping.has(v.versionId) && v.runningStatus === 'stopped') reportedStopped = true;
+      }
     });
     try {
       await session.send('ServiceWorker.enable');
@@ -651,11 +671,15 @@ export class Session {
       );
       for (const v of versions.values()) {
         if (v.scriptURL.startsWith(this.base) && v.runningStatus !== 'stopped') {
+          stopping.add(v.versionId);
           await session.send('ServiceWorker.stopWorker', { versionId: v.versionId });
         }
       }
       return Boolean(
-        await waitFor(async () => !(await this.workerRunning()), { timeout: 5000, every: 50 }),
+        await waitFor(async () => (mayWake && reportedStopped) || !(await this.workerRunning()), {
+          timeout: 5000,
+          every: 50,
+        }),
       );
     } finally {
       await session.detach().catch(() => undefined);

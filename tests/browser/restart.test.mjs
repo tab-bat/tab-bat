@@ -266,10 +266,14 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
             ),
         );
       await s.send({ type: 'restore', nodeId: saved.id, confirmed: true });
-      // Stopped right away, while the window opens.
-      await s.stopWorker();
+      // Stopped right away, while the window opens. The tabs opening wake it again at once,
+      // so a stop Chrome reported counts, even if it is running again by now.
+      assert.ok(await s.stopWorker({ mayWake: true }), 'the background is stopped');
       const openAtStop = await opened();
       t.diagnostic(`open when stopped: ${openAtStop} of ${urls.length} tabs`);
+      // Stopped late, with every tab open, "each tab exactly once" below would hold without
+      // the resume on waking having anything to do.
+      assert.ok(openAtStop < urls.length, `stopped while the window opened (${openAtStop} open)`);
       // Something wakes it again (here the view's next message), a moment later: woken at
       // once, headless Chrome is still tearing the worker down and its pages may go with it.
       await sleep(500);
@@ -279,11 +283,12 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       const resumed =
         (await waitFor(async () => {
           const found = ((await s.storage('diagnostics')).diagnostics ?? []).filter(
-            (entry) => entry.kind === 'resume-opening',
+            (entry) => entry.kind === 'resume-opening' && entry.data?.node === saved.id,
           );
           return found.length > 0 ? found : undefined;
         })) ?? [];
       t.diagnostic(`on waking: ${JSON.stringify(resumed)}`);
+      assert.ok(resumed.length > 0, 'on waking, opening the window "Middle" was resumed');
       assert.deepEqual(problems, []);
       const after = await s.nodes();
       for (const url of urls) {

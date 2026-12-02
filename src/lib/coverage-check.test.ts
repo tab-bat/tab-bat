@@ -92,6 +92,30 @@ describe('fromIstanbul', () => {
     );
   });
 
+  it('keeps the line each branch arm starts on, with the highest count there', () => {
+    const report = {
+      a: {
+        path: '/repo/src/lib/a.ts',
+        statementMap: { 0: { start: { line: 1 } } },
+        s: { 0: 1 },
+        branchMap: {
+          0: { locations: [{ start: { line: 1 } }, { start: { line: 2 } }] },
+          1: { locations: [{ start: { line: 2 } }, {}] },
+        },
+        b: { 0: [1, 0], 1: [4, 0] },
+      },
+    };
+    const a = fromIstanbul(report, '/repo').get('src/lib/a.ts');
+    expect(a?.branches).toBe(50);
+    expect(a?.armHits).toEqual(
+      new Map([
+        [1, 1],
+        [2, 4],
+        [0, 0],
+      ]),
+    );
+  });
+
   it('takes a file without lines or branches as covered and skips what is not a file', () => {
     const report = { x: { path: '/repo/src/lib/empty.ts' }, y: null, z: { path: 3 } };
     const files = fromIstanbul(report, '/repo/');
@@ -123,6 +147,7 @@ describe('fromLcov', () => {
     const files = fromLcov(text, 'server/');
     expect(files.get('server/src/store.ts')).toMatchObject({ lines: 50, branches: 50 });
     expect(files.get('server/src/env.ts')).toMatchObject({ lines: 100, branches: 100 });
+    expect(files.get('server/src/store.ts')?.armHits).toEqual(new Map([[1, 1]]));
   });
 
   it('ignores records without a file and malformed lines', () => {
@@ -228,6 +253,15 @@ describe('changedLinesCovered', () => {
     const coverage = file({ 1: 1, 2: 0, 5: 3 });
     expect(changedLinesCovered(coverage, [1, 2, 3, 4])).toBe(50);
     expect(changedLinesCovered(coverage, [3, 4])).toBe(100);
+  });
+
+  it('counts a line no statement starts on by the branch arms that start on it', () => {
+    // `if (a &&` on line 1, `b)` on line 2: line 2 is no statement start, but an arm.
+    const coverage = { ...file({ 1: 1, 3: 1 }), armHits: new Map([[2, 0]]) };
+    expect(changedLinesCovered(coverage, [2])).toBe(0);
+    expect(changedLinesCovered(coverage, [1, 2, 3])).toBe(66.66);
+    coverage.armHits.set(2, 5);
+    expect(changedLinesCovered(coverage, [2])).toBe(100);
   });
 });
 

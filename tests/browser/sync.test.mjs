@@ -20,6 +20,7 @@ import {
   readable,
   removeTempDirs,
   rounds,
+  roundsEnded,
   slowProxy,
   tabBatServer,
   tempDir,
@@ -240,8 +241,8 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       );
       line.state.delay = 0;
       t.diagnostic(`unloaded at request ${requests}: ${line.state.requests - start} requests`);
-      // Rounds on both for a while: nothing may go from A meanwhile.
-      await arrives(a, async () => false, 3000);
+      // Rounds on both that ended, counted: nothing may go from A meanwhile.
+      await roundsEnded([a, b], 'server');
       assert.deepEqual(
         await contentOnA(),
         before,
@@ -447,8 +448,8 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       "B's slow round ended",
     );
     line.state.delay = 0;
-    // Rounds on both for a while: nothing may go from A meanwhile.
-    await arrives(a, async () => false, 3000);
+    // Rounds on both that ended, counted: nothing may go from A meanwhile.
+    await roundsEnded([a, b], 'server');
     assert.deepEqual(await content(a), before, 'everything is there on A');
     assert.ok(
       !((await b.storage('lists')).lists ?? []).some((l) => l.id === list),

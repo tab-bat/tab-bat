@@ -378,13 +378,20 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       const oddNode = () =>
         s.nodes().then((nodes) => nodes.find((n) => n.parentId === win.id && n.url.includes(odd)));
       assert.ok(await oddNode(), 'with the tab that cannot open privately');
+      await s.messages();
       await s.send({ type: 'restore', nodeId: win.id, confirmed: true });
       const opened = await waitFor(
         async () => (await s.nodes()).find((n) => n.id === win.id)?.chromeWindowId,
       );
       assert.ok(opened, 'opened');
-      // A fixed wait: the tab that cannot open privately must not open anywhere meanwhile.
-      await sleep(2000);
+      // The sign that opening the window is through: the notice naming the tab that stayed
+      // saved, sent after every tab was tried. Only then does "not open anywhere" mean it.
+      let seen = '';
+      const told = await waitFor(async () => {
+        seen += JSON.stringify(await s.messages());
+        return seen.includes(`title-${odd}`);
+      });
+      assert.ok(told, 'told that the tab stayed saved');
       const tabs = await s.run(() =>
         chrome.tabs.query({}).then((all) => all.map((tab) => ({ ...tab, url: tab.url ?? '' }))),
       );
@@ -489,7 +496,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
 
   await t.test(
     'leaving a private list: the copy with a passphrase comes back with the passphrase alone',
-    async () => {
+    async (t) => {
       // The language switch before reloaded the page this test sends from.
       await s.closeViews();
       await s.ask({
@@ -534,9 +541,15 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       );
 
       // A wrong passphrase opens nothing; the right one alone brings it back.
+      await s.messages();
       await s.send({ type: 'import', target: 'keep', data: sealed, keys: ['wrong'] });
-      // A fixed wait: nothing may come in meanwhile.
-      await sleep(1500);
+      // The sign that the import is through: its notice (the import tells what it added,
+      // or why it failed). Only then does "nothing came in" mean it.
+      const noticed = await waitFor(async () =>
+        (await s.messages()).find((m) => m.type === 'notice'),
+      );
+      assert.ok(noticed, 'the import told its result');
+      t.diagnostic(`with a wrong passphrase: ${noticed.message}`);
       assert.ok(!(await s.nodes()).some((n) => n.name === 'Diary window'), 'not with a wrong one');
       // First opened, to choose its windows (as the import dialog does), then imported.
       const opened = await s.ask({ type: 'import-unseal', data: sealed, keys: ['correct horse'] });

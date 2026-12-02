@@ -6,6 +6,10 @@
  *
  * The first two tables are typed over all messages and events: a new one does not compile
  * until it has a row, saying how it is exercised on a private entry, or why not (`noNode`).
+ * Vitest does not check types: for the events a test compares the rows with the events the
+ * background has; for the messages only `tsc` sees a missing row (there is no list of them
+ * at runtime). A third table takes the keyboard shortcuts and the tab menu. Not in them: the
+ * settings page's requests, the alarms and the address bar.
  */
 import 'fake-indexeddb/auto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -530,6 +534,45 @@ const events: Record<keyof BrowserEvents, Row> = {
   },
 };
 
+/** The private window in front, as the browser says after a key press in it. */
+function privateInFront(w: PrivateWorld): void {
+  w.t.events.focusChanged(PRIVATE_WINDOW);
+  const model = w.t.browserModel;
+  vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+    id: PRIVATE_WINDOW,
+    incognito: true,
+    tabs: model.windows.get(PRIVATE_WINDOW)!.tabs.map((tab) => model.tab(tab.id)!),
+  } as never);
+}
+
+/**
+ * The keyboard shortcuts and the tab menu, by the actions they call (in the queue, where the
+ * tracker puts them; the tracker's own dispatch is not in the test background). Those that
+ * do what a view's message does are rows there: closing or keeping the private windows
+ * (`private-close`, `private-adopt`), closing everything (`save-close-all`,
+ * `save-close-quit`).
+ */
+const shortcuts: Record<string, Row> = {
+  'save and close the current window': async (w) => {
+    privateInFront(w);
+    w.t.commit.enqueue(() => w.t.actions.saveCloseCurrent('window'));
+  },
+  'save and close the current tab': async (w) => {
+    privateInFront(w);
+    w.t.commit.enqueue(() => w.t.actions.saveCloseCurrent('tab'));
+  },
+  'a new tab at the end of the current window': async (w) => {
+    privateInFront(w);
+    await w.t.actions.newTabAtEnd();
+  },
+  'a new tab below the current one': async (w) => {
+    privateInFront(w);
+    await w.t.actions.newTabBelowCurrent();
+  },
+  // Firefox's menu of the tab strip.
+  'the tab menu: a new tab below this one': (w) => w.t.actions.openTabBelow(TAB_ONE),
+};
+
 describe('the check itself', () => {
   it('finds a private address that went into a normal list, wherever it went', async () => {
     const w = await privateWorld();
@@ -573,7 +616,18 @@ describe('every message from a view, on a private window', () => {
 });
 
 describe('every browser event, in a private window', () => {
+  // The type above makes a missing row a compile error, which only `tsc` sees; this makes
+  // it a failing test too, from the events the background really has.
+  it('has a row for each of them', async () => {
+    const t = await background([MAIN]);
+    expect(Object.keys(events).sort()).toEqual(Object.keys(t.events).sort());
+  });
+
   rowTests(events);
+});
+
+describe('every keyboard shortcut and the tab menu, in a private window', () => {
+  rowTests(shortcuts);
 });
 
 describe('what the tracker does on its own', () => {
@@ -847,12 +901,35 @@ for (const [where, make] of [
       ).toBeGreaterThan(0);
     });
 
+    it('the check sees every request: to another address, as a Request, a body of bytes', async () => {
+      const w = await privateWorld();
+      // ignore: no place answers another address; the request left all the same.
+      const leave = (input: RequestInfo, init?: RequestInit) => fetch(input, init).catch(() => {});
+      await leave(`https://elsewhere.test/${w.secret}`);
+      await leave(new Request('https://elsewhere.test/request', { method: 'PUT', body: w.secret }));
+      await leave('https://elsewhere.test/bytes', {
+        method: 'POST',
+        body: new TextEncoder().encode(w.secret),
+      });
+      const sent = (w.t.place as NetworkPlace).sent.filter((r) => r.url.includes('elsewhere'));
+      expect(sent.map(({ method, body }) => `${method} ${body}`)).toEqual([
+        'GET ',
+        `PUT ${w.secret}`,
+        `POST ${w.secret}`,
+      ]);
+      await expect(expectNoSink(w.t, w.secret)).rejects.toThrow(/sent GET \/secret/);
+    });
+
     describe('every message from a view, on a private window', () => {
       rowTests(messages);
     });
 
     describe('every browser event, in a private window', () => {
       rowTests(events);
+    });
+
+    describe('every keyboard shortcut and the tab menu, in a private window', () => {
+      rowTests(shortcuts);
     });
 
     kindTests();

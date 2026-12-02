@@ -63,18 +63,33 @@ export function inScope(path: string): boolean {
 export interface FileCoverage {
   lines: number;
   branches: number;
+  /** Per line a statement starts on: the highest count of those statements. */
   lineHits: Map<number, number>;
+  /**
+   * Per line a branch arm starts on: the highest count of those arms. Line coverage knows only
+   * the lines statements start on; a condition on the second line of a statement is known here.
+   */
+  armHits?: Map<number, number>;
 }
 
 const percent = (covered: number, total: number) =>
   total === 0 ? 100 : Math.floor((covered / total) * 10000) / 100;
 
-function summarize(lineHits: Map<number, number>, branchHits: number[]): FileCoverage {
+/** One branch arm: the line it starts on and how often it ran. */
+interface Arm {
+  line: number;
+  hits: number;
+}
+
+function summarize(lineHits: Map<number, number>, arms: readonly Arm[]): FileCoverage {
   const linesCovered = [...lineHits.values()].filter((hits) => hits > 0).length;
+  const armHits = new Map<number, number>();
+  for (const { line, hits } of arms) armHits.set(line, Math.max(armHits.get(line) ?? 0, hits));
   return {
     lines: percent(linesCovered, lineHits.size),
-    branches: percent(branchHits.filter((hits) => hits > 0).length, branchHits.length),
+    branches: percent(arms.filter((arm) => arm.hits > 0).length, arms.length),
     lineHits,
+    armHits,
   };
 }
 
@@ -102,14 +117,26 @@ export function fromIstanbul(report: unknown, root: string): Map<string, FileCov
       if (typeof line !== 'number' || typeof count !== 'number') continue;
       lineHits.set(line, Math.max(lineHits.get(line) ?? 0, count));
     }
-    const branchHits = ownValues(entry.b).flatMap((arms) =>
-      Array.isArray(arms) ? arms.filter((hits): hits is number => typeof hits === 'number') : [],
-    );
+    // Each arm with the line its location starts on (0 where the map has none).
+    const branches = isRecord(entry.branchMap) ? entry.branchMap : {};
+    const armCounts = isRecord(entry.b) ? entry.b : {};
+    const arms: Arm[] = Object.entries(armCounts).flatMap(([id, counts]) => {
+      if (!Array.isArray(counts)) return [];
+      const branch = Object.hasOwn(branches, id) ? branches[id] : undefined;
+      const locations = isRecord(branch) && Array.isArray(branch.locations) ? branch.locations : [];
+      return counts.flatMap((hits: unknown, index) => {
+        if (typeof hits !== 'number') return [];
+        const location: unknown = locations[index];
+        const line =
+          isRecord(location) && isRecord(location.start) ? location.start.line : undefined;
+        return [{ line: typeof line === 'number' ? line : 0, hits }];
+      });
+    });
     const path = normalize(entry.path);
     const relative = path.toLowerCase().startsWith(base.toLowerCase())
       ? path.slice(base.length)
       : path;
-    files.set(relative, summarize(lineHits, branchHits));
+    files.set(relative, summarize(lineHits, arms));
   }
   return files;
 }
@@ -119,7 +146,7 @@ export function fromLcov(text: string, prefix: string): Map<string, FileCoverage
   const files = new Map<string, FileCoverage>();
   let path: string | undefined;
   let lineHits = new Map<number, number>();
-  let branchHits: number[] = [];
+  let arms: Arm[] = [];
   for (const line of text.split(/\r?\n/)) {
     const colon = line.indexOf(':');
     const key = colon < 0 ? line : line.slice(0, colon);
@@ -127,16 +154,20 @@ export function fromLcov(text: string, prefix: string): Map<string, FileCoverage
     if (key === 'SF') {
       path = prefix + normalize(value);
       lineHits = new Map();
-      branchHits = [];
+      arms = [];
     } else if (key === 'DA') {
       const [number, hits] = value.split(',').map(Number);
       if (Number.isInteger(number) && Number.isFinite(hits))
         lineHits.set(number as number, hits as number);
     } else if (key === 'BRDA') {
-      const hits = value.split(',')[3];
-      branchHits.push(hits === undefined || hits === '-' ? 0 : Number(hits) || 0);
+      // `BRDA:line,block,branch,hits`, with `-` for an arm never reached.
+      const [line, , , hits] = value.split(',');
+      arms.push({
+        line: Number(line) || 0,
+        hits: hits === undefined || hits === '-' ? 0 : Number(hits) || 0,
+      });
     } else if (key === 'end_of_record' && path !== undefined) {
-      files.set(path, summarize(lineHits, branchHits));
+      files.set(path, summarize(lineHits, arms));
       path = undefined;
     }
   }
@@ -225,10 +256,17 @@ const meetsMark = (file: { lines: number; branches: number }) =>
 const lookup = (baseline: Baseline, path: string | undefined) =>
   path !== undefined && Object.hasOwn(baseline, path) ? baseline[path] : undefined;
 
-/** The share of the given lines that are covered, among those that can be executed. */
+/**
+ * The share of the given lines that are covered, among those that can be executed: a line a
+ * statement starts on counts with that statement, any other line with the branch arms that
+ * start on it (a condition on the second line of a statement). A line with neither (a
+ * comment, a type, the middle of an expression without a branch) is not counted; if no line
+ * is left, the change counts as covered.
+ */
 export function changedLinesCovered(file: FileCoverage, lines: readonly number[]): number {
-  const executable = lines.filter((line) => file.lineHits.has(line));
-  const covered = executable.filter((line) => (file.lineHits.get(line) ?? 0) > 0);
+  const hitsOf = (line: number) => file.lineHits.get(line) ?? file.armHits?.get(line);
+  const executable = lines.filter((line) => hitsOf(line) !== undefined);
+  const covered = executable.filter((line) => (hitsOf(line) ?? 0) > 0);
   return percent(covered.length, executable.length);
 }
 

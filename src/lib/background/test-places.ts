@@ -33,24 +33,41 @@ export interface NetworkPlace extends ListPlace {
 
 type Answer = (request: SentRequest, path: string) => Promise<Response>;
 
+/** Headers as the clients give them: a plain object keeps its names as written. */
+function headerEntries(headers: HeadersInit | undefined): [string, string][] {
+  if (!headers) return [];
+  if (headers instanceof Headers || Array.isArray(headers)) return [...new Headers(headers)];
+  return Object.entries(headers).map(([name, value]) => [name, String(value)]);
+}
+
+/** A body as text, whatever form it has (a stream, bytes, a form); none is empty. */
+async function bodyText(body: BodyInit | null | undefined): Promise<string> {
+  if (body === undefined || body === null) return '';
+  return typeof body === 'string' ? body : new Response(body).text();
+}
+
 function noted(sent: SentRequest[], origin: string, answer: Answer): () => void {
   return () => {
+    // This replaces the `fetch` that `test-background.ts` watches, so everything that
+    // leaves is noted here: also a `Request` object, a body that is no string, and a
+    // request to another address, which no place answers.
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const url = input instanceof Request ? input.url : String(input);
-      if (!url.startsWith(origin)) throw new TypeError('Failed to fetch');
+      const asked = input instanceof Request ? input : undefined;
+      const url = asked ? asked.url : String(input);
       // The login is the user's own, not something the place learns from the tree.
       const headers = Object.fromEntries(
-        Object.entries(init.headers ?? {})
-          .filter(([name]) => name.toLowerCase() !== 'authorization')
-          .map(([name, value]) => [name, String(value)]),
+        headerEntries(init.headers ?? asked?.headers).filter(
+          ([name]) => name.toLowerCase() !== 'authorization',
+        ),
       );
       const request: SentRequest = {
-        method: init.method ?? 'GET',
+        method: init.method ?? asked?.method ?? 'GET',
         url,
         headers,
-        body: typeof init.body === 'string' ? init.body : '',
+        body: await bodyText(init.body ?? (asked ? await asked.clone().text() : undefined)),
       };
       sent.push(request);
+      if (!url.startsWith(origin)) throw new TypeError('Failed to fetch');
       return answer(request, decodeURIComponent(new URL(url).pathname));
     });
   };

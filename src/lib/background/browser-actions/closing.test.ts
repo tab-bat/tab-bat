@@ -284,8 +284,9 @@ describe('closing saved', () => {
       incognito: true,
       tabs: [{ id: 30, active: true }],
     } as never);
-    expect(await t.actions.saveCloseCurrent('window')).toBeUndefined();
+    // The tab first: closing the window first would leave no tab for the second line to guard.
     expect(await t.actions.saveCloseCurrent('tab')).toBeUndefined();
+    expect(await t.actions.saveCloseCurrent('window')).toBeUndefined();
     expect(removeTab).not.toHaveBeenCalled();
     expect(removeWindow).not.toHaveBeenCalled();
     expect(t.state.sync.tree.get('p')).toMatchObject({ chromeWindowId: 3 });

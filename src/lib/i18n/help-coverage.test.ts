@@ -5,9 +5,10 @@ import { t } from './index';
 
 /**
  * Help and documentation stay in step (CONTRIBUTING.md, checklist 12): every section of the
- * settings either links to the help or says why it does not, and every chapter of
- * docs/FEATURES.md names the part of the help that covers it. A new section or chapter is
- * unknown here, so this test fails until someone decides.
+ * settings either links to the help or says why it does not, every chapter of
+ * docs/FEATURES.md names the part of the help that covers it, and every section (`###`) of it
+ * names that part with the words that show it there, or says why the help leaves it out. A
+ * new section or chapter is unknown here, so this test fails until someone decides.
  *
  * Known gaps are listed, not failed: each is an `it.todo`, and a ratchet test fails
  * when a gap has been closed, so that the list only gets shorter.
@@ -111,31 +112,159 @@ const CHAPTERS: Record<string, HelpPart | { none: string }> = {
   'Browser differences': { none: 'what is Chrome only is said where the feature is' },
 };
 
+/** A section of FEATURES.md covered by a part of the help: the words that show it there. */
+interface Covered {
+  part: HelpPart;
+  mentioned: RegExp;
+}
+
 /**
- * Sections of FEATURES.md the help does not mention yet: the words that would show it does.
- * A ratchet: once the help has them, the test says to take the entry out.
+ * Every section (`###`) of FEATURES.md: the part of the help that covers it, with the words
+ * that show it in that part (not anywhere in the help), or why the help leaves it out. A new
+ * section is unknown here, so this test fails until someone decides.
  */
-const FEATURE_GAPS: { heading: string; mentioned: RegExp }[] = [];
+const SECTIONS: Record<string, Covered | { none: string }> = {
+  // 2. The tree and its states
+  'Windows and tabs': { part: 'states', mentioned: /Open windows have a light colored/ },
+  'Nested tabs': { part: 'controls', mentioned: /becomes its child tab/ },
+  'Tab groups': { part: 'groups', mentioned: /tab groups appear in the tree/ },
+  Notes: { part: 'notes', mentioned: /record why something is open/ },
+  'Separators and sections': { part: 'notes', mentioned: /starts a section/ },
+  'Open, saved and archive': { part: 'states', mentioned: /go to the archive/ },
+  'Closing, keeping and deleting': { part: 'controls', mentioned: /the entry stays saved/ },
+  'Named, favorite and one-by-one windows': {
+    part: 'controls',
+    mentioned: /Named windows stay in the list[\s\S]*Open tabs one by one only/,
+  },
+  'Several lists in the tree': { part: 'lists', mentioned: /Active lists show in the tree/ },
+  // 3. Working with the tree
+  'Click modes': { part: 'controls', mentioned: /Click selects an entry/ },
+  Selection: { part: 'controls', mentioned: /\+click selects a range/ },
+  'Context menu': { part: 'controls', mentioned: /context menu with all actions/ },
+  'Drag and drop': { part: 'controls', mentioned: /reorder tabs and windows/ },
+  'Moving without dragging': { part: 'controls', mentioned: /Move without dragging/ },
+  'Copy and paste': { part: 'copy', mentioned: /copies the selected entries as Markdown/ },
+  'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
+  'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
+  'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },
+  'Undo and redo': { part: 'safety', mentioned: /takes back almost every change/ },
+  'Collapse and expand': { part: 'controls', mentioned: /folds or unfolds all/ },
+  Keyboard: { part: 'shortcuts', mentioned: /Toggle selection/ },
+  // 4. Opening and closing
+  'Opening saved entries': { part: 'states', mentioned: /reopens it in its place/ },
+  'Partly open windows': { part: 'controls', mentioned: /only some of its tabs open/ },
+  'Opening the tabs open last': { part: 'controls', mentioned: /Open the tabs open last/ },
+  'Tab by tab': { part: 'tab-by-tab', mentioned: /Tab by tab ›/ },
+  'Many tabs at once': { part: 'controls', mentioned: /more tabs than set in the settings/ },
+  'Closing everything': { part: 'controls', mentioned: /Close all windows and keep them/ },
+  'Placeholder page': { part: 'controls', mentioned: /a placeholder page says why/ },
+  // 5. Finding things
+  Search: { part: 'search', mentioned: /goes to the search/ },
+  'Search in your own words': { part: 'search', mentioned: /own words/i },
+  'Search the text of pages': { part: 'search', mentioned: /search the text of pages/i },
+  'From the address bar': { part: 'search', mentioned: /From the address bar/ },
+  'Quick list': { part: 'quick-list', mentioned: /quick list at the toolbar icon/i },
+  'Jumping around': { part: 'controls', mentioned: /Follow the active tab/ },
+  // 6. Lists and devices
+  Lists: { part: 'lists', mentioned: /several lists of windows/ },
+  'List status': { part: 'lists', mentioned: /its status/ },
+  'More per list': { part: 'lists', mentioned: /“More …” with rename/ },
+  'Deleting a list safely': { part: 'lists', mentioned: /Deleting a list deletes it/ },
+  Devices: { part: 'lists', mentioned: /counts as a device/ },
+  // 7. Private windows and private lists
+  'Private windows': { part: 'private', mentioned: /Private windows show under their own head/ },
+  'Private lists': { part: 'lists', mentioned: /A private list has a key of its own/ },
+  'Moving between private and normal': {
+    part: 'lists',
+    mentioned: /Moving or copying entries out of a private list/,
+  },
+  // 8. Storage locations and sync
+  'Storage locations': { part: 'lists', mentioned: /A storage location \(WebDAV/ },
+  'The key': { part: 'lists', mentioned: /a key only your devices have/ },
+  Status: { part: 'lists', mentioned: /when it last synced/ },
+  'What syncs and what not': { part: 'lists', mentioned: /Settings can go along too/ },
+  // 9. Backups, import and export
+  'Automatic backups': { part: 'safety', mentioned: /Automatic backups in this browser/ },
+  'Backup into the download folder': {
+    part: 'safety',
+    mentioned: /backup into the download folder/i,
+  },
+  'Export and import': { part: 'safety', mentioned: /Tabs Outliner exports/ },
+  Bookmarks: { part: 'safety', mentioned: /Export as bookmarks/ },
+  'Settings file and setup code': {
+    none: 'only in the settings ("take-along", "also-sync"), whose introductions explain the steps',
+  },
+  'Start over': {
+    none: 'a button in the settings with its own confirmation, which says what it does',
+  },
+  'Moving to the store version (Chrome)': {
+    none: 'done once, for a development build; the steps are kept in the README only',
+  },
+  // 10. Clean-up
+  'Old tabs': { part: 'states', mentioned: /saved tabs you have not used for a long time/ },
+  'Duplicate tabs': { part: 'states', mentioned: /Duplicate tabs/ },
+  // 11. Appearance and windows
+  'Themes and colors': { none: 'in the settings, where each option shows what it changes' },
+  'Language and animations': { none: 'in the settings, where each option shows what it changes' },
+  'The tree window': {
+    none: 'opening it, autostart and the setup: in the settings and the setup, whose hints say what they do',
+  },
+  'Side panel': { part: 'controls', mentioned: /Side panel/ },
+  'Docking (Chrome only)': { part: 'controls', mentioned: /Docking/ },
+  'The settings page': { none: 'the page itself; the help links to it with its "Settings" button' },
+  Help: { none: 'the help itself' },
+  Labs: { part: 'labs', mentioned: /experiments/ },
+  // 12. Privacy and permissions
+  'What is stored where': { part: 'lists', mentioned: /never to the developer/ },
+  'Diagnostic log': { part: 'bugs', mentioned: /Save diagnostic log/ },
+  Permissions: { part: 'lists', mentioned: /browsing activity/ },
+};
 
-/** Sections of FEATURES.md the help covers, by the words that show it; they must stay. */
-const FEATURES_COVERED: { heading: string; mentioned: RegExp }[] = [
-  { heading: 'Search in your own words', mentioned: /own words/i },
-  { heading: 'Search the text of pages', mentioned: /text of (the )?pages|page text/i },
-  { heading: 'Export and import', mentioned: /Outliner/i },
-  { heading: 'Open, saved and archive', mentioned: /link open windows/i },
-  { heading: 'Quick list', mentioned: /quick list at the toolbar icon/i },
-];
+/**
+ * Sections of FEATURES.md the help does not mention yet: the part that should, and the words
+ * that would show it there. A ratchet: once the help has them, the test says to move the entry
+ * to `SECTIONS`.
+ */
+const FEATURE_GAPS: Record<string, Covered> = {};
 
-/** Everything the English help says, as one text. */
-function helpText(): string {
+/** The text of a message: strings, pieces and lists as they are, functions with each choice. */
+function textOf(value: unknown): string {
   const parts: string[] = [];
-  const visit = (value: unknown): void => {
-    if (typeof value === 'string') parts.push(value);
-    else if (Array.isArray(value)) value.forEach(visit);
-    else if (typeof value === 'object' && value !== null) Object.values(value).forEach(visit);
+  const visit = (item: unknown): void => {
+    if (typeof item === 'string') parts.push(item);
+    // A list of pieces is one text: `Ctrl` and `+click` read as "Ctrl+click".
+    else if (Array.isArray(item)) parts.push(item.map(textOf).join(''));
+    // The help's functions take the click word or a choice of the browser or the click mode.
+    else if (typeof item === 'function') [true, false].forEach((choice) => visit(item(choice)));
+    else if (typeof item === 'object' && item !== null) Object.values(item).forEach(visit);
   };
-  visit(t.help);
+  visit(value);
   return parts.join('\n');
+}
+
+/**
+ * The English text of each part of the help dialog: the `t.help` texts that come after the
+ * part's `id="help-…"` heading in Help.svelte, up to the next one. The keyboard shortcuts are
+ * a component of their own, with the texts in `t.shortcuts`.
+ */
+function partTexts(): Map<string, string> {
+  const dialog = readFileSync('src/entrypoints/tree/Help.svelte', 'utf8');
+  // The dialog's own title has an id of the same form, but is no part.
+  const starts = [...dialog.matchAll(/id="help-([\w-]+)"/g)].filter(([, id]) =>
+    (HELP_PARTS as readonly string[]).includes(id!),
+  );
+  const texts = new Map<string, string>();
+  starts.forEach((start, index) => {
+    const end = starts[index + 1]?.index ?? dialog.length;
+    // The formatter may break `t.help.name` before the dot.
+    const keys = [...dialog.slice(start.index, end).matchAll(/t\.help\s*\.(\w+)/g)].map(
+      ([, key]) => key!,
+    );
+    const help = t.help as Record<string, unknown>;
+    texts.set(start[1]!, keys.map((key) => textOf(help[key])).join('\n'));
+  });
+  texts.set('shortcuts', `${texts.get('shortcuts') ?? ''}\n${textOf(t.shortcuts)}`);
+  return texts;
 }
 
 describe('every chapter of docs/FEATURES.md has a part of the help', () => {
@@ -163,24 +292,43 @@ describe('every chapter of docs/FEATURES.md has a part of the help', () => {
   });
 });
 
-describe('what the help mentions', () => {
-  const help = helpText();
+describe('every section of docs/FEATURES.md is decided', () => {
+  const parts = partTexts();
 
-  it('the gaps name sections that exist', () => {
-    for (const { heading } of FEATURE_GAPS) expect(headings, heading).toContain(heading);
+  it('finds the sections and the parts of the help', () => {
+    expect(headings.length).toBeGreaterThan(50);
+    expect(new Set(headings).size, 'two sections of the same name').toBe(headings.length);
+    expect([...parts.keys()].sort()).toEqual([...HELP_PARTS].sort());
+  });
+
+  it('each is covered by a part of the help, says why not, or is a known gap', () => {
+    expect(
+      headings.filter(
+        (heading) => !Object.hasOwn(SECTIONS, heading) && !Object.hasOwn(FEATURE_GAPS, heading),
+      ),
+      'add the new section to SECTIONS: the part of the help and its words, or why none',
+    ).toEqual([]);
+  });
+
+  it('the lists name only sections that exist, each once', () => {
+    const known = [...Object.keys(SECTIONS), ...Object.keys(FEATURE_GAPS)];
+    expect(known.filter((heading) => !headings.includes(heading))).toEqual([]);
+    expect(new Set(known).size).toBe(known.length);
+  });
+
+  it('the part named for a section says it', () => {
+    for (const [heading, covered] of Object.entries(SECTIONS)) {
+      if ('none' in covered) expect(covered.none.length, heading).toBeGreaterThan(10);
+      else expect(parts.get(covered.part), heading).toMatch(covered.mentioned);
+    }
   });
 
   it('a gap the help has closed leaves the list', () => {
-    const closed = FEATURE_GAPS.filter(({ mentioned }) => mentioned.test(help));
-    expect(closed.map((gap) => gap.heading)).toEqual([]);
+    const closed = Object.entries(FEATURE_GAPS).filter(([, { part, mentioned }]) =>
+      mentioned.test(parts.get(part) ?? ''),
+    );
+    expect(closed.map(([heading]) => heading)).toEqual([]);
   });
 
-  for (const { heading } of FEATURE_GAPS) it.todo(`the help covers "${heading}"`);
-
-  it('what the help covers stays in it', () => {
-    for (const { heading, mentioned } of FEATURES_COVERED) {
-      expect(headings, heading).toContain(heading);
-      expect(help, heading).toMatch(mentioned);
-    }
-  });
+  for (const heading of Object.keys(FEATURE_GAPS)) it.todo(`the help covers "${heading}"`);
 });
