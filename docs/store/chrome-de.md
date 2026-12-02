@@ -48,7 +48,7 @@ Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbu
 
 BERECHTIGUNGEN
 
-Tab-Bat braucht Zugriff auf deine Tabs, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für Tab-Gruppen. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner.
+Tab-Bat braucht Zugriff auf deine Tabs und Tab-Gruppen, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für den regelmäßigen Abgleich. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner.
 
 OPEN SOURCE
 

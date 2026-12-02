@@ -48,7 +48,7 @@ Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-
 
 BERECHTIGUNGEN
 
-Tab-Bat braucht Zugriff auf deine Tabs, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für Tab-Gruppen. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner, und Cookies, um gespeicherte Tabs in ihrer Tab-Umgebung zu öffnen (Firefox braucht das dafür; Tab-Bat liest keine Cookies).
+Tab-Bat braucht Zugriff auf deine Tabs und Tab-Gruppen, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für den regelmäßigen Abgleich. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner, und Cookies, um gespeicherte Tabs in ihrer Tab-Umgebung zu öffnen (Firefox braucht das dafür; Tab-Bat liest keine Cookies).
 
 OPEN SOURCE
 

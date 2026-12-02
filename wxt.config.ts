@@ -204,7 +204,8 @@ export default defineConfig({
     name: '__MSG_extName__',
     description: '__MSG_extDescription__',
     // system.display (Chrome): check that a remembered window position is still on a screen.
-    // tabGroups: show and keep the browser's tab groups (no warning on install).
+    // tabGroups: show and keep the browser's tab groups (Chrome warns: "View and manage tab
+    // groups", next to the tabs' "Read browsing history").
     // favicon (Chrome): page icons from the browser's store, asked before the page's own.
     permissions: [
       'tabs',

@@ -54,7 +54,7 @@ When you connect WebDAV or a Tab-Bat server, Firefox asks you to share "browsing
 
 PERMISSIONS
 
-Tab-Bat needs access to your tabs to show them, and a few permissions the browser does not warn about, such as tab groups. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder, and cookies for opening saved tabs in their container (Firefox needs it for that; Tab-Bat reads no cookies).
+Tab-Bat needs access to your tabs and tab groups to show them, and a few permissions the browser does not warn about, such as the one for regular sync rounds. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder, and cookies for opening saved tabs in their container (Firefox needs it for that; Tab-Bat reads no cookies).
 
 OPEN SOURCE
 
