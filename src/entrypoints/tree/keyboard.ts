@@ -40,9 +40,10 @@ export function ownsKey(target: KeyTarget, owners: KeyOwners): boolean {
 }
 
 /**
- * Where a key press goes: nowhere while the quick list is open (it handles its own keys)
- * or while an input method composes a word (the key is the input method's);
- * Ctrl+F to the search from anywhere; undo and redo unless the target owns the key
+ * Where a key press goes: nowhere while the quick list or a dialog is open (each handles
+ * its own keys: the help searches itself on Ctrl+F; nothing acts on the tree behind a
+ * dialog) or while an input method composes a word (the key is the input method's);
+ * Ctrl+F to the search from anywhere else; undo and redo unless the target owns the key
  * (`ownsKey`); the tree's own shortcuts only when no control has the focus either.
  */
 export function routeKey(
@@ -53,7 +54,7 @@ export function routeKey(
   target: KeyTarget,
   owners: KeyOwners,
 ): 'none' | 'search' | 'undo' | 'redo' | 'tree' {
-  if (owners.quickListOpen || composing(event)) return 'none';
+  if (owners.quickListOpen || owners.dialogOpen || composing(event)) return 'none';
   const ctrl = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (ctrl && key === 'f') return 'search';

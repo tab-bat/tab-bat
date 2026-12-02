@@ -236,6 +236,28 @@ describe('which keys the tree takes', () => {
     expect(ownsKey(null, free)).toBe(false);
   });
 
+  it('no key reaches the tree under an open dialog, wherever the focus is', () => {
+    const dialog = { ...free, dialogOpen: true };
+    const keys = [
+      key('Delete'),
+      key('Enter'),
+      key('ArrowDown'),
+      key('/'),
+      key('?'),
+      key('n'),
+      key('Escape'),
+      key('a', { ctrl: true }),
+      key('x', { ctrl: true }),
+      key('f', { ctrl: true }),
+      key('z', { ctrl: true }),
+    ];
+    for (const target of [row, null, inside('input'), inside('button')]) {
+      for (const pressed of keys) expect(routeKey(pressed, target, dialog)).toBe('none');
+    }
+    // The same keys do reach it without the dialog.
+    expect(keys.map((pressed) => routeKey(pressed, row, free))).not.toContain('none');
+  });
+
   it('a button, choice, link or menu with the focus gets Enter and Tab, not the tree', () => {
     for (const kind of ['button', 'select', 'a', 'summary', '[role="menu"]']) {
       expect(routeKey(key('Enter'), inside(kind), free)).toBe('none');
@@ -256,9 +278,16 @@ describe('which keys the tree takes', () => {
     expect(routeKey(key('z'), row, free)).toBe('tree');
   });
 
-  it('Ctrl+F goes to the search from anywhere, unless the quick list is open', () => {
+  it('Ctrl+F goes to the search from anywhere, unless the quick list or a dialog is open', () => {
     expect(routeKey(key('f', { ctrl: true }), inside('input'), free)).toBe('search');
-    expect(routeKey(key('F', { meta: true }), row, { ...free, dialogOpen: true })).toBe('search');
+    expect(routeKey(key('F', { meta: true }), row, { ...free, contextMenuOpen: true })).toBe(
+      'search',
+    );
+    // The help searches itself; no dialog lets Ctrl+F reach the tree's search behind it.
+    expect(routeKey(key('F', { meta: true }), row, { ...free, dialogOpen: true })).toBe('none');
+    expect(routeKey(key('f', { ctrl: true }), inside('input'), { ...free, dialogOpen: true })).toBe(
+      'none',
+    );
     const quickList = { ...free, quickListOpen: true };
     expect(routeKey(key('f', { ctrl: true }), row, quickList)).toBe('none');
     expect(routeKey(key('Enter'), row, quickList)).toBe('none');

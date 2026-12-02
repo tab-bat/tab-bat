@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- The help can be searched: Ctrl+F in the open help goes to a field at its top that shows only the parts with a match; Enter goes to the next match. Ctrl+F no longer reaches the tree's search behind the help, and no key acts on the tree while a dialog is open.
+
 ## 1.0.0 – 2026-11-30
 
 The first version in the Chrome Web Store and on Firefox Add-ons.
