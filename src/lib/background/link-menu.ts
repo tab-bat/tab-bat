@@ -24,6 +24,7 @@ import {
   targetLabel,
   usedTargetsOf,
   type MenuEntry,
+  type LinkTarget,
   type MenuLink,
 } from '../tree/link-targets';
 import { listOf } from '../tree/lists';
@@ -238,7 +239,7 @@ export function createLinkMenu(
         return wait({ link, source });
       }
       if (leaves(source, target.id)) return wait({ link, source, targetId: target.id });
-      return add(link, target.id);
+      return add(link, target);
     });
   }
 
@@ -261,12 +262,11 @@ export function createLinkMenu(
 
   /**
    * Adds the link at the end of a target: opened in the background where `linkLanding` says,
-   * else saved. One step to undo. The target's name is said only if it is not kept private.
+   * else saved (the caller found the target on the tree as it is now, in the same task). One
+   * step to undo. The target's name is said only if it is not kept private.
    */
-  async function add(link: MenuLink, targetId: NodeId): Promise<Undoable | void> {
+  async function add(link: MenuLink, target: LinkTarget): Promise<Undoable | void> {
     const sync = state.sync;
-    const target = linkTarget(sync.tree.map, targetId);
-    if (!target) return notify(t.linkMenu.targetGone);
     const id = sync.addLink(target.id, {
       ...link,
       container: linkContainer(sync.tree.map, target),
@@ -349,7 +349,7 @@ export function createLinkMenu(
       return port.postMessage(view(token));
     }
     waiting.delete(token);
-    const step = await add(entry.link, target.id);
+    const step = await add(entry.link, target);
     port.postMessage({ type: 'link', token, added: true });
     return step;
   }

@@ -36,9 +36,23 @@ function sampleSync(): TreeSync {
   return new TreeSync(Tree.fromNodes(t.nodes.values()));
 }
 
-function setup({ on = true }: { on?: boolean } = {}) {
+/** What fails, or is missing, in the browser and the storage; switchable during a test. */
+interface Faults {
+  on?: boolean;
+  /** No menus for extensions in this browser. */
+  noMenus?: boolean;
+  /** Without the tree: the start has not loaded it yet. */
+  unloaded?: boolean;
+  settingFails?: boolean;
+  createFails?: boolean;
+  windowFails?: boolean;
+  usedFails?: boolean;
+}
+
+function setup(start: Faults = {}) {
+  const faults: Faults = { on: true, ...start };
   const state = newState({ moveIntoSaved: 'open-moved', openWarning: 0 });
-  state.sync = sampleSync();
+  if (!faults.unloaded) state.sync = sampleSync();
   const commit = new Commit({
     store: () => ({ save: async () => {} }) as unknown as TreeStore,
     sync: () => state.sync,
@@ -64,6 +78,7 @@ function setup({ on = true }: { on?: boolean } = {}) {
     }),
   };
   const items = new Map<string, MenuItem>();
+  const refreshed = vi.fn();
   const windows: string[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
@@ -76,23 +91,38 @@ function setup({ on = true }: { on?: boolean } = {}) {
     },
     actions,
     {
-      menus: {
-        create: async (item) => void items.set(item.id, item),
-        remove: async (id) => {
-          for (const [other, item] of items) {
-            if (other === id || item.parentId === id || other.startsWith(`${id}:`))
-              items.delete(other);
-          }
-        },
-      },
+      menus: faults.noMenus
+        ? undefined
+        : {
+            create: async (item) => {
+              if (faults.createFails) throw new Error('menu refused');
+              items.set(item.id, item);
+            },
+            remove: async (id) => {
+              for (const [other, item] of items) {
+                if (other === id || item.parentId === id || other.startsWith(`${id}:`))
+                  items.delete(other);
+              }
+            },
+            refresh: refreshed,
+          },
       ampersands: false,
-      on: async () => on,
+      on: async () => {
+        if (faults.settingFails) throw new Error('storage refused');
+        return faults.on!;
+      },
       recentCount: async () => 3,
       used: {
         getValue: async () => used,
-        setValue: async (value) => void (used = value),
+        setValue: async (value) => {
+          if (faults.usedFails) throw new Error('storage full');
+          used = value;
+        },
       },
-      openWindow: async (token) => void windows.push(token),
+      openWindow: async (token) => {
+        if (faults.windowFails) throw new Error('no window');
+        windows.push(token);
+      },
       delayMs: 0,
     },
   );
@@ -132,6 +162,8 @@ function setup({ on = true }: { on?: boolean } = {}) {
     linksIn,
     click,
     used: () => used,
+    faults,
+    refreshed,
   };
 }
 
@@ -281,5 +313,121 @@ describe('a link from a private page', () => {
     expect(s.links.view(token)).toEqual({ type: 'link', token });
     await s.links.answer(token, 'o', true, s.port);
     expect(s.linksIn('o')).toEqual([]);
+  });
+});
+
+describe('the link menu when something fails', () => {
+  it('does nothing without menus for extensions', async () => {
+    const s = setup({ noMenus: true });
+    s.links.changed();
+    expect(await s.links.build()).toBe(false);
+    s.links.shown({ id: 10, incognito: false });
+    await s.settle();
+    expect(s.refreshed).not.toHaveBeenCalled();
+    expect(s.logged).toEqual([]);
+  });
+
+  it('waits for the tree: built once it is loaded, a click waits too', async () => {
+    const s = setup({ unloaded: true });
+    expect(await s.links.build()).toBe(false);
+    expect(s.items.size).toBe(0);
+    s.links.clicked({ menuItemId: 'tb-link:fav:t:l', linkUrl: LINK }, { id: 10, incognito: false });
+    await s.settle();
+    expect(s.notices).toEqual([]);
+    s.state.sync = sampleSync();
+    expect(await s.links.build()).toBe(true);
+    expect(s.items.has('tb-link')).toBe(true);
+  });
+
+  it('keeps the menu when a setting cannot be read, and builds it at the next change', async () => {
+    const s = setup({ settingFails: true });
+    expect(await s.links.build()).toBe(false);
+    expect(s.logged).toEqual(['link-menu-error']);
+    s.faults.settingFails = false;
+    s.links.changed();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await s.links.build();
+    expect(s.items.has('tb-link')).toBe(true);
+  });
+
+  it('builds again after the browser refused an entry, though the tree is the same', async () => {
+    const s = setup({ createFails: true });
+    expect(await s.links.build()).toBe(false);
+    expect(s.logged).toEqual(['link-menu-error']);
+    s.faults.createFails = false;
+    expect(await s.links.build()).toBe(true);
+    expect(s.items.has('tb-link:find')).toBe(true);
+  });
+
+  it('Firefox: the menu shown changed is refreshed; unchanged it is not', async () => {
+    const s = setup();
+    await s.links.build();
+    s.links.shown({ id: 10, incognito: false });
+    await s.settle();
+    expect(s.refreshed).not.toHaveBeenCalled();
+    s.links.shown({ id: 10, incognito: true });
+    await s.settle();
+    expect(s.refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the small window does not open, and keeps nothing waiting', async () => {
+    const s = setup({ windowFails: true });
+    await s.click('tb-link:find');
+    expect(s.logged).toEqual(['link-window-error']);
+    expect(s.notices).toEqual(['Tab-Bat could not open its window to choose a target. Try again.']);
+  });
+
+  it('keeps 20 links waiting at most; the oldest is gone first', async () => {
+    const s = setup();
+    for (let i = 0; i < 21; i++) await s.click('tb-link:find');
+    expect(s.links.view(s.windows[0]!)).toEqual({ type: 'link', token: s.windows[0] });
+    expect(s.links.view(s.windows[1]!)).toMatchObject({ link: { url: LINK } });
+    expect(s.links.view(s.windows[20]!)).toMatchObject({ link: { url: LINK } });
+  });
+
+  it('adds the link even when the targets used last cannot be kept', async () => {
+    const s = setup({ usedFails: true });
+    await s.click('tb-link:fav:t:l');
+    await s.settle();
+    expect(s.linksIn('l')).toHaveLength(1);
+    expect(s.logged).toEqual(['link-used-error']);
+    expect(s.used()).toEqual([]);
+  });
+});
+
+describe('where a link comes from', () => {
+  it('a normal tab the tree does not know goes without a question', async () => {
+    const s = setup();
+    await s.click('tb-link:fav:t:l', { id: 4242, incognito: false });
+    await s.click('tb-link:fav:t:l', { incognito: false });
+    expect(s.linksIn('l')).toHaveLength(2);
+    expect(s.windows).toEqual([]);
+  });
+
+  it('within its own private list: opened there, the list not named', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:v', { id: 30, incognito: false });
+    expect(s.linksIn('v')).toHaveLength(1);
+    expect(s.opened).toHaveLength(1);
+    expect(s.notices.at(-1)).toBe('Link opened in the background.');
+    expect(s.used()).toEqual([]);
+  });
+
+  it('a target gone while the small window asked: asked for another, nothing added', async () => {
+    const s = setup();
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const token = s.windows[0]!;
+    s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
+    await s.settle();
+    await s.links.answer(token, 'l', true, s.port);
+    expect(s.notices.at(-1)).toBe(
+      'That target is no longer there. Right-click the link again to pick another.',
+    );
+    const told = s.views.at(-1) as { link?: { ask?: unknown; url: string } };
+    expect(told.link?.url).toBe(LINK);
+    expect(told.link?.ask).toBeUndefined();
+    // Still waiting, for another target (with the question again).
+    await s.links.answer(token, 'o', false, s.port);
+    expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'o' } } });
   });
 });
