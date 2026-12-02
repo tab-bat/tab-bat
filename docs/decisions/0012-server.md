@@ -17,6 +17,14 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 - Every device keeps the full state locally and uploads again after a server loss; the server is not a single point of failure.
 - Administration is a command line in the container, not the extension.
 
+### The published image (2026-12-02, #132)
+
+- The image is published on the GitHub Container Registry, `ghcr.io/tab-bat/tab-bat-server`, for `linux/amd64` and `linux/arm64`: free for a public repository, next to the code, no account of its own. The Dockerfile stays for those who build it themselves.
+- The server's version is the version of the Tab-Bat release that last changed it (gaps are fine: 1.0.0, 1.0.4, 1.3.0); a release raises it only when the server changed. Compatibility is the protocol's business, not the version's.
+- A release tag builds the image when its server version is not published yet, and pushes it with the version, the minor version and `latest`. A version is never pushed twice, and `latest` never goes back to an older version.
+- Each image is signed with a GitHub artifact attestation (its build provenance): no keys to keep.
+- The base image is pinned by digest; Dependabot proposes new ones.
+
 ### Validation and limits
 
 - Strict validation (device names, pack numbers, sizes) and guardrails: no deleting root folders, an optional total size limit, payload and room limits, errors without details to clients.
@@ -41,6 +49,10 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 - The command asks first, like the ones that delete; `--yes` skips the question. With Docker it runs in a container of its own while the server's is stopped (`docker run --rm -it -v … tab-bat-server tab-bat-server restore …`).
 
 ## Rejected alternatives
+
+- Docker Hub for the image: easier to find, but an account of its own and pull limits; it can mirror the GHCR image later if people ask.
+- A tag of its own for server releases (`server-v*`): a second release routine; the version in `server/package.json` already says whether the server changed.
+- Signing with cosign keys: keys to keep and rotate; GitHub's attestations need none.
 
 - Accounts and per-user tokens: more to run and to secure; one person runs the server for their own devices.
 - Only raising the default limits: moves the edge without telling anyone where it is.

@@ -1,9 +1,8 @@
 # Tab-Bat-Server: docker build -t tab-bat-server . && docker run … (see README.md)
-# By tag, not by digest, while everybody builds the image themselves: a build gets Node's and
-# Alpine's fixes of the day. (The workflow's pins are another matter: they decide what runs
-# with the repository's rights.) Once an image is published, the base is pinned by digest
-# (docs/RELEASING.md); Dependabot then proposes each new one.
-FROM node:26-alpine
+# The published image is built from this file by .github/workflows/server-image.yml.
+# The base is pinned by digest, so that a build takes exactly the image that was checked;
+# Dependabot proposes each new one (.github/dependabot.yml).
+FROM node:26-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 WORKDIR /app
 COPY package.json package-lock.json ./
 # The licence of the one bundled package (ws) travels with the image, next to Tab-Bat's own.

@@ -1,0 +1,145 @@
+# The server image on the GitHub Container Registry (ghcr.io/tab-bat/tab-bat-server) for every
+# release that changed the server (decision 0012). Its version is the one in
+# server/package.json, which a release raises only when the server changed: a release that left
+# the server alone finds that version published already and pushes nothing. A version is never
+# pushed twice. By hand (Actions → Server image → Run workflow) for a release tag that exists,
+# for example to publish the image of an earlier release.
+name: Server image
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build from, for example v1.0.0'
+        required: true
+
+permissions:
+  contents: read
+
+# One image at a time; a second run of the same version waits and then finds it published.
+concurrency:
+  group: server-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/tab-bat/tab-bat-server
+
+# Actions are pinned by commit as in ci.yml; the comment names the version.
+
+jobs:
+  image:
+    name: Build, test and publish
+    runs-on: ubuntu-latest
+    # Pushing the image and its signed build provenance (GitHub artifact attestations).
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::Not a release tag: $TAG"; exit 1 ;; esac
+          version=$(node -p "require('./server/package.json').version")
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::server/package.json has no plain version: $version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+          # The commit of the tag; started by hand, github.sha is the default branch instead.
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # A version is pushed once. `latest` moves only to a version newer than the one it names,
+      # so that publishing an older release by hand does not take it back.
+      - name: Published already?
+        id: published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+            echo "::notice::$IMAGE:$VERSION is published already: this release did not change the server."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          latest=$(docker buildx imagetools inspect "$IMAGE:latest" \
+            --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.version" }}' 2>/dev/null || true)
+          newest=$(printf '%s\n%s\n' "$latest" "$VERSION" | sed '/^$/d' | sort -V | tail -n 1)
+          if [ "$newest" = "$VERSION" ]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::latest stays at $latest, which is newer than $VERSION."
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: steps.published.outputs.skip == 'false'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.published.outputs.skip == 'false'
+
+      # The image as it will be published, started once before anything is pushed: it carries
+      # the licences and answers /v1/health (as the "Server image" job in ci.yml).
+      - name: Build for the test
+        if: steps.published.outputs.skip == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          platforms: linux/amd64
+          load: true
+          tags: tab-bat-server:test
+      - name: Test the image
+        if: steps.published.outputs.skip == 'false'
+        run: |
+          docker run --rm --entrypoint sh tab-bat-server:test -c 'test -s LICENSE && test -s NOTICE && grep -q "Permission is hereby granted" THIRD-PARTY-LICENSES.txt'
+          docker run -d --name tbs -p 8787:8787 -e TAB_BAT_TOKEN="$(openssl rand -base64 32)" tab-bat-server:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/v1/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs tbs
+          exit 1
+
+      # Both architectures: amd64 for servers and PCs, arm64 for NAS and Raspberry Pi.
+      - name: Build and push
+        id: push
+        if: steps.published.outputs.skip == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:${{ steps.version.outputs.minor }}
+            ${{ steps.published.outputs.latest == 'true' && format('{0}:latest', env.IMAGE) || '' }}
+          # Here and not in the Dockerfile, so that an image of an earlier release has them too.
+          # The source links the package to this repository on GitHub.
+          labels: |
+            org.opencontainers.image.title=Tab-Bat server
+            org.opencontainers.image.description=Self-hosted storage location for the Tab-Bat browser extension
+            org.opencontainers.image.source=https://github.com/tab-bat/tab-bat
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.version.outputs.revision }}
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.published.outputs.skip == 'false'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

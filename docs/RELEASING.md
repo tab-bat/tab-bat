@@ -109,6 +109,10 @@ git push origin v<version>
 
 The tag starts `.github/workflows/release.yml`: it checks that the tag is `v` plus the version of `package.json` and that CHANGELOG.md has a section for it (`scripts/release-notes.mjs`), runs the checks of step 1 (without the browser tests and the mutation spot check), builds the packages with `npm run zip` (with the package and sources checks), and creates a GitHub release for the tag with the changelog section as its notes and the three zips attached. Versions before 1.0.0 are marked as pre-releases. Only that last job may write to the repository; it uploads to no store. The CI workflow runs on the same tag with the browser tests and on every system: it must be green before an upload.
 
+The tag also starts `.github/workflows/server-image.yml`: when the version in `server/package.json` is not published yet (the release changed the server, step 3), it builds the server image for amd64 and arm64, starts it once, and pushes it to `ghcr.io/tab-bat/tab-bat-server` with the server's version, its minor version and `latest`, signed with a GitHub artifact attestation. A release that left the server alone pushes nothing. A version is never pushed twice; `latest` never moves back to an older version. To publish the image of an earlier release: Actions → "Server image" → "Run workflow" with its tag.
+
+The first push of the image creates the package; it may start private. Make it public once: the organization's Packages → `tab-bat-server` → Package settings → Change visibility → Public.
+
 A tag pushed by mistake: delete the release on GitHub and the tag (`git push origin :refs/tags/v<version>`), fix, tag again.
 
 ## 8. Stores
@@ -139,4 +143,4 @@ In the same settings (General → Pull Requests): allow only "Squash merging", f
 
 Dependencies: Dependabot opens pull requests once a week (`.github/dependabot.yml`: the packages of the extension and of the server, minor and patch versions grouped; the actions pinned in the workflow; the server's base image). It does not see the gitleaks image named in a `run:` line of `ci.yml`: update its tag and digest by hand, together.
 
-Once the server image is published: pin the base image in `server/Dockerfile` (`FROM node:24-alpine`) to its digest (`node:24-alpine@sha256:…`), with the tag as a comment, so a build takes exactly the image that was checked.
+The server's base image is pinned in `server/Dockerfile` by tag and digest (`node:26-alpine@sha256:…`), so that a build takes exactly the image that was checked; Dependabot proposes each new digest and each new tag.

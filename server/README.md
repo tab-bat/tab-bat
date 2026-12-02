@@ -24,24 +24,24 @@ Private lists protect reading, not deleting. Therefore:
 
 ## Starting
 
+The image is published on the GitHub Container Registry as `ghcr.io/tab-bat/tab-bat-server`,
+for `linux/amd64` and `linux/arm64` (NAS, Raspberry Pi). Tags: the server's version
+(`0.48.23`), its minor version (`0.48`) and `latest`. The server's version is the version of
+the Tab-Bat release that last changed it, so it can lag behind the extension's: a newer
+extension works with it as long as it does not say the server is too old.
+
 With Docker:
 
 ```sh
-docker build -t tab-bat-server .
-docker run -d --name tab-bat --restart unless-stopped \
-  -e TAB_BAT_TOKEN="a-long-random-token" \
-  -p 127.0.0.1:8787:8787 -v tab-bat-data:/data tab-bat-server
+docker run -d --name tab-bat --restart unless-stopped   -e TAB_BAT_TOKEN="a-long-random-token"   -p 127.0.0.1:8787:8787 -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:latest
 ```
 
-`127.0.0.1:` keeps the unencrypted port open on your own computer only; from outside, access
-goes through the reverse proxy with HTTPS (see below).
-
-With Docker Compose (`compose.yaml`):
+With Docker Compose (`compose.yaml`; the token in a file `.env` next to it, see below):
 
 ```yaml
 services:
   tab-bat:
-    build: .
+    image: ghcr.io/tab-bat/tab-bat-server:latest
     container_name: tab-bat
     restart: unless-stopped
     env_file: .env
@@ -52,6 +52,22 @@ services:
 volumes:
   tab-bat-data:
 ```
+
+- `/data` holds the data (one SQLite file and its `-wal`), there is no configuration file:
+  the settings are environment variables (below). Instead of a named volume, a folder of the
+  host works too (`./data:/data`); it must be writable for user id 1000 (the image runs as
+  user `node`) and lie on a local disk, not on a network share (SQLite can damage its file
+  there).
+- A fixed version (`:0.48.23`) instead of `latest` updates only when you change it.
+- Each image carries a signed record of how GitHub built it from this repository:
+  `gh attestation verify oci://ghcr.io/tab-bat/tab-bat-server:latest --repo tab-bat/tab-bat`.
+
+To build it yourself instead: `docker build -t tab-bat-server .` in this folder, then
+`tab-bat-server` in place of the image name, or `build: .` in place of `image:` in the
+compose file.
+
+`127.0.0.1:` keeps the unencrypted port open on your own computer only; from outside, access
+goes through the reverse proxy with HTTPS (see below).
 
 Without Docker (Node 26 or newer): copy `.env.example` to `.env`, fill in the token, then
 
@@ -116,11 +132,11 @@ Lists no device loads, and the server's daily backups, are lost without a backup
 ### Putting a backup back
 
 If the data file is damaged, the server does not start and says so. Put the last backup in
-its place with `restore`, while the server is stopped:
+its place with `restore`, while the server is stopped (with the same image as the server):
 
 ```sh
 docker stop tab-bat
-docker run --rm -it -v tab-bat-data:/data tab-bat-server   tab-bat-server restore /data/backup-2026-01-01.sqlite
+docker run --rm -it -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:latest   tab-bat-server restore /data/backup-2026-01-01.sqlite
 docker start tab-bat
 ```
 
