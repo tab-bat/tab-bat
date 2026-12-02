@@ -25,6 +25,9 @@
    *
    * With `revealOnClick` (the tree window in double-click mode) a click shows the window in
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
+   *
+   * With `onPick` it lists the targets of a link (`quickList` with `targets`) and a click or
+   * Enter picks one ("Find a target …" of the browser's menu on links).
    */
   let {
     client,
@@ -33,6 +36,7 @@
     revealOnClick = false,
     onClose,
     onReveal,
+    onPick,
   }: {
     client: TreeClient;
     /** The browser window the user came from, marked in the list. */
@@ -42,6 +46,8 @@
     onClose: () => void;
     /** Shows a window in the tree instead of going to it. */
     onReveal: (id: string) => void;
+    /** Picks a target instead of going to it. */
+    onPick?: (entry: QuickEntry) => void;
   } = $props();
 
   let query = $state('');
@@ -73,15 +79,23 @@
     void quickSortSetting.setValue($state.snapshot(sort));
   }
 
-  const headings: Record<QuickSectionKey, string | undefined> = {
+  const headings: Record<QuickSectionKey, string | undefined> = $derived({
     favorites: t.quickList.favorites,
     open: t.quickList.openWindows,
-    named: t.quickList.named,
+    // As targets, every saved window, named or not.
+    named: onPick ? t.linkMenu.savedWindows : t.quickList.named,
     all: undefined,
-  };
+  });
 
   const list = $derived(
-    quickList(client.nodes, { query, currentWindowId, sort, labelMode: client.windowLabel }),
+    quickList(client.nodes, {
+      query,
+      currentWindowId,
+      sort,
+      labelMode: client.windowLabel,
+      targets: Boolean(onPick),
+      unnamedGroup: t.treeItem.unnamedGroup,
+    }),
   );
   const order = $derived(quickOrder(list));
 
@@ -126,6 +140,10 @@
 
   function choose(entry: QuickEntry) {
     if (done) return;
+    if (onPick) {
+      onPick(entry);
+      return;
+    }
     // A section is a place in the tree, not something to open.
     if (entry.kind === 'section') {
       reveal(entry);
@@ -141,7 +159,8 @@
   }
 
   function reveal(entry: QuickEntry) {
-    if (done) return;
+    // Picking a target shows nothing in the tree.
+    if (done || onPick) return;
     onReveal(entry.id);
     finish();
   }
@@ -193,7 +212,8 @@
     const lines = [...entry.titles];
     if (entry.moreTitles > 0) lines.push(t.quickList.more(entry.moreTitles));
     const q = t.quickList;
-    if (entry.kind === 'section') lines.push('', q.showSection);
+    if (onPick) lines.push('', t.linkMenu.pickHint);
+    else if (entry.kind === 'section') lines.push('', q.showSection);
     else if (revealOnClick)
       lines.push('', entry.open ? q.goToDouble : q.restoreDouble, q.showInTreeDouble);
     else lines.push('', entry.open ? q.goTo : q.restore, q.showInTree);
@@ -314,7 +334,7 @@
             <span class="text">
               <span class="line">
                 <span class="label" class:named={entry.named}>{entry.label}</span>
-                {#if entry.kind === 'window'}
+                {#if entry.kind === 'window' || entry.kind === 'group'}
                   <span class="count">{t.common.tabs(entry.tabCount)}</span>
                 {:else if entry.kind === 'section'}
                   <span class="count">

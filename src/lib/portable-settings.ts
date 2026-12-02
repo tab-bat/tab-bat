@@ -17,7 +17,7 @@ import type { SyncSettings, SyncTarget } from './settings';
  */
 export const PORTABLE_GROUPS = {
   clicking: ['clickMode', 'partialWindow', 'openWarningTabs'],
-  newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved'],
+  newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved', 'linkMenu', 'linkMenuRecent'],
   window: ['autostart', 'quickListPopup', 'quickSort', 'dockMode'],
   appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],
   search: ['searchMode', 'searchWords', 'searchPageText'],

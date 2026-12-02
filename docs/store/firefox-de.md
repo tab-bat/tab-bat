@@ -34,6 +34,7 @@ WAS ES KANN
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, auch im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät).
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
+• Link hinzufügen zu: Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe, im Hintergrund geöffnet, wo das Fenster offen ist, sonst für später gespeichert.
 • Der Baum in der Seitenleiste von Firefox, „Neuer Tab darunter“ im Menü der Tableiste, und auf Wunsch öffnen gespeicherte Tabs wieder in ihrer Tab-Umgebung.
 • Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab, auch zwischen Firefox und Chrome. In Firefox ist das ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst (ein lokaler Ordner geht nur in Chrome). Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
 • Sicherheitsnetz: automatische Backups, Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung, und auf Wunsch ein Backup in den Download-Ordner.

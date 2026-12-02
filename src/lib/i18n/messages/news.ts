@@ -25,6 +25,11 @@ export default defineMessages({
     milestones: {
       '1.1': news(
         {
+          title: 'Add a link to a window or tab group',
+          text: 'Right-click a link in a page: “Tab-Bat: Add link to ›” puts it into a window or tab group, opened in the background where that window is open, else saved for later.',
+          help: 'controls',
+        },
+        {
           title: 'Close the other tabs and keep them',
           text: 'In the context menu of a tab: every other open tab of the window closes and stays saved in its place. One undo opens them all again.',
           help: 'controls',
@@ -75,6 +80,11 @@ export default defineMessages({
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
       '1.1': news(
+        {
+          title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',
+          text: 'Rechtsklick auf einen Link in einer Seite: „Tab-Bat: Link hinzufügen zu ›“ bringt ihn in ein Fenster oder eine Tabgruppe, im Hintergrund geöffnet, wo das Fenster offen ist, sonst für später gespeichert.',
+          help: 'controls',
+        },
         {
           title: 'Andere Tabs schließen und behalten',
           text: 'Im Kontextmenü eines Tabs: Alle anderen offenen Tabs des Fensters schließen und bleiben an ihrem Platz gespeichert. Einmal Rückgängig öffnet sie alle wieder.',

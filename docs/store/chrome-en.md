@@ -34,6 +34,7 @@ WHAT IT DOES
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).
 • Built for large trees: hundreds of windows and thousands of tabs stay smooth.
 • Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
+• Add link to: right-click a link in a page to put it into a window or tab group, opened in the background where that window is open, else saved for later.
 • The tree in the browser's side panel, and docking: the Tab-Bat window at the edge of the screen, browser windows next to it.
 • Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices, also between Chrome and Firefox. It can be a folder that your cloud's program syncs (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), a WebDAV server, or a Tab-Bat server you run yourself. By default everything is encrypted on your device, with a key only your devices have.
 • Safety net: automatic backups, export and import, also of bookmark files and of the export files of the extension named at the end, and a backup into the download folder if you want one.
@@ -133,6 +134,12 @@ Shows the icons of tabs in the tree from the browser's own icon store, before th
 
 ```text
 Shows Tab-Bat in the browser's side panel when the user opens it (keyboard shortcut, the button in the quick list at the toolbar icon, or the browser's side panel menu).
+```
+
+#### `contextMenus`
+
+```text
+Adds "Tab-Bat: Add link to" to the browser's right-click menu on links, so that the user can put a link into one of their windows or tab groups in Tab-Bat. Only the link the user right-clicked is read, when they pick an entry. Can be switched off in the settings.
 ```
 
 #### `downloads`

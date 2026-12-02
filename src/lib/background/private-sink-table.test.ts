@@ -442,6 +442,25 @@ const messages: Record<FromViewMessage['type'], Row> = {
       position: 'after',
       open: true,
     }),
+  'link-ask': async (w) => {
+    const token = await linkWaiting(w);
+    await send(w, { type: 'link-ask', token });
+  },
+  // Without the user's yes: asked about, not added; into the private window it goes.
+  'link-add': async (w) => {
+    const token = await linkWaiting(w);
+    await send(w, { type: 'link-add', token, targetId: w.normalWindow });
+    expect(w.t.views.at(-1)).toMatchObject({
+      type: 'link',
+      link: { ask: { targetId: w.normalWindow } },
+    });
+    await send(w, { type: 'link-add', token, targetId: w.window });
+    expect(w.t.views).toContainEqual({ type: 'link', token, added: true });
+  },
+  'link-cancel': async (w) => {
+    const token = await linkWaiting(w);
+    await send(w, { type: 'link-cancel', token });
+  },
   'backup-now': (w) => send(w, { type: 'backup-now' }),
   'list-backups': (w) => send(w, { type: 'list-backups' }),
   'restore-backup': async (w) => {
@@ -582,7 +601,39 @@ const shortcuts: Record<string, Row> = {
   },
   // Firefox's menu of the tab strip.
   'the tab menu: a new tab below this one': (w) => w.t.actions.openTabBelow(TAB_ONE),
+  // The browser's menu on a link of a private page: to a normal window only after a yes.
+  'the link menu: a private link to a normal window': async (w) => {
+    w.t.links.clicked(
+      { menuItemId: `tb-link:open:t:${w.normalWindow}`, linkUrl: `https://${w.secret}.example/l` },
+      { id: TAB_ONE, incognito: true },
+    );
+    await w.t.settle();
+    expect(w.t.linkWindows).toHaveLength(1);
+  },
+  'the link menu: a private link to a target found': async (w) => {
+    await linkWaiting(w);
+  },
+  // Firefox: the menu shown on a private page marks its targets; it offers none private.
+  'the link menu shown on a private page': async (w) => {
+    w.t.links.shown({ id: TAB_ONE, incognito: true });
+    await w.t.links.build(true);
+    expect([...w.t.linkMenuItems.values()].some((item) => item.title?.startsWith('⚠'))).toBe(true);
+  },
 };
+
+/** A link of the private window waiting in the small window ("Find a target …"): its token. */
+async function linkWaiting(w: PrivateWorld): Promise<string> {
+  w.t.links.clicked(
+    {
+      menuItemId: 'tb-link:find',
+      linkUrl: `https://${w.secret}.example/link`,
+      linkText: `Link ${w.secret}`,
+    },
+    { id: TAB_ONE, incognito: true },
+  );
+  await w.t.settle();
+  return w.t.linkWindows.at(-1)!;
+}
 
 describe('the check itself', () => {
   it('finds a private address that went into a normal list, wherever it went', async () => {

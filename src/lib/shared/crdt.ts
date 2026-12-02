@@ -406,7 +406,7 @@ export const SHARED_FIELDS: Record<TreeNode['type'], readonly string[]> = {
     'activeTab',
   ],
   tab: ['type', 'url', 'title', 'favIconUrl', 'pinned', 'note', 'favoriteAt', 'keptAt'],
-  group: ['type', 'title', 'color'],
+  group: ['type', 'title', 'color', 'favoriteAt'],
   note: ['type', 'text'],
   separator: ['type', 'text', 'color', 'favoriteAt'],
 };

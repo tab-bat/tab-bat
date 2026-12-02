@@ -21,6 +21,7 @@ import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
+import type { LinkMenu } from './link-menu';
 
 type ViewHandler<M extends FromViewMessage> = (
   message: M,
@@ -37,11 +38,13 @@ export interface ViewMessageDeps {
   privateWindows: ReturnType<typeof createPrivateWindowsController>;
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
+  /** "Add link to" in the browser's menu, and its small window. */
+  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel'>;
 }
 
 export function createViewMessages(
   bg: Background,
-  { actions, privateWindows, diagnosticsFile }: ViewMessageDeps,
+  { actions, privateWindows, diagnosticsFile, links }: ViewMessageDeps,
 ) {
   const { state, commit, log, notify, toTreeWindow } = bg;
   const {
@@ -269,6 +272,14 @@ export function createViewMessages(
         : [];
       notify(t.background.itemsPasted(added), { transient: true });
       return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
+    },
+    'link-ask': (message, port) => {
+      port.postMessage(links.view(message.token));
+    },
+    'link-add': async (message, port) =>
+      links.answer(message.token, message.targetId, message.leave === true, port),
+    'link-cancel': (message) => {
+      links.cancel(message.token);
     },
     'backup-now': async () => {
       // An empty tree is not stored: not "saved".

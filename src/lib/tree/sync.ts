@@ -1,4 +1,4 @@
-import { archiveSurplus, isKeptEntry } from './archive';
+import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
 import type { PastedItem } from './markdown';
 import { isNewTabPage } from './new-tab';
 import { fitToOrder } from './fit-order';
@@ -6,6 +6,7 @@ import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
 import { groupLists, listOf, listTop, settleLists } from './lists';
+import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
@@ -872,6 +873,33 @@ export class TreeSync {
     return added;
   }
 
+  /**
+   * Adds a link as a saved tab at the end of a target (a window, or a tab group in one; see
+   * `linkTarget`), in a container if given. Returns the new tab's id, or undefined if the
+   * target is none (gone, archived, closing). The caller opens it where it should open.
+   */
+  addLink(
+    targetId: NodeId,
+    link: { url: string; title: string; container?: string },
+  ): NodeId | undefined {
+    if (!linkTarget(this.tree.map, targetId)) return undefined;
+    const id = this.newId();
+    this.tree.insert(
+      {
+        id,
+        type: 'tab',
+        chromeTabId: null,
+        url: link.url,
+        title: link.title,
+        pinned: false,
+        active: false,
+        ...(link.container ? { container: link.container } : {}),
+      },
+      targetId,
+    );
+    return id;
+  }
+
   /** `position`: at a drop mark on the row, instead of below it. */
   private pasteInto(
     items: PastedItem[],
@@ -1614,11 +1642,12 @@ export class TreeSync {
     }
     const node = this.tree.require(nodeId) as WindowNode;
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
-    if (isKeptWindow(node)) {
+    const descendants = this.tree.descendantsOf(nodeId);
+    // A favourite group keeps its window whole, as the target it was marked to be.
+    if (isKeptWindow(node) || descendants.some(isFavoriteGroup)) {
       this.unlinkWindow(nodeId);
       return;
     }
-    const descendants = this.tree.descendantsOf(nodeId);
     // Tabs with a note or a star count as saved entries: they stay.
     const kept = (n: TreeNode) => !isOpen(n) || isKeptEntry(n);
     if (!descendants.some(kept)) {
@@ -1955,10 +1984,15 @@ export class TreeSync {
     for (const id of nodeIds) {
       const node = this.tree.get(id);
       if (!node || !canBeFavorite(node) || (node.favoriteAt !== undefined) === favorite) continue;
-      this.tree.update<WindowNode | TabNode | SeparatorNode>(id, {
+      this.tree.update<WindowNode | TabNode | GroupNode | SeparatorNode>(id, {
         favoriteAt: favorite ? this.now() : undefined,
         ...(node.type === 'window' ? this.leavesArchive(node, favorite) : {}),
       });
+      // A favourite group keeps its window: out of the archive with it.
+      const window = node.type === 'group' ? this.tree.get(this.windowOf(id) ?? '') : undefined;
+      if (favorite && window?.type === 'window') {
+        this.tree.update<WindowNode>(window.id, this.leavesArchive(window, true));
+      }
       changed++;
     }
     return changed;

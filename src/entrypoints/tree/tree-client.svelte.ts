@@ -15,6 +15,7 @@ import {
   type ConfirmableMessage,
   type FromViewMessage,
   type ToViewMessage,
+  type LinkWaiting,
 } from '@/lib/messages';
 import {
   clickModeSetting,
@@ -451,6 +452,8 @@ export class TreeClient {
   confirmOpen = $state<{ count: number; request: ConfirmableMessage } | undefined>();
   /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
   confirmAcross = $state<MoveQuestion | undefined>();
+  /** Tab-Bat's small window for a link from the browser's menu: what waits there, last said. */
+  linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -1428,6 +1431,10 @@ export class TreeClient {
       case 'close-quick-list':
         // Only the popup gets this.
         window.close();
+        break;
+      case 'link':
+        // Only the small window of a link gets this.
+        this.linkWaiting = { token: message.token, link: message.link, added: message.added };
         break;
       case 'remotes':
         this.remotes = message.remotes;

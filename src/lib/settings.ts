@@ -3,6 +3,7 @@ import type { WindowLabelMode } from './tree/labels';
 import type { Locale } from './i18n/locale';
 import type { PrivateCloseMode } from './private-windows';
 import { DEFAULT_QUICK_SORT, type QuickSort } from './tree/quick-list';
+import { DEFAULT_LINK_RECENT } from './tree/link-targets';
 import type { CustomColors, Theme } from './themes';
 import { UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
@@ -146,6 +147,26 @@ export const quickListPopupSetting = storage.defineItem<boolean>('local:quickLis
  */
 export const newTabBelowSetting = storage.defineItem<boolean>('local:newTabBelow', {
   fallback: false,
+});
+
+/**
+ * Whether the browser's menu on a link offers "Tab-Bat: Add link to ›" (`link-targets.ts`).
+ */
+export const linkMenuSetting = storage.defineItem<boolean>('local:linkMenu', {
+  fallback: true,
+});
+
+/** How many targets used last that menu shows at its top (0 to 10). */
+export const linkMenuRecentSetting = storage.defineItem<number>('local:linkMenuRecent', {
+  fallback: DEFAULT_LINK_RECENT,
+});
+
+/**
+ * The targets of that menu used last on this device, newest first: ids of windows and groups
+ * of normal lists only (read through `usedTargetsOf`). Not a setting the user sets.
+ */
+export const linkTargetsUsedSetting = storage.defineItem<unknown>('local:linkTargetsUsed', {
+  fallback: [],
 });
 
 /**
@@ -443,6 +464,8 @@ const PORTABLE_ITEMS = {
   quickListPopup: quickListPopupSetting,
   newTabBelow: newTabBelowSetting,
   arrangeTabStrip: arrangeTabStripSetting,
+  linkMenu: linkMenuSetting,
+  linkMenuRecent: linkMenuRecentSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   quickSort: quickSortSetting,

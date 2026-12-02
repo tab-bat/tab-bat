@@ -52,6 +52,7 @@ What private windows and private lists may reach, and the only ways their entrie
 - "Understood, do not ask again" switches the question about leaving a private list off; the settings switch it on again (page "Settings", section "Private windows"). This does not apply to the question about moving between private and normal windows.
 - Merging windows does not go between private and normal windows; such windows stay as they are.
 - "Take the open windows into this list", deleting a list (its open windows move to another list) and leaving a list have questions of their own and do not go through this one.
+- 2026-12-02 (#143): a link added through "Tab-Bat: Add link to ›" in the browser's menu comes from the page it is on: a private window's (or a tab the browser does not name) is private, a tab of a private list is in that list. It goes into a list it would leave (`privateListsLeft`) only after the question in Tab-Bat's small window, always, also when "do not ask again" is set: the menu itself cannot ask, and the background refuses the add without `leave`. The browser's menu offers no target of a list kept private (Chrome builds it ahead, the same in every window, like the address bar search); those are found through "Find a target …". The targets used last are kept on this device only and only for normal lists, and a notice names a target only if its list is not kept private.
 
 ## Rejected alternatives
 

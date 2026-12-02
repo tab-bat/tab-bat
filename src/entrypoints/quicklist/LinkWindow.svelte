@@ -1,0 +1,135 @@
+<script lang="ts">
+  import { t } from '@/lib/i18n';
+  import AskDialog from '@/lib/ui/AskDialog.svelte';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
+  import QuickList from '../tree/QuickList.svelte';
+  import { TreeClient } from '../tree/tree-client.svelte';
+
+  /**
+   * Tab-Bat's small window for a link from the browser's menu ("Tab-Bat: Add link to ›"):
+   * "Find a target …" picks one in the quick list, and a link from a private page asks before
+   * it goes into a normal list. The link waits in the background under `token`; the background
+   * decides whether to ask, and adds it.
+   */
+  let { token }: { token: string } = $props();
+
+  const client = new TreeClient();
+  client.connect();
+  // Which lists are private, for their mark in the list.
+  client.watchLists();
+
+  let askedFor = false;
+  $effect(() => {
+    if (client.loaded && !askedFor) {
+      askedFor = true;
+      client.send({ type: 'link-ask', token });
+    }
+  });
+
+  const waiting = $derived(client.linkWaiting?.token === token ? client.linkWaiting : undefined);
+  const link = $derived(waiting?.link);
+  let finished = false;
+
+  /** Done: the link went in, or the user does not want it. */
+  function close(cancel: boolean): void {
+    if (finished) return;
+    finished = true;
+    if (cancel) client.send({ type: 'link-cancel', token });
+    // A moment for the message to leave before the window goes.
+    setTimeout(() => window.close(), 100);
+  }
+
+  $effect(() => {
+    if (waiting?.added) close(false);
+  });
+
+  /** The question before a link leaves a private page's list, asked once per target. */
+  let askedTarget: string | undefined;
+  $effect(() => {
+    const ask = link?.ask;
+    if (!ask || ask.targetId === askedTarget) return;
+    askedTarget = ask.targetId;
+    const from = link?.fromPrivate;
+    void confirmAction({
+      title: from?.list ? t.linkMenu.askPrivateList(from.list) : t.linkMenu.askPrivateWindow,
+      text: t.linkMenu.askText(ask.label),
+      action: t.linkMenu.add,
+    }).then((yes) => {
+      if (yes) client.send({ type: 'link-add', token, targetId: ask.targetId, leave: true });
+      else close(true);
+    });
+  });
+</script>
+
+<svelte:window onpagehide={() => close(true)} />
+
+<div class="window">
+  {#if waiting && !link && !waiting.added}
+    <p class="message" role="status">{t.linkMenu.gone}</p>
+    <div class="actions">
+      <button type="button" class="btn" onclick={() => close(false)}>{t.linkMenu.close}</button>
+    </div>
+  {:else if link}
+    <div class="head">
+      <h1>{t.linkMenu.pickHeading}</h1>
+      <p class="link" title={link.url}>{link.title}</p>
+    </div>
+    {#if client.loaded}
+      <QuickList
+        {client}
+        onClose={() => close(true)}
+        onReveal={() => undefined}
+        onPick={(entry) => client.send({ type: 'link-add', token, targetId: entry.id })}
+      />
+    {/if}
+  {/if}
+</div>
+
+<AskDialog />
+
+<style>
+  :global(body) {
+    margin: 0;
+  }
+
+  .window {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  .window > :global(.quick) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .head {
+    padding: var(--space-2, 0.5rem) 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-raised);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .link {
+    margin: 0.2rem 0 0;
+    overflow: hidden;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .message {
+    margin: 0;
+    padding: 1rem 0.75rem;
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 0.75rem 0.75rem;
+  }
+</style>

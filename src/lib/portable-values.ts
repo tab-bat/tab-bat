@@ -8,6 +8,7 @@ import { isRecord, setOwn } from './guards';
 import { LOCALES } from './i18n/locale';
 import { CLEANUP_AGES, CLEANUP_INTERVALS, parseBackupsKept, parseOpenWarning } from './settings';
 import { THEME_COLORS, THEME_PRESETS } from './themes';
+import { parseLinkRecent } from './tree/link-targets';
 
 type Check = (value: unknown) => unknown;
 
@@ -59,6 +60,8 @@ const CHECKS: Record<string, Check> = {
   quickListPopup: bool,
   newTabBelow: bool,
   arrangeTabStrip: bool,
+  linkMenu: bool,
+  linkMenuRecent: number(parseLinkRecent),
   openWarningTabs: number(parseOpenWarning),
   partialWindow: oneOf('open-all', 'focus'),
   quickSort,

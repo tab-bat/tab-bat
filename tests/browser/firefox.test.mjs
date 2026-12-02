@@ -1,8 +1,9 @@
 /* global chrome -- code run in the extension pages */
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
-// firefox.mjs). A window and tab appear in the tree, the tree (a virtual list) draws its rows,
-// a private window leaves no trace, and after a restart the tree is still there. Skipped
-// without a test Firefox in `.browsers/` on a developer's machine; on CI that fails.
+// firefox.mjs). A window and tab appear in the tree and in "Add link to" on links, the tree
+// (a virtual list) draws its rows, a private window leaves no trace, and after a restart the
+// tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
+// machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -84,6 +85,24 @@ test(
       });
       assert.ok(stored, 'stored below its window');
       assert.ok(await viewSaw(plain), 'shown in the tree view');
+    });
+
+    await t.test('"Add link to" in the menu on links offers the open window', async () => {
+      const window = (await s.nodes()).find(
+        (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',
+      );
+      // `menus.update` fails for an entry that is not there.
+      const has = (id) =>
+        s.run(
+          (entry) =>
+            browser.menus.update(entry, {}).then(
+              () => true,
+              () => false,
+            ),
+          id,
+        );
+      assert.ok(await waitFor(() => has(`tb-link:open:t:${window.id}`)), 'entry of the window');
+      assert.equal(await has('tb-link:find'), true);
     });
 
     await t.test('the tree draws only the rows near the view', async () => {

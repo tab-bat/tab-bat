@@ -306,6 +306,7 @@
       <li>{@render rich(t.help.rightClickItem)}</li>
       <li>{@render rich(t.help.dragItem)}</li>
       <li>{@render rich(t.help.moveItem)}</li>
+      <li>{@render rich(t.help.addLinkItem)}</li>
       <li>
         <span class="icon" title={t.common.close}><Icon name="close" /></span>{t.help.closeText}
       </li>
