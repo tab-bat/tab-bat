@@ -20,8 +20,8 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 ### The published image (2026-12-02, #132)
 
 - The image is published on the GitHub Container Registry, `ghcr.io/tab-bat/tab-bat-server`, for `linux/amd64` and `linux/arm64`: free for a public repository, next to the code, no account of its own. The Dockerfile stays for those who build it themselves.
-- The server's version is the version of the Tab-Bat release that last changed it (gaps are fine: 1.0.0, 1.0.4, 1.3.0); a release raises it only when the server changed. The first published version is 1.0.0, like the extension's first store version, though the server did not change since 0.48.23: a 0.x image would look like a test version. Compatibility is the protocol's business, not the version's.
-- A release tag builds the image when its server version is not published yet, and pushes it with the version, the minor version and `latest`. A version is never pushed twice, and `latest` never goes back to an older version.
+- The server has a semantic version of its own, independent of the extension's: a patch for fixes, a minor version for something new, a major version only when installations that worked with it before stop working with it. It changes only when the server changes, and its changelog line names it ("The Tab-Bat server 1.1.0: …"; the server's tests check that `server/package.json` is the newest version named). The first published version is 1.0.0, like the extension's first store version, though the server did not change since 0.48.23: a 0.x image would look like a test version. Which installation works with which server is the protocol's business (`/v1/health` with its features and limits), not the numbers'.
+- Servers are released with the extension's releases: a release tag builds the image when the server's version is not published yet. A version is never pushed twice. The tags of the major and minor version (`1`, `1.0`) and `latest` point to the newest version they cover and never go back; `1` is the one recommended, it takes every update that keeps working.
 - Each image is signed with a GitHub artifact attestation (its build provenance): no keys to keep.
 - The base image is pinned by digest; Dependabot proposes new ones.
 
@@ -51,6 +51,7 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 ## Rejected alternatives
 
 - Docker Hub for the image: easier to find, but an account of its own and pull limits; it can mirror the GHCR image later if people ask.
+- The server's version following the extension's releases (the version of the release that last changed it): one series of numbers, but they say nothing about the server. An extension 2.0 that leaves the server alone would make its next small change 2.x, a major step that breaks nothing and that `:1` would never get; a server that breaks would need a major extension version.
 - A tag of its own for server releases (`server-v*`): a second release routine; the version in `server/package.json` already says whether the server changed.
 - Signing with cosign keys: keys to keep and rotate; GitHub's attestations need none.
 

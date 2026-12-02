@@ -1,8 +1,9 @@
 # The server image on the GitHub Container Registry (ghcr.io/tab-bat/tab-bat-server) for every
 # release that changed the server (decision 0012). Its version is the one in
-# server/package.json, which a release raises only when the server changed: a release that left
-# the server alone finds that version published already and pushes nothing. A version is never
-# pushed twice. By hand (Actions → Server image → Run workflow) for a release tag that exists,
+# server/package.json, the server's own semantic version, raised only when the server changed: a
+# release that left the server alone finds that version published already and builds nothing. A
+# version is never pushed twice. The tags of the major and minor version and `latest` move to
+# the newest version they cover, never back. By hand (Actions → Server image → Run workflow) for a release tag that exists,
 # for example to publish the image of an earlier release, or for main when the server's
 # version there is meant to be published before the next release (the first image, 1.0.0).
 name: Server image
@@ -56,6 +57,7 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+          echo "major=${version%%.*}" >> "$GITHUB_OUTPUT"
           # The commit of the tag; started by hand, github.sha is the default branch instead.
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -65,8 +67,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # A version is pushed once. `latest` moves only to a version newer than the one it names,
-      # so that publishing an older release by hand does not take it back.
+      # A version is pushed once.
       - name: Published already?
         id: published
         env:
@@ -75,17 +76,8 @@ jobs:
           if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
             echo "::notice::$IMAGE:$VERSION is published already: this release did not change the server."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          latest=$(docker buildx imagetools inspect "$IMAGE:latest" \
-            --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.version" }}' 2>/dev/null || true)
-          newest=$(printf '%s\n%s\n' "$latest" "$VERSION" | sed '/^$/d' | sort -V | tail -n 1)
-          if [ "$newest" = "$VERSION" ]; then
-            echo "latest=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::latest stays at $latest, which is newer than $VERSION."
-            echo "latest=false" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -124,10 +116,7 @@ jobs:
           context: server
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
-            ${{ env.IMAGE }}:${{ steps.version.outputs.minor }}
-            ${{ steps.published.outputs.latest == 'true' && format('{0}:latest', env.IMAGE) || '' }}
+          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
           # Here and not in the Dockerfile, so that an image of an earlier release has them too.
           # The source links the package to this repository on GitHub.
           labels: |
@@ -144,3 +133,29 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # The tags that follow a line of versions (1.0, 1, latest) point to the newest version they
+      # cover: moved to this version unless they name a newer one already, so that publishing an
+      # older release by hand takes none of them back. Runs also when the version was there
+      # already, so that a tag added later reaches the versions published before it.
+      - name: Move the tags of the major and minor version and latest
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MINOR: ${{ steps.version.outputs.minor }}
+          MAJOR: ${{ steps.version.outputs.major }}
+        run: |
+          for tag in "$MINOR" "$MAJOR" latest; do
+            current=$(docker buildx imagetools inspect "$IMAGE:$tag" \
+              --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.version" }}' 2>/dev/null || true)
+            if [ "$current" = "$VERSION" ]; then
+              echo "$tag is $VERSION already"
+              continue
+            fi
+            newest=$(printf '%s\n%s\n' "$current" "$VERSION" | sed '/^$/d' | sort -V | tail -n 1)
+            if [ "$newest" != "$VERSION" ]; then
+              echo "::notice::$tag stays at $current, which is newer than $VERSION."
+              continue
+            fi
+            docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE:$VERSION"
+            echo "$tag now points to $VERSION (was ${current:-not there})"
+          done

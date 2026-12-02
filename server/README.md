@@ -25,15 +25,22 @@ Private lists protect reading, not deleting. Therefore:
 ## Starting
 
 The image is published on the GitHub Container Registry as `ghcr.io/tab-bat/tab-bat-server`,
-for `linux/amd64` and `linux/arm64` (NAS, Raspberry Pi). Tags: the server's version
-(`1.0.0`), its minor version (`1.0`) and `latest`. The server's version is the version of
-the Tab-Bat release that last changed it, so it can lag behind the extension's: a newer
-extension works with it as long as it does not say the server is too old.
+for `linux/amd64` and `linux/arm64` (NAS, Raspberry Pi). The server has a version of its own,
+independent of the extension's, and changes it only when the server changes: a patch for
+fixes, a minor version for something new, a major version only when an installation that
+worked with it would stop working. Tags:
+
+- `1`: every update that keeps working, recommended
+- `1.0`: fixes only
+- `1.0.0`: exactly this version, updates only when you change it
+- `latest`: always the newest, also across a major version
 
 With Docker:
 
 ```sh
-docker run -d --name tab-bat --restart unless-stopped   -e TAB_BAT_TOKEN="a-long-random-token"   -p 127.0.0.1:8787:8787 -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:latest
+docker run -d --name tab-bat --restart unless-stopped \
+  -e TAB_BAT_TOKEN="a-long-random-token" \
+  -p 127.0.0.1:8787:8787 -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:1
 ```
 
 With Docker Compose (`compose.yaml`; the token in a file `.env` next to it, see below):
@@ -41,7 +48,7 @@ With Docker Compose (`compose.yaml`; the token in a file `.env` next to it, see 
 ```yaml
 services:
   tab-bat:
-    image: ghcr.io/tab-bat/tab-bat-server:latest
+    image: ghcr.io/tab-bat/tab-bat-server:1
     container_name: tab-bat
     restart: unless-stopped
     env_file: .env
@@ -58,9 +65,8 @@ volumes:
   host works too (`./data:/data`); it must be writable for user id 1000 (the image runs as
   user `node`) and lie on a local disk, not on a network share (SQLite can damage its file
   there).
-- A fixed version (`:1.0.0`) instead of `latest` updates only when you change it.
 - Each image carries a signed record of how GitHub built it from this repository:
-  `gh attestation verify oci://ghcr.io/tab-bat/tab-bat-server:latest --repo tab-bat/tab-bat`.
+  `gh attestation verify oci://ghcr.io/tab-bat/tab-bat-server:1 --repo tab-bat/tab-bat`.
 
 To build it yourself instead: `docker build -t tab-bat-server .` in this folder, then
 `tab-bat-server` in place of the image name, or `build: .` in place of `image:` in the
@@ -136,7 +142,7 @@ its place with `restore`, while the server is stopped (with the same image as th
 
 ```sh
 docker stop tab-bat
-docker run --rm -it -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:latest   tab-bat-server restore /data/backup-2026-01-01.sqlite
+docker run --rm -it -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:1   tab-bat-server restore /data/backup-2026-01-01.sqlite
 docker start tab-bat
 ```
 

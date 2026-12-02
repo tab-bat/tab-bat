@@ -28,7 +28,7 @@ When the server changed:
 cd server && npm test   # with the server's coverage floors
 ```
 
-and set `version` in `server/package.json` (and its lockfile: `npm install --package-lock-only --ignore-scripts` in `server/`) to the release that changes it, so that a server can be told from an older one. Its changelog line starts with "The Tab-Bat server:" (or "Server:"); the server's tests fail when `server/package.json` is older than the newest version with such a line.
+and raise `version` in `server/package.json` (and its lockfile: `npm install --package-lock-only --ignore-scripts` in `server/`) by the server's own semantic version, independent of the extension's (decision 0012): a patch for fixes, a minor version for something new, a major version only when installations that worked with it stop working with it. Its changelog line names that version: "The Tab-Bat server 1.1.0: …". The server's tests fail when `server/package.json` is not the newest version such a line names, or when a line about the server names none.
 
 Last, the coverage of the files changed since the last release (it reads the reports of `npm run coverage` and of the server's tests):
 
@@ -109,7 +109,7 @@ git push origin v<version>
 
 The tag starts `.github/workflows/release.yml`: it checks that the tag is `v` plus the version of `package.json` and that CHANGELOG.md has a section for it (`scripts/release-notes.mjs`), runs the checks of step 1 (without the browser tests and the mutation spot check), builds the packages with `npm run zip` (with the package and sources checks), and creates a GitHub release for the tag with the changelog section as its notes and the three zips attached. Versions before 1.0.0 are marked as pre-releases. Only that last job may write to the repository; it uploads to no store. The CI workflow runs on the same tag with the browser tests and on every system: it must be green before an upload.
 
-The tag also starts `.github/workflows/server-image.yml`: when the version in `server/package.json` is not published yet (the release changed the server, step 3), it builds the server image for amd64 and arm64, starts it once, and pushes it to `ghcr.io/tab-bat/tab-bat-server` with the server's version, its minor version and `latest`, signed with a GitHub artifact attestation. A release that left the server alone pushes nothing. A version is never pushed twice; `latest` never moves back to an older version. To publish the image of an earlier release: Actions → "Server image" → "Run workflow" with its tag (or `main`, for a server version meant to be published before the next release).
+The tag also starts `.github/workflows/server-image.yml`: when the version in `server/package.json` is not published yet (the release changed the server, step 3), it builds the server image for amd64 and arm64, starts it once, and pushes it to `ghcr.io/tab-bat/tab-bat-server` with the server's version, signed with a GitHub artifact attestation. Then it moves the tags of the major and minor version (`1`, `1.0`) and `latest` to the newest version they cover; they never go back. A release that left the server alone builds nothing. A version is never pushed twice. To publish the image of an earlier release: Actions → "Server image" → "Run workflow" with its tag (or `main`, for a server version meant to be published before the next release).
 
 The first push of the image creates the package; it may start private. Make it public once: the organization's Packages → `tab-bat-server` → Package settings → Change visibility → Public.
 
