@@ -7,10 +7,12 @@ import { placeKeyText } from './place-key';
 import {
   checkFromPlaces,
   connectTarget,
+  encryptionOf,
   keyFromEntry,
   moveOwnAside,
   onlyOwnFiles,
   parseKeyCheck,
+  placeKeyFromEntry,
   rekeyTargets,
   type ConnectOptions,
 } from './connect';
@@ -569,5 +571,103 @@ describe('a new key and the Tab-Bat server', () => {
         F,
       ),
     ).toBe(here.check);
+  });
+});
+
+describe("taking the Tab-Bat server's key in its section", () => {
+  async function passphraseCheck(passphrase: string) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await keyFromPassphrase(passphrase, salt);
+    return { key, check: JSON.stringify(await makeKeyCheck(key, 'passphrase', salt)) };
+  }
+
+  it('asks for the kind of key the server uses, a passphrase too', async () => {
+    const there = await passphraseCheck('their passphrase');
+    const check = parseKeyCheck(there.check)!;
+    const encryption = encryptionOf(check.kind);
+    expect(encryption).toBe('passphrase');
+    expect(encryptionOf('code')).toBe('key');
+    const typed = (passphrase: string) =>
+      placeKeyFromEntry(check, 'in-use', encryption, { ...noEntry, passphrase }, false);
+    expect(await typed('')).toEqual({ error: placeKeyText('in-use', 'passphrase', false) });
+    // No key to show for a passphrase: only that it does not fit.
+    expect(await typed('not theirs at all')).toEqual({ error: t.options.syncWrongKey });
+    const right = await typed('their passphrase');
+    expect('key' in right && (await keyMatches(right.key, check))).toBe(true);
+    // A generated key typed where the server uses a passphrase: what it is, and no key.
+    const asCode = await placeKeyFromEntry(
+      check,
+      'other-key',
+      'key',
+      { ...noEntry, code: (await newKey()).code },
+      false,
+    );
+    expect(asCode).toEqual({ error: placeKeyText('other-key', 'passphrase', false) });
+  });
+
+  it('a wrong generated key says where the right one is', async () => {
+    const there = await newKey();
+    const check = parseKeyCheck(there.check)!;
+    const wrong = await placeKeyFromEntry(
+      check,
+      'other-key',
+      'key',
+      { ...noEntry, code: (await newKey()).code },
+      false,
+    );
+    expect(wrong).toEqual({ error: `${t.options.syncWrongKey} ${t.options.keyWhere}` });
+    const right = await placeKeyFromEntry(
+      check,
+      'other-key',
+      'key',
+      { ...noEntry, code: there.code },
+      false,
+    );
+    expect('key' in right).toBe(true);
+  });
+
+  it('the other places follow the server key: own files aside, others keep theirs', async () => {
+    const old = await newKey();
+    const server = new FakeServer();
+    const there = await passphraseCheck('the server passphrase');
+    await server.put('keycheck.json', there.check);
+    await server.put(`devices/${OTHER}.json`, 'theirs');
+    const serverBefore = new Map(server.files);
+    // A folder with only this device's files and its old key; WebDAV with another device's.
+    const folder = new MemoryStore();
+    await folder.put(`${F}/keycheck.json`, old.check);
+    await folder.put(`${F}/backups/${ME}/1.json`, 'backup');
+    const webdav = new MemoryStore();
+    await webdav.put(`${F}/keycheck.json`, old.check);
+    await webdav.put(`${F}/devices/${OTHER}.json`, 'theirs');
+    const webdavBefore = new Map(webdav.files);
+
+    const check = parseKeyCheck(server.files.get('keycheck.json'))!;
+    const taken = await placeKeyFromEntry(
+      check,
+      'other-key',
+      encryptionOf(check.kind),
+      { ...noEntry, passphrase: 'the server passphrase' },
+      false,
+    );
+    if (!('key' in taken)) throw new Error('not taken');
+    const reported = await rekeyTargets(
+      taken.key,
+      there.check,
+      [
+        { target: 'local', store: async () => folder },
+        { target: 'webdav', store: async () => webdav },
+      ],
+      { folder: F, machineId: ME, now: 7 },
+    );
+    expect(reported).toEqual(['webdav']);
+    // The folder takes the server's key; its old files are set aside, not deleted.
+    expect(folder.files.get(`${F}/keycheck.json`)).toBe(there.check);
+    expect(folder.files.get(`${F}/_removed/${ME}--7/backups/${ME}/1.json`)).toBe('backup');
+    const checks = (text: string) => ({ load: async () => text, save: async () => undefined });
+    expect(await keyStillFits(folder, F, taken.key, checks(there.check))).toBe(true);
+    // WebDAV keeps its key and its files; the server is not written to at all.
+    expect(webdav.files).toEqual(webdavBefore);
+    expect(server.files).toEqual(serverBefore);
   });
 });

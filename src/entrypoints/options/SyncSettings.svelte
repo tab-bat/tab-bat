@@ -50,6 +50,7 @@
   import {
     checkFromPlaces,
     connectTarget,
+    encryptionOf,
     inFolder,
     KEY_CHECK,
     kindOf,
@@ -159,11 +160,11 @@
   serverSetting.watch((value) => (server = value.server));
 
   /** The other places set up before, the server too, opened when needed. */
-  const otherPlaces = (except?: SyncTarget): OtherPlace<SyncTarget | 'server'>[] => {
+  const otherPlaces = (except?: SyncTarget | 'server'): OtherPlace<SyncTarget | 'server'>[] => {
     const places: OtherPlace<SyncTarget | 'server'>[] = connectedTargets(settings)
       .filter((other) => other !== except)
       .map((other) => ({ target: other, store: () => storeOf(other) }));
-    if (server && server.enabled !== false) {
+    if (server && server.enabled !== false && except !== 'server') {
       const { url, token } = server;
       // Its files lie at its root. First: a new key for all stops there before any other
       // place has it, if the server cannot be reached.
@@ -208,8 +209,7 @@
       if (result.error) message = { text: result.error, error: true };
       keyEntry = true;
       // The place decides how its key is made: the field asks for that kind.
-      if (result.placeKind)
-        settings.encryption = result.placeKind === 'code' ? 'key' : 'passphrase';
+      if (result.placeKind) settings.encryption = encryptionOf(result.placeKind);
       // Instead of typing the key: another computer can confirm this one.
       if (result.placeCheck) joinable = { store, target, checkText: result.placeCheck };
       return false;
@@ -219,28 +219,8 @@
         newCodeText = result.made ? t.options.placeEmptyMade : t.options.syncNewCode;
       }
       if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };
-      await saveSyncKey(result.key);
-      if (result.checkText) await saveKeyCheck(result.checkText);
-      if (result.changed && result.checkText) {
-        const elsewhere = await rekeyTargets(result.key, result.checkText, otherPlaces(target), {
-          folder: folder(),
-          machineId: await machineIdSetting.getValue(),
-        });
-        const last = elsewhere.at(-1);
-        if (last) {
-          message = {
-            text:
-              last === 'server'
-                ? t.options.syncOtherKeyServer
-                : t.options.syncOtherKeyElsewhere(placeName(last)),
-            error: true,
-          };
-        }
-      }
-      hasKey = true;
-      storedKind = kindOf(settings.encryption);
-      keyEntry = false;
-      code = passphrase = passphraseAgain = '';
+      const elsewhere = await keepKey(result.key, result.checkText, result.changed, target);
+      if (elsewhere) message = { text: elsewhere, error: true };
     }
     // The targets set up before, then this one (before 0.28.1 there was only `target`).
     settings.connected = [...new Set([...connectedTargets(settings), target])];
@@ -256,6 +236,61 @@
     // Kept: an error, or what was said about the key (made here for an empty place).
     if (!message) message = { text: t.options.syncConnected };
     return true;
+  }
+
+  /**
+   * Keeps a key that fits a place on this device, saved before anything else follows it. One
+   * that differs from the key here (`changed`) goes to the other places as well
+   * (`rekeyTargets`): one with only this device's files takes it, they go aside; one with
+   * other devices' files keeps its key. Returns what to say about those, if any.
+   */
+  async function keepKey(
+    key: CryptoKey,
+    checkText: string | undefined,
+    changed: boolean,
+    from: SyncTarget | 'server',
+  ): Promise<string | undefined> {
+    await saveSyncKey(key);
+    if (checkText) await saveKeyCheck(checkText);
+    let said: string | undefined;
+    if (changed && checkText) {
+      const elsewhere = await rekeyTargets(key, checkText, otherPlaces(from), {
+        folder: folder(),
+        machineId: await machineIdSetting.getValue(),
+      });
+      const last = elsewhere.at(-1);
+      if (last) {
+        said =
+          last === 'server'
+            ? t.options.syncOtherKeyServer
+            : t.options.syncOtherKeyElsewhere(placeName(last));
+      }
+    }
+    hasKey = true;
+    storedKind = kindOf(settings.encryption);
+    keyEntry = false;
+    code = passphrase = passphraseAgain = '';
+    return said;
+  }
+
+  /**
+   * The key of the Tab-Bat server, typed in its section and checked against its key check
+   * (#167): this device takes it, and its encryption the kind the server uses; the other
+   * places follow as when a folder's or WebDAV's key is taken. The server's key check stays
+   * as it is.
+   */
+  async function takeServerKey(
+    key: CryptoKey,
+    checkText: string,
+    encryption: 'key' | 'passphrase',
+  ): Promise<string | undefined> {
+    settings.encryption = encryption;
+    const said = await keepKey(key, checkText, true, 'server');
+    // Only the encryption, once the key is kept: what is typed into the other fields stays
+    // until it is saved.
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption });
+    syncNow();
+    return said;
   }
 
   /** A connected target's store, from the settings. */
@@ -871,7 +906,7 @@
     {/if}
   </Section>
 
-  <ServerSettings level={3} />
+  <ServerSettings level={3} takeKey={takeServerKey} />
   <Section id="sync-key" level={3} title={t.options.keyHeading}>
     <p class="intro">{t.options.keyIntro}</p>
     <p class="intro">{t.options.keyIntroOther}</p>

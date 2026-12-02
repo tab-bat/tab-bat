@@ -20,14 +20,29 @@
     makeKeyCheck,
     type KeyCheck,
   } from '@/lib/sync/format';
-  import { parseKeyCheck } from '@/lib/sync/connect';
+  import { encryptionOf, parseKeyCheck, placeKeyFromEntry } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
   import { when } from './time';
 
-  let { level = 3 }: { level?: 2 | 3 } = $props();
+  let {
+    level = 3,
+    takeKey,
+  }: {
+    level?: 2 | 3;
+    /**
+     * Keeps the server's key on this device, checked against its key check, with the kind it
+     * is made of; the other storage locations follow (the storage section, #167). Returns
+     * what to say about one that keeps its own key, if any.
+     */
+    takeKey: (
+      key: CryptoKey,
+      checkText: string,
+      encryption: 'key' | 'passphrase',
+    ) => Promise<string | undefined>;
+  } = $props();
 
   /**
    * The Tab-Bat server: a place for the lists like WebDAV or a folder, and the
@@ -67,6 +82,7 @@
   let busy = $state(false);
   let message = $state<{ text: string; error?: boolean } | undefined>();
   let code = $state('');
+  let passphrase = $state('');
   let newCode = $state<string | undefined>();
   /** What the new key is shown with: made for an empty server, or by the button. */
   let newCodeText = $state('');
@@ -218,20 +234,49 @@
     if (!connecting) void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
   }
 
-  /** Another device: the key of the first one, checked against the server's. */
+  /**
+   * Another device: the key of the server, checked against its key check. A server in use
+   * (#167) asks for its kind of key, a passphrase too; this device then takes it, and its
+   * other storage locations follow (`takeKey`). Nothing is written to the server.
+   */
   async function enterKey() {
     message = undefined;
     try {
-      const key = await keyFromCode(code);
-      if (!key || !settings.server) throw new Error(wrongKey());
+      if (!settings.server) throw new Error(wrongKey());
       const api = new TabBatServer(settings.server.url, settings.server.token);
-      const check = (await api.get('keycheck.json')) ?? (await loadKeyCheck());
-      const parsed = parseKeyCheck(check);
-      if (check && !(parsed && (await keyMatches(key, parsed)))) {
+      const text = await api.get('keycheck.json');
+      const check = parseKeyCheck(text);
+      if (text && !check) throw new Error(wrongKey());
+      if (text && check) {
+        const state = askedFor(keyState)?.state ?? (hasKey ? 'other-key' : 'in-use');
+        // Read just now: the field asks for the kind the server uses.
+        keyState = { state, kind: check.kind };
+        const encryption = encryptionOf(check.kind);
+        const entry = await placeKeyFromEntry(
+          check,
+          state,
+          encryption,
+          { code, passphrase, passphraseAgain: '' },
+          false,
+        );
+        if ('error' in entry) return void (message = { text: entry.error, error: true });
+        const said = await takeKey(entry.key, text, encryption);
+        hasKey = true;
+        keyState = { state: 'fits', kind: check.kind };
+        code = passphrase = '';
+        message = said ? { text: said, error: true } : { text: t.options.syncKeySaved };
+        return;
+      }
+      // A server without a key check: the key typed, checked against the one kept here.
+      const key = await keyFromCode(code);
+      if (!key) throw new Error(wrongKey());
+      const own = await loadKeyCheck();
+      const parsed = parseKeyCheck(own);
+      if (own && !(parsed && (await keyMatches(key, parsed)))) {
         throw new Error(wrongKey());
       }
       await saveSyncKey(key);
-      if (check) await saveKeyCheck(check);
+      if (own) await saveKeyCheck(own);
       hasKey = true;
       if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';
@@ -244,6 +289,9 @@
   }
   /** A key that does not fit, and where the right one is found. */
   const wrongKey = () => `${t.options.syncWrongKey} ${t.options.keyWhere}`;
+
+  /** A server in use with a passphrase asks for that (#167). */
+  const askPassphrase = $derived(asking?.kind === 'passphrase');
 
   /** The field for the key takes the focus when it is asked for after connecting. */
   function focusKey(input: HTMLInputElement) {
@@ -309,17 +357,32 @@
       <p class="hint">{t.options.serverKeyHint}</p>
     {/if}
     <label class="field">
-      {t.options.serverKeyLabel}
-      <input
-        type="text"
-        placeholder="TBK-…"
-        aria-describedby={asking && message ? 'server-message' : undefined}
-        bind:value={code}
-        {@attach focusKey}
-      />
+      {askPassphrase ? t.options.syncPassphrase : t.options.serverKeyLabel}
+      {#if askPassphrase}
+        <input
+          type="password"
+          autocomplete="current-password"
+          aria-describedby={message ? 'server-message' : undefined}
+          bind:value={passphrase}
+          {@attach focusKey}
+        />
+      {:else}
+        <input
+          type="text"
+          placeholder="TBK-…"
+          aria-describedby={asking && message ? 'server-message' : undefined}
+          bind:value={code}
+          {@attach focusKey}
+        />
+      {/if}
     </label>
     <div class="buttons">
-      <button class="btn" type="button" disabled={!code.trim()} onclick={() => void enterKey()}>
+      <button
+        class="btn"
+        type="button"
+        disabled={askPassphrase ? !passphrase : !code.trim()}
+        onclick={() => void enterKey()}
+      >
         {t.options.serverKeyEnter}
       </button>
       {#if !asking}
