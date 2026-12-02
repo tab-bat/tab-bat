@@ -102,6 +102,7 @@ import {
 } from './update-backup';
 import { createViewMessages } from './view-messages';
 import { newDeviceId, type DeviceId } from '../guards';
+import { appVersion } from '../version';
 
 const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSeen', {
   fallback: false,
@@ -892,7 +893,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /** The diagnostic log with the tree as it is now, ready to be saved as a file. */
   function diagnosticsFile(): DiagnosticsFile {
     return diagnosticsFileOf(diagnostics.all(), state.sync.tree.all(), commit, {
-      version: browser.runtime.getManifest().version,
+      version: appVersion(),
       userAgent: navigator.userAgent,
       now: Date.now(),
       leftOut: inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id)),

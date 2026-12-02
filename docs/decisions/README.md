@@ -55,4 +55,4 @@ Lasting decisions about Tab-Bat, one file per topic. Each file states what holds
 ### Project
 
 - [0018. Tests and tooling](0018-tests-tooling.md): unit, component and browser tests, static checks.
-- [0019. Project, licence and publishing](0019-project.md): public documentation, how issues are handled, what may be published, licence and contributions, local build and store version.
+- [0019. Project, licence and publishing](0019-project.md): public documentation, how issues are handled, branches and releases, what may be published, licence and contributions, local build and store version.

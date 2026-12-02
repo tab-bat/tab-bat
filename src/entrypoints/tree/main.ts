@@ -1,6 +1,7 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
 import './app.css';
+import { appVersion } from '@/lib/version';
 import { locale } from '@/lib/i18n';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
 import { followThemeSetting } from '@/lib/theme';
@@ -35,6 +36,6 @@ followLanguageSetting({ reload: true });
 document.documentElement.lang = locale();
 
 // The version behind the name, in the window's title bar.
-document.title = `Tab-Bat ${browser.runtime.getManifest().version}`;
+document.title = `Tab-Bat ${appVersion()}`;
 
 export default mount(App, { target });

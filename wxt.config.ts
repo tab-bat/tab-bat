@@ -1,4 +1,5 @@
 import { Browser, computeExecutablePath } from '@puppeteer/browsers';
+import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defineConfig, type WxtViteConfig } from 'wxt';
@@ -8,6 +9,7 @@ import {
   thirdPartyLicenses,
   type PackageNotice,
 } from './src/lib/third-party-licenses.ts';
+import { devBuildOf, shownVersion } from './src/lib/version.ts';
 
 const BROWSERS_DIR = resolve('.browsers');
 const CHROME_PROFILE_DIR = resolve('.chrome-profile');
@@ -92,6 +94,30 @@ function readNotice(root: string): PackageNotice {
   };
 }
 
+/** Output of a git command, or undefined without git or outside a repository. */
+function git(args: string): string | undefined {
+  try {
+    return execSync(`git ${args}`, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    // ignore: no git (a build from the sources package): no dev name.
+    return undefined;
+  }
+}
+
+/** The version in package.json, which WXT also puts into the manifest. */
+function packageVersion(): string {
+  return readNotice(resolve('.')).version;
+}
+
+/** The commit a local test build names (src/lib/version.ts), per mode. */
+function devBuild(mode: string): string | undefined {
+  if (mode !== 'everyday') return undefined;
+  return devBuildOf(mode, git('rev-parse --abbrev-ref HEAD'), git('rev-parse --short HEAD'));
+}
+
 const testChrome = findTestBrowser(Browser.CHROME);
 const testFirefox = findTestBrowser(Browser.FIREFOX);
 if (testChrome) mkdirSync(CHROME_PROFILE_DIR, { recursive: true });
@@ -100,7 +126,10 @@ if (testFirefox) mkdirSync(FIREFOX_PROFILE_DIR, { recursive: true });
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
-  vite: () => ({ plugins: [collectBundledPackages] }),
+  vite: ({ mode }) => ({
+    plugins: [collectBundledPackages],
+    define: { 'import.meta.env.TB_DEV_BUILD': JSON.stringify(devBuild(mode) ?? '') },
+  }),
   hooks: {
     'build:before': () => bundledFrom.clear(),
     // Public files are copied after every build step, so all bundled packages are known.
@@ -166,6 +195,10 @@ export default defineConfig({
   manifest: ({ mode, browser }) => ({
     // The key fixes the id of the local Chrome build; Firefox takes its id from gecko.id.
     ...(mode === 'everyday' && browser === 'chrome' ? { key: LOCAL_BUILD_KEY } : {}),
+    // Chrome shows a test build as such on its extensions page (Firefox has no version_name).
+    ...(browser === 'chrome' && devBuild(mode)
+      ? { version_name: shownVersion(packageVersion(), devBuild(mode)) }
+      : {}),
     // Texts in public/_locales; the browser picks the language.
     default_locale: 'en',
     name: '__MSG_extName__',

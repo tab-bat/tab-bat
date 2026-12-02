@@ -51,15 +51,17 @@ function serverLines(changelog: string): ServerLines {
   let newest: string | undefined;
   const unnamed: string[] = [];
   for (const line of changelog.split(/\r?\n/)) {
-    const heading = /^## (?:[\d.]+ to )?(\d+\.\d+\.\d+)\b/.exec(line);
+    // "## Unreleased" collects what the next release brings, which comes after 1.0.0.
+    const heading = /^## (?:(?:[\d.]+ to )?(\d+\.\d+\.\d+)\b|Unreleased\s*$)/.exec(line);
     if (heading) {
-      release = heading[1];
+      release = heading[1] ?? 'Unreleased';
       continue;
     }
     const named = NAMED_LINE.exec(line)?.[1];
+    const afterFirst = release === 'Unreleased' || (release && compare(release, '1.0.0') >= 0);
     if (named) {
       if (newest === undefined || compare(named, newest) > 0) newest = named;
-    } else if (release && compare(release, '1.0.0') >= 0 && UNNAMED_LINE.test(line)) {
+    } else if (afterFirst && UNNAMED_LINE.test(line)) {
       unnamed.push(`${release}: ${line}`);
     }
   }
@@ -83,6 +85,10 @@ describe('server version', () => {
     assert.deepEqual(serverLines('## 1.1.0\n- The Tab-Bat server: no version'), {
       newest: undefined,
       unnamed: ['1.1.0: - The Tab-Bat server: no version'],
+    });
+    assert.deepEqual(serverLines('## Unreleased\n- Server 1.0.1: a fix.\n- Server: no version'), {
+      newest: '1.0.1',
+      unnamed: ['Unreleased: - Server: no version'],
     });
     assert.ok(compare('0.48.10', '0.48.9') > 0 && compare('1.0', '1.0.0') === 0);
   });

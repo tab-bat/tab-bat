@@ -1,5 +1,6 @@
 <script lang="ts">
   import { freshRequest, helpRequestSetting } from '@/lib/help-links';
+  import { appVersion } from '@/lib/version';
   import { freshSearch, searchRequestSetting } from '@/lib/omnibox';
   import { composing } from '@/lib/ui/composing';
   import { menuKeys } from '@/lib/ui/menu-keys';
@@ -27,7 +28,7 @@
   import { TreeClient } from './tree-client.svelte';
   import { ContainerOffer } from './container-offer';
 
-  const version = browser.runtime.getManifest().version;
+  const version = appVersion();
   const client = new TreeClient();
   client.watchSettings();
   client.connect();

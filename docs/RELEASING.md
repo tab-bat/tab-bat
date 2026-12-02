@@ -2,6 +2,15 @@
 
 Every version bump goes through these steps, in this order. Versions before 1.0.0 count milestones as minor versions (0.47.0) and fixes as patch versions (0.47.3); 1.0.0 is the first version in the Chrome Web Store and on Firefox Add-ons.
 
+## Branches
+
+A version is made on its release branch (`release/1.1.0`) and released from `main` ([0019](decisions/0019-project.md)):
+
+- **Starting a version:** `git switch -c release/1.1.0 main`, set the version in `package.json` (step 3, without a changelog heading), push. Each issue then gets a branch from it (`git switch -c 163-branches release/1.1.0`) and goes back with `git merge --no-ff`. After each merged issue, `npm run install:chrome` and `install:firefox` (step 4), so that the maintainer tests what is there.
+- **A fix on `main`** (also a Dependabot update): afterwards `git switch release/1.1.0 && git merge main`. A conflict in `package.json` or the lockfile keeps the release branch's version.
+- **Releasing:** steps 1 to 6 on the release branch, with `## Unreleased` renamed to the version and date in step 3. Then `git switch main && git merge --no-ff release/1.1.0`, push, and step 7 on `main`. The branch is deleted afterwards (`git branch -d`, `git push origin :release/1.1.0`).
+- **An urgent fix of a released version:** `hotfix/1.0.1` from `main`, all steps there, merged into `main` with `--no-ff`, then `main` into the open release branch.
+
 ## 1. Checks
 
 All of them must pass:
@@ -66,17 +75,17 @@ The manifest (`data_collection_permissions` and the permissions in `wxt.config.t
 
 ## 3. Version and lockfile
 
-Bump `version` in `package.json`, then update the lockfile without touching `node_modules`:
+Bump `version` in `package.json` (for a release branch, already done when it was made), then update the lockfile without touching `node_modules`:
 
 ```bash
 npm install --package-lock-only --ignore-scripts
 ```
 
-Add the version to [CHANGELOG.md](../CHANGELOG.md).
+In [CHANGELOG.md](../CHANGELOG.md), rename `## Unreleased` to the version and date (`## 1.1.0 – 2026-12-20`).
 
 ## 4. Local builds (optional)
 
-For developers who run Tab-Bat from a local build in their everyday browser (see the README): both reload themselves after these commands.
+For developers who run Tab-Bat from a local build in their everyday browser (see the README): both reload themselves after these commands. Built from a branch other than `main`, they show "-dev" and the commit after the version.
 
 ```bash
 npm run install:chrome
@@ -96,7 +105,7 @@ Adding comes first: the Firefox step checks that the sources zip (for addons.moz
 
 ## 6. Commit
 
-One commit for the release, with the version in the message.
+One commit for the release, with the version in the message, on the release branch; then the release branch is merged into `main` with `--no-ff` (see [Branches](#branches)).
 
 ## 7. Tag and GitHub release
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { showTreeWindow } from '@/lib/tree-window';
+  import { appVersion } from '@/lib/version';
   import { storageProblem } from '@/lib/backup-overview';
   import { setupPendingSetting, syncStatusSetting } from '@/lib/settings';
   import { t } from '@/lib/i18n';
@@ -19,7 +20,7 @@
    * pages stay mounted and are only hidden, so that what is under way on one (a join
    * waiting for another device, a settings file read in) is not lost by switching.
    */
-  const version = browser.runtime.getManifest().version;
+  const version = appVersion();
 
   // The marks at the settings: the sync switch per section, "this device only", only
   // while a storage location is set up.

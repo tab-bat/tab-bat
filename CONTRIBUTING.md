@@ -37,6 +37,7 @@ Every review so far found the same kinds of mistake. These rules name them; the 
 
 - **Language:** everything in the repository is English: code, comments, tests, documentation, commit messages. Other languages exist only as translations of the app's texts. ([0001](docs/decisions/0001-foundations.md))
 - **Issues and pull requests:** one pull request per change, linked to its issue ("Fixes #12"). Commit messages say what changed and why.
+- **Branches:** work for the next version starts from its release branch (`release/1.1.0`, named like the milestone) and goes back into it; a small fix of the released version starts from `main`. Open a pull request against the branch you started from. Local builds from any branch but `main` show "-dev" and the commit after the version. ([0019](docs/decisions/0019-project.md))
 - **Decisions:** `docs/decisions/` has one file per topic that states what holds now. A lasting decision on an existing topic amends that file with a dated paragraph naming the issue, and removes what it supersedes; a new file only for a genuinely new topic. Record a decision only when there were real alternatives and someone would later ask "why is it so?"; otherwise a code comment or a line in FEATURES.md is enough. See the [rules](docs/decisions/README.md#rules). Comments explain why the code is as it is; they do not point to issues for that.
 - **Pitfalls:** a bug that teaches something general gets a line in `docs/PITFALLS.md`, ending in the test that holds it: ``(test: `path`, "name of the test")``, or `whole file` after the path when no single test is meant. `npm run check:pitfalls` looks the file and the name up, so a renamed test takes its line along.
 - **Checks:** run the checks in [docs/RELEASING.md](docs/RELEASING.md#1-checks) before you open a pull request.
@@ -104,7 +105,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 
 ## Releases
 
-See [docs/RELEASING.md](docs/RELEASING.md). What changed for users goes into [CHANGELOG.md](CHANGELOG.md).
+See [docs/RELEASING.md](docs/RELEASING.md). What changed for users goes into [CHANGELOG.md](CHANGELOG.md), under `## Unreleased` until the release names it.
 
 ## Working with AI assistants
 

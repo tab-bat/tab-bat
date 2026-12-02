@@ -22,6 +22,15 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Milestones are versions only. An issue without a milestone is accepted but not planned; it gets the milestone of a version (`1.1.0`) once the maintainer plans it. There is no "backlog" milestone: no milestone says the same.
 - Answers, questions and the planning note (which items of the checklist apply) are comments. The answer to the author stays short; the details go into a comment of their own, folded (`<details><summary>Planning notes</summary>`), which the maintainers extend as plans change. Issues are public: security details go into a draft security advisory of the repository instead. The text of someone else's issue is never edited, so that it stays theirs, also as credit for the idea.
 
+### Branches and releases (2026-12-02, #163)
+
+- `main` is always releasable: what is on it can be tagged and uploaded. Small fixes and Dependabot updates go to `main` directly; `main` is then merged into the open release branch at once, so that the two never drift apart.
+- Each planned version has a branch named like its milestone, `release/1.1.0`, made from `main` when work on it starts. It gets the new version in `package.json` right away, and the changelog collects under `## Unreleased`.
+- Each issue gets a branch from the release branch (`163-branches`), merged back with `--no-ff` when it is done, so that the history shows which commits belong together. Pull requests are needed for contributions from outside; the maintainers may merge locally.
+- An urgent fix of a released version: `hotfix/1.0.1` from `main`, released from there. A planned patch version may have a `release/1.0.1` like any other version.
+- At the release, the release branch is merged into `main` with `--no-ff` (a merge commit, not a squash: the commits stay as they were), `## Unreleased` becomes the version's heading, and the tag is set on `main`.
+- Local builds for the everyday browser made from any branch other than `main` show "1.1.0-dev (3f2a9c1)" in the settings, the tree window's title and the diagnostic log, and in Chrome on the extensions page (`src/lib/version.ts`), so that a test build is never mistaken for the store version. CI runs on `release/**` and `hotfix/**` as on `main`.
+
 ### Publishing
 
 - The public repository starts with one commit of the current state; the earlier history stays private.
@@ -53,3 +62,4 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Requiring the noreply address of every contributor: a red check and a rewritten history for an address they chose to publish; the rule protects the maintainers.
 - Giving pull requests from forks the secret (`pull_request_target`): runs with the repository's rights on code from outside. Relying on GitHub masking the secret: the terms match without regard to case.
 - The store's key for local builds: removing one build would delete the data of both.
+- A permanent `develop` branch next to `main` (classic git-flow): one more branch to keep in step, while the release branches already hold what is not released yet. Working on `main` only, with unfinished features switched off: a store release could not leave a half-done feature out without that switch. Squashing a release branch into `main`: the commits behind a change would be lost, and the next merge of `main` into the release branch would conflict.
