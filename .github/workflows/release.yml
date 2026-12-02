@@ -1,7 +1,9 @@
-# A pushed tag v* becomes a GitHub release: the checks, the three packages, and the
-# changelog section of that version as notes. It uploads to no store; the maintainer does that
-# by hand (docs/RELEASING.md, "Tag and GitHub release"). The CI workflow runs on the same tag
-# too, with the browser tests and every system: look at it before an upload.
+# A pushed tag v* becomes a GitHub release: the three packages and the changelog section of
+# that version as notes. It checks nothing CI checked already for the same commit: it waits for
+# the CI run of the tagged commit (on main, the release merge) and stops unless it succeeded;
+# then it runs the checks on macOS, the one system CI leaves out, builds the packages and
+# creates the release. It uploads to no store; the maintainer does that by hand
+# (docs/RELEASING.md, "Tag and GitHub release").
 name: Release
 
 on:
@@ -20,9 +22,60 @@ concurrency:
 # Actions are pinned by commit as in ci.yml; the comment names the version.
 
 jobs:
-  build:
-    name: Checks and packages
+  checked:
+    name: Checked by CI
     runs-on: ubuntu-latest
+    # Reading the CI runs of the tagged commit.
+    permissions:
+      contents: read
+      actions: read
+    # CI for a release merge takes a minute or two; for a commit it checks in full, longer.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      # First, so that a wrong tag fails at once: the tag is v<version of package.json>, and
+      # CHANGELOG.md has a section for that version.
+      - name: Tag matches package.json and the changelog
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > /dev/null
+      # The CI run of a push of this commit: a run that succeeded is enough (for the release
+      # merge, the one that found its files checked on the release branch already). While one
+      # is still going, it waits; when every run failed or was cancelled, or none started
+      # within ten minutes, the release stops. Push main first, then the tag.
+      - name: CI succeeded for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=100"
+          for i in $(seq 1 360); do
+            # A failed call leaves the three empty, and the tests below false: it asks again.
+            all="" going="" ok=""
+            read -r all going ok < <(gh api "$runs" --jq '[.total_count,
+              ([.workflow_runs[] | select(.status != "completed")] | length),
+              ([.workflow_runs[] | select(.conclusion == "success") | .html_url][0] // "-")] | @tsv') || true
+            case "$ok" in
+              https://*)
+                echo "::notice::CI succeeded for $GITHUB_SHA: $ok"
+                exit 0
+                ;;
+            esac
+            if [ "$going" = 0 ] && { [ "${all:-0}" -gt 0 ] || [ "$i" -gt 40 ]; }; then
+              echo "::error::No successful CI run for $GITHUB_SHA ($all runs, none going). Fix CI on main, then delete the tag and push it again."
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::CI for $GITHUB_SHA did not finish in time."
+          exit 1
+
+  macos:
+    name: Checks (macos-latest)
+    needs: checked
+    runs-on: macos-latest
+    # The steps of the "checks" job in ci.yml, which runs on Ubuntu and Windows; a test keeps
+    # the two lists the same (src/lib/workflows.test.ts).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # The whole history: check:pitfalls reads it.
@@ -32,12 +85,8 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      # First, so that a wrong tag fails at once: the tag is v<version of package.json>, and
-      # CHANGELOG.md has a section for that version.
-      - name: Tag matches package.json and the changelog
-        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > /dev/null
       - run: npm ci
-      # The server's packages too: the type check covers its files.
+      # The server's packages first: the type check covers its files too.
       - run: npm ci
         working-directory: server
       - run: npm run coverage
@@ -47,11 +96,29 @@ jobs:
       - run: npm run format:check
       - run: npm run knip
       - run: npm run check:pitfalls
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
+      - name: Server
+        working-directory: server
+        run: |
+          npm run check
+          npm test
+
+  build:
+    name: Packages
+    needs: checked
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
       # Builds both packages and the sources zip, and checks them: licence files in each
       # package, only files from git in the sources zip.
       - run: npm run zip
-      # Written after format:check, into the folder of the packages, so that it is not checked
-      # as a file of the repository.
+      # Into the folder of the packages, so that it is not a file of the repository.
       - name: Release notes
         run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > .output/release-notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -66,7 +133,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: build
+    needs: [checked, macos, build]
     runs-on: ubuntu-latest
     # Creating a release and attaching files needs write access to the repository's contents.
     # Nothing from npm runs in this job.
