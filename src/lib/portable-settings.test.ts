@@ -5,6 +5,7 @@ import { PORTABLE_ITEM_KEYS } from './settings';
 import { pageTextAccess } from './permissions';
 import {
   accessNeeded,
+  accessToAsk,
   fromSetupCode,
   makeSettingsFile,
   openAccess,
@@ -217,10 +218,24 @@ describe('portable settings', () => {
       serverTakeover({ server: { url: 'https://old.example/', token: 'o' } }, undefined),
     ).toEqual({ kind: 'none' });
     expect(serverTakeover({}, incoming)).toEqual({ kind: 'set', server: incoming });
-    // The same address and token: the one here stays as it is, switched on or off.
+    // The same address and token, switched off here and on in the access: switched on.
     expect(
       serverTakeover({ server: { ...incoming, enabled: false } }, { ...incoming, enabled: true }),
+    ).toEqual({ kind: 'switch-on', server: { ...incoming, enabled: true } });
+    expect(serverTakeover({ server: { ...incoming, enabled: false } }, incoming)).toEqual({
+      kind: 'switch-on',
+      server: { ...incoming, enabled: true },
+    });
+    // Otherwise the same one stays as it is: never switched off by an access.
+    expect(serverTakeover({ server: incoming }, { ...incoming, enabled: false })).toEqual({
+      kind: 'none',
+    });
+    expect(
+      serverTakeover({ server: { ...incoming, enabled: false } }, { ...incoming, enabled: false }),
     ).toEqual({ kind: 'none' });
+    expect(serverTakeover({ server: { ...incoming, enabled: true } }, incoming)).toEqual({
+      kind: 'none',
+    });
     expect(
       serverTakeover({ server: { url: 'https://old.example/', token: 'o' } }, incoming),
     ).toEqual({ kind: 'replace', server: incoming, from: 'https://old.example/' });
@@ -267,6 +282,21 @@ describe('the access settings need when taken over', () => {
       { searchPageText: true, motion: 'off' },
     );
     expect(accessNeeded(changes).map(({ key }) => key)).toEqual(['searchPageText']);
+  });
+
+  it('asks for a change always, for a value already here only when its access is not held', () => {
+    const on = { searchPageText: true, motion: 'off' };
+    const access = [{ key: 'searchPageText', access: pageTextAccess() }];
+    // Off here: a change, asked for even when held (granted at once).
+    const change = settingsChanges({ searchPageText: false }, on);
+    expect(accessToAsk(on, change, new Set(['searchPageText']))).toEqual(access);
+    expect(accessToAsk(on, change, new Set())).toEqual(access);
+    // On here already: no change; asked for only without its access.
+    const same = settingsChanges({ searchPageText: true }, on);
+    expect(accessToAsk(on, same, new Set())).toEqual(access);
+    expect(accessToAsk(on, same, new Set(['searchPageText']))).toEqual([]);
+    // Off in the file: nothing to ask for.
+    expect(accessToAsk({ searchPageText: false }, [], new Set())).toEqual([]);
   });
 
   it('the other optional permissions belong to settings that do not travel', () => {

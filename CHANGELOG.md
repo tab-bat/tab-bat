@@ -6,8 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- A settings file or setup code made with the access to the storage locations now includes the Tab-Bat server (address and token, encrypted with the rest); the preview names it, and taking over sets it up. Before, only WebDAV came along.
-- Taking over settings with "Also search the text of pages" on (from a settings file, a setup code or another device) now asks the browser for the access to all pages it needs, in the same click; before, the setting was switched on without it and no page text was read. Refused, the page search stays as it was and the page says how to switch it on later; the other settings are taken over.
+- A settings file or setup code made with the access to the storage locations now includes the Tab-Bat server (address and token, encrypted with the rest); the preview names it, and taking over sets it up; the same server switched off here is switched on when the code has it on, and the preview says so. The storage location sections show what was taken over at once, without reloading the page. Before, only WebDAV came along.
+- Taking over settings with "Also search the text of pages" on (from a settings file, a setup code or another device) now asks the browser for the access to all pages it needs, in the same click, also when the setting is already on here but the browser does not hold that access (as after taking settings over with 1.0.0); before, the setting was switched on without it and no page text was read. Refused, or not really given though the browser said so, the page search stays as it was and the page says how to switch it on later; the other settings are taken over.
 
 ## 1.0.0 – 2026-11-30
 

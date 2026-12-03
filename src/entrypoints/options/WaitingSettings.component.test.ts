@@ -103,8 +103,13 @@ describe('settings from another device that wait', () => {
     let request: ReturnType<typeof vi.fn>;
     let contains: ReturnType<typeof vi.fn>;
     beforeEach(async () => {
-      request = vi.fn(() => Promise.resolve(true));
-      contains = vi.fn(() => Promise.resolve(false));
+      // As a browser: what a granted request asked for is held from then on.
+      let holding = false;
+      request = vi.fn(() => {
+        holding = true;
+        return Promise.resolve(true);
+      });
+      contains = vi.fn(() => Promise.resolve(holding));
       Object.assign(fakeBrowser.permissions, { request, contains });
       await settingsWaiting.setValue({
         privateClose: { v: 'discard', t: AT, from: 'Laptop' },
@@ -138,6 +143,15 @@ describe('settings from another device that wait', () => {
       render(WaitingSettings);
       await fireEvent.click(await screen.findByRole('button', { name: 'Take over all' }));
       await screen.findByText(/Left out, as the browser did not give the access/);
+      expect(asked).toEqual([{ type: 'settings-take', picks: [{ key: 'privateClose', t: AT }] }]);
+    });
+
+    it('answered as granted, but not held: it stays waiting and is named', async () => {
+      contains.mockImplementation(() => Promise.resolve(false));
+      render(WaitingSettings);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Take over all' }));
+      await screen.findByText(/Left out, as the browser did not give the access/);
+      expect(request).toHaveBeenCalledTimes(1);
       expect(asked).toEqual([{ type: 'settings-take', picks: [{ key: 'privateClose', t: AT }] }]);
     });
 

@@ -123,10 +123,19 @@ describe('taking settings over from a file', () => {
 
 describe('taking the Tab-Bat server over from a setup code', () => {
   let request: ReturnType<typeof vi.fn>;
+  /** The origins granted requests asked for: held from then on; nothing from before. */
+  let given: string[];
   beforeEach(() => {
-    request = vi.fn(() => Promise.resolve(true));
-    // Nothing granted from before.
-    Object.assign(fakeBrowser.permissions, { request, contains: () => Promise.resolve(false) });
+    given = [];
+    request = vi.fn((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []));
+      return Promise.resolve(true);
+    });
+    Object.assign(fakeBrowser.permissions, {
+      request,
+      contains: (access: { origins?: string[] }) =>
+        Promise.resolve((access.origins ?? []).every((origin) => given.includes(origin))),
+    });
     vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockResolvedValue(undefined);
   });
 
@@ -161,12 +170,31 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
   });
 
-  it('keeps the same server as it is, and one this device has when the code has none', async () => {
-    const same = { ...davAndServer.server!, enabled: false };
-    await serverSetting.setValue({ server: same });
+  it('switches the same server on when it is off here and on in the code, and says so', async () => {
+    await serverSetting.setValue({ server: { ...davAndServer.server!, enabled: false } });
     render(SettingsIn);
     await unlockCode(davAndServer);
+    await screen.findByText(
+      'The Tab-Bat server https://tabbat.example/ is set up here but switched off; taking over switches it on.',
+    );
     expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(request.mock.calls[0]![0]).toMatchObject({
+      origins: ['https://dav.example/*', 'https://tabbat.example/*'],
+    });
+    expect(await serverSetting.getValue()).toEqual({
+      server: { ...davAndServer.server!, enabled: true },
+    });
+  });
+
+  it('keeps the same server on when the code has it off, and one this device has when the code has none', async () => {
+    const same = { ...davAndServer.server!, enabled: true };
+    await serverSetting.setValue({ server: same });
+    render(SettingsIn);
+    await unlockCode({ ...davAndServer, server: { ...davAndServer.server!, enabled: false } });
+    expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
+    expect(screen.queryByText(/switches it on/)).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     await screen.findByText(/Taken over, storage locations included/);
     expect(await serverSetting.getValue()).toEqual({ server: same });
@@ -192,6 +220,16 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     expect((await serverSetting.getValue()).server?.enabled).toBe(false);
   });
 
+  it('nothing is set up when the browser answers granted but does not hold the addresses', async () => {
+    request.mockImplementation(() => Promise.resolve(true));
+    render(SettingsIn);
+    await unlockCode(davAndServer);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/access/i, { selector: '.message' });
+    expect(await serverSetting.getValue()).toEqual({});
+    expect((await syncSetting.getValue()).url).not.toBe('https://dav.example/');
+  });
+
   it('nothing is set up when the browser refuses access to the addresses', async () => {
     request.mockImplementation(() => Promise.resolve(false));
     render(SettingsIn);
@@ -206,12 +244,21 @@ describe('settings that need access: the page text search', () => {
   let request: ReturnType<typeof vi.fn>;
   /** What the browser holds from before, as `permissions.contains` answers. */
   let held: (access: { origins?: string[] }) => boolean;
+  /** What granted requests asked for: the browser holds it from then on. */
+  let given: string[];
   beforeEach(() => {
-    request = vi.fn(() => Promise.resolve(true));
+    given = [];
+    request = vi.fn((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []));
+      return Promise.resolve(true);
+    });
     held = () => false;
     Object.assign(fakeBrowser.permissions, {
       request,
-      contains: (access: { origins?: string[] }) => Promise.resolve(held(access)),
+      contains: (access: { origins?: string[] }) =>
+        Promise.resolve(
+          held(access) || (access.origins ?? []).every((origin) => given.includes(origin)),
+        ),
     });
     vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockResolvedValue(undefined);
   });
@@ -242,6 +289,37 @@ describe('settings that need access: the page text search', () => {
     await screen.findByText(
       /Taken over\. Left out, as the browser did not give the access it needs: “Also search the text of pages”/,
     );
+    expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
+      motion: 'off',
+    });
+  });
+
+  it('answered as granted, but all pages not held: it stays off and is named', async () => {
+    // As Firefox was seen to do: the prompt left all pages out, the answer was "granted".
+    given = [];
+    request.mockImplementation(() => Promise.resolve(true));
+    render(SettingsIn);
+    await choose({ searchPageText: true, motion: 'off' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Take over' }));
+    await screen.findByText(
+      /Taken over\. Left out, as the browser did not give the access it needs: “Also search the text of pages”/,
+    );
+    expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
+      motion: 'off',
+    });
+  });
+
+  it('with an access, answered as granted, all pages not held: set up, the search left out', async () => {
+    // Only the addresses are given, though the answer is "granted" for all.
+    request.mockImplementation((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []).filter((origin) => origin !== '<all_urls>'));
+      return Promise.resolve(true);
+    });
+    render(SettingsIn);
+    await unlockCode(davAndServer, { searchPageText: true, motion: 'off' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included.*Left out/);
+    expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
     expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
       motion: 'off',
     });
@@ -296,7 +374,10 @@ describe('settings that need access: the page text search', () => {
     // The notice before is gone: the next click does not ask for it.
     expect(screen.queryByText(/the browser asks for the access needed by/)).toBeNull();
 
-    request.mockImplementation(() => Promise.resolve(true));
+    request.mockImplementation((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []));
+      return Promise.resolve(true);
+    });
     await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     await screen.findByText(/Taken over, storage locations included.*Left out/);
     expect(request.mock.calls[1]![0]).toEqual({
@@ -319,5 +400,51 @@ describe('settings that need access: the page text search', () => {
     expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
       motion: 'off',
     });
+  });
+
+  it('on here already, its access not held: asked for in the same click as the addresses', async () => {
+    await fakeBrowser.storage.local.set({ searchPageText: true });
+    render(SettingsIn);
+    await unlockCode(davAndServer, { searchPageText: true });
+    await screen.findByText(
+      /When taking over, the browser asks for the access needed by “Also search the text of pages”/,
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]![0]).toEqual({
+      origins: ['https://dav.example/*', 'https://tabbat.example/*', '<all_urls>'],
+      permissions: ['scripting'],
+    });
+    expect(await fakeBrowser.storage.local.get('searchPageText')).toEqual({
+      searchPageText: true,
+    });
+  });
+
+  it('on here already, its access not held, refused: it stays on', async () => {
+    request.mockImplementation(() => Promise.resolve(false));
+    await fakeBrowser.storage.local.set({ searchPageText: true });
+    render(SettingsIn);
+    await choose({ searchPageText: true, motion: 'off' });
+    await screen.findByText(/the browser asks for the access needed by/);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText('Taken over.');
+    expect(request.mock.calls[0]![0]).toEqual(pageAccess);
+    expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
+      searchPageText: true,
+      motion: 'off',
+    });
+  });
+
+  it('on here already with its access: nothing asked, nothing said about it', async () => {
+    held = (access) => Boolean(access.origins?.includes('<all_urls>'));
+    await fakeBrowser.storage.local.set({ searchPageText: true });
+    render(SettingsIn);
+    await choose({ searchPageText: true });
+    await screen.findByText('The settings are the same as here.');
+    expect(screen.queryByText(/the browser asks for the access needed by/)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findAllByText('The settings are the same as here.');
+    expect(request).not.toHaveBeenCalled();
   });
 });

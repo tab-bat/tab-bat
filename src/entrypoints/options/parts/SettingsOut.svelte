@@ -19,11 +19,16 @@
   let passwordAgain = $state('');
   let outMessage = $state<{ text: string; error?: boolean } | undefined>();
   let hasSync = $state(false);
-  // A storage location set up: WebDAV, a folder or the Tab-Bat server.
-  void Promise.all([syncSetting.getValue(), serverSetting.getValue()]).then(
-    ([sync, server]) =>
-      (hasSync = connectedTargets(sync).length > 0 || serverAccessOfConfig(server) !== undefined),
-  );
+  // A storage location set up: WebDAV, a folder or the Tab-Bat server; also one set up
+  // since (taking settings over, another page).
+  const readHasSync = () =>
+    void Promise.all([syncSetting.getValue(), serverSetting.getValue()]).then(
+      ([sync, server]) =>
+        (hasSync = connectedTargets(sync).length > 0 || serverAccessOfConfig(server) !== undefined),
+    );
+  readHasSync();
+  syncSetting.watch(readHasSync);
+  serverSetting.watch(readHasSync);
 
   async function currentFile(): Promise<SettingsFile | undefined> {
     outMessage = undefined;

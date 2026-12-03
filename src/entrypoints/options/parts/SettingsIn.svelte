@@ -4,6 +4,7 @@
   import { explainError } from '@/lib/errors';
   import {
     accessNeeded,
+    accessToAsk,
     fromSetupCode,
     isSetupCode,
     openAccess,
@@ -66,16 +67,40 @@
    * asks only for the storage locations and leaves those settings as they are.
    */
   let withoutAccessSettings = $state(false);
-  /** The changes the browser is asked for access for when taking over. */
-  const asking = $derived(withoutAccessSettings ? [] : accessNeeded(changes));
+  /**
+   * Of the settings the file brings that need access with their value, those whose access
+   * the browser holds now: looked at when the preview is made, as the click on "Take over"
+   * must ask before it awaits anything.
+   */
+  let heldHere = $state<ReadonlySet<string>>(new Set());
+  /**
+   * The settings the browser is asked for access for when taking over: the changes, and a
+   * value already in effect here whose access is not held (it would stay on without it).
+   */
+  const asking = $derived(
+    withoutAccessSettings || !incoming ? [] : accessToAsk(incoming.settings, changes, heldHere),
+  );
+
+  /** Whether the browser holds this access (an error counts as not). */
+  const holds = (request: AccessRequest) =>
+    holdsQuietly((access) => browser.permissions.contains(access), request);
+
+  /** The keys of the settings `file` brings whose access the browser holds. */
+  const heldOf = (file: SettingsFile) =>
+    keysWithAccess(
+      accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to }))),
+      holds,
+    );
 
   async function preview(file: SettingsFile) {
     const read = ++reads;
     // Against what is in effect here: a default that is not stored is still in effect. The
     // file is offered only once that is known: before, there is nothing to compare with.
     const found = settingsChanges(await effectivePortableSettings(), file.settings);
+    const held = await heldOf(file);
     if (read !== reads) return;
     changes = found;
+    heldHere = held;
     incoming = file;
     opened = undefined;
     withoutAccessSettings = false;
@@ -119,6 +144,8 @@
   let replacing = $state<{ where: string | undefined } | undefined>();
   /** The address of the Tab-Bat server set up here that the one of the access replaces. */
   let replacingServer = $state<string | undefined>();
+  /** The address of the same Tab-Bat server, switched off here, that taking over switches on. */
+  let switchingOnServer = $state<string | undefined>();
 
   /** The storage locations an opened access names, for the preview (never the token). */
   function placesOf(access: SyncAccess): string {
@@ -136,7 +163,11 @@
   async function unlock() {
     if (!incoming) return;
     try {
-      opened = await openAccess(incoming, inPassword);
+      const file = incoming;
+      opened = await openAccess(file, inPassword);
+      // Looked at again: access may have been given or taken back since the preview.
+      const held = await heldOf(file);
+      if (incoming === file) heldHere = held;
       const own = await syncSetting.getValue();
       const targets = connectedTargets(own);
       const where =
@@ -148,6 +179,7 @@
       replacing = where !== undefined || (await loadSyncKey()) ? { where } : undefined;
       const server = serverTakeover(await serverSetting.getValue(), opened.server);
       replacingServer = server.kind === 'replace' ? server.from : undefined;
+      switchingOnServer = server.kind === 'switch-on' ? server.server.url : undefined;
       inMessage = undefined;
     } catch (error) {
       inMessage = { text: reason(error), error: true };
@@ -205,10 +237,6 @@
     );
   }
 
-  /** Whether the browser holds this access (an error counts as not). */
-  const holds = (request: AccessRequest) =>
-    holdsQuietly((access) => browser.permissions.contains(access), request);
-
   /**
    * `sending`: the access the addresses need (unreadable: an address that is none);
    * `asked`: the settings whose access was asked for with it.
@@ -225,20 +253,25 @@
     try {
       if (file.access && !opened) throw new Error(t.options.transferUnlockFirst);
       const access = $state.snapshot(opened);
-      const granted = await permission;
-      // Refused: the addresses may still be granted from before (what was refused may have
-      // been only the access for a setting). Without them nothing is taken over, as before.
-      if (sending === 'unreadable' || (sending && !granted && !(await holds(sending)))) {
+      // The browser's answer first; what it holds is looked up after.
+      await permission;
+      // The addresses are looked up whatever the answer: refused, they may still be granted
+      // from before (what was refused may have been only the access for a setting); granted
+      // is not proof (Firefox was seen to leave part of a joint request out). Without them
+      // nothing is taken over, as before.
+      if (sending === 'unreadable' || (sending && !(await holds(sending)))) {
         if (sending !== 'unreadable' && asked.length > 0) {
           withoutAccessSettings = true;
           throw new Error(t.options.transferAccessRefused(asked.map(accessSettingName)));
         }
         throw new Error(isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess);
       }
-      // A setting that needs access is taken over only with it: asked for in the click, or
-      // granted before. Without, it stays as it is here; everything else is taken over.
+      // A setting that needs access is taken over only with it, looked up in the browser
+      // (asked for in the click or granted before; a request answered as granted is not
+      // proof). Without, it stays as it is here (one already on stays on, and its
+      // section says the access is missing); everything else is taken over.
       const needing = accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to })));
-      const allowed = await keysWithAccess(needing, granted, asked, holds);
+      const allowed = await keysWithAccess(needing, holds);
       // Only what changes, against the values as they are now (the preview may be older than
       // a change made since); the rest stays as it is, and defaults stay defaults.
       const all = settingsChanges(await effectivePortableSettings(), file.settings);
@@ -269,8 +302,8 @@
         });
         // As connecting it in its section: address, token and the switch. Decided on the
         // server set up here now (the preview may be older); the same one stays as it is,
-        // another one was named in the preview. An access without a server leaves this
-        // device's own as it is.
+        // switched on when the access has it on (never switched off), another one was named
+        // in the preview. An access without a server leaves this device's own as it is.
         const server = serverTakeover(await serverSetting.getValue(), access.server);
         if (server.kind !== 'none') {
           await serverSetting.setValue({ server: server.server });
@@ -331,9 +364,9 @@
     {:else}
       <p>{t.options.transferChanges(changes.length)}</p>
       <SettingsChanges {changes} />
-      {#if asking.length > 0}
-        <p>{t.options.transferAsksAccess(asking.map(({ key }) => accessSettingName(key)))}</p>
-      {/if}
+    {/if}
+    {#if asking.length > 0}
+      <p>{t.options.transferAsksAccess(asking.map(({ key }) => accessSettingName(key)))}</p>
     {/if}
     {#if incoming.access && !opened}
       <p>{t.options.transferHasAccess}</p>
@@ -358,6 +391,9 @@
       {/if}
       {#if replacingServer}
         <p><strong>{t.options.transferReplacesServer(replacingServer)}</strong></p>
+      {/if}
+      {#if switchingOnServer}
+        <p>{t.options.transferSwitchesOnServer(switchingOnServer)}</p>
       {/if}
     {/if}
     <div class="buttons">
