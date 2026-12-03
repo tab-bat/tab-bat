@@ -46,7 +46,7 @@ export default defineMessages({
         },
         {
           title: 'The key right when connecting',
-          text: 'Connecting a storage location your other devices already use asks for its key right there, and says where to find it: “Show key” in the settings of a device that has it.',
+          text: 'Connecting a storage location your other devices already use asks for its key (or passphrase) right there, and says where to find it: “Show key” in the settings of a device that has it.',
           help: 'lists',
         },
         {
@@ -58,6 +58,16 @@ export default defineMessages({
           title: 'Forget a storage location',
           text: '“Forget this storage location …” in its section makes this device forget it; nothing in it is deleted, and your lists here stay.',
           help: 'lists',
+        },
+        {
+          title: 'Setup codes with the Tab-Bat server',
+          text: 'A settings file or setup code with the access to the storage locations now brings the Tab-Bat server along too. Taking settings over asks in the same click for the access they need, such as for “Also search the text of pages”.',
+          help: 'lists',
+        },
+        {
+          title: 'What is stored where',
+          text: 'The help’s part “Safety net” says what stays in this browser, what goes to a storage location, and which permissions Tab-Bat holds or asks for.',
+          help: 'safety',
         },
         {
           title: 'Follow the active tab with Shift+click',
@@ -83,6 +93,11 @@ export default defineMessages({
           text: 'A box in a tab’s row marks a tab that is in a Firefox container, open or saved.',
           help: 'controls',
           only: 'firefox',
+        },
+        {
+          title: 'What is new, at any time',
+          text: 'The settings page “What is new” lists the news of every version, as does “Show what is new” in the help.',
+          help: 'controls',
         },
       ),
     },
@@ -121,7 +136,7 @@ export default defineMessages({
         },
         {
           title: 'Der Schlüssel gleich beim Verbinden',
-          text: 'Verbindest du einen Speicherort, den deine anderen Geräte schon nutzen, fragt Tab-Bat gleich dort nach seinem Schlüssel und sagt, wo er steht: „Schlüssel zeigen“ in den Einstellungen eines Geräts, das ihn hat.',
+          text: 'Verbindest du einen Speicherort, den deine anderen Geräte schon nutzen, fragt Tab-Bat gleich dort nach seinem Schlüssel (oder seiner Passphrase) und sagt, wo er steht: „Schlüssel zeigen“ in den Einstellungen eines Geräts, das ihn hat.',
           help: 'lists',
         },
         {
@@ -133,6 +148,16 @@ export default defineMessages({
           title: 'Einen Speicherort vergessen',
           text: '„Diesen Speicherort vergessen …“ in seinem Abschnitt lässt dieses Gerät ihn vergessen; darin wird nichts gelöscht, und deine Listen hier bleiben.',
           help: 'lists',
+        },
+        {
+          title: 'Einrichtungscodes mit dem Tab-Bat-Server',
+          text: 'Eine Einstellungsdatei oder ein Einrichtungscode mit dem Zugang zu den Speicherorten nimmt jetzt auch den Tab-Bat-Server mit. Beim Übernehmen von Einstellungen fragt Tab-Bat im selben Klick nach dem Zugriff, den sie brauchen, etwa für „Auch im Text der Seiten suchen“.',
+          help: 'lists',
+        },
+        {
+          title: 'Was wo gespeichert wird',
+          text: 'Der Teil „Sicherheitsnetz“ der Hilfe sagt, was in diesem Browser bleibt, was zu einem Speicherort geht und welche Berechtigungen Tab-Bat immer hat oder erfragt.',
+          help: 'safety',
         },
         {
           title: 'Dem aktiven Tab folgen mit Umschalt+Klick',
@@ -158,6 +183,11 @@ export default defineMessages({
           text: 'Ein Kästchen in der Zeile eines Tabs zeigt, dass er in einer Tab-Umgebung von Firefox ist, offen oder gespeichert.',
           help: 'controls',
           only: 'firefox',
+        },
+        {
+          title: 'Neuigkeiten jederzeit',
+          text: 'Die Seite „Neuigkeiten“ in den Einstellungen listet die Neuigkeiten jeder Version, ebenso „Zeigen, was neu ist“ in der Hilfe.',
+          help: 'controls',
         },
       ),
     },
