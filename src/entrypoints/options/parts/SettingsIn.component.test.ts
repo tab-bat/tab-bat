@@ -123,10 +123,19 @@ describe('taking settings over from a file', () => {
 
 describe('taking the Tab-Bat server over from a setup code', () => {
   let request: ReturnType<typeof vi.fn>;
+  /** The origins granted requests asked for: held from then on; nothing from before. */
+  let given: string[];
   beforeEach(() => {
-    request = vi.fn(() => Promise.resolve(true));
-    // Nothing granted from before.
-    Object.assign(fakeBrowser.permissions, { request, contains: () => Promise.resolve(false) });
+    given = [];
+    request = vi.fn((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []));
+      return Promise.resolve(true);
+    });
+    Object.assign(fakeBrowser.permissions, {
+      request,
+      contains: (access: { origins?: string[] }) =>
+        Promise.resolve((access.origins ?? []).every((origin) => given.includes(origin))),
+    });
     vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockResolvedValue(undefined);
   });
 
@@ -161,12 +170,31 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
   });
 
-  it('keeps the same server as it is, and one this device has when the code has none', async () => {
-    const same = { ...davAndServer.server!, enabled: false };
-    await serverSetting.setValue({ server: same });
+  it('switches the same server on when it is off here and on in the code, and says so', async () => {
+    await serverSetting.setValue({ server: { ...davAndServer.server!, enabled: false } });
     render(SettingsIn);
     await unlockCode(davAndServer);
+    await screen.findByText(
+      'The Tab-Bat server https://tabbat.example/ is set up here but switched off; taking over switches it on.',
+    );
     expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(request.mock.calls[0]![0]).toMatchObject({
+      origins: ['https://dav.example/*', 'https://tabbat.example/*'],
+    });
+    expect(await serverSetting.getValue()).toEqual({
+      server: { ...davAndServer.server!, enabled: true },
+    });
+  });
+
+  it('keeps the same server on when the code has it off, and one this device has when the code has none', async () => {
+    const same = { ...davAndServer.server!, enabled: true };
+    await serverSetting.setValue({ server: same });
+    render(SettingsIn);
+    await unlockCode({ ...davAndServer, server: { ...davAndServer.server!, enabled: false } });
+    expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
+    expect(screen.queryByText(/switches it on/)).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     await screen.findByText(/Taken over, storage locations included/);
     expect(await serverSetting.getValue()).toEqual({ server: same });
@@ -336,7 +364,10 @@ describe('settings that need access: the page text search', () => {
     // The notice before is gone: the next click does not ask for it.
     expect(screen.queryByText(/the browser asks for the access needed by/)).toBeNull();
 
-    request.mockImplementation(() => Promise.resolve(true));
+    request.mockImplementation((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []));
+      return Promise.resolve(true);
+    });
     await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
     await screen.findByText(/Taken over, storage locations included.*Left out/);
     expect(request.mock.calls[1]![0]).toEqual({

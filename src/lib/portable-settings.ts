@@ -401,12 +401,16 @@ export function serverAccessOfConfig(config: ServerConfig): ServerAccess | undef
 
 /**
  * What taking over the server of an access does on this device: `none` when the access has
- * none or names the same one (address and token) as is set up here, which stays as it is;
- * `set` when none is set up here; `replace` when another one is, whose address the preview
- * names before.
+ * none, or names the same one (address and token) as is set up here and nothing to switch
+ * on; `switch-on` when it is the same one, switched off here and on in the access (the
+ * preview says so); `set` when none is set up here; `replace` when another one is, whose
+ * address the preview names before. As with WebDAV, the access switches a storage location
+ * on; it never switches off the same server here: one switched off in the access stays on
+ * here (switched off where the file was made, it may still be wanted here).
  */
 export type ServerTakeover =
   | { kind: 'none' }
+  | { kind: 'switch-on'; server: ServerAccess }
   | { kind: 'set'; server: ServerAccess }
   | { kind: 'replace'; server: ServerAccess; from: string };
 
@@ -417,7 +421,11 @@ export function serverTakeover(
   if (!incoming) return { kind: 'none' };
   const here = own.server;
   if (!here) return { kind: 'set', server: incoming };
-  if (here.url === incoming.url && here.token === incoming.token) return { kind: 'none' };
+  if (here.url === incoming.url && here.token === incoming.token) {
+    return here.enabled === false && incoming.enabled !== false
+      ? { kind: 'switch-on', server: { ...here, enabled: true } }
+      : { kind: 'none' };
+  }
   return { kind: 'replace', server: incoming, from: here.url };
 }
 

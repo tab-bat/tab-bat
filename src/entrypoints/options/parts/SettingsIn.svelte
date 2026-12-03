@@ -144,6 +144,8 @@
   let replacing = $state<{ where: string | undefined } | undefined>();
   /** The address of the Tab-Bat server set up here that the one of the access replaces. */
   let replacingServer = $state<string | undefined>();
+  /** The address of the same Tab-Bat server, switched off here, that taking over switches on. */
+  let switchingOnServer = $state<string | undefined>();
 
   /** The storage locations an opened access names, for the preview (never the token). */
   function placesOf(access: SyncAccess): string {
@@ -177,6 +179,7 @@
       replacing = where !== undefined || (await loadSyncKey()) ? { where } : undefined;
       const server = serverTakeover(await serverSetting.getValue(), opened.server);
       replacingServer = server.kind === 'replace' ? server.from : undefined;
+      switchingOnServer = server.kind === 'switch-on' ? server.server.url : undefined;
       inMessage = undefined;
     } catch (error) {
       inMessage = { text: reason(error), error: true };
@@ -296,8 +299,8 @@
         });
         // As connecting it in its section: address, token and the switch. Decided on the
         // server set up here now (the preview may be older); the same one stays as it is,
-        // another one was named in the preview. An access without a server leaves this
-        // device's own as it is.
+        // switched on when the access has it on (never switched off), another one was named
+        // in the preview. An access without a server leaves this device's own as it is.
         const server = serverTakeover(await serverSetting.getValue(), access.server);
         if (server.kind !== 'none') {
           await serverSetting.setValue({ server: server.server });
@@ -385,6 +388,9 @@
       {/if}
       {#if replacingServer}
         <p><strong>{t.options.transferReplacesServer(replacingServer)}</strong></p>
+      {/if}
+      {#if switchingOnServer}
+        <p>{t.options.transferSwitchesOnServer(switchingOnServer)}</p>
       {/if}
     {/if}
     <div class="buttons">
