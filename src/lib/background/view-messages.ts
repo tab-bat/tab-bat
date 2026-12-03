@@ -13,7 +13,7 @@ import { t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { holdsJust } from '../tree/cleanup';
 import { windowOf } from '../tree/rules';
-import { listAt, listOf, topLevelIn } from '../tree/lists';
+import { listAt, listOf } from '../tree/lists';
 import { movesIntoList, neverStored } from '../tree/private-list';
 import {
   isListId,
