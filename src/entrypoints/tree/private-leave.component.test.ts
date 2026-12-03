@@ -194,7 +194,19 @@ describe('undo and redo that take entries out of a private list', () => {
     expect(sent.filter((m) => m.type === 'undo')).toEqual([]);
     await fireEvent.click(undo);
     await fireEvent.click(button('Undo'));
-    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: true }]);
+    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: [VAULT] }]);
+  });
+
+  it('the yes names the lists asked about, also when another step came meanwhile', async () => {
+    const { sent, tell } = await treeView();
+    tell({ type: 'undo-state', label: 'Move', undoLeaves: [VAULT] });
+    await tick();
+    const undo = document.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!;
+    await fireEvent.click(undo);
+    tell({ type: 'undo-state', label: 'Move', undoLeaves: [PRIVATE_LIST] });
+    await tick();
+    await fireEvent.click(button('Undo'));
+    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: [VAULT] }]);
   });
 
   it('with "do not ask again": sent with leave, without the question', async () => {
@@ -208,7 +220,7 @@ describe('undo and redo that take entries out of a private list', () => {
       expect(sent.filter((m) => m.type === 'undo')).not.toEqual([]);
     });
     expect(dialogTitle()).toBeUndefined();
-    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: true }]);
+    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: [VAULT] }]);
   });
 
   it('no question when undo leaves no private list; redo asks for its own', async () => {

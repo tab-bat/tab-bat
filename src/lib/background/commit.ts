@@ -67,7 +67,15 @@ export type CrossingPath =
   /** A list deleted or unloaded here: its open windows go to another list. */
   | 'list-leaves'
   /** Undo or redo of a step that crossed with leave itself. */
-  | 'undo-of-crossing';
+  | 'undo-of-crossing'
+  /**
+   * Undo or redo that takes entries out of a list private since the step, after the user's
+   * yes to the private lists it leaves (`leavesOf`).
+   */
+  | 'confirmed-undo';
+
+/** The lists kept private as one value to compare. */
+const privateKey = (kept: ReadonlySet<ListId>): string => [...kept].sort().join(' ');
 
 export type Task = () => Promise<Undoable | void> | Undoable | void;
 
@@ -207,6 +215,8 @@ export class Commit {
   private undoBehind = false;
   /** The lists kept private when the steps went into the session's memory last. */
   private undoPrivateSeen = '';
+  /** The lists kept private when the views were told about undo and redo last. */
+  private undoStatePrivateSeen: string | undefined;
   /** Waiting for the next successful save (`whenSaved`). */
   private savedWaiters: (() => Promise<void> | void)[] = [];
   /** What runs after backups (the download folder), one after another, outside the queue. */
@@ -520,10 +530,11 @@ export class Commit {
    * from memory, and the session's memory is only for after a restart.
    */
   private async keepUndoInSession(): Promise<void> {
+    const kept = this.keptPrivateNow();
+    const seen = privateKey(kept);
+    this.tellUndoIfPrivateChanged(seen);
     const keep = this.deps.keepUndo;
     if (!keep) return;
-    const kept = this.keptPrivateNow();
-    const seen = [...kept].sort().join(' ');
     if (!this.undoBehind && seen === this.undoPrivateSeen) return;
     const stored = undoForSession(this.undoSteps, this.redoSteps, (id) => kept.has(id));
     this.undoBehind = false;
@@ -534,6 +545,17 @@ export class Commit {
       this.deps.log('undo-session-error', { message: errorForLog(error) });
       this.undoBehind = true;
     }
+  }
+
+  /**
+   * The lists kept private changed since the views were told what undo and redo leave: a
+   * step may leave a list made private since, and the view asks on what it was told (so
+   * that the first undo asks instead of doing nothing).
+   */
+  private tellUndoIfPrivateChanged(seen: string): void {
+    if (this.undoStatePrivateSeen === undefined || seen === this.undoStatePrivateSeen) return;
+    if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;
+    this.tell(this.undoState());
   }
 
   /**
@@ -778,6 +800,7 @@ export class Commit {
 
   /** What `undo` would take back next and `redo` would do again. */
   undoState(): ToViewMessage {
+    this.undoStatePrivateSeen = privateKey(this.keptPrivateNow());
     const undoLeaves = this.leavesOf('undo');
     const redoLeaves = this.leavesOf('redo');
     return {

@@ -581,8 +581,11 @@ export class TreeClient {
    */
   takeBack(kind: 'undo' | 'redo'): void {
     if (!(kind === 'undo' ? this.undoLabel : this.redoLabel)) return;
-    this.leaveOrNot(kind === 'undo' ? this.undoLeaves : this.redoLeaves, kind, (leave) =>
-      this.send({ type: kind, ...(leave ? { leave } : {}) }),
+    // The yes counts for the lists the question named: the background goes on only if the
+    // step leaves no other (another step may be the latest by the time it gets there).
+    const left = kind === 'undo' ? this.undoLeaves : this.redoLeaves;
+    this.leaveOrNot(left, kind, (leave) =>
+      this.send({ type: kind, ...(leave ? { leave: [...left] } : {}) }),
     );
   }
   /** The browser window used last (not the tree window), from its active tab. */
