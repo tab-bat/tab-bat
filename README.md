@@ -12,7 +12,7 @@ Without a storage location everything stays in the browser; with one, your lists
 
 The interface is available in English and German and follows the browser's language.
 
-Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-bat/ndoedkiidiahnjfdgijfabcjeccimnmk) (Chrome 116 or newer); the Firefox version (Firefox 140 or newer) is in review at Firefox Add-ons. See [Official versions](#official-versions).
+Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-bat/ndoedkiidiahnjfdgijfabcjeccimnmk) (Chrome 116 or newer) and from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tab-bat/) (Firefox 140 or newer). See [Official versions](#official-versions).
 
 - [What Tab-Bat can do](docs/FEATURES.md)
 - [Contributing](CONTRIBUTING.md), [decisions](docs/decisions/README.md), [pitfalls](docs/PITFALLS.md), [releasing](docs/RELEASING.md)
@@ -101,6 +101,8 @@ Firefox keeps the ID `tab-bat@tab-bat` in every build, so there is nothing to mo
 
 ## Use in Firefox
 
+For everyday use, install Tab-Bat from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tab-bat/). To try a build of your own:
+
 ```bash
 npm run build:firefox
 ```
@@ -185,7 +187,7 @@ Tab-Bat is made by its maintainer together with Claude, an AI model by Anthropic
 ## Official versions
 
 - Chrome: [Tab-Bat in the Chrome Web Store](https://chromewebstore.google.com/detail/tab-bat/ndoedkiidiahnjfdgijfabcjeccimnmk)
-- Firefox: in review at Firefox Add-ons; the link follows here once the listing is public.
+- Firefox: [Tab-Bat at Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tab-bat/)
 
 Only these listings and the [releases of this repository](https://github.com/tab-bat/tab-bat/releases) are Tab-Bat.
 
