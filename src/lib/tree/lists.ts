@@ -135,6 +135,42 @@ export function topLevelIn(nodes: Nodes, listId: ListId): NodeId[] {
   );
 }
 
+/** Whether an entry is a window in the archive. */
+const archived = (node: TreeNode | undefined) =>
+  node?.type === 'window' && node.archivedAt !== undefined;
+
+/**
+ * What "Move all windows to ›" and "Copy all windows to ›" take: the list's entries on the
+ * top level outside the archive (saved and open windows, section headings, notes), in their
+ * order, as a selection of them all dragged onto a list's head. The archive stays with its
+ * list: its size there decides how long the windows are kept, and another list's smaller
+ * archive would delete the oldest at the next window that closes.
+ */
+export function wholeList(nodes: Nodes, listId: ListId): NodeId[] {
+  return topLevelIn(nodes, listId).filter((id) => !archived(nodes.get(id)));
+}
+
+/**
+ * The lists that entries can be moved or copied into from a menu, as onto a list's head: the
+ * active lists (`active`, without the read-only ones and the private windows) other than the
+ * one all of them are in. Only entries on the top level go to another list, and not from
+ * the archive; for anything else there is none.
+ */
+export function listTargets(
+  nodes: Nodes,
+  ids: readonly NodeId[],
+  active: readonly ListInfo[],
+): ListInfo[] {
+  if (ids.length === 0) return [];
+  const top = ids.map((id) => nodes.get(id));
+  if (top.some((node) => node?.parentId !== ROOT_ID || archived(node))) return [];
+  const from = new Set(top.map((node) => node?.listId ?? MAIN_LIST));
+  const [only] = from;
+  return active.filter(
+    (list) => list.id !== PRIVATE_LIST && !(from.size === 1 && list.id === only),
+  );
+}
+
 /**
  * Makes the list of every entry explicit: entries on the top level get their list (the
  * first one if they had none), entries below drop theirs. Gives the number changed. Run on

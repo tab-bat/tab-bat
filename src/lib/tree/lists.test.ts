@@ -3,6 +3,7 @@ import {
   editLists,
   groupLists,
   listOf,
+  listTargets,
   parkList,
   segmentOf,
   settleLists,
@@ -12,11 +13,12 @@ import {
   unfinishedDeletions,
   validArchiveSize,
   unparkList,
+  wholeList,
 } from './lists';
 import { Tree } from './tree';
-import { MAIN_LIST, ROOT_ID, type ListId } from './types';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId } from './types';
 import { hiddenBySections, newWindowIndex, sectionMembers } from './sections';
-import { listId } from './test-tree';
+import { listId, TestTree } from './test-tree';
 
 function sample(): Tree {
   const tree = Tree.empty();
@@ -257,5 +259,59 @@ describe('editLists', () => {
     // Only a private list opens privately.
     const opened = editLists(lists, { kind: 'open-privately', listId: listId('a'), on: true }, 9);
     expect(opened[0]!.openPrivately).toBeUndefined();
+  });
+});
+
+describe('all windows of a list', () => {
+  const WORK = listId('work');
+  const HOME = listId('home');
+  /** Main: a section with an open and a saved window, a note, and an archived window. */
+  function lists() {
+    const tree = new TestTree();
+    tree.separator('s', ROOT_ID, { text: 'Section' });
+    tree.window('open', { chromeWindowId: 1 });
+    tree.tab('t1', 'open', { chromeTabId: 1 });
+    tree.window('old', { archivedAt: 5 });
+    tree.window('saved');
+    tree.tab('t2', 'saved');
+    tree.note('n', ROOT_ID);
+    tree.window('w', { listId: WORK });
+    return tree;
+  }
+  const active = [
+    { id: MAIN_LIST, name: 'Main' },
+    { id: WORK, name: 'Work' },
+    { id: HOME, name: 'Home' },
+  ];
+
+  it('takes the entries on the top level outside the archive, in their order', () => {
+    const { nodes } = lists();
+    expect(wholeList(nodes, MAIN_LIST)).toEqual(['s', 'open', 'saved', 'n']);
+    expect(wholeList(nodes, WORK)).toEqual(['w']);
+    expect(wholeList(nodes, HOME)).toEqual([]);
+  });
+
+  it('offers the other active lists, never the one the entries are in', () => {
+    const { nodes } = lists();
+    const names = (ids: string[]) => listTargets(nodes, ids, active).map((list) => list.name);
+    expect(names(['open', 'saved'])).toEqual(['Work', 'Home']);
+    expect(names(['w'])).toEqual(['Main', 'Home']);
+    // From two lists: each list can take those of the other.
+    expect(names(['open', 'w'])).toEqual(['Main', 'Work', 'Home']);
+  });
+
+  it('offers nothing for a tab, the archive, an entry not there or nothing at all', () => {
+    const { nodes } = lists();
+    expect(listTargets(nodes, ['t1'], active)).toEqual([]);
+    expect(listTargets(nodes, ['open', 't2'], active)).toEqual([]);
+    expect(listTargets(nodes, ['old'], active)).toEqual([]);
+    expect(listTargets(nodes, ['gone'], active)).toEqual([]);
+    expect(listTargets(nodes, [], active)).toEqual([]);
+  });
+
+  it('never offers the private windows as a list to go to', () => {
+    const { nodes } = lists();
+    const withPrivate = [...active, { id: PRIVATE_LIST, name: '' }];
+    expect(listTargets(nodes, ['open'], withPrivate).map((list) => list.id)).toEqual([WORK, HOME]);
   });
 });

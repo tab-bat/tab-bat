@@ -60,6 +60,11 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'All windows of a list into another',
+          text: 'Right-click a list’s head: “Move all windows to ›” or “Copy all windows to ›”. The “Move ›” of a window lists the other lists too.',
+          help: 'lists',
+        },
+        {
           title: 'Tabs in containers marked',
           text: 'A box in a tab’s row marks a tab that is in a Firefox container, open or saved.',
           help: 'controls',
@@ -114,6 +119,11 @@ export default defineMessages({
           title: 'Dem aktiven Tab folgen mit Umschalt+Klick',
           text: 'Umschalt+Klick auf „Aktiven Tab zeigen“ schaltet das Folgen ein oder aus.',
           help: 'controls',
+        },
+        {
+          title: 'Alle Fenster einer Liste in eine andere',
+          text: 'Rechtsklick auf den Kopf einer Liste: „Alle Fenster verschieben nach ›“ oder „Alle Fenster kopieren nach ›“. „Verschieben ›“ eines Fensters zeigt jetzt auch die anderen Listen.',
+          help: 'lists',
         },
         {
           title: 'Tabs in Tab-Umgebungen markiert',
