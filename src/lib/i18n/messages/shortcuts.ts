@@ -25,7 +25,8 @@ export default defineMessages({
     open: 'Open or bring to the front',
     toggleSelection: 'Toggle selection',
     extendSelection: 'Extend selection',
-    selectAll: 'Select the whole window (again: its list, all lists, then everything)',
+    selectAll:
+      'Select the whole window (again: its list, the lists that are not private, then the private lists and windows too, then everything)',
     closeOrDelete: 'Close (open) or delete (saved)',
     deleteWithChildren: 'Delete with child tabs, open ones too',
     rename: 'Rename window or section, edit a note or the note on a tab',
@@ -108,7 +109,8 @@ export default defineMessages({
     open: 'Öffnen bzw. nach vorn holen',
     toggleSelection: 'Auswahl umschalten',
     extendSelection: 'Auswahl erweitern',
-    selectAll: 'Ganzes Fenster auswählen (noch einmal: seine Liste, alle Listen, dann alles)',
+    selectAll:
+      'Ganzes Fenster auswählen (noch einmal: seine Liste, die nicht privaten Listen, dann auch die privaten Listen und Fenster, dann alles)',
     closeOrDelete: 'Schließen (offen) bzw. löschen (gespeichert)',
     deleteWithChildren: 'Mit Unter-Tabs löschen, auch offene',
     rename: 'Fenster oder Abschnitt umbenennen, Notiz oder Notiz am Tab bearbeiten',

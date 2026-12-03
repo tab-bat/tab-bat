@@ -143,7 +143,7 @@ test(
         (buttons, label) => buttons.find((b) => b.textContent.trim() === label).click(),
         text,
       );
-    await press('#dev-big-tree', 'Fill a test list: 50 windows, 500 tabs');
+    await press('#dev-big-tree', 'Fill a test list: 50 windows, 500 tabs …');
     await page.waitForSelector('dialog[open]');
     await press('dialog[open]', 'Fill');
     assert.ok(
@@ -169,7 +169,7 @@ test(
       ['Test: many tabs', '50', '500', '550'],
     );
 
-    await press('#dev-big-tree', 'Remove the test list');
+    await press('#dev-big-tree', 'Remove the test list …');
     await page.waitForSelector('dialog[open]');
     await press('dialog[open]', 'Remove');
     assert.ok(
@@ -214,7 +214,7 @@ test(
     const fills = await page.$$eval('#dev-big-tree button', (buttons) =>
       buttons.map((b) => b.textContent.trim()),
     );
-    assert.ok(fills.includes('Fill a test list: 1,000 windows, 20,000 tabs'), fills.join(' | '));
+    assert.ok(fills.includes('Fill a test list: 1,000 windows, 20,000 tabs …'), fills.join(' | '));
 
     // Hidden: the samples go with the menu.
     await page.$$eval('.hide button', (buttons) => buttons[0].click());

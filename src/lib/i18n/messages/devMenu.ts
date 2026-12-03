@@ -119,7 +119,7 @@ export default defineMessages({
     bigIntro:
       'Fills a new list with many saved windows and tabs (addresses of example.com), to try the tree with them. It syncs to your storage locations like any list: remove it when you are done.',
     bigFill: (windows: number, tabs: number) =>
-      `Fill a test list: ${windows.toLocaleString('en-US')} windows, ${(windows * tabs).toLocaleString('en-US')} tabs`,
+      `Fill a test list: ${windows.toLocaleString('en-US')} windows, ${(windows * tabs).toLocaleString('en-US')} tabs …`,
     bigFillTitle: 'Fill a test list?',
     bigFillText:
       'A new list with saved windows and tabs comes into the tree, and goes to your storage locations and other devices like any list.',
@@ -128,7 +128,7 @@ export default defineMessages({
     bigTreeThere: 'There is a test list already: remove it first.',
     bigTreeFailed: 'The test list could not be filled.',
     bigFilled: 'The test list is in the tree.',
-    bigRemove: 'Remove the test list',
+    bigRemove: 'Remove the test list …',
     bigRemoveTitle: 'Remove the test list?',
     bigRemoveText:
       'It is deleted like any list, after a backup, also on your other devices. Nothing else changes.',
@@ -140,7 +140,7 @@ export default defineMessages({
   de: {
     page: 'Entwickler',
     intro:
-      'Werkzeuge zum Testen von Tab-Bat: Sie lösen aus, was sonst ein echtes Update, einen fehlschlagenden Speicherort oder Tage des Wartens braucht. Auf diesem Gerät zu sehen, bis du es hier ausblendest.',
+      'Werkzeuge zum Testen von Tab-Bat: Damit löst du aus, was sonst ein echtes Update, einen fehlschlagenden Speicherort oder Tage des Wartens braucht. Auf diesem Gerät zu sehen, bis du es hier ausblendest.',
     clicksLeft: (n: number) =>
       n === 1
         ? 'Noch ein Klick bis zum Entwicklermenü.'
@@ -241,15 +241,15 @@ export default defineMessages({
     size: 'Größe',
     logEntries: (n: number) =>
       n === 1
-        ? 'Das Diagnoseprotokoll enthält 1 Eintrag.'
-        : `Das Diagnoseprotokoll enthält ${n} Einträge.`,
-    saveLog: 'Diagnoseprotokoll speichern',
+        ? 'Das Diagnose-Protokoll enthält 1 Eintrag.'
+        : `Das Diagnose-Protokoll enthält ${n} Einträge.`,
+    saveLog: 'Diagnose-Protokoll speichern',
 
     bigHeading: 'Große Bäume',
     bigIntro:
       'Füllt eine neue Liste mit vielen gespeicherten Fenstern und Tabs (Adressen von example.com), um den Baum damit auszuprobieren. Sie wird wie jede Liste mit deinen Speicherorten abgeglichen: Entferne sie, wenn du fertig bist.',
     bigFill: (windows: number, tabs: number) =>
-      `Testliste füllen: ${windows.toLocaleString('de-DE')} Fenster, ${(windows * tabs).toLocaleString('de-DE')} Tabs`,
+      `Testliste füllen: ${windows.toLocaleString('de-DE')} Fenster, ${(windows * tabs).toLocaleString('de-DE')} Tabs …`,
     bigFillTitle: 'Testliste füllen?',
     bigFillText:
       'Eine neue Liste mit gespeicherten Fenstern und Tabs kommt in den Baum und geht wie jede Liste an deine Speicherorte und anderen Geräte.',
@@ -258,7 +258,7 @@ export default defineMessages({
     bigTreeThere: 'Es gibt schon eine Testliste: Entferne sie zuerst.',
     bigTreeFailed: 'Die Testliste konnte nicht gefüllt werden.',
     bigFilled: 'Die Testliste ist im Baum.',
-    bigRemove: 'Testliste entfernen',
+    bigRemove: 'Testliste entfernen …',
     bigRemoveTitle: 'Testliste entfernen?',
     bigRemoveText:
       'Sie wird wie jede Liste gelöscht, nach einem Backup, auch auf deinen anderen Geräten. Sonst ändert sich nichts.',
