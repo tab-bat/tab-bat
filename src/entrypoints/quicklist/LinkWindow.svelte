@@ -64,8 +64,9 @@
 <svelte:window onpagehide={() => close(true)} />
 
 <div class="window">
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="message" role="status">{waiting && !link && !waiting.added ? t.linkMenu.gone : ''}</p>
   {#if waiting && !link && !waiting.added}
-    <p class="message" role="status">{t.linkMenu.gone}</p>
     <div class="actions">
       <button type="button" class="btn" onclick={() => close(false)}>{t.linkMenu.close}</button>
     </div>
@@ -114,17 +115,20 @@
     font-size: 1rem;
   }
 
+  /* Wraps instead of being cut: where addresses differ is often their end. */
   .link {
     margin: 0.2rem 0 0;
-    overflow: hidden;
     color: var(--text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .message {
     margin: 0;
     padding: 1rem 0.75rem;
+  }
+
+  .message:empty {
+    padding: 0;
   }
 
   .actions {

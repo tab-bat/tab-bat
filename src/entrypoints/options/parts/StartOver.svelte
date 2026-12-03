@@ -30,9 +30,8 @@
     {t.options.deleteAll}
   </button>
 </div>
-{#if clearStatus}
-  <p class="hint status" role="status">{clearStatus}</p>
-{/if}
+<!-- Always there, so that screen readers hear it when it is filled. -->
+<p class="hint status" role="status">{clearStatus ?? ''}</p>
 
 <style>
   .intro {

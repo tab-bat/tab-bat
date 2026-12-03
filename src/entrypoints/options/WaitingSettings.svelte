@@ -168,9 +168,8 @@
         </div>
       {/if}
     {/if}
-    {#if message}
-      <p class="message" class:error={message.error} role="status">{message.text}</p>
-    {/if}
+    <!-- Always there with the section, so that screen readers hear it when it is filled. -->
+    <p class="message" class:error={message?.error} role="status">{message?.text ?? ''}</p>
   </Section>
 {/if}
 

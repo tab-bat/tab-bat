@@ -286,3 +286,8 @@
     grid-column: 1;
   }
 }
+
+/* A status line waiting for its text (always in the page, for screen readers) takes no room. */
+p[role='status']:empty {
+  margin: 0;
+}

@@ -303,7 +303,7 @@ Type `tb`, a space, then the search. The browser suggests matching open and save
 ### Jumping around
 
 - "Show active tab" next to the search shows the active tab of the last used window, expanding whatever hides it.
-- ⋯ → "Follow the active tab", or Shift+click (Shift+Enter, Shift+Space) on "Show active tab": the tree keeps up with every tab switch. The button is highlighted while it follows (and pressed, for screen readers); the same again switches it off.
+- ⋯ → "Follow the active tab", or Shift+click (Shift+Enter, Shift+Space) on "Show active tab": the tree keeps up with every tab switch. The button is highlighted while it follows (accent color and a bar under the icon) and its name says so for screen readers ("Show active tab; the tree follows it"), which also hear each switch; the same again switches it off. It is a plain button, not a toggle: a plain click only shows the active tab.
 - "Previous / next open window" buttons (Alt+Page Up / Page Down) jump through the open windows and show each one's active tab, even far below saved tabs.
 - A, Alt+Home/End and S jump to the active tab, the window row or last tab, and back (see [Keyboard](#keyboard)).
 

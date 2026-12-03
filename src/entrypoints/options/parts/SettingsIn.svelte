@@ -411,9 +411,8 @@
     </div>
   </div>
 {/if}
-{#if inMessage}
-  <p class="message" class:error={inMessage.error}>{inMessage.text}</p>
-{/if}
+<!-- Always there, so that screen readers hear what taking over did when it is filled. -->
+<p class="message" class:error={inMessage?.error} role="status">{inMessage?.text ?? ''}</p>
 
 <style>
   .intro {

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { t } from '@/lib/i18n';
   import type { PortableGroup } from '@/lib/portable-settings';
   import { resetKeysOf, sectionChanges, type ResetChange } from '@/lib/section-reset';
   import { resettableValues, watchResettable } from '@/lib/settings';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { focusIfLost } from '@/lib/ui/focus';
   import { resetSettings } from './reset';
   import { changeLine } from './setting-labels';
 
@@ -19,6 +21,8 @@
   const keys = resetKeysOf([group]);
   let changes = $state<ResetChange[]>([]);
   let done = $state(false);
+  /** The status line, where the focus goes when the button goes with the last change. */
+  let said = $state<HTMLElement>();
 
   const read = () =>
     resettableValues(keys)
@@ -44,7 +48,9 @@
     if (!yes) return;
     await resetSettings(keys);
     done = true;
-    void read();
+    await read();
+    await tick();
+    focusIfLost(said);
   }
 </script>
 
@@ -52,7 +58,9 @@
   <button type="button" class="link" onclick={() => void reset()}>{t.options.resetSection}</button>
 {/if}
 <!-- Always there, so that screen readers hear it when it is filled. -->
-<span class="done" role="status">{done && changes.length === 0 ? t.options.resetDone : ''}</span>
+<span class="done" role="status" tabindex="-1" bind:this={said}>
+  {done && changes.length === 0 ? t.options.resetDone : ''}
+</span>
 
 <style>
   .link {

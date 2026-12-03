@@ -1,7 +1,9 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { explainError } from '@/lib/errors';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import CopyText from '@/lib/ui/CopyText.svelte';
+  import { focusIfLost } from '@/lib/ui/focus';
   import { followStored } from '@/lib/ui/follow-stored';
   import { intlLocale, t } from '@/lib/i18n';
   import {
@@ -672,6 +674,7 @@
       await sendForget([target]);
     } catch (error) {
       message = { text: t.options.forgetFailed(explainError(error)), error: true };
+      await focusSaid(target);
       return;
     } finally {
       busy = false;
@@ -690,6 +693,13 @@
     stored = value;
     loadKeyState();
     message = { text: t.options.forgetPlaceDone(name) };
+    await focusSaid(target);
+  }
+
+  /** After forgetting, the focus goes to what was said: the button it was on is gone. */
+  async function focusSaid(target: SyncTarget) {
+    await tick();
+    focusIfLost(document.getElementById(`${target}-message`) ?? undefined);
   }
 
   /** Each place has a switch of its own; what was entered stays. */
@@ -778,9 +788,7 @@
   <div class="code">
     <p>{newCodeText}</p>
     <code>{newCode}</code>
-    <button class="btn" type="button" onclick={() => void navigator.clipboard.writeText(newCode!)}>
-      {t.options.syncCopy}
-    </button>
+    <CopyText text={newCode ?? ''} label={t.options.syncCopy} />
   </div>
 {/snippet}
 
@@ -790,9 +798,16 @@
   this device made for an empty place.
 -->
 {#snippet placeKey(target: SyncTarget)}
-  {#if message && messagePlace === target}
-    <p class="message" class:error={message.error} id="{target}-message">{message.text}</p>
-  {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p
+    class="message"
+    class:error={messagePlace === target && message?.error}
+    id="{target}-message"
+    role="status"
+    tabindex="-1"
+  >
+    {messagePlace === target ? (message?.text ?? '') : ''}
+  </p>
   {#if joinable?.target === target && askKey}
     <div class="place-key">
       <label class="field">
@@ -1104,9 +1119,9 @@
           {/each}
         </ul>
       {/if}
-      {#if joinMessage}
-        <p class="message" class:error={joinMessage.error}>{joinMessage.text}</p>
-      {/if}
+      <p class="message" class:error={joinMessage?.error} role="status">
+        {joinMessage?.text ?? ''}
+      </p>
 
       {#if settings.encryption !== 'none' && hasKey}
         <div class="buttons">
@@ -1116,9 +1131,9 @@
         </div>
       {/if}
     {/if}
-    {#if message && messagePlace === 'key'}
-      <p class="message" class:error={message.error}>{message.text}</p>
-    {/if}
+    <p class="message" class:error={messagePlace === 'key' && message?.error} role="status">
+      {messagePlace === 'key' ? (message?.text ?? '') : ''}
+    </p>
   </Section>
   {#if active || serverOn}
     <!-- For all places together, the server too; each place shows its own problems. -->

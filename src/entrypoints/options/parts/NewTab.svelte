@@ -4,7 +4,7 @@
   import { CHROME_SHORTCUTS_PAGE, isFirefox } from '@/lib/platform';
   import { newTabBelowSetting } from '@/lib/settings';
   import { COMMANDS } from '@/lib/tree-window';
-  import CopyAddress from '@/lib/ui/CopyAddress.svelte';
+  import CopyText from '@/lib/ui/CopyText.svelte';
   import OptionImage from '../OptionImage.svelte';
   import { boundKeys, readBoundKeys } from './command-keys.svelte';
   import ShortcutsLink from './ShortcutsLink.svelte';
@@ -50,7 +50,7 @@
     </p>
     {#if !newTabOtherKey && !isFirefox}
       <!-- Extensions cannot link to the browser's shortcut page: the address to paste. -->
-      <CopyAddress address={CHROME_SHORTCUTS_PAGE} />
+      <CopyText text={CHROME_SHORTCUTS_PAGE} label={t.options.newTabCopyAddress} />
     {/if}
   {/if}
 </fieldset>

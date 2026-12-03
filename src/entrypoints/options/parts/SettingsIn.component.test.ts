@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { makeSettingsFile, toSetupCode, type SyncAccess } from '@/lib/portable-settings';
 import { serverSetting, syncSetting } from '@/lib/settings';
+import { expectAnnounced, liveRegions } from '@/test/live-region';
 import SettingsIn from './SettingsIn.svelte';
 
 /** How long reading the storage takes; 0 as usual, more for a slow computer. */
@@ -68,8 +69,11 @@ describe('taking settings over from a file', () => {
     render(SettingsIn);
     await choose({ motion: 'off', clickMode: 'single' });
     // As a test browser does: a click on the button as soon as it is there.
-    await fireEvent.click(await screen.findByRole('button', { name: 'Take over' }));
+    const button = await screen.findByRole('button', { name: 'Take over' });
+    const regions = liveRegions();
+    await fireEvent.click(button);
     await screen.findByText('Taken over.', undefined, { timeout: 2000 });
+    await expectAnnounced(regions, 'Taken over.');
     expect(await fakeBrowser.storage.local.get(['motion', 'clickMode'])).toEqual({
       motion: 'off',
       clickMode: 'single',

@@ -897,9 +897,8 @@
       </div>
     </div>
   {/each}
-  {#if message}
-    <p class="message" class:error={message.error}>{message.text}</p>
-  {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="message" class:error={message?.error} role="status">{message?.text ?? ''}</p>
 </Section>
 
 <LeaveDialog

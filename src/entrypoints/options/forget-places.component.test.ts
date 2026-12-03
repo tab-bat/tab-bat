@@ -26,6 +26,7 @@ import {
   saveSyncKey,
 } from '@/lib/sync/keystore';
 import { asking } from '@/lib/ui/ask.svelte';
+import { expectAnnounced, liveRegions } from '@/test/live-region';
 import SyncSettings from './SyncSettings.svelte';
 import ForgetPlaces from './parts/ForgetPlaces.svelte';
 
@@ -341,5 +342,94 @@ describe('"Forget all storage locations …"', () => {
     await answer(false);
     expect(forgetSent()).toEqual([]);
     expect((await syncSetting.getValue()).url).toBe(DAV);
+  });
+});
+
+describe('what forgetting says, and where the focus goes', () => {
+  it('one storage location: said in a live region that was there before; the focus goes to it', async () => {
+    await syncSetting.setValue(WEBDAV);
+    location.hash = '#sync-webdav';
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('sync-webdav')!;
+    const button = await within(section).findByRole('button', {
+      name: 'Forget this storage location …',
+    });
+    const regions = liveRegions();
+    button.focus();
+    await fireEvent.click(button);
+    await answer(true);
+    await expectAnnounced(regions, /WebDAV \(dav.example\) is forgotten on this device/);
+    // The button is gone: the focus is on what was said, not at the start of the page.
+    await waitFor(() => expect(document.activeElement?.id).toBe('webdav-message'));
+  });
+
+  it('the Tab-Bat server: the same', async () => {
+    await serverSetting.setValue({
+      server: { url: SERVER, token: 'server-test-token', enabled: true },
+    });
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('server')!;
+    const button = await within(section).findByRole('button', {
+      name: 'Forget this storage location …',
+    });
+    const regions = liveRegions();
+    button.focus();
+    await fireEvent.click(button);
+    await answer(true);
+    await expectAnnounced(regions, /Tab-Bat server \(tabbat.example\) is forgotten/);
+    await waitFor(() => expect(document.activeElement?.id).toBe('server-message'));
+  });
+
+  it('all of them: said in a live region; the focus leaves the disabled button for it', async () => {
+    await syncSetting.setValue(WEBDAV);
+    render(ForgetPlaces);
+    const button = await screen.findByRole('button', { name: 'Forget all storage locations …' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    const regions = liveRegions();
+    button.focus();
+    await fireEvent.click(button);
+    await answer(true);
+    await expectAnnounced(regions, /All storage locations are forgotten on this device/);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toMatch(/All storage locations are forgotten/),
+    );
+  });
+
+  it('a storage location set up meanwhile keeps the key: said as such, not as "unexpected"', async () => {
+    await syncSetting.setValue(WEBDAV);
+    render(ForgetPlaces);
+    await fireEvent.click(await screen.findByLabelText('Also remove the key from this device'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Forget all storage locations …' }));
+    await waitFor(() => expect(asking.current).toBeDefined());
+    // Another settings tab sets up the server while the question is open.
+    await serverSetting.setValue({
+      server: { url: SERVER, token: 'server-test-token', enabled: true },
+    });
+    await answer(true);
+    expect(
+      await screen.findByText(
+        'Not forgotten: Another storage location is still set up and needs the key. Forget it too, or keep the key.',
+      ),
+    ).toBeTruthy();
+    expect(await loadSyncKey()).toBeDefined();
+    expect((await syncSetting.getValue()).url).toBe(DAV);
+  });
+
+  it('the key shown before it goes can be copied, and the page says so', async () => {
+    await syncSetting.setValue(WEBDAV);
+    const write = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: write },
+      configurable: true,
+    });
+    render(ForgetPlaces);
+    await fireEvent.click(await screen.findByLabelText('Also remove the key from this device'));
+    await screen.findByText(made);
+    const regions = liveRegions();
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await expectAnnounced(regions, 'Copied');
+    expect(write).toHaveBeenCalledWith(made);
   });
 });
