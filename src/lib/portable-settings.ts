@@ -175,6 +175,25 @@ export function accessNeeded(
 }
 
 /**
+ * The settings whose access is asked for in the click on "Take over": those `incoming`
+ * changes that need access with their new value, and those it brings with the value they
+ * already have here when the browser does not hold their access (`held`: the keys whose
+ * access it holds). Without the second, a setting already on here without its access (taken
+ * back in the browser, or switched on without it by an older version) would stay on with
+ * nothing asked, and not work.
+ */
+export function accessToAsk(
+  incoming: Record<string, unknown>,
+  changes: readonly { key: string }[],
+  held: ReadonlySet<string>,
+): { key: AccessSetting; access: AccessRequest }[] {
+  const changed = new Set(changes.map(({ key }) => key));
+  return accessNeeded(Object.entries(incoming).map(([key, to]) => ({ key, to }))).filter(
+    ({ key }) => changed.has(key) || !held.has(key),
+  );
+}
+
+/**
  * The settings a storage location brings, split: `taken`, those this device takes in by
  * itself; `held`, the changes a settings file would be shown with a warning for. Nobody is
  * there to see a warning when a sync round runs, and whoever holds the storage key (or a

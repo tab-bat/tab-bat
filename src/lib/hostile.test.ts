@@ -380,6 +380,7 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     changeWarning: 'compares values already checked',
     accessNeeded:
       'looks a key up in its own table with Object.hasOwn; a value is compared, never stored',
+    accessToAsk: 'goes through accessNeeded (row above); keys are compared with Sets',
     splitIncoming: 'sorts values already checked by checkPortable; names set with setOwn',
     makeSettingsFile: 'writes',
     SettingsFileError: 'an error class',

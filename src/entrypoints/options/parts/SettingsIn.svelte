@@ -4,6 +4,7 @@
   import { explainError } from '@/lib/errors';
   import {
     accessNeeded,
+    accessToAsk,
     fromSetupCode,
     isSetupCode,
     openAccess,
@@ -66,16 +67,42 @@
    * asks only for the storage locations and leaves those settings as they are.
    */
   let withoutAccessSettings = $state(false);
-  /** The changes the browser is asked for access for when taking over. */
-  const asking = $derived(withoutAccessSettings ? [] : accessNeeded(changes));
+  /**
+   * Of the settings the file brings that need access with their value, those whose access
+   * the browser holds now: looked at when the preview is made, as the click on "Take over"
+   * must ask before it awaits anything.
+   */
+  let heldHere = $state<ReadonlySet<string>>(new Set());
+  /**
+   * The settings the browser is asked for access for when taking over: the changes, and a
+   * value already in effect here whose access is not held (it would stay on without it).
+   */
+  const asking = $derived(
+    withoutAccessSettings || !incoming ? [] : accessToAsk(incoming.settings, changes, heldHere),
+  );
+
+  /** Whether the browser holds this access (an error counts as not). */
+  const holds = (request: AccessRequest) =>
+    holdsQuietly((access) => browser.permissions.contains(access), request);
+
+  /** The keys of the settings `file` brings whose access the browser holds. */
+  const heldOf = (file: SettingsFile) =>
+    keysWithAccess(
+      accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to }))),
+      false,
+      [],
+      holds,
+    );
 
   async function preview(file: SettingsFile) {
     const read = ++reads;
     // Against what is in effect here: a default that is not stored is still in effect. The
     // file is offered only once that is known: before, there is nothing to compare with.
     const found = settingsChanges(await effectivePortableSettings(), file.settings);
+    const held = await heldOf(file);
     if (read !== reads) return;
     changes = found;
+    heldHere = held;
     incoming = file;
     opened = undefined;
     withoutAccessSettings = false;
@@ -136,7 +163,11 @@
   async function unlock() {
     if (!incoming) return;
     try {
-      opened = await openAccess(incoming, inPassword);
+      const file = incoming;
+      opened = await openAccess(file, inPassword);
+      // Looked at again: access may have been given or taken back since the preview.
+      const held = await heldOf(file);
+      if (incoming === file) heldHere = held;
       const own = await syncSetting.getValue();
       const targets = connectedTargets(own);
       const where =
@@ -205,10 +236,6 @@
     );
   }
 
-  /** Whether the browser holds this access (an error counts as not). */
-  const holds = (request: AccessRequest) =>
-    holdsQuietly((access) => browser.permissions.contains(access), request);
-
   /**
    * `sending`: the access the addresses need (unreadable: an address that is none);
    * `asked`: the settings whose access was asked for with it.
@@ -236,7 +263,8 @@
         throw new Error(isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess);
       }
       // A setting that needs access is taken over only with it: asked for in the click, or
-      // granted before. Without, it stays as it is here; everything else is taken over.
+      // granted before. Without, it stays as it is here (one already on stays on, and its
+      // section says the access is missing); everything else is taken over.
       const needing = accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to })));
       const allowed = await keysWithAccess(needing, granted, asked, holds);
       // Only what changes, against the values as they are now (the preview may be older than
@@ -331,9 +359,9 @@
     {:else}
       <p>{t.options.transferChanges(changes.length)}</p>
       <SettingsChanges {changes} />
-      {#if asking.length > 0}
-        <p>{t.options.transferAsksAccess(asking.map(({ key }) => accessSettingName(key)))}</p>
-      {/if}
+    {/if}
+    {#if asking.length > 0}
+      <p>{t.options.transferAsksAccess(asking.map(({ key }) => accessSettingName(key)))}</p>
     {/if}
     {#if incoming.access && !opened}
       <p>{t.options.transferHasAccess}</p>

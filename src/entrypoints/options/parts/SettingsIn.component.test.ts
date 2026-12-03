@@ -320,4 +320,50 @@ describe('settings that need access: the page text search', () => {
       motion: 'off',
     });
   });
+
+  it('on here already, its access not held: asked for in the same click as the addresses', async () => {
+    await fakeBrowser.storage.local.set({ searchPageText: true });
+    render(SettingsIn);
+    await unlockCode(davAndServer, { searchPageText: true });
+    await screen.findByText(
+      /When taking over, the browser asks for the access needed by “Also search the text of pages”/,
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]![0]).toEqual({
+      origins: ['https://dav.example/*', 'https://tabbat.example/*', '<all_urls>'],
+      permissions: ['scripting'],
+    });
+    expect(await fakeBrowser.storage.local.get('searchPageText')).toEqual({
+      searchPageText: true,
+    });
+  });
+
+  it('on here already, its access not held, refused: it stays on', async () => {
+    request.mockImplementation(() => Promise.resolve(false));
+    await fakeBrowser.storage.local.set({ searchPageText: true });
+    render(SettingsIn);
+    await choose({ searchPageText: true, motion: 'off' });
+    await screen.findByText(/the browser asks for the access needed by/);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText('Taken over.');
+    expect(request.mock.calls[0]![0]).toEqual(pageAccess);
+    expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
+      searchPageText: true,
+      motion: 'off',
+    });
+  });
+
+  it('on here already with its access: nothing asked, nothing said about it', async () => {
+    held = (access) => Boolean(access.origins?.includes('<all_urls>'));
+    await fakeBrowser.storage.local.set({ searchPageText: true });
+    render(SettingsIn);
+    await choose({ searchPageText: true });
+    await screen.findByText('The settings are the same as here.');
+    expect(screen.queryByText(/the browser asks for the access needed by/)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findAllByText('The settings are the same as here.');
+    expect(request).not.toHaveBeenCalled();
+  });
 });
