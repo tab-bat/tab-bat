@@ -147,10 +147,12 @@ export function pageTextAccess(): AccessRequest {
 
 /**
  * What connecting a place that sends the lists out asks for: its address and, in Firefox,
- * the consent to send browsing activity, in one prompt (asked for in the click).
+ * the consent to send browsing activity, in one prompt (asked for in the click). Several
+ * places taken over at once (a setup code with WebDAV and a server) are asked for together.
  */
-export function sendingAccess(origin: string, firefox: boolean): AccessRequest {
-  return firefox ? { origins: [origin], data_collection: DATA_COLLECTION } : { origins: [origin] };
+export function sendingAccess(origin: string | readonly string[], firefox: boolean): AccessRequest {
+  const origins = [...new Set(typeof origin === 'string' ? [origin] : origin)];
+  return firefox ? { origins, data_collection: DATA_COLLECTION } : { origins };
 }
 
 /** Only the consent: for checking it before data go out, and for giving it back. */

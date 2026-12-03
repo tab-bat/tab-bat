@@ -116,6 +116,13 @@ describe('Firefox: the consent to send browsing activity', () => {
       origins: ['https://dav.example.com/*'],
     });
     expect(consentAccess()).toEqual({ data_collection: ['browsingActivity'] });
+    // Two places of a setup code in one prompt; the same address once.
+    expect(
+      sendingAccess(['https://a.example/*', 'https://b.example/*', 'https://a.example/*'], true),
+    ).toEqual({
+      origins: ['https://a.example/*', 'https://b.example/*'],
+      data_collection: ['browsingActivity'],
+    });
   });
 
   it('is needed while a WebDAV or server location is in use, in Firefox only', () => {

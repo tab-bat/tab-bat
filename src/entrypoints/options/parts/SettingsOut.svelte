@@ -4,11 +4,12 @@
   import {
     makeSettingsFile,
     portableKeys,
+    serverAccessOfConfig,
     toSetupCode,
     type SettingsFile,
     type SyncAccess,
   } from '@/lib/portable-settings';
-  import { connectedTargets, syncSetting } from '@/lib/settings';
+  import { connectedTargets, serverSetting, syncSetting } from '@/lib/settings';
   import { exportRaw, toBase64 } from '@/lib/sync/format';
   import { loadKeyCheck, loadSyncKey } from '@/lib/sync/keystore';
 
@@ -18,7 +19,11 @@
   let passwordAgain = $state('');
   let outMessage = $state<{ text: string; error?: boolean } | undefined>();
   let hasSync = $state(false);
-  void syncSetting.getValue().then((value) => (hasSync = connectedTargets(value).length > 0));
+  // A storage location set up: WebDAV, a folder or the Tab-Bat server.
+  void Promise.all([syncSetting.getValue(), serverSetting.getValue()]).then(
+    ([sync, server]) =>
+      (hasSync = connectedTargets(sync).length > 0 || serverAccessOfConfig(server) !== undefined),
+  );
 
   async function currentFile(): Promise<SettingsFile | undefined> {
     outMessage = undefined;
@@ -37,8 +42,11 @@
     const key = await loadSyncKey();
     const raw = key ? await exportRaw(key) : undefined;
     const keyCheck = await loadKeyCheck();
+    // The server's address, token and switch; nothing of its state here (status, errors).
+    const server = serverAccessOfConfig(await serverSetting.getValue());
     const access: SyncAccess = {
       sync,
+      ...(server ? { server } : {}),
       ...(raw ? { key: toBase64(raw) } : {}),
       ...(raw && keyCheck ? { keyCheck } : {}),
     };

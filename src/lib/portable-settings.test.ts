@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MAX_TEXT_LENGTH } from './limits';
 import { PORTABLE_ITEM_KEYS } from './settings';
 import {
   fromSetupCode,
@@ -9,6 +10,8 @@ import {
   pickPortable,
   reconcileSettings,
   portableKeys,
+  serverAccessOfConfig,
+  serverTakeover,
   settingsChanges,
   SettingsFileError,
   syncAccessOf,
@@ -128,6 +131,103 @@ describe('portable settings', () => {
       { value: { sync: 'x' } as unknown as SyncAccess, password: 'pass-wort' },
     );
     await expect(openAccess(file, 'pass-wort')).rejects.toThrow('not-settings');
+  });
+
+  it('carries the Tab-Bat server inside the encrypted access, token included', async () => {
+    const access: SyncAccess = {
+      sync: {
+        target: 'webdav',
+        url: 'https://dav.example/',
+        user: 'anna',
+        password: 'geheim',
+        folder: 'Tab-Bat',
+        encryption: 'key',
+      },
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+      key: 'AAAA',
+    };
+    const file = await makeSettingsFile({}, { value: access, password: 'pass-wort' });
+    const code = await toSetupCode(file);
+    // The token is a secret: nowhere outside the encrypted part, nor the server's address.
+    expect(JSON.stringify(file)).not.toContain('server-test-token');
+    expect(JSON.stringify(file)).not.toContain('tabbat.example');
+    expect(await openAccess(await fromSetupCode(code), 'pass-wort')).toEqual(access);
+  });
+
+  it('reads files without a server as before, and an older reader leaves the server out', async () => {
+    const sync = {
+      target: 'webdav',
+      url: 'https://dav.example/',
+      user: 'anna',
+      password: 'geheim',
+      folder: 'Tab-Bat',
+      encryption: 'key',
+    } as const;
+    // A file of 1.0.0: no server, no server taken over.
+    expect(syncAccessOf({ sync })).toEqual({ sync });
+    expect(syncAccessOf({ sync })?.server).toBeUndefined();
+    // The server of a newer file: only its known fields; one switched off stays off.
+    expect(
+      syncAccessOf({
+        sync,
+        server: { url: 'http://box.local:8080/', token: 't', enabled: false, status: 'x' },
+      }),
+    ).toEqual({ sync, server: { url: 'http://box.local:8080/', token: 't', enabled: false } });
+    expect(syncAccessOf({ sync, server: { url: 'https://s.example/', token: 't' } })).toEqual({
+      sync,
+      server: { url: 'https://s.example/', token: 't' },
+    });
+    // A server that does not fit makes the access not fit, as a sync field does.
+    for (const server of [
+      null,
+      'https://s.example/',
+      {},
+      { url: 'https://s.example/' },
+      { url: 'https://s.example/', token: '' },
+      { url: 'https://s.example/', token: 5 },
+      { url: 'not an address', token: 't' },
+      { url: 'ftp://s.example/', token: 't' },
+      { url: 'javascript:alert(1)', token: 't' },
+      { url: 'https://s.example/', token: 't', enabled: 'yes' },
+      { url: 'https://s.example/', token: 'x'.repeat(MAX_TEXT_LENGTH + 1) },
+    ]) {
+      expect(syncAccessOf({ sync, server }), JSON.stringify(server)).toBeUndefined();
+    }
+    // Texts of the sync longer than any text from outside are refused too.
+    expect(syncAccessOf({ sync: { ...sync, password: 'x'.repeat(MAX_TEXT_LENGTH + 1) } })).toBe(
+      undefined,
+    );
+  });
+
+  it('takes the server of this device into an access with its known fields only', () => {
+    expect(serverAccessOfConfig({})).toBeUndefined();
+    expect(
+      serverAccessOfConfig({
+        server: { url: 'https://s.example/', token: 't', enabled: false, extra: 1 } as never,
+      }),
+    ).toEqual({ url: 'https://s.example/', token: 't', enabled: false });
+  });
+
+  it('sets up a server, keeps the same one, and names the one it replaces', () => {
+    const incoming = { url: 'https://new.example/', token: 'n' };
+    expect(serverTakeover({}, undefined)).toEqual({ kind: 'none' });
+    expect(
+      serverTakeover({ server: { url: 'https://old.example/', token: 'o' } }, undefined),
+    ).toEqual({ kind: 'none' });
+    expect(serverTakeover({}, incoming)).toEqual({ kind: 'set', server: incoming });
+    // The same address and token: the one here stays as it is, switched on or off.
+    expect(
+      serverTakeover({ server: { ...incoming, enabled: false } }, { ...incoming, enabled: true }),
+    ).toEqual({ kind: 'none' });
+    expect(
+      serverTakeover({ server: { url: 'https://old.example/', token: 'o' } }, incoming),
+    ).toEqual({ kind: 'replace', server: incoming, from: 'https://old.example/' });
+    // Another token for the same address is another access: named too.
+    expect(serverTakeover({ server: { ...incoming, token: 'o' } }, incoming)).toEqual({
+      kind: 'replace',
+      server: incoming,
+      from: incoming.url,
+    });
   });
 
   it('turns a file into a setup code and back', async () => {

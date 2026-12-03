@@ -391,7 +391,7 @@ export default defineMessages({
     transferOutIntro:
       'All settings, as a file or as one line of text to paste on the other device.',
     transferWithAccess:
-      'Include the access to the storage locations (address, login, key), encrypted with a password',
+      'Include the access to the storage locations (address, login or token, key), encrypted with a password',
     transferPassword: 'Password for this access',
     transferPasswordHint: 'Asked for on the other device. At least 8 characters.',
     transferPasswordShort: 'The password needs at least 8 characters.',
@@ -588,7 +588,7 @@ export default defineMessages({
     transferUnlock: 'Unlock',
     transferUnlockFirst: 'Unlock the access to the storage locations with its password first.',
     transferAccessOpened: (where: string, key: 'key' | 'none' | 'missing') =>
-      `Access to the storage locations unlocked: ${where}${key === 'key' ? ', key included' : key === 'none' ? ', not encrypted' : ', without the key'}. Taking over asks for access to the address.`,
+      `Access to the storage locations unlocked: ${where}${key === 'key' ? ', key included' : key === 'none' ? ', not encrypted' : ', without the key'}. Taking over asks for access to the addresses.`,
     transferInIntro: 'From a settings file or a setup code of another installation.',
     transferChooseFile: 'Choose file …',
     transferCode: 'Setup code',
@@ -629,6 +629,10 @@ export default defineMessages({
       where
         ? `This device then stops syncing with ${where} and uses the storage location and key from the file instead.`
         : 'The key of this device is then replaced by the one from the file.',
+    transferReplacesServer: (url: string) =>
+      `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
+    transferServerPlace: (url: string, on: boolean) =>
+      `Tab-Bat server ${url}${on ? '' : ' (switched off)'}`,
     transferHasAccess: 'It contains the access to the storage locations. Enter its password:',
     transferApply: 'Take over',
     transferApplied: 'Taken over.',
@@ -1055,7 +1059,7 @@ export default defineMessages({
     transferOutIntro:
       'Alle Einstellungen, als Datei oder als eine Zeile Text, die du auf dem anderen Gerät einfügst.',
     transferWithAccess:
-      'Zugang zu den Speicherorten mitnehmen (Adresse, Anmeldung, Schlüssel), mit einem Passwort verschlüsselt',
+      'Zugang zu den Speicherorten mitnehmen (Adresse, Anmeldung oder Token, Schlüssel), mit einem Passwort verschlüsselt',
     transferPassword: 'Passwort für diesen Zugang',
     transferPasswordHint: 'Wird auf dem anderen Gerät abgefragt. Mindestens 8 Zeichen.',
     transferPasswordShort: 'Das Passwort braucht mindestens 8 Zeichen.',
@@ -1254,7 +1258,7 @@ export default defineMessages({
     transferUnlock: 'Entsperren',
     transferUnlockFirst: 'Entsperre den Zugang zu den Speicherorten zuerst mit seinem Passwort.',
     transferAccessOpened: (where: string, key: 'key' | 'none' | 'missing') =>
-      `Zugang zu den Speicherorten entsperrt: ${where}${key === 'key' ? ', mit Schlüssel' : key === 'none' ? ', unverschlüsselt' : ', ohne Schlüssel'}. Beim Übernehmen fragt der Browser nach dem Zugriff auf die Adresse.`,
+      `Zugang zu den Speicherorten entsperrt: ${where}${key === 'key' ? ', mit Schlüssel' : key === 'none' ? ', unverschlüsselt' : ', ohne Schlüssel'}. Beim Übernehmen fragt der Browser nach dem Zugriff auf die Adressen.`,
     transferInIntro:
       'Aus einer Einstellungsdatei oder einem Einrichtungscode einer anderen Installation.',
     transferChooseFile: 'Datei wählen …',
@@ -1296,6 +1300,10 @@ export default defineMessages({
       where
         ? `Dieses Gerät gleicht dann nicht mehr mit ${where} ab, sondern mit dem Speicherort und Schlüssel aus der Datei.`
         : 'Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt.',
+    transferReplacesServer: (url: string) =>
+      `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
+    transferServerPlace: (url: string, on: boolean) =>
+      `Tab-Bat-Server ${url}${on ? '' : ' (ausgeschaltet)'}`,
     transferHasAccess: 'Darin ist der Zugang zu den Speicherorten. Gib sein Passwort ein:',
     transferApply: 'Übernehmen',
     transferApplied: 'Übernommen.',

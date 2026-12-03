@@ -2,14 +2,14 @@
  * Settings that travel to another computer or browser: in a file, as a setup code,
  * or through Tab-Bat's storage locations. Only what is the same everywhere: nothing about this
  * computer (window places, dock widths, its sync id) and no secrets in plain text. The
- * sync access (address, login, key) goes only into files and codes, and only encrypted
- * with a password.
+ * sync access (address, login, key, the Tab-Bat server and its token) goes only into files
+ * and codes, and only encrypted with a password.
  */
 import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
 import { checkPortable } from './portable-values';
 import { isRecord, isStamp, own, setOwn } from './guards';
-import { MAX_DEVICE_NAME_LENGTH } from './limits';
-import type { SyncSettings, SyncTarget } from './settings';
+import { MAX_DEVICE_NAME_LENGTH, MAX_TEXT_LENGTH } from './limits';
+import type { ServerConfig, SyncSettings, SyncTarget } from './settings';
 
 /**
  * The settings that may travel, by the section of the settings page they belong to, in the
@@ -172,9 +172,18 @@ export const SETTINGS_FORMAT = 'tab-bat-settings';
 export const SETTINGS_VERSION = 1;
 const CODE_PREFIX = 'TBS1-';
 
-/** The sync access: the settings to reach the storage, and the key. */
+/** The Tab-Bat server as it travels: its address, its token, and whether it is switched on. */
+export type ServerAccess = NonNullable<ServerConfig['server']>;
+
+/** The sync access: the settings to reach the storage, the Tab-Bat server, and the key. */
 export interface SyncAccess {
   sync: Omit<SyncSettings, 'machineName'>;
+  /**
+   * The Tab-Bat server, if one is set up (since 1.0.1). Optional, so that files without it
+   * still read; an older version reading a file with it leaves it out (`syncAccessOf` takes
+   * only the fields it knows), so the file's version stays 1.
+   */
+  server?: ServerAccess;
   /** The key as raw bytes (base64), if it could be read here (made since 0.29.0). */
   key?: string;
   /** Its key check (JSON text), so that the other computer can check it. */
@@ -258,14 +267,43 @@ export function parseSettingsFile(text: string): SettingsFile {
 
 const isTarget = (value: unknown): value is SyncTarget => value === 'webdav' || value === 'local';
 
+/** Text of at most the length of a text from outside. */
+const isBoundedText = (field: unknown): field is string =>
+  typeof field === 'string' && field.length <= MAX_TEXT_LENGTH;
+
+/** An http or https address. */
+function isWebAddress(text: string): boolean {
+  try {
+    const { protocol } = new URL(text);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch {
+    // ignore: no address: refused by the caller.
+    return false;
+  }
+}
+
+/**
+ * The Tab-Bat server of an access, as a new object of its known fields: an address, a token
+ * that is not empty, and maybe whether it is switched on. Undefined if it does not fit.
+ */
+function serverAccessOf(value: unknown): ServerAccess | undefined {
+  if (!isRecord(value)) return undefined;
+  const { url, token, enabled } = value;
+  if (!isBoundedText(url) || !isWebAddress(url)) return undefined;
+  if (!isBoundedText(token) || token === '') return undefined;
+  if (enabled !== undefined && typeof enabled !== 'boolean') return undefined;
+  return { url, token, ...(enabled !== undefined ? { enabled } : {}) };
+}
+
 /**
  * The sync access of a file, as a new object of the known fields only: it is spread into the
- * sync setting, so nothing else may come along. Undefined if it does not have the shape.
+ * sync setting, so nothing else may come along. Undefined if it does not have the shape; a
+ * server that does not fit makes the whole access not fit, as a field of the sync does.
  */
 export function syncAccessOf(value: unknown): SyncAccess | undefined {
   if (!isRecord(value) || !isRecord(value.sync)) return undefined;
   const sync = value.sync;
-  const text = (field: unknown) => typeof field === 'string';
+  const text = isBoundedText;
   if (!text(sync.url) || !text(sync.user) || !text(sync.password) || !text(sync.folder)) {
     return undefined;
   }
@@ -281,13 +319,12 @@ export function syncAccessOf(value: unknown): SyncAccess | undefined {
   }
   if (value.key !== undefined && !text(value.key)) return undefined;
   if (value.keyCheck !== undefined && !text(value.keyCheck)) return undefined;
+  const server = value.server === undefined ? undefined : serverAccessOf(value.server);
+  if (value.server !== undefined && !server) return undefined;
   const flag = (field: unknown) => (typeof field === 'boolean' ? field : undefined);
   const webdav = flag(sync.webdav);
   const local = flag(sync.local);
-  const keyChangedAt =
-    typeof sync.keyChangedAt === 'number' && Number.isFinite(sync.keyChangedAt)
-      ? sync.keyChangedAt
-      : undefined;
+  const keyChangedAt = isStamp(sync.keyChangedAt) ? sync.keyChangedAt : undefined;
   return {
     sync: {
       target: sync.target as SyncAccess['sync']['target'],
@@ -301,9 +338,37 @@ export function syncAccessOf(value: unknown): SyncAccess | undefined {
       folder: sync.folder as string,
       encryption: sync.encryption,
     },
+    ...(server ? { server } : {}),
     ...(value.key !== undefined ? { key: value.key as string } : {}),
     ...(value.keyCheck !== undefined ? { keyCheck: value.keyCheck as string } : {}),
   };
+}
+
+/** The server of this device as it goes into an access: its known fields only. */
+export function serverAccessOfConfig(config: ServerConfig): ServerAccess | undefined {
+  return config.server ? serverAccessOf(config.server) : undefined;
+}
+
+/**
+ * What taking over the server of an access does on this device: `none` when the access has
+ * none or names the same one (address and token) as is set up here, which stays as it is;
+ * `set` when none is set up here; `replace` when another one is, whose address the preview
+ * names before.
+ */
+export type ServerTakeover =
+  | { kind: 'none' }
+  | { kind: 'set'; server: ServerAccess }
+  | { kind: 'replace'; server: ServerAccess; from: string };
+
+export function serverTakeover(
+  own: ServerConfig,
+  incoming: ServerAccess | undefined,
+): ServerTakeover {
+  if (!incoming) return { kind: 'none' };
+  const here = own.server;
+  if (!here) return { kind: 'set', server: incoming };
+  if (here.url === incoming.url && here.token === incoming.token) return { kind: 'none' };
+  return { kind: 'replace', server: incoming, from: here.url };
 }
 
 export async function openAccess(file: SettingsFile, password: string): Promise<SyncAccess> {
