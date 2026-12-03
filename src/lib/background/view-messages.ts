@@ -17,7 +17,6 @@ import { listAt, listOf } from '../tree/lists';
 import { movesIntoList, neverStored } from '../tree/private-list';
 import {
   isListId,
-  PRIVATE_LIST,
   type ListId,
   type NodeId,
   ROOT_ID,
@@ -443,7 +442,7 @@ export function createViewMessages(
     },
     'new-window-in-list': async (message) => {
       // A private window goes into the private list by itself.
-      if (message.listId === PRIVATE_LIST) {
+      if (neverStored(message.listId)) {
         await createWindowAt(undefined, { incognito: true }).catch(() =>
           notify(t.background.privateNotAllowed),
         );

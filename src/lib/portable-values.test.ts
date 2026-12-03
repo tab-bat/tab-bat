@@ -12,7 +12,19 @@ import {
   splitIncoming,
 } from './portable-settings';
 import { checkPortable } from './portable-values';
-import { effectivePortableSettings, PORTABLE_ITEM_KEYS } from './settings';
+import { PRIVATE_CLOSE_MODES } from './private-windows';
+import {
+  CLICK_MODES,
+  DOCK_MODES,
+  effectivePortableSettings,
+  MOTION_CHOICES,
+  MOVE_INTO_SAVED_MODES,
+  PARTIAL_WINDOW_MODES,
+  PORTABLE_ITEM_KEYS,
+  SEARCH_MODES,
+} from './settings';
+import { WINDOW_LABEL_MODES } from './tree/labels';
+import { QUICK_SORT_BYS } from './tree/quick-list';
 
 describe('portable settings only with values that fit', () => {
   beforeEach(() => fakeBrowser.reset());
@@ -23,6 +35,31 @@ describe('portable settings only with values that fit', () => {
     for (const [key, value] of Object.entries(defaults)) {
       expect(checkPortable(key, value), key).toEqual(value);
     }
+  });
+
+  it('every value a choice may hold passes, from the one list its type is made of', () => {
+    const choices: Record<string, readonly string[]> = {
+      clickMode: CLICK_MODES,
+      partialWindow: PARTIAL_WINDOW_MODES,
+      motion: MOTION_CHOICES,
+      windowLabel: WINDOW_LABEL_MODES,
+      searchMode: SEARCH_MODES,
+      dockMode: DOCK_MODES,
+      privateClose: PRIVATE_CLOSE_MODES,
+      moveIntoSaved: MOVE_INTO_SAVED_MODES,
+    };
+    for (const [key, values] of Object.entries(choices)) {
+      for (const value of values) expect(checkPortable(key, value), `${key} ${value}`).toBe(value);
+      expect(checkPortable(key, 'none of them'), key).toBeUndefined();
+    }
+    for (const by of QUICK_SORT_BYS) {
+      expect(checkPortable('quickSort', { by, reversed: false }), by).toEqual({
+        by,
+        reversed: false,
+        grouped: true,
+      });
+    }
+    expect(checkPortable('quickSort', { by: 'size', reversed: false })).toBeUndefined();
   });
 
   it('a value of the wrong type is left out, for every setting', () => {

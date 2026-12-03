@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ListInfo } from './lists';
 import {
@@ -6,6 +7,7 @@ import {
   keptPrivateIds,
   listPrivacy,
   movesIntoList,
+  neverStored,
   opensPrivately,
   PrivateFilter,
   privateCopyOf,
@@ -18,6 +20,43 @@ import {
 import { Tree } from './tree';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TabNode, type WindowNode } from './types';
 import { listId } from './test-tree';
+
+describe('one place decides what is never stored', () => {
+  it('the private windows only; an entry without a list is in the main list', () => {
+    expect(neverStored(PRIVATE_LIST)).toBe(true);
+    expect(neverStored(MAIN_LIST)).toBe(false);
+    expect(neverStored(listId('vault'))).toBe(false);
+    expect(neverStored(undefined)).toBe(false);
+  });
+
+  it('no other place compares a list with the private windows, except to name them', () => {
+    /**
+     * Where the private windows' id is compared on purpose: `neverStored` itself, the ids a
+     * list may not have, and the private windows' own name, hint and menu entries.
+     */
+    const NAMING: Record<string, number> = {
+      'src/lib/tree/private-list.ts': 1,
+      'src/lib/tree/types.ts': 1,
+      'src/lib/tree/lists.ts': 2,
+      'src/entrypoints/tree/tree-client.svelte.ts': 2,
+      'src/entrypoints/tree/context-menu-items.ts': 3,
+    };
+    const found: Record<string, number> = {};
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) walk(path);
+        else if (/\.(ts|svelte)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+          const text = readFileSync(path, 'utf8');
+          const count = text.match(/[!=]==\s*PRIVATE_LIST\b|includes\(PRIVATE_LIST\)/g)?.length;
+          if (count) found[path] = count;
+        }
+      }
+    };
+    walk('src');
+    expect(found).toEqual(NAMING);
+  });
+});
 
 const tab = (id: string, url = `https://${id}`) => ({
   id,

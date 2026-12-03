@@ -260,6 +260,11 @@ export function isKeptWindow(node: WindowNode): boolean {
   return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
 }
 
+/** Whether an entry is a window in the archive. */
+export function isArchivedWindow(node: TreeNode | undefined): node is WindowNode {
+  return node?.type === 'window' && node.archivedAt !== undefined;
+}
+
 /** Whether a node is open in the browser. Notes and separators never are. */
 export function isOpen(node: TreeNode): boolean {
   if (node.type === 'window') return node.chromeWindowId !== null;

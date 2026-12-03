@@ -7,9 +7,11 @@ import { isMac } from '@/lib/platform';
 import { openOptions } from '@/lib/options-link';
 import { tabsOf, windowLabel } from '@/lib/tree/labels';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
+import { neverStored } from '@/lib/tree/private-list';
 import { closesKept } from '@/lib/tree/tree-actions';
 import {
   canBeFavorite,
+  isArchivedWindow,
   isOpen,
   PRIVATE_LIST,
   ROOT_ID,
@@ -312,7 +314,7 @@ function selectionGroups(
   // Del closes what is open and deletes the rest; the menu keeps the two apart.
   const anyOpen = each.some((n) => client.isOpen(n));
   // Private windows are never kept: there is only closing.
-  const allPrivate = each.every((n) => listOf(client.nodes, n.id) === PRIVATE_LIST);
+  const allPrivate = each.every((n) => neverStored(listOf(client.nodes, n.id)));
   if (each.some((n) => closesKept(client.nodes, n.id))) {
     close.push({ label: text.closeManyKeepSaved, run: () => client.saveAndClose(ids) });
   }
@@ -412,7 +414,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     ];
   }
   const isSection = node.type === 'separator' && node.parentId === ROOT_ID;
-  const archived = node.type === 'window' && node.archivedAt !== undefined;
+  const archived = isArchivedWindow(node);
   if (o.choosing === 'insert') {
     const insert: Item[] = [
       { label: text.insertNote, key: k.note, run: () => client.insertBelow('note', nodeId) },

@@ -1,17 +1,18 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
 import type { PastedItem } from './markdown';
-import { isNewTabPage } from './new-tab';
+import { isBlankPage, isNewTabPage } from './new-tab';
 import { fitToOrder } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
-import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
+import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
-import { groupLists, listOf, listTop, settleLists } from './lists';
+import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import {
   canBeFavorite,
+  isArchivedWindow,
   isKeptWindow,
   isOpen,
   MAIN_LIST,
@@ -330,7 +331,7 @@ export class TreeSync {
    */
   private dropEmptyArchived(): void {
     for (const node of this.tree.childrenOf(ROOT_ID)) {
-      if (node.type === 'window' && node.archivedAt !== undefined && node.children.length === 0) {
+      if (isArchivedWindow(node) && node.children.length === 0) {
         this.tree.remove(node.id);
       }
     }
@@ -907,15 +908,8 @@ export class TreeSync {
     position?: DropPosition,
   ): number {
     let added = 0;
-    const topOf = (id: NodeId | undefined) => {
-      let current = id === undefined ? undefined : this.tree.get(id);
-      while (current && current.parentId !== ROOT_ID && current.parentId !== null) {
-        current = this.tree.get(current.parentId);
-      }
-      return current?.parentId === ROOT_ID ? current.id : undefined;
-    };
     const topIndexAfter = (id: NodeId | undefined) => {
-      const topId = topOf(id);
+      const topId = id === undefined ? undefined : topLevelOf(this.tree.map, id)?.id;
       if (topId === undefined) {
         return newWindowIndex(this.tree.map, this.listForNewWindow(), this.listOrder());
       }
@@ -1732,7 +1726,7 @@ export class TreeSync {
     const lists = new Set<ListId>();
     for (const id of ids) {
       const node = this.tree.get(id);
-      if (node?.type === 'window' && node.archivedAt !== undefined) {
+      if (isArchivedWindow(node)) {
         lists.add(node.listId ?? MAIN_LIST);
       }
     }
@@ -2619,11 +2613,7 @@ export class TreeSync {
 
   /** The window node that contains a node, following parents upwards. */
   private windowOf(nodeId: NodeId): NodeId | undefined {
-    let node: TreeNode | undefined = this.tree.get(nodeId);
-    while (node && node.type !== 'window') {
-      node = node.parentId === null ? undefined : this.tree.get(node.parentId);
-    }
-    return node?.id;
+    return windowOf(this.tree.map, nodeId)?.id;
   }
 
   private unlinkTab(nodeId: NodeId): void {
@@ -2681,16 +2671,6 @@ export class TreeSync {
 /** The first colour no other group of the window uses, as Chrome picks them. */
 function nextColor(used: Set<SectionColor>): SectionColor {
   return SECTION_COLORS.find((color) => !used.has(color)) ?? 'grey';
-}
-
-/** Pages that every window may have and that say nothing about it. */
-function isBlankPage(url: string): boolean {
-  return (
-    url === '' ||
-    url === 'about:blank' ||
-    /^(chrome|edge|brave|vivaldi|about):\/*(newtab|new-tab-page|home)\/?$/.test(url) ||
-    url.startsWith('chrome-search://')
-  );
 }
 
 /** How many URLs both lists have in common, counting duplicates. */

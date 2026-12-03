@@ -1,6 +1,6 @@
 import { listOf } from './lists';
 import { sectionMembers, sectionOf } from './sections';
-import { ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import { isArchivedWindow, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -151,8 +151,7 @@ export function revealPlan(
   const section = sectionOf(nodes, top);
   if (section?.collapsed) unfold.push(section.id);
   const window = nodes.get(top);
-  const openArchive =
-    window?.type === 'window' && window.archivedAt !== undefined && !view.archiveOpen;
+  const openArchive = isArchivedWindow(window) && !view.archiveOpen;
   const list = listOf(nodes, top);
   return { unfold, openArchive, ...(view.hiddenLists?.has(list) ? { openList: list } : {}) };
 }

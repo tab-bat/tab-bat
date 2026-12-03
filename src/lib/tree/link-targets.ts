@@ -14,6 +14,7 @@ import { MAX_NODE_ID_LENGTH, MAX_TEXT_LENGTH } from '../limits';
 import { droppableUrl } from './dropped-links';
 import { autoWindowLabel, tabsOf } from './labels';
 import { listOf } from './lists';
+import { windowOf } from './rules';
 import {
   ROOT_ID,
   type GroupNode,
@@ -56,16 +57,10 @@ export function linkTarget(nodes: Nodes, id: NodeId): LinkTarget | undefined {
 const usable = (window: WindowNode) =>
   window.archivedAt === undefined && window.closingSince === undefined;
 
-/** The window a node is in, by its parents. */
-function windowAbove(nodes: Nodes, node: TreeNode): WindowNode | undefined {
-  const seen = new Set<NodeId>();
-  let current: TreeNode | undefined = node;
-  while (current && current.parentId !== null && !seen.has(current.id)) {
-    seen.add(current.id);
-    current = nodes.get(current.parentId);
-    if (current?.type === 'window') return current.parentId === ROOT_ID ? current : undefined;
-  }
-  return undefined;
+/** The window a group is in, if that window is on the top level. */
+function windowAbove(nodes: Nodes, group: GroupNode): WindowNode | undefined {
+  const window = windowOf(nodes, group.id);
+  return window?.parentId === ROOT_ID ? window : undefined;
 }
 
 /** The window of a target: itself, or the one its group is in. */

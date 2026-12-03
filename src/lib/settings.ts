@@ -90,7 +90,8 @@ export const autostartSetting = storage.defineItem<boolean>('local:autostart', {
  * How long movements in the interface take: as the system asks (no movement with
  * "reduce motion"), none, short or normal.
  */
-export type MotionChoice = 'system' | 'off' | 'short' | 'normal';
+export const MOTION_CHOICES = ['system', 'normal', 'short', 'off'] as const;
+export type MotionChoice = (typeof MOTION_CHOICES)[number];
 
 export const motionSetting = storage.defineItem<MotionChoice>('local:motion', {
   fallback: 'system',
@@ -178,7 +179,8 @@ export const arrangeTabStripSetting = storage.defineItem<boolean>('local:arrange
 });
 
 /** Whether a single or a double click opens an entry or brings it to the front. */
-export type ClickMode = 'single' | 'double';
+export const CLICK_MODES = ['single', 'double'] as const;
+export type ClickMode = (typeof CLICK_MODES)[number];
 
 export const clickModeSetting = storage.defineItem<ClickMode>('local:clickMode', {
   fallback: 'double',
@@ -206,7 +208,8 @@ export function parseArchiveSize(value: unknown): number | undefined {
  * What opening a window that is only partly open does: open its saved tabs as well
  * (`open-all`), or only bring it to the front (`focus`).
  */
-export type PartialWindowMode = 'open-all' | 'focus';
+export const PARTIAL_WINDOW_MODES = ['open-all', 'focus'] as const;
+export type PartialWindowMode = (typeof PARTIAL_WINDOW_MODES)[number];
 
 export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local:partialWindow', {
   fallback: 'open-all',
@@ -216,7 +219,8 @@ export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local
  * Open tabs moved into a saved window: the window opens with them (and, with `open-all`,
  * its other tabs too), or they close and stay saved there (`close`).
  */
-export type MoveIntoSavedMode = 'open-all' | 'open-moved' | 'close';
+export const MOVE_INTO_SAVED_MODES = ['open-moved', 'open-all', 'close'] as const;
+export type MoveIntoSavedMode = (typeof MOVE_INTO_SAVED_MODES)[number];
 
 export const moveIntoSavedSetting = storage.defineItem<MoveIntoSavedMode>('local:moveIntoSaved', {
   fallback: 'open-moved',
@@ -305,7 +309,8 @@ export const cleanupLastPrompt = storage.defineItem<number | null>('local:cleanu
  * How the search shows its matches: as a filter (only matches and their windows) or in
  * context (the whole list, matches highlighted, Next/Previous jumps between them).
  */
-export type SearchMode = 'filter' | 'context';
+export const SEARCH_MODES = ['filter', 'context'] as const;
+export type SearchMode = (typeof SEARCH_MODES)[number];
 
 export const searchModeSetting = storage.defineItem<SearchMode>('local:searchMode', {
   fallback: 'filter',
@@ -325,7 +330,8 @@ export const searchPageTextSetting = storage.defineItem<boolean>('local:searchPa
  * Docking: the tree window at the left edge of its screen (`tree`), and with `all`
  * the browser windows on that screen next to it as well.
  */
-export type DockMode = 'off' | 'tree' | 'all';
+export const DOCK_MODES = ['off', 'tree', 'all'] as const;
+export type DockMode = (typeof DOCK_MODES)[number];
 
 export const dockModeSetting = storage.defineItem<DockMode>('local:dockMode', {
   fallback: 'off',

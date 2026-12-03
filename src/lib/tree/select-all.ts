@@ -10,7 +10,14 @@
 import { topLevelOf, type ListInfo } from './lists';
 import { keptPrivate, neverStored } from './private-list';
 import { sectionMembers } from './sections';
-import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import {
+  isArchivedWindow,
+  MAIN_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+} from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -54,7 +61,7 @@ export function selectAllSteps(
   // Each row's top-level entry, found once: the tree may have tens of thousands of rows.
   const tops = order.map((id) => topLevelOf(nodes, id));
   const partOf = (top: TreeNode | undefined): string =>
-    top?.type === 'window' && top.archivedAt !== undefined ? ARCHIVE : (top?.listId ?? MAIN_LIST);
+    isArchivedWindow(top) ? ARCHIVE : (top?.listId ?? MAIN_LIST);
   const parts = tops.map(partOf);
   const rankOf = (part: string) => {
     if (part === ARCHIVE) return LAST;

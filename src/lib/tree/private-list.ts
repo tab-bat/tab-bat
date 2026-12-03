@@ -26,8 +26,11 @@ import { listOf, type ListInfo } from './lists';
 import type { Tree, TreeChanges } from './tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
 
-/** Whether a list is never stored: the private windows. */
-export function neverStored(listId: ListId): boolean {
+/**
+ * Whether a list is never stored: the private windows. Undefined (an entry without a list,
+ * which is in the main list) is stored.
+ */
+export function neverStored(listId: ListId | undefined): boolean {
   return listId === PRIVATE_LIST;
 }
 
@@ -83,7 +86,7 @@ export function privateListsLeft(
 }
 
 /** `privateListsLeft` with "kept private" as a question (as the background's `Commit` has it). */
-export function privateListsLeftBy(
+function privateListsLeftBy(
   isKeptPrivate: (listId: ListId) => boolean,
   from: Iterable<ListId>,
   to: ListId,

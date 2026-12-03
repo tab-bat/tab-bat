@@ -55,9 +55,10 @@ import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
-import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
+import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
+  neverStored,
   opensPrivately,
   privateCopyOf,
   privateListsLeft,
@@ -105,7 +106,7 @@ import {
   type TreeNode,
 } from '@/lib/tree/types';
 import { TreeSearch, nextHit } from './tree-search.svelte';
-import { splitPartners, topLevelOf, TreeSelection } from './tree-selection.svelte';
+import { splitPartners, TreeSelection } from './tree-selection.svelte';
 import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
 
 const RECONNECT_DELAY_MS = 500;
@@ -231,9 +232,7 @@ export class TreeClient {
   );
   /** Whether private windows are open: their list is in the tree then. */
   readonly hasPrivate = $derived(
-    (this.nodes.get(ROOT_ID)?.children ?? []).some(
-      (id) => this.nodes.get(id)?.listId === PRIVATE_LIST,
-    ),
+    (this.nodes.get(ROOT_ID)?.children ?? []).some((id) => neverStored(this.nodes.get(id)?.listId)),
   );
   /** The lists shown in the tree: the active ones, and the private windows if any are open. */
   readonly shownLists = $derived([
@@ -531,7 +530,7 @@ export class TreeClient {
     // From a saved list that opens privately into the private windows: nothing to reopen,
     // but saved entries become ones kept nowhere. Asked all the same.
     const keptNowhere =
-      !copy && !across && to === PRIVATE_LIST && from.some((list) => list !== PRIVATE_LIST);
+      !copy && !across && neverStored(to) && from.some((list) => !neverStored(list));
     const left = privateListsLeft(this.lists, from, to);
     const answer: MoveAnswer = { reopen: across, leave: left.length > 0 };
     const askMove = (across || keptNowhere) && !this.acrossNoAsk;
@@ -539,7 +538,7 @@ export class TreeClient {
     if (!askMove && !askLeave) return run(answer);
     this.confirmAcross = {
       toPrivate,
-      ephemeral: keptNowhere || (across && (to === PRIVATE_LIST || from.includes(PRIVATE_LIST))),
+      ephemeral: keptNowhere || (across && (neverStored(to) || from.some(neverStored))),
       reload: across,
       keptNowhere,
       ...this.leaving(left),
@@ -554,9 +553,9 @@ export class TreeClient {
   ): Pick<MoveQuestion, 'leaving' | 'leavingPrivateWindows'> {
     return {
       leaving: left
-        .filter((id) => id !== PRIVATE_LIST)
+        .filter((id) => !neverStored(id))
         .map((id) => this.listLabel(this.lists.find((l) => l.id === id) ?? { id, name: '' })),
-      leavingPrivateWindows: left.includes(PRIVATE_LIST),
+      leavingPrivateWindows: left.some(neverStored),
     };
   }
 
@@ -1138,7 +1137,8 @@ export class TreeClient {
       this.showNotice(t.tree.noOpenWindows, { transient: true });
       return;
     }
-    const current = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
+    const current =
+      this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId)?.id;
     // Without a current window: the open windows whose target (the active tab, else the
     // window) lies above the middle of the list. A window whose title is above but whose
     // active tab is far below still counts as ahead.
@@ -1576,12 +1576,20 @@ export class TreeClient {
   }
 
   /**
-   * Takes in new and changed nodes and drops deleted ones, also from the selection; many
-   * at once in one step (see `withChanges`).
+   * Takes in new and changed nodes and drops deleted ones; many at once in one step (see
+   * `withChanges`). A deleted entry (also one deleted on another device) leaves everything
+   * that pointed at it: the selection and the moves (`TreeSelection.forget`), its renaming
+   * (no rename is sent for it, and the focus does not go back to it), its context menu and
+   * the search's current match.
    */
   private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
+    if (deletes.length === 0) return;
     for (const id of deletes) this.picked.forget(id);
+    const gone = (id: NodeId | undefined) => id !== undefined && deletes.includes(id);
+    if (gone(this.renamingId)) this.renamingId = undefined;
+    if (gone(this.contextMenu?.nodeId)) this.contextMenu = undefined;
+    if (gone(this.currentHit)) this.currentHit = undefined;
   }
 }
 

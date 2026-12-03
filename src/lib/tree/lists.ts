@@ -6,7 +6,15 @@
  * Everything here is pure.
  */
 import type { NewNode, Tree } from './tree';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import {
+  isArchivedWindow,
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+} from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -135,10 +143,6 @@ export function topLevelIn(nodes: Nodes, listId: ListId): NodeId[] {
   );
 }
 
-/** Whether an entry is a window in the archive. */
-const archived = (node: TreeNode | undefined) =>
-  node?.type === 'window' && node.archivedAt !== undefined;
-
 /**
  * What "Move all windows to ›" and "Copy all windows to ›" take: the list's entries on the
  * top level outside the archive (saved and open windows, section headings, notes), in their
@@ -147,7 +151,7 @@ const archived = (node: TreeNode | undefined) =>
  * archive would delete the oldest at the next window that closes.
  */
 export function wholeList(nodes: Nodes, listId: ListId): NodeId[] {
-  return topLevelIn(nodes, listId).filter((id) => !archived(nodes.get(id)));
+  return topLevelIn(nodes, listId).filter((id) => !isArchivedWindow(nodes.get(id)));
 }
 
 /**
@@ -163,7 +167,7 @@ export function listTargets(
 ): ListInfo[] {
   if (ids.length === 0) return [];
   const top = ids.map((id) => nodes.get(id));
-  if (top.some((node) => node?.parentId !== ROOT_ID || archived(node))) return [];
+  if (top.some((node) => node?.parentId !== ROOT_ID || isArchivedWindow(node))) return [];
   const from = new Set(top.map((node) => node?.listId ?? MAIN_LIST));
   const [only] = from;
   return active.filter(

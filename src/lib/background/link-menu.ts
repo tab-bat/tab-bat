@@ -30,7 +30,7 @@ import {
   type MenuLink,
 } from '../tree/link-targets';
 import { listOf } from '../tree/lists';
-import { privateListsLeft } from '../tree/private-list';
+import { neverStored, privateListsLeft } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { PRIVATE_LIST, type ListId, type NodeId } from '../tree/types';
 import type { OpeningActions } from './browser-actions/opening';
@@ -424,7 +424,7 @@ export function createLinkMenu(
       url: entry.link.url,
       title: entry.link.title,
       ...(keptPrivate(entry.source)
-        ? { fromPrivate: entry.source === PRIVATE_LIST || !list ? {} : { list: list.name } }
+        ? { fromPrivate: neverStored(entry.source) || !list ? {} : { list: list.name } }
         : {}),
       ...(target
         ? {

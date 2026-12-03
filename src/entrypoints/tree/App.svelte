@@ -8,7 +8,7 @@
   import { hiddenBySections } from '@/lib/tree/sections';
   import { tabsOf } from '@/lib/tree/labels';
   import { revealTarget } from '@/lib/tree/quick-list';
-  import { ROOT_ID, type WindowNode } from '@/lib/tree/types';
+  import { isArchivedWindow, ROOT_ID, type WindowNode } from '@/lib/tree/types';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import Archive from './Archive.svelte';
   import Cleanup from './Cleanup.svelte';
@@ -88,6 +88,7 @@
       quickListOpen: client.quickListOpen,
       dialogOpen: dialogOpen(),
       contextMenuOpen: client.contextMenu !== undefined,
+      moving: client.moveIds.length > 0,
     });
     if (route === 'search') {
       event.preventDefault();
@@ -199,8 +200,7 @@
   }
 
   const allWindowIds = $derived(client.nodes.get(ROOT_ID)?.children ?? []);
-  const isArchived = (id: string) =>
-    (client.nodes.get(id) as WindowNode | undefined)?.archivedAt !== undefined;
+  const isArchived = (id: string) => isArchivedWindow(client.nodes.get(id));
   const isVisible = (id: string) => !client.filter || client.filter.visible.has(id);
   // Collapsed sections hide their windows, except while a search shows what is in them.
   const hiddenIds = $derived(

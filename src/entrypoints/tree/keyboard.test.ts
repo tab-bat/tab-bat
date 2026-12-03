@@ -278,13 +278,17 @@ describe('the keys on a Mac', () => {
   });
 
   it('⌘↑ and ⌘↓ go to the first and last row, with ⇧ selecting the range', () => {
-    const stub = stubClient({ focus: 'b' });
+    const stub = stubClient({ focus: 'b', selected: ['b'] });
     expect(handle(stub, press('ArrowDown', { metaKey: true }))).toBe(true);
     expect(stub.client.focusId).toBe('d');
+    // ⌘ is held, yet the selection goes along (unlike Ctrl with the arrows elsewhere).
+    expect([...stub.client.selection]).toEqual(['d']);
     expect(handle(stub, press('ArrowUp', { metaKey: true }))).toBe(true);
     expect(stub.client.focusId).toBe('w1');
+    expect([...stub.client.selection]).toEqual(['w1']);
     expect(handle(stub, press('ArrowDown', { metaKey: true, shiftKey: true }))).toBe(true);
     expect(stub.ranges).toEqual(['d']);
+    expect(stub.client.anchorId).toBe('w1');
   });
 
   it('⌥⌘← and ⌥⌘→ go within the window, with ⇧ the entries move there', () => {
@@ -313,7 +317,7 @@ describe('which keys the tree takes', () => {
       selector.split(', ').some((kind) => kinds.includes(kind)) ? {} : null,
   });
   const row = inside('div');
-  const free = { quickListOpen: false, dialogOpen: false, contextMenuOpen: false };
+  const free = { quickListOpen: false, dialogOpen: false, contextMenuOpen: false, moving: false };
   const key = (k: string, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean } = {}) => ({
     key: k,
     ctrlKey: mods.ctrl ?? false,
@@ -361,6 +365,17 @@ describe('which keys the tree takes', () => {
     }
     expect(routeKey(key('Enter'), row, free)).toBe('tree');
     expect(routeKey(key('Delete'), null, free)).toBe('tree');
+  });
+
+  it('while entries are on the move, Esc ends it also from a button; Enter stays the button’s', () => {
+    const moving = { ...free, moving: true };
+    expect(routeKey(key('Escape'), inside('button'), moving)).toBe('tree');
+    expect(routeKey(key('Enter'), inside('button'), moving)).toBe('none');
+    expect(routeKey(key('Escape'), inside('button'), free)).toBe('none');
+    // A text field, the context menu or a dialog keep their Esc.
+    expect(routeKey(key('Escape'), inside('input'), moving)).toBe('none');
+    expect(routeKey(key('Escape'), row, { ...moving, contextMenuOpen: true })).toBe('none');
+    expect(routeKey(key('Escape'), row, { ...moving, dialogOpen: true })).toBe('none');
   });
 
   it("Ctrl+A on a list's or the archive's head goes to the tree; on other buttons it does not", () => {

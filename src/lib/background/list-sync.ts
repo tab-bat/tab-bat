@@ -76,7 +76,8 @@ import { openText, sealText, SyncError } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
-import { isListId, MAIN_LIST, newListId, PRIVATE_LIST, type ListId } from '../tree/types';
+import { neverStored } from '../tree/private-list';
+import { isListId, MAIN_LIST, newListId, type ListId } from '../tree/types';
 import {
   isDeviceId,
   isListMeta,
@@ -1138,7 +1139,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const open = await deps.inQueue((tree) =>
       openForNote(
         tree.root.children.map((id) => tree.get(id)),
-        (listId) => listId === PRIVATE_LIST || kept.has(listId),
+        (listId) => neverStored(listId) || kept.has(listId),
       ),
     );
     const now = Date.now();

@@ -49,6 +49,7 @@ import {
   keptPrivate,
   keptPrivateIds,
   listPrivacy,
+  neverStored,
   opensPrivately,
   stoppedOpeningPrivately,
   type ListPrivacy,
@@ -343,7 +344,7 @@ export class ListsController {
   /** Where new private windows go: the chosen list if it is still one, else the private windows. */
   listForPrivateWindow(): ListId {
     const id = this.defaultPrivateList;
-    return id !== PRIVATE_LIST &&
+    return !neverStored(id) &&
       this.privately(id) &&
       this.statusOf(id) === 'active' &&
       !this.parked.has(id)

@@ -21,7 +21,8 @@ export interface PrivateWindow {
 }
 
 /** What to do when a private window closes: let it go, or offer to keep its tabs. */
-export type PrivateCloseMode = 'discard' | 'ask';
+export const PRIVATE_CLOSE_MODES = ['discard', 'ask'] as const;
+export type PrivateCloseMode = (typeof PRIVATE_CLOSE_MODES)[number];
 
 /**
  * Private windows as a backup of saved windows, to add them to the tree: only their

@@ -151,3 +151,30 @@ describe('a window into another list', () => {
     expect(sent).toEqual([{ type: 'move-to-list', nodeIds: ['open'], listId: WORK, copy: true }]);
   });
 });
+
+describe('the menu and the focus', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  it('closes when the focus goes elsewhere on the page (Ctrl+F to the search)', async () => {
+    const { client } = show();
+    const search = document.createElement('input');
+    document.body.append(search);
+    try {
+      client.contextMenu = { nodeId: 'open', x: 0, y: 0 };
+      await tick();
+      // Going to a list of choices inside the menu keeps it open.
+      await fireEvent.click(item(text.copyToList));
+      expect(client.contextMenu).toBeDefined();
+      item('Work').focus();
+      search.focus();
+      await tick();
+      expect(client.contextMenu).toBeUndefined();
+      expect(document.activeElement).toBe(search);
+    } finally {
+      search.remove();
+    }
+  });
+});
