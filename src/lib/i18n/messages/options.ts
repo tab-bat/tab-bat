@@ -232,6 +232,8 @@ export default defineMessages({
         : `This storage location is used by other devices with another key than this device’s. To sync with them, enter its key (TBK-…) here${join ? ', or let one of those devices confirm this one' : ''}; this device then uses it for every storage location. You find the key on one of those devices under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.`,
     keyWhere:
       'You find the key on a device that has it: Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
+    placeCheckUnreadable:
+      'This storage location is in use, but this version of Tab-Bat cannot read the file that says which key encrypts it (keycheck.json), so nothing was written there. If your other devices have a newer Tab-Bat, update it on this device first. Otherwise the file may be damaged: on a device that syncs there, “Create a new key for all devices …” writes it anew.',
     syncShowKey: 'Show key',
     syncShownKey:
       'The key of the storage location. Enter it on your other devices when they connect:',
@@ -975,6 +977,8 @@ export default defineMessages({
         : `Dieser Speicherort wird von anderen Geräten mit einem anderen Schlüssel als dem dieses Geräts genutzt. Um mit ihnen abzugleichen, gib hier seinen Schlüssel ein (TBK-…)${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}; dieses Gerät nutzt ihn dann für alle Speicherorte. Du findest den Schlüssel auf einem dieser Geräte unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.`,
     keyWhere:
       'Du findest den Schlüssel auf einem Gerät, das ihn hat: Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
+    placeCheckUnreadable:
+      'Dieser Speicherort wird genutzt, aber diese Version von Tab-Bat kann die Datei nicht lesen, die sagt, mit welchem Schlüssel er verschlüsselt ist (keycheck.json). Deshalb wurde dort nichts geschrieben. Haben deine anderen Geräte ein neueres Tab-Bat, aktualisiere es zuerst auf diesem Gerät. Sonst ist die Datei vielleicht beschädigt: Auf einem Gerät, das dort abgleicht, schreibt „Neuen Schlüssel für alle Geräte erzeugen …“ sie neu.',
     syncShowKey: 'Schlüssel zeigen',
     syncShownKey:
       'Der Schlüssel des Speicherorts. Gib ihn auf deinen anderen Geräten ein, wenn sie sich verbinden:',

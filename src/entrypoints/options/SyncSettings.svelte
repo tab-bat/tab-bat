@@ -220,6 +220,11 @@
       storedCheck,
       entered: { code, passphrase, passphraseAgain },
     });
+    if (result.status === 'unreadable') {
+      // Not known which key it needs: nothing written there, nothing kept here.
+      message = { text: result.error, error: true };
+      return false;
+    }
     if (result.status === 'plain') {
       await clearSyncKey();
       hasKey = false;

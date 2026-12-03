@@ -195,7 +195,10 @@
   ): Promise<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined> {
     try {
       const api = new TabBatServer(serverUrl, serverToken);
-      const check = parseKeyCheck(await api.get('keycheck.json'));
+      const text = await api.get('keycheck.json');
+      const check = parseKeyCheck(text);
+      // There but not readable here (a newer Tab-Bat, damaged): unknown, not an empty server.
+      if (text && !check) return undefined;
       const key = await loadSyncKey();
       const fits = key !== undefined && check !== undefined && (await keyMatches(key, check));
       // A server with only this device's files and another key is left to "Create a new key
