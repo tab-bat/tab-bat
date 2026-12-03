@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { topLevelOf } from '@/lib/tree/lists';
 import { TestTree } from '@/lib/tree/test-tree';
-import {
-  moveTargetAtFocus,
-  splitPartners,
-  topLevelOf,
-  TreeSelection,
-} from './tree-selection.svelte';
+import { moveTargetAtFocus, splitPartners, TreeSelection } from './tree-selection.svelte';
 
 /**
  * w (open, 1): a (open, split view 5 with b), b, c with d below it; v: e;
@@ -160,10 +156,10 @@ describe('moving without dragging', () => {
     expect(moveTargetAtFocus(nodes, ['w'], 'gone')).toBeUndefined();
   });
 
-  it('the top entry of a row', () => {
+  it('the top entry of a row (the one `topLevelOf` of the lists)', () => {
     const nodes = sample();
-    expect(topLevelOf(nodes, 'd')).toBe('w');
-    expect(topLevelOf(nodes, 's')).toBe('s');
+    expect(topLevelOf(nodes, 'd')?.id).toBe('w');
+    expect(topLevelOf(nodes, 's')?.id).toBe('s');
     expect(topLevelOf(nodes, 'gone')).toBeUndefined();
   });
 });

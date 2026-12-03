@@ -7,7 +7,8 @@ import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
-import { PRIVATE_LIST, ROOT_ID, type NodeId } from '../../tree/types';
+import { neverStored } from '../../tree/private-list';
+import { ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
@@ -105,7 +106,7 @@ export function createClosingActions(
   async function saveAndClose(nodeId: string): Promise<void> {
     const node = state.sync.tree.get(nodeId);
     // The private list is never saved: its entries only close.
-    if (node && listOf(state.sync.tree.map, nodeId) === PRIVATE_LIST) {
+    if (node && neverStored(listOf(state.sync.tree.map, nodeId))) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
         await ignoreGone(browser.tabs.remove(node.chromeTabId));
       } else if (node.type === 'window' && node.chromeWindowId !== null) {
@@ -221,7 +222,7 @@ export function createClosingActions(
       if (node.type === 'window' && node.chromeWindowId !== null) {
         windowIds.push(node.chromeWindowId);
         // A private window only closes.
-        if (node.listId === PRIVATE_LIST) continue;
+        if (neverStored(node.listId)) continue;
         nodeIds.push(node.id);
         state.sync.saveWindow(node.id);
       }

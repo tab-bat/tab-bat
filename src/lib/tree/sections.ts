@@ -1,5 +1,6 @@
 import { listTop, segmentOf } from './lists';
 import {
+  isArchivedWindow,
   MAIN_LIST,
   ROOT_ID,
   type ListId,
@@ -9,9 +10,6 @@ import {
 } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
-
-const isArchived = (node: TreeNode | undefined) =>
-  node?.type === 'window' && node.archivedAt !== undefined;
 
 /**
  * The entries of the main list (top level, without archived windows) that belong to a
@@ -26,7 +24,7 @@ export function sectionMembers(nodes: Nodes, separatorId: NodeId): NodeId[] {
   for (const id of top.slice(start + 1)) {
     const node = nodes.get(id);
     if (node?.type === 'separator') break;
-    if (node && !isArchived(node)) members.push(id);
+    if (node && !isArchivedWindow(node)) members.push(id);
   }
   return members;
 }
@@ -106,7 +104,7 @@ export function sectionLanding(
   if (index === all.indexOf(separatorId)) return undefined;
   const next = top[index];
   if (next !== undefined) return { id: next, position: 'before' };
-  const last = top.findLast((id) => !isArchived(nodes.get(id)));
+  const last = top.findLast((id) => !isArchivedWindow(nodes.get(id)));
   return last === undefined ? undefined : { id: last, position: 'after' };
 }
 

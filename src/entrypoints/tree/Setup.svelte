@@ -8,6 +8,7 @@
     arrangeTabStripSetting,
     autostartSetting,
     clickModeSetting,
+    DOCK_MODES,
     dockModeSetting,
     languageSetting,
     newTabBelowSetting,
@@ -198,7 +199,7 @@
       {#if canDock && (autostart || panel === 'none')}
         <fieldset class="dock">
           <legend>{t.options.dockHeading}</legend>
-          {#each ['off', 'tree', 'all'] as const as value (value)}
+          {#each DOCK_MODES as value (value)}
             <label class="dock-choice">
               <span>
                 <input

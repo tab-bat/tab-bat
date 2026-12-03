@@ -1,7 +1,7 @@
 <script lang="ts">
   import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
-  import { motionSetting, type MotionChoice } from '@/lib/settings';
+  import { MOTION_CHOICES, motionSetting, type MotionChoice } from '@/lib/settings';
   import { save } from './save.svelte';
 
   /** How long animations take. */
@@ -17,7 +17,7 @@
     onchange={(event) =>
       save(motionSetting.setValue((motion = event.currentTarget.value as MotionChoice)))}
   >
-    {#each ['system', 'normal', 'short', 'off'] as const as choice (choice)}
+    {#each MOTION_CHOICES as choice (choice)}
       <option value={choice}>{t.options.motionChoices[choice]}</option>
     {/each}
   </select>

@@ -6,7 +6,7 @@
 <script lang="ts">
   import DefaultChoice from '../marks/DefaultChoice.svelte';
   import { t } from '@/lib/i18n';
-  import { dockModeSetting, type DockMode } from '@/lib/settings';
+  import { DOCK_MODES, dockModeSetting, type DockMode } from '@/lib/settings';
   import DockImage from '../DockImage.svelte';
   import { save } from './save.svelte';
 
@@ -19,7 +19,7 @@
 <p class="intro">{t.options.dockIntro}</p>
 <fieldset>
   <legend class="visually-hidden">{t.options.dockHeading}</legend>
-  {#each ['off', 'tree', 'all'] as const as value (value)}
+  {#each DOCK_MODES as value (value)}
     <label>
       <input
         type="radio"

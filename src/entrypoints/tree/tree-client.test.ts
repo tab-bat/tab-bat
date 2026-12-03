@@ -74,6 +74,45 @@ describe('TreeClient', () => {
     expect(client.nodes.has('a')).toBe(false);
   });
 
+  it('an entry deleted elsewhere leaves its renaming, its menu, the current match and the move', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.startRename('a');
+    client.contextMenu = { nodeId: 'a', x: 0, y: 0 };
+    client.currentHit = 'a';
+    client.startMoving(['a', 'b']);
+    client.dropTarget = { id: 'a', position: 'after' };
+    background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
+    expect(client.renamingId).toBeUndefined();
+    expect(client.contextMenu).toBeUndefined();
+    expect(client.currentHit).toBeUndefined();
+    expect(client.moveIds).toEqual(['b']);
+    expect(client.dragIds).toEqual(['b']);
+    expect(client.dropTarget).toBeUndefined();
+    // The blur of the renaming field that goes away sends nothing for the entry gone.
+    const before = background.sent.length;
+    client.finishRename(true);
+    expect(background.sent.length).toBe(before);
+    // The last entry on the move gone: the move is over.
+    background.receive({ type: 'patch', upserts: [], deletes: ['b'] });
+    expect(client.moveIds).toEqual([]);
+    expect(client.dragIds).toEqual([]);
+  });
+
+  it('what points at other entries stays when an entry is deleted', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.startRename('b');
+    client.contextMenu = { nodeId: 'b', x: 0, y: 0 };
+    client.currentHit = 'b';
+    background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
+    expect(client.renamingId).toBe('b');
+    expect(client.contextMenu?.nodeId).toBe('b');
+    expect(client.currentHit).toBe('b');
+  });
+
   it('keeps what the small window of a link is told', () => {
     const { client, background } = connectedView();
     const link = { url: 'https://a.example/', title: 'A', fromPrivate: {} };

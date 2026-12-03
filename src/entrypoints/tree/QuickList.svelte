@@ -12,7 +12,7 @@
     type QuickEntry,
     type QuickSectionKey,
     type QuickSort,
-    type QuickSortBy,
+    QUICK_SORT_BYS,
   } from '@/lib/tree/quick-list';
   import type { TabNode } from '@/lib/tree/types';
   import Icon from './Icon.svelte';
@@ -71,8 +71,8 @@
   let sort = $state<QuickSort>(quickSortSetting.fallback);
   let sortMenuOpen = $state(false);
   void quickSortSetting.getValue().then((value) => (sort = value));
-  quickSortSetting.watch((value) => (sort = value));
-  const SORTS: QuickSortBy[] = ['tree', 'name', 'favorite', 'used', 'tabs'];
+  // Taken back when the list closes: it is mounted anew each time it opens.
+  $effect(() => quickSortSetting.watch((value) => (sort = value)));
 
   function changeSort(change: Partial<QuickSort>) {
     sort = { ...sort, ...change };
@@ -262,7 +262,7 @@
       </button>
       {#if sortMenuOpen}
         <div class="sort-menu" role="menu" use:menuKeys={{ onClose: () => (sortMenuOpen = false) }}>
-          {#each SORTS as by (by)}
+          {#each QUICK_SORT_BYS as by (by)}
             <button
               type="button"
               role="menuitemradio"

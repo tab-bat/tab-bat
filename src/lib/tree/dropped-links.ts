@@ -6,6 +6,7 @@
 import { decodeEntities, forwardSearch, stripTags } from '../html-entities';
 import { MAX_DROP_HTML_LENGTH } from '../limits';
 import { cleanItems, type PastedItem } from './markdown';
+import { isWebUrl } from './openable';
 import { windowOf } from './rules';
 import type { NodeId, TreeNode } from './types';
 
@@ -26,12 +27,7 @@ export const LINK_TYPES = ['text/uri-list', 'text/x-moz-url', 'text/plain'];
 
 /** Only addresses of web pages and files: nothing that runs code or tricks. */
 export function droppableUrl(url: string): boolean {
-  try {
-    return ['http:', 'https:', 'file:'].includes(new URL(url).protocol);
-  } catch {
-    // ignore: not an address: not dropped.
-    return false;
-  }
+  return isWebUrl(url, { file: true });
 }
 
 /** The texts of the links in a piece of HTML, by address. */

@@ -39,7 +39,8 @@ export interface QuickEntry {
 }
 
 /** How the quick list is sorted. */
-export type QuickSortBy = 'tree' | 'name' | 'favorite' | 'used' | 'tabs';
+export const QUICK_SORT_BYS = ['tree', 'name', 'favorite', 'used', 'tabs'] as const;
+export type QuickSortBy = (typeof QUICK_SORT_BYS)[number];
 
 export interface QuickSort {
   by: QuickSortBy;

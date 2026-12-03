@@ -1,7 +1,11 @@
 <script lang="ts">
   import DefaultChoice from '../marks/DefaultChoice.svelte';
   import { t } from '@/lib/i18n';
-  import { moveIntoSavedSetting, type MoveIntoSavedMode } from '@/lib/settings';
+  import {
+    MOVE_INTO_SAVED_MODES,
+    moveIntoSavedSetting,
+    type MoveIntoSavedMode,
+  } from '@/lib/settings';
   import { save } from './save.svelte';
 
   /** What happens to open tabs moved into a closed window. */
@@ -19,7 +23,7 @@
 
 <fieldset>
   <legend>{t.options.moveIntoSavedLegend}</legend>
-  {#each ['open-moved', 'open-all', 'close'] as const as mode (mode)}
+  {#each MOVE_INTO_SAVED_MODES as mode (mode)}
     <label>
       <input
         type="radio"

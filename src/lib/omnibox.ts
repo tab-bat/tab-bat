@@ -9,7 +9,8 @@
 import { filterTree } from './tree/filter';
 import { windowLabel } from './tree/labels';
 import { listOf } from './tree/lists';
-import { isOpen, type ListId, type NodeId, type TreeNode, type WindowNode } from './tree/types';
+import { inArchive } from './tree/selection';
+import { isOpen, type ListId, type NodeId, type TreeNode } from './tree/types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -59,14 +60,6 @@ export function omniboxHits(
     if (hits.length >= limit) break;
   }
   return hits;
-}
-
-function inArchive(nodes: Nodes, id: NodeId): boolean {
-  for (let node = nodes.get(id); node;) {
-    if (node.type === 'window') return (node as WindowNode).archivedAt !== undefined;
-    node = node.parentId === null ? undefined : nodes.get(node.parentId);
-  }
-  return false;
 }
 
 /**

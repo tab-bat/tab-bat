@@ -9,9 +9,9 @@ import { isRecord } from './guards';
 import type { DevMenuMessage } from './messages';
 import type { PlaceStatus, SyncStatus, SyncTarget } from './settings';
 import type { ListInfo } from './tree/lists';
+import { neverStored } from './tree/private-list';
 import {
   MAIN_LIST,
-  PRIVATE_LIST,
   ROOT_ID,
   type ListId,
   type TabNode,
@@ -137,12 +137,12 @@ export function countsPerList(nodes: Iterable<TreeNode>, lists: readonly ListInf
     }
     return count;
   };
-  for (const list of lists) if (list.id !== PRIVATE_LIST) countOf(list.id);
+  for (const list of lists) if (!neverStored(list.id)) countOf(list.id);
   for (const topId of map.get(ROOT_ID)?.children ?? []) {
     const top = map.get(topId);
     if (!top) continue;
     const listId = top.listId ?? MAIN_LIST;
-    if (listId === PRIVATE_LIST) continue;
+    if (neverStored(listId)) continue;
     const count = countOf(listId);
     // Depth first without recursion; an entry seen twice (a damaged tree) counts once.
     const seen = new Set<string>();

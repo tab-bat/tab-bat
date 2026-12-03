@@ -5,6 +5,7 @@
  * option is switched off.
  */
 
+import { isWebUrl } from './tree/openable';
 import type { TreeNode } from './tree/types';
 
 const DB_NAME = 'tab-bat-page-text';
@@ -146,7 +147,7 @@ export async function readOpenPages(
 
 /** Whether a page can be read at all: web pages only, not the browser's own. */
 export function readablePage(url: string | undefined): boolean {
-  return url !== undefined && /^https?:\/\//.test(url);
+  return url !== undefined && isWebUrl(url);
 }
 
 /**

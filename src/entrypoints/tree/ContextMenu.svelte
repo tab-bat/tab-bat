@@ -108,6 +108,16 @@
     if (target && event.key === 'Escape' && !composing(event)) close();
   }
 
+  /**
+   * The focus went to something else on the page (Ctrl+F to the search, Tab): the menu
+   * closes, so that it does not stay open over what has the keys now. An entry that goes
+   * away inside the menu (going to a list of choices) moves the focus nowhere: it stays.
+   */
+  function onFocusOut(event: FocusEvent) {
+    const to = event.relatedTarget;
+    if (to instanceof Node && !menu?.contains(to)) close();
+  }
+
   function focusFirst(element: HTMLElement) {
     element.querySelector('button')?.focus();
   }
@@ -130,6 +140,7 @@
     style:left="{position.left}px"
     style:top="{position.top}px"
     use:menuKeys={{ onClose: close, focusFirst: false }}
+    onfocusout={onFocusOut}
     {@attach focusFirst}
     {@attach measure}
   >

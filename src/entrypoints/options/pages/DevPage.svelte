@@ -77,7 +77,7 @@
 
   let samples = $state(false);
   void devNewsSamplesSetting.getValue().then((value) => (samples = value === true));
-  devNewsSamplesSetting.watch((value) => (samples = value === true));
+  $effect(() => devNewsSamplesSetting.watch((value) => (samples = value === true)));
   const choices = $derived(
     rangeChoices(withSamples(t.news.milestones, t.devMenu.sampleNews, samples)),
   );
@@ -94,7 +94,7 @@
   const fits = $derived(rangeFits(from, to));
   let waiting = $state<string | null>(null);
   void newsPendingSetting.getValue().then((value) => (waiting = value));
-  newsPendingSetting.watch((value) => (waiting = value));
+  $effect(() => newsPendingSetting.watch((value) => (waiting = value)));
   const waitingText = $derived.by(() => {
     const range = pendingRange(waiting);
     if (!range) return t.devMenu.newsNothingWaiting;
@@ -153,7 +153,7 @@
     rows = placeRows(await syncStatusSetting.getValue(), places);
   }
   void readPlaces();
-  syncStatusSetting.watch(() => void readPlaces());
+  $effect(() => syncStatusSetting.watch(() => void readPlaces()));
   let syncNote = $state('');
 
   function syncNow() {
@@ -193,7 +193,7 @@
 
   let lists = $state<ListInfo[]>([]);
   void listsSetting.getValue().then((value) => (lists = value));
-  listsSetting.watch((value) => (lists = value));
+  $effect(() => listsSetting.watch((value) => (lists = value)));
   const listName = (id: string) => {
     const list = lists.find((candidate) => candidate.id === id);
     const name = list?.name || t.options.listMain;
@@ -228,7 +228,7 @@
 
   let testList = $state<string | null>(null);
   void devTestListSetting.getValue().then((value) => (testList = value));
-  devTestListSetting.watch((value) => (testList = value));
+  $effect(() => devTestListSetting.watch((value) => (testList = value)));
   let bigNote = $state('');
   let bigBusy = $state(false);
 

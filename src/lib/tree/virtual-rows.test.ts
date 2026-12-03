@@ -192,6 +192,26 @@ describe('heights and what is drawn', () => {
     expect(simple().forgetExcept(new Set())).toBe(false);
   });
 
+  it('forgets the heights of rows gone from the list once there are more heights than rows', () => {
+    const heights = simple();
+    for (const [index, height] of [
+      [1, 25],
+      [0, 30],
+      [2, 60],
+      [4, 61],
+      [5, 62],
+      [3, 33],
+    ] as const) {
+      heights.set(rows[index]!, height);
+    }
+    // As many heights as rows: nothing to forget.
+    heights.forgetGone(rows);
+    expect(rows.map((row) => heights.of(row))).toEqual([30, 25, 60, 33, 61, 62]);
+    // r2 and r4 deleted: their heights go, the class estimates and the others stay.
+    heights.forgetGone(rows.filter((row) => row.key !== 'r2' && row.key !== 'r4'));
+    expect(rows.map((row) => heights.of(row))).toEqual([30, 25, 25, 33, 25, 62]);
+  });
+
   it('a hidden row (height 0) does not set the estimate for its kind', () => {
     const heights = treeRowHeights();
     heights.set(rows[1]!, 0);

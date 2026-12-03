@@ -10,6 +10,7 @@ import { checkPortable } from './portable-values';
 import { isRecord, isStamp, own, setOwn } from './guards';
 import { pageTextAccess, type AccessRequest } from './permissions';
 import { MAX_DEVICE_NAME_LENGTH, MAX_TEXT_LENGTH } from './limits';
+import { isWebUrl } from './tree/openable';
 import {
   connectedTargets,
   type ServerConfig,
@@ -354,17 +355,6 @@ const isTarget = (value: unknown): value is SyncTarget => value === 'webdav' || 
 const isBoundedText = (field: unknown): field is string =>
   typeof field === 'string' && field.length <= MAX_TEXT_LENGTH;
 
-/** An http or https address. */
-function isWebAddress(text: string): boolean {
-  try {
-    const { protocol } = new URL(text);
-    return protocol === 'https:' || protocol === 'http:';
-  } catch {
-    // ignore: no address: refused by the caller.
-    return false;
-  }
-}
-
 /**
  * The Tab-Bat server of an access, as a new object of its known fields: an address, a token
  * that is not empty, and maybe whether it is switched on. Undefined if it does not fit.
@@ -372,7 +362,7 @@ function isWebAddress(text: string): boolean {
 function serverAccessOf(value: unknown): ServerAccess | undefined {
   if (!isRecord(value)) return undefined;
   const { url, token, enabled } = value;
-  if (!isBoundedText(url) || !isWebAddress(url)) return undefined;
+  if (!isBoundedText(url) || !isWebUrl(url)) return undefined;
   if (!isBoundedText(token) || token === '') return undefined;
   if (enabled !== undefined && typeof enabled !== 'boolean') return undefined;
   return { url, token, ...(enabled !== undefined ? { enabled } : {}) };

@@ -5,7 +5,7 @@
 import { browser, type Browser } from 'wxt/browser';
 import { isFirefox } from '../platform';
 import { isNewTabPage } from '../tree/new-tab';
-import { openableUrl } from '../tree/openable';
+import { isWebUrl, openableUrl } from '../tree/openable';
 import type { BrowserGroup, BrowserWindow } from '../tree/sync';
 import type { SectionColor } from '../tree/types';
 import { getTreeWindowId } from '../tree-window';
@@ -88,8 +88,7 @@ export async function gone<T>(promise: Promise<T>): Promise<T | undefined> {
  * Chrome (Firefox refuses them from extensions).
  */
 export function canOpenPrivately(url: string, firefox = isFirefox): boolean {
-  if (/^https?:/i.test(url)) return true;
-  return /^file:/i.test(url) && !firefox;
+  return isWebUrl(url, { file: !firefox });
 }
 
 /**

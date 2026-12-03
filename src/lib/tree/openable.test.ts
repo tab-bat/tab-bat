@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { bookmarkableUrl, browserPageUrl, followableUrl, openableUrl } from './openable';
+import { canOpenPrivately } from '../background/browser-io';
+import { readablePage } from '../page-text';
+import { droppableUrl } from './dropped-links';
+import { hostOf } from './labels';
+import { bookmarkableUrl, browserPageUrl, followableUrl, isWebUrl, openableUrl } from './openable';
 
 const OWN = 'chrome-extension://ownid';
 
@@ -89,5 +93,45 @@ describe('addresses Tab-Bat opens by itself', () => {
     expect(followableUrl('file:///x')).toBe(false);
     expect(followableUrl('chrome://settings')).toBe(false);
     expect(followableUrl('javascript:x')).toBe(false);
+  });
+});
+
+describe('isWebUrl: the one answer to "is this a web address"', () => {
+  const ADDRESSES = [
+    'https://example.com/a',
+    'http://intranet',
+    'HTTP://EXAMPLE.COM/',
+    'Https://example.com',
+    'file:///C:/notes.txt',
+    'FILE:///x',
+    'ftp://files.example.com',
+    'chrome://settings',
+    'about:blank',
+    'javascript:alert(1)',
+    'data:text/html,x',
+    'https://',
+    'not an address',
+    '',
+  ];
+
+  it('takes http and https in any case, files only when asked', () => {
+    expect(isWebUrl('HTTP://EXAMPLE.COM/')).toBe(true);
+    expect(isWebUrl('https://example.com')).toBe(true);
+    expect(isWebUrl('file:///x')).toBe(false);
+    expect(isWebUrl('FILE:///x', { file: true })).toBe(true);
+    expect(isWebUrl('javascript:x', { file: true })).toBe(false);
+    expect(isWebUrl('https://')).toBe(false);
+    expect(isWebUrl('not an address')).toBe(false);
+  });
+
+  it.each(ADDRESSES)('every place that asks gets the same answer: %s', (url) => {
+    const web = isWebUrl(url);
+    const webOrFile = isWebUrl(url, { file: true });
+    expect(followableUrl(url)).toBe(web);
+    expect(readablePage(url)).toBe(web);
+    expect(hostOf(url) !== undefined).toBe(web);
+    expect(canOpenPrivately(url, true)).toBe(web);
+    expect(canOpenPrivately(url, false)).toBe(webOrFile);
+    expect(droppableUrl(url)).toBe(webOrFile);
   });
 });

@@ -1,5 +1,6 @@
 import { hasFaviconStore } from './platform';
 import { browser } from 'wxt/browser';
+import { isWebUrl } from './tree/openable';
 
 /**
  * The icon of a page from the browser's own favicon store, without asking the page. Chrome
@@ -7,7 +8,7 @@ import { browser } from 'wxt/browser';
  * returns a generic globe. Undefined in browsers without such a store.
  */
 export function storedFavicon(pageUrl: string, size = 32): string | undefined {
-  if (!hasFaviconStore || !/^(https?|file):/.test(pageUrl)) return undefined;
+  if (!hasFaviconStore || !isWebUrl(pageUrl, { file: true })) return undefined;
   const url = new URL(browser.runtime.getURL('/_favicon/' as '/'));
   url.searchParams.set('pageUrl', pageUrl);
   url.searchParams.set('size', String(size));
@@ -21,7 +22,8 @@ export function storedFavicon(pageUrl: string, size = 32): string | undefined {
  */
 export function canLoadFavicon(url: string | undefined, ownOrigin = selfOrigin()): url is string {
   if (!url) return false;
-  if (/^(https?|data|blob):/.test(url)) return true;
+  // An icon inside the address itself first: such an address can be long.
+  if (/^(data|blob):/.test(url) || isWebUrl(url)) return true;
   return ownOrigin !== undefined && url.startsWith(`${ownOrigin}/`);
 }
 
@@ -138,7 +140,7 @@ export function faviconTone(image: HTMLImageElement): Promise<IconTone | undefin
 async function readTone(image: HTMLImageElement, src: string): Promise<IconTone | undefined> {
   const data = imageData(image);
   if (data) return iconTone(data);
-  if (!/^https?:/.test(src)) return undefined;
+  if (!isWebUrl(src)) return undefined;
   const probe = new Image();
   probe.crossOrigin = 'anonymous';
   const loaded = await new Promise<boolean>((resolve) => {

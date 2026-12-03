@@ -5,6 +5,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { quickSortSetting } from '@/lib/settings';
 import { TestTree } from '@/lib/tree/test-tree';
 import { connectedView } from '@/test/view';
 import QuickList from './QuickList.svelte';
@@ -46,5 +47,23 @@ describe('the quick list while an input method composes the search', () => {
     expect(field.getAttribute('aria-activedescendant')).not.toBe(marked);
     await fireEvent.keyDown(field, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('the quick list and its sort setting', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('stops following the setting when it closes: no listener is left per opening', () => {
+    const unwatch = vi.fn();
+    const watch = vi.spyOn(quickSortSetting, 'watch').mockReturnValue(unwatch);
+    const tree = new TestTree();
+    tree.window('w1', { chromeWindowId: 1 });
+    const { client } = connectedView(tree.nodes);
+    const { unmount } = render(QuickList, { client, onClose: vi.fn(), onReveal: vi.fn() });
+    expect(watch).toHaveBeenCalledTimes(1);
+    expect(unwatch).not.toHaveBeenCalled();
+    unmount();
+    expect(unwatch).toHaveBeenCalledTimes(1);
   });
 });

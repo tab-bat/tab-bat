@@ -1,5 +1,5 @@
 import type { DropPosition } from './rules';
-import type { NodeId, TreeNode } from './types';
+import { isArchivedWindow, type NodeId, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -60,7 +60,7 @@ export function edgeTarget(
   if (parentId === null || parentId === undefined) return undefined;
   const siblings = (nodes.get(parentId)?.children ?? []).filter((id) => {
     const node = nodes.get(id);
-    return node && !(node.type === 'window' && node.archivedAt !== undefined);
+    return node && !isArchivedWindow(node);
   });
   const moving = new Set(ids);
   const others = siblings.filter((id) => !moving.has(id));

@@ -2,7 +2,8 @@
   import { composing } from '@/lib/ui/composing';
   import { t } from '@/lib/i18n';
   import { autoWindowLabel, tabsOf } from '@/lib/tree/labels';
-  import { PRIVATE_LIST, type TabNode, type WindowNode } from '@/lib/tree/types';
+  import { neverStored } from '@/lib/tree/private-list';
+  import type { TabNode, WindowNode } from '@/lib/tree/types';
   import { closesKept } from '@/lib/tree/tree-actions';
   import QuickList from '../tree/QuickList.svelte';
   import Icon from '../tree/Icon.svelte';
@@ -39,7 +40,7 @@
         ) as TabNode | undefined),
   );
   /** Private windows are never kept and stay out of the other lists. */
-  const isPrivate = $derived(current?.listId === PRIVATE_LIST);
+  const isPrivate = $derived(neverStored(current?.listId));
   const autoName = $derived(
     current ? autoWindowLabel(tabsOf(client.nodes, current.id), client.windowLabel) : '',
   );

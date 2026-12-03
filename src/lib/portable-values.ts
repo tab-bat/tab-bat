@@ -6,9 +6,23 @@
  */
 import { isRecord, setOwn } from './guards';
 import { LOCALES } from './i18n/locale';
-import { CLEANUP_AGES, CLEANUP_INTERVALS, parseBackupsKept, parseOpenWarning } from './settings';
+import { PRIVATE_CLOSE_MODES } from './private-windows';
+import {
+  CLEANUP_AGES,
+  CLEANUP_INTERVALS,
+  CLICK_MODES,
+  DOCK_MODES,
+  MOTION_CHOICES,
+  MOVE_INTO_SAVED_MODES,
+  PARTIAL_WINDOW_MODES,
+  parseBackupsKept,
+  parseOpenWarning,
+  SEARCH_MODES,
+} from './settings';
 import { THEME_COLORS, THEME_PRESETS } from './themes';
+import { WINDOW_LABEL_MODES } from './tree/labels';
 import { parseLinkRecent } from './tree/link-targets';
+import { QUICK_SORT_BYS } from './tree/quick-list';
 
 type Check = (value: unknown) => unknown;
 
@@ -43,7 +57,7 @@ const themeColors: Check = (value) => {
 
 const quickSort: Check = (value) =>
   isRecord(value) &&
-  ['tree', 'name', 'favorite', 'used', 'tabs'].includes(value.by as string) &&
+  QUICK_SORT_BYS.includes(value.by as never) &&
   typeof value.reversed === 'boolean' &&
   (value.grouped === undefined || typeof value.grouped === 'boolean')
     ? { by: value.by, reversed: value.reversed, grouped: value.grouped ?? true }
@@ -56,31 +70,31 @@ const backupInterval: Check = (value) =>
     : undefined;
 
 const CHECKS: Record<string, Check> = {
-  clickMode: oneOf('single', 'double'),
+  clickMode: oneOf(...CLICK_MODES),
   quickListPopup: bool,
   newTabBelow: bool,
   arrangeTabStrip: bool,
   linkMenu: bool,
   linkMenuRecent: number(parseLinkRecent),
   openWarningTabs: number(parseOpenWarning),
-  partialWindow: oneOf('open-all', 'focus'),
+  partialWindow: oneOf(...PARTIAL_WINDOW_MODES),
   quickSort,
   theme: oneOf('system', ...PRESET_IDS),
   themeColors,
   language: oneOf('browser', ...LOCALES),
-  motion: oneOf('system', 'off', 'short', 'normal'),
-  windowLabel: oneOf('domains', 'favicons', 'active-tab'),
+  motion: oneOf(...MOTION_CHOICES),
+  windowLabel: oneOf(...WINDOW_LABEL_MODES),
   autostart: bool,
-  searchMode: oneOf('filter', 'context'),
+  searchMode: oneOf(...SEARCH_MODES),
   searchWords: bool,
   searchPageText: bool,
   backupInterval,
   backupsKept: number(parseBackupsKept),
-  dockMode: oneOf('off', 'tree', 'all'),
-  privateClose: oneOf('discard', 'ask'),
+  dockMode: oneOf(...DOCK_MODES),
+  privateClose: oneOf(...PRIVATE_CLOSE_MODES),
   privateMoveNoAsk: bool,
   privateLeaveNoAsk: bool,
-  moveIntoSaved: oneOf('open-moved', 'open-all', 'close'),
+  moveIntoSaved: oneOf(...MOVE_INTO_SAVED_MODES),
   cleanupInterval: oneOf(...CLEANUP_INTERVALS),
   cleanupAge: oneOf(...CLEANUP_AGES),
 };

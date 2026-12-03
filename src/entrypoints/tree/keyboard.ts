@@ -1,4 +1,4 @@
-import { canMove } from '@/lib/tree/rules';
+import { canMove, windowOf } from '@/lib/tree/rules';
 import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection';
 import { nextSelectAll, selectAllSteps, type SelectAllStart } from '@/lib/tree/select-all';
 import { isMac } from '@/lib/platform';
@@ -22,6 +22,8 @@ export interface KeyOwners {
   /** A dialog (`dialog[open]`). */
   dialogOpen: boolean;
   contextMenuOpen: boolean;
+  /** Entries are on the move (Ctrl+X): Esc ends that, also from a button. */
+  moving: boolean;
 }
 
 /** Where typing goes: these keep every key, Ctrl+V included. */
@@ -65,6 +67,8 @@ export function routeKey(
   if (ctrl && (key === 'y' || (event.shiftKey && key === 'z'))) return 'redo';
   if (ctrl && key === 'z') return 'undo';
   if (ctrl && key === 'a' && target?.closest(HEADS)) return 'tree';
+  // A button does nothing with Esc; Enter stays its own (it presses the button).
+  if (owners.moving && event.key === 'Escape') return 'tree';
   if (target?.closest(CONTROLS)) return 'none';
   return 'tree';
 }
@@ -109,13 +113,16 @@ export function handleTreeKey(
     return eachSelected(client.nodes, inOrder(order, client.selection));
   };
 
-  /** Moves the focus; with Shift the selection grows, with Ctrl it stays as it is. */
-  const goTo = (id: NodeId | undefined) => {
+  /**
+   * Moves the focus; with Shift the selection grows, with Ctrl it stays as it is (`keep`:
+   * ⌘↑/⌘↓ on a Mac hold ⌘ and still take the selection along).
+   */
+  const goTo = (id: NodeId | undefined, keep = ctrl) => {
     if (id === undefined) return;
     if (shift) {
       if (client.anchorId === undefined) client.anchorId = focus ?? id;
       client.select(id, { range: true });
-    } else if (!ctrl) {
+    } else if (!keep) {
       client.select(id);
     }
     client.focusRow(id);
@@ -169,16 +176,7 @@ export function handleTreeKey(
     !event.altKey &&
     (event.key === 'ArrowUp' || event.key === 'ArrowDown')
   ) {
-    const id = event.key === 'ArrowUp' ? order[0] : order.at(-1);
-    if (id !== undefined) {
-      if (shift) {
-        if (client.anchorId === undefined) client.anchorId = focus ?? id;
-        client.select(id, { range: true });
-      } else {
-        client.select(id);
-      }
-      client.focusRow(id);
-    }
+    goTo(event.key === 'ArrowUp' ? order[0] : order.at(-1), false);
     return true;
   }
   // Within the window of the row: Alt+Home to the window row, Alt+End to its last
@@ -272,7 +270,7 @@ export function handleTreeKey(
     case 'Enter': {
       if (event.altKey) {
         // Only the tabs that were open when the window was closed last.
-        const windowId = focus === undefined ? undefined : topLevelWindow(client, focus);
+        const windowId = focus === undefined ? undefined : windowOf(client.nodes, focus)?.id;
         if (windowId === undefined) return false;
         client.openLastOpen(windowId);
         return true;
@@ -433,12 +431,4 @@ function selectAllStart(target: EventTarget | null, focus: NodeId | undefined): 
   const listId = head?.dataset.listHead;
   if (listId !== undefined) return { kind: 'list', listId };
   return focus === undefined ? { kind: 'none' } : { kind: 'row', id: focus };
-}
-
-/** The window a row is in (the row itself for a window), if any. */
-function topLevelWindow(client: TreeClient, id: NodeId): NodeId | undefined {
-  for (let node = client.nodes.get(id); node; node = client.nodes.get(node.parentId ?? '')) {
-    if (node.type === 'window') return node.id;
-  }
-  return undefined;
 }

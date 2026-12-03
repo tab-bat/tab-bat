@@ -3,10 +3,10 @@
  * count as the same, which entry of a group to keep, and what goes.
  */
 import { windowLabel } from './labels';
+import { neverStored } from './private-list';
 import {
   isKeptWindow,
   MAIN_LIST,
-  PRIVATE_LIST,
   ROOT_ID,
   type NodeId,
   type TabNode,
@@ -100,7 +100,7 @@ export function findDuplicates(nodes: Nodes, options: DuplicateOptions): Duplica
     const window = nodes.get(windowId);
     if (window?.type !== 'window' || window.archivedAt !== undefined) continue;
     const listId = window.listId ?? MAIN_LIST;
-    if (listId === PRIVATE_LIST) continue;
+    if (neverStored(listId)) continue;
     const label = windowLabel(nodes, window as WindowNode);
     // A saved window stays as it is; an open one only if it is kept when closed.
     const stays =

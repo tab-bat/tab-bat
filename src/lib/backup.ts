@@ -14,11 +14,11 @@ import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
 import type { ListInfo } from './tree/lists';
+import { neverStored } from './tree/private-list';
 import {
   DEVICE_FIELDS,
   isKeptWindow,
   MAIN_LIST,
-  PRIVATE_LIST,
   ROOT_ID,
   type ListId,
   type NodeId,
@@ -550,7 +550,7 @@ function mergeDuplicates(
     if (tree.get(id)?.type !== 'window') continue;
     // The private windows are kept nowhere: never the one an import is "already there" in
     // (taking them over must give a saved window).
-    if (tree.get(id)?.listId === PRIVATE_LIST) continue;
+    if (neverStored(tree.get(id)?.listId)) continue;
     // A window that is only open tabs, without a name, has no place of its own yet; the
     // imported window takes it over instead and keeps its place (`adoptOpenWindows`).
     if (isPlainOpenWindow(tree, id)) continue;
