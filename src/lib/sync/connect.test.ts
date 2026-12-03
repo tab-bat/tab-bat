@@ -16,6 +16,7 @@ import {
   parseKeyCheck,
   placeKeyFromEntry,
   rekeyTargets,
+  setKeyCheckAside,
   type ConnectOptions,
 } from './connect';
 
@@ -603,7 +604,8 @@ describe('rekeyTargets and checkFromPlaces', () => {
 
 /**
  * A Tab-Bat server's files, with its rules (server/src/server.ts): a move only below one top
- * folder, no removing a top folder; its files lie at its root.
+ * folder, no removing a top folder (a single file at the root, yes: `root-files`); its files
+ * lie at its root.
  */
 class FakeServer extends MemoryStore {
   override async move(from: string, to: string) {
@@ -614,10 +616,64 @@ class FakeServer extends MemoryStore {
     await super.move(from, to);
   }
   override async delete(path: string) {
-    if (!path.includes('/')) throw new Error(`DELETE ${path}: 400`);
+    if (!path.includes('/')) {
+      if (!this.files.has(path)) throw new Error(`DELETE ${path}: 400`);
+      this.files.delete(path);
+      return;
+    }
     await super.delete(path);
   }
 }
+
+describe('a storage location used without encryption again (setKeyCheckAside)', () => {
+  /** What 1.0.0 left: a key check no device has the key for, and plain files of two devices. */
+  async function leftBy100(store: MemoryStore, folder: string) {
+    const old = await newKey();
+    const at = (name: string) => (folder ? `${folder}/${name}` : name);
+    await store.put(at('keycheck.json'), old.check);
+    await store.put(at(`devices/${ME}.json`), 'mine');
+    await store.put(at(`devices/${OTHER}.json`), 'theirs');
+    await store.put(at(`lists/L1/events/${OTHER}/0000000001.json`), 'plain');
+    await store.put(at(`backups/${ME}/1.json`), 'backup');
+    return old;
+  }
+
+  it('without the step a device set to None is asked for the key; after it, only the key check went aside and it connects plain', async () => {
+    for (const [store, folder] of [
+      [new MemoryStore(), F],
+      [new FakeServer(), ''],
+    ] as const) {
+      const old = await leftBy100(store, folder);
+      const plain = options({ folder, encryption: 'none' });
+      expect(await connectTarget(store, plain)).toMatchObject({ status: 'needs-key' });
+      const before = new Map(store.files);
+      const checkPath = folder ? `${folder}/keycheck.json` : 'keycheck.json';
+      const aside = await setKeyCheckAside(store, folder, ME, 5);
+      expect(aside).toBe(folder ? `${folder}/_removed/${ME}--5` : `_removed/${ME}--5`);
+      // Only the key check moved: every list, note and backup is where it was.
+      const expected = new Map(before);
+      expected.delete(checkPath);
+      expected.set(`${aside}/keycheck.json`, old.check);
+      expect(store.files).toEqual(expected);
+      expect(await connectTarget(store, plain)).toEqual({ status: 'plain' });
+      // Nothing left to set aside the next time.
+      expect(await setKeyCheckAside(store, folder, ME, 6)).toBeUndefined();
+    }
+  });
+
+  it('an older Tab-Bat server that cannot remove a file at its root: the key check stays', async () => {
+    class OlderServer extends FakeServer {
+      override async delete(path: string) {
+        if (!path.includes('/')) throw new Error(`DELETE ${path}: 400`);
+        await super.delete(path);
+      }
+    }
+    const server = new OlderServer();
+    const old = await leftBy100(server, '');
+    await expect(setKeyCheckAside(server, '', ME, 5)).rejects.toThrow('400');
+    expect(server.files.get('keycheck.json')).toBe(old.check);
+  });
+});
 
 describe('a new key and the Tab-Bat server', () => {
   const checks = (text: string) => ({ load: async () => text, save: async () => undefined });

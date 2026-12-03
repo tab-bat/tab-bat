@@ -286,6 +286,19 @@ describe('hardening', () => {
       assert.equal((await call('/v1/files/backups/d/1.json')).status, 404);
     });
 
+    it('a single file at the root can be removed, and only that file', async () => {
+      await call('/v1/files/keycheck.json', { method: 'PUT', body: 'K' });
+      await call('/v1/files/keycheck.json/x.json', { method: 'PUT', body: 'X' });
+      await call('/v1/files/lists/x/meta.json', { method: 'PUT', body: 'L' });
+      assert.equal((await call('/v1/files/keycheck.json', { method: 'DELETE' })).status, 200);
+      assert.equal((await call('/v1/files/keycheck.json')).status, 404);
+      // Not a folder of the same name, and still no whole root.
+      assert.equal(await (await call('/v1/files/keycheck.json/x.json')).text(), 'X');
+      assert.equal((await call('/v1/files/lists', { method: 'DELETE' })).status, 400);
+      assert.equal((await call('/v1/files/missing.json', { method: 'DELETE' })).status, 400);
+      assert.equal(await (await call('/v1/files/lists/x/meta.json')).text(), 'L');
+    });
+
     it('too much is a 413', async () => {
       const big = 'x'.repeat(4 * 1024 * 1024 + 1);
       assert.equal((await call('/v1/files/Tab-Bat/big', { method: 'PUT', body: big })).status, 413);

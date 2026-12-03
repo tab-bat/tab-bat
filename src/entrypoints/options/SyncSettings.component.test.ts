@@ -6,7 +6,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { serverSetting, syncSetting } from '@/lib/settings';
+import { serverSetting, syncSetting, syncStatusSetting } from '@/lib/settings';
 import { generateKey, makeKeyCheck } from '@/lib/sync/format';
 import { clearSyncKey, loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
 import { asking } from '@/lib/ui/ask.svelte';
@@ -224,5 +224,196 @@ describe('“None” chosen while a key is here (#186)', () => {
     await waitFor(async () => expect((await syncSetting.getValue()).connected).toEqual(['webdav']));
     expect((await syncSetting.getValue()).encryption).toBe('none');
     expect(await loadSyncKey()).toBeUndefined();
+  });
+});
+
+/**
+ * A storage location left by 1.0.0 (#198): "None" was chosen there, 1.0.0 removed the key and
+ * kept the key check; the lists in it are plain text of two devices.
+ */
+describe('a key check no device has the key for: used without encryption again', () => {
+  const OTHER_LIST = 'Tab-Bat/lists/L1/events/other/0000000001.json';
+  const OFFER = 'Use this storage location unencrypted again …';
+
+  /** A WebDAV folder in memory, as far as connecting uses it (MOVE refused: copied instead). */
+  function webdavWith(files: Map<string, string>) {
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const path = decodeURIComponent(new URL(url).pathname).replace(/^\/|\/$/g, '');
+      if (method === 'PROPFIND') {
+        const prefix = path ? `${path}/` : '';
+        const names = new Map<string, boolean>();
+        for (const key of files.keys()) {
+          if (!key.startsWith(prefix)) continue;
+          const [name, ...rest] = key.slice(prefix.length).split('/');
+          names.set(name!, rest.length > 0 || names.get(name!) === true);
+        }
+        const entries = [...names].map(
+          ([name, folder]) =>
+            `<d:response><d:href>/${prefix}${name}${folder ? '/' : ''}</d:href><d:propstat><d:prop><d:resourcetype>${folder ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`,
+        );
+        const xml = `<d:multistatus xmlns:d="DAV:">${entries.join('')}</d:multistatus>`;
+        return Promise.resolve(new Response(xml, { status: 207 }));
+      }
+      if (method === 'GET') {
+        const text = files.get(path);
+        return Promise.resolve(
+          text === undefined ? new Response('', { status: 404 }) : new Response(text),
+        );
+      }
+      if (method === 'PUT') files.set(path, String(init?.body));
+      if (method === 'DELETE') files.delete(path);
+      if (method === 'MOVE') return Promise.resolve(new Response('', { status: 404 }));
+      return Promise.resolve(new Response('', { status: 201 }));
+    });
+  }
+
+  beforeEach(async () => {
+    location.hash = '#sync-webdav';
+    asking.current = undefined;
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'none' });
+    vi.spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true as never);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await clearSyncKey();
+    await serverSetting.setValue({});
+  });
+
+  async function leftBy100() {
+    const { key } = await generateKey();
+    const check = JSON.stringify(await makeKeyCheck(key, 'code'));
+    return new Map([
+      ['Tab-Bat/keycheck.json', check],
+      ['Tab-Bat/devices/other.json', 'theirs'],
+      [OTHER_LIST, 'plain'],
+    ]);
+  }
+
+  async function connectWebdav() {
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('sync-webdav')!;
+    await fireEvent.input(within(section).getByLabelText('WebDAV address', { exact: false }), {
+      target: { value: 'https://dav.example/' },
+    });
+    await fireEvent.click(within(section).getByRole('button', { name: 'Save and connect' }));
+    return section;
+  }
+
+  it('WebDAV: offered after "None" is refused; asks first, red; then only the key check goes and it connects plain', async () => {
+    const files = await leftBy100();
+    const check = files.get('Tab-Bat/keycheck.json');
+    webdavWith(files);
+    const section = await connectWebdav();
+    const offer = await within(section).findByRole('button', { name: OFFER });
+    // Nothing removed by itself.
+    expect(files.get('Tab-Bat/keycheck.json')).toBe(check);
+
+    await fireEvent.click(offer);
+    await waitFor(() => expect(asking.current).toBeDefined());
+    expect(asking.current!.danger).toBe(true);
+    expect(asking.current!.text).toContain('for all devices');
+    asking.current!.answer(false);
+    await waitFor(() => expect(asking.current).toBeUndefined());
+    expect(files.get('Tab-Bat/keycheck.json')).toBe(check);
+
+    await fireEvent.click(offer);
+    await waitFor(() => expect(asking.current).toBeDefined());
+    asking.current!.answer(true);
+    await waitFor(async () => expect((await syncSetting.getValue()).connected).toEqual(['webdav']));
+    expect((await syncSetting.getValue()).encryption).toBe('none');
+    expect(
+      await within(section).findByText(/location is used without encryption again/),
+    ).toBeTruthy();
+    // Only the key check went, aside; the lists and the other device's note stay.
+    expect(files.has('Tab-Bat/keycheck.json')).toBe(false);
+    const aside = [...files].filter(([path]) => path.startsWith('Tab-Bat/_removed/'));
+    expect(aside).toEqual([[expect.stringMatching(/\/keycheck\.json$/), check]]);
+    expect(files.get(OTHER_LIST)).toBe('plain');
+    expect(files.get('Tab-Bat/devices/other.json')).toBe('theirs');
+  });
+
+  it('after the update: offered where a round says the place is encrypted and "None" is set here', async () => {
+    webdavWith(await leftBy100());
+    await takeOverWebdav();
+    await syncStatusSetting.setValue({ errors: { webdav: 'place-encrypted' } });
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('sync-webdav')!;
+    expect(await within(section).findByRole('button', { name: OFFER })).toBeTruthy();
+    await syncStatusSetting.setValue({});
+  });
+
+  it('not offered where a key is chosen (a device joining that place)', async () => {
+    webdavWith(await leftBy100());
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'key' });
+    const section = await connectWebdav();
+    await within(section).findByText(/already used by other devices/);
+    expect(within(section).queryByRole('button', { name: OFFER })).toBeNull();
+  });
+
+  /** A Tab-Bat server with `files`, which can remove a file at its root or not (older). */
+  function serverWith(files: Map<string, string>, features: string[]) {
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const path = new URL(url).pathname;
+      if (path === '/v1/health') {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, features })));
+      }
+      if (path.startsWith('/v1/list')) return Promise.resolve(new Response('{"entries":[]}'));
+      if (path === '/v1/move') return Promise.resolve(new Response('{}', { status: 400 }));
+      const file = decodeURIComponent(path.replace(/^\/v1\/files\//, ''));
+      if (method === 'GET') {
+        const text = files.get(file);
+        return Promise.resolve(
+          text === undefined ? new Response('', { status: 404 }) : new Response(text),
+        );
+      }
+      if (method === 'PUT') files.set(file, String(init?.body));
+      if (method === 'DELETE') {
+        if (!file.includes('/') && !features.includes('root-files')) {
+          return Promise.resolve(new Response('{}', { status: 400 }));
+        }
+        files.delete(file);
+      }
+      return Promise.resolve(new Response('{}'));
+    });
+  }
+
+  async function serverLeftBy100(features: string[]) {
+    const files = new Map(
+      [...(await leftBy100())].map(([path, text]) => [path.slice('Tab-Bat/'.length), text]),
+    );
+    serverWith(files, features);
+    await serverSetting.setValue({
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+    });
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('server')!;
+    const offer = await within(section).findByRole('button', { name: OFFER });
+    await fireEvent.click(offer);
+    await waitFor(() => expect(asking.current).toBeDefined());
+    expect(asking.current!.danger).toBe(true);
+    asking.current!.answer(true);
+    return { files, section };
+  }
+
+  it('the Tab-Bat server: only its key check goes, after the question', async () => {
+    const { files, section } = await serverLeftBy100(['auth-message', 'root-files']);
+    await waitFor(() =>
+      expect(within(section).getByText(/location is used without encryption again/)).toBeTruthy(),
+    );
+    expect(files.has('keycheck.json')).toBe(false);
+    expect([...files.keys()].filter((path) => path.startsWith('_removed/'))).toHaveLength(1);
+    expect(files.get('lists/L1/events/other/0000000001.json')).toBe('plain');
+    expect(within(section).queryByRole('button', { name: OFFER })).toBeNull();
+  });
+
+  it('an older Tab-Bat server: says to update it, and nothing is copied or removed', async () => {
+    const { files, section } = await serverLeftBy100(['auth-message']);
+    await waitFor(() => expect(within(section).getByText(/Update the server/)).toBeTruthy());
+    expect(files.has('keycheck.json')).toBe(true);
+    expect([...files.keys()].filter((path) => path.startsWith('_removed/'))).toEqual([]);
   });
 });

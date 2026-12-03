@@ -59,6 +59,7 @@
     kindOf,
     parseKeyCheck,
     rekeyTargets,
+    setKeyCheckAside,
     type OtherPlace,
   } from '@/lib/sync/connect';
   import type { SyncStore } from '@/lib/sync/store';
@@ -203,6 +204,7 @@
    * `connectTarget` (lib/sync/connect.ts). Here the key is kept and the page updated.
    */
   async function connectTo(store: SyncStore, target: SyncTarget): Promise<boolean> {
+    const plainWanted = settings.encryption === 'none';
     // "None" chosen while a key is here: connecting without encryption removes it, and the
     // other devices and the files in the storage locations still need it. Asked first.
     if (
@@ -247,6 +249,8 @@
       storedKind = undefined;
     } else if (result.status === 'needs-key') {
       if (result.error) message = { text: result.error, error: true };
+      // "None" and no key here: the way back to no encryption is offered at the place.
+      plainAsked = plainWanted && (await loadSyncKey()) === undefined ? target : undefined;
       keyEntry = true;
       // The place decides how its key is made: the field asks for that kind.
       if (result.placeKind) settings.encryption = encryptionOf(result.placeKind);
@@ -262,6 +266,7 @@
       const elsewhere = await keepKey(result.key, result.checkText, result.changed, target);
       if (elsewhere) message = { text: elsewhere, error: true };
     }
+    if (plainAsked === target) plainAsked = undefined;
     // The targets set up before, then this one (before 0.28.1 there was only `target`).
     settings.connected = [...new Set([...connectedTargets(settings), target])];
     settings.target = target;
@@ -331,6 +336,51 @@
     await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption });
     syncNow();
     return said;
+  }
+
+  /**
+   * Where "None" met a key check and this device has no key: "Use this storage location
+   * unencrypted again …" is offered there (#198). Also where a round says so for a device set
+   * to "None" (a key check left by 1.0.0, which removed the key and kept the check).
+   */
+  let plainAsked = $state<SyncTarget | undefined>();
+  const offerPlain = (target: SyncTarget) =>
+    !hasKey &&
+    (plainAsked === target ||
+      (stored.encryption === 'none' && status.errors?.[target] === 'place-encrypted'));
+
+  /**
+   * "Use this storage location unencrypted again …": after a red question, only the place's
+   * key check goes (aside, for 30 days), then the place is connected without encryption.
+   * Never done without the question: a key check binds the devices without encryption.
+   */
+  async function useWithoutEncryption(target: SyncTarget) {
+    messagePlace = target;
+    const yes = await confirmAction({
+      title: t.options.plainAgainTitle,
+      text: t.options.plainAgainText,
+      action: t.options.plainAgainAction,
+      danger: true,
+    });
+    if (!yes) return;
+    message = undefined;
+    busy = true;
+    try {
+      const store = joinable?.target === target ? joinable.store : await storeOf(target);
+      if (!store) throw new Error(t.options.syncKeyNeedsTarget);
+      await setKeyCheckAside(store, folder(), await machineIdSetting.getValue(), Date.now());
+      // Asking for its key or joining there ends: there is no key any more.
+      if (joinable?.target === target) await cancelJoin();
+      joinable = undefined;
+      keyEntry = false;
+      plainAsked = undefined;
+      settings.encryption = 'none';
+      if (await connectTo(store, target)) message = { text: t.options.plainAgainDone };
+    } catch (error) {
+      message = { text: explainError(error), error: true };
+    } finally {
+      busy = false;
+    }
   }
 
   /** A connected target's store, from the settings. */
@@ -917,6 +967,19 @@
   {/if}
   {#if newCode && messagePlace === target}
     {@render shownKey()}
+  {/if}
+  {#if offerPlain(target)}
+    <p class="hint">{t.options.plainAgainHint}</p>
+    <div class="buttons">
+      <button
+        class="btn btn-danger"
+        type="button"
+        disabled={busy}
+        onclick={() => void useWithoutEncryption(target)}
+      >
+        {t.options.plainAgain}
+      </button>
+    </div>
   {/if}
 {/snippet}
 

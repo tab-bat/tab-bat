@@ -11,6 +11,7 @@
   import { sendingAccess } from '@/lib/permissions';
   import { isFirefox } from '@/lib/platform';
   import {
+    machineIdSetting,
     serverSetting,
     syncSetting,
     syncStatusSetting,
@@ -29,6 +30,7 @@
     keyCheckThere,
     parseKeyCheck,
     placeKeyFromEntry,
+    setKeyCheckAside,
   } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
@@ -332,6 +334,43 @@
       fail(error);
     }
   }
+  /**
+   * "Use this storage location unencrypted again …" (#198): this device is set to "None",
+   * has no key, and the server has a key check (as 1.0.0 left it when "None" was chosen).
+   * Never offered or done without the user: a key check binds the devices without encryption.
+   */
+  const offerPlain = $derived(encryption === 'none' && !hasKey && asking !== undefined);
+  async function useWithoutEncryption() {
+    message = undefined;
+    const yes = await confirmAction({
+      title: t.options.plainAgainTitle,
+      text: t.options.plainAgainText,
+      action: t.options.plainAgainAction,
+      danger: true,
+    });
+    if (!yes || !settings.server) return;
+    busy = true;
+    try {
+      const { url: serverUrl, token: serverToken } = settings.server;
+      const api = new TabBatServer(serverUrl, serverToken);
+      // An older server cannot remove a file at its root: said before anything is copied.
+      if (!(await api.features(true)).includes('root-files')) {
+        message = { text: t.options.plainAgainServerOld, error: true };
+        return;
+      }
+      await setKeyCheckAside(api, '', await machineIdSetting.getValue(), Date.now());
+      keyState = await readKeyState(serverUrl, serverToken);
+      code = passphrase = '';
+      message = { text: t.options.plainAgainDone };
+      // ignore: the background syncs on its own schedule anyway.
+      void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+    } catch (error) {
+      fail(error);
+    } finally {
+      busy = false;
+    }
+  }
+
   /** A key that does not fit, and where the right one is found. */
   const wrongKey = () => `${t.options.syncWrongKey} ${t.options.keyWhere}`;
 
@@ -502,6 +541,19 @@
           {t.options.serverKeyMake}
         </button>
       {/if}
+    </div>
+  {/if}
+  {#if on && localRead && offerPlain}
+    <p class="hint">{t.options.plainAgainHint}</p>
+    <div class="buttons">
+      <button
+        class="btn btn-danger"
+        type="button"
+        disabled={busy}
+        onclick={() => void useWithoutEncryption()}
+      >
+        {t.options.plainAgain}
+      </button>
     </div>
   {/if}
   {#if newCode}

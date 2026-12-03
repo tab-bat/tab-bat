@@ -243,6 +243,28 @@ export async function moveOwnAside(
 }
 
 /**
+ * "Use this storage location unencrypted again …": the place's key check, and nothing else,
+ * goes aside into `_removed/<device>--<time>/`, for all devices. For a place whose key check
+ * no device here has the key for (left by Tab-Bat 1.0.0, which removed the key when a device
+ * switched to "None" and kept the check). Only after the user's explicit question, never by
+ * itself: a key check binds a device without encryption, so that no plain text goes next to
+ * what others sealed. Returns where it went, or undefined if there was none.
+ */
+export async function setKeyCheckAside(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+  now: number,
+): Promise<string | undefined> {
+  const path = inFolder(folder, KEY_CHECK);
+  if ((await store.get(path)) === undefined) return undefined;
+  const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
+  await store.makeFolders(aside);
+  await moveEntry(store, path, `${aside}/${KEY_CHECK}`, false);
+  return aside;
+}
+
+/**
  * Moves a file or folder aside. The Tab-Bat server moves only below one of its top folders
  * and never removes a top folder (`backups`, `devices` at its root): there it is copied,
  * and then what is in it removed. The copy comes first: stopped halfway, both are there.

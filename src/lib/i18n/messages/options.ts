@@ -294,6 +294,17 @@ export default defineMessages({
     noEncryptionText:
       'This device then writes its lists and backups into the storage location as plain text, readable by whoever can open it, and the key is removed from this device. Your other devices and the files already in your storage locations still need the key: if you have not kept it anywhere else, cancel and keep it first (“Show key”). A storage location that is encrypted gets nothing from this device without its key.',
     noEncryptionAction: 'Stop encrypting',
+    plainAgainHint:
+      'This device does not have the key of this storage location. If no device encrypts it any more (as after choosing “None” with Tab-Bat 1.0.0), it can be used without encryption again.',
+    plainAgain: 'Use this storage location unencrypted again …',
+    plainAgainTitle: 'Use this storage location without encryption again?',
+    plainAgainText:
+      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices; it is kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more: devices that still encrypt with its key no longer sync with the others there until they are set to “None” too, and on a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
+    plainAgainAction: 'Use without encryption',
+    plainAgainDone:
+      'The storage location is used without encryption again. The first sync runs now.',
+    plainAgainServerOld:
+      'This Tab-Bat server cannot remove that file (keycheck.json) yet. Update the server, then try again.',
     syncKeyChangedHere:
       'New key set. Note it down: your other devices need it (or join with a confirmation).',
     syncChangeKey: 'Create a new key for all devices …',
@@ -1057,6 +1068,17 @@ export default defineMessages({
     noEncryptionText:
       'Dieses Gerät schreibt seine Listen und Backups dann als Klartext in den Speicherort, lesbar für jeden, der ihn öffnen kann, und der Schlüssel wird von diesem Gerät entfernt. Deine anderen Geräte und die Dateien, die schon in deinen Speicherorten liegen, brauchen den Schlüssel weiter: Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“). Ein verschlüsselter Speicherort bekommt von diesem Gerät ohne seinen Schlüssel nichts.',
     noEncryptionAction: 'Nicht mehr verschlüsseln',
+    plainAgainHint:
+      'Dieses Gerät hat den Schlüssel dieses Speicherorts nicht. Verschlüsselt ihn kein Gerät mehr (etwa nachdem in Tab-Bat 1.0.0 „Keine“ gewählt wurde), kann er wieder ohne Verschlüsselung genutzt werden.',
+    plainAgain: 'Speicherort wieder ohne Verschlüsselung nutzen …',
+    plainAgainTitle: 'Diesen Speicherort wieder ohne Verschlüsselung nutzen?',
+    plainAgainText:
+      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt; sie bleibt dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt: Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen, und auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
+    plainAgainAction: 'Ohne Verschlüsselung nutzen',
+    plainAgainDone:
+      'Der Speicherort wird wieder ohne Verschlüsselung genutzt. Der erste Abgleich läuft.',
+    plainAgainServerOld:
+      'Dieser Tab-Bat-Server kann diese Datei (keycheck.json) noch nicht entfernen. Aktualisiere den Server und versuch es dann erneut.',
     syncKeyChangedHere:
       'Neuer Schlüssel eingerichtet. Schreib ihn dir auf: Deine anderen Geräte brauchen ihn (oder treten mit Bestätigung bei).',
     syncChangeKey: 'Neuen Schlüssel für alle Geräte erzeugen …',
