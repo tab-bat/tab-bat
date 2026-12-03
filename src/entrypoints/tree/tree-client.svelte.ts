@@ -1402,6 +1402,14 @@ export class TreeClient {
     });
   }
 
+  /** Copies the address of one tab ("Copy address"), remembered as the other copies are. */
+  async copyAddress(id: NodeId): Promise<void> {
+    const node = this.nodes.get(id);
+    if (node?.type !== 'tab') return;
+    await navigator.clipboard.writeText(node.url);
+    this.copied(node.url, [id]);
+  }
+
   /**
    * Copies the nodes with everything below them as Markdown (see `toMarkdown`), which
    * reads well elsewhere and can be pasted back into the tree.

@@ -4,7 +4,7 @@
  * remembers that copy in memory only), and an undo or redo that would take entries out of a
  * private list (the background says which in `undo-state`).
  */
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
@@ -167,6 +167,28 @@ describe('a paste of what was copied out of a private list', () => {
     await pasteOn('a', '- [Elsewhere](https://example.com/elsewhere)');
     expect(dialogTitle()).toBeUndefined();
     expect(pastes(sent)).toHaveLength(3);
+  });
+
+  it('"Copy address" in the context menu: out of a private list asks, of a normal tab forgets', async () => {
+    const { sent } = await treeView();
+    const copyAddressOf = async (id: NodeId) => {
+      clipboardText = '';
+      await fireEvent.contextMenu(document.querySelector(`.row[data-id="${id}"]`)!);
+      await fireEvent.click(screen.getByRole('menuitem', { name: /Copy address/ }));
+      await vi.waitFor(() => expect(clipboardText).not.toBe(''));
+    };
+    await copyAddressOf('h');
+    expect(clipboardText).toBe('https://example.com/h');
+    const secret = clipboardText;
+    await pasteOn('a', secret);
+    expect(dialogTitle()).toBe('Paste out of a private list?');
+    await fireEvent.click(button('Cancel'));
+    expect(pastes(sent)).toEqual([]);
+
+    await copyAddressOf('a');
+    await pasteOn('a', secret);
+    expect(dialogTitle()).toBeUndefined();
+    expect(pastes(sent)).toHaveLength(1);
   });
 
   it('a copy out of a normal list forgets the private one', async () => {
