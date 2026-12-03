@@ -119,12 +119,15 @@
       message = { text: t.options.forgetKeyDone };
       withKey = false;
       shownKey = undefined;
-      load();
+      await load();
     } catch (error) {
       message = { text: t.options.forgetFailed(explainError(error)), error: true };
     } finally {
       busy = false;
     }
+    // The button it was on is gone with the key: the focus goes to what was said.
+    await tick();
+    focusIfLost(said);
   }
 </script>
 
