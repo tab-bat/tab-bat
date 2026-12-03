@@ -24,6 +24,11 @@ import { answer } from './lists-controller';
 export interface DevMenuDeps {
   /** Runs a step in the background's queue, after what came before it. */
   inQueue: <T>(step: () => Promise<T>) => Promise<T>;
+  /**
+   * Waits in the queue until what the steps before changed is written; whether it is in the
+   * database now (false while saving fails: it is written with the next save that works).
+   */
+  savedSoFar: () => Promise<boolean>;
   /** The automatic backup, as every backup is made; undefined for an empty tree. */
   backup: () => Promise<BackupData | undefined>;
   /** The backup before an update, named after this version and pinned. */
@@ -67,18 +72,32 @@ export function createDevMenu(
     return deps.lists().some((list) => list.id === stored) ? stored : undefined;
   }
 
+  /** A fill is going on: its list is not marked yet, so a second one must not start. */
+  let filling = false;
+
   async function fillBigTree(size: BigTreeSize): Promise<ListId> {
-    return deps.inQueue(async () => {
-      if (await testListHere()) throw new Error(t.devMenu.bigTreeThere);
-      const id = newListId();
-      await deps.createList(id, t.devMenu.bigTreeName);
-      const added = await deps.addInto(bigTreeBackup(id, size, deps.now()), id);
-      if (!added) throw new Error(t.devMenu.bigTreeFailed);
-      // The work first, the marker last: only a filled list is taken for the test list.
+    if (filling) throw new Error(t.devMenu.bigTreeThere);
+    filling = true;
+    try {
+      const id = await deps.inQueue(async () => {
+        if (await testListHere()) throw new Error(t.devMenu.bigTreeThere);
+        const id = newListId();
+        await deps.createList(id, t.devMenu.bigTreeName);
+        const added = await deps.addInto(bigTreeBackup(id, size, deps.now()), id);
+        if (!added) throw new Error(t.devMenu.bigTreeFailed);
+        return id;
+      });
+      // The work first, the marker last: only a filled list is taken for the test list. A
+      // queue step returns before its changes are written, so the marker waits for the save.
+      // When saving fails the list is there all the same (written with the next save that
+      // works), and "remove" must find it: marked either way.
+      const saved = await deps.savedSoFar();
       await deps.testList.setValue(id);
-      log('dev-big-tree', { list: id, size });
+      log('dev-big-tree', { list: id, size, saved });
       return id;
-    });
+    } finally {
+      filling = false;
+    }
   }
 
   async function removeBigTree(): Promise<void> {

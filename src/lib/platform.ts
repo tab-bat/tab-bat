@@ -3,16 +3,14 @@
  * differently (⌘ instead of Ctrl, no Page Up or Home keys on many keyboards).
  */
 export function detectMac(
-  nav:
-    | { platform?: string; userAgentData?: { platform?: string } }
-    | undefined = globalThis.navigator as never,
+  nav: { platform?: string; userAgentData?: { platform?: string } } | undefined,
 ): boolean {
   const platform = nav?.userAgentData?.platform || nav?.platform || '';
   return /^mac/i.test(platform);
 }
 
-/** Whether Tab-Bat runs on a Mac. */
-export const isMac = detectMac();
+/** Whether Tab-Bat runs on a Mac. In the tests never, unless a test mocks it (src/test/machine.ts). */
+export const isMac = detectMac(globalThis.navigator as never);
 
 /**
  * The browser, where Tab-Bat behaves differently (asked only here). Known when

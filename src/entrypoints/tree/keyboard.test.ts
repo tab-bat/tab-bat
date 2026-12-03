@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestTree } from '@/lib/tree/test-tree';
 import { othersClosedKept } from '@/lib/tree/tree-actions';
 import { PRIVATE_LIST } from '@/lib/tree/types';
@@ -6,6 +6,15 @@ import type { FromViewMessage } from '@/lib/messages';
 import type { NodeId } from '@/lib/tree/types';
 import { handleTreeKey, ownsKey, ownsPaste, routeKey } from './keyboard';
 import type { TreeClient } from './tree-client.svelte';
+
+/** Whether the keys are read as on a Mac (in the extension a constant of the machine). */
+const platform = vi.hoisted(() => ({ mac: false }));
+vi.mock('@/lib/platform', async (original) => ({
+  ...(await original<typeof import('@/lib/platform')>()),
+  get isMac() {
+    return platform.mac;
+  },
+}));
 
 /**
  * w1 (saved): a, b (c below b)
@@ -32,6 +41,8 @@ function stubClient({
   const nodes = sample(more);
   const calls: unknown[][] = [];
   const sent: FromViewMessage[] = [];
+  /** The rows a selection was stretched to. */
+  const ranges: NodeId[] = [];
   const record =
     (name: string, result?: unknown) =>
     (...args: unknown[]) => {
@@ -53,7 +64,8 @@ function stubClient({
     sectionWindows: () => [],
     targetsFor: pick,
     selectedFor: pick,
-    select(id: NodeId) {
+    select(id: NodeId, how?: { range?: boolean }) {
+      if (how?.range) ranges.push(id);
       selection.clear();
       selection.add(id);
     },
@@ -64,6 +76,8 @@ function stubClient({
     open: record('open'),
     openMany: record('openMany'),
     moveMany: record('moveMany'),
+    jumpInWindow: record('jumpInWindow'),
+    moveToEdge: record('moveToEdge'),
     // The keys that destroy: what they ask for is recorded, nothing is done.
     saveAndClose: record('saveAndClose'),
     closeOrDelete: record('closeOrDelete'),
@@ -78,7 +92,7 @@ function stubClient({
       return client.favoriteResult;
     },
   };
-  return { client, calls, sent, nodes };
+  return { client, calls, sent, nodes, ranges };
 }
 
 const press = (key: string, more: Partial<KeyboardEvent> = {}) =>
@@ -242,6 +256,53 @@ describe('the keys that close and delete (not on a Mac)', () => {
     const stub = stubClient();
     expect(handle(stub, press('Delete'))).toBe(false);
     expect(stub.calls).toEqual([]);
+  });
+});
+
+describe('the keys on a Mac', () => {
+  beforeEach(() => {
+    platform.mac = true;
+  });
+  afterEach(() => {
+    platform.mac = false;
+  });
+
+  it('⌫ deletes as Delete does elsewhere, and never closes the others', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('Backspace'))).toBe(true);
+    expect(stub.calls).toEqual([['closeOrDelete', ['b']]]);
+    const more = (tree: TestTree) => tree.tab('e', 'w2', { chromeTabId: 2 });
+    const shifted = stubClient({ focus: 'd', more });
+    expect(handle(shifted, press('Backspace', { shiftKey: true }))).toBe(true);
+    expect(shifted.calls).toEqual([['delete', ['d'], { withChildren: true }]]);
+  });
+
+  it('⌘↑ and ⌘↓ go to the first and last row, with ⇧ selecting the range', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('ArrowDown', { metaKey: true }))).toBe(true);
+    expect(stub.client.focusId).toBe('d');
+    expect(handle(stub, press('ArrowUp', { metaKey: true }))).toBe(true);
+    expect(stub.client.focusId).toBe('w1');
+    expect(handle(stub, press('ArrowDown', { metaKey: true, shiftKey: true }))).toBe(true);
+    expect(stub.ranges).toEqual(['d']);
+  });
+
+  it('⌥⌘← and ⌥⌘→ go within the window, with ⇧ the entries move there', () => {
+    const stub = stubClient({ focus: 'b' });
+    expect(handle(stub, press('ArrowLeft', { metaKey: true, altKey: true }))).toBe(true);
+    expect(handle(stub, press('ArrowRight', { metaKey: true, altKey: true }))).toBe(true);
+    expect(handle(stub, press('ArrowRight', { metaKey: true, altKey: true, shiftKey: true }))).toBe(
+      true,
+    );
+    expect(stub.calls).toEqual([
+      ['jumpInWindow', 'window'],
+      ['jumpInWindow', 'last'],
+      ['moveToEdge', ['b'], 'end'],
+    ]);
+    // Home and End are not these keys on a Mac.
+    const home = stubClient({ focus: 'b' });
+    handle(home, press('Home', { altKey: true }));
+    expect(home.calls).toEqual([]);
   });
 });
 

@@ -39,6 +39,14 @@ export function isDocsFile(path: string): boolean {
   return path.startsWith('docs/') || path.endsWith('.md');
 }
 
+/**
+ * The git command for the files changed since `before`. Without rename detection: a code file
+ * renamed into `docs/` then shows its old name too, and the change is not documentation alone.
+ */
+export function changedFilesCommand(before: string): string[] {
+  return ['diff', '--no-renames', '--name-only', before, 'HEAD'];
+}
+
 /** Only documentation changed: at least one file, and every file a documentation file. */
 export function onlyDocs(files: readonly string[] | undefined): boolean {
   return files !== undefined && files.length > 0 && files.every(isDocsFile);

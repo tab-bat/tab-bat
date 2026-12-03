@@ -36,6 +36,7 @@ function menuOf(t: TestBackground, change: Partial<DevMenuDeps> = {}) {
   const failOnce = vi.fn<DevMenuDeps['failOnce']>();
   const deps: DevMenuDeps = {
     inQueue: (step) => t.commit.inQueueAsync(step),
+    savedSoFar: async () => (await t.commit.inQueueSaved(() => undefined)).saved,
     backup: () => t.commit.inQueueAsync(() => t.commit.backup()),
     updateBackup: backupBeforeUpdate(t.commit),
     backupCount: async () => (await t.store.listBackups()).length,
@@ -105,6 +106,37 @@ describe('the developer menu in the background', () => {
     expect(await pinned()).toBe(pinnedBefore + 1);
     // The window that was there stays.
     expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toHaveLength(1);
+  });
+
+  it('marks the test list only once its entries are in the database, and forgets it once they are gone', async () => {
+    const t = await testBackground();
+    const { ask, testList } = menuOf(t);
+    // What the database holds of the list at the moment the marker is stored.
+    let storedThen = -1;
+    const setValue = testList.setValue;
+    testList.setValue = async (next) => {
+      const listId = next ?? testList.value;
+      storedThen = (await t.store.loadNodes()).filter((node) => node.listId === listId).length;
+      await setValue(next);
+    };
+    const id = await ask<string>({ type: 'dev-big-tree', size: 'small' });
+    expect(testList.value).toBe(id);
+    expect(storedThen).toBe(BIG_TREE_SIZES.small.windows);
+    // And forgotten only once the list is gone from the database too.
+    await ask({ type: 'dev-big-tree-remove' });
+    expect(testList.value).toBeNull();
+    expect(storedThen).toBe(0);
+  });
+
+  it('starts no second fill while one is going on', async () => {
+    const t = await testBackground();
+    const { ask } = menuOf(t);
+    const first = ask<string>({ type: 'dev-big-tree', size: 'small' });
+    await expect(ask({ type: 'dev-big-tree', size: 'small' })).rejects.toThrow(
+      i18n.devMenu.bigTreeThere,
+    );
+    await first;
+    expect(t.lists.lists.filter((list) => list.name === i18n.devMenu.bigTreeName)).toHaveLength(1);
   });
 
   it('a fill that fails leaves no test list marked; removing without one only forgets it', async () => {

@@ -887,6 +887,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   // The hidden developer menu on the settings page (decision 0021).
   const devMenu = createDevMenu({
     inQueue: (step) => commit.inQueueAsync(step),
+    savedSoFar: async () => (await commit.inQueueSaved(() => undefined)).saved,
     backup: () => commit.inQueueAsync(() => commit.backup()),
     updateBackup: backupBeforeUpdate(commit),
     backupCount: async () => (await state.store.listBackups()).length,

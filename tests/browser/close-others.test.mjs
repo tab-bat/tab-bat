@@ -67,26 +67,40 @@ async function strip(windowId, prefix) {
   );
 }
 
+/**
+ * A tab opened in the background into a window, once the tree has it: the tabs come into the
+ * tree one by one, in the order they opened, as a user opens them.
+ */
+async function openTabIn(windowId, url) {
+  const id = await s.run(
+    async (windowId, url) => (await chrome.tabs.create({ windowId, url, active: false })).id,
+    windowId,
+    url,
+  );
+  await waitFor(async () => (await s.nodes()).some((n) => n.chromeTabId === id));
+  return id;
+}
+
 /** A named window: p (pinned), a, a green group "Group" with g1 and g2, c. */
 async function makeWindow(prefix) {
-  const windowId = await s.run(
-    async (urls) => {
-      const w = await chrome.windows.create({ url: urls[0], focused: false });
-      const [first] = await chrome.tabs.query({ windowId: w.id });
-      await chrome.tabs.update(first.id, { pinned: true });
-      const ids = [first.id];
-      for (const url of urls.slice(1)) {
-        ids.push((await chrome.tabs.create({ windowId: w.id, url, active: false })).id);
-        await new Promise((r) => setTimeout(r, 150));
-      }
-      const group = await chrome.tabs.group({
-        tabIds: [ids[2], ids[3]],
-        createProperties: { windowId: w.id },
-      });
+  const urls = ['p', 'a', 'g1', 'g2', 'c'].map((n) => pages.url(`${prefix}-${n}`));
+  const { windowId, firstId } = await s.run(async (url) => {
+    const w = await chrome.windows.create({ url, focused: false });
+    const [first] = await chrome.tabs.query({ windowId: w.id });
+    await chrome.tabs.update(first.id, { pinned: true });
+    return { windowId: w.id, firstId: first.id };
+  }, urls[0]);
+  const ids = [firstId];
+  for (const url of urls.slice(1)) {
+    ids.push(await openTabIn(windowId, url));
+  }
+  await s.run(
+    async (windowId, tabIds) => {
+      const group = await chrome.tabs.group({ tabIds, createProperties: { windowId } });
       await chrome.tabGroups.update(group, { title: 'Group', color: 'green' });
-      return w.id;
     },
-    ['p', 'a', 'g1', 'g2', 'c'].map((n) => pages.url(`${prefix}-${n}`)),
+    windowId,
+    [ids[2], ids[3]],
   );
   assert.deepEqual(await settled(s, 15000), []);
   const win = (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId);

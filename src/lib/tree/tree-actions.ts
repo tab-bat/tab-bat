@@ -63,6 +63,8 @@ export function othersClosedKept(nodes: Nodes, ids: readonly NodeId[]): OthersCl
     const closing = open.filter((tab) => !kept.has(tab.id));
     close.push(...closing.map((tab) => tab.id));
     const keptHere = open.filter((tab) => kept.has(tab.id));
+    // A window has one tab in front, so the second test holds whenever the first does; it
+    // stays as a guard, so that a tab kept in front is never put behind another one.
     if (closing.some((tab) => tab.active) && !keptHere.some((tab) => tab.active)) {
       front.push(keptHere[0]!.id);
     }
