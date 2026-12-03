@@ -77,6 +77,7 @@ function stubClient({
     openMany: record('openMany'),
     moveMany: record('moveMany'),
     jumpInWindow: record('jumpInWindow'),
+    openLastOpen: record('openLastOpen'),
     moveToEdge: record('moveToEdge'),
     // The keys that destroy: what they ask for is recorded, nothing is done.
     saveAndClose: record('saveAndClose'),
@@ -117,6 +118,15 @@ describe('handleTreeKey', () => {
     const many = stubClient({ focus: 'a', selected: ['a', 'd'] });
     expect(handle(many, press('Enter'))).toBe(true);
     expect(many.calls).toEqual([['openMany', ['a', 'd']]]);
+  });
+
+  it("Alt+Enter opens the tabs last open of the row's window; without a window, nothing", () => {
+    const stub = stubClient({ focus: 'c' });
+    expect(handle(stub, press('Enter', { altKey: true }))).toBe(true);
+    expect(stub.calls).toEqual([['openLastOpen', 'w1']]);
+    const none = stubClient();
+    expect(handle(none, press('Enter', { altKey: true }))).toBe(false);
+    expect(none.calls).toEqual([]);
   });
 
   it('Tab puts a row into the one above it, if it can go there', () => {

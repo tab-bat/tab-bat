@@ -12,16 +12,16 @@
     "branches": 70.95
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 65.15,
-    "branches": 64.06
+    "lines": 67.13,
+    "branches": 67.89
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 74.7,
-    "branches": 62.42
+    "lines": 75.37,
+    "branches": 64.44
   },
   "src/lib/background/browser-io.ts": {
-    "lines": 37.93,
-    "branches": 46.66
+    "lines": 75,
+    "branches": 73.07
   },
   "src/lib/background/download-backup.ts": {
     "lines": 90.56,
@@ -36,8 +36,8 @@
     "branches": 65.25
   },
   "src/lib/favicon.ts": {
-    "lines": 41.77,
-    "branches": 53.33
+    "lines": 56.96,
+    "branches": 66.12
   },
   "src/lib/i18n/define.ts": {
     "lines": 50,
@@ -81,6 +81,6 @@
   },
   "src/lib/ui/menu-keys.ts": {
     "lines": 57.57,
-    "branches": 62.85
+    "branches": 68.57
   }
 }
