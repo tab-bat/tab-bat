@@ -410,6 +410,8 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     serverAccessOfConfig: 'reads the server set up here, through the same check as syncAccessOf',
     serverTakeover: 'compares a server already checked by syncAccessOf with the one set up here',
     openAccess: 'decrypts, then checks through syncAccessOf (row above)',
+    namesFileLocation: 'looks at an access already checked by syncAccessOf',
+    syncAfterTakeover: 'merges an access already checked by syncAccessOf into the setting here',
     toSetupCode: 'writes',
     isSetupCode: 'looks at the start of a text only',
     fromSetupCode: 'unpacks within MAX_CODE_BYTES, then parseSettingsFile',

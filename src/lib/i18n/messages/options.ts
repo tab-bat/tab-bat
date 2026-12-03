@@ -713,6 +713,8 @@ export default defineMessages({
       where
         ? `This device then stops syncing with ${where} and uses the storage location and key from the file instead.`
         : 'The key of this device is then replaced by the one from the file.',
+    transferKeyStays: (places: string) =>
+      `The key of this device is then replaced by the one from the file. Staying here as they are: ${places}. One encrypted with the old key gets nothing more from this device and says the key was changed, until it is connected again with that key.`,
     transferReplacesServer: (url: string) =>
       `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
     transferSwitchesOnServer: (url: string) =>
@@ -1476,6 +1478,8 @@ export default defineMessages({
       where
         ? `Dieses Gerät gleicht dann nicht mehr mit ${where} ab, sondern mit dem Speicherort und Schlüssel aus der Datei.`
         : 'Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt.',
+    transferKeyStays: (places: string) =>
+      `Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt. Hier bleiben, wie sie sind: ${places}. Ein Speicherort, der mit dem alten Schlüssel verschlüsselt ist, bekommt von diesem Gerät nichts mehr und meldet einen gewechselten Schlüssel, bis er wieder mit diesem Schlüssel verbunden wird.`,
     transferReplacesServer: (url: string) =>
       `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
     transferSwitchesOnServer: (url: string) =>
