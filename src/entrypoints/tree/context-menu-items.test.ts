@@ -1,18 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
 import { tabsOf } from '@/lib/tree/labels';
-import { listOf } from '@/lib/tree/lists';
+import { listOf, type ListInfo } from '@/lib/tree/lists';
 import { sectionMembers } from '@/lib/tree/sections';
 import { TestTree } from '@/lib/tree/test-tree';
 import { countsAsOpen, othersClosedKept, worksThrough } from '@/lib/tree/tree-actions';
-import { PRIVATE_LIST, type NodeId, type TreeNode } from '@/lib/tree/types';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+} from '@/lib/tree/types';
 import { menuFor, type Choosing, type MenuClient, type MenuOptions } from './context-menu-items';
 import { listId } from '../../lib/tree/test-tree';
 
 /** A tree view with the queries the menu asks; its actions do nothing. */
-function stubClient(nodes: Map<NodeId, TreeNode>, selected: NodeId[] = []): MenuClient {
+function stubClient(
+  nodes: Map<NodeId, TreeNode>,
+  selected: NodeId[] = [],
+  activeLists: ListInfo[] = [],
+): MenuClient {
   const queries: Partial<MenuClient> = {
     nodes,
+    activeLists,
+    listLabel: (list) => list.name,
     windowLabel: 'domains',
     collapsedLists: [],
     isOpen: countsAsOpen,
@@ -257,5 +270,125 @@ describe('menuFor', () => {
       options(),
     );
     expect(privateHead.at(-1)!.map((item) => item.label)).toEqual([t.privateWindows.closeAll]);
+  });
+
+  describe('into another list', () => {
+    const WORK = listId('work');
+    const READ = listId('read');
+    const LISTS: ListInfo[] = [
+      { id: MAIN_LIST, name: 'Main' },
+      { id: WORK, name: 'Work' },
+    ];
+    /** Main: a section, an open and a saved window and an archived one; Work: one window. */
+    function tree() {
+      const tree = new TestTree();
+      tree.separator('s');
+      tree.window('open', { chromeWindowId: 1 });
+      tree.tab('t', 'open', { chromeTabId: 1 });
+      tree.window('old', { archivedAt: 1 });
+      tree.tab('o', 'old');
+      tree.window('saved');
+      tree.tab('u', 'saved');
+      tree.window('w', { listId: WORK });
+      tree.tab('v', 'w');
+      tree.window('r', { listId: READ });
+      return tree;
+    }
+    /** A client whose moves into a list are written down. */
+    function moving(nodes: Map<NodeId, TreeNode>, selected: NodeId[] = []) {
+      const moved: [NodeId[], ListId, boolean | undefined][] = [];
+      const client = stubClient(nodes, selected, LISTS);
+      Object.assign(client, {
+        moveToList: (ids: NodeId[], to: ListId, copy?: boolean) => moved.push([ids, to, copy]),
+      });
+      return { client, moved };
+    }
+    const head = (client: MenuClient, list: ListId, choosing?: Choosing) =>
+      menuFor(client, { nodeId: '', listId: list }, options(choosing));
+
+    it("a list's head moves or copies all its windows, the archive stays", () => {
+      const { client, moved } = moving(tree().nodes);
+      const items = head(client, MAIN_LIST).flat();
+      expect(items.map((item) => item.label)).toEqual([
+        text.newWindowInList,
+        text.collapse,
+        text.moveAllWindows,
+        text.listSettings,
+        text.copyAllWindows,
+      ]);
+      // The choices: the other active lists, by name.
+      const move = head(client, MAIN_LIST, 'moveAll');
+      expect(move.flat().map((item) => item.label)).toEqual(['Work', text.back]);
+      move[0]![0]!.run();
+      head(client, MAIN_LIST, 'copyAll')[0]![0]!.run();
+      expect(moved).toEqual([
+        [['s', 'open', 'saved'], WORK, false],
+        [['s', 'open', 'saved'], WORK, true],
+      ]);
+      head(client, WORK, 'moveAll')[0]![0]!.run();
+      expect(moved.at(-1)).toEqual([['w'], MAIN_LIST, false]);
+    });
+
+    it('a read-only list, the private windows, an empty list and one with only an archive offer nothing', () => {
+      const nodes = tree().nodes;
+      const lists: ListInfo[] = [...LISTS, { id: listId('empty'), name: 'Empty' }];
+      const client = stubClient(nodes, [], lists);
+      const offered = (list: ListId) =>
+        head(client, list)
+          .flat()
+          .map((item) => item.label)
+          .filter((label) => label === text.moveAllWindows || label === text.copyAllWindows);
+      expect(offered(MAIN_LIST)).toHaveLength(2);
+      // Read only here: not among the active lists.
+      expect(offered(READ)).toEqual([]);
+      expect(offered(PRIVATE_LIST)).toEqual([]);
+      expect(offered(listId('empty'))).toEqual([]);
+      // Its choices are not shown either when asked for.
+      expect(
+        head(client, READ, 'moveAll')
+          .flat()
+          .map((item) => item.label),
+      ).not.toContain('Work');
+      const archiveOnly = new TestTree();
+      archiveOnly.window('old', { archivedAt: 1 });
+      expect(head(stubClient(archiveOnly.nodes, [], LISTS), MAIN_LIST).flat()).toHaveLength(3);
+      // A single list: nowhere to go.
+      expect(head(stubClient(nodes, [], [LISTS[0]!]), MAIN_LIST).flat()).toHaveLength(3);
+    });
+
+    it('"Move ›" of a window offers the other lists, "Copy into list ›" copies there', () => {
+      const { client, moved } = moving(tree().nodes);
+      const move = menuFor(client, { nodeId: 'saved' }, options('move'));
+      expect(move[1]!.map((item) => item.label)).toEqual([text.moveToList('Work')]);
+      move[1]![0]!.run();
+      expect(labels(client, 'saved')).toContain(text.copyToList);
+      const copy = menuFor(client, { nodeId: 'saved' }, options('copyTo'));
+      expect(copy.flat().map((item) => item.label)).toEqual(['Work', text.back]);
+      copy[0]![0]!.run();
+      expect(moved).toEqual([
+        [['saved'], WORK, false],
+        [['saved'], WORK, true],
+      ]);
+    });
+
+    it('several selected windows go together; a tab or an archived window has no list to go to', () => {
+      const { client, moved } = moving(tree().nodes, ['open', 'saved']);
+      menuFor(client, { nodeId: 'open' }, options('move'))[1]![0]!.run();
+      expect(moved).toEqual([[['open', 'saved'], WORK, false]]);
+      expect(labels(client, 'open')).toContain(text.copyToList);
+      const plain = stubClient(tree().nodes, [], LISTS);
+      expect(menuFor(plain, { nodeId: 't' }, options('move'))[1]).toEqual([]);
+      expect(labels(plain, 't')).not.toContain(text.copyToList);
+      expect(menuFor(plain, { nodeId: 'old' }, options('move'))[1]).toEqual([]);
+      expect(labels(plain, 'old')).not.toContain(text.copyToList);
+      // A section heading alone would go without its windows: none.
+      expect(menuFor(plain, { nodeId: 's' }, options('move'))[1]).toEqual([]);
+      const notesOnly = new TestTree();
+      notesOnly.note('n', ROOT_ID);
+      expect(head(stubClient(notesOnly.nodes, [], LISTS), MAIN_LIST).flat()).toHaveLength(3);
+      // A tab among the selected: none either.
+      const mixed = stubClient(tree().nodes, ['saved', 't'], LISTS);
+      expect(menuFor(mixed, { nodeId: 'saved' }, options('move'))[1]).toEqual([]);
+    });
   });
 });

@@ -1,0 +1,153 @@
+/**
+ * Moving and copying windows into another list from the context menu, as the user sees it:
+ * "Move all windows to ›" and "Copy all windows to ›" at a list's head, and the lists in
+ * "Move ›" and "Copy into list ›" of a window. They go the way of a drop on the list's head,
+ * with its question before entries leave a private list.
+ */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { t } from '@/lib/i18n';
+import type { ListInfo } from '@/lib/tree/lists';
+import { listId, TestTree } from '@/lib/tree/test-tree';
+import { MAIN_LIST, type ListId } from '@/lib/tree/types';
+import { connectedView } from '@/test/view';
+import ConfirmAcross from './ConfirmAcross.svelte';
+import ContextMenu from './ContextMenu.svelte';
+
+const WORK = listId('work');
+const VAULT = listId('vault');
+const READ = listId('read');
+const LISTS: ListInfo[] = [
+  { id: MAIN_LIST, name: 'Main' },
+  { id: WORK, name: 'Work' },
+  { id: VAULT, name: 'Vault', private: true },
+  { id: READ, name: 'Read' },
+];
+const text = t.contextMenu;
+
+/** Main: an open and a saved window and an archived one; Vault and Read: one window each. */
+function show() {
+  const tree = new TestTree();
+  tree.window('open', { chromeWindowId: 1 });
+  tree.tab('t', 'open', { chromeTabId: 1 });
+  tree.window('old', { archivedAt: 1 });
+  tree.tab('o', 'old');
+  tree.window('saved');
+  tree.tab('u', 'saved');
+  tree.window('v', { listId: VAULT });
+  tree.tab('vt', 'v');
+  tree.window('r', { listId: READ });
+  tree.tab('rt', 'r');
+  vi.spyOn(browser.extension, 'isAllowedIncognitoAccess').mockResolvedValue();
+  const view = connectedView(tree.nodes);
+  view.client.lists = LISTS;
+  view.client.listStatus = { [READ]: 'passive' };
+  render(ContextMenu, { client: view.client });
+  render(ConfirmAcross, { client: view.client });
+  return view;
+}
+
+const item = (name: string) => screen.getByRole('menuitem', { name });
+/** The entries' labels, without the keys shown beside them. */
+const labels = () =>
+  screen
+    .queryAllByRole('menuitem')
+    .map((button) => button.querySelector('.label')?.textContent?.trim());
+
+describe("moving all windows from a list's head", () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  async function head(client: ReturnType<typeof show>['client'], list: ListId) {
+    client.contextMenu = { nodeId: '', listId: list, x: 0, y: 0 };
+    await tick();
+  }
+
+  it('moves its open and saved windows into the list chosen, the archive stays', async () => {
+    const { client, sent } = show();
+    await head(client, MAIN_LIST);
+    await fireEvent.click(item(text.moveAllWindows));
+    // The other active lists; not the read-only one, not the list itself.
+    expect(screen.getByText(text.moveAllHeading)).toBeTruthy();
+    expect(labels()).toEqual(['Work', 'Vault', text.back]);
+    await fireEvent.click(item('Work'));
+    expect(sent).toEqual([{ type: 'move-to-list', nodeIds: ['open', 'saved'], listId: WORK }]);
+    expect(client.contextMenu).toBeUndefined();
+  });
+
+  it('copies them, as saved entries', async () => {
+    const { client, sent } = show();
+    await head(client, MAIN_LIST);
+    await fireEvent.click(item(text.copyAllWindows));
+    expect(screen.getByText(text.copyAllHeading)).toBeTruthy();
+    await fireEvent.click(item('Vault'));
+    expect(sent).toEqual([
+      { type: 'move-to-list', nodeIds: ['open', 'saved'], listId: VAULT, copy: true },
+    ]);
+  });
+
+  it('out of a private list: asks first, and moves only on yes', async () => {
+    const { client, sent } = show();
+    await head(client, VAULT);
+    await fireEvent.click(item(text.moveAllWindows));
+    await fireEvent.click(item('Main'));
+    expect(sent).toEqual([]);
+    expect(client.confirmAcross?.leaving).toEqual(['Vault']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(sent).toEqual([]);
+
+    await head(client, VAULT);
+    await fireEvent.click(item(text.moveAllWindows));
+    await fireEvent.click(item('Main'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    expect(sent).toEqual([
+      { type: 'move-to-list', nodeIds: ['v'], listId: MAIN_LIST, leave: true },
+    ]);
+  });
+
+  it('a read-only list offers nothing of it', async () => {
+    const { client } = show();
+    await head(client, READ);
+    expect(labels()).not.toContain(text.moveAllWindows);
+    expect(labels()).not.toContain(text.copyAllWindows);
+  });
+});
+
+describe('a window into another list', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  it('"Move ›" offers the other active lists', async () => {
+    const { client, sent } = show();
+    client.contextMenu = { nodeId: 'saved', x: 0, y: 0 };
+    await tick();
+    await fireEvent.click(item(text.move));
+    expect(labels()).toEqual([
+      text.moveByClick,
+      text.moveToStart,
+      text.moveToEnd,
+      text.moveToList('Work'),
+      text.moveToList('Vault'),
+      text.back,
+    ]);
+    await fireEvent.click(item(text.moveToList('Work')));
+    expect(sent).toEqual([{ type: 'move-to-list', nodeIds: ['saved'], listId: WORK }]);
+  });
+
+  it('"Copy into list ›" copies it there', async () => {
+    const { client, sent } = show();
+    client.contextMenu = { nodeId: 'open', x: 0, y: 0 };
+    await tick();
+    await fireEvent.click(item(text.copyToList));
+    expect(screen.getByText(text.copyToListHeading)).toBeTruthy();
+    await fireEvent.click(item('Work'));
+    expect(sent).toEqual([{ type: 'move-to-list', nodeIds: ['open'], listId: WORK, copy: true }]);
+  });
+});

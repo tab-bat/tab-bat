@@ -141,6 +141,12 @@
       <div class="heading">{t.contextMenu.insertHeading}</div>
     {:else if choosing === 'move'}
       <div class="heading">{t.contextMenu.moveHeading}</div>
+    {:else if choosing === 'copyTo'}
+      <div class="heading">{t.contextMenu.copyToListHeading}</div>
+    {:else if choosing === 'moveAll'}
+      <div class="heading">{t.contextMenu.moveAllHeading}</div>
+    {:else if choosing === 'copyAll'}
+      <div class="heading">{t.contextMenu.copyAllHeading}</div>
     {:else if choosing === 'tabByTab'}
       <div class="heading">{t.contextMenu.tabByTabHeading}</div>
     {:else if selection.length > 0}

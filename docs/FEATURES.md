@@ -96,11 +96,11 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 - Right-click an entry (or Shift+F10) for all actions, grouped in the same order for every kind of entry: open and show, arrange, properties, insert, copy, and closing and deleting at the bottom. Keys that do the same are shown on the right.
 - Shift+right-click shows the browser's own menu instead (for example to inspect).
-- Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, and "Lists in the settings …"; the head of the private windows also offers "Keep all" and "Close all".
+- Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving or copying of all).
 - Main entries by kind:
-  - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Close and keep, Delete / Close and delete.
+  - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
   - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
-  - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
+  - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Copy into list › (windows), Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
 
 ### Drag and drop
 
@@ -109,6 +109,14 @@ Active lists each show under their own head ("My list" is the first list); read-
 - **Copy**: hold Ctrl while dropping (⌥ on a Mac) to copy instead of move; copies are saved entries.
 - **Alone**: hold Shift (also ⌘ on a Mac) to move only a section heading without its windows.
 - Drop windows onto a list head to move them into that list (Ctrl copies). From a read-only list, dragging always copies. Between a private and a normal list, see [Moving between private and normal](#moving-between-private-and-normal).
+
+### Moving windows to another list
+
+- From the context menu, without dragging: "Move ›" of a window (or of several selected windows) lists the other active lists ("Into the list “Work”"), and "Copy into list ›" copies them there. A list's head offers "Move all windows to ›" and "Copy all windows to ›" for all its windows at once.
+- They do what dropping the windows onto that list's head does: they go to its end, in their order, with their section headings and notes; open windows stay open and are in the new list from then on, nothing opens or closes; copies are saved entries. Out of a private list (or between a list that opens privately and one that does not) the same question comes as for dragging.
+- "All windows" are the list's saved and open windows, its section headings and notes, not its archive: archived windows stay with their list, whose archive size decides how long they are kept.
+- Only active lists are offered, never the list the windows are in; the heads of a read-only list and of the private windows offer neither. Hundreds of windows go in one step (one save), and one undo takes it back.
+- To keep a list's windows before deleting it, move them first: the question when deleting a list says so.
 
 ### Moving without dragging
 

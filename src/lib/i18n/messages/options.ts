@@ -554,6 +554,8 @@ export default defineMessages({
       `Delete the list “${name}” with all its entries? A backup is made first. Its open windows stay open and go to another list.`,
     listDeletePrivateConfirm: (name: string) =>
       `Delete the private list “${name}” with all its entries, on all devices? A backup is made first (sealed). Its open windows stay open under “Private windows” and are saved nowhere.`,
+    listDeleteMoveFirst:
+      'To keep its windows, move them first: right-click the list’s head in the tree, “Move all windows to ›”.',
     listDeleted: (name: string) => `“${name}” is deleted.`,
     listOneActive: 'At least one list stays active.',
     listOpenQuestion: (name: string, count: number) =>
@@ -1259,6 +1261,8 @@ export default defineMessages({
       `Die Liste „${name}“ mit allen Einträgen löschen? Vorher wird ein Backup angelegt. Die offenen Fenster der Liste bleiben offen und kommen in eine andere Liste.`,
     listDeletePrivateConfirm: (name: string) =>
       `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt). Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+    listDeleteMoveFirst:
+      'Um ihre Fenster zu behalten, verschiebe sie vorher: Rechtsklick auf den Kopf der Liste im Baum, „Alle Fenster verschieben nach ›“.',
     listDeleted: (name: string) => `„${name}“ ist gelöscht.`,
     listOneActive: 'Mindestens eine Liste bleibt aktiv.',
     listOpenQuestion: (name: string, count: number) =>
