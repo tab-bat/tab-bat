@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { browser, type Browser } from 'wxt/browser';
+import { browser } from 'wxt/browser';
 import { isFirefox } from '../platform';
 import {
   canOpenPrivately,
@@ -72,7 +72,7 @@ describe("reading the browser's groups and windows", () => {
       focused: false,
       incognito: false,
       alwaysOnTop: false,
-    } as Browser.windows.Window);
+    } as never);
     expect(await readWindow(7)).toBeUndefined();
     vi.spyOn(browser.windows, 'get').mockRejectedValueOnce(new Error('No window with id: 8'));
     expect(await readWindow(8)).toBeUndefined();
