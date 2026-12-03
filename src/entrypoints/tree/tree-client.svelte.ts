@@ -55,7 +55,14 @@ import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
-import { keptPrivate, opensPrivately, privateListsLeft } from '@/lib/tree/private-list';
+import {
+  keptPrivate,
+  opensPrivately,
+  privateCopyOf,
+  privateListsLeft,
+  privateListsPasteLeaves,
+  type PrivateCopy,
+} from '@/lib/tree/private-list';
 import {
   collapsedListsSetting,
   privateMoveNoAskSetting,
@@ -137,8 +144,13 @@ export interface MoveQuestion {
   /** Whether they leave the private windows for a list that stores them. */
   leavingPrivateWindows: boolean;
   copy: boolean;
+  /** Not a move or copy, but a paste, an undo or a redo that takes entries out. */
+  verb?: LeaveVerb;
   run: () => void;
 }
+
+/** What else than a move or copy can take entries out of a private list. */
+export type LeaveVerb = 'paste' | 'undo' | 'redo';
 
 /**
  * The tree view's copy of the tree. It is filled and kept current by the background
@@ -189,6 +201,14 @@ export class TreeClient {
   /** What undo would take back next, and redo would do again; undefined if nothing. */
   undoLabel = $state<string | undefined>();
   redoLabel = $state<string | undefined>();
+  /** The private lists that undo, or redo, would take entries out of: asked first. */
+  private undoLeaves: ListId[] = [];
+  private redoLeaves: ListId[] = [];
+  /**
+   * The last copy out of a list kept private (see `PrivateCopy`): in this view's memory only,
+   * never stored, sent or logged. A paste of the same text out of that list asks first.
+   */
+  private privateCopy: PrivateCopy | undefined;
   /** Settings that the view depends on, kept current while the view is open. */
   clickMode = $state<ClickMode>(clickModeSetting.fallback);
   /** How unnamed windows are labelled. */
@@ -513,13 +533,57 @@ export class TreeClient {
       ephemeral: keptNowhere || (across && (to === PRIVATE_LIST || from.includes(PRIVATE_LIST))),
       reload: across,
       keptNowhere,
+      ...this.leaving(left),
+      copy,
+      run: () => run(answer),
+    };
+  }
+
+  /** The private lists entries leave, as the question names them. */
+  private leaving(
+    left: readonly ListId[],
+  ): Pick<MoveQuestion, 'leaving' | 'leavingPrivateWindows'> {
+    return {
       leaving: left
         .filter((id) => id !== PRIVATE_LIST)
         .map((id) => this.listLabel(this.lists.find((l) => l.id === id) ?? { id, name: '' })),
       leavingPrivateWindows: left.includes(PRIVATE_LIST),
-      copy,
-      run: () => run(answer),
     };
+  }
+
+  /**
+   * Runs what takes entries out of the private lists `left` other than a move or copy (a
+   * paste, an undo, a redo), or first asks, as a move out of them does: `run` gets whether
+   * they leave (`leave`), as the background wants it said.
+   */
+  private leaveOrNot(
+    left: readonly ListId[],
+    verb: LeaveVerb,
+    run: (leave: boolean) => void,
+  ): void {
+    if (left.length === 0) return run(false);
+    if (this.leaveNoAsk) return run(true);
+    this.confirmAcross = {
+      toPrivate: false,
+      ephemeral: false,
+      reload: false,
+      keptNowhere: false,
+      ...this.leaving(left),
+      copy: verb === 'paste',
+      verb,
+      run: () => run(true),
+    };
+  }
+
+  /**
+   * Takes back the latest step, or does the one taken back again; first asks when that takes
+   * entries out of a private list, as any move out of it (the background refuses it otherwise).
+   */
+  takeBack(kind: 'undo' | 'redo'): void {
+    if (!(kind === 'undo' ? this.undoLabel : this.redoLabel)) return;
+    this.leaveOrNot(kind === 'undo' ? this.undoLeaves : this.redoLeaves, kind, (leave) =>
+      this.send({ type: kind, ...(leave ? { leave } : {}) }),
+    );
   }
   /** The browser window used last (not the tree window), from its active tab. */
   readonly currentWindowId = $derived.by(() => {
@@ -1329,6 +1393,7 @@ export class TreeClient {
     const tabs = this.tabsIn(ids);
     const text = tabs.map((tab) => tab.url).join('\n');
     await navigator.clipboard.writeText(text);
+    this.copied(text, ids);
     this.showNotice(t.tree.addressesCopied(tabs.length), {
       transient: true,
     });
@@ -1340,7 +1405,9 @@ export class TreeClient {
    */
   async copyTree(ids: NodeId[]): Promise<void> {
     if (ids.length === 0) return;
-    await navigator.clipboard.writeText(toMarkdown(this.nodes, ids));
+    const text = toMarkdown(this.nodes, ids);
+    await navigator.clipboard.writeText(text);
+    this.copied(text, ids);
     this.showNotice(t.tree.entriesCopied(ids.length), {
       transient: true,
     });
@@ -1349,23 +1416,44 @@ export class TreeClient {
   /** The nodes with everything below them as a code to pass on. */
   async copyAsCode(ids: NodeId[]): Promise<void> {
     if (ids.length === 0) return;
-    await navigator.clipboard.writeText(await encodeShareCode(toItems(this.nodes, ids)));
+    const text = await encodeShareCode(toItems(this.nodes, ids));
+    await navigator.clipboard.writeText(text);
+    this.copied(text, ids);
     this.showNotice(t.tree.codeCopied(ids.length), { transient: true });
   }
 
-  /** Pastes a code, Markdown or a list of addresses below the current row. */
+  /**
+   * A copy is on the clipboard: remembered, in memory only, if it came out of a list kept
+   * private (see `PrivateCopy`); any other copy forgets the last one.
+   */
+  private copied(text: string, ids: readonly NodeId[]): void {
+    this.privateCopy = privateCopyOf(
+      this.lists,
+      text,
+      ids.filter((id) => this.nodes.has(id)).map((id) => listOf(this.nodes, id)),
+    );
+  }
+
+  /**
+   * Pastes a code, Markdown or a list of addresses below the current row. Text copied here
+   * out of a private list asks first when it would leave it, as a copy does.
+   */
   paste(text: string): boolean {
+    const rowId = this.focusId ?? this.anchorId;
+    const to = rowId !== undefined && this.nodes.has(rowId) ? listOf(this.nodes, rowId) : undefined;
+    const left = privateListsPasteLeaves(this.lists, this.privateCopy, text, to);
     if (isShareCode(text)) {
-      const rowId = this.focusId ?? this.anchorId;
-      void decodeShareCode(text).then((items) => {
-        if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
-        else this.send({ type: 'paste', items, rowId });
+      this.leaveOrNot(left, 'paste', () => {
+        void decodeShareCode(text).then((items) => {
+          if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
+          else this.send({ type: 'paste', items, rowId });
+        });
       });
       return true;
     }
     const items = parseMarkdown(text);
     if (items.length === 0) return false;
-    this.send({ type: 'paste', items, rowId: this.focusId ?? this.anchorId });
+    this.leaveOrNot(left, 'paste', () => this.send({ type: 'paste', items, rowId }));
     return true;
   }
 
@@ -1396,6 +1484,8 @@ export class TreeClient {
       case 'undo-state':
         this.undoLabel = message.label;
         this.redoLabel = message.redoLabel;
+        this.undoLeaves = message.undoLeaves ?? [];
+        this.redoLeaves = message.redoLeaves ?? [];
         break;
       case 'reveal':
         this.quickListOpen = false;

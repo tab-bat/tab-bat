@@ -11,7 +11,7 @@ import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { ParkedList, TreeStore } from '../storage/db';
 import { listOf, topLevelOf } from '../tree/lists';
-import { crossings, putBack, PrivateFilter } from '../tree/private-list';
+import { crossings, privateListsUndoLeaves, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
@@ -778,11 +778,27 @@ export class Commit {
 
   /** What `undo` would take back next and `redo` would do again. */
   undoState(): ToViewMessage {
+    const undoLeaves = this.leavesOf('undo');
+    const redoLeaves = this.leavesOf('redo');
     return {
       type: 'undo-state',
       label: this.undoSteps.at(-1)?.label,
       redoLabel: this.redoSteps.at(-1)?.label,
+      ...(undoLeaves.length > 0 ? { undoLeaves } : {}),
+      ...(redoLeaves.length > 0 ? { redoLeaves } : {}),
     };
+  }
+
+  /**
+   * The private lists that taking back the latest step of a stack would take entries out of,
+   * on the tree and the lists as they are now: only with the user's yes (see `takeBack`).
+   */
+  leavesOf(kind: 'undo' | 'redo'): ListId[] {
+    const step = this.latest(kind);
+    const sync = this.deps.sync();
+    if (!step || !sync) return [];
+    const kept = this.keptPrivateNow();
+    return privateListsUndoLeaves((id) => kept.has(id), step, sync.tree.map);
   }
 
   /** The step `undo` (or `redo`) would take back next. */

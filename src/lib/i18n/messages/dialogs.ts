@@ -27,6 +27,14 @@ export default defineMessages({
     leavePrivateWindowsText: (copy: boolean) =>
       `${copy ? 'The copies leave' : 'These entries leave'} the private windows, which keep nothing: from then on they are stored and synced with the list they go to.`,
     leaveButton: (copy: boolean): string => (copy ? 'Copy' : 'Move'),
+    leaveVerbTitle: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste'
+        ? 'Paste out of a private list?'
+        : verb === 'undo'
+          ? 'Undo and leave a private list?'
+          : 'Redo and leave a private list?',
+    leaveVerbButton: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste' ? 'Paste' : verb === 'undo' ? 'Undo' : 'Redo',
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
@@ -232,6 +240,14 @@ export default defineMessages({
     leavePrivateWindowsText: (copy: boolean) =>
       `${copy ? 'Die Kopien verlassen' : 'Diese Einträge verlassen'} die privaten Fenster, die nichts behalten: Ab dann werden sie mit der Liste gespeichert und abgeglichen, in die sie kommen.`,
     leaveButton: (copy: boolean): string => (copy ? 'Kopieren' : 'Verschieben'),
+    leaveVerbTitle: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste'
+        ? 'Aus einer privaten Liste einfügen?'
+        : verb === 'undo'
+          ? 'Rückgängig machen und eine private Liste verlassen?'
+          : 'Wiederholen und eine private Liste verlassen?',
+    leaveVerbButton: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste' ? 'Einfügen' : verb === 'undo' ? 'Rückgängig machen' : 'Wiederholen',
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',

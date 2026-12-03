@@ -7,8 +7,8 @@
    * Asks before entries move between private and normal windows: the browser cannot
    * move tabs there, so they close and open again in the other kind of window. Also asks,
    * without a reload, before saved entries move into the private windows, which keep nothing,
-   * and before entries are moved or copied out of a private list. One question for all
-   * the reasons a move has.
+   * and before entries are moved, copied, pasted or taken back (undo, redo) out of a private
+   * list. One question for all the reasons a move has.
    */
   let { client }: { client: Pick<TreeClient, 'confirmAcross'> } = $props();
 
@@ -50,7 +50,9 @@
         ? t.dialogs.acrossTitle(ask.toPrivate)
         : ask.keptNowhere
           ? t.dialogs.keptNowhereTitle
-          : t.dialogs.leaveTitle(ask.copy)}
+          : ask.verb
+            ? t.dialogs.leaveVerbTitle(ask.verb)
+            : t.dialogs.leaveTitle(ask.copy)}
     </h2>
     {#if ask.reload}
       <p>{t.dialogs.acrossText(ask.toPrivate, ask.ephemeral)}</p>
@@ -76,7 +78,9 @@
           ? t.dialogs.acrossButton
           : ask.keptNowhere
             ? t.dialogs.keptNowhereButton
-            : t.dialogs.leaveButton(ask.copy)}
+            : ask.verb
+              ? t.dialogs.leaveVerbButton(ask.verb)
+              : t.dialogs.leaveButton(ask.copy)}
       </button>
     </div>
   {/if}
