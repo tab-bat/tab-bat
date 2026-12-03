@@ -12,6 +12,15 @@
     type WaitingChange,
     type WaitingPick,
   } from '@/lib/settings-waiting';
+  import {
+    holdsQuietly,
+    joinAccess,
+    keysWithAccess,
+    requestQuietly,
+    type AccessRequest,
+  } from '@/lib/permissions';
+  import { accessNeeded } from '@/lib/portable-settings';
+  import { accessSettingName } from './group-titles';
   import Section from './Section.svelte';
   import SettingsChanges from './SettingsChanges.svelte';
   import { when } from './time';
@@ -39,21 +48,54 @@
   settingsWaiting.watch(() => void load());
   settingsTimes.watch(() => void load());
 
+  /** Whether the browser holds this access (an error counts as not). */
+  const holds = (request: AccessRequest) =>
+    holdsQuietly((access) => browser.permissions.contains(access), request);
+
   async function choose(type: 'settings-take' | 'settings-keep', chosen: WaitingChange[]) {
+    // Taking over a setting that needs access (the page text search) asks for it right in
+    // the click, before anything is awaited: browsers (Firefox strictly) allow it only there.
+    const needing =
+      type === 'settings-take'
+        ? accessNeeded(chosen.map(({ key, to }) => ({ key, to: $state.snapshot(to) })))
+        : [];
+    // Refused counts as not granted: such a change is left waiting and named.
+    const permission = requestQuietly(
+      (request) => browser.permissions.request(request),
+      joinAccess(needing.map(({ access }) => access)),
+    );
     busy = true;
     message = undefined;
     try {
-      const picks: WaitingPick[] = chosen.map((change) => ({ key: change.key, t: change.at }));
-      const reply = (await browser.runtime.sendMessage({ type, picks })) as
-        SettingsAnswer<number> | undefined;
-      if (!reply) throw new Error(t.options.syncNotRunning);
-      if (!reply.ok) throw new Error(reply.error);
-      // What the background did, not what was asked: a change may no longer wait.
-      message = {
-        text:
+      const allowed = await keysWithAccess(
+        needing,
+        await permission,
+        needing.map(({ key }) => key),
+        holds,
+      );
+      const leftOut = needing.map(({ key }) => key).filter((key) => !allowed.has(key));
+      const picks: WaitingPick[] = chosen
+        .filter((change) => !(leftOut as string[]).includes(change.key))
+        .map((change) => ({ key: change.key, t: change.at }));
+      let done = '';
+      if (picks.length > 0) {
+        const reply = (await browser.runtime.sendMessage({ type, picks })) as
+          SettingsAnswer<number> | undefined;
+        if (!reply) throw new Error(t.options.syncNotRunning);
+        if (!reply.ok) throw new Error(reply.error);
+        // What the background did, not what was asked: a change may no longer wait.
+        done =
           type === 'settings-take'
             ? t.options.waitingTaken(reply.value)
-            : t.options.waitingKept(reply.value),
+            : t.options.waitingKept(reply.value);
+      }
+      message = {
+        text: [
+          done,
+          leftOut.length > 0 ? t.options.transferLeftOut(leftOut.map(accessSettingName)) : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       };
       await load();
     } catch (error) {
@@ -103,6 +145,10 @@
           </span>
         {/snippet}
       </SettingsChanges>
+      {@const asking = accessNeeded(changes)}
+      {#if asking.length > 0}
+        <p>{t.options.transferAsksAccess(asking.map(({ key }) => accessSettingName(key)))}</p>
+      {/if}
       {#if changes.length > 1}
         <div class="buttons all">
           <button

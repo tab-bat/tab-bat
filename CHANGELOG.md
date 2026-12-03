@@ -24,6 +24,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - The Tab-Bat server's section asks for the passphrase of a server that other devices use with a passphrase, also on a device with no other storage location; before, it took only a generated key (TBK-…). Taking the server's key there brings this device's other storage locations along, as taking the key of a folder or WebDAV does: one with only this device's files takes the key (those files are set aside), one with other devices' files keeps its key and the settings say so. Before, they were left behind and said "key changed".
 - The Tab-Bat server 1.0.1: an internal error is written to the server's log in full, also for an address with a letter such as "é" in it; before, the error could be missing from the line.
 - A settings file or setup code made with the access to the storage locations now includes the Tab-Bat server (address and token, encrypted with the rest); the preview names it, and taking over sets it up. Before, only WebDAV came along.
+- Taking over settings with "Also search the text of pages" on (from a settings file, a setup code or another device) now asks the browser for the access to all pages it needs, in the same click; before, the setting was switched on without it and no page text was read. Refused, the page search stays as it was and the page says how to switch it on later; the other settings are taken over.
 
 ## 1.0.0 – 2026-11-30
 
