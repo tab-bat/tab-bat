@@ -67,12 +67,10 @@
     busy = true;
     message = undefined;
     try {
-      const allowed = await keysWithAccess(
-        needing,
-        await permission,
-        needing.map(({ key }) => key),
-        holds,
-      );
+      // The browser's answer first; then what it holds, looked up also when it said
+      // granted (that answer is not proof).
+      await permission;
+      const allowed = await keysWithAccess(needing, holds);
       const leftOut = needing.map(({ key }) => key).filter((key) => !allowed.has(key));
       const picks: WaitingPick[] = chosen
         .filter((change) => !(leftOut as string[]).includes(change.key))

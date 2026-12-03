@@ -296,27 +296,18 @@ describe('one prompt for several requests', () => {
 describe('what the browser holds after one joint request', () => {
   const page = { key: 'searchPageText', access: pageTextAccess() };
 
-  it('a key asked for in a granted request has its access without looking it up', async () => {
+  it('a request answered as granted is not trusted: each key is looked up', async () => {
+    // The browser said "granted", yet does not hold all pages: left as it is here.
     const contains = vi.fn(() => Promise.resolve(false));
-    expect(await keysWithAccess([page], true, ['searchPageText'], contains)).toEqual(
+    expect(await keysWithAccess([page], contains)).toEqual(new Set());
+    expect(contains).toHaveBeenCalledWith(pageTextAccess());
+  });
+
+  it('a key has its access when the browser holds it, asked for now or from before', async () => {
+    expect(await keysWithAccess([page], () => Promise.resolve(true))).toEqual(
       new Set(['searchPageText']),
     );
-    expect(contains).not.toHaveBeenCalled();
-  });
-
-  it('refused: a key has its access only when the browser holds it from before', async () => {
-    expect(
-      await keysWithAccess([page], false, ['searchPageText'], () => Promise.resolve(true)),
-    ).toEqual(new Set(['searchPageText']));
-    expect(
-      await keysWithAccess([page], false, ['searchPageText'], () => Promise.resolve(false)),
-    ).toEqual(new Set());
-  });
-
-  it('a key not asked for is looked up, also when the request was granted', async () => {
-    const contains = vi.fn(() => Promise.resolve(false));
-    expect(await keysWithAccess([page], true, [], contains)).toEqual(new Set());
-    expect(contains).toHaveBeenCalledWith(pageTextAccess());
+    expect(await keysWithAccess([], () => Promise.resolve(true))).toEqual(new Set());
   });
 
   it('a lookup that fails counts as not held', async () => {
@@ -327,8 +318,6 @@ describe('what the browser holds after one joint request', () => {
       }, pageTextAccess()),
     ).toBe(false);
     expect(await holdsQuietly(() => Promise.resolve(true), pageTextAccess())).toBe(true);
-    expect(await keysWithAccess([page], false, [], () => Promise.reject(new Error('no')))).toEqual(
-      new Set(),
-    );
+    expect(await keysWithAccess([page], () => Promise.reject(new Error('no')))).toEqual(new Set());
   });
 });

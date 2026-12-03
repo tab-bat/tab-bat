@@ -89,8 +89,6 @@
   const heldOf = (file: SettingsFile) =>
     keysWithAccess(
       accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to }))),
-      false,
-      [],
       holds,
     );
 
@@ -262,11 +260,12 @@
         }
         throw new Error(isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess);
       }
-      // A setting that needs access is taken over only with it: asked for in the click, or
-      // granted before. Without, it stays as it is here (one already on stays on, and its
+      // A setting that needs access is taken over only with it, looked up in the browser
+      // (asked for in the click or granted before; a request answered as granted is not
+      // proof). Without, it stays as it is here (one already on stays on, and its
       // section says the access is missing); everything else is taken over.
       const needing = accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to })));
-      const allowed = await keysWithAccess(needing, granted, asked, holds);
+      const allowed = await keysWithAccess(needing, holds);
       // Only what changes, against the values as they are now (the preview may be older than
       // a change made since); the rest stays as it is, and defaults stay defaults.
       const all = settingsChanges(await effectivePortableSettings(), file.settings);

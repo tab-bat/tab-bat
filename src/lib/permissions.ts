@@ -242,21 +242,17 @@ export async function holdsQuietly(
 }
 
 /**
- * After the browser answered one request: the keys whose access is there. A key asked for
- * in a request that was granted has it; any other (refused, or not asked for) is checked,
- * as access granted before stays granted when a joint request is refused.
+ * The keys whose access the browser holds, each looked up: also after a request it answered
+ * as granted, as that answer is not proof (Firefox was seen to leave out part of a joint
+ * request and still grant the rest), and after a refused one, as access granted before stays.
  */
 export async function keysWithAccess(
   needed: readonly { key: string; access: AccessRequest }[],
-  granted: boolean,
-  asked: readonly string[],
   contains: (access: AccessRequest) => Promise<boolean>,
 ): Promise<Set<string>> {
   const allowed = new Set<string>();
   for (const { key, access } of needed) {
-    if ((granted && asked.includes(key)) || (await holdsQuietly(contains, access))) {
-      allowed.add(key);
-    }
+    if (await holdsQuietly(contains, access)) allowed.add(key);
   }
   return allowed;
 }

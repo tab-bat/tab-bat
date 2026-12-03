@@ -206,12 +206,21 @@ describe('settings that need access: the page text search', () => {
   let request: ReturnType<typeof vi.fn>;
   /** What the browser holds from before, as `permissions.contains` answers. */
   let held: (access: { origins?: string[] }) => boolean;
+  /** What granted requests asked for: the browser holds it from then on. */
+  let given: string[];
   beforeEach(() => {
-    request = vi.fn(() => Promise.resolve(true));
+    given = [];
+    request = vi.fn((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []));
+      return Promise.resolve(true);
+    });
     held = () => false;
     Object.assign(fakeBrowser.permissions, {
       request,
-      contains: (access: { origins?: string[] }) => Promise.resolve(held(access)),
+      contains: (access: { origins?: string[] }) =>
+        Promise.resolve(
+          held(access) || (access.origins ?? []).every((origin) => given.includes(origin)),
+        ),
     });
     vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockResolvedValue(undefined);
   });
@@ -242,6 +251,37 @@ describe('settings that need access: the page text search', () => {
     await screen.findByText(
       /Taken over\. Left out, as the browser did not give the access it needs: “Also search the text of pages”/,
     );
+    expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
+      motion: 'off',
+    });
+  });
+
+  it('answered as granted, but all pages not held: it stays off and is named', async () => {
+    // As Firefox was seen to do: the prompt left all pages out, the answer was "granted".
+    given = [];
+    request.mockImplementation(() => Promise.resolve(true));
+    render(SettingsIn);
+    await choose({ searchPageText: true, motion: 'off' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Take over' }));
+    await screen.findByText(
+      /Taken over\. Left out, as the browser did not give the access it needs: “Also search the text of pages”/,
+    );
+    expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
+      motion: 'off',
+    });
+  });
+
+  it('with an access, answered as granted, all pages not held: set up, the search left out', async () => {
+    // Only the addresses are given, though the answer is "granted" for all.
+    request.mockImplementation((access: { origins?: string[] }) => {
+      given.push(...(access.origins ?? []).filter((origin) => origin !== '<all_urls>'));
+      return Promise.resolve(true);
+    });
+    render(SettingsIn);
+    await unlockCode(davAndServer, { searchPageText: true, motion: 'off' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included.*Left out/);
+    expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
     expect(await fakeBrowser.storage.local.get(['searchPageText', 'motion'])).toEqual({
       motion: 'off',
     });
