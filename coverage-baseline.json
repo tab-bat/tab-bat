@@ -43,10 +43,6 @@
     "lines": 50,
     "branches": 33.33
   },
-  "src/lib/i18n/locale.ts": {
-    "lines": 100,
-    "branches": 70
-  },
   "src/lib/language.ts": {
     "lines": 0,
     "branches": 0
