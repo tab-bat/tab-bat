@@ -39,6 +39,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Each commit is checked in full once. CI runs on pushes to `main`, `release/**` and `hotfix/**` and on pull requests, not on tags. Its first job decides the scope (`src/lib/ci-scope.ts`): the release merge on `main`, whose tree is its second parent's and whose second parent CI checked successfully, runs only the publish check; a change of documentation alone after a checked commit runs the publish check and the checks on Ubuntu; everything else runs everything, Windows included. What the job cannot establish counts as not checked, and then everything runs.
 - The release workflow checks nothing again: it waits for the successful CI run of the tagged commit, runs the checks once on macOS (the one system CI leaves out), builds the packages and makes the release. The server image stays on the tag.
 - A newer push to the same branch or pull request cancels the older run, never on `main` and never for tags or releases.
+- Documentation is decided by name (`docs/`, `*.md`), not by what reads a file, and a rename counts as its old and its new name. A test holds that what the documentation scope leaves out (the browser tests, the server image) reads no such file. The macOS checks are run once by hand before the tag, so that the release is not their first run. (2026-12-03, #179, #193)
 
 ### Publishing
 
