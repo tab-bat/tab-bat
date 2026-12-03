@@ -23,6 +23,7 @@
     codeFromBytes,
     exportRaw,
     generateKey,
+    keyMatches,
     toBase64,
     makeKeyCheck,
     type KeyCheck,
@@ -58,6 +59,7 @@
     KEY_CHECK,
     kindOf,
     parseKeyCheck,
+    plainConnectMeets,
     rekeyTargets,
     setKeyCheckAside,
     type OtherPlace,
@@ -205,19 +207,29 @@
    */
   async function connectTo(store: SyncStore, target: SyncTarget): Promise<boolean> {
     const plainWanted = settings.encryption === 'none';
-    // "None" chosen while a key is here: connecting without encryption removes it, and the
-    // other devices and the files in the storage locations still need it. Asked first.
-    if (
-      settings.encryption === 'none' &&
-      (await loadSyncKey()) !== undefined &&
-      !(await confirmAction({
-        title: t.options.noEncryptionTitle,
-        text: t.options.noEncryptionText,
-        action: t.options.noEncryptionAction,
-        danger: true,
-      }))
-    ) {
-      return false;
+    /** Said once connected: "None" met a place encrypted with the key here, which stays. */
+    let keyKept = false;
+    const keyHere = plainWanted ? await loadSyncKey() : undefined;
+    if (keyHere) {
+      // "None" chosen while a key is here. The place is looked at first (only read): the key
+      // goes only where connecting really goes without encryption, and that is asked first,
+      // as the other devices and the files in the storage locations still need it.
+      const meets = await plainConnectMeets(store, folder(), await machineIdSetting.getValue());
+      if (meets === 'plain') {
+        const yes = await confirmAction({
+          title: t.options.noEncryptionTitle,
+          text: t.options.noEncryptionText,
+          action: t.options.noEncryptionAction,
+          danger: true,
+        });
+        if (!yes) return false;
+      } else if (meets !== 'unreadable' && (await keyMatches(keyHere, meets))) {
+        // Encrypted there with the key here: "None" cannot be used there, and the key need
+        // not be typed again. Connected with it, of the kind the place uses; nothing removed.
+        settings.encryption = encryptionOf(meets.kind);
+        keyEntry = false;
+        keyKept = true;
+      }
     }
     const stored =
       settings.encryption !== 'none' && hasKey && !keyEntry ? await loadSyncKey() : undefined;
@@ -279,6 +291,7 @@
     syncNow();
     messagePlace = target;
     // Kept: an error, or what was said about the key (made here for an empty place).
+    if (!message && keyKept) message = { text: t.options.placeEncryptedKeyKept };
     if (!message) message = { text: t.options.syncConnected };
     return true;
   }

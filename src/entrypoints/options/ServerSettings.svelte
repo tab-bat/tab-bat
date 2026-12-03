@@ -164,7 +164,7 @@
         const connected = features.includes('auth-message')
           ? t.options.serverConnected
           : `${t.options.serverConnected} ${t.options.serverOlder}`;
-        const asks = askedFor(keyState);
+        const asks = unusedKeyFits ? undefined : askedFor(keyState);
         message = checkUnreadable
           ? { text: `${connected} ${t.options.placeCheckUnreadable}`, error: true }
           : {
@@ -215,6 +215,8 @@
    * key for all its storage locations and still not be one the server's files open with.
    */
   let checkUnreadable = $state(false);
+  /** This device is set to "None", and the key still kept here fits the server's key check. */
+  let unusedKeyFits = $state(false);
   async function readKeyState(
     serverUrl: string,
     serverToken: string,
@@ -230,7 +232,15 @@
       // Without encryption here no key counts: a server encrypted by others asks for its key.
       // Read now: the page's copy may not be read yet when the page has just opened.
       const here = (await syncSetting.getValue()).encryption;
-      const key = here === 'none' ? undefined : await loadSyncKey();
+      const stored = await loadSyncKey();
+      const key = here === 'none' ? undefined : stored;
+      // "None" here, but the key kept here fits (a settings file with "None" taken over, say):
+      // offered as it is, not asked for again.
+      unusedKeyFits =
+        here === 'none' &&
+        stored !== undefined &&
+        check !== undefined &&
+        (await keyMatches(stored, check));
       const fits = key !== undefined && check !== undefined && (await keyMatches(key, check));
       // A server with only this device's files and another key is left to "Create a new key
       // for all devices …" (`rekeyTargets`): here it counts as in use with another key.
@@ -371,6 +381,30 @@
     }
   }
 
+  /**
+   * "Use the key on this device": the server is encrypted with the key kept here while this
+   * device is set to "None". Taken as a typed one would be (`takeKey`), without typing it.
+   */
+  async function useKeyHere() {
+    message = undefined;
+    try {
+      if (!settings.server) throw new Error(wrongKey());
+      const api = new TabBatServer(settings.server.url, settings.server.token);
+      const text = await api.get('keycheck.json');
+      const there = keyCheckThere(text);
+      const key = await loadSyncKey();
+      if (text === undefined || typeof there !== 'object' || !key) throw new Error(wrongKey());
+      if (!(await keyMatches(key, there))) throw new Error(wrongKey());
+      const said = await takeKey(key, text, encryptionOf(there.kind));
+      hasKey = true;
+      unusedKeyFits = false;
+      keyState = { state: 'fits', kind: there.kind };
+      message = said ? { text: said, error: true } : { text: t.options.syncKeySaved };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   /** A key that does not fit, and where the right one is found. */
   const wrongKey = () => `${t.options.syncWrongKey} ${t.options.keyWhere}`;
 
@@ -415,6 +449,7 @@
     keyState = undefined;
     keyStateAsked = false;
     checkUnreadable = false;
+    unusedKeyFits = false;
     newCode = undefined;
     code = passphrase = '';
     message = { text: t.options.forgetPlaceDone(name) };
@@ -440,6 +475,7 @@
         checkUnreadable = false;
       }
       if (places.includes('server') || key) {
+        unusedKeyFits = false;
         newCode = undefined;
         code = passphrase = '';
       }
@@ -501,7 +537,15 @@
   <p class="message" class:error={message?.error} id="server-message" role="status" tabindex="-1">
     {message?.text ?? ''}
   </p>
-  {#if on && localRead && ((encryption !== 'none' && !hasKey) || asking)}
+  {#if on && localRead && asking && unusedKeyFits}
+    <h4>{t.options.serverKey}</h4>
+    <p class="hint">{t.options.serverKeyHereUnused}</p>
+    <div class="buttons">
+      <button class="btn" type="button" disabled={busy} onclick={() => void useKeyHere()}>
+        {t.options.serverUseKeyHere}
+      </button>
+    </div>
+  {:else if on && localRead && ((encryption !== 'none' && !hasKey) || asking)}
     <h4>{t.options.serverKey}</h4>
     {#if !asking}
       <p class="hint">{t.options.serverKeyHint}</p>

@@ -15,6 +15,7 @@ import {
   onlyOwnFiles,
   parseKeyCheck,
   placeKeyFromEntry,
+  plainConnectMeets,
   rekeyTargets,
   setKeyCheckAside,
   type ConnectOptions,
@@ -624,6 +625,34 @@ class FakeServer extends MemoryStore {
     await super.delete(path);
   }
 }
+
+describe('what connecting with None would meet (plainConnectMeets)', () => {
+  it('plain without a key check or with only own files; else the key check, or unreadable; nothing written', async () => {
+    const there = await newKey();
+    expect(await plainConnectMeets(new MemoryStore(), F, ME)).toBe('plain');
+    const own = new MemoryStore();
+    await own.put(`${F}/keycheck.json`, there.check);
+    await own.put(`${F}/backups/${ME}/1.json`, 'mine');
+    expect(await plainConnectMeets(own, F, ME)).toBe('plain');
+    const inUse = new MemoryStore();
+    await inUse.put(`${F}/keycheck.json`, there.check);
+    await inUse.put(`${F}/devices/${OTHER}.json`, 'theirs');
+    expect(await plainConnectMeets(inUse, F, ME)).toEqual(parseKeyCheck(there.check));
+    const empty = new MemoryStore();
+    await empty.put(`${F}/keycheck.json`, '');
+    await empty.put(`${F}/devices/${OTHER}.json`, 'theirs');
+    const before = new Map(empty.files);
+    expect(await plainConnectMeets(empty, F, ME)).toBe('unreadable');
+    expect(empty.files).toEqual(before);
+    // As connecting would answer.
+    expect(await connectTarget(empty, options({ encryption: 'none' }))).toMatchObject({
+      status: 'unreadable',
+    });
+    expect(await connectTarget(inUse, options({ encryption: 'none' }))).toMatchObject({
+      status: 'needs-key',
+    });
+  });
+});
 
 describe('a storage location used without encryption again (setKeyCheckAside)', () => {
   /** What 1.0.0 left: a key check no device has the key for, and plain files of two devices. */

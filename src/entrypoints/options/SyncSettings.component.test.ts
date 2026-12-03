@@ -7,8 +7,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { serverSetting, syncSetting, syncStatusSetting } from '@/lib/settings';
-import { generateKey, makeKeyCheck } from '@/lib/sync/format';
-import { clearSyncKey, loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
+import { exportRaw, generateKey, makeKeyCheck } from '@/lib/sync/format';
+import { clearSyncKey, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
 import { asking } from '@/lib/ui/ask.svelte';
 import SyncSettings from './SyncSettings.svelte';
 
@@ -227,6 +227,39 @@ describe('“None” chosen while a key is here (#186)', () => {
   });
 });
 
+/** A WebDAV folder in memory, as far as connecting uses it (MOVE refused: copied instead). */
+function webdavWith(files: Map<string, string>) {
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    const path = decodeURIComponent(new URL(url).pathname).replace(/^\/|\/$/g, '');
+    if (method === 'PROPFIND') {
+      const prefix = path ? `${path}/` : '';
+      const names = new Map<string, boolean>();
+      for (const key of files.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const [name, ...rest] = key.slice(prefix.length).split('/');
+        names.set(name!, rest.length > 0 || names.get(name!) === true);
+      }
+      const entries = [...names].map(
+        ([name, folder]) =>
+          `<d:response><d:href>/${prefix}${name}${folder ? '/' : ''}</d:href><d:propstat><d:prop><d:resourcetype>${folder ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`,
+      );
+      const xml = `<d:multistatus xmlns:d="DAV:">${entries.join('')}</d:multistatus>`;
+      return Promise.resolve(new Response(xml, { status: 207 }));
+    }
+    if (method === 'GET') {
+      const text = files.get(path);
+      return Promise.resolve(
+        text === undefined ? new Response('', { status: 404 }) : new Response(text),
+      );
+    }
+    if (method === 'PUT') files.set(path, String(init?.body));
+    if (method === 'DELETE') files.delete(path);
+    if (method === 'MOVE') return Promise.resolve(new Response('', { status: 404 }));
+    return Promise.resolve(new Response('', { status: 201 }));
+  });
+}
+
 /**
  * A storage location left by 1.0.0 (#198): "None" was chosen there, 1.0.0 removed the key and
  * kept the key check; the lists in it are plain text of two devices.
@@ -234,39 +267,6 @@ describe('“None” chosen while a key is here (#186)', () => {
 describe('a key check no device has the key for: used without encryption again', () => {
   const OTHER_LIST = 'Tab-Bat/lists/L1/events/other/0000000001.json';
   const OFFER = 'Use this storage location unencrypted again …';
-
-  /** A WebDAV folder in memory, as far as connecting uses it (MOVE refused: copied instead). */
-  function webdavWith(files: Map<string, string>) {
-    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-      const method = init?.method ?? 'GET';
-      const path = decodeURIComponent(new URL(url).pathname).replace(/^\/|\/$/g, '');
-      if (method === 'PROPFIND') {
-        const prefix = path ? `${path}/` : '';
-        const names = new Map<string, boolean>();
-        for (const key of files.keys()) {
-          if (!key.startsWith(prefix)) continue;
-          const [name, ...rest] = key.slice(prefix.length).split('/');
-          names.set(name!, rest.length > 0 || names.get(name!) === true);
-        }
-        const entries = [...names].map(
-          ([name, folder]) =>
-            `<d:response><d:href>/${prefix}${name}${folder ? '/' : ''}</d:href><d:propstat><d:prop><d:resourcetype>${folder ? '<d:collection/>' : ''}</d:resourcetype></d:prop></d:propstat></d:response>`,
-        );
-        const xml = `<d:multistatus xmlns:d="DAV:">${entries.join('')}</d:multistatus>`;
-        return Promise.resolve(new Response(xml, { status: 207 }));
-      }
-      if (method === 'GET') {
-        const text = files.get(path);
-        return Promise.resolve(
-          text === undefined ? new Response('', { status: 404 }) : new Response(text),
-        );
-      }
-      if (method === 'PUT') files.set(path, String(init?.body));
-      if (method === 'DELETE') files.delete(path);
-      if (method === 'MOVE') return Promise.resolve(new Response('', { status: 404 }));
-      return Promise.resolve(new Response('', { status: 201 }));
-    });
-  }
 
   beforeEach(async () => {
     location.hash = '#sync-webdav';
@@ -415,5 +415,107 @@ describe('a key check no device has the key for: used without encryption again',
     await waitFor(() => expect(within(section).getByText(/Update the server/)).toBeTruthy());
     expect(files.has('keycheck.json')).toBe(true);
     expect([...files.keys()].filter((path) => path.startsWith('_removed/'))).toEqual([]);
+  });
+});
+
+/**
+ * "None" meets a storage location encrypted by others while a key is here (#199): the place is
+ * looked at before anything is asked, and a key here that fits is not typed again.
+ */
+describe('“None” meets an encrypted storage location while a key is here', () => {
+  beforeEach(() => {
+    location.hash = '#sync-key';
+    asking.current = undefined;
+    vi.spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true as never);
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await clearSyncKey();
+    await serverSetting.setValue({});
+  });
+
+  /** A key's bytes, to compare a key read back from the store. */
+  const rawOf = async (key: CryptoKey | undefined) => (key ? exportRaw(key) : undefined);
+
+  /** A WebDAV location in use by another device, encrypted with `key`. */
+  async function inUseWith(key: CryptoKey) {
+    const files = new Map([
+      ['Tab-Bat/keycheck.json', JSON.stringify(await makeKeyCheck(key, 'code'))],
+      ['Tab-Bat/devices/other.json', 'theirs'],
+    ]);
+    webdavWith(files);
+    return files;
+  }
+
+  async function connectWithNone() {
+    render(SyncSettings, { level: 2 });
+    await fireEvent.click(await screen.findByRole('radio', { name: /^None/ }));
+    const section = document.getElementById('sync-webdav')!;
+    await fireEvent.input(within(section).getByLabelText('WebDAV address', { exact: false }), {
+      target: { value: 'https://dav.example/' },
+    });
+    await fireEvent.click(within(section).getByRole('button', { name: 'Save and connect' }));
+    return section;
+  }
+
+  it('encrypted with the key here: no question, nothing typed; connected with that key', async () => {
+    const { key } = await generateKey();
+    await saveSyncKey(key);
+    await saveKeyCheck(JSON.stringify(await makeKeyCheck(key, 'code')));
+    const files = await inUseWith(key);
+    const before = new Map(files);
+    const section = await connectWithNone();
+    await within(section).findByText(/goes on encrypting with it/);
+    expect(asking.current).toBeUndefined();
+    expect(await rawOf(await loadSyncKey())).toEqual(await rawOf(key));
+    const saved = await syncSetting.getValue();
+    expect(saved.encryption).toBe('key');
+    expect(saved.connected).toEqual(['webdav']);
+    expect(files).toEqual(before);
+  });
+
+  it('encrypted with another key: no question before it is looked at; its key is asked for, the key here stays', async () => {
+    const { key } = await generateKey();
+    await saveSyncKey(key);
+    await inUseWith((await generateKey()).key);
+    const section = await connectWithNone();
+    await within(section).findByText(/is encrypted, so this device cannot use it/);
+    expect(asking.current).toBeUndefined();
+    expect(await rawOf(await loadSyncKey())).toEqual(await rawOf(key));
+    expect((await syncSetting.getValue()).connected ?? []).toEqual([]);
+  });
+});
+
+describe('the Tab-Bat server encrypted with the key kept here, this device set to “None”', () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await clearSyncKey();
+    await serverSetting.setValue({});
+  });
+
+  it('offers that key instead of asking for it; taken, this device encrypts with it', async () => {
+    const { key } = await generateKey();
+    await saveSyncKey(key);
+    const check = JSON.stringify(await makeKeyCheck(key, 'code'));
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'none' });
+    vi.stubGlobal('fetch', (url: string) => {
+      const path = new URL(url).pathname;
+      if (path === '/v1/files/keycheck.json') return Promise.resolve(new Response(check));
+      if (path.startsWith('/v1/list')) return Promise.resolve(new Response('{"entries":[]}'));
+      return Promise.resolve(new Response('{}'));
+    });
+    await serverSetting.setValue({
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+    });
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('server')!;
+    const use = await within(section).findByRole('button', { name: 'Use the key on this device' });
+    // Not asked to type a key that is here.
+    expect(within(section).queryByPlaceholderText('TBK-…')).toBeNull();
+    await fireEvent.click(use);
+    await waitFor(async () => expect((await syncSetting.getValue()).encryption).toBe('key'));
+    expect(await within(section).findByText(/saved/i)).toBeTruthy();
   });
 });
