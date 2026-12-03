@@ -176,7 +176,8 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     }
   });
 
-  // Ctrl+A widens the selection step by step, the last steps to every row of the tree; each
+  // Ctrl+A widens the selection step by step (up to six steps, the private ones passed over
+  // here as there are none), the last steps to every row of the tree; each
   // press must stay short, and Esc must clear it as fast.
   await t.test('Ctrl+A step by step, up to everything', async () => {
     await view.evaluate(() => window.scrollTo(0, 0));
@@ -191,7 +192,7 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
         document.querySelectorAll('.tree [role="treeitem"]').length,
       ]);
     const times = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const start = Date.now();
       await view.keyboard.down('Control');
       await view.keyboard.press('a');
@@ -201,7 +202,7 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
       times.push(Date.now() - start);
     }
     const [selected, inPage] = await selectedInPage();
-    assert.equal(selected, inPage, 'every row in the page is selected after four presses');
+    assert.equal(selected, inPage, 'every row in the page is selected after six presses');
     const long = await longTasks();
     const escape = Date.now();
     await view.keyboard.press('Escape');

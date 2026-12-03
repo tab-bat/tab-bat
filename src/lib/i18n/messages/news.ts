@@ -61,7 +61,7 @@ export default defineMessages({
         },
         {
           title: 'Ctrl+A selects step by step',
-          text: 'Each Ctrl+A in the tree selects more: the window, its list, all lists, then everything with the archive.',
+          text: 'Each Ctrl+A in the tree selects more: the window, its list, all lists that are not private, then the private lists, then the private windows, then everything with the archive.',
           help: 'controls',
         },
         {
@@ -127,7 +127,7 @@ export default defineMessages({
         },
         {
           title: 'Strg+A wählt Schritt für Schritt aus',
-          text: 'Jedes Strg+A im Baum wählt mehr aus: das Fenster, seine Liste, alle Listen, dann alles mit dem Archiv.',
+          text: 'Jedes Strg+A im Baum wählt mehr aus: das Fenster, seine Liste, alle Listen, die nicht privat sind, dann die privaten Listen, dann die privaten Fenster, dann alles mit dem Archiv.',
           help: 'controls',
         },
         {

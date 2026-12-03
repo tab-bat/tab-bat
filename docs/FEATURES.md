@@ -89,7 +89,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 - Select with a click (double-click mode) or Ctrl+click (single-click mode); Ctrl+click adds or removes, Shift+click selects a range. Or drag a frame on an empty area (with Ctrl or Shift it adds to the selection).
 - Keyboard: Space toggles, Shift+↑/↓ extends. Esc clears.
-- **Ctrl+A widens step by step**: the whole window of the focus (on a section's heading: the section with its windows), pressed again its list, then all lists, then everything with the archive; pressed after that, everything stays selected. Steps that would add nothing are passed over. On the head of a list it starts with that list, on the archive's head with the archive. The private windows count as a list of their own. Only what the tree shows is selected: not a collapsed list, a collapsed section or the closed archive, so that a key pressed next never acts on entries out of sight. The read-only lists at the bottom have their own selection and are never part of it. The step follows from what is selected: Esc, a click or an arrow key that selects one row starts again at the window.
+- **Ctrl+A widens step by step**: the whole window of the focus (on a section's heading: the section with its windows), pressed again its list, then all lists that are not private, then also the private lists, then also the private windows, then everything with the archive; pressed after that, everything stays selected. What is private comes in steps of its own, last, because a move or Delete often follows; moving or copying a selection with private entries out still asks first (see "Moving between private and normal"). Starting in a private list or in the private windows, the first steps stay there (the window, that list) and the wider steps keep it in. Steps that would add nothing are passed over. On the head of a list it starts with that list, on the archive's head with the archive, which the wider steps then keep. Only what the tree shows is selected: not a collapsed list, a collapsed section or the closed archive, so that a key pressed next never acts on entries out of sight. The read-only lists at the bottom have their own selection and are never part of it. The step follows from what is selected: Esc, a click or an arrow key that selects one row starts again at the window.
 - Dragging, the context menu and keys then apply to all selected entries. Opening, closing and deleting act on each selected entry; moving and copying act on the outermost ones, with their children.
 
 ### Context menu
@@ -184,7 +184,7 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 | + / −                       | Expand / collapse                                                       |
 | Space                       | Toggle selection                                                        |
 | Shift+↑ / ↓                 | Extend selection                                                        |
-| Ctrl+A                      | Select the whole window (again: its list, all lists, then everything)   |
+| Ctrl+A                      | Select the whole window (again: its list, normal lists, private, all)   |
 | Delete                      | Close (open) or delete (saved)                                          |
 | Backspace                   | Close, stays saved (never deletes; not on a Mac)                        |
 | Shift+Backspace             | Close the other tabs of the window and keep them (not on a Mac)         |
