@@ -235,7 +235,7 @@ export type ServerAccess = NonNullable<ServerConfig['server']>;
 export interface SyncAccess {
   sync: Omit<SyncSettings, 'machineName'>;
   /**
-   * The Tab-Bat server, if one is set up (since 1.0.1). Optional, so that files without it
+   * The Tab-Bat server, if one is set up (since 1.1.0). Optional, so that files without it
    * still read; an older version reading a file with it leaves it out (`syncAccessOf` takes
    * only the fields it knows), so the file's version stays 1.
    */
