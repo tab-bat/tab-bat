@@ -121,6 +121,9 @@ describe('the daily backups of the storage locations', () => {
     await open();
     await fireEvent.click(await screen.findByRole('button', { name: /^Add the backup of/ }));
     await waitFor(() => expect(asking.current?.text).toContain('this device has no key'));
+    // From a storage location, its passphrase can be typed too (#191).
+    expect(asking.current?.text).toContain('enter the passphrase instead');
+    expect(asking.current?.label).toBe('Key or passphrase of the storage location');
     asking.current!.answer(code);
     await waitFor(() => expect(imports(sent)).toHaveLength(1));
     expect(asked).toEqual([

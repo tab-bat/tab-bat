@@ -255,9 +255,15 @@ export function startSyncEngine({
    * write about them reaches the status, also from a round that started before.
    */
   const forgotten = new Set<ForgetPlace>();
+  /** The storage locations the round running now goes to (a quick one: the server). */
+  let roundGoesTo: readonly ForgetPlace[] = [];
 
   /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
+    // Every storage location the round went to was forgotten meanwhile ("Forget all"): its
+    // times, the lists' problem and the heading were of them alone, and a storage location
+    // connected later would show them as its own.
+    if (roundGoesTo.length > 0 && roundGoesTo.every((place) => forgotten.has(place))) return;
     await editValue(syncStatusSetting, (current) => ({
       ...current,
       ...withoutPlaces(change, forgotten),
@@ -561,6 +567,7 @@ export function startSyncEngine({
       try {
         const settings = await syncSetting.getValue();
         const places = quick ? [] : await roundPlaces(settings);
+        roundGoesTo = quick ? ['server'] : places;
         // Shown while it runs: also an old error is then said to be tried again.
         if (places.length > 0) await status({ syncing: { since: Date.now(), places } });
         await round(settings, quick);
@@ -572,6 +579,7 @@ export function startSyncEngine({
       } finally {
         // ignore: a mark left behind is not believed after a while (`SYNCING_STALE_MS`).
         await notSyncing().catch(() => undefined);
+        roundGoesTo = [];
       }
     })().finally(() => (running = undefined));
     return running;

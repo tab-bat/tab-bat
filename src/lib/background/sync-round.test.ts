@@ -79,6 +79,7 @@ function setup({ server = false } = {}) {
   const clock = { now: 10 * DAY };
   const backups: number[] = [];
   const logged: string[] = [];
+  const logData: Record<string, unknown>[] = [];
   const remotes: unknown[][] = [];
   const lists = fakeLists();
   const deps: RoundDeps = {
@@ -118,7 +119,10 @@ function setup({ server = false } = {}) {
     syncSettings: () => Promise.resolve(),
     lists: lists.lists,
     onRemotes: (found) => remotes.push(found),
-    log: (kind) => logged.push(kind),
+    log: (kind, data) => {
+      logged.push(kind);
+      if (data) logData.push(data);
+    },
     now: () => clock.now,
   };
   const backupFiles = (store: MemoryStore) =>
@@ -132,6 +136,7 @@ function setup({ server = false } = {}) {
     clock,
     backups,
     logged,
+    logData,
     remotes,
     lists,
     backupFiles,
@@ -287,16 +292,23 @@ describe('sync round: places, backups and status', () => {
       const put = store.put.bind(store);
       store.put = (path, text) =>
         path.includes('backups/')
-          ? Promise.reject(new Error('507 Insufficient Storage'))
+          ? Promise.reject(
+              new Error('PUT Tab-Bat-of-Anna/backups/x.json: 507 Insufficient Storage'),
+            )
           : put(path, text);
     };
     refuse(t.stores.webdav);
     refuse(t.stores.server);
     await syncRound(t.deps, settings());
     expect(t.lists.rounds[0]?.places).toEqual(['local', 'webdav', 'server']);
-    expect(t.status().errors?.webdav).toBe('507 Insufficient Storage');
-    expect(t.status().errors?.server).toBe('507 Insufficient Storage');
+    const said = 'PUT Tab-Bat-of-Anna/backups/x.json: 507 Insufficient Storage';
+    expect(t.status().errors?.webdav).toBe(said);
+    expect(t.status().errors?.server).toBe(said);
     expect(t.logged).toContain('sync-step-error');
+    // The log gets the kind only, never the folder name or the server's words (#191).
+    expect(JSON.stringify(t.logData)).not.toContain('Anna');
+    expect(JSON.stringify(t.logData)).not.toContain('Insufficient');
+    expect(t.logData).toContainEqual({ place: 'webdav', step: 'backup', message: 'Error' });
     // The other place has its backup, and only it counts as backed up.
     expect(t.backupFiles(t.stores.local)).toHaveLength(1);
     expect(t.status().places?.local?.lastBackup).toBe(t.clock.now);

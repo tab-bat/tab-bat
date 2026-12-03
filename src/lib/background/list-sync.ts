@@ -598,6 +598,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const id of [...notesByPlace.keys()]) {
       if (!configured.includes(id)) notesByPlace.delete(id);
     }
+    // Packs waiting at a place no longer set up are not waited for any more.
+    for (const id of [...waiting.keys()]) {
+      if (!configured.includes(id as PlaceId)) waiting.delete(id);
+    }
     for (const place of places) knownPlaces.set(place.id, place);
     lastPlaces = [...knownPlaces.values()];
     // Errors of this round only, from its first write on.

@@ -224,9 +224,10 @@ export async function syncRound(
     try {
       await work();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      errors[place] ??= message;
-      log('sync-step-error', { place, step, message });
+      // The text for the screen; the log gets its kind only: a WebDAV error names the folder
+      // the user chose and a status text the server chose.
+      errors[place] ??= error instanceof Error ? error.message : String(error);
+      log('sync-step-error', { place, step, message: errorForLog(error) });
     }
   };
   for (const { target, store, folder } of stores) {

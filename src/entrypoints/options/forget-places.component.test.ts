@@ -251,7 +251,8 @@ describe('"Forget all storage locations …"', () => {
     } as unknown as FileSystemDirectoryHandle);
   }
 
-  it('none set up: says so, and the button does nothing', async () => {
+  it('none set up and no key: says so, and the button does nothing', async () => {
+    await clearSyncKey();
     render(ForgetPlaces);
     expect(await screen.findByText('No storage location is set up on this device.')).toBeTruthy();
     expect(
@@ -259,6 +260,30 @@ describe('"Forget all storage locations …"', () => {
         .disabled,
     ).toBe(true);
     expect(screen.queryByLabelText('Also remove the key from this device')).toBeNull();
+  });
+
+  // Was a bug (#191): each storage location forgotten in its section, the key could no longer
+  // be removed anywhere.
+  it('none left but the key: it can be removed alone, shown first, after a red question', async () => {
+    render(ForgetPlaces);
+    expect(await screen.findByText('No storage location is set up on this device.')).toBeTruthy();
+    const button = (await screen.findByRole('button', {
+      name: 'Remove the key from this device …',
+    })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await fireEvent.click(screen.getByLabelText('Also remove the key from this device'));
+    expect(await screen.findByText(made)).toBeTruthy();
+    expect(button.disabled).toBe(false);
+    await fireEvent.click(button);
+    const asked = await answer(true);
+    expect(asked.danger).toBe(true);
+    expect(asked.title).toBe('Remove the key from this device?');
+    expect(await screen.findByText(/The key is removed from this device/)).toBeTruthy();
+    expect(forgetSent()).toEqual([{ type: 'forget-places', places: [], key: true }]);
+    expect(await loadSyncKey()).toBeUndefined();
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Also remove the key from this device')).toBeNull(),
+    );
   });
 
   it('names each, keeps the key by default; afterwards none is left', async () => {

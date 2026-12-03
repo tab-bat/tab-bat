@@ -80,6 +80,13 @@ export default defineMessages({
       key
         ? 'All storage locations and the key are forgotten on this device. Nothing was deleted in the storage locations.'
         : 'All storage locations are forgotten on this device; the key stays. Nothing was deleted in the storage locations.',
+    forgetKeyOnly: 'Remove the key from this device …',
+    forgetKeyTitle: 'Remove the key from this device?',
+    forgetKeyText:
+      'No storage location is set up on this device any more. Without the key, the lists and backups in your storage locations can no longer be read from here, and connecting one again asks for its key. Nothing is deleted in the storage locations.',
+    forgetKeyAction: 'Remove the key',
+    forgetKeyDone:
+      'The key is removed from this device. Nothing was deleted in the storage locations.',
     backupNever: 'no backup yet',
     backupFailed: 'failed last time',
     backupToday: (time: string) => `today ${time}`,
@@ -833,6 +840,13 @@ export default defineMessages({
       key
         ? 'Alle Speicherorte und der Schlüssel sind auf diesem Gerät vergessen. In den Speicherorten wurde nichts gelöscht.'
         : 'Alle Speicherorte sind auf diesem Gerät vergessen; der Schlüssel bleibt. In den Speicherorten wurde nichts gelöscht.',
+    forgetKeyOnly: 'Schlüssel von diesem Gerät entfernen …',
+    forgetKeyTitle: 'Schlüssel von diesem Gerät entfernen?',
+    forgetKeyText:
+      'Auf diesem Gerät ist kein Speicherort mehr eingerichtet. Ohne den Schlüssel lassen sich die Listen und Backups in deinen Speicherorten von hier aus nicht mehr lesen, und ein Speicherort, den du wieder verbindest, fragt nach seinem Schlüssel. In den Speicherorten wird nichts gelöscht.',
+    forgetKeyAction: 'Schlüssel entfernen',
+    forgetKeyDone:
+      'Der Schlüssel ist von diesem Gerät entfernt. In den Speicherorten wurde nichts gelöscht.',
     backupNever: 'noch kein Backup',
     backupFailed: 'beim letzten Mal fehlgeschlagen',
     backupToday: (time: string) => `heute ${time}`,

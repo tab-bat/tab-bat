@@ -37,9 +37,18 @@ const NEEDS_THE_USER = new Set([
   'place-encrypted',
 ]);
 
+/**
+ * HTTP statuses only the user gets past, read from an error's text as `explainError` reads
+ * them ("PUT x: 401 Unauthorized", "GET /v1/list: 403"): the login or token, no right to
+ * the folder, no space left.
+ */
+const STATUS_NEEDS_THE_USER = new Set([401, 403, 507]);
+
 /** Whether Tab-Bat may get past this problem by itself, by trying again. */
 export function triesAgain(error: string): boolean {
-  return !NEEDS_THE_USER.has(error);
+  if (NEEDS_THE_USER.has(error)) return false;
+  const status = Number(/:\s(\d{3})\b/.exec(error)?.[1] ?? NaN);
+  return !STATUS_NEEDS_THE_USER.has(status);
 }
 
 /** The latest of some times, or none. */
