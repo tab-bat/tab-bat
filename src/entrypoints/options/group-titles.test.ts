@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
 import { PORTABLE_GROUP_IDS } from '@/lib/portable-settings';
-import { groupTitle } from './group-titles';
+import { accessSettingName, groupTitle } from './group-titles';
+
+describe('accessSettingName', () => {
+  it('names a setting that needs access by its switch', () => {
+    expect(accessSettingName('searchPageText')).toBe(t.options.searchPageText);
+  });
+});
 
 describe('groupTitle', () => {
   it('names each group by the heading of its section, each differently', () => {

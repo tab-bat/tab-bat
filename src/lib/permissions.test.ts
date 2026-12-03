@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   accessKeeper,
   consentAccess,
   grantedAccess,
+  holdsQuietly,
+  joinAccess,
+  keysWithAccess,
   neededAccess,
   neededOrigins,
   originsToDrop,
@@ -263,5 +266,69 @@ describe('the page search: access to all pages and scripting', () => {
       await keeper.started(true);
       expect(removed).toEqual(on ? [] : [{ permissions: ['scripting'] }]);
     }
+  });
+});
+
+describe('one prompt for several requests', () => {
+  it('joins origins, permissions and the consent, each once, in their order', () => {
+    expect(
+      joinAccess([
+        sendingAccess(['https://dav.example/*', 'https://server.example/*'], true),
+        pageTextAccess(),
+        { origins: ['https://dav.example/*'], permissions: ['scripting'] },
+      ]),
+    ).toEqual({
+      origins: ['https://dav.example/*', 'https://server.example/*', '<all_urls>'],
+      permissions: ['scripting'],
+      data_collection: ['browsingActivity'],
+    });
+  });
+
+  it('leaves out what none of them names; nothing at all is nothing to ask', () => {
+    expect(joinAccess([sendingAccess('https://dav.example/*', false)])).toEqual({
+      origins: ['https://dav.example/*'],
+    });
+    expect(joinAccess([pageTextAccess()])).toEqual(pageTextAccess());
+    expect(joinAccess([])).toEqual({});
+  });
+});
+
+describe('what the browser holds after one joint request', () => {
+  const page = { key: 'searchPageText', access: pageTextAccess() };
+
+  it('a key asked for in a granted request has its access without looking it up', async () => {
+    const contains = vi.fn(() => Promise.resolve(false));
+    expect(await keysWithAccess([page], true, ['searchPageText'], contains)).toEqual(
+      new Set(['searchPageText']),
+    );
+    expect(contains).not.toHaveBeenCalled();
+  });
+
+  it('refused: a key has its access only when the browser holds it from before', async () => {
+    expect(
+      await keysWithAccess([page], false, ['searchPageText'], () => Promise.resolve(true)),
+    ).toEqual(new Set(['searchPageText']));
+    expect(
+      await keysWithAccess([page], false, ['searchPageText'], () => Promise.resolve(false)),
+    ).toEqual(new Set());
+  });
+
+  it('a key not asked for is looked up, also when the request was granted', async () => {
+    const contains = vi.fn(() => Promise.resolve(false));
+    expect(await keysWithAccess([page], true, [], contains)).toEqual(new Set());
+    expect(contains).toHaveBeenCalledWith(pageTextAccess());
+  });
+
+  it('a lookup that fails counts as not held', async () => {
+    expect(await holdsQuietly(() => Promise.reject(new Error('no')), pageTextAccess())).toBe(false);
+    expect(
+      await holdsQuietly(() => {
+        throw new TypeError('Invalid type');
+      }, pageTextAccess()),
+    ).toBe(false);
+    expect(await holdsQuietly(() => Promise.resolve(true), pageTextAccess())).toBe(true);
+    expect(await keysWithAccess([page], false, [], () => Promise.reject(new Error('no')))).toEqual(
+      new Set(),
+    );
   });
 });

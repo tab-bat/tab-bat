@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MAX_TEXT_LENGTH } from './limits';
 import { PORTABLE_ITEM_KEYS } from './settings';
+import { pageTextAccess } from './permissions';
 import {
+  accessNeeded,
   fromSetupCode,
   makeSettingsFile,
   openAccess,
@@ -236,6 +238,49 @@ describe('portable settings', () => {
     expect(code.startsWith('TBS1-')).toBe(true);
     expect(await fromSetupCode(`  ${code.slice(0, 20)}\n${code.slice(20)} `)).toEqual(file);
     await expect(fromSetupCode('TBS1-kaputt')).rejects.toThrow(SettingsFileError);
+  });
+});
+
+describe('the access settings need when taken over', () => {
+  it('the page text search switched on needs all pages and scripting', () => {
+    expect(accessNeeded([{ key: 'searchPageText', to: true }])).toEqual([
+      { key: 'searchPageText', access: pageTextAccess() },
+    ]);
+  });
+
+  it('switched off, another value, or another setting needs nothing', () => {
+    expect(
+      accessNeeded([
+        { key: 'searchPageText', to: false },
+        { key: 'searchPageText', to: 'true' },
+        { key: 'theme', to: 'slate' },
+        { key: 'searchWords', to: true },
+        { key: 'unknown', to: true },
+        { key: 'constructor', to: true },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('takes the changes as settingsChanges makes them', () => {
+    const changes = settingsChanges(
+      { searchPageText: false, motion: 'normal' },
+      { searchPageText: true, motion: 'off' },
+    );
+    expect(accessNeeded(changes).map(({ key }) => key)).toEqual(['searchPageText']);
+  });
+
+  it('the other optional permissions belong to settings that do not travel', () => {
+    // downloads: the backup into the download folder; cookies: the containers (Firefox),
+    // where the permission is the switch. A new optional permission fails here: should a
+    // portable setting need it, `accessNeeded` names it.
+    const config = readFileSync('wxt.config.ts', 'utf8');
+    expect(config).toContain(
+      "optional_permissions: ['downloads', 'scripting', ...(browser === 'firefox' ? ['cookies'] : [])],",
+    );
+    expect(config).toContain("optional_host_permissions: ['<all_urls>'],");
+    for (const key of ['downloadBackup', 'downloadBackupKeep', 'containers']) {
+      expect(portableKeys() as string[]).not.toContain(key);
+    }
   });
 });
 

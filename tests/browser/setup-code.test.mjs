@@ -1,3 +1,4 @@
+/* global chrome -- code run in the extension page */
 // A setup code carries the access to WebDAV and to the Tab-Bat server: device A, with both
 // set up, makes a code with the access; device B, new, takes it over with the real buttons,
 // gets both, and syncs with the server. The preview names both and never shows a secret.
@@ -208,5 +209,73 @@ test(
       arrived,
       `arrived on B (status: ${JSON.stringify((await b.storage('syncStatus')).syncStatus)})`,
     );
+  },
+);
+
+// Settings with the page text search on: the access to all pages is asked for in the click on
+// "Take over". B's copy has no access to all pages, and headless Chrome cannot answer the
+// prompt, so the page's request answers "refused" as a user would; whether the browser holds
+// the access is asked of the real browser. Refused, the search stays off and is named; the
+// other settings are taken over.
+test(
+  'a setup code with the page text search asks for its access, refused it stays off',
+  {
+    timeout: 60000,
+  },
+  async () => {
+    await a.setStorage({ searchPageText: true, motion: 'off' });
+    const out = await a.extensionPage('options.html#transfer-out');
+    await out.evaluate(() => {
+      navigator.clipboard.writeText = async (text) => void (window.__code = text);
+    });
+    await click(out, 'Copy setup code');
+    const code = await waitFor(() => out.evaluate(() => window.__code));
+    assert.match(code ?? '', /^TBS1-/, 'a setup code');
+    await out.close();
+
+    const before = await b.storage(['searchPageText', 'motion']);
+    assert.notEqual(before.searchPageText, true, 'off on B before');
+    const inPage = await b.extensionPage('options.html#transfer-in');
+    const errors = [];
+    inPage.on('pageerror', (error) => errors.push(error.message));
+    await inPage.evaluate(() => {
+      window.__asked = [];
+      chrome.permissions.request = (access) => {
+        window.__asked.push({ access, inClick: navigator.userActivation.isActive });
+        return Promise.resolve(false);
+      };
+    });
+    await fill(inPage, '#transfer-in textarea', code);
+    await click(inPage, 'Check');
+    const preview = await waitFor(async () => {
+      const text = await inPage.evaluate(
+        () => document.querySelector('#transfer-in .preview')?.textContent ?? '',
+      );
+      return text.includes('Take over') ? text : undefined;
+    });
+    assert.match(
+      preview ?? '',
+      /the browser asks for the access needed by “Also search the text of pages”/,
+    );
+    await click(inPage, 'Take over');
+    const message = await waitFor(
+      async () => {
+        const text = await inPage.evaluate(
+          () => document.querySelector('#transfer-in .message')?.textContent.trim() ?? '',
+        );
+        return text || undefined;
+      },
+      { timeout: 20000 },
+    );
+    assert.match(message ?? '', /^Taken over\. Left out, .*“Also search the text of pages”/);
+    const asked = await inPage.evaluate(() => window.__asked);
+    assert.deepEqual(asked, [
+      { access: { origins: ['<all_urls>'], permissions: ['scripting'] }, inClick: true },
+    ]);
+    assert.deepEqual(errors, []);
+    await inPage.close();
+    const after = await b.storage(['searchPageText', 'motion']);
+    assert.equal(after.searchPageText, before.searchPageText, 'the page search as it was');
+    assert.equal(after.motion, 'off', 'the rest taken over');
   },
 );
