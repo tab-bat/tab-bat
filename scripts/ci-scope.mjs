@@ -9,7 +9,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { ciScope, onlyDocs } from '../src/lib/ci-scope.ts';
+import { changedFilesCommand, ciScope, onlyDocs } from '../src/lib/ci-scope.ts';
 
 const env = process.env;
 
@@ -70,7 +70,7 @@ async function scope() {
     before !== '' &&
     !/^0+$/.test(before) &&
     git('merge-base', '--is-ancestor', before, 'HEAD') !== undefined;
-  const diff = known ? git('diff', '--name-only', before, 'HEAD') : undefined;
+  const diff = known ? git(...changedFilesCommand(before)) : undefined;
   const changedFiles = diff === undefined ? undefined : diff.split('\n').filter(Boolean);
   const beforeRun = onlyDocs(changedFiles) ? await checkedRun(before) : undefined;
 
