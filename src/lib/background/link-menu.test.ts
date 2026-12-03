@@ -340,6 +340,33 @@ describe('a link from a private page', () => {
     expect(s.used()).toEqual([]);
   });
 
+  it('from a private window of a private list: within it no question, out of it the list named', async () => {
+    const s = setup();
+    // Tab 30 of "Vault window", open as a private window (a list that opens privately).
+    await s.click('tb-link:find', { id: 30, incognito: true });
+    const token = s.windows[0]!;
+    expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
+    await s.links.answer(token, 'v', false, s.port);
+    expect(s.linksIn('v')).toHaveLength(1);
+    expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
+    expect(s.notices.at(-1)).not.toContain('Vault');
+
+    await s.click('tb-link:find', { id: 30, incognito: true });
+    const again = s.windows[1]!;
+    await s.links.answer(again, 'l', false, s.port);
+    expect(s.linksIn('l')).toEqual([]);
+    expect(s.views.at(-1)).toMatchObject({
+      link: { fromPrivate: { list: 'Vault' }, ask: { targetId: 'l' } },
+    });
+  });
+
+  it('a private tab the tree has in a normal list still counts as private', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 10, incognito: true });
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.links.view(s.windows[0]!)).toMatchObject({ link: { fromPrivate: {} } });
+  });
+
   it('a link that no longer waits is gone; a cancelled one too', async () => {
     const s = setup();
     await s.click('tb-link:find');

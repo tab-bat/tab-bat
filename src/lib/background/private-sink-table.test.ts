@@ -947,6 +947,29 @@ const paths: Record<string, Path> = {
     await k.t.lists.handleMessage({ type: 'lists-leave', listId: k.keptIn });
     await k.t.settle();
   },
+  // "Add link to" on a page of its open window: into its own list without the yes, into a
+  // normal one only with it (not given here).
+  'a link from its open window, into its own list and into a normal one': async (k) => {
+    const window = k.openWindow === undefined ? undefined : k.t.browserModel.windows.get(k.openWindow);
+    const tabId = window?.tabs[0]?.id;
+    if (!window || tabId === undefined) return;
+    const link = async () => {
+      k.t.links.clicked(
+        { menuItemId: 'tb-link:find', linkUrl: `https://${k.secret}.example/link` },
+        { id: tabId, incognito: Boolean(window.incognito) },
+      );
+      await k.t.settle();
+      return k.t.linkWindows.at(-1)!;
+    };
+    await k.t.fromView({ type: 'link-add', token: await link(), targetId: 'normal' });
+    if (k.keptIn === undefined) return;
+    const own = await link();
+    await k.t.fromView({ type: 'link-add', token: own, targetId: 'saved-kept' });
+    // Within the list it is in: no question, also from a private window of it.
+    if (k.kind === 'list that opens privately') {
+      expect(k.t.views).toContainEqual({ type: 'link', token: own, added: true });
+    }
+  },
 };
 
 /** Each kind of private list through each path, then every sink. */
