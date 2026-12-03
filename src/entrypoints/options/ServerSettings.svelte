@@ -27,7 +27,7 @@
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
   import { when } from './time';
-  import { forgetName, sendForget } from './forget-place';
+  import { forgetName, onForgotten, sendForget } from './forget-place';
 
   let {
     level = 3,
@@ -349,6 +349,25 @@
     code = passphrase = '';
     message = { text: t.options.forgetPlaceDone(name) };
   }
+
+  /**
+   * Forgotten anywhere on the page ("Forget all" too, #183): whether a key is here is read
+   * again once the background removed it (an empty server connected next then gets one made),
+   * and what was read or shown of a forgotten server or a removed key goes.
+   */
+  $effect(() =>
+    onForgotten((places, key) => {
+      if (places.includes('server')) {
+        keyState = undefined;
+        keyStateAsked = false;
+      }
+      if (places.includes('server') || key) {
+        newCode = undefined;
+        code = passphrase = '';
+      }
+      loadHasKey();
+    }),
+  );
 
   /** The server's state: synced, syncing, failed or trying again (said by the storage section). */
   const serverState = $derived(syncState(status, 'server', now));

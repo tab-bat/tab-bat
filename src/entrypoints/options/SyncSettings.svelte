@@ -67,7 +67,7 @@
   import Section from './Section.svelte';
   import { ago, when } from './time';
   import ServerSettings from './ServerSettings.svelte';
-  import { forgetName, sendForget } from './forget-place';
+  import { forgetName, onForgotten, sendForget } from './forget-place';
   import { knownPlaces } from '@/lib/sync/forget';
 
   import DefaultChoice from './marks/DefaultChoice.svelte';
@@ -710,6 +710,30 @@
     loadKeyState();
     message = { text: t.options.forgetPlaceDone(name) };
   }
+
+  /**
+   * Forgotten anywhere on the page ("Forget all" too, #183): the key and the folder are read
+   * again once the background removed them, a key shown or typed goes with the key, and
+   * asking or joining at a forgotten place ends.
+   */
+  $effect(() =>
+    onForgotten((places, key) => {
+      if (joinable && places.includes(joinable.target)) {
+        clearInterval(joinTimer);
+        joining = undefined;
+        joinable = undefined;
+      }
+      // What a forgotten place said ("Waiting for another device …") goes with it.
+      if ((places as readonly string[]).includes(messagePlace)) message = undefined;
+      if (places.includes('local')) folderName = undefined;
+      if (key) {
+        newCode = undefined;
+        keyEntry = false;
+        code = passphrase = passphraseAgain = '';
+      }
+      loadKeyState();
+    }),
+  );
 
   /** Each place has a switch of its own; what was entered stays. */
   // Off until switched on or connected: no switch for sync as a whole any more.
