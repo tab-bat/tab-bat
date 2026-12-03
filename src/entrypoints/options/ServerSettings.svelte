@@ -11,6 +11,7 @@
   import { sendingAccess } from '@/lib/permissions';
   import { isFirefox } from '@/lib/platform';
   import {
+    machineIdSetting,
     serverSetting,
     syncSetting,
     syncStatusSetting,
@@ -24,7 +25,13 @@
     makeKeyCheck,
     type KeyCheck,
   } from '@/lib/sync/format';
-  import { encryptionOf, parseKeyCheck, placeKeyFromEntry } from '@/lib/sync/connect';
+  import {
+    encryptionOf,
+    keyCheckThere,
+    parseKeyCheck,
+    placeKeyFromEntry,
+    setKeyCheckAside,
+  } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
@@ -157,7 +164,7 @@
         const connected = features.includes('auth-message')
           ? t.options.serverConnected
           : `${t.options.serverConnected} ${t.options.serverOlder}`;
-        const asks = askedFor(keyState);
+        const asks = unusedKeyFits ? undefined : askedFor(keyState);
         message = checkUnreadable
           ? { text: `${connected} ${t.options.placeCheckUnreadable}`, error: true }
           : {
@@ -208,21 +215,32 @@
    * key for all its storage locations and still not be one the server's files open with.
    */
   let checkUnreadable = $state(false);
+  /** This device is set to "None", and the key still kept here fits the server's key check. */
+  let unusedKeyFits = $state(false);
   async function readKeyState(
     serverUrl: string,
     serverToken: string,
   ): Promise<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined> {
     try {
       const api = new TabBatServer(serverUrl, serverToken);
-      const text = await api.get('keycheck.json');
-      const check = parseKeyCheck(text);
-      // There but not readable here (a newer Tab-Bat, damaged): unknown, not an empty server.
-      checkUnreadable = Boolean(text) && !check;
-      if (checkUnreadable) return undefined;
+      const there = keyCheckThere(await api.get('keycheck.json'));
+      // There but not readable here (a newer Tab-Bat, damaged, empty): unknown, not an empty
+      // server.
+      checkUnreadable = there === 'unreadable';
+      if (there === 'unreadable') return undefined;
+      const check = there === 'none' ? undefined : there;
       // Without encryption here no key counts: a server encrypted by others asks for its key.
       // Read now: the page's copy may not be read yet when the page has just opened.
       const here = (await syncSetting.getValue()).encryption;
-      const key = here === 'none' ? undefined : await loadSyncKey();
+      const stored = await loadSyncKey();
+      const key = here === 'none' ? undefined : stored;
+      // "None" here, but the key kept here fits (a settings file with "None" taken over, say):
+      // offered as it is, not asked for again.
+      unusedKeyFits =
+        here === 'none' &&
+        stored !== undefined &&
+        check !== undefined &&
+        (await keyMatches(stored, check));
       const fits = key !== undefined && check !== undefined && (await keyMatches(key, check));
       // A server with only this device's files and another key is left to "Create a new key
       // for all devices …" (`rekeyTargets`): here it counts as in use with another key.
@@ -283,9 +301,10 @@
       if (!settings.server) throw new Error(wrongKey());
       const api = new TabBatServer(settings.server.url, settings.server.token);
       const text = await api.get('keycheck.json');
-      const check = parseKeyCheck(text);
-      if (text && !check) throw new Error(wrongKey());
-      if (text && check) {
+      const there = keyCheckThere(text);
+      if (there === 'unreadable') throw new Error(wrongKey());
+      if (text !== undefined && there !== 'none') {
+        const check = there;
         const state = askedFor(keyState)?.state ?? (hasKey ? 'other-key' : 'in-use');
         // Read just now: the field asks for the kind the server uses.
         keyState = { state, kind: check.kind };
@@ -325,6 +344,67 @@
       fail(error);
     }
   }
+  /**
+   * "Use this storage location unencrypted again …" (#198): this device is set to "None",
+   * has no key, and the server has a key check (as 1.0.0 left it when "None" was chosen).
+   * Never offered or done without the user: a key check binds the devices without encryption.
+   */
+  const offerPlain = $derived(encryption === 'none' && !hasKey && asking !== undefined);
+  async function useWithoutEncryption() {
+    message = undefined;
+    const yes = await confirmAction({
+      title: t.options.plainAgainTitle,
+      text: t.options.plainAgainText,
+      action: t.options.plainAgainAction,
+      danger: true,
+    });
+    if (!yes || !settings.server) return;
+    busy = true;
+    try {
+      const { url: serverUrl, token: serverToken } = settings.server;
+      const api = new TabBatServer(serverUrl, serverToken);
+      // An older server cannot remove a file at its root: said before anything is copied.
+      if (!(await api.features(true)).includes('root-files')) {
+        message = { text: t.options.plainAgainServerOld, error: true };
+        return;
+      }
+      await setKeyCheckAside(api, '', await machineIdSetting.getValue(), Date.now());
+      keyState = await readKeyState(serverUrl, serverToken);
+      code = passphrase = '';
+      message = { text: t.options.plainAgainDone };
+      // ignore: the background syncs on its own schedule anyway.
+      void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+    } catch (error) {
+      fail(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /**
+   * "Use the key on this device": the server is encrypted with the key kept here while this
+   * device is set to "None". Taken as a typed one would be (`takeKey`), without typing it.
+   */
+  async function useKeyHere() {
+    message = undefined;
+    try {
+      if (!settings.server) throw new Error(wrongKey());
+      const api = new TabBatServer(settings.server.url, settings.server.token);
+      const text = await api.get('keycheck.json');
+      const there = keyCheckThere(text);
+      const key = await loadSyncKey();
+      if (text === undefined || typeof there !== 'object' || !key) throw new Error(wrongKey());
+      if (!(await keyMatches(key, there))) throw new Error(wrongKey());
+      const said = await takeKey(key, text, encryptionOf(there.kind));
+      hasKey = true;
+      unusedKeyFits = false;
+      keyState = { state: 'fits', kind: there.kind };
+      message = said ? { text: said, error: true } : { text: t.options.syncKeySaved };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   /** A key that does not fit, and where the right one is found. */
   const wrongKey = () => `${t.options.syncWrongKey} ${t.options.keyWhere}`;
 
@@ -369,6 +449,7 @@
     keyState = undefined;
     keyStateAsked = false;
     checkUnreadable = false;
+    unusedKeyFits = false;
     newCode = undefined;
     code = passphrase = '';
     message = { text: t.options.forgetPlaceDone(name) };
@@ -394,6 +475,7 @@
         checkUnreadable = false;
       }
       if (places.includes('server') || key) {
+        unusedKeyFits = false;
         newCode = undefined;
         code = passphrase = '';
       }
@@ -455,7 +537,15 @@
   <p class="message" class:error={message?.error} id="server-message" role="status" tabindex="-1">
     {message?.text ?? ''}
   </p>
-  {#if on && localRead && ((encryption !== 'none' && !hasKey) || asking)}
+  {#if on && localRead && asking && unusedKeyFits}
+    <h4>{t.options.serverKey}</h4>
+    <p class="hint">{t.options.serverKeyHereUnused}</p>
+    <div class="buttons">
+      <button class="btn" type="button" disabled={busy} onclick={() => void useKeyHere()}>
+        {t.options.serverUseKeyHere}
+      </button>
+    </div>
+  {:else if on && localRead && ((encryption !== 'none' && !hasKey) || asking)}
     <h4>{t.options.serverKey}</h4>
     {#if !asking}
       <p class="hint">{t.options.serverKeyHint}</p>
@@ -495,6 +585,19 @@
           {t.options.serverKeyMake}
         </button>
       {/if}
+    </div>
+  {/if}
+  {#if on && localRead && offerPlain}
+    <p class="hint">{t.options.plainAgainHint}</p>
+    <div class="buttons">
+      <button
+        class="btn btn-danger"
+        type="button"
+        disabled={busy}
+        onclick={() => void useWithoutEncryption()}
+      >
+        {t.options.plainAgain}
+      </button>
     </div>
   {/if}
   {#if newCode}

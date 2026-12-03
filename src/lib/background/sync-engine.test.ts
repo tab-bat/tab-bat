@@ -486,6 +486,19 @@ describe('the Tab-Bat server as a place', () => {
     expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
   });
 
+  // Was a bug (#197): an empty key check on the server counted as none and was written over.
+  it('an empty key check on the server is there, not none: not written over', async () => {
+    start();
+    await settle();
+    await withServer();
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue('');
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('without encryption here, a key check left here does not go there (#186)', async () => {
     start();
     await settle();

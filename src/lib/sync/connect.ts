@@ -87,6 +87,19 @@ export function parseKeyCheck(text: string | undefined): KeyCheck | undefined {
   return text ? parseAs(text, isKeyCheck) : undefined;
 }
 
+/**
+ * What a place's `keycheck.json` says, as read from its store (`undefined`: no such file):
+ * none, the key check, or there but not readable here. The one rule for every reader: only a
+ * file that is not there counts as none. One that is there and cannot be read (a newer
+ * Tab-Bat, an upload cut off, a sync program's empty placeholder: also an empty file) is
+ * unknown, never none: taken for none, it would be written over, or plain text written next
+ * to what other devices sealed.
+ */
+export function keyCheckThere(text: string | undefined): KeyCheck | 'none' | 'unreadable' {
+  if (text === undefined) return 'none';
+  return parseKeyCheck(text) ?? 'unreadable';
+}
+
 /** What the user typed for a key: a recovery code, or a passphrase (twice for a new one). */
 export interface EnteredKey {
   code: string;
@@ -230,6 +243,45 @@ export async function moveOwnAside(
 }
 
 /**
+ * What connecting with "None" would meet in a place, only read (nothing written): `'plain'`
+ * where `connectTarget` would connect without encryption (no key check, or nothing but this
+ * device's own files, which go aside: the key here would go too), else the key check that
+ * binds the place (its key is asked for) or `'unreadable'`. Lets the page look at the place
+ * before it asks whether to remove the key here.
+ */
+export async function plainConnectMeets(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+): Promise<KeyCheck | 'plain' | 'unreadable'> {
+  const there = keyCheckThere(await store.get(inFolder(folder, KEY_CHECK)));
+  if (there === 'none' || (await onlyOwnFiles(store, folder, machineId))) return 'plain';
+  return there;
+}
+
+/**
+ * "Use this storage location unencrypted again …": the place's key check, and nothing else,
+ * goes aside into `_removed/<device>--<time>/`, for all devices. For a place whose key check
+ * no device here has the key for (left by Tab-Bat 1.0.0, which removed the key when a device
+ * switched to "None" and kept the check). Only after the user's explicit question, never by
+ * itself: a key check binds a device without encryption, so that no plain text goes next to
+ * what others sealed. Returns where it went, or undefined if there was none.
+ */
+export async function setKeyCheckAside(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+  now: number,
+): Promise<string | undefined> {
+  const path = inFolder(folder, KEY_CHECK);
+  if ((await store.get(path)) === undefined) return undefined;
+  const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
+  await store.makeFolders(aside);
+  await moveEntry(store, path, `${aside}/${KEY_CHECK}`, false);
+  return aside;
+}
+
+/**
  * Moves a file or folder aside. The Tab-Bat server moves only below one of its top folders
  * and never removes a top folder (`backups`, `devices` at its root): there it is copied,
  * and then what is in it removed. The copy comes first: stopped halfway, both are there.
@@ -343,8 +395,9 @@ export async function connectTarget(
   await store.makeFolders(folder);
   const path = inFolder(folder, KEY_CHECK);
   let text = await store.get(path);
-  const check = parseKeyCheck(text);
-  if (text && !check) {
+  const there = keyCheckThere(text);
+  const check = typeof there === 'object' ? there : undefined;
+  if (there === 'unreadable') {
     // There but not readable here: unknown, never taken for none (it would be written over).
     // Only a place with nothing but this device's own files may get a new one; that check
     // goes aside with them, as they do for another key.
@@ -355,7 +408,7 @@ export async function connectTarget(
     text = undefined;
   }
   if (encryption === 'none') {
-    if (!text) return { status: 'plain' };
+    if (text === undefined) return { status: 'plain' };
     // Encrypted there: no plain text goes next to what other devices sealed. Its key is asked
     // for, of the kind it uses. A place with only this device's own files (an old key here)
     // takes no encryption; they and the key check go aside first.
@@ -500,17 +553,16 @@ export async function rekeyTargets<T extends string>(
       if (!store) continue;
       const at = place.folder ?? folder;
       const path = inFolder(at, KEY_CHECK);
-      const text = await store.get(path);
-      const check = parseKeyCheck(text);
-      if (check && (await keyMatches(key, check))) continue;
+      const there = keyCheckThere(await store.get(path));
+      if (typeof there === 'object' && (await keyMatches(key, there))) continue;
       const own = await onlyOwnFiles(store, at, machineId);
-      if (text && !own) {
+      if (there !== 'none' && !own) {
         otherKey.push(place.target);
         continue;
       }
       // One that cannot be read here is never taken for none: only a place with nothing but
       // this device's files gets the new one, and that check goes aside with them.
-      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now(), Boolean(text) && !check);
+      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now(), there === 'unreadable');
       await store.put(path, checkText);
     } catch {
       // ignore: not reachable right now; it shows its error in the next round.

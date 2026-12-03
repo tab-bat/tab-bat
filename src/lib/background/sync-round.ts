@@ -16,7 +16,7 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { parseKeyCheck } from '../sync/connect';
+import { keyCheckThere } from '../sync/connect';
 import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
 import { within, type SyncStore } from '../sync/store';
 import { BACKUPS_KEPT } from '../limits';
@@ -44,12 +44,13 @@ export async function keyStillFits(
   checks: KeyChecks,
 ): Promise<boolean> {
   const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
-  if (!text) return true;
-  const check = parseKeyCheck(text);
-  const fits = check !== undefined && (await keyMatches(key, check));
+  const there = keyCheckThere(text);
+  if (there === 'none') return true;
+  // One there but not readable (an empty file too) is not this key's: nothing is written.
+  const fits = there !== 'unreadable' && (await keyMatches(key, there));
   // Set up before 0.28.1, the check was not kept here yet. Only then: one kept here may be
   // of a key that replaced the round's meanwhile, and is not written over.
-  if (fits && (await checks.load()) === undefined) await checks.save(text);
+  if (fits && text !== undefined && (await checks.load()) === undefined) await checks.save(text);
   return fits;
 }
 
@@ -66,7 +67,7 @@ export async function placeKeyProblem(
 ): Promise<'key-changed' | 'place-encrypted' | undefined> {
   if (key) return (await keyStillFits(store, folder, key, checks)) ? undefined : 'key-changed';
   const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
-  return text ? 'place-encrypted' : undefined;
+  return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
 }
 
 /** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */

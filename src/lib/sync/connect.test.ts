@@ -9,12 +9,15 @@ import {
   checkFromPlaces,
   connectTarget,
   encryptionOf,
+  keyCheckThere,
   keyFromEntry,
   moveOwnAside,
   onlyOwnFiles,
   parseKeyCheck,
   placeKeyFromEntry,
+  plainConnectMeets,
   rekeyTargets,
+  setKeyCheckAside,
   type ConnectOptions,
 } from './connect';
 
@@ -332,20 +335,34 @@ describe('connectTarget', () => {
     expect(filesOf(store)).toEqual(before);
   });
 
-  // Was a bug (#190): a key check there but not readable here counted as none, and a new key
-  // check was written over the one the other devices' key belongs to.
-  it('a key check that cannot be read, with other devices’ files: unknown, nothing written', async () => {
-    const here = await newKey();
-    const unreadable = [
+  /** Key check files that are there but cannot be read here, the empty one too (#197). */
+  const unreadableChecks = () =>
+    [
+      '',
+      ' \n',
       '{"kind":"hardware","check":"x","iv":"y"}',
       '{ cut off',
       ...HOSTILE.filter((hostile) => !hostile.notJson).map((hostile) =>
         JSON.stringify(hostile.value),
       ),
-    ].filter((text) => text && !parseKeyCheck(text));
+    ].filter((text) => !parseKeyCheck(text));
+
+  // Was a bug (#190): a key check there but not readable here counted as none, and a new key
+  // check was written over the one the other devices' key belongs to. And again (#197) for an
+  // empty file, which still counted as none: a new key made and written over it, or plain text
+  // from a device without encryption.
+  it('a key check that cannot be read, with other devices’ files: unknown, nothing written', async () => {
+    const here = await newKey();
+    const unreadable = unreadableChecks();
+    expect(unreadable).toContain('');
     expect(unreadable.length).toBeGreaterThan(10);
     for (const text of unreadable) {
-      for (const stored of [{}, { stored: here.key, storedCheck: here.check }]) {
+      for (const stored of [
+        {},
+        { stored: here.key, storedCheck: here.check },
+        { encryption: 'none' as const },
+        { encryption: 'passphrase' as const },
+      ]) {
         const store = new MemoryStore();
         await store.put(`${F}/keycheck.json`, text);
         await store.put(`${F}/devices/${OTHER}.json`, 'note');
@@ -450,6 +467,14 @@ describe('a key check from a storage location', () => {
   const check = { format: 'x', version: 1, kind: 'passphrase', salt: 'AAAA', iv: 'i', check: 'c' };
   const parse = (value: unknown) => parseKeyCheck(JSON.stringify(value));
 
+  it('what the file says: none only when it is not there; empty or not sensible is unreadable', () => {
+    expect(keyCheckThere(undefined)).toBe('none');
+    expect(keyCheckThere(JSON.stringify(check))).toEqual(check);
+    for (const text of ['', ' ', '\n', 'null', '{}', '{ cut off']) {
+      expect(keyCheckThere(text)).toBe('unreadable');
+    }
+  });
+
   it('with a sensible number of rounds and a salt', () => {
     expect(parse({ ...check, rounds: 600_000 })).toEqual({ ...check, rounds: 600_000 });
     expect(parse({ ...check, rounds: 100_000 })).toEqual({ ...check, rounds: 100_000 });
@@ -536,27 +561,30 @@ describe('rekeyTargets and checkFromPlaces', () => {
     expect(fitting.files.get(`${F}/lists/L1/meta.json`)).toBe('x');
   });
 
+  // An empty one too (#197): it was taken for none and written over.
   it('a key check that cannot be read: kept where others’ files are, set aside where only own ones', async () => {
     const next = await newKey();
-    const shared = new MemoryStore();
-    await shared.put(`${F}/keycheck.json`, '{ cut off');
-    await shared.put(`${F}/devices/${OTHER}.json`, 'theirs');
-    const own = new MemoryStore();
-    await own.put(`${F}/keycheck.json`, '{ cut off');
-    await own.put(`${F}/devices/${ME}.json`, 'old');
-    const reported = await rekeyTargets(
-      next.key,
-      next.check,
-      [
-        { target: 'webdav', store: async () => shared },
-        { target: 'local', store: async () => own },
-      ],
-      { folder: F, machineId: ME, now: 7 },
-    );
-    expect(reported).toEqual(['webdav']);
-    expect(shared.files.get(`${F}/keycheck.json`)).toBe('{ cut off');
-    expect(own.files.get(`${F}/keycheck.json`)).toBe(next.check);
-    expect(own.files.get(`${F}/_removed/${ME}--7/keycheck.json`)).toBe('{ cut off');
+    for (const unreadable of ['{ cut off', '']) {
+      const shared = new MemoryStore();
+      await shared.put(`${F}/keycheck.json`, unreadable);
+      await shared.put(`${F}/devices/${OTHER}.json`, 'theirs');
+      const own = new MemoryStore();
+      await own.put(`${F}/keycheck.json`, unreadable);
+      await own.put(`${F}/devices/${ME}.json`, 'old');
+      const reported = await rekeyTargets(
+        next.key,
+        next.check,
+        [
+          { target: 'webdav', store: async () => shared },
+          { target: 'local', store: async () => own },
+        ],
+        { folder: F, machineId: ME, now: 7 },
+      );
+      expect(reported).toEqual(['webdav']);
+      expect(shared.files.get(`${F}/keycheck.json`)).toBe(unreadable);
+      expect(own.files.get(`${F}/keycheck.json`)).toBe(next.check);
+      expect(own.files.get(`${F}/_removed/${ME}--7/keycheck.json`)).toBe(unreadable);
+    }
   });
 
   it('finds the key check of this key in another place', async () => {
@@ -577,7 +605,8 @@ describe('rekeyTargets and checkFromPlaces', () => {
 
 /**
  * A Tab-Bat server's files, with its rules (server/src/server.ts): a move only below one top
- * folder, no removing a top folder; its files lie at its root.
+ * folder, no removing a top folder (a single file at the root, yes: `root-files`); its files
+ * lie at its root.
  */
 class FakeServer extends MemoryStore {
   override async move(from: string, to: string) {
@@ -588,10 +617,92 @@ class FakeServer extends MemoryStore {
     await super.move(from, to);
   }
   override async delete(path: string) {
-    if (!path.includes('/')) throw new Error(`DELETE ${path}: 400`);
+    if (!path.includes('/')) {
+      if (!this.files.has(path)) throw new Error(`DELETE ${path}: 400`);
+      this.files.delete(path);
+      return;
+    }
     await super.delete(path);
   }
 }
+
+describe('what connecting with None would meet (plainConnectMeets)', () => {
+  it('plain without a key check or with only own files; else the key check, or unreadable; nothing written', async () => {
+    const there = await newKey();
+    expect(await plainConnectMeets(new MemoryStore(), F, ME)).toBe('plain');
+    const own = new MemoryStore();
+    await own.put(`${F}/keycheck.json`, there.check);
+    await own.put(`${F}/backups/${ME}/1.json`, 'mine');
+    expect(await plainConnectMeets(own, F, ME)).toBe('plain');
+    const inUse = new MemoryStore();
+    await inUse.put(`${F}/keycheck.json`, there.check);
+    await inUse.put(`${F}/devices/${OTHER}.json`, 'theirs');
+    expect(await plainConnectMeets(inUse, F, ME)).toEqual(parseKeyCheck(there.check));
+    const empty = new MemoryStore();
+    await empty.put(`${F}/keycheck.json`, '');
+    await empty.put(`${F}/devices/${OTHER}.json`, 'theirs');
+    const before = new Map(empty.files);
+    expect(await plainConnectMeets(empty, F, ME)).toBe('unreadable');
+    expect(empty.files).toEqual(before);
+    // As connecting would answer.
+    expect(await connectTarget(empty, options({ encryption: 'none' }))).toMatchObject({
+      status: 'unreadable',
+    });
+    expect(await connectTarget(inUse, options({ encryption: 'none' }))).toMatchObject({
+      status: 'needs-key',
+    });
+  });
+});
+
+describe('a storage location used without encryption again (setKeyCheckAside)', () => {
+  /** What 1.0.0 left: a key check no device has the key for, and plain files of two devices. */
+  async function leftBy100(store: MemoryStore, folder: string) {
+    const old = await newKey();
+    const at = (name: string) => (folder ? `${folder}/${name}` : name);
+    await store.put(at('keycheck.json'), old.check);
+    await store.put(at(`devices/${ME}.json`), 'mine');
+    await store.put(at(`devices/${OTHER}.json`), 'theirs');
+    await store.put(at(`lists/L1/events/${OTHER}/0000000001.json`), 'plain');
+    await store.put(at(`backups/${ME}/1.json`), 'backup');
+    return old;
+  }
+
+  it('without the step a device set to None is asked for the key; after it, only the key check went aside and it connects plain', async () => {
+    for (const [store, folder] of [
+      [new MemoryStore(), F],
+      [new FakeServer(), ''],
+    ] as const) {
+      const old = await leftBy100(store, folder);
+      const plain = options({ folder, encryption: 'none' });
+      expect(await connectTarget(store, plain)).toMatchObject({ status: 'needs-key' });
+      const before = new Map(store.files);
+      const checkPath = folder ? `${folder}/keycheck.json` : 'keycheck.json';
+      const aside = await setKeyCheckAside(store, folder, ME, 5);
+      expect(aside).toBe(folder ? `${folder}/_removed/${ME}--5` : `_removed/${ME}--5`);
+      // Only the key check moved: every list, note and backup is where it was.
+      const expected = new Map(before);
+      expected.delete(checkPath);
+      expected.set(`${aside}/keycheck.json`, old.check);
+      expect(store.files).toEqual(expected);
+      expect(await connectTarget(store, plain)).toEqual({ status: 'plain' });
+      // Nothing left to set aside the next time.
+      expect(await setKeyCheckAside(store, folder, ME, 6)).toBeUndefined();
+    }
+  });
+
+  it('an older Tab-Bat server that cannot remove a file at its root: the key check stays', async () => {
+    class OlderServer extends FakeServer {
+      override async delete(path: string) {
+        if (!path.includes('/')) throw new Error(`DELETE ${path}: 400`);
+        await super.delete(path);
+      }
+    }
+    const server = new OlderServer();
+    const old = await leftBy100(server, '');
+    await expect(setKeyCheckAside(server, '', ME, 5)).rejects.toThrow('400');
+    expect(server.files.get('keycheck.json')).toBe(old.check);
+  });
+});
 
 describe('a new key and the Tab-Bat server', () => {
   const checks = (text: string) => ({ load: async () => text, save: async () => undefined });

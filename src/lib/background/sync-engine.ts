@@ -30,6 +30,7 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
+import { keyCheckThere } from '../sync/connect';
 import { type MachineInfo } from '../sync/format';
 import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
 import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
@@ -383,9 +384,12 @@ export function startSyncEngine({
     // Without encryption here, a check left from an earlier key would mark the server as
     // encrypted, and this device would then write nothing there.
     if (check && (await syncSetting.getValue()).encryption !== 'none') {
-      // Only where the server surely has none: one not read now may be another key's check.
+      // Only where the server surely has none: one not read now may be another key's check,
+      // and one there but not readable (an empty file too) is unknown, not none.
       const there = await unknownOnError(api.get('keycheck.json'));
-      if (there !== UNKNOWN && !there) await api.put('keycheck.json', check);
+      if (there !== UNKNOWN && keyCheckThere(there) === 'none') {
+        await api.put('keycheck.json', check);
+      }
     }
     return { id: placeIdOf('server'), store: api, log: new ServerLog(api) };
   }

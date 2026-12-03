@@ -256,6 +256,47 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     expect(await keyText((await loadSyncKey())!)).toBe(await keyText(fromFile));
   });
 
+  // Was silent (#199): the device then encrypted with the code's key and wrote sealed files
+  // into the WebDAV location its other devices use without encryption.
+  it('a code with only a server and a key, on a device set to “None” with plain WebDAV: the preview says so', async () => {
+    await syncSetting.setValue({
+      ...syncSetting.fallback,
+      target: 'webdav',
+      connected: ['webdav'],
+      url: 'https://own-dav.example/',
+      encryption: 'none',
+    });
+    const { machineName: _name, ...empty } = syncSetting.fallback;
+    void _name;
+    render(SettingsIn);
+    await unlockCode({
+      sync: { ...empty, encryption: 'key' },
+      server: davAndServer.server,
+      key: await keyText((await generateKey()).key),
+    });
+    await screen.findByText(
+      /Staying here as they are, without encryption: https:\/\/own-dav\.example\/\./,
+    );
+    // Not called encrypted with an old key: there was none.
+    expect(screen.queryByText(/Staying here as they are: /)).toBeNull();
+  });
+
+  // Was silent (#199): the key stayed here unused, and the server's section asked for it.
+  it('a code with WebDAV and “None”, while a server stays here: the preview names the server', async () => {
+    await syncSetting.setValue({ ...syncSetting.fallback, encryption: 'key' });
+    await saveSyncKey((await generateKey()).key);
+    await serverSetting.setValue({
+      server: { url: 'https://own.example/', token: 'own-test-token' },
+    });
+    const { server: _left, ...withoutServer } = davAndServer;
+    void _left;
+    render(SettingsIn);
+    await unlockCode(withoutServer);
+    await screen.findByText(
+      /sets this device to “None”. The Tab-Bat server https:\/\/own\.example\/ stays here/,
+    );
+  });
+
   it('a code with WebDAV and another key, but no server: the server here is named as staying', async () => {
     await serverSetting.setValue({
       server: { url: 'https://own.example/', token: 'own-test-token' },

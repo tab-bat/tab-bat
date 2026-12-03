@@ -8,6 +8,7 @@ import type { ListPlace, ListSync } from './list-sync';
 import {
   BACKUP_EVERY_MS,
   keyStillFits,
+  placeKeyProblem,
   syncRound,
   uploadBackup,
   type RoundDeps,
@@ -517,6 +518,26 @@ describe('keyStillFits', () => {
     expect(c.kept()).toBeUndefined();
     store.files.set('keycheck.json', '{ not json');
     expect(await keyStillFits(store, '', key, c)).toBe(false);
+  });
+
+  // Was a bug (#197): an empty key check (an upload cut off before its body, a sync program's
+  // placeholder) counted as none: a round with any key wrote there, one without a key wrote
+  // plain text next to what the other devices sealed.
+  it('an empty key check is there, not none: no key fits it, and a round without one stops too', async () => {
+    const { key } = await generateKey();
+    for (const empty of ['', ' \n']) {
+      const store = new MemoryStore();
+      store.files.set('Tab-Bat/keycheck.json', empty);
+      const c = checks();
+      expect(await keyStillFits(store, 'Tab-Bat', key, c)).toBe(false);
+      expect(c.kept()).toBeUndefined();
+      expect(await placeKeyProblem(store, 'Tab-Bat', key, c)).toBe('key-changed');
+      expect(await placeKeyProblem(store, 'Tab-Bat', undefined, c)).toBe('place-encrypted');
+    }
+    // Not there at all: none, and nothing in the way.
+    expect(await placeKeyProblem(new MemoryStore(), 'Tab-Bat', undefined, checks())).toBe(
+      undefined,
+    );
   });
 });
 

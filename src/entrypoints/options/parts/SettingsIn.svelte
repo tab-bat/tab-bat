@@ -150,6 +150,16 @@
    * and the server here when the access names none.
    */
   let keyStays = $state<string | undefined>();
+  /**
+   * The storage locations that stay here as they are, used without encryption, while the
+   * access (only a Tab-Bat server) brings a key: this device then encrypts there too (#199).
+   */
+  let encryptsStaying = $state<string | undefined>();
+  /**
+   * The Tab-Bat server set up here, which stays, while the access brings "None" and the key
+   * stays here unused: an encrypted server then gets nothing from this device (#199).
+   */
+  let noneMeetsServer = $state<string | undefined>();
   /** The address of the Tab-Bat server set up here that the one of the access replaces. */
   let replacingServer = $state<string | undefined>();
   /** The address of the same Tab-Bat server, switched off here, that taking over switches on. */
@@ -199,8 +209,22 @@
           (raw) => !raw || toBase64(raw) !== access.key,
           () => true,
         ));
+      // From "None" to the access's key: the places that stay are plain, not "encrypted with
+      // the old key"; they get sealed files their devices without encryption cannot read.
+      const fromNone = own.encryption === 'none' && access.key !== undefined;
+      encryptsStaying =
+        fromNone && !fileLocation && ownPlaces.length > 0 ? ownPlaces.join(', ') : undefined;
+      noneMeetsServer =
+        fileLocation &&
+        access.sync.encryption === 'none' &&
+        own.encryption !== 'none' &&
+        keyHere !== undefined &&
+        !access.server &&
+        ownServer.server
+          ? ownServer.server.url
+          : undefined;
       const staying = [
-        ...(fileLocation ? [] : ownPlaces),
+        ...(fileLocation || fromNone ? [] : ownPlaces),
         ...(!access.server && ownServer.server
           ? [
               t.options.transferServerPlace(
@@ -415,6 +439,12 @@
       {/if}
       {#if keyStays}
         <p><strong>{t.options.transferKeyStays(keyStays)}</strong></p>
+      {/if}
+      {#if encryptsStaying}
+        <p><strong>{t.options.transferEncryptsStaying(encryptsStaying)}</strong></p>
+      {/if}
+      {#if noneMeetsServer}
+        <p><strong>{t.options.transferNoneMeetsServer(noneMeetsServer)}</strong></p>
       {/if}
       {#if replacingServer}
         <p><strong>{t.options.transferReplacesServer(replacingServer)}</strong></p>
