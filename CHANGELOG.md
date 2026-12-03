@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Ctrl+A in the tree widens step by step: the whole window, pressed again its list, then all lists, then everything with the archive (on the head of a list it starts with that list). Only what the tree shows is selected.
 - Shift+click (or Shift+Enter) on "Show active tab" switches "Follow the active tab" on or off; screen readers hear whether the tree follows.
 - Firefox: a box in a tab's row marks a tab that is in a container, open or saved (the tooltip says "In a Firefox container"; it does not name the container).
 - The help can be searched: Ctrl+F in the open help goes to a field at its top that shows only the parts with a match; Enter goes to the next match. Ctrl+F no longer reaches the tree's search behind the help, and no key acts on the tree while a dialog is open.

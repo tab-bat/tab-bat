@@ -74,7 +74,8 @@
 
 {#if !searching || windowIds.length > 0}
   <section class="archive" style:--archive-top="{top}px">
-    <div class="header">
+    <!-- Ctrl+A here selects the archive first (see keyboard.ts). -->
+    <div class="header" data-archive-head>
       <button
         type="button"
         class="toggle"

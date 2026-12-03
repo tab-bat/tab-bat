@@ -176,6 +176,51 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     }
   });
 
+  // Ctrl+A widens the selection step by step, the last steps to every row of the tree; each
+  // press must stay short, and Esc must clear it as fast.
+  await t.test('Ctrl+A step by step, up to everything', async () => {
+    await view.evaluate(() => window.scrollTo(0, 0));
+    await view.click('.tree .row .main');
+    // A fixed wait: what the click leaves to do is not counted.
+    await sleep(500);
+    await longTasks();
+    /** The selected rows among those in the page, and those in the page. */
+    const selectedInPage = () =>
+      view.evaluate(() => [
+        document.querySelectorAll('.tree [role="treeitem"][aria-selected="true"]').length,
+        document.querySelectorAll('.tree [role="treeitem"]').length,
+      ]);
+    const times = [];
+    for (let i = 0; i < 4; i++) {
+      const start = Date.now();
+      await view.keyboard.down('Control');
+      await view.keyboard.press('a');
+      await view.keyboard.up('Control');
+      // The drawing after the key is counted too: the next frame comes after it.
+      await view.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+      times.push(Date.now() - start);
+    }
+    const [selected, inPage] = await selectedInPage();
+    assert.equal(selected, inPage, 'every row in the page is selected after four presses');
+    const long = await longTasks();
+    const escape = Date.now();
+    await view.keyboard.press('Escape');
+    await view.waitForFunction(
+      () => document.querySelector('.tree [aria-selected="true"]') === null,
+      { polling: 20 },
+    );
+    const cleared = Date.now() - escape;
+    const said =
+      `Ctrl+A presses: ${times.join(', ')} ms (long tasks: ${long.join(', ') || 'none'}); ` +
+      `Esc: ${cleared} ms`;
+    console.log(said);
+    // As above: on the shared CI machines the times are only written down.
+    if (!process.env.CI) {
+      assert.ok(Math.max(...times) <= 500, said);
+      assert.ok(cleared <= 500, said);
+    }
+  });
+
   // Typing in the search used to cost 110 to 360 ms of main thread per key, once 1.8 s, with
   // every row in the page; with the virtual list 15 keys typed fast took 0.1 to 0.3 s in all.
   await t.test('typing in the search', async () => {
