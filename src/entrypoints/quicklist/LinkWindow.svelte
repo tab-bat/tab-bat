@@ -54,6 +54,9 @@
       title: from?.list ? t.linkMenu.askPrivateList(from.list) : t.linkMenu.askPrivateWindow,
       text: t.linkMenu.askText(ask.label),
       action: t.linkMenu.add,
+      // The focus on "Cancel": a key still held or typed for the page a moment before must
+      // not answer it, as for the tree's question out of a private list.
+      danger: true,
     }).then((yes) => {
       if (yes) client.send({ type: 'link-add', token, targetId: ask.targetId, leave: true });
       else close(true);
