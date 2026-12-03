@@ -377,7 +377,9 @@ export const syncSetting = storage.defineItem<SyncSettings>('local:sync', {
 });
 
 /** The targets set up, whether switched on or not. */
-export function connectedTargets(settings: SyncSettings): SyncTarget[] {
+export function connectedTargets(
+  settings: Pick<SyncSettings, 'connected' | 'target'>,
+): SyncTarget[] {
   return settings.connected ?? (settings.target === 'off' ? [] : [settings.target]);
 }
 

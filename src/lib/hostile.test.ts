@@ -12,6 +12,7 @@ import * as fieldChecks from './tree/field-checks';
 import * as guards from './guards';
 import * as eventLog from './lists/event-log';
 import * as portableValues from './portable-values';
+import * as portableSettings from './portable-settings';
 import * as format from './sync/format';
 import * as locationBackups from './sync/location-backups';
 import { t } from './i18n';
@@ -83,6 +84,33 @@ const nodes = [
   { id: 'w', type: 'window', name: 'Work', children: ['t'] },
   { id: 't', type: 'tab', url: 'https://a.example/', title: 'A', note: 'n', children: [] },
 ];
+
+const access = {
+  sync: {
+    target: 'webdav',
+    connected: ['webdav'],
+    webdav: true,
+    url: 'https://dav.example/',
+    user: 'anna',
+    password: 'secret',
+    folder: 'Tab-Bat',
+    encryption: 'key',
+    keyChangedAt: 5,
+  },
+  server: { url: 'https://tabbat.example/', token: 'token', enabled: true },
+  key: 'AAAA',
+  keyCheck: '{}',
+};
+
+/** The value at a path (`a.b`) of what a guard gave back, own fields only. */
+function valueAt(value: unknown, path: string): unknown {
+  let at = value;
+  for (const part of path.split('.')) {
+    if (!at || typeof at !== 'object' || !Object.hasOwn(at, part)) return undefined;
+    at = (at as Record<string, unknown>)[part];
+  }
+  return at;
+}
 
 const guard = (check: (value: unknown) => boolean) => (value: unknown) => check(value);
 const isDamaged = (error: unknown) =>
@@ -243,6 +271,36 @@ const ROWS: Record<string, Record<string, Row>> = {
       },
     },
   },
+  portableSettings: {
+    syncAccessOf: {
+      sample: access,
+      fields: {
+        '': ['record'],
+        sync: ['record'],
+        'sync.target': [],
+        'sync.connected': ['list', 'missing'],
+        'sync.webdav': ['flag', 'missing'],
+        'sync.url': ['text'],
+        'sync.user': ['text'],
+        'sync.password': ['text'],
+        'sync.folder': ['text'],
+        'sync.encryption': [],
+        'sync.keyChangedAt': ['stamp', 'missing'],
+        server: ['missing'],
+        'server.url': [],
+        'server.token': ['text'],
+        'server.enabled': ['flag', 'missing'],
+        key: ['text', 'missing'],
+        keyCheck: ['text', 'missing'],
+      },
+      // Taken: the access fits, and the value comes out where it was put.
+      takes: (value, path) => {
+        const out = portableSettings.syncAccessOf(value);
+        if (out === undefined) return false;
+        return path === '' || same(valueAt(out, path), current);
+      },
+    },
+  },
   format: {
     decodeEnvelope: {
       sample: undefined, // set up below: a real envelope
@@ -333,6 +391,29 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
   fieldChecks: {
     isString: 'says only whether a value is text; the bounded checks are FIELDS, via fieldFits',
   },
+  portableSettings: {
+    portableKeys: 'names keys of own groups; a group from outside is looked up with Object.hasOwn',
+    isPortableKey: 'says whether a text is one of the known keys (a list lookup)',
+    groupOf: 'finds a key among the known groups (a list lookup)',
+    pickPortable: 'values from outside go through checkPortable (row above)',
+    sameSetting: 'compares two values already checked',
+    settingsChanges: 'compares values already checked by pickPortable',
+    changeWarning: 'compares values already checked',
+    splitIncoming: 'sorts values already checked by checkPortable; names set with setOwn',
+    makeSettingsFile: 'writes',
+    SettingsFileError: 'an error class',
+    parseSettingsFile:
+      'reads the outer shape; its settings go through pickPortable, its access through syncAccessOf once opened',
+    serverAccessOfConfig: 'reads the server set up here, through the same check as syncAccessOf',
+    serverTakeover: 'compares a server already checked by syncAccessOf with the one set up here',
+    openAccess: 'decrypts, then checks through syncAccessOf (row above)',
+    toSetupCode: 'writes',
+    isSetupCode: 'looks at the start of a text only',
+    fromSetupCode: 'unpacks within MAX_CODE_BYTES, then parseSettingsFile',
+    withNewer: 'merges entries already checked by reconcileSettings; names set with setOwn',
+    syncedKey: 'makes a storage key from a known setting key',
+    reconcileSettings: 'synced values go through checkPortable (syncedValue)',
+  },
   format: {
     SyncError: 'an error class',
     gzipText: 'packs own text',
@@ -378,6 +459,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   fieldChecks,
   backupCheck,
   portableValues,
+  portableSettings,
   format,
   eventLog,
   locationBackups,

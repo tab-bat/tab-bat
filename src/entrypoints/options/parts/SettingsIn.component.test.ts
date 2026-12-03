@@ -3,10 +3,12 @@
  * those against the values as they are when taking over, and "Taken over." comes only after
  * they are written.
  */
+import 'fake-indexeddb/auto';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { makeSettingsFile } from '@/lib/portable-settings';
+import { makeSettingsFile, toSetupCode, type SyncAccess } from '@/lib/portable-settings';
+import { serverSetting, syncSetting } from '@/lib/settings';
 import SettingsIn from './SettingsIn.svelte';
 
 /** How long reading the storage takes; 0 as usual, more for a slow computer. */
@@ -24,6 +26,33 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+/** Pastes a setup code with an access, checks it and unlocks the access. */
+async function unlockCode(access: SyncAccess) {
+  const file = await makeSettingsFile({}, { value: access, password: 'pass-wort' });
+  await fireEvent.input(screen.getByRole('textbox', { name: 'Setup code' }), {
+    target: { value: await toSetupCode(file) },
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  await fireEvent.input(await screen.findByLabelText('Password for this access'), {
+    target: { value: 'pass-wort' },
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+  await screen.findByText(/Access to the storage locations unlocked/);
+}
+
+const davAndServer: SyncAccess = {
+  sync: {
+    target: 'webdav',
+    connected: ['webdav'],
+    url: 'https://dav.example/',
+    user: 'anna',
+    password: 'dav-secret',
+    folder: 'Tab-Bat',
+    encryption: 'none',
+  },
+  server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+};
 
 async function choose(settings: Record<string, unknown>) {
   const text = JSON.stringify(await makeSettingsFile(settings));
@@ -89,5 +118,85 @@ describe('taking settings over from a file', () => {
     await fireEvent.click(cancel);
     await new Promise((done) => setTimeout(done, 200));
     expect(screen.queryByRole('button', { name: 'Take over' })).toBeNull();
+  });
+});
+
+describe('taking the Tab-Bat server over from a setup code', () => {
+  let request: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    request = vi.fn(() => Promise.resolve(true));
+    Object.assign(fakeBrowser.permissions, { request });
+    vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockResolvedValue(undefined);
+  });
+
+  it('shows WebDAV and the server before, never the token, and sets both up', async () => {
+    render(SettingsIn);
+    await unlockCode(davAndServer);
+    const shown = document.body.textContent ?? '';
+    expect(shown).toContain('https://dav.example/');
+    expect(shown).toContain('Tab-Bat server https://tabbat.example/');
+    expect(shown).not.toContain('server-test-token');
+    expect(shown).not.toContain('dav-secret');
+    // Nothing set up here: nothing replaced.
+    expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    // Both addresses in one prompt, in the click.
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]![0]).toMatchObject({
+      origins: ['https://dav.example/*', 'https://tabbat.example/*'],
+    });
+    expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
+    expect((await syncSetting.getValue()).url).toBe('https://dav.example/');
+  });
+
+  it('names another server set up here before replacing it', async () => {
+    await serverSetting.setValue({ server: { url: 'https://old.example/', token: 'old' } });
+    render(SettingsIn);
+    await unlockCode(davAndServer);
+    await screen.findByText(/stops using the Tab-Bat server https:\/\/old\.example\//);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
+  });
+
+  it('keeps the same server as it is, and one this device has when the code has none', async () => {
+    const same = { ...davAndServer.server!, enabled: false };
+    await serverSetting.setValue({ server: same });
+    render(SettingsIn);
+    await unlockCode(davAndServer);
+    expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(await serverSetting.getValue()).toEqual({ server: same });
+
+    const { server: _left, ...withoutServer } = davAndServer;
+    void _left;
+    await unlockCode(withoutServer);
+    expect(document.body.textContent).not.toContain('Tab-Bat server https://');
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(await serverSetting.getValue()).toEqual({ server: same });
+  });
+
+  it('a server switched off comes along switched off, without asking for its address', async () => {
+    render(SettingsIn);
+    await unlockCode({ ...davAndServer, server: { ...davAndServer.server!, enabled: false } });
+    expect(document.body.textContent).toContain(
+      'Tab-Bat server https://tabbat.example/ (switched off)',
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(request.mock.calls[0]![0]).toMatchObject({ origins: ['https://dav.example/*'] });
+    expect((await serverSetting.getValue()).server?.enabled).toBe(false);
+  });
+
+  it('nothing is set up when the browser refuses access to the addresses', async () => {
+    request.mockImplementation(() => Promise.resolve(false));
+    render(SettingsIn);
+    await unlockCode(davAndServer);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/access/i, { selector: '.message' });
+    expect(await serverSetting.getValue()).toEqual({});
   });
 });
