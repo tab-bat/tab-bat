@@ -18,6 +18,7 @@ export default defineMessages({
       data: 'Data and devices',
       advanced: 'Advanced',
       shortcuts: 'Keyboard shortcuts',
+      news: 'What is new',
     },
     pagesLabel: 'Pages of the settings',
     pageProblem: 'A storage location reports a problem',
@@ -58,6 +59,8 @@ export default defineMessages({
     backupsKeptAtMost: (count: number) => `up to ${count} kept`,
     shortcutsIntro:
       'Nothing to set here: the keys of the tree, and the shortcuts anywhere in the browser, which the browser itself lets you change.',
+    newsIntro:
+      'What each version brought, newest first. After an update that brings something new, a line at the top of the tree also says it once on this device.',
     newTabs: 'New and moved tabs',
     tabBatWindow: 'The Tab-Bat window',
     cleanupOld: 'Clean up old tabs',
@@ -707,6 +710,7 @@ export default defineMessages({
       data: 'Daten und Geräte',
       advanced: 'Erweitert',
       shortcuts: 'Tastenkürzel',
+      news: 'Neuigkeiten',
     },
     pagesLabel: 'Seiten der Einstellungen',
     pageProblem: 'Ein Speicherort meldet ein Problem',
@@ -748,6 +752,8 @@ export default defineMessages({
     backupsKeptAtMost: (count: number) => `bis zu ${count} aufbewahrt`,
     shortcutsIntro:
       'Hier gibt es nichts einzustellen: die Tasten im Baum und die Kürzel überall im Browser, die der Browser selbst ändern lässt.',
+    newsIntro:
+      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, sagt es außerdem einmal auf diesem Gerät eine Zeile oben im Baum.',
     newTabs: 'Neue und verschobene Tabs',
     tabBatWindow: 'Das Tab-Bat-Fenster',
     cleanupOld: 'Alte Tabs aufräumen',

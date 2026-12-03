@@ -2,7 +2,7 @@
  * The pages of the settings and the sections on each, for links: `options.html#data` shows a
  * page, `options.html#sync` the page with that section, opened (decision 0013).
  */
-export const PAGES = ['settings', 'data', 'advanced', 'shortcuts', 'developer'] as const;
+export const PAGES = ['settings', 'data', 'advanced', 'shortcuts', 'news', 'developer'] as const;
 export type Page = (typeof PAGES)[number];
 
 /** Each section that a link may point to, by the page it is on. */

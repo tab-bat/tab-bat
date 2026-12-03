@@ -14,10 +14,11 @@
   import DataPage from './pages/DataPage.svelte';
   import AdvancedPage from './pages/AdvancedPage.svelte';
   import ShortcutsPage from './pages/ShortcutsPage.svelte';
+  import NewsPage from './pages/NewsPage.svelte';
   import DevPage from './pages/DevPage.svelte';
 
   /**
-   * The settings: four pages with a navigation on the left (above the content on a narrow
+   * The settings: five pages (six with the developer menu) with a navigation on the left (above the content on a narrow
    * page), chosen by the hash, a page's own or one of its sections' (decision 0013). All
    * pages stay mounted and are only hidden, so that what is under way on one (a join
    * waiting for another device, a settings file read in) is not lost by switching.
@@ -122,6 +123,10 @@
       <div class="page" data-page="shortcuts" hidden={page !== 'shortcuts'}>
         <h2 class="page-title">{t.options.pages.shortcuts}</h2>
         <ShortcutsPage />
+      </div>
+      <div class="page" data-page="news" hidden={page !== 'news'}>
+        <h2 class="page-title">{t.options.pages.news}</h2>
+        <NewsPage />
       </div>
       {#if devShown}
         <div class="page" data-page="developer" hidden={page !== 'developer'}>

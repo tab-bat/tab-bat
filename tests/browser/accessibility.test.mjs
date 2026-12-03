@@ -4,7 +4,8 @@
 // the clean-up dialog names each copy of a duplicate and says in visible text what "Keep"
 // does; a scroll event that comes late does not close the context menu; in the side panel
 // the context menu and its lists of choices stay inside the window; the help searches
-// itself on Ctrl+F; small windows keep the setup's buttons in view.
+// itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
+// is new" has a heading per version and its links are reached by keys.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -206,6 +207,82 @@ test(
       }
       await s.setStorage({ language: 'en' });
     }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+// The settings page "What is new": a heading per version, its links reached by keys and
+// opening the help in the Tab-Bat window, nothing sideways at 400 px in German and English,
+// and the line after an update left as it is.
+test(
+  'settings, What is new: headings per version, links by keys, fits at 400 px',
+  { timeout: 60000 },
+  async () => {
+    const before = (await s.storage('newsPendingSince')).newsPendingSince;
+    try {
+      for (const language of ['de', 'en']) {
+        await s.setStorage({ language });
+        const options = await s.browser.newPage();
+        options.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
+        await options.setViewport({ width: 400, height: 700 });
+        await options.goto(`${s.base}/options.html#news`);
+        await options.waitForSelector('[data-page="news"]:not([hidden]) li');
+        const over = await options.$eval(
+          'html',
+          (element) => element.scrollWidth - element.clientWidth,
+        );
+        assert.ok(over <= 0, `What is new at 400 px (${language}): ${over} px to scroll sideways`);
+        const headings = await options.$$eval('[data-page="news"] h3', (hs) =>
+          hs.map((h) => h.textContent.trim()),
+        );
+        assert.ok(headings.length > 0 && headings.every((h) => /^Version \d+\.\d+$/.test(h)));
+        // Chrome: the news only Firefox has are not listed.
+        const titles = await options.$$eval('[data-page="news"] li b', (bs) =>
+          bs.map((b) => b.textContent),
+        );
+        assert.ok(
+          !titles.some((title) => /Firefox container|Tab-Umgebung|Container/.test(title)),
+          titles.join(', '),
+        );
+        if (language === 'en') {
+          // Tab reaches the links, each named with its news; Enter opens the help there.
+          let named = '';
+          for (let i = 0; i < 40 && !named; i++) {
+            await options.keyboard.press('Tab');
+            named = await options.evaluate(() =>
+              document.activeElement?.classList.contains('help-link')
+                ? document.activeElement.getAttribute('aria-label')
+                : '',
+            );
+          }
+          assert.match(named, /^In the help: /);
+          await options.keyboard.press('Enter');
+          // Every tree view takes the request (here also the one this file keeps open).
+          const helpOpen = async () => {
+            for (const page of await s.browser.pages()) {
+              if (!page.url().includes('/tree.html')) continue;
+              if (await page.$('dialog[open]').catch(() => null)) return true;
+            }
+            return false;
+          };
+          assert.ok(await waitFor(helpOpen), 'the help opens in Tab-Bat');
+          // Taken by the help: forgotten.
+          assert.equal((await s.storage('helpRequest')).helpRequest ?? null, null);
+          await tree.evaluate(() => document.querySelector('dialog[open]')?.close());
+        }
+        await options.close();
+      }
+    } finally {
+      for (const page of await s.browser.pages()) {
+        const opened = page !== tree && page.url().includes('/tree.html');
+        if (opened || /options\.html#news$/.test(page.url())) {
+          await page.close().catch(() => undefined);
+        }
+      }
+      await s.setStorage({ language: 'en' });
+    }
+    // Only read: what the line after an update has not shown yet is as it was.
+    assert.equal((await s.storage('newsPendingSince')).newsPendingSince, before);
     assert.deepEqual(s.errors, []);
   },
 );

@@ -6,7 +6,8 @@
   /**
    * The news as a list, grouped by version, each with a sentence and a link into the help
    * (decision 0020): under "More" in the line after an update (News.svelte), and in the
-   * help, where "Show what is new" lists every milestone's news at any time.
+   * help, where "Show what is new" lists every milestone's news at any time, and on the
+   * settings page "What is new" (options/pages/NewsPage.svelte).
    */
   let {
     milestones,
@@ -19,7 +20,7 @@
     /** The version above each group: only when there are several, or always. */
     headings?: 'several' | 'always';
     /** The level of those headings in the page around the list. */
-    level?: 2 | 4;
+    level?: 2 | 3 | 4;
   } = $props();
 
   const withHeadings = $derived(headings === 'always' || milestones.length > 1);
