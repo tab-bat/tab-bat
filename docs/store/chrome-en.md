@@ -157,7 +157,7 @@ Optional, asked for in one prompt together with access to all pages when the use
 #### `<all_urls>`
 
 ```text
-Optional host permission, never held at install. Asked for in two cases, each in the user's click: (1) access to all pages together with scripting when the user switches on the search in the text of pages (see scripting), given back when it is switched off; (2) access to one address only, the WebDAV or Tab-Bat server the user enters as a storage location, so that the extension can read and write the user's encrypted lists there. That access is given back when the storage location is removed.
+Optional host permission, never held at install. Asked for in two cases, each in the user's click: (1) access to all pages together with scripting when the user switches on the search in the text of pages (see scripting), given back when it is switched off; (2) access to one address only, the WebDAV or Tab-Bat server the user enters as a storage location (or takes over from a settings file or setup code), so that the extension can read and write the user's encrypted lists there. That access is given back when the storage location is removed or forgotten.
 ```
 
 ### Remote code
