@@ -80,7 +80,7 @@ The same structure on both sites; each page links to its counterpart in the othe
 
 ## Sources
 
-The website says nothing these documents do not say. When they change, the website follows.
+The website says nothing these documents do not say. When they change, the website follows. Take them from `main` (or the tag of the version in the stores): a release branch (`release/1.1.0`) and its `## Unreleased` in the changelog already describe the next version, which the stores do not have yet.
 
 | Topic                                            | Source in the repository                       |
 | ------------------------------------------------ | ---------------------------------------------- |
