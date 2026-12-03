@@ -10,7 +10,7 @@ import { MAIN_LIST, type NodeId, type TabNode, type WindowNode } from '../tree/t
 import { Commit } from './commit';
 import { newState } from './context';
 import type { ListsController } from './lists-controller';
-import { createLinkMenu, type MenuItem } from './link-menu';
+import { createLinkMenu, linkMenusOf, type MenuItem } from './link-menu';
 
 const SECRET = listId('secret');
 const LISTS: ListInfo[] = [
@@ -375,6 +375,51 @@ describe('a link from a private page', () => {
     expect(s.links.view(token)).toEqual({ type: 'link', token });
     await s.links.answer(token, 'o', true, s.port);
     expect(s.linksIn('o')).toEqual([]);
+  });
+});
+
+describe("the browser's menus for the link menu", () => {
+  /** A fake of Chrome's callback API: an id given twice is refused through `lastError`. */
+  function chromeMenus() {
+    const ids = new Set<string>();
+    let lastError: { message: string } | undefined;
+    const api = {
+      create: (item: MenuItem, done: () => void) => {
+        lastError = ids.has(item.id)
+          ? { message: `Cannot create item with duplicate id ${item.id}` }
+          : undefined;
+        ids.add(item.id);
+        done();
+        lastError = undefined;
+      },
+      remove: (id: string, done?: () => void) => {
+        lastError = ids.delete(id) ? undefined : { message: `Cannot find menu item with id ${id}` };
+        done?.();
+        lastError = undefined;
+      },
+    };
+    return linkMenusOf(api, { firefox: false, lastError: () => lastError });
+  }
+  const item = (id: string): MenuItem => ({ id, title: id, contexts: ['link'] });
+
+  it('a create the browser refuses fails; a remove of what is not there does not', async () => {
+    const menus = chromeMenus();
+    await menus.create(item('tb-link'));
+    await expect(menus.create(item('tb-link'))).rejects.toThrow(/duplicate/);
+    await menus.remove('tb-link');
+    await expect(menus.remove('tb-link')).resolves.toBeUndefined();
+  });
+
+  it('Firefox: a remove of what is not there is no error', async () => {
+    const menus = linkMenusOf(
+      {
+        create: (_item, done) => done(),
+        remove: () => Promise.reject(new Error('not there')),
+      },
+      { firefox: true, lastError: () => undefined },
+    );
+    await expect(menus.remove('tb-link')).resolves.toBeUndefined();
+    await expect(menus.create(item('tb-link'))).resolves.toBeUndefined();
   });
 });
 

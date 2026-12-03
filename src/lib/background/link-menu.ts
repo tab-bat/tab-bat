@@ -55,6 +55,51 @@ export interface LinkMenus {
   refresh?(): void;
 }
 
+/** The browser's `contextMenus` (Chrome) or `menus` (Firefox), as far as `linkMenusOf` uses it. */
+export interface BrowserMenusApi {
+  create(item: MenuItem, done: () => void): unknown;
+  /** Chrome calls `done`; Firefox gives a promise. */
+  remove(id: string, done?: () => void): unknown;
+  refresh?(): void;
+}
+
+/**
+ * The browser's menus for the link menu. A `create` the browser refuses (a duplicate id, an
+ * entry under a parent that is not there) fails, so that the build is logged and done again;
+ * only a `remove` of an entry that is not there is expected and no error.
+ */
+export function linkMenusOf(
+  api: BrowserMenusApi,
+  { firefox, lastError }: { firefox: boolean; lastError: () => { message?: string } | undefined },
+): LinkMenus {
+  return {
+    create: (item) =>
+      new Promise((resolve, reject) => {
+        api.create(item, () => {
+          const error = lastError();
+          if (error) reject(new Error(error.message ?? 'the browser refused a menu entry'));
+          else resolve();
+        });
+      }),
+    remove: (id) =>
+      firefox
+        ? // ignore: not there yet.
+          Promise.resolve(api.remove(id)).then(
+            () => undefined,
+            () => undefined,
+          )
+        : new Promise(
+            (resolve) =>
+              void api.remove(id, () => {
+                // ignore: an entry not there to remove; it is built anew in any case.
+                void lastError();
+                resolve();
+              }),
+          ),
+    ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
+  };
+}
+
 export interface LinkMenuDeps {
   /** Undefined where the browser has no menus for extensions. */
   menus: LinkMenus | undefined;
