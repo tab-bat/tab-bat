@@ -9,6 +9,7 @@ import {
   checkFromPlaces,
   connectTarget,
   encryptionOf,
+  keyCheckThere,
   keyFromEntry,
   moveOwnAside,
   onlyOwnFiles,
@@ -332,20 +333,34 @@ describe('connectTarget', () => {
     expect(filesOf(store)).toEqual(before);
   });
 
-  // Was a bug (#190): a key check there but not readable here counted as none, and a new key
-  // check was written over the one the other devices' key belongs to.
-  it('a key check that cannot be read, with other devices’ files: unknown, nothing written', async () => {
-    const here = await newKey();
-    const unreadable = [
+  /** Key check files that are there but cannot be read here, the empty one too (#197). */
+  const unreadableChecks = () =>
+    [
+      '',
+      ' \n',
       '{"kind":"hardware","check":"x","iv":"y"}',
       '{ cut off',
       ...HOSTILE.filter((hostile) => !hostile.notJson).map((hostile) =>
         JSON.stringify(hostile.value),
       ),
-    ].filter((text) => text && !parseKeyCheck(text));
+    ].filter((text) => !parseKeyCheck(text));
+
+  // Was a bug (#190): a key check there but not readable here counted as none, and a new key
+  // check was written over the one the other devices' key belongs to. And again (#197) for an
+  // empty file, which still counted as none: a new key made and written over it, or plain text
+  // from a device without encryption.
+  it('a key check that cannot be read, with other devices’ files: unknown, nothing written', async () => {
+    const here = await newKey();
+    const unreadable = unreadableChecks();
+    expect(unreadable).toContain('');
     expect(unreadable.length).toBeGreaterThan(10);
     for (const text of unreadable) {
-      for (const stored of [{}, { stored: here.key, storedCheck: here.check }]) {
+      for (const stored of [
+        {},
+        { stored: here.key, storedCheck: here.check },
+        { encryption: 'none' as const },
+        { encryption: 'passphrase' as const },
+      ]) {
         const store = new MemoryStore();
         await store.put(`${F}/keycheck.json`, text);
         await store.put(`${F}/devices/${OTHER}.json`, 'note');
@@ -450,6 +465,14 @@ describe('a key check from a storage location', () => {
   const check = { format: 'x', version: 1, kind: 'passphrase', salt: 'AAAA', iv: 'i', check: 'c' };
   const parse = (value: unknown) => parseKeyCheck(JSON.stringify(value));
 
+  it('what the file says: none only when it is not there; empty or not sensible is unreadable', () => {
+    expect(keyCheckThere(undefined)).toBe('none');
+    expect(keyCheckThere(JSON.stringify(check))).toEqual(check);
+    for (const text of ['', ' ', '\n', 'null', '{}', '{ cut off']) {
+      expect(keyCheckThere(text)).toBe('unreadable');
+    }
+  });
+
   it('with a sensible number of rounds and a salt', () => {
     expect(parse({ ...check, rounds: 600_000 })).toEqual({ ...check, rounds: 600_000 });
     expect(parse({ ...check, rounds: 100_000 })).toEqual({ ...check, rounds: 100_000 });
@@ -536,27 +559,30 @@ describe('rekeyTargets and checkFromPlaces', () => {
     expect(fitting.files.get(`${F}/lists/L1/meta.json`)).toBe('x');
   });
 
+  // An empty one too (#197): it was taken for none and written over.
   it('a key check that cannot be read: kept where others’ files are, set aside where only own ones', async () => {
     const next = await newKey();
-    const shared = new MemoryStore();
-    await shared.put(`${F}/keycheck.json`, '{ cut off');
-    await shared.put(`${F}/devices/${OTHER}.json`, 'theirs');
-    const own = new MemoryStore();
-    await own.put(`${F}/keycheck.json`, '{ cut off');
-    await own.put(`${F}/devices/${ME}.json`, 'old');
-    const reported = await rekeyTargets(
-      next.key,
-      next.check,
-      [
-        { target: 'webdav', store: async () => shared },
-        { target: 'local', store: async () => own },
-      ],
-      { folder: F, machineId: ME, now: 7 },
-    );
-    expect(reported).toEqual(['webdav']);
-    expect(shared.files.get(`${F}/keycheck.json`)).toBe('{ cut off');
-    expect(own.files.get(`${F}/keycheck.json`)).toBe(next.check);
-    expect(own.files.get(`${F}/_removed/${ME}--7/keycheck.json`)).toBe('{ cut off');
+    for (const unreadable of ['{ cut off', '']) {
+      const shared = new MemoryStore();
+      await shared.put(`${F}/keycheck.json`, unreadable);
+      await shared.put(`${F}/devices/${OTHER}.json`, 'theirs');
+      const own = new MemoryStore();
+      await own.put(`${F}/keycheck.json`, unreadable);
+      await own.put(`${F}/devices/${ME}.json`, 'old');
+      const reported = await rekeyTargets(
+        next.key,
+        next.check,
+        [
+          { target: 'webdav', store: async () => shared },
+          { target: 'local', store: async () => own },
+        ],
+        { folder: F, machineId: ME, now: 7 },
+      );
+      expect(reported).toEqual(['webdav']);
+      expect(shared.files.get(`${F}/keycheck.json`)).toBe(unreadable);
+      expect(own.files.get(`${F}/keycheck.json`)).toBe(next.check);
+      expect(own.files.get(`${F}/_removed/${ME}--7/keycheck.json`)).toBe(unreadable);
+    }
   });
 
   it('finds the key check of this key in another place', async () => {

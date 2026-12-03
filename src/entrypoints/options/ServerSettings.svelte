@@ -24,7 +24,12 @@
     makeKeyCheck,
     type KeyCheck,
   } from '@/lib/sync/format';
-  import { encryptionOf, parseKeyCheck, placeKeyFromEntry } from '@/lib/sync/connect';
+  import {
+    encryptionOf,
+    keyCheckThere,
+    parseKeyCheck,
+    placeKeyFromEntry,
+  } from '@/lib/sync/connect';
   import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
@@ -214,11 +219,12 @@
   ): Promise<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined> {
     try {
       const api = new TabBatServer(serverUrl, serverToken);
-      const text = await api.get('keycheck.json');
-      const check = parseKeyCheck(text);
-      // There but not readable here (a newer Tab-Bat, damaged): unknown, not an empty server.
-      checkUnreadable = Boolean(text) && !check;
-      if (checkUnreadable) return undefined;
+      const there = keyCheckThere(await api.get('keycheck.json'));
+      // There but not readable here (a newer Tab-Bat, damaged, empty): unknown, not an empty
+      // server.
+      checkUnreadable = there === 'unreadable';
+      if (there === 'unreadable') return undefined;
+      const check = there === 'none' ? undefined : there;
       // Without encryption here no key counts: a server encrypted by others asks for its key.
       // Read now: the page's copy may not be read yet when the page has just opened.
       const here = (await syncSetting.getValue()).encryption;
@@ -283,9 +289,10 @@
       if (!settings.server) throw new Error(wrongKey());
       const api = new TabBatServer(settings.server.url, settings.server.token);
       const text = await api.get('keycheck.json');
-      const check = parseKeyCheck(text);
-      if (text && !check) throw new Error(wrongKey());
-      if (text && check) {
+      const there = keyCheckThere(text);
+      if (there === 'unreadable') throw new Error(wrongKey());
+      if (text !== undefined && there !== 'none') {
+        const check = there;
         const state = askedFor(keyState)?.state ?? (hasKey ? 'other-key' : 'in-use');
         // Read just now: the field asks for the kind the server uses.
         keyState = { state, kind: check.kind };

@@ -116,17 +116,21 @@ describe('connecting the Tab-Bat server', () => {
 
   // Was a bug (#190): a key check there that this version cannot read counted as none, and
   // the server was called empty with a key made for it.
-  it('a key check there that cannot be read: unknown, no key made, not called empty', async () => {
-    serverWith('{"kind":"hardware","check":"x","iv":"y"}');
-    const section = await connectServer();
-    expect(within(section).queryByText(/this device made its key/)).toBeNull();
-    expect(await loadSyncKey()).toBeUndefined();
-    // Which key it needs is not known: no new key offered for it, and it says why.
-    expect(
-      within(section).queryByRole('button', { name: 'Make a new key (first device)' }),
-    ).toBeNull();
-    expect(within(section).getByText(/cannot read the file that says which key/)).toBeTruthy();
-  });
+  // And an empty one (#197), which still counted as none.
+  it.each(['{"kind":"hardware","check":"x","iv":"y"}', ''])(
+    'a key check there that cannot be read (%j): unknown, no key made, not called empty',
+    async (unreadable) => {
+      serverWith(unreadable);
+      const section = await connectServer();
+      expect(within(section).queryByText(/this device made its key/)).toBeNull();
+      expect(await loadSyncKey()).toBeUndefined();
+      // Which key it needs is not known: no new key offered for it, and it says why.
+      expect(
+        within(section).queryByRole('button', { name: 'Make a new key (first device)' }),
+      ).toBeNull();
+      expect(within(section).getByText(/cannot read the file that says which key/)).toBeTruthy();
+    },
+  );
 
   // The key box was decided before the encryption and the key here were read: on a device
   // with its key it showed for a moment after the page opened.
