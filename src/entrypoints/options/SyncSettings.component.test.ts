@@ -121,6 +121,36 @@ describe('connecting the Tab-Bat server', () => {
     const section = await connectServer();
     expect(within(section).queryByText(/this device made its key/)).toBeNull();
     expect(await loadSyncKey()).toBeUndefined();
+    // Which key it needs is not known: no new key offered for it, and it says why.
+    expect(
+      within(section).queryByRole('button', { name: 'Make a new key (first device)' }),
+    ).toBeNull();
+    expect(within(section).getByText(/cannot read the file that says which key/)).toBeTruthy();
+  });
+
+  // The key box was decided before the encryption and the key here were read: on a device
+  // with its key it showed for a moment after the page opened.
+  it('a server set up, the key here: the key box never shows while the page opens', async () => {
+    const { key } = await generateKey();
+    await saveSyncKey(key);
+    serverWith(JSON.stringify(await makeKeyCheck(key, 'code')));
+    await serverSetting.setValue({
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+    });
+    let shown = false;
+    const watcher = new MutationObserver(() => {
+      if (document.getElementById('server')?.querySelector('h4')?.textContent === 'The key') {
+        shown = true;
+      }
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('server')!;
+    await within(section).findByRole('button', { name: 'Forget this storage location …' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    watcher.disconnect();
+    expect(shown).toBe(false);
+    await serverSetting.setValue({});
   });
 
   // Was a bug (#186): without encryption here the section asked for nothing, and the round
@@ -133,7 +163,7 @@ describe('connecting the Tab-Bat server', () => {
     expect(
       within(section).getByText(/already used by other devices and is encrypted/),
     ).toBeTruthy();
-    expect(within(section).getByRole('button', { name: 'Use this key' })).toBeTruthy();
+    expect(await within(section).findByRole('button', { name: 'Use this key' })).toBeTruthy();
   });
 });
 
