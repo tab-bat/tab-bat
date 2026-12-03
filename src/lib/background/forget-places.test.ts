@@ -83,7 +83,9 @@ beforeEach(async () => {
   engine.forgotten.mockClear();
   log.mockClear();
   await syncSetting.setValue(SET_UP);
-  await serverSetting.setValue({ server: { url: SERVER, token: 'server-test-token', enabled: true } });
+  await serverSetting.setValue({
+    server: { url: SERVER, token: 'server-test-token', enabled: true },
+  });
   await syncStatusSetting.setValue({
     lastUpload: 1,
     errors: { webdav: 'HTTP 503' },

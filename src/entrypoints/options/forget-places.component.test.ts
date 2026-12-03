@@ -195,7 +195,9 @@ describe('"Forget this storage location …" in its section', () => {
   });
 
   it('the Tab-Bat server: its address and token go from the fields at once', async () => {
-    await serverSetting.setValue({ server: { url: SERVER, token: 'server-test-token', enabled: true } });
+    await serverSetting.setValue({
+      server: { url: SERVER, token: 'server-test-token', enabled: true },
+    });
     location.hash = '#server';
     render(SyncSettings, { level: 2 });
     const section = document.getElementById('server')!;
@@ -240,7 +242,9 @@ describe('"Forget this storage location …" in its section', () => {
 describe('"Forget all storage locations …"', () => {
   async function setUpAll() {
     await syncSetting.setValue({ ...WEBDAV, connected: ['webdav', 'local'], local: true });
-    await serverSetting.setValue({ server: { url: SERVER, token: 'server-test-token', enabled: true } });
+    await serverSetting.setValue({
+      server: { url: SERVER, token: 'server-test-token', enabled: true },
+    });
     await saveSyncFolder({
       name: 'Documents',
       kind: 'directory',
