@@ -405,8 +405,14 @@ export function handleTreeKey(
     return true;
   }
   if (ctrl && event.key.toLowerCase() === 'a') {
-    // Wider with each press: the window, its list, all lists, everything (see select-all.ts).
-    const steps = selectAllSteps(client.nodes, order, selectAllStart(event.target, focus));
+    // Wider with each press: the window, its list, the normal lists, the private lists, the
+    // private windows, everything (see select-all.ts).
+    const steps = selectAllSteps(
+      client.nodes,
+      order,
+      selectAllStart(event.target, focus),
+      client.lists,
+    );
     client.selectAll(nextSelectAll(steps, client.selection));
     return true;
   }

@@ -1,14 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import type { ListInfo } from './lists';
 import { listId, TestTree } from './test-tree';
 import { nextSelectAll, selectAllSteps, type SelectAllStart } from './select-all';
 import { visibleOrder } from './selection';
-import { PRIVATE_LIST, type NodeId } from './types';
+import { MAIN_LIST, PRIVATE_LIST, type NodeId } from './types';
 
 const WORK = listId('work');
+const SECRET = listId('secret');
+const VAULT = listId('vault');
+
+/** Two normal lists; Secret is private, Vault private and opens in private windows. */
+const LISTS_KNOWN: ListInfo[] = [
+  { id: MAIN_LIST, name: '' },
+  { id: WORK, name: 'Work' },
+  { id: SECRET, name: 'Secret', private: true },
+  { id: VAULT, name: 'Vault', private: true, openPrivately: true },
+];
 
 /**
  * My list: w1 (a, b with c below), section s with w2 (d);
  * Work: w3 (e);
+ * Secret: v (h); Vault: u (i);
  * private windows: p (f);
  * archive: x (g), archived from My list.
  */
@@ -23,6 +35,10 @@ function sample(more?: (tree: TestTree) => void) {
   tree.tab('d', 'w2');
   tree.window('w3', { listId: WORK });
   tree.tab('e', 'w3');
+  tree.window('v', { listId: SECRET });
+  tree.tab('h', 'v');
+  tree.window('u', { listId: VAULT });
+  tree.tab('i', 'u');
   tree.window('p', { listId: PRIVATE_LIST, chromeWindowId: 9 });
   tree.tab('f', 'p', { chromeTabId: 9 });
   tree.window('x', { archivedAt: 5 });
@@ -32,31 +48,117 @@ function sample(more?: (tree: TestTree) => void) {
 }
 
 const MINE = ['w1', 'a', 'b', 'c', 's', 'w2', 'd'];
-const LISTS = [...MINE, 'w3', 'e', 'p', 'f'];
-const ALL = [...LISTS, 'x', 'g'];
+/** The lists not kept private. */
+const NORMAL = [...MINE, 'w3', 'e'];
+/** And the private lists. */
+const PRIVATE_LISTS = [...NORMAL, 'v', 'h', 'u', 'i'];
+/** And the private windows. */
+const PRIVATE_WINDOWS = [...PRIVATE_LISTS, 'p', 'f'];
+const ALL = [...PRIVATE_WINDOWS, 'x', 'g'];
 
-function steps(start: SelectAllStart, more?: (tree: TestTree) => void, archiveOpen = true) {
+function steps(
+  start: SelectAllStart,
+  more?: (tree: TestTree) => void,
+  archiveOpen = true,
+  lists = LISTS_KNOWN,
+) {
   const nodes = sample(more);
-  return selectAllSteps(nodes, visibleOrder(nodes, { archiveOpen }), start);
+  return selectAllSteps(nodes, visibleOrder(nodes, { archiveOpen }), start, lists);
 }
 
 const row = (id: NodeId): SelectAllStart => ({ kind: 'row', id });
 
+/** The selections a row of presses from `start` goes through. */
+function presses(start: SelectAllStart, times: number, first: NodeId[] = []) {
+  const all = steps(start);
+  let selection: readonly NodeId[] = first;
+  const seen: (readonly NodeId[])[] = [];
+  for (let i = 0; i < times; i++) {
+    selection = nextSelectAll(all, new Set(selection));
+    seen.push(selection);
+  }
+  return seen;
+}
+
 describe('the steps of Ctrl+A', () => {
-  it('from a tab: its window, its list, all lists, everything with the archive', () => {
-    expect(steps(row('c'))).toEqual([['w1', 'a', 'b', 'c'], MINE, LISTS, ALL]);
+  it('from a tab: its window, its list, the normal lists, the private lists, the private windows, everything', () => {
+    expect(steps(row('c'))).toEqual([
+      ['w1', 'a', 'b', 'c'],
+      MINE,
+      NORMAL,
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
   });
 
   it('from a window, of another list: the same steps through its own list', () => {
-    expect(steps(row('w3'))).toEqual([['w3', 'e'], ['w3', 'e'], LISTS, ALL]);
+    expect(steps(row('w3'))).toEqual([
+      ['w3', 'e'],
+      ['w3', 'e'],
+      NORMAL,
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
   });
 
-  it('from a private window: the private windows are a list of their own', () => {
-    expect(steps(row('f'))).toEqual([['p', 'f'], ['p', 'f'], LISTS, ALL]);
+  it('nothing private before the steps of its own: a step holds a private entry only from there on', () => {
+    const privateRows = new Set(['v', 'h', 'u', 'i', 'p', 'f']);
+    for (const start of [row('c'), row('w3'), row('s'), { kind: 'none' } as const]) {
+      const all = steps(start);
+      const firstPrivate = all.findIndex((step) => step.some((id) => privateRows.has(id)));
+      expect(all[firstPrivate]).toEqual(PRIVATE_LISTS);
+      expect(all[firstPrivate - 1]?.every((id) => !privateRows.has(id))).toBe(true);
+    }
+  });
+
+  it('from a private list: its window and the list, then the normal lists with it, then the rest', () => {
+    expect(steps(row('h'))).toEqual([
+      ['v', 'h'],
+      ['v', 'h'],
+      [...NORMAL, 'v', 'h'],
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
+    // Pressed: the window (the list adds nothing), the normal lists, the private lists ...
+    expect(presses(row('h'), 5, ['h'])).toEqual([
+      ['v', 'h'],
+      [...NORMAL, 'v', 'h'],
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
+  });
+
+  it('from a private list that opens privately: the same', () => {
+    expect(presses(row('i'), 3, ['i'])).toEqual([['u', 'i'], [...NORMAL, 'u', 'i'], PRIVATE_LISTS]);
+  });
+
+  it('from a private window: the private windows, then the normal lists with them, then the private lists', () => {
+    const withThem = [...NORMAL, 'p', 'f'];
+    expect(steps(row('f'))).toEqual([
+      ['p', 'f'],
+      ['p', 'f'],
+      withThem,
+      PRIVATE_WINDOWS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
+    // The step of the private windows adds nothing: passed over.
+    expect(presses(row('f'), 4, ['f'])).toEqual([['p', 'f'], withThem, PRIVATE_WINDOWS, ALL]);
   });
 
   it("from a section's heading: the section with its windows takes the window's place", () => {
-    expect(steps(row('s'))).toEqual([['s', 'w2', 'd'], MINE, LISTS, ALL]);
+    expect(steps(row('s'))).toEqual([
+      ['s', 'w2', 'd'],
+      MINE,
+      NORMAL,
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
   });
 
   it('from a note on the top level: the note, then its list', () => {
@@ -65,23 +167,72 @@ describe('the steps of Ctrl+A', () => {
     expect(top[1]).toEqual([...MINE, 'n']);
   });
 
-  it('from the archive: the window, the archive, everything; never "all lists"', () => {
-    expect(steps(row('g'))).toEqual([['x', 'g'], ['x', 'g'], ALL]);
+  it('from the archive: the window, the archive, then the lists step by step with it', () => {
+    const withIt = (rows: NodeId[]) => [...rows, 'x', 'g'];
+    expect(steps(row('g'))).toEqual([
+      ['x', 'g'],
+      ['x', 'g'],
+      withIt(NORMAL),
+      withIt(PRIVATE_LISTS),
+      ALL,
+      ALL,
+    ]);
   });
 
-  it("from a list's head: its list, all lists, everything", () => {
-    expect(steps({ kind: 'list', listId: WORK })).toEqual([['w3', 'e'], LISTS, ALL]);
-    expect(steps({ kind: 'list', listId: PRIVATE_LIST })).toEqual([['p', 'f'], LISTS, ALL]);
-    expect(steps({ kind: 'list', listId: 'main' })).toEqual([MINE, LISTS, ALL]);
+  it("from a list's head: its list, then the wider steps", () => {
+    expect(steps({ kind: 'list', listId: WORK })).toEqual([
+      ['w3', 'e'],
+      NORMAL,
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
+    expect(steps({ kind: 'list', listId: SECRET })).toEqual([
+      ['v', 'h'],
+      [...NORMAL, 'v', 'h'],
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
+    expect(steps({ kind: 'list', listId: PRIVATE_LIST })).toEqual([
+      ['p', 'f'],
+      [...NORMAL, 'p', 'f'],
+      PRIVATE_WINDOWS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
+    expect(steps({ kind: 'list', listId: 'main' })).toEqual([
+      MINE,
+      NORMAL,
+      PRIVATE_LISTS,
+      PRIVATE_WINDOWS,
+      ALL,
+    ]);
   });
 
-  it("from the archive's head: the archive, then everything", () => {
-    expect(steps({ kind: 'archive' })).toEqual([['x', 'g'], ALL]);
+  it("from the archive's head: the archive, then the lists step by step with it", () => {
+    expect(steps({ kind: 'archive' })).toEqual([
+      ['x', 'g'],
+      [...NORMAL, 'x', 'g'],
+      [...PRIVATE_LISTS, 'x', 'g'],
+      ALL,
+      ALL,
+    ]);
   });
 
-  it('without a start, or from a row no longer there: everything at once', () => {
-    expect(steps({ kind: 'none' })).toEqual([ALL]);
-    expect(steps(row('gone'))).toEqual([ALL]);
+  it('without a start, or from a row no longer there: the same wider steps', () => {
+    const wider = [NORMAL, PRIVATE_LISTS, PRIVATE_WINDOWS, ALL];
+    expect(steps({ kind: 'none' })).toEqual(wider);
+    expect(steps(row('gone'))).toEqual(wider);
+  });
+
+  it('a list is private by the lists as they are: made public, it comes with the normal ones', () => {
+    const lists = LISTS_KNOWN.map((list) =>
+      list.id === SECRET ? { id: SECRET, name: 'Secret' } : list,
+    );
+    const all = steps(row('c'), undefined, true, lists);
+    expect(all[2]).toEqual([...NORMAL, 'v', 'h']);
+    expect(all[3]).toEqual(PRIVATE_LISTS);
   });
 
   it('only what the view shows: not the closed archive, nor a collapsed window or section', () => {
@@ -94,8 +245,17 @@ describe('the steps of Ctrl+A', () => {
       false,
     );
     const mine = ['w1', 'a', 'b', 's'];
-    const lists = [...mine, 'w3', 'e', 'p', 'f'];
-    expect(closed).toEqual([['w1', 'a', 'b'], mine, lists, lists]);
+    const normal = [...mine, 'w3', 'e'];
+    const privateLists = [...normal, 'v', 'h', 'u', 'i'];
+    const privateWindows = [...privateLists, 'p', 'f'];
+    expect(closed).toEqual([
+      ['w1', 'a', 'b'],
+      mine,
+      normal,
+      privateLists,
+      privateWindows,
+      privateWindows,
+    ]);
   });
 });
 
@@ -104,18 +264,12 @@ describe('the next Ctrl+A', () => {
   const press = (selected: Iterable<NodeId>) => nextSelectAll(all, new Set(selected));
 
   it('widens by one step with each press, and stays at everything', () => {
-    let selection: readonly NodeId[] = ['c'];
-    const seen: (readonly NodeId[])[] = [];
-    for (let i = 0; i < 5; i++) {
-      selection = press(selection);
-      seen.push(selection);
-    }
-    expect(seen).toEqual([all[0], all[1], all[2], all[3], all[3]]);
+    expect(presses(row('c'), 7, ['c'])).toEqual([...all, all.at(-1)]);
   });
 
   it('passes over a step that adds nothing', () => {
     const work = steps(row('e'));
-    expect(nextSelectAll(work, new Set(work[0]))).toEqual(LISTS);
+    expect(nextSelectAll(work, new Set(work[0]))).toEqual(NORMAL);
   });
 
   it('starts over when the selection is smaller again (a click, Esc, an arrow key)', () => {

@@ -50,7 +50,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('A'),
-      ' selects the whole window; pressed again, its list, all lists, then everything with the archive (on the head of a list: that list first). Only what is shown counts, not a collapsed list or the closed archive. Dragging, the context menu and keys then apply to all selected entries.',
+      ' selects the whole window; pressed again, its list, all lists that are not private, then also the private lists, then also the private windows, then everything with the archive (on the head of a list: that list first). What is private comes last, so that a move or Delete right after does not take it along by surprise; moving or copying it out still asks first. Only what is shown counts, not a collapsed list or the closed archive. Dragging, the context menu and keys then apply to all selected entries.',
     ],
     rightClickItem: [b('Right-click'), ': context menu with all actions.'] as HelpPart[],
     dragItem: [
@@ -369,7 +369,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('A'),
-      ' wählt das ganze Fenster aus; noch einmal gedrückt seine Liste, alle Listen, dann alles mit dem Archiv (auf dem Kopf einer Liste: zuerst diese Liste). Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
+      ' wählt das ganze Fenster aus; noch einmal gedrückt seine Liste, alle Listen, die nicht privat sind, dann auch die privaten Listen, dann auch die privaten Fenster, dann alles mit dem Archiv (auf dem Kopf einer Liste: zuerst diese Liste). Was privat ist, kommt zuletzt, damit ein Verschieben oder Entf gleich danach es nicht unversehens mitnimmt; Verschieben oder Kopieren hinaus fragt weiterhin vorher. Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
     ],
     rightClickItem: [b('Rechtsklick'), ': Kontextmenü mit allen Aktionen.'],
     dragItem: [
