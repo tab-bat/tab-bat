@@ -443,11 +443,28 @@ describe('device id and waiting packs after the 0.41 update', () => {
     await pack(3);
     await a.sync.round([a.place], undefined, device);
     expect(a.sync.waiting()).toEqual([LIST]);
-    // The quick round with the server only: the folder still waits.
-    await a.sync.round([], undefined, device);
+    // The quick round with the server only: the folder, still set up, still waits.
+    await a.sync.round([], undefined, device, [a.place.id]);
     expect(a.sync.waiting()).toEqual([LIST]);
     await a.sync.removeDevice(deviceId('x'));
     await a.sync.round([a.place], undefined, device);
+    expect(a.sync.waiting()).toEqual([]);
+  });
+
+  // Was a bug (#191): a place switched off kept "packs waiting" in every later round.
+  it('a place no longer set up: its waiting packs no longer count', async () => {
+    const a = setup();
+    const pack = (seq: number) =>
+      sealText(undefined, '[]').then((text) =>
+        a.store.files.set(`lists/${LIST}/events/y/${String(seq).padStart(10, '0')}.json`, text),
+      );
+    await pack(1);
+    await a.sync.round([a.place], undefined, device);
+    await pack(3);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sync.waiting()).toEqual([LIST]);
+    // Switched off: a round with the other places only, this one not set up any more.
+    await a.sync.round([], undefined, device, []);
     expect(a.sync.waiting()).toEqual([]);
   });
 });

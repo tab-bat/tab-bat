@@ -18,6 +18,7 @@ import {
   settingsChanges,
   SettingsFileError,
   syncAccessOf,
+  syncAfterTakeover,
   toSetupCode,
   type SyncAccess,
 } from './portable-settings';
@@ -155,6 +156,80 @@ describe('portable settings', () => {
     expect(JSON.stringify(file)).not.toContain('server-test-token');
     expect(JSON.stringify(file)).not.toContain('tabbat.example');
     expect(await openAccess(await fromSetupCode(code), 'pass-wort')).toEqual(access);
+  });
+
+  // Was a bug (#178): 1.0.0 knows no server and read such an access as one to no storage
+  // location: taking it over replaced its key and emptied its WebDAV setup.
+  it('an access with only a server: under its own field, which 1.0.0 does not read', async () => {
+    const serverOnly: SyncAccess = {
+      sync: {
+        target: 'off',
+        url: '',
+        user: '',
+        password: '',
+        folder: 'Tab-Bat',
+        encryption: 'key',
+      },
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+      key: 'AAAA',
+    };
+    const written = JSON.parse(
+      JSON.stringify(await makeSettingsFile({}, { value: serverOnly, password: 'pass-wort' })),
+    ) as Record<string, unknown>;
+    // 1.0.0 reads `access` only (and the settings): nothing of the sync there.
+    expect(written.access).toBeUndefined();
+    expect(written.serverAccess).toBeDefined();
+    // Read here, from a file or a setup code, it is the access as usual.
+    const read = parseSettingsFile(JSON.stringify(written));
+    expect(await openAccess(read, 'pass-wort')).toEqual(serverOnly);
+    const code = await toSetupCode(read);
+    expect(await openAccess(await fromSetupCode(code), 'pass-wort')).toEqual(serverOnly);
+    // One that names a file location stays where every version reads it.
+    const withDav = await makeSettingsFile(
+      {},
+      {
+        value: {
+          ...serverOnly,
+          sync: { ...serverOnly.sync, target: 'webdav', url: 'https://dav.example/' },
+        },
+        password: 'pass-wort',
+      },
+    );
+    expect(withDav.access).toBeDefined();
+    expect(withDav.serverAccess).toBeUndefined();
+  });
+
+  it('taking over an access with only a server leaves WebDAV and the folder here as they are', () => {
+    const own = {
+      target: 'webdav' as const,
+      connected: ['webdav' as const, 'local' as const],
+      url: 'https://own-dav.example/',
+      user: 'bert',
+      password: 'dav-test-login',
+      folder: 'Mine',
+      machineName: 'Laptop',
+      encryption: 'passphrase' as const,
+    };
+    const sync = { target: 'off' as const, url: '', user: '', password: '', folder: 'Tab-Bat' };
+    expect(syncAfterTakeover(own, { sync: { ...sync, encryption: 'key' }, key: 'AAAA' })).toEqual({
+      ...own,
+      encryption: 'key',
+    });
+    // Without a key, not even the kind of encryption: the key here stays as it is.
+    expect(syncAfterTakeover(own, { sync: { ...sync, encryption: 'none' } })).toEqual(own);
+    // A file location in it replaces the one here; the folder has to be chosen again.
+    expect(
+      syncAfterTakeover(own, {
+        sync: { ...sync, target: 'webdav', url: 'https://dav.example/', encryption: 'key' },
+      }),
+    ).toEqual({
+      ...sync,
+      url: 'https://dav.example/',
+      encryption: 'key',
+      machineName: 'Laptop',
+      connected: ['webdav'],
+      target: 'webdav',
+    });
   });
 
   it('reads files without a server as before, and an older reader leaves the server out', async () => {

@@ -486,6 +486,19 @@ describe('the Tab-Bat server as a place', () => {
     expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
   });
 
+  it('without encryption here, a key check left here does not go there (#186)', async () => {
+    start();
+    await settle();
+    await withServer();
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'none' });
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('the key check does not go there when the server could not be read', async () => {
     start();
     await settle();
@@ -893,6 +906,8 @@ describe('a storage location forgotten (#172)', () => {
 
   it('a round running while it is forgotten does not write it back into the status', async () => {
     await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    // The round goes to the server too, which stays.
+    await withServer();
     const finish = holdingRound();
     const engine = start();
     await settle();
@@ -914,6 +929,37 @@ describe('a storage location forgotten (#172)', () => {
     });
     await engine.now();
     expect((await syncStatusSetting.getValue()).places?.webdav).toBeUndefined();
+  });
+
+  // Was a bug (#191): "Forget all" emptied the status, and the round still running wrote its
+  // times and the lists' problem back; a storage location connected later showed them.
+  it('every storage location of a running round forgotten: nothing it says reaches the status', async () => {
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      (deps) =>
+        new Promise<RoundResult>((resolve) => {
+          finish = () =>
+            void deps
+              .setStatus({
+                lastUpload: NOW,
+                lastFetch: NOW,
+                error: 'packs wait',
+                errors: { lists: 'packs wait' },
+                failedAt: NOW,
+                places: { webdav: { lastSync: NOW } },
+              })
+              .then(() => resolve('done'));
+        }),
+    );
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav']);
+    await syncSetting.setValue({ ...syncSetting.fallback });
+    await syncStatusSetting.setValue({});
+    finish();
+    await settle();
+    expect(await syncStatusSetting.getValue()).toEqual({});
   });
 
   it('connected again, the rounds write it as before', async () => {

@@ -15,7 +15,7 @@ import {
   syncStatusSetting,
   type SyncSettings as Settings,
 } from '@/lib/settings';
-import { generateKey } from '@/lib/sync/format';
+import { generateKey, makeKeyCheck } from '@/lib/sync/format';
 import {
   clearSyncFolder,
   clearSyncKey,
@@ -252,7 +252,8 @@ describe('"Forget all storage locations …"', () => {
     } as unknown as FileSystemDirectoryHandle);
   }
 
-  it('none set up: says so, and the button does nothing', async () => {
+  it('none set up and no key: says so, and the button does nothing', async () => {
+    await clearSyncKey();
     render(ForgetPlaces);
     expect(await screen.findByText('No storage location is set up on this device.')).toBeTruthy();
     expect(
@@ -260,6 +261,30 @@ describe('"Forget all storage locations …"', () => {
         .disabled,
     ).toBe(true);
     expect(screen.queryByLabelText('Also remove the key from this device')).toBeNull();
+  });
+
+  // Was a bug (#191): each storage location forgotten in its section, the key could no longer
+  // be removed anywhere.
+  it('none left but the key: it can be removed alone, shown first, after a red question', async () => {
+    render(ForgetPlaces);
+    expect(await screen.findByText('No storage location is set up on this device.')).toBeTruthy();
+    const button = (await screen.findByRole('button', {
+      name: 'Remove the key from this device …',
+    })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await fireEvent.click(screen.getByLabelText('Also remove the key from this device'));
+    expect(await screen.findByText(made)).toBeTruthy();
+    expect(button.disabled).toBe(false);
+    await fireEvent.click(button);
+    const asked = await answer(true);
+    expect(asked.danger).toBe(true);
+    expect(asked.title).toBe('Remove the key from this device?');
+    expect(await screen.findByText(/The key is removed from this device/)).toBeTruthy();
+    expect(forgetSent()).toEqual([{ type: 'forget-places', places: [], key: true }]);
+    expect(await loadSyncKey()).toBeUndefined();
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Also remove the key from this device')).toBeNull(),
+    );
   });
 
   it('names each, keeps the key by default; afterwards none is left', async () => {
@@ -332,6 +357,99 @@ describe('"Forget all storage locations …"', () => {
     await fireEvent.click(await screen.findByLabelText('Also remove the key from this device'));
     expect(await screen.findByText(/This device cannot show its key/)).toBeTruthy();
     expect(screen.getByText(/“Show key”/)).toBeTruthy();
+  });
+
+  // Was a bug (#183): the storage sections on the same page read the key and the folder again
+  // when the settings changed, before the background had removed them, and kept showing them.
+  it('with the sections on the same page: they follow, and an empty server connected next gets a key', async () => {
+    await setUpAll();
+    location.hash = '#sync-webdav';
+    render(SyncSettings, { level: 2 });
+    render(ForgetPlaces);
+    const webdav = document.getElementById('sync-webdav')!;
+    await within(webdav).findByRole('button', { name: 'Forget this storage location …' });
+    await fireEvent.click(await screen.findByLabelText('Also remove the key from this device'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Forget all storage locations …' }));
+    await answer(true);
+    expect(await screen.findByText(/All storage locations and the key are forgotten/)).toBeTruthy();
+    expect(await loadSyncKey()).toBeUndefined();
+    await waitFor(() =>
+      expect(
+        within(webdav).queryByRole('button', { name: 'Forget this storage location …' }),
+      ).toBeNull(),
+    );
+    // An empty Tab-Bat server connected now: this device has no key, so it makes one.
+    vi.stubGlobal('fetch', (url: string) => {
+      const path = new URL(url).pathname;
+      if (path.startsWith('/v1/files/')) return Promise.resolve(new Response('', { status: 404 }));
+      if (path.startsWith('/v1/list')) return Promise.resolve(new Response('{"entries":[]}'));
+      return Promise.resolve(new Response('{}'));
+    });
+    vi.spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true as never);
+    const server = document.getElementById('server')!;
+    location.hash = '#server';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await fireEvent.input(
+      await within(server).findByLabelText('Server address', { exact: false }),
+      {
+        target: { value: SERVER },
+      },
+    );
+    await fireEvent.input(
+      within(server).getByLabelText('Access token of the server', { exact: false }),
+      {
+        target: { value: 'server-test-token' },
+      },
+    );
+    await fireEvent.click(within(server).getByRole('button', { name: 'Save and connect' }));
+    expect(await within(server).findByText(/this device made its key/)).toBeTruthy();
+    expect(await loadSyncKey()).toBeDefined();
+  });
+
+  it('a waiting join at a storage location ends with "Forget all"', async () => {
+    // A WebDAV location in use by another device: this one asks to be confirmed instead.
+    await syncSetting.setValue({ ...WEBDAV, connected: [], target: 'off' });
+    await clearSyncKey();
+    const check = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      asked.push(`${method} ${url}`);
+      if (method === 'PROPFIND') {
+        return Promise.resolve(
+          new Response('<d:multistatus xmlns:d="DAV:"></d:multistatus>', { status: 207 }),
+        );
+      }
+      if (method === 'GET') {
+        return Promise.resolve(
+          url.endsWith('/keycheck.json') ? new Response(check) : new Response('', { status: 404 }),
+        );
+      }
+      return Promise.resolve(new Response('', { status: 201 }));
+    });
+    vi.spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true as never);
+    location.hash = '#sync-webdav';
+    render(SyncSettings, { level: 2 });
+    render(ForgetPlaces);
+    const section = document.getElementById('sync-webdav')!;
+    await waitFor(() => expect(field('WebDAV address').value).toBe(DAV));
+    await fireEvent.click(within(section).getByRole('button', { name: 'Save and connect' }));
+    await fireEvent.click(
+      await within(section).findByRole('button', {
+        name: 'Let another device confirm this one instead',
+      }),
+    );
+    expect(await within(section).findAllByText(/Waiting for another device/)).not.toEqual([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Forget all storage locations …' }));
+    await answer(true);
+    expect(await screen.findByText(/All storage locations are forgotten/)).toBeTruthy();
+    await waitFor(() =>
+      expect(within(section).queryByText(/Waiting for another device/)).toBeNull(),
+    );
+    // Its timer asks the forgotten storage location nothing more.
+    const before = asked.length;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(asked.slice(before)).toEqual([]);
   });
 
   it('cancelled: nothing forgotten', async () => {

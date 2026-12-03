@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { makeSettingsFile, toSetupCode, type SyncAccess } from '@/lib/portable-settings';
 import { serverSetting, syncSetting } from '@/lib/settings';
+import { exportRaw, generateKey, toBase64 } from '@/lib/sync/format';
+import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
 import { expectAnnounced, liveRegions } from '@/test/live-region';
 import SettingsIn from './SettingsIn.svelte';
 
@@ -222,6 +224,69 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     await screen.findByText(/Taken over, storage locations included/);
     expect(request.mock.calls[0]![0]).toMatchObject({ origins: ['https://dav.example/*'] });
     expect((await serverSetting.getValue()).server?.enabled).toBe(false);
+  });
+
+  /** A key as an access carries it. */
+  const keyText = async (key: CryptoKey) => toBase64((await exportRaw(key))!);
+
+  // Was a bug (#178): the empty sync part of such a code replaced the WebDAV setup here.
+  it('a code with only a server: WebDAV here stays, and the preview says what the new key means for it', async () => {
+    const ownDav = {
+      ...syncSetting.fallback,
+      target: 'webdav' as const,
+      connected: ['webdav' as const],
+      url: 'https://own-dav.example/',
+      user: 'bert',
+      password: 'dav-test-login',
+      machineName: 'Laptop',
+    };
+    await syncSetting.setValue(ownDav);
+    await saveSyncKey((await generateKey()).key);
+    const fromFile = (await generateKey()).key;
+    const { machineName: _name, ...empty } = syncSetting.fallback;
+    void _name;
+    render(SettingsIn);
+    await unlockCode({ sync: empty, server: davAndServer.server, key: await keyText(fromFile) });
+    expect(screen.queryByText(/stops syncing with/)).toBeNull();
+    await screen.findByText(/Staying here as they are: https:\/\/own-dav\.example\/\./);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(await syncSetting.getValue()).toEqual(ownDav);
+    expect(await serverSetting.getValue()).toEqual({ server: davAndServer.server });
+    expect(await keyText((await loadSyncKey())!)).toBe(await keyText(fromFile));
+  });
+
+  it('a code with WebDAV and another key, but no server: the server here is named as staying', async () => {
+    await serverSetting.setValue({
+      server: { url: 'https://own.example/', token: 'own-test-token' },
+    });
+    await saveSyncKey((await generateKey()).key);
+    const { server: _left, ...withoutServer } = davAndServer;
+    void _left;
+    render(SettingsIn);
+    await unlockCode({
+      ...withoutServer,
+      sync: { ...withoutServer.sync, encryption: 'key' },
+      key: await keyText((await generateKey()).key),
+    });
+    await screen.findByText(/Staying here as they are: Tab-Bat server https:\/\/own\.example\/\./);
+  });
+
+  it('the same key in the code: nothing said about the key', async () => {
+    const key = (await generateKey()).key;
+    await saveSyncKey(key);
+    await serverSetting.setValue({
+      server: { url: 'https://own.example/', token: 'own-test-token' },
+    });
+    const { server: _left, ...withoutServer } = davAndServer;
+    void _left;
+    render(SettingsIn);
+    await unlockCode({
+      ...withoutServer,
+      sync: { ...withoutServer.sync, encryption: 'key' },
+      key: await keyText(key),
+    });
+    expect(screen.queryByText(/Staying here as they are/)).toBeNull();
   });
 
   it('nothing is set up when the browser answers granted but does not hold the addresses', async () => {

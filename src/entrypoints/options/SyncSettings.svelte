@@ -69,7 +69,7 @@
   import Section from './Section.svelte';
   import { ago, when } from './time';
   import ServerSettings from './ServerSettings.svelte';
-  import { forgetName, sendForget } from './forget-place';
+  import { forgetName, onForgotten, sendForget } from './forget-place';
   import { knownPlaces } from '@/lib/sync/forget';
 
   import DefaultChoice from './marks/DefaultChoice.svelte';
@@ -203,6 +203,20 @@
    * `connectTarget` (lib/sync/connect.ts). Here the key is kept and the page updated.
    */
   async function connectTo(store: SyncStore, target: SyncTarget): Promise<boolean> {
+    // "None" chosen while a key is here: connecting without encryption removes it, and the
+    // other devices and the files in the storage locations still need it. Asked first.
+    if (
+      settings.encryption === 'none' &&
+      (await loadSyncKey()) !== undefined &&
+      !(await confirmAction({
+        title: t.options.noEncryptionTitle,
+        text: t.options.noEncryptionText,
+        action: t.options.noEncryptionAction,
+        danger: true,
+      }))
+    ) {
+      return false;
+    }
     const stored =
       settings.encryption !== 'none' && hasKey && !keyEntry ? await loadSyncKey() : undefined;
     let storedCheck: string | undefined;
@@ -222,6 +236,11 @@
       storedCheck,
       entered: { code, passphrase, passphraseAgain },
     });
+    if (result.status === 'unreadable') {
+      // Not known which key it needs: nothing written there, nothing kept here.
+      message = { text: result.error, error: true };
+      return false;
+    }
     if (result.status === 'plain') {
       await clearSyncKey();
       hasKey = false;
@@ -702,6 +721,30 @@
     focusIfLost(document.getElementById(`${target}-message`) ?? undefined);
   }
 
+  /**
+   * Forgotten anywhere on the page ("Forget all" too, #183): the key and the folder are read
+   * again once the background removed them, a key shown or typed goes with the key, and
+   * asking or joining at a forgotten place ends.
+   */
+  $effect(() =>
+    onForgotten((places, key) => {
+      if (joinable && places.includes(joinable.target)) {
+        clearInterval(joinTimer);
+        joining = undefined;
+        joinable = undefined;
+      }
+      // What a forgotten place said ("Waiting for another device …") goes with it.
+      if ((places as readonly string[]).includes(messagePlace)) message = undefined;
+      if (places.includes('local')) folderName = undefined;
+      if (key) {
+        newCode = undefined;
+        keyEntry = false;
+        code = passphrase = passphraseAgain = '';
+      }
+      loadKeyState();
+    }),
+  );
+
   /** Each place has a switch of its own; what was entered stays. */
   // Off until switched on or connected: no switch for sync as a whole any more.
   const webdavOn = $derived(settings.webdav ?? connectedTargets(settings).includes('webdav'));
@@ -1079,6 +1122,13 @@
             </button>
           </div>
         {/if}
+      {:else if settings.encryption === 'none' && hasKey && storedKind === 'code'}
+        <!-- "None" chosen, not saved yet: the key here can still be noted before it goes. -->
+        <div class="buttons">
+          <button class="btn" type="button" onclick={() => void showKey()}>
+            {t.options.syncShowKey}
+          </button>
+        </div>
       {/if}
     </fieldset>
 

@@ -212,6 +212,9 @@ export default defineMessages({
     importStorageKeyWrong:
       'That key does not open this backup. Check that it is the key of the storage location the file comes from, and enter it again.',
     importStorageKeyLabel: 'Key of the storage location',
+    importStorageKeyPassphrase:
+      'If the storage location uses a passphrase, enter the passphrase instead.',
+    importStorageKeyOrPassphrase: 'Key or passphrase of the storage location',
     importStillLocked: (count: number) =>
       count === 1
         ? '1 private list could not be opened with what was entered.'
@@ -436,6 +439,9 @@ export default defineMessages({
     importStorageKeyWrong:
       'Dieser Schlüssel öffnet das Backup nicht. Prüfe, ob es der Schlüssel des Speicherorts ist, aus dem die Datei stammt, und gib ihn noch einmal ein.',
     importStorageKeyLabel: 'Schlüssel des Speicherorts',
+    importStorageKeyPassphrase:
+      'Nutzt der Speicherort eine Passphrase, gib stattdessen die Passphrase ein.',
+    importStorageKeyOrPassphrase: 'Schlüssel oder Passphrase des Speicherorts',
     importStillLocked: (count: number) =>
       count === 1
         ? '1 private Liste ließ sich mit dem Eingegebenen nicht öffnen.'

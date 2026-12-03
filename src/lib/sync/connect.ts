@@ -196,17 +196,20 @@ export async function onlyOwnFiles(
 /**
  * This device's own files in a place, written with another key, go aside into
  * `_removed/<device>--<time>/`: everything but the key check and the `_` folders (only
- * called where `onlyOwnFiles` holds). What was put aside there more than 30 days ago goes
- * then. Returns where they went, or undefined if there was nothing to move.
+ * called where `onlyOwnFiles` holds); the key check too with `keyCheckToo` (one that cannot
+ * be read here, kept rather than written over). What was put aside there more than 30 days
+ * ago goes then. Returns where they went, or undefined if there was nothing to move.
  */
 export async function moveOwnAside(
   store: SyncStore,
   folder: string,
   machineId: string | null | undefined,
   now: number,
+  keyCheckToo = false,
 ): Promise<string | undefined> {
   const entries = (await store.list(folder)).filter(
-    (entry) => entry.name !== KEY_CHECK && !(entry.folder && entry.name.startsWith('_')),
+    (entry) =>
+      (keyCheckToo || entry.name !== KEY_CHECK) && !(entry.folder && entry.name.startsWith('_')),
   );
   if (entries.length === 0) return undefined;
   const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
@@ -291,8 +294,11 @@ export interface ConnectOptions {
 }
 
 export type ConnectResult =
-  /** Without encryption: no key is used. */
-  | { status: 'plain' }
+  /**
+   * Without encryption: no key is used. Only for a place without a key check, or one with
+   * nothing but this device's own files (`movedAside`: where they went, the check with them).
+   */
+  | { status: 'plain'; movedAside?: string }
   | {
       status: 'ready';
       key: CryptoKey;
@@ -314,7 +320,13 @@ export type ConnectResult =
       placeCheck?: string;
       /** How the place's key is made: the page asks for that kind. */
       placeKind?: KeyCheck['kind'];
-    };
+    }
+  /**
+   * The place has a key check this version cannot read (a newer Tab-Bat, an upload cut off,
+   * changed by a sync program) and other devices' files: not known which key it needs, so
+   * nothing is written there. `error` says so, with the next step.
+   */
+  | { status: 'unreadable'; error: string };
 
 /**
  * Sets up a place with the one key of this computer (0.28.1): a new place gets it (and its
@@ -329,10 +341,41 @@ export async function connectTarget(
 ): Promise<ConnectResult> {
   const { folder, encryption, stored, storedCheck: storedCheckText } = options;
   await store.makeFolders(folder);
-  if (encryption === 'none') return { status: 'plain' };
   const path = inFolder(folder, KEY_CHECK);
-  const text = await store.get(path);
+  let text = await store.get(path);
   const check = parseKeyCheck(text);
+  if (text && !check) {
+    // There but not readable here: unknown, never taken for none (it would be written over).
+    // Only a place with nothing but this device's own files may get a new one; that check
+    // goes aside with them, as they do for another key.
+    if (!(await onlyOwnFiles(store, folder, options.machineId))) {
+      return { status: 'unreadable', error: t.options.placeCheckUnreadable };
+    }
+    await moveOwnAside(store, folder, options.machineId, options.now ?? Date.now(), true);
+    text = undefined;
+  }
+  if (encryption === 'none') {
+    if (!text) return { status: 'plain' };
+    // Encrypted there: no plain text goes next to what other devices sealed. Its key is asked
+    // for, of the kind it uses. A place with only this device's own files (an old key here)
+    // takes no encryption; they and the key check go aside first.
+    if (check && !(await onlyOwnFiles(store, folder, options.machineId))) {
+      return {
+        status: 'needs-key',
+        error: `${t.options.placeEncryptedNone} ${placeKeyText('in-use', check.kind, true)}`,
+        placeCheck: text,
+        placeKind: check.kind,
+      };
+    }
+    const movedAside = await moveOwnAside(
+      store,
+      folder,
+      options.machineId,
+      options.now ?? Date.now(),
+      true,
+    );
+    return { status: 'plain', ...(movedAside ? { movedAside } : {}) };
+  }
   const storedCheck = parseKeyCheck(storedCheckText);
   const own =
     stored !== undefined &&
@@ -465,7 +508,9 @@ export async function rekeyTargets<T extends string>(
         otherKey.push(place.target);
         continue;
       }
-      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now());
+      // One that cannot be read here is never taken for none: only a place with nothing but
+      // this device's files gets the new one, and that check goes aside with them.
+      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now(), Boolean(text) && !check);
       await store.put(path, checkText);
     } catch {
       // ignore: not reachable right now; it shows its error in the next round.

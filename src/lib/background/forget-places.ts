@@ -43,11 +43,15 @@ export interface ForgetDeps {
   log(kind: string, data?: Record<string, unknown>): void;
 }
 
-/** The request as the settings page sent it, checked: storage locations named once each. */
+/**
+ * The request as the settings page sent it, checked: storage locations named once each. None
+ * only with the key: the last one was forgotten on its own, and the key is to go now.
+ */
 export function forgetRequestOf(message: { places?: unknown; key?: unknown }): ForgetRequest {
   const places = Array.isArray(message.places) ? message.places.filter(isForgetPlace) : [];
-  if (places.length === 0) throw new Error('no-place');
-  return { places: [...new Set(places)], key: message.key === true };
+  const key = message.key === true;
+  if (places.length === 0 && !key) throw new Error('no-place');
+  return { places: [...new Set(places)], key };
 }
 
 /**
@@ -65,6 +69,12 @@ export async function forgetPlaces(request: ForgetRequest, deps: ForgetDeps): Pr
   // The key goes only with the last storage location: the others still need it.
   if (request.key && knownPlaces(sync, server, folderKept).some((p) => !places.includes(p))) {
     throw new Error('places-left');
+  }
+  // None left already (each forgotten on its own): only the key goes.
+  if (places.length === 0) {
+    await deps.clearKey();
+    deps.log('sync-forgotten', { places: [], key: true });
+    return;
   }
   const origins = forgottenOrigins(sync, server, places);
   deps.engine?.forgetting(places);

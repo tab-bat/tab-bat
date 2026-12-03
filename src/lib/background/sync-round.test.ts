@@ -79,6 +79,7 @@ function setup({ server = false } = {}) {
   const clock = { now: 10 * DAY };
   const backups: number[] = [];
   const logged: string[] = [];
+  const logData: Record<string, unknown>[] = [];
   const remotes: unknown[][] = [];
   const lists = fakeLists();
   const deps: RoundDeps = {
@@ -118,7 +119,10 @@ function setup({ server = false } = {}) {
     syncSettings: () => Promise.resolve(),
     lists: lists.lists,
     onRemotes: (found) => remotes.push(found),
-    log: (kind) => logged.push(kind),
+    log: (kind, data) => {
+      logged.push(kind);
+      if (data) logData.push(data);
+    },
     now: () => clock.now,
   };
   const backupFiles = (store: MemoryStore) =>
@@ -132,6 +136,7 @@ function setup({ server = false } = {}) {
     clock,
     backups,
     logged,
+    logData,
     remotes,
     lists,
     backupFiles,
@@ -248,22 +253,62 @@ describe('sync round: places, backups and status', () => {
     expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
   });
 
+  // Was a bug (#186): without a key here, a place with a key check was taken as fitting and
+  // got this device's lists and backup in plain text, next to what others sealed.
+  it('no encryption here: a place encrypted by others gets nothing, and says so', async () => {
+    const t = setup({ server: true });
+    const check = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', check);
+    t.stores.server.files.set('keycheck.json', check);
+    await syncRound(t.deps, settings({ encryption: 'none' }));
+    expect(t.status().errors).toEqual({ webdav: 'place-encrypted', server: 'place-encrypted' });
+    expect(t.lists.rounds[0]?.places).toEqual(['local']);
+    expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
+    expect(t.backupFiles(t.stores.server)).toHaveLength(0);
+    expect(t.backupFiles(t.stores.local)).toHaveLength(1);
+  });
+
+  it('a key replaced here after the round loaded its own: nothing sealed with the old one goes out', async () => {
+    const t = setup({ server: true });
+    const old = await generateKey();
+    t.setKey(old.key);
+    // While the round waited, the page took the server's key and its check (#177).
+    const taken = await generateKey();
+    const check = JSON.stringify(await makeKeyCheck(taken.key, 'code'));
+    t.setCheck(check);
+    t.stores.server.files.set('keycheck.json', check);
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', check);
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors?.server).toBe('key-changed');
+    expect(t.status().errors?.webdav).toBe('key-changed');
+    expect(t.lists.rounds[0]?.places).toEqual(['local']);
+    expect(t.backupFiles(t.stores.server)).toHaveLength(0);
+    expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
+  });
+
   it('a backup too large for a place is said; the lists still go there and the backup is due again', async () => {
     const t = setup({ server: true });
     const refuse = (store: MemoryStore) => {
       const put = store.put.bind(store);
       store.put = (path, text) =>
         path.includes('backups/')
-          ? Promise.reject(new Error('507 Insufficient Storage'))
+          ? Promise.reject(
+              new Error('PUT Tab-Bat-of-Anna/backups/x.json: 507 Insufficient Storage'),
+            )
           : put(path, text);
     };
     refuse(t.stores.webdav);
     refuse(t.stores.server);
     await syncRound(t.deps, settings());
     expect(t.lists.rounds[0]?.places).toEqual(['local', 'webdav', 'server']);
-    expect(t.status().errors?.webdav).toBe('507 Insufficient Storage');
-    expect(t.status().errors?.server).toBe('507 Insufficient Storage');
+    const said = 'PUT Tab-Bat-of-Anna/backups/x.json: 507 Insufficient Storage';
+    expect(t.status().errors?.webdav).toBe(said);
+    expect(t.status().errors?.server).toBe(said);
     expect(t.logged).toContain('sync-step-error');
+    // The log gets the kind only, never the folder name or the server's words (#191).
+    expect(JSON.stringify(t.logData)).not.toContain('Anna');
+    expect(JSON.stringify(t.logData)).not.toContain('Insufficient');
+    expect(t.logData).toContainEqual({ place: 'webdav', step: 'backup', message: 'Error' });
     // The other place has its backup, and only it counts as backed up.
     expect(t.backupFiles(t.stores.local)).toHaveLength(1);
     expect(t.status().places?.local?.lastBackup).toBe(t.clock.now);
@@ -415,13 +460,39 @@ describe('keyStillFits', () => {
     expect(await keyStillFits(new MemoryStore(), 'Tab-Bat', key, checks())).toBe(true);
   });
 
-  it('fits the check kept here without opening it', async () => {
+  it('fits the check kept here, opened with the key', async () => {
     const store = new MemoryStore();
-    store.files.set('keycheck.json', 'the same text');
-    const c = checks();
-    c.set('the same text');
     const { key } = await generateKey();
+    const text = JSON.stringify(await makeKeyCheck(key, 'code'));
+    store.files.set('keycheck.json', text);
+    const c = checks();
+    c.set(text);
     expect(await keyStillFits(store, '', key, c)).toBe(true);
+  });
+
+  // Was a bug (#177): the text kept here equal to the place's was taken as fitting without
+  // looking at the key, so a round that loaded its key before the key here was replaced
+  // sealed with the old key into a place whose check is the new key's.
+  it('the key here replaced while the round ran: the round’s old key does not fit the new check', async () => {
+    const store = new MemoryStore();
+    const old = await generateKey();
+    const replaced = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    store.files.set('keycheck.json', replaced);
+    const c = checks();
+    c.set(replaced);
+    expect(await keyStillFits(store, '', old.key, c)).toBe(false);
+    expect(c.kept()).toBe(replaced);
+  });
+
+  it('a round with the old key does not write its check over the one kept here since', async () => {
+    const store = new MemoryStore();
+    const old = await generateKey();
+    store.files.set('keycheck.json', JSON.stringify(await makeKeyCheck(old.key, 'code')));
+    const taken = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    const c = checks();
+    c.set(taken);
+    expect(await keyStillFits(store, '', old.key, c)).toBe(true);
+    expect(c.kept()).toBe(taken);
   });
 
   it('a check the key opens fits, and is kept here from then on', async () => {

@@ -32,7 +32,11 @@ export interface KeyChecks {
   save(text: string): Promise<void>;
 }
 
-/** Whether the key here still fits the key check in a target. */
+/**
+ * Whether the key the round holds still fits the key check in a target. Decided from that
+ * key, never from the text kept here alone: the key here may have been replaced since the
+ * round loaded it, and the text kept here then belongs to the new key, not to the round's.
+ */
 export async function keyStillFits(
   store: SyncStore,
   folder: string,
@@ -40,12 +44,29 @@ export async function keyStillFits(
   checks: KeyChecks,
 ): Promise<boolean> {
   const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
-  if (!text || text === (await checks.load())) return true;
+  if (!text) return true;
   const check = parseKeyCheck(text);
   const fits = check !== undefined && (await keyMatches(key, check));
-  // Set up before 0.28.1, the check was not kept here yet.
-  if (fits) await checks.save(text);
+  // Set up before 0.28.1, the check was not kept here yet. Only then: one kept here may be
+  // of a key that replaced the round's meanwhile, and is not written over.
+  if (fits && (await checks.load()) === undefined) await checks.save(text);
   return fits;
+}
+
+/**
+ * What keeps the round from writing into a place, if anything: with a key, a key check there
+ * it does not fit ('key-changed'); without one (no encryption here), any key check there: the
+ * place is encrypted for the other devices and gets no plain text ('place-encrypted').
+ */
+export async function placeKeyProblem(
+  store: SyncStore,
+  folder: string,
+  key: CryptoKey | undefined,
+  checks: KeyChecks,
+): Promise<'key-changed' | 'place-encrypted' | undefined> {
+  if (key) return (await keyStillFits(store, folder, key, checks)) ? undefined : 'key-changed';
+  const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
+  return text ? 'place-encrypted' : undefined;
 }
 
 /** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */
@@ -203,18 +224,21 @@ export async function syncRound(
     try {
       await work();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      errors[place] ??= message;
-      log('sync-step-error', { place, step, message });
+      // The text for the screen; the log gets its kind only: a WebDAV error names the folder
+      // the user chose and a status text the server chose.
+      errors[place] ??= error instanceof Error ? error.message : String(error);
+      log('sync-step-error', { place, step, message: errorForLog(error) });
     }
   };
   for (const { target, store, folder } of stores) {
     progress.stage = target;
     try {
-      // The key was changed elsewhere: nothing more with the old one. Not known (the check
-      // cannot be read): the place is left out of this round.
-      if (key && !(await keyStillFits(store, folder, key, deps.checks))) {
-        errors[target] = 'key-changed';
+      // The key was changed elsewhere: nothing more with the old one; encrypted there and
+      // none here: no plain text. Not known (the check cannot be read): the place is left
+      // out of this round.
+      const problem = await placeKeyProblem(store, folder, key, deps.checks);
+      if (problem) {
+        errors[target] = problem;
         continue;
       }
     } catch (error) {
@@ -241,8 +265,9 @@ export async function syncRound(
   if (server) {
     let fits = false;
     try {
-      fits = !key || (await keyStillFits(server.store, '', key, deps.checks));
-      if (!fits) errors.server = 'key-changed';
+      const problem = await placeKeyProblem(server.store, '', key, deps.checks);
+      fits = problem === undefined;
+      if (problem) errors.server = problem;
     } catch (error) {
       errors.server = error instanceof Error ? error.message : String(error);
     }

@@ -13,6 +13,8 @@ import { MAX_BACKUP_DEVICES, MAX_BACKUPS_LISTED, MAX_STAMP } from '../limits';
 import type { SyncTarget } from '../settings';
 import { t } from '../i18n';
 import { openBackupEnvelope, type OpenedEnvelope } from './backup-envelope';
+import { KEY_CHECK, parseKeyCheck } from './connect';
+import { fromBase64, keyFromCode, keyFromPassphrase } from './format';
 import type { SyncStore } from './store';
 
 /** A kind of storage location. */
@@ -169,7 +171,9 @@ export async function readLocationBackup(
 
 /**
  * One backup of a storage location opened, as a picked file is (`openBackupEnvelope`): with
- * the key typed in (`code`), else with the storage key on this device.
+ * the key typed in (`code`), else with the storage key on this device. What is typed may
+ * also be the passphrase of a storage location that uses one: its key is made with the salt
+ * and rounds of that location's key check, as connecting does.
  */
 export async function openLocationBackup(
   locations: readonly OpenedLocation[],
@@ -177,5 +181,17 @@ export async function openLocationBackup(
   code: unknown,
   loadKey: () => Promise<CryptoKey | undefined>,
 ): Promise<OpenedEnvelope> {
-  return openBackupEnvelope(await readLocationBackup(locations, request), code, loadKey);
+  const text = await readLocationBackup(locations, request);
+  const location = locations.find((each) => each.place === request.place);
+  const typedKey = async (typed: string): Promise<CryptoKey | undefined> => {
+    const key = await keyFromCode(typed);
+    if (key || !location || !('store' in location)) return key;
+    const check = parseKeyCheck(
+      // ignore: its key check not readable now: only a generated key can be typed then.
+      await location.store.get(KEY_CHECK).catch(() => undefined),
+    );
+    if (check?.kind !== 'passphrase' || check.salt === undefined) return undefined;
+    return keyFromPassphrase(typed, fromBase64(check.salt), check.rounds);
+  };
+  return openBackupEnvelope(text, code, loadKey, typedKey);
 }

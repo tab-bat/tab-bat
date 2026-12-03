@@ -100,7 +100,25 @@ describe('the states, as a function of the stored status', () => {
       expect(triesAgain(code)).toBe(false);
     }
     expect(triesAgain('key-changed')).toBe(false);
+    expect(triesAgain('place-encrypted')).toBe(false);
     expect(triesAgain('offline')).toBe(true);
+  });
+
+  // Was a bug (#191): a wrong login, a missing right or a full storage location came as an
+  // error's text and was said to be tried again, which cannot help.
+  it('a wrong login or token, no right, no space left: not said to be tried again', () => {
+    expect(triesAgain('PROPFIND Tab-Bat/: 401 Unauthorized')).toBe(false);
+    expect(triesAgain('GET /v1/list: 401')).toBe(false);
+    expect(triesAgain('PUT Tab-Bat/x.json: 403 Forbidden')).toBe(false);
+    expect(triesAgain('PUT Tab-Bat/backups/x.json: 507 Insufficient Storage')).toBe(false);
+    expect(triesAgain('GET /v1/list: 503')).toBe(true);
+    expect(triesAgain('PUT x: 404 Not Found')).toBe(true);
+    const line = syncStateLine(
+      { kind: 'failed', error: 'GET /v1/list: 401', failedAt: AT_1042 },
+      AT_1042,
+      'en',
+    );
+    expect(line).not.toContain('tries again');
   });
 });
 

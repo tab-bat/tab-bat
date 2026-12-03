@@ -99,12 +99,43 @@
     await tick();
     focusIfLost(said);
   }
+
+  /**
+   * The key alone, once no storage location is left (each forgotten in its section): the
+   * question decision 0007 puts here, after the key was shown as for "Forget all".
+   */
+  async function forgetKey() {
+    const yes = await confirmAction({
+      title: t.options.forgetKeyTitle,
+      text: t.options.forgetKeyText,
+      action: t.options.forgetKeyAction,
+      danger: true,
+    });
+    if (!yes) return;
+    message = undefined;
+    busy = true;
+    try {
+      await sendForget([], true);
+      message = { text: t.options.forgetKeyDone };
+      withKey = false;
+      shownKey = undefined;
+      await load();
+    } catch (error) {
+      message = { text: t.options.forgetFailed(explainError(error)), error: true };
+    } finally {
+      busy = false;
+    }
+    // The button it was on is gone with the key: the focus goes to what was said.
+    await tick();
+    focusIfLost(said);
+  }
 </script>
 
 <p class="intro">{t.options.forgetAllIntro}</p>
 {#if known.length === 0}
   <p class="hint">{t.options.forgetAllNone}</p>
-{:else if hasKey}
+{/if}
+{#if hasKey}
   <label class="pick">
     <input
       type="checkbox"
@@ -129,14 +160,25 @@
   {/if}
 {/if}
 <div class="buttons">
-  <button
-    type="button"
-    class="btn btn-danger"
-    disabled={busy || known.length === 0}
-    onclick={() => void forgetAll()}
-  >
-    {t.options.forgetAll}
-  </button>
+  {#if known.length === 0 && hasKey}
+    <button
+      type="button"
+      class="btn btn-danger"
+      disabled={busy || !withKey}
+      onclick={() => void forgetKey()}
+    >
+      {t.options.forgetKeyOnly}
+    </button>
+  {:else}
+    <button
+      type="button"
+      class="btn btn-danger"
+      disabled={busy || known.length === 0}
+      onclick={() => void forgetAll()}
+    >
+      {t.options.forgetAll}
+    </button>
+  {/if}
 </div>
 <!-- Always there, so that screen readers hear it when it is filled. -->
 <p class="message" class:error={message?.error} role="status" tabindex="-1" bind:this={said}>

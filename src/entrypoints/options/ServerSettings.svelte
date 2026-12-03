@@ -30,7 +30,7 @@
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
   import { when } from './time';
-  import { forgetName, sendForget } from './forget-place';
+  import { forgetName, onForgotten, sendForget } from './forget-place';
 
   let {
     level = 3,
@@ -84,10 +84,18 @@
     status = value;
     now = Date.now();
   });
-  void syncSetting.getValue().then((value) => (encryption = value.encryption));
+  /**
+   * Whether the encryption and the key here have been read once: until then the key box is
+   * not decided, so it does not show for a moment on a device that has its key.
+   */
+  let localRead = $state(false);
+  void Promise.all([syncSetting.getValue(), loadSyncKey()]).then(([value, key]) => {
+    encryption = value.encryption;
+    hasKey = Boolean(key);
+    localRead = true;
+  });
   syncSetting.watch((value) => (encryption = value.encryption));
   const loadHasKey = () => void loadSyncKey().then((key) => (hasKey = Boolean(key)));
-  loadHasKey();
   // Taking settings over may bring a key; it is saved before the settings are.
   syncSetting.watch(loadHasKey);
 
@@ -150,9 +158,11 @@
           ? t.options.serverConnected
           : `${t.options.serverConnected} ${t.options.serverOlder}`;
         const asks = askedFor(keyState);
-        message = {
-          text: asks ? `${connected} ${placeKeyText(asks.state, asks.kind, false)}` : connected,
-        };
+        message = checkUnreadable
+          ? { text: `${connected} ${t.options.placeCheckUnreadable}`, error: true }
+          : {
+              text: asks ? `${connected} ${placeKeyText(asks.state, asks.kind, false)}` : connected,
+            };
         // ignore: the background syncs on its own schedule anyway.
         void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
       } catch (error) {
@@ -192,14 +202,27 @@
    * check there, and only where the server has none.
    */
   let keyState = $state<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined>();
+  /**
+   * The server has a key check this version cannot read (newer, damaged): which key it needs
+   * is not known, so no key is made here for it (#190); a new key would replace this device's
+   * key for all its storage locations and still not be one the server's files open with.
+   */
+  let checkUnreadable = $state(false);
   async function readKeyState(
     serverUrl: string,
     serverToken: string,
   ): Promise<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined> {
     try {
       const api = new TabBatServer(serverUrl, serverToken);
-      const check = parseKeyCheck(await api.get('keycheck.json'));
-      const key = await loadSyncKey();
+      const text = await api.get('keycheck.json');
+      const check = parseKeyCheck(text);
+      // There but not readable here (a newer Tab-Bat, damaged): unknown, not an empty server.
+      checkUnreadable = Boolean(text) && !check;
+      if (checkUnreadable) return undefined;
+      // Without encryption here no key counts: a server encrypted by others asks for its key.
+      // Read now: the page's copy may not be read yet when the page has just opened.
+      const here = (await syncSetting.getValue()).encryption;
+      const key = here === 'none' ? undefined : await loadSyncKey();
       const fits = key !== undefined && check !== undefined && (await keyMatches(key, check));
       // A server with only this device's files and another key is left to "Create a new key
       // for all devices …" (`rekeyTargets`): here it counts as in use with another key.
@@ -220,11 +243,12 @@
     known && (known.state === 'in-use' || known.state === 'other-key')
       ? { state: known.state, kind: known.kind }
       : undefined;
-  const asking = $derived(encryption !== 'none' ? askedFor(keyState) : undefined);
+  /** Also without encryption here: the round sends nothing to a server encrypted by others. */
+  const asking = $derived(askedFor(keyState));
   /** Read once the page knows the server is on, so that a reload asks the same. */
   let keyStateAsked = false;
   $effect(() => {
-    if (!on || keyStateAsked || !settings.server) return;
+    if (!on || !localRead || keyStateAsked || !settings.server) return;
     keyStateAsked = true;
     void readKeyState(settings.server.url, settings.server.token).then(
       (known) => (keyState ??= known),
@@ -344,6 +368,7 @@
     settings = value;
     keyState = undefined;
     keyStateAsked = false;
+    checkUnreadable = false;
     newCode = undefined;
     code = passphrase = '';
     message = { text: t.options.forgetPlaceDone(name) };
@@ -355,6 +380,26 @@
     await tick();
     focusIfLost(document.getElementById('server-message') ?? undefined);
   }
+
+  /**
+   * Forgotten anywhere on the page ("Forget all" too, #183): whether a key is here is read
+   * again once the background removed it (an empty server connected next then gets one made),
+   * and what was read or shown of a forgotten server or a removed key goes.
+   */
+  $effect(() =>
+    onForgotten((places, key) => {
+      if (places.includes('server')) {
+        keyState = undefined;
+        keyStateAsked = false;
+        checkUnreadable = false;
+      }
+      if (places.includes('server') || key) {
+        newCode = undefined;
+        code = passphrase = '';
+      }
+      loadHasKey();
+    }),
+  );
 
   /** The server's state: synced, syncing, failed or trying again (said by the storage section). */
   const serverState = $derived(syncState(status, 'server', now));
@@ -400,7 +445,7 @@
       )}
     </p>
   {/if}
-  {#if on && status.errors?.server && !(asking && status.errors.server === 'key-changed')}
+  {#if on && status.errors?.server && !(asking && ['key-changed', 'place-encrypted'].includes(status.errors.server))}
     <p class="message error">{syncStateLine(serverState, now, intlLocale())}</p>
   {/if}
   {#if on && status.places?.server?.liveRefused}
@@ -410,7 +455,7 @@
   <p class="message" class:error={message?.error} id="server-message" role="status" tabindex="-1">
     {message?.text ?? ''}
   </p>
-  {#if on && encryption !== 'none' && (!hasKey || asking)}
+  {#if on && localRead && ((encryption !== 'none' && !hasKey) || asking)}
     <h4>{t.options.serverKey}</h4>
     {#if !asking}
       <p class="hint">{t.options.serverKeyHint}</p>
@@ -444,7 +489,7 @@
       >
         {t.options.serverKeyEnter}
       </button>
-      {#if !asking}
+      {#if !asking && !checkUnreadable}
         <!-- Not for a server in use: a new key here would not open what is there. -->
         <button class="btn" type="button" onclick={() => void makeKey()}>
           {t.options.serverKeyMake}

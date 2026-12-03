@@ -206,6 +206,26 @@ describe('forgetting all of them', () => {
     expect(engine.forgetting).not.toHaveBeenCalled();
   });
 
+  // Was a bug (#191): with the last storage location forgotten on its own, the key could no
+  // longer be removed: the request without places was refused.
+  it('none left: the key alone goes, nothing else is touched', async () => {
+    await syncSetting.setValue({ ...syncSetting.fallback });
+    await serverSetting.setValue({});
+    await clearSyncFolder();
+    await syncStatusSetting.setValue({ lastBackup: 1 });
+    await forgetPlaces(forgetRequestOf({ places: [], key: true }), deps(false));
+    expect(await loadSyncKey()).toBeUndefined();
+    expect(await loadKeyCheck()).toBeUndefined();
+    expect(engine.forgetting).not.toHaveBeenCalled();
+    expect(await syncStatusSetting.getValue()).toEqual({ lastBackup: 1 });
+    expect(log).toHaveBeenCalledWith('sync-forgotten', { places: [], key: true });
+  });
+
+  it('none named and one left: the key stays', async () => {
+    await expect(forgetPlaces({ places: [], key: true }, deps())).rejects.toThrow('places-left');
+    expect(await loadSyncKey()).toBeDefined();
+  });
+
   it('a folder whose handle cannot be read counts as kept, so that it is forgotten too', async () => {
     await expect(
       forgetPlaces(
@@ -228,7 +248,8 @@ describe('the request from the settings page', () => {
     });
   });
 
-  it('none named: refused', () => {
+  it('none named: refused, unless the key alone is to go', () => {
+    expect(forgetRequestOf({ places: [], key: true })).toEqual({ places: [], key: true });
     expect(() => forgetRequestOf({ places: [] })).toThrow('no-place');
     expect(() => forgetRequestOf({ places: 'webdav' })).toThrow('no-place');
     expect(() => forgetRequestOf({})).toThrow('no-place');

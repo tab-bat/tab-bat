@@ -5,7 +5,14 @@ import { t } from '../i18n';
 import { MemoryStore } from '../lists/event-log';
 import { MAX_BACKUP_DEVICES, MAX_BACKUPS_LISTED } from '../limits';
 import { deviceId, TestTree } from '../tree/test-tree';
-import { codeFromBytes, exportRaw, generateKey, type OwnMachine } from './format';
+import {
+  codeFromBytes,
+  exportRaw,
+  generateKey,
+  keyFromPassphrase,
+  makeKeyCheck,
+  type OwnMachine,
+} from './format';
 import {
   backupFileTime,
   isBackupFileName,
@@ -207,6 +214,30 @@ describe('one backup read back', () => {
     expect('data' in (await openLocationBackup(there, request, undefined, async () => key))).toBe(
       true,
     );
+  });
+
+  // Was a bug (#191): only a generated key's code could be typed, so a backup from a storage
+  // location that uses a passphrase did not open on a device without its key.
+  it('from a storage location with a passphrase: opens with the passphrase typed', async () => {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await keyFromPassphrase('a long passphrase', salt);
+    const sealed = await location({ 'dev-a': [2] }, key);
+    await sealed.put('keycheck.json', JSON.stringify(await makeKeyCheck(key, 'passphrase', salt)));
+    const request = { place: 'webdav', device: A, file: nameAt(2) };
+    const there: OpenedLocation[] = [{ place: 'webdav', store: sealed }];
+    expect(await openLocationBackup(there, request, 'a long passphrase', noKey)).toMatchObject({
+      data: expect.anything(),
+    });
+    expect(await openLocationBackup(there, request, 'another passphrase', noKey)).toEqual({
+      needsKey: 'wrong',
+    });
+    // A storage location with a generated key: a passphrase is no key there.
+    const coded = await location({ 'dev-a': [2] }, key);
+    await coded.put('keycheck.json', JSON.stringify(await makeKeyCheck(key, 'code')));
+    const plain: OpenedLocation[] = [{ place: 'webdav', store: coded }];
+    expect(await openLocationBackup(plain, request, 'a long passphrase', noKey)).toEqual({
+      needsKey: 'wrong',
+    });
   });
 
   it('refuses what names no backup, and says when it is gone or cannot be read', async () => {

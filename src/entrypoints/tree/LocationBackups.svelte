@@ -68,14 +68,17 @@
     if (busy) return;
     busy = true;
     try {
-      const backup = await openAskingKey((code) =>
-        browser.runtime.sendMessage({
-          type: 'location-backup-open',
-          place,
-          device,
-          file,
-          ...(code ? { code } : {}),
-        }),
+      // From a storage location: its passphrase can be typed too (made with its key check).
+      const backup = await openAskingKey(
+        (code) =>
+          browser.runtime.sendMessage({
+            type: 'location-backup-open',
+            place,
+            device,
+            file,
+            ...(code ? { code } : {}),
+          }),
+        true,
       );
       // The key was asked for and not given: nothing is added, the list stays.
       if (!backup) return;

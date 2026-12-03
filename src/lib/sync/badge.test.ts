@@ -11,6 +11,7 @@ describe('sync problems as words', () => {
     expect(syncErrorText('folder-access')).toBe(t.options.syncFolderAccess);
     expect(syncErrorText('no-folder')).toBe(t.options.syncNoFolder);
     expect(syncErrorText('key-changed')).toBe(t.options.syncKeyChanged);
+    expect(syncErrorText('place-encrypted')).toBe(t.options.syncPlaceEncrypted);
     expect(syncErrorText('timeout')).toBe(t.errors.timeout);
     expect(syncErrorText(undefined)).toBeUndefined();
   });
