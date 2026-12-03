@@ -248,6 +248,24 @@ describe('sync round: places, backups and status', () => {
     expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
   });
 
+  it('a key replaced here after the round loaded its own: nothing sealed with the old one goes out', async () => {
+    const t = setup({ server: true });
+    const old = await generateKey();
+    t.setKey(old.key);
+    // While the round waited, the page took the server's key and its check (#177).
+    const taken = await generateKey();
+    const check = JSON.stringify(await makeKeyCheck(taken.key, 'code'));
+    t.setCheck(check);
+    t.stores.server.files.set('keycheck.json', check);
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', check);
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors?.server).toBe('key-changed');
+    expect(t.status().errors?.webdav).toBe('key-changed');
+    expect(t.lists.rounds[0]?.places).toEqual(['local']);
+    expect(t.backupFiles(t.stores.server)).toHaveLength(0);
+    expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
+  });
+
   it('a backup too large for a place is said; the lists still go there and the backup is due again', async () => {
     const t = setup({ server: true });
     const refuse = (store: MemoryStore) => {
@@ -415,13 +433,39 @@ describe('keyStillFits', () => {
     expect(await keyStillFits(new MemoryStore(), 'Tab-Bat', key, checks())).toBe(true);
   });
 
-  it('fits the check kept here without opening it', async () => {
+  it('fits the check kept here, opened with the key', async () => {
     const store = new MemoryStore();
-    store.files.set('keycheck.json', 'the same text');
-    const c = checks();
-    c.set('the same text');
     const { key } = await generateKey();
+    const text = JSON.stringify(await makeKeyCheck(key, 'code'));
+    store.files.set('keycheck.json', text);
+    const c = checks();
+    c.set(text);
     expect(await keyStillFits(store, '', key, c)).toBe(true);
+  });
+
+  // Was a bug (#177): the text kept here equal to the place's was taken as fitting without
+  // looking at the key, so a round that loaded its key before the key here was replaced
+  // sealed with the old key into a place whose check is the new key's.
+  it('the key here replaced while the round ran: the round’s old key does not fit the new check', async () => {
+    const store = new MemoryStore();
+    const old = await generateKey();
+    const replaced = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    store.files.set('keycheck.json', replaced);
+    const c = checks();
+    c.set(replaced);
+    expect(await keyStillFits(store, '', old.key, c)).toBe(false);
+    expect(c.kept()).toBe(replaced);
+  });
+
+  it('a round with the old key does not write its check over the one kept here since', async () => {
+    const store = new MemoryStore();
+    const old = await generateKey();
+    store.files.set('keycheck.json', JSON.stringify(await makeKeyCheck(old.key, 'code')));
+    const taken = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    const c = checks();
+    c.set(taken);
+    expect(await keyStillFits(store, '', old.key, c)).toBe(true);
+    expect(c.kept()).toBe(taken);
   });
 
   it('a check the key opens fits, and is kept here from then on', async () => {

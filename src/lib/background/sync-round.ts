@@ -32,7 +32,11 @@ export interface KeyChecks {
   save(text: string): Promise<void>;
 }
 
-/** Whether the key here still fits the key check in a target. */
+/**
+ * Whether the key the round holds still fits the key check in a target. Decided from that
+ * key, never from the text kept here alone: the key here may have been replaced since the
+ * round loaded it, and the text kept here then belongs to the new key, not to the round's.
+ */
 export async function keyStillFits(
   store: SyncStore,
   folder: string,
@@ -40,11 +44,12 @@ export async function keyStillFits(
   checks: KeyChecks,
 ): Promise<boolean> {
   const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
-  if (!text || text === (await checks.load())) return true;
+  if (!text) return true;
   const check = parseKeyCheck(text);
   const fits = check !== undefined && (await keyMatches(key, check));
-  // Set up before 0.28.1, the check was not kept here yet.
-  if (fits) await checks.save(text);
+  // Set up before 0.28.1, the check was not kept here yet. Only then: one kept here may be
+  // of a key that replaced the round's meanwhile, and is not written over.
+  if (fits && (await checks.load()) === undefined) await checks.save(text);
   return fits;
 }
 
