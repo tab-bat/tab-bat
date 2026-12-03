@@ -43,6 +43,7 @@ import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
 import { placeIdOf } from '../lists/replica';
+import { placesSetUp, withoutPlaces, type ForgetPlace } from '../sync/forget';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
@@ -121,6 +122,17 @@ export interface SyncEngine {
    * one does, before anything is read or written there; a round starts now.
    */
   failOnce(place: SyncTarget | 'server'): void;
+  /**
+   * Storage locations are being forgotten (#172), called before their settings go: a round
+   * running now no longer writes them into the status, and the live connection to a forgotten
+   * server closes. Until one of them is set up again.
+   */
+  forgetting(places: readonly ForgetPlace[]): void;
+  /**
+   * Their settings are gone: once the round running now ended, what the lists' records know
+   * of them is forgotten, before the next round starts; then a round, without them.
+   */
+  forgotten(places: readonly ForgetPlace[]): Promise<void>;
 }
 
 /** What a place made to fail says: the browser's words for no network. */
@@ -238,10 +250,18 @@ export function startSyncEngine({
    */
   let queued: { quick: boolean; done: Promise<void> } | undefined;
   let remotes: RemoteTree[] = [];
+  /**
+   * Storage locations forgotten here (#172) and not set up again since: nothing the rounds
+   * write about them reaches the status, also from a round that started before.
+   */
+  const forgotten = new Set<ForgetPlace>();
 
   /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
-    await editValue(syncStatusSetting, (current) => ({ ...current, ...change }));
+    await editValue(syncStatusSetting, (current) => ({
+      ...current,
+      ...withoutPlaces(change, forgotten),
+    }));
   }
 
   /** The round marked as running is over (or never was): the mark goes. */
@@ -309,9 +329,12 @@ export function startSyncEngine({
     },
     status: () => syncStatusSetting.getValue(),
     // The round writes places as it read them; the live state may have changed meanwhile.
+    // Only for a server in what it writes, or with the hint to show: none is added otherwise.
     setStatus: (change) =>
       status(
-        change.places && change.places.server?.liveRefused !== showLiveHint(liveFailures)
+        change.places &&
+          (change.places.server || showLiveHint(liveFailures)) &&
+          change.places.server?.liveRefused !== showLiveHint(liveFailures)
           ? {
               ...change,
               places: {
@@ -407,13 +430,18 @@ export function startSyncEngine({
     const before = showLiveHint(liveFailures);
     liveFailures = count;
     if (showLiveHint(count) === before) return;
-    void editValue(syncStatusSetting, (current) => ({
-      ...current,
-      places: {
-        ...current.places,
-        server: { ...current.places?.server, liveRefused: showLiveHint(count) },
-      },
-    }))
+    void editValue(syncStatusSetting, (current) =>
+      // A server forgotten, or gone from the status: the hint going adds nothing back.
+      forgotten.has('server') || (!current.places?.server && !showLiveHint(count))
+        ? current
+        : {
+            ...current,
+            places: {
+              ...current.places,
+              server: { ...current.places?.server, liveRefused: showLiveHint(count) },
+            },
+          },
+    )
       // ignore: the hint is not written now.
       .catch(() => undefined); // The hint is only a hint; the next change writes it again.
   }
@@ -559,13 +587,30 @@ export function startSyncEngine({
   });
   // A storage location's settings changed (address, token, key, a switch): a round at
   // once, whose result replaces the old message.
-  syncSetting.watch(() => {
+  syncSetting.watch((settings) => {
+    // A storage location connected again is no longer forgotten.
+    for (const place of placesSetUp(settings, {})) forgotten.delete(place);
     void now();
   });
-  serverSetting.watch(() => {
+  serverSetting.watch((config) => {
+    if (config.server) forgotten.delete('server');
     void now();
   });
   void now();
+
+  /** Runs `work` between rounds: after the one running, before the next one starts. */
+  async function betweenRounds(work: () => Promise<void>): Promise<void> {
+    while (running !== undefined) await running;
+    // As a round: one asked for meanwhile waits for it (`now`), and it never fails that one.
+    running = work()
+      .catch((error: unknown) => {
+        // ignore: logged; what was not forgotten only makes a storage location connected again
+        // read from where this device was there before.
+        log('sync-forget-error', { message: errorForLog(error) });
+      })
+      .finally(() => (running = undefined));
+    await running;
+  }
 
   return {
     alarm: (name) => {
@@ -587,6 +632,15 @@ export function startSyncEngine({
     },
     failOnce: (place) => {
       failing.add(place);
+      void now();
+    },
+    forgetting: (places) => {
+      for (const place of places) forgotten.add(place);
+      // The next round would close it too; one running now would not.
+      if (places.includes('server')) closeSocket();
+    },
+    forgotten: async (places) => {
+      await betweenRounds(() => lists.forgetPlaces(places.map(placeIdOf)));
       void now();
     },
   };

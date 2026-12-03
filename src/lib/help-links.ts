@@ -39,6 +39,7 @@ export const HELP_FOR_SECTION: Record<string, HelpPart> = {
   private: 'private',
   'backups-local': 'safety',
   sync: 'lists',
+  'forget-places': 'lists',
   'this-device': 'lists',
   'other-devices': 'lists',
   labs: 'labs',

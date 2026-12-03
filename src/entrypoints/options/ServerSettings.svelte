@@ -27,6 +27,7 @@
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
   import { when } from './time';
+  import { forgetName, sendForget } from './forget-place';
 
   let {
     level = 3,
@@ -308,6 +309,42 @@
     if (asking) input.focus();
   }
 
+  /**
+   * "Forget this storage location …" (#172): after the question, the background forgets the
+   * server here (address, token, status, access); the section shows it as never set up.
+   * Nothing on the server changes.
+   */
+  async function forget() {
+    const name = forgetName('server', { serverUrl: settings.server?.url });
+    const yes = await confirmAction({
+      title: t.options.forgetPlaceTitle(name),
+      text: t.options.forgetPlaceText,
+      action: t.options.forgetPlaceAction,
+      danger: true,
+    });
+    if (!yes) return;
+    message = undefined;
+    busy = true;
+    try {
+      await sendForget(['server']);
+    } catch (error) {
+      message = { text: t.options.forgetFailed(explainError(error)), error: true };
+      return;
+    } finally {
+      busy = false;
+    }
+    // The fields as stored now, also what was typed and not saved.
+    const value = await serverSetting.getValue();
+    url = value.server?.url ?? '';
+    token = value.server?.token ?? '';
+    settings = value;
+    keyState = undefined;
+    keyStateAsked = false;
+    newCode = undefined;
+    code = passphrase = '';
+    message = { text: t.options.forgetPlaceDone(name) };
+  }
+
   /** The server's state: synced, syncing, failed or trying again (said by the storage section). */
   const serverState = $derived(syncState(status, 'server', now));
   const headStatus = $derived(
@@ -416,6 +453,13 @@
       </button>
     </div>
   {/if}
+  {#if settings.server}
+    <div class="buttons">
+      <button class="btn btn-danger" type="button" disabled={busy} onclick={() => void forget()}>
+        {t.options.forgetPlace}
+      </button>
+    </div>
+  {/if}
 </Section>
 
 <style>
@@ -463,6 +507,17 @@
     color: inherit;
     font: inherit;
     cursor: pointer;
+  }
+
+  /* The red of a button that destroys, over the plain look above. */
+  button.btn-danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--on-accent);
+  }
+
+  button.btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 85%, var(--text));
   }
 
   .message.error {

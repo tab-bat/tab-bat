@@ -111,7 +111,9 @@ const rounds = () => syncRound.mock.calls.map(([, , quick]) => (quick ? 'quick' 
 const lastDeps = () => syncRound.mock.calls.at(-1)![0];
 
 let rooms = ROOMS;
-const lists = { ids: () => rooms } as unknown as ListSync;
+/** What the lists' records forget of forgotten storage locations (#172). */
+const forgetPlaces = vi.fn<(places: readonly string[]) => Promise<void>>();
+const lists = { ids: () => rooms, forgetPlaces } as unknown as ListSync;
 const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
 const onNotice = vi.fn<(text: string) => void>();
 const onRemotes = vi.fn<(remotes: RemoteTree[]) => void>();
@@ -147,6 +149,8 @@ beforeEach(() => {
   folder.fails = false;
   alarms = [];
   log.mockReset();
+  forgetPlaces.mockReset();
+  forgetPlaces.mockResolvedValue();
   onNotice.mockReset();
   onRemotes.mockReset();
   vi.spyOn(fakeBrowser.alarms, 'create').mockImplementation(((name: string, info: unknown) => {
@@ -857,5 +861,142 @@ describe('the storage locations, opened to read their daily backups', () => {
       { place: 'local', error: 'broken' },
       { place: 'webdav', name: 'dav.example.com' },
     ]);
+  });
+});
+
+describe('a storage location forgotten (#172)', () => {
+  const WEBDAV: Partial<SyncSettings> = {
+    connected: ['webdav'],
+    target: 'webdav',
+    url: 'https://dav.example/',
+    webdav: true,
+  };
+  /** A round that holds until `finish`, then writes what a round writes about its places. */
+  function holdingRound() {
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      (deps) =>
+        new Promise<RoundResult>((resolve) => {
+          finish = () =>
+            void deps
+              .setStatus({
+                error: 'HTTP 503',
+                errors: { webdav: 'HTTP 503' },
+                failedAt: NOW,
+                places: { webdav: { lastSync: NOW }, server: { lastSync: NOW } },
+              })
+              .then(() => resolve('done'));
+        }),
+    );
+    return () => finish();
+  }
+
+  it('a round running while it is forgotten does not write it back into the status', async () => {
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    const finish = holdingRound();
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav']);
+    // What the background writes then: the settings and the status without it.
+    await syncSetting.setValue({ ...syncSetting.fallback });
+    await syncStatusSetting.setValue({});
+    finish();
+    await settle();
+    const status = await syncStatusSetting.getValue();
+    expect(Object.keys(status.places ?? {})).toEqual(['server']);
+    expect(status.errors).toEqual({});
+    expect(status.error).toBeUndefined();
+    expect(status.failedAt).toBeUndefined();
+    // And the rounds after it.
+    syncRound.mockImplementationOnce(async (deps) => {
+      await deps.setStatus({ places: { webdav: { lastSync: NOW + 1 } } });
+      return 'done';
+    });
+    await engine.now();
+    expect((await syncStatusSetting.getValue()).places?.webdav).toBeUndefined();
+  });
+
+  it('connected again, the rounds write it as before', async () => {
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav', 'local']);
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    await settle();
+    syncRound.mockImplementationOnce(async (deps) => {
+      await deps.setStatus({ places: { webdav: { lastSync: NOW }, local: { lastSync: NOW } } });
+      return 'done';
+    });
+    await engine.now();
+    // WebDAV is set up again; the folder is not.
+    expect((await syncStatusSetting.getValue()).places).toEqual({ webdav: { lastSync: NOW } });
+  });
+
+  it('the records forget it once the round running ended, before the next starts; then a round', async () => {
+    const order: string[] = [];
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () =>
+        new Promise<RoundResult>((resolve) => {
+          finish = () => {
+            order.push('round ended');
+            resolve('done');
+          };
+        }),
+    );
+    syncRound.mockImplementation(() => {
+      order.push('round');
+      return Promise.resolve('done');
+    });
+    forgetPlaces.mockImplementation(() => {
+      order.push('records');
+      return Promise.resolve();
+    });
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav']);
+    const done = engine.forgotten(['webdav']);
+    // A round asked for meanwhile (the settings changed) waits for the records too.
+    const asked = engine.now();
+    await settle();
+    expect(forgetPlaces).not.toHaveBeenCalled();
+    finish();
+    await done;
+    await asked;
+    await settle();
+    expect(forgetPlaces).toHaveBeenCalledWith(['webdav']);
+    expect(order.slice(0, 2)).toEqual(['round ended', 'records']);
+    expect(order).toContain('round');
+  });
+
+  it('records that cannot forget it: logged, and the rounds go on', async () => {
+    forgetPlaces.mockRejectedValue(new Error('broken'));
+    const engine = start();
+    await settle();
+    await engine.forgotten(['server']);
+    expect(log).toHaveBeenCalledWith('sync-forget-error', { message: 'Error' });
+    await settle();
+    syncRound.mockClear();
+    await engine.now();
+    expect(syncRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('a forgotten server: the live connection closes, and its hint is not written back', async () => {
+    await withServer();
+    const engine = start();
+    await settle();
+    // Refused again and again: the hint is in the status.
+    for (let i = 0; i < 3; i++) {
+      FakeSocket.all.at(-1)!.drop();
+      await settle(120_000);
+    }
+    expect((await syncStatusSetting.getValue()).places?.server?.liveRefused).toBe(true);
+    const socket = FakeSocket.all.at(-1)!;
+    engine.forgetting(['server']);
+    expect(socket.readyState).toBe(FakeSocket.CLOSED);
+    await serverSetting.setValue({});
+    await syncStatusSetting.setValue({});
+    await settle(120_000);
+    expect(FakeSocket.all.at(-1)).toBe(socket);
+    expect(await syncStatusSetting.getValue()).toEqual({});
   });
 });

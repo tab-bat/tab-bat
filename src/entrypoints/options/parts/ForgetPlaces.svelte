@@ -1,0 +1,183 @@
+<script lang="ts">
+  import { explainError } from '@/lib/errors';
+  import { t } from '@/lib/i18n';
+  import { serverSetting, syncSetting, type ServerConfig, type SyncSettings } from '@/lib/settings';
+  import { codeFromBytes, exportRaw } from '@/lib/sync/format';
+  import { knownPlaces } from '@/lib/sync/forget';
+  import { loadSyncFolder, loadSyncKey } from '@/lib/sync/keystore';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { forgetName, sendForget } from '../forget-place';
+
+  /**
+   * "Forget all storage locations …" (#172), at the end of Data and devices: each one as its
+   * own "Forget this storage location …" does. The key stays unless the box is ticked, which
+   * first shows the key (or says where it is), with a warning.
+   */
+  let sync = $state.raw<SyncSettings>(syncSetting.fallback);
+  let server = $state.raw<ServerConfig>({});
+  let folderName = $state<string | undefined>();
+  let hasKey = $state(false);
+
+  /** The storage settings, the folder and the key, read again when the settings change. */
+  function load() {
+    void syncSetting.getValue().then((value) => (sync = value));
+    void serverSetting.getValue().then((value) => (server = value));
+    // ignore: not readable: no folder counted, its storage location then shows by its setting.
+    void loadSyncFolder()
+      .then((handle) => (folderName = handle?.name))
+      .catch(() => undefined);
+    // ignore: not readable: no key counted, the box to remove it is not offered.
+    void loadSyncKey()
+      .then((key) => (hasKey = key !== undefined))
+      .catch(() => undefined);
+  }
+  load();
+  syncSetting.watch(load);
+  serverSetting.watch(load);
+
+  const known = $derived(knownPlaces(sync, server, folderName !== undefined));
+
+  let withKey = $state(false);
+  /** The key as shown before it may go; undefined when it cannot be shown here. */
+  let shownKey = $state<string | undefined>();
+  let busy = $state(false);
+  let message = $state<{ text: string; error?: boolean } | undefined>();
+
+  /** Ticking the box shows the key first, or says where to find it. */
+  async function tickKey(on: boolean) {
+    withKey = on;
+    shownKey = undefined;
+    if (!on || sync.encryption !== 'key') return;
+    try {
+      const key = await loadSyncKey();
+      const raw = key ? await exportRaw(key) : undefined;
+      if (raw) shownKey = codeFromBytes(raw);
+    } catch {
+      // ignore: not readable: the box says where the key is found instead.
+    }
+  }
+
+  async function forgetAll() {
+    const places = known;
+    const names = places
+      .map((place) =>
+        forgetName(place, {
+          webdavUrl: sync.url,
+          ...(server.server ? { serverUrl: server.server.url } : {}),
+          folderName,
+        }),
+      )
+      .join(', ');
+    const key = withKey && hasKey;
+    const yes = await confirmAction({
+      title: t.options.forgetAllTitle,
+      text: t.options.forgetAllText(names, key),
+      action: t.options.forgetAllAction,
+      danger: true,
+    });
+    if (!yes) return;
+    message = undefined;
+    busy = true;
+    try {
+      await sendForget([...places], key);
+      message = { text: t.options.forgetAllDone(key) };
+      withKey = false;
+      shownKey = undefined;
+      load();
+    } catch (error) {
+      message = { text: t.options.forgetFailed(explainError(error)), error: true };
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<p class="intro">{t.options.forgetAllIntro}</p>
+{#if known.length === 0}
+  <p class="hint">{t.options.forgetAllNone}</p>
+{:else if hasKey}
+  <label class="pick">
+    <input
+      type="checkbox"
+      checked={withKey}
+      onchange={(event) => void tickKey(event.currentTarget.checked)}
+    />
+    {t.options.forgetAllKey}
+  </label>
+  {#if withKey}
+    <div class="key">
+      {#if shownKey}
+        <p>{t.options.forgetAllKeyShown}</p>
+        <code>{shownKey}</code>
+        <button
+          class="btn"
+          type="button"
+          onclick={() => void navigator.clipboard.writeText(shownKey!)}
+        >
+          {t.options.syncCopy}
+        </button>
+      {:else if sync.encryption === 'passphrase'}
+        <p>{t.options.forgetAllKeyPassphrase}</p>
+      {:else}
+        <p>{t.options.forgetAllKeyNotShown} {t.options.keyWhere}</p>
+      {/if}
+      <p class="warning">{t.options.forgetAllKeyWarning}</p>
+    </div>
+  {/if}
+{/if}
+<div class="buttons">
+  <button
+    type="button"
+    class="btn btn-danger"
+    disabled={busy || known.length === 0}
+    onclick={() => void forgetAll()}
+  >
+    {t.options.forgetAll}
+  </button>
+</div>
+{#if message}
+  <p class="message" class:error={message.error} role="status">{message.text}</p>
+{/if}
+
+<style>
+  .intro {
+    margin: 0 0 0.6rem;
+  }
+
+  .pick {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+  }
+
+  .key {
+    margin: 0.5rem 0;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--danger);
+    border-radius: 6px;
+  }
+
+  .key p {
+    margin: 0 0 0.4rem;
+  }
+
+  .key code {
+    display: block;
+    margin: 0.4rem 0;
+    font-size: 1.05em;
+    word-break: break-all;
+    user-select: all;
+  }
+
+  .warning,
+  .error {
+    color: var(--danger);
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+</style>

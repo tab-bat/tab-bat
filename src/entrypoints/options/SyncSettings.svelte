@@ -67,6 +67,8 @@
   import Section from './Section.svelte';
   import { ago, when } from './time';
   import ServerSettings from './ServerSettings.svelte';
+  import { forgetName, sendForget } from './forget-place';
+  import { knownPlaces } from '@/lib/sync/forget';
 
   import DefaultChoice from './marks/DefaultChoice.svelte';
   import {
@@ -95,7 +97,7 @@
    */
   let settings = $state<SyncSettings>(syncSetting.fallback);
   /** The settings as last read from the storage: what the fields showed before editing. */
-  let stored: SyncSettings = syncSetting.fallback;
+  let stored = $state.raw<SyncSettings>(syncSetting.fallback);
   let status = $state<SyncStatus>({});
   void syncSetting.getValue().then((value) => {
     settings = followStored($state.snapshot(settings), stored, value);
@@ -646,6 +648,50 @@
     if (handle && (await requestFolderAccess(handle).catch(() => false))) syncNow();
   }
 
+  /** Storage locations this device knows something of: each can be forgotten (#172). */
+  const known = $derived(knownPlaces(stored, { server }, folderName !== undefined));
+
+  /**
+   * "Forget this storage location …": after the question, the background forgets it (its
+   * settings, status, folder and access); the section shows it as never set up, the fields
+   * included. Nothing in the storage location changes.
+   */
+  async function forgetPlace(target: SyncTarget) {
+    const name = forgetName(target, { webdavUrl: stored.url, folderName });
+    const yes = await confirmAction({
+      title: t.options.forgetPlaceTitle(name),
+      text: t.options.forgetPlaceText,
+      action: t.options.forgetPlaceAction,
+      danger: true,
+    });
+    if (!yes) return;
+    messagePlace = target;
+    message = undefined;
+    busy = true;
+    try {
+      await sendForget([target]);
+    } catch (error) {
+      message = { text: t.options.forgetFailed(explainError(error)), error: true };
+      return;
+    } finally {
+      busy = false;
+    }
+    // Asking or joining there ends; nothing more goes to it from this page.
+    if (joinable?.target === target) {
+      clearInterval(joinTimer);
+      joining = undefined;
+      joinable = undefined;
+    }
+    newCode = undefined;
+    if (target === 'local') folderName = undefined;
+    // The fields as stored now, also what was typed and not saved.
+    const value = await syncSetting.getValue();
+    settings = value;
+    stored = value;
+    loadKeyState();
+    message = { text: t.options.forgetPlaceDone(name) };
+  }
+
   /** Each place has a switch of its own; what was entered stays. */
   // Off until switched on or connected: no switch for sync as a whole any more.
   const webdavOn = $derived(settings.webdav ?? connectedTargets(settings).includes('webdav'));
@@ -876,6 +922,18 @@
     {#if webdavOn && status.errors?.webdav}
       <p class="message error">{lineOf('webdav')}</p>
     {/if}
+    {#if known.includes('webdav')}
+      <div class="buttons">
+        <button
+          class="btn btn-danger"
+          type="button"
+          disabled={busy}
+          onclick={() => void forgetPlace('webdav')}
+        >
+          {t.options.forgetPlace}
+        </button>
+      </div>
+    {/if}
   </Section>
 
   <Section
@@ -919,6 +977,18 @@
       {/if}
       {#if localOn && status.errors?.local}
         <p class="message error">{lineOf('local')}</p>
+      {/if}
+      {#if known.includes('local')}
+        <div class="buttons">
+          <button
+            class="btn btn-danger"
+            type="button"
+            disabled={busy}
+            onclick={() => void forgetPlace('local')}
+          >
+            {t.options.forgetPlace}
+          </button>
+        </div>
       {/if}
     {/if}
   </Section>

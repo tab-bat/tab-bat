@@ -32,6 +32,9 @@ const QUOTES: [string, () => string, () => string][] = [
   ['a new key', () => t.options.syncNewCode, () => t.options.syncShowKey],
   ['the storage help', () => t.help.storageText, () => t.options.syncShowKey],
   ['an old key', () => t.options.syncKeyNotShown, () => t.options.syncKeyOther],
+  ['forgetting all', () => t.options.forgetAllIntro, () => t.options.forgetPlace],
+  ['the storage help', () => t.help.storageText, () => t.options.forgetPlace],
+  ['the storage help', () => t.help.storageText, () => t.options.forgetAll],
 ];
 
 /** The opening and closing quotes of each language. */
