@@ -5,6 +5,7 @@ import { browserFeatures } from '@/lib/platform';
 import { edgeTarget, flattenMoves } from '@/lib/tree/arrange';
 import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { withChanges } from './node-map';
 import { browser, type Browser } from 'wxt/browser';
 import { downloadJson } from '@/lib/download';
 import { diagnosticsFileName } from '@/lib/diagnostics';
@@ -158,7 +159,15 @@ export type LeaveVerb = 'paste' | 'undo' | 'redo';
  * state: selection, keyboard focus, search, drag and drop.
  */
 export class TreeClient {
-  readonly nodes = new SvelteMap<NodeId, TreeNode>();
+  #nodes: SvelteMap<NodeId, TreeNode> = $state.raw(new SvelteMap());
+  /**
+   * The tree as the view has it. A patch that changes many entries replaces the map instead
+   * of changing it entry by entry (see `withChanges`): read it from here each time, do not
+   * keep it.
+   */
+  get nodes(): SvelteMap<NodeId, TreeNode> {
+    return this.#nodes;
+  }
   /**
    * What each row reads of the selection, the focus and their like, instead of the values
    * below themselves: a change is told to the rows it concerns, not to every row.
@@ -1471,19 +1480,17 @@ export class TreeClient {
   private receive(message: ToViewMessage): void {
     switch (message.type) {
       case 'snapshot': {
-        // Replace the tree in place, so that a reconnect does not empty the view; only what
-        // differs, so that thousands of unchanged rows are not drawn again.
+        // Take in only what differs, so that a reconnect does not empty the view and
+        // thousands of unchanged rows are not drawn again (unchanged entries stay the same).
         const { changed, gone } = snapshotChanges(this.nodes, message.nodes);
-        for (const id of gone) this.forget(id);
-        for (const node of changed) this.nodes.set(node.id, node);
+        this.take(changed, gone);
         this.loaded = true;
         this.revealWaitingActive();
         this.showPanelStart();
         break;
       }
       case 'patch':
-        for (const node of message.upserts) this.nodes.set(node.id, node);
-        for (const id of message.deletes) this.forget(id);
+        this.take(message.upserts, message.deletes);
         this.revealWaitingActive();
         break;
       case 'notice':
@@ -1568,10 +1575,13 @@ export class TreeClient {
     }
   }
 
-  /** Drops a deleted node, also from the selection. */
-  private forget(id: NodeId): void {
-    this.nodes.delete(id);
-    this.picked.forget(id);
+  /**
+   * Takes in new and changed nodes and drops deleted ones, also from the selection; many
+   * at once in one step (see `withChanges`).
+   */
+  private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
+    this.#nodes = withChanges(this.#nodes, upserts, deletes);
+    for (const id of deletes) this.picked.forget(id);
   }
 }
 

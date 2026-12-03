@@ -28,6 +28,9 @@ let view;
 before(async () => {
   pages = await pageServer();
   s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
+  // The interface in English: the last test reads the labels of the menus.
+  await s.setStorage({ language: 'en' });
+  await s.closeViews();
 });
 after(async () => {
   await s?.close();
@@ -247,4 +250,156 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     }
     await view.click('.clear-search');
   });
+});
+
+// Changes of many entries at once, with the developer menu's biggest test list (1,000
+// windows, 20,000 tabs) next to the tree above. The view took in each changed entry on its
+// own, and Svelte walked everything that read the tree for each one: about 1 ms per entry,
+// so that collapse all, expand all, "Move all windows to ›" and its undo each held up the
+// view in one task of 0.8 to 1.6 s. A patch with many changes now replaces the view's map
+// in one step.
+test('many entries changed at once in the view', { timeout: 600000 }, async () => {
+  const testList = await s.ask({ type: 'dev-big-tree', size: 'huge' });
+  assert.equal(typeof testList, 'string');
+  const { lists } = await s.storage('lists');
+  const other = lists.find((list) => list.id !== testList);
+  /** The saved windows of the test list, as stored. */
+  const inTestList = async () =>
+    (await s.nodes()).filter((n) => n.type === 'window' && n.listId === testList).length;
+  const BIG = 1000;
+  assert.ok(
+    await waitFor(async () => (await inTestList()) === BIG, { timeout: 60000, every: 500 }),
+    'the test list is filled',
+  );
+
+  await view?.close();
+  view = await s.browser.newPage();
+  view.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+  await view.setViewport({ width: 700, height: 900 });
+  await view.evaluateOnNewDocument(() => {
+    window.__long = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.__long.push(Math.round(entry.duration));
+    }).observe({ type: 'longtask' });
+  });
+  await view.goto(`${s.base}/tree.html`);
+  await view.waitForSelector('.list-head', { timeout: 120000 });
+  // A fixed wait: what the first rendering leaves to do is not counted.
+  await sleep(2000);
+  await longTasks();
+
+  const said = [];
+  /**
+   * Does something, waits until it is done, and writes down the time and the long tasks of
+   * the view meanwhile; returns their time in all.
+   */
+  const step = async (name, act, done) => {
+    const start = Date.now();
+    await act();
+    assert.ok(await waitFor(done, { timeout: 60000, every: 250 }), `${name}: done`);
+    // The drawing after the change is counted too: the next frame comes after it.
+    await view.evaluate(() => new Promise((ready) => requestAnimationFrame(() => ready())));
+    const took = Date.now() - start;
+    // A fixed wait: a long task still running ends and is counted.
+    await sleep(500);
+    const long = await longTasks();
+    said.push(`${name}: ${took} ms (long tasks: ${long.join(', ') || 'none'})`);
+    return long.reduce((sum, ms) => sum + ms, 0);
+  };
+  /** How many window rows in the page are expanded. */
+  const expanded = () =>
+    view.evaluate(
+      () => document.querySelectorAll('.tree .row[data-id] [aria-expanded="true"]').length,
+    );
+  const collapseMenu = async (label) => {
+    await view.click('.collapse > button');
+    const item = await view.waitForFunction(
+      (text) =>
+        [...document.querySelectorAll('.collapse-items button')].find(
+          (button) => button.textContent.trim() === text,
+        ),
+      {},
+      label,
+    );
+    await item.click();
+  };
+  const moveAll = async (from, to) => {
+    const head = await view.waitForFunction(
+      (name) =>
+        [...document.querySelectorAll('.list-head')].find(
+          (li) => li.querySelector('.list-name')?.textContent.trim() === name,
+        ),
+      { timeout: 30000 },
+      from,
+    );
+    await head.click({ button: 'right' });
+    const pick = (label) =>
+      view.waitForFunction(
+        (text) =>
+          [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+            (button) => button.querySelector('.label')?.textContent.trim() === text,
+          ),
+        { timeout: 10000 },
+        label,
+      );
+    await (await pick('Move all windows to ›')).click();
+    await (await pick(to)).click();
+  };
+
+  const otherName = other.name || 'My list';
+  const totals = [];
+  totals.push(
+    await step(
+      'collapse all windows',
+      () => collapseMenu('Collapse all windows'),
+      async () => (await expanded()) === 0,
+    ),
+  );
+  totals.push(
+    await step(
+      'expand all windows',
+      () => collapseMenu('Expand all windows'),
+      async () => (await expanded()) > 0,
+    ),
+  );
+  // The other list (the tree of the test above) collapsed behind its head, so that the
+  // head of the test list comes into the page; not counted.
+  await view.evaluate(() => window.scrollTo(0, 0));
+  const toggle = await view.waitForFunction(
+    (name) =>
+      [...document.querySelectorAll('.list-head')]
+        .find((li) => li.querySelector('.list-name')?.textContent.trim() === name)
+        ?.querySelector('.list-toggle'),
+    { timeout: 30000 },
+    otherName,
+  );
+  await toggle.click();
+  // A fixed wait: what collapsing the list leaves to do is not counted.
+  await sleep(1000);
+  await longTasks();
+  totals.push(
+    await step(
+      'move all windows to another list',
+      () => moveAll('Test: many tabs', otherName),
+      async () => (await inTestList()) === 0,
+    ),
+  );
+  totals.push(
+    await step(
+      'undo the move',
+      async () => {
+        await view.keyboard.down('Control');
+        await view.keyboard.press('z');
+        await view.keyboard.up('Control');
+      },
+      async () => (await inTestList()) === BIG,
+    ),
+  );
+  const all = said.join('; ');
+  console.log(all);
+  // As above: on the shared CI machines the times are only written down. Before the fix
+  // each step was one long task of 0.8 to 1.6 s here; after it none, or one of 50 to 100
+  // ms. The bound leaves room for a busy machine, not for that.
+  if (!process.env.CI) for (const total of totals) assert.ok(total <= 400, all);
+  assert.deepEqual(s.errors, []);
 });

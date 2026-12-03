@@ -6,11 +6,12 @@ import { TreeClient } from '@/entrypoints/tree/tree-client.svelte';
 
 /**
  * A tree view's client connected to a fake background, which has sent it `nodes` as its
- * snapshot. `sent` holds what the view sent afterwards.
+ * snapshot. `sent` holds what the view sent afterwards; `receive` sends it more.
  */
 export function connectedView(nodes: ReadonlyMap<NodeId, TreeNode>): {
   client: TreeClient;
   sent: FromViewMessage[];
+  receive: (message: ToViewMessage) => void;
 } {
   const listeners: ((message: ToViewMessage) => void)[] = [];
   const sent: FromViewMessage[] = [];
@@ -24,7 +25,10 @@ export function connectedView(nodes: ReadonlyMap<NodeId, TreeNode>): {
   vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
   const client = new TreeClient();
   client.connect();
-  for (const listener of listeners) listener({ type: 'snapshot', nodes: [...nodes.values()] });
+  const receive = (message: ToViewMessage) => {
+    for (const listener of listeners) listener(message);
+  };
+  receive({ type: 'snapshot', nodes: [...nodes.values()] });
   sent.length = 0;
-  return { client, sent };
+  return { client, sent, receive };
 }
