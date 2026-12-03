@@ -30,6 +30,11 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'Tab groups as favorites',
+          text: 'A tab group can be a favorite now, like a window or a tab: it shows in the quick list, and its window stays in the list when you close it, like a named window.',
+          help: 'controls',
+        },
+        {
           title: 'Close the other tabs and keep them',
           text: 'In the context menu of a tab: every other open tab of the window closes and stays saved in its place. One undo opens them all again.',
           help: 'controls',
@@ -117,6 +122,11 @@ export default defineMessages({
         {
           title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',
           text: 'Rechtsklick auf einen Link in einer Seite: „Tab-Bat: Link hinzufügen zu ›“ bringt ihn in ein Fenster oder eine Tabgruppe, im Hintergrund geöffnet, wo das Fenster offen ist, sonst für später gespeichert.',
+          help: 'controls',
+        },
+        {
+          title: 'Tabgruppen als Favoriten',
+          text: 'Auch eine Tabgruppe kann jetzt ein Favorit sein, wie ein Fenster oder ein Tab: Sie erscheint in der Schnellwahl, und ihr Fenster bleibt beim Schließen in der Liste wie ein benanntes Fenster.',
           help: 'controls',
         },
         {

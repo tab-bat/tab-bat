@@ -53,7 +53,6 @@ Users wanted their tree on several devices and a copy outside the browser, witho
 - A join with an older Tab-Bat is refused (`join-older`): a device with the key refuses an older request at "Check" (and at approving), before anything goes out for it; a new device that gets an older answer stops waiting and says so. The message: the other device runs a Tab-Bat older than 0.48.12; update it there, then start again.
 - Not affected: the import from Tabs Outliner and from bookmark files, and the local database's schema upgrades.
 - From 1.0.0 on, a format change needs a reader for the format before it, as other installations exist then.
-- Until 1.0.0: a backup made before 0.48.12 can only be opened in Tab-Bat 0.48.12 to 0.48.x, to make a new backup there.
 
 ## Rejected alternatives
 

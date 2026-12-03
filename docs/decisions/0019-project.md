@@ -14,7 +14,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Planned work and bugs are GitHub issues, versions are milestones; commit messages refer to issues ([0001](0001-foundations.md)).
 - The checklist for changes is part of the pull request template.
 
-### Issues (2026-12-02, #143)
+### Issues (2026-12-02)
 
 - A new feature request gets the label `idea` from its template: not looked at yet. A bug gets `bug`.
 - Looking at it replaces `idea` with the area labels (`enhancement`, `features`, `ux` …) and who is next: `needs-maintainer` (waiting for the maintainer), `needs-author` (waiting for whoever opened it: an answer, details or a test) or `ready` (can be worked on).
