@@ -2,7 +2,8 @@
   /**
    * The toolbar button "Show the active tab in the tree". A plain click shows the active tab
    * once; Shift+click, Shift+Enter and Shift+Space switch "Follow the active tab" on or off,
-   * like the entry in the ⋯ menu. Pressed (and blue) while the tree follows.
+   * like the entry in the ⋯ menu. A plain button, not a toggle: its plain activation does not
+   * switch anything. Its name says while the tree follows, and a switch is said in a status.
    */
   import { t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
@@ -10,8 +11,13 @@
 
   let { client }: { client: TreeClient } = $props();
 
+  /** What the last switch here did, for screen readers; empty until one. */
+  let said = $state('');
+
   function toggleFollow(): void {
-    client.setFollowActive(!client.followActive);
+    const on = !client.followActive;
+    client.setFollowActive(on);
+    said = on ? t.tree.followTitle : t.tree.followOff;
   }
 
   function onclick(event: MouseEvent): void {
@@ -43,12 +49,15 @@
   }
 </script>
 
+<!-- Before the button, so that the toolbar's ".tool + .tool" spacing stays as it is. -->
+<span class="sr-only" role="status">{said}</span>
 <button
   type="button"
   class="tool"
+  class:following={client.followActive}
   title={t.tree.showActiveTitle}
-  aria-label={t.tree.showActive}
-  aria-pressed={client.followActive}
+  aria-label={client.followActive ? t.tree.showActiveFollowing : t.tree.showActive}
+  aria-keyshortcuts="Shift+Enter Shift+Space"
   {onclick}
   {onkeydown}
   {onkeyup}
@@ -56,3 +65,13 @@
 >
   <Icon name="locate" />
 </button>
+
+<style>
+  /* Following: the accent color, and a bar under the icon so that color is not the only sign
+     (more specific than the toolbar's own look for its buttons). */
+  :global(.search) .tool.following {
+    border-color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
+    color: var(--accent);
+  }
+</style>

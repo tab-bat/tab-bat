@@ -100,7 +100,7 @@ export default defineMessages({
     ] as HelpPart[],
     addLinkItem: [
       b('Add link to'),
-      ': right-click a link in a page, then “Tab-Bat: Add link to ›” and a target: a window or tab group used last, a favorite, a window set to “Open tabs one by one only”, an open window, or “Find a target …” to search them all. A window open here gets the link opened in the background (unless it opens tabs one by one only); any other target gets it as a saved tab at its end. A link from a private window goes into a normal list only after Tab-Bat asks. Settings → New and moved tabs can turn it off.',
+      ': right-click a link in a page, then “Tab-Bat: Add link to ›” and a target: a window or tab group used last, a favorite, a window set to “Open tabs one by one only”, an open window, or “Find a target …” to search them all. A window open here gets the link opened in the background (unless it opens tabs one by one only); any other target gets it as a saved tab at its end. A link from a private window goes into a normal list only after Tab-Bat asks. In Firefox the link opens in the container that most of the target’s tabs are in. Settings → New and moved tabs can turn it off.',
     ] as HelpPart[],
     lastOpenItem: [
       b('Open the tabs open last'),
@@ -381,7 +381,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('A'),
-      ' wählt das ganze Fenster aus; noch einmal gedrückt seine Liste, alle Listen, die nicht privat sind, dann auch die privaten Listen, dann auch die privaten Fenster, dann alles mit dem Archiv (auf dem Kopf einer Liste: zuerst diese Liste). Was privat ist, kommt zuletzt, damit ein Verschieben oder Entf gleich danach es nicht unversehens mitnimmt; Verschieben oder Kopieren hinaus fragt weiterhin vorher. Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
+      ' wählt das ganze Fenster aus; noch einmal gedrückt seine Liste, alle Listen, die nicht privat sind, dann auch die privaten Listen, dann auch die privaten Fenster, dann alles mit dem Archiv (auf dem Kopf einer Liste: zuerst diese Liste). Was privat ist, kommt zuletzt, damit ein Verschieben oder Entf gleich danach es nicht unversehens mitnimmt; vor dem Verschieben oder Kopieren aus einer privaten Liste hinaus fragt Tab-Bat weiterhin. Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
     ],
     rightClickItem: [b('Rechtsklick'), ': Kontextmenü mit allen Aktionen.'],
     dragItem: [
@@ -390,7 +390,7 @@ export default defineMessages({
     ],
     closeText: ' schließt im Browser, der Eintrag bleibt gespeichert.',
     closeOthersText:
-      '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tab-Gruppen; die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert: Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
+      '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tabgruppen; die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert: Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
     delete: 'Löschen',
     deleteText: [
       ' löscht aus der Liste, offene Einträge werden dabei auch im Browser geschlossen. Unter-Tabs rücken hoch, mit ',
@@ -431,7 +431,7 @@ export default defineMessages({
     ],
     addLinkItem: [
       b('Link hinzufügen zu'),
-      ': Rechtsklick auf einen Link in einer Seite, dann „Tab-Bat: Link hinzufügen zu ›“ und ein Ziel: ein zuletzt benutztes Fenster oder eine Tabgruppe, ein Favorit, ein Fenster mit „Nur einzeln öffnen“, ein offenes Fenster oder „Ziel suchen …“, um alle zu durchsuchen. Ein hier offenes Fenster bekommt den Link im Hintergrund geöffnet (außer es öffnet Tabs nur einzeln); jedes andere Ziel bekommt ihn als gespeicherten Tab an seinem Ende. Ein Link aus einem privaten Fenster kommt erst nach einer Nachfrage von Tab-Bat in eine normale Liste. Einstellungen → Neue und verschobene Tabs kann es ausschalten.',
+      ': Rechtsklick auf einen Link in einer Seite, dann „Tab-Bat: Link hinzufügen zu ›“ und ein Ziel: ein zuletzt benutztes Fenster oder eine Tabgruppe, ein Favorit, ein Fenster mit „Nur einzeln öffnen“, ein offenes Fenster oder „Ziel suchen …“, um alle zu durchsuchen. Ein hier offenes Fenster bekommt den Link im Hintergrund geöffnet (außer es öffnet Tabs nur einzeln); jedes andere Ziel bekommt ihn als gespeicherten Tab an seinem Ende. Ein Link aus einem privaten Fenster kommt erst nach einer Nachfrage von Tab-Bat in eine normale Liste. In Firefox öffnet sich der Link in der Tab-Umgebung, in der die meisten Tabs des Ziels sind. Einstellungen → Neue und verschobene Tabs kann es ausschalten.',
     ] as HelpPart[],
     lastOpenItem: [
       b('Zuletzt offene Tabs öffnen'),
@@ -453,7 +453,7 @@ export default defineMessages({
     ],
     containerItem: [
       b('Tab-Umgebungen'),
-      ': Ein Symbol (eine Kiste) zeigt einen Tab, der in einer Tab-Umgebung von Firefox ist, offen oder gespeichert. In welcher, zeigt es nicht. Mit „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ in den Einstellungen öffnet sich ein gespeicherter Tab wieder in seiner Tab-Umgebung, nur auf diesem Gerät.',
+      ': Ein Symbol (ein Kästchen) zeigt einen Tab, der in einer Tab-Umgebung von Firefox ist, offen oder gespeichert. In welcher, zeigt es nicht. Mit „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ in den Einstellungen öffnet sich ein gespeicherter Tab wieder in seiner Tab-Umgebung, nur auf diesem Gerät.',
     ],
     sidePanelItem: (firefox: boolean): HelpPart[] =>
       firefox
@@ -502,9 +502,9 @@ export default defineMessages({
     collapseAllText:
       ' klappt alle Fenster oder alle Abschnitte auf einmal zu oder auf; Rückgängig nimmt es zurück.',
 
-    groupsHeading: 'Tab-Gruppen',
+    groupsHeading: 'Tabgruppen',
     groupsSync:
-      'Die Tab-Gruppen des Browsers erscheinen im Baum als farbige Einträge im Fenster, und Tab-Bat hält sie in beide Richtungen gleich: Umbenennen, Farbe, Zuklappen und Tabs hinein- oder herausziehen wirken auch im Browser.',
+      'Die Tabgruppen des Browsers erscheinen im Baum als farbige Einträge im Fenster, und Tab-Bat hält sie in beide Richtungen gleich: Umbenennen, Farbe, Zuklappen und Tabs hinein- oder herausziehen wirken auch im Browser.',
     groupsNew: [
       'Neue Gruppe: Tabs auswählen, Kontextmenü „Als Gruppe zusammenfassen“. Auflösen lässt die Tabs stehen, mit ',
       kbd('Umschalt'),
@@ -581,7 +581,7 @@ export default defineMessages({
     devicesText:
       'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Daten und Geräte → Andere Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen. Auch Einstellungen können mitgehen (Einstellungen → Daten und Geräte → Auch diese Einstellungen abgleichen): Eine Änderung von einem anderen Gerät, die eine Nachfrage abschaltet, früher oder mehr löscht oder den Text von Seiten speichert, wird nicht von selbst übernommen; ein Hinweis sagt es dir, und die Einstellungen zeigen sie, damit du sie übernimmst oder deine behältst.',
     privateListsText:
-      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden. Einträge aus einer privaten Liste in eine andere zu verschieben oder zu kopieren, fragt vorher: Dort werden sie ohne ihren Schlüssel gespeichert. Ebenso das Einfügen dort, was im Baum (nicht anderswo) aus einer privaten Liste kopiert wurde, und ein Rückgängig oder Wiederholen, das Einträge aus einer herausnähme. Bei einer Auswahl aus privaten und normalen Fenstern schließen sich nur die, die ihre Art wechseln, und gehen neu auf; ein Rückgängig nimmt die ganze Verschiebung zurück.',
+      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden. Einträge aus einer privaten Liste in eine andere zu verschieben oder zu kopieren, fragt vorher: Dort werden sie ohne ihren Schlüssel gespeichert. Ebenso fragt Tab-Bat, bevor dort eingefügt wird, was im Baum (nicht anderswo) aus einer privaten Liste kopiert wurde, und vor einem Rückgängig oder Wiederholen, das Einträge aus einer herausnähme. Bei einer Auswahl aus privaten und normalen Fenstern schließen sich nur die, die ihre Art wechseln, und gehen neu auf; ein Rückgängig nimmt die ganze Verschiebung zurück.',
 
     safetyHeading: 'Sicherheitsnetz',
     undoText: [
@@ -662,7 +662,7 @@ export default defineMessages({
     bugsText:
       'Verhält sich Tab-Bat seltsam, hilft „Diagnose-Protokoll speichern …“ im Menü ⋯. Die Datei enthält die letzten Ereignisse mit Kennungen, aber keine Seitentitel oder Adressen.',
     bugsReport:
-      'Einen Fehler gefunden oder fehlt dir etwas? Schreib es uns auf GitHub, wenn es hilft mit dem Diagnose-Protokoll:',
+      'Einen Fehler gefunden oder fehlt dir etwas? Schreib es uns auf GitHub, wenn es hilft, mit dem Diagnose-Protokoll:',
     bugsLink: 'Die Issues von Tab-Bat auf GitHub',
 
     labsHeading: 'Labor',

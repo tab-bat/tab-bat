@@ -93,9 +93,8 @@
   <button class="btn" type="button" onclick={saveFile}>{t.options.transferSaveFile}</button>
   <button class="btn" type="button" onclick={copyCode}>{t.options.transferCopyCode}</button>
 </div>
-{#if outMessage}
-  <p class="message" class:error={outMessage.error}>{outMessage.text}</p>
-{/if}
+<!-- Always there, so that screen readers hear it when it is filled. -->
+<p class="message" class:error={outMessage?.error} role="status">{outMessage?.text ?? ''}</p>
 
 <style>
   .intro {

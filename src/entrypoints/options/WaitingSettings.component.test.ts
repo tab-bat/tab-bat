@@ -8,6 +8,7 @@ import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { settingsRefused, settingsWaiting } from '@/lib/settings';
 import { settingsTimes } from '@/lib/background/settings-sync';
+import { expectAnnounced, liveRegions } from '@/test/live-region';
 import WaitingSettings from './WaitingSettings.svelte';
 
 const AT = Date.UTC(2026, 5, 1, 12);
@@ -45,8 +46,10 @@ describe('settings from another device that wait', () => {
 
   it('“Take over” asks the background for that change, with the time it showed', async () => {
     render(WaitingSettings);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Take over privateClose' }));
-    await screen.findByText('Taken over.');
+    const button = await screen.findByRole('button', { name: 'Take over privateClose' });
+    const regions = liveRegions();
+    await fireEvent.click(button);
+    await expectAnnounced(regions, 'Taken over.');
     expect(asked).toEqual([{ type: 'settings-take', picks: [{ key: 'privateClose', t: AT }] }]);
   });
 

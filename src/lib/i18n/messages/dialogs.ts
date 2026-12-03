@@ -152,6 +152,12 @@ export default defineMessages({
           : 'This device'
         : (name ?? `Device ${id.slice(0, 8)}`),
     locationBackupAdd: (device: string, date: string) => `Add the backup of ${device} from ${date}`,
+    locationBackupsFound: (count: number) =>
+      count === 0
+        ? 'No backups found.'
+        : count === 1
+          ? '1 backup found.'
+          : `${count} backups found.`,
 
     archive: 'Archive',
     archiveKeepsAll: 'keeps all closed windows',
@@ -365,7 +371,13 @@ export default defineMessages({
           : 'Dieses Gerät'
         : (name ?? `Gerät ${id.slice(0, 8)}`),
     locationBackupAdd: (device: string, date: string) =>
-      `Das Backup von ${device} vom ${date} hinzufügen`,
+      `Hinzufügen: das Backup von ${device} vom ${date}`,
+    locationBackupsFound: (count: number) =>
+      count === 0
+        ? 'Keine Backups gefunden.'
+        : count === 1
+          ? '1 Backup gefunden.'
+          : `${count} Backups gefunden.`,
 
     archive: 'Archiv',
     archiveKeepsAll: 'behält alle geschlossenen Fenster',

@@ -1,7 +1,9 @@
 /**
  * The toolbar button "Show the active tab in the tree": a plain click shows the active tab
  * once, Shift+click, Shift+Enter and Shift+Space switch following it on or off, and the
- * button says whether the tree follows.
+ * button says whether the tree follows. It is a plain button, not a toggle: its plain
+ * activation switches nothing, so it has no aria-pressed; its name says while the tree
+ * follows, and a switch is said in a status.
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -14,8 +16,14 @@ function show(following = false) {
   const view = connectedView(new Map());
   view.client.followActive = following;
   render(ShowActiveButton, { client: view.client });
-  return { ...view, button: screen.getByRole('button', { name: 'Show active tab' }) };
+  return {
+    ...view,
+    button: screen.getByRole('button', { name: /^Show active tab/ }),
+    status: screen.getByRole('status'),
+  };
 }
+
+const FOLLOWING = 'Show active tab; the tree follows it';
 
 describe('the button "Show the active tab in the tree"', () => {
   beforeEach(() => {
@@ -28,28 +36,37 @@ describe('the button "Show the active tab in the tree"', () => {
     await fireEvent.click(button);
     expect(sent).toEqual([{ type: 'reveal-active' }]);
     expect(client.followActive).toBe(false);
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    // Not a toggle: nothing says "not pressed" for an activation that switches nothing.
+    expect(button.hasAttribute('aria-pressed')).toBe(false);
+    expect(button.getAttribute('aria-label')).toBe('Show active tab');
   });
 
-  it('Shift+click switches following on, and again off; aria-pressed follows it', async () => {
-    const { client, sent, button } = show();
+  it('Shift+click switches following on, and again off; the name and a status say it', async () => {
+    const { client, sent, button, status } = show();
+    expect(status.textContent).toBe('');
     await fireEvent.click(button, { shiftKey: true });
     expect(client.followActive).toBe(true);
     // Switching on shows the active tab at once, as the ⋯ menu does.
     expect(sent).toEqual([{ type: 'reveal-active' }]);
     await tick();
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe(FOLLOWING);
+    expect(button.classList.contains('following')).toBe(true);
+    expect(status.textContent).toBe('The tree follows the active tab');
 
     await fireEvent.click(button, { shiftKey: true });
     expect(client.followActive).toBe(false);
     expect(sent).toHaveLength(1);
     await tick();
-    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.getAttribute('aria-label')).toBe('Show active tab');
+    expect(button.classList.contains('following')).toBe(false);
+    expect(status.textContent).toBe('The tree no longer follows the active tab');
   });
 
-  it('shows the setting as it is when it opens', () => {
-    const { button } = show(true);
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+  it('shows the setting as it is when it opens, without saying anything', () => {
+    const { button, status } = show(true);
+    expect(button.getAttribute('aria-label')).toBe(FOLLOWING);
+    expect(button.hasAttribute('aria-pressed')).toBe(false);
+    expect(status.textContent).toBe('');
   });
 
   it.each([
@@ -70,7 +87,7 @@ describe('the button "Show the active tab in the tree"', () => {
     button.dispatchEvent(up);
     expect(up.defaultPrevented).toBe(true);
     await tick();
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe(FOLLOWING);
   });
 
   it('a held Shift+Enter switches once', () => {
@@ -111,8 +128,9 @@ describe('the button "Show the active tab in the tree"', () => {
     expect(plain.defaultPrevented).toBe(false);
   });
 
-  it('says in its tooltip what Shift+click does', () => {
+  it('says in its tooltip what Shift+click does, and names the keys', () => {
     const { button } = show();
     expect(button.title).toContain('Shift+click');
+    expect(button.getAttribute('aria-keyshortcuts')).toBe('Shift+Enter Shift+Space');
   });
 });
