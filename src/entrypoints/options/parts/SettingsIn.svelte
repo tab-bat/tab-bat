@@ -6,12 +6,19 @@
     isSetupCode,
     openAccess,
     parseSettingsFile,
+    serverTakeover,
     settingsChanges,
     SettingsFileError,
     type SettingsFile,
     type SyncAccess,
   } from '@/lib/portable-settings';
-  import { connectedTargets, effectivePortableSettings, syncSetting } from '@/lib/settings';
+  import {
+    connectedTargets,
+    effectivePortableSettings,
+    serverSetting,
+    syncSetting,
+  } from '@/lib/settings';
+  import { TabBatServer } from '@/lib/shared/server-client';
   import { fromBase64, importRaw } from '@/lib/sync/format';
   import { loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
@@ -89,6 +96,21 @@
    * (`where`), or only its key. Undefined when there is nothing to replace.
    */
   let replacing = $state<{ where: string | undefined } | undefined>();
+  /** The address of the Tab-Bat server set up here that the one of the access replaces. */
+  let replacingServer = $state<string | undefined>();
+
+  /** The storage locations an opened access names, for the preview (never the token). */
+  function placesOf(access: SyncAccess): string {
+    const targets = connectedTargets(access.sync);
+    const places = [
+      ...(targets.includes('webdav') && access.sync.url ? [access.sync.url] : []),
+      ...(targets.includes('local') ? [t.options.syncLocalShort] : []),
+      ...(access.server
+        ? [t.options.transferServerPlace(access.server.url, access.server.enabled !== false)]
+        : []),
+    ];
+    return places.length > 0 ? places.join(', ') : access.sync.url || t.options.syncLocalShort;
+  }
 
   async function unlock() {
     if (!incoming) return;
@@ -103,6 +125,8 @@
             ? t.options.syncLocalShort
             : undefined;
       replacing = where !== undefined || (await loadSyncKey()) ? { where } : undefined;
+      const server = serverTakeover(await serverSetting.getValue(), opened.server);
+      replacingServer = server.kind === 'replace' ? server.from : undefined;
       inMessage = undefined;
     } catch (error) {
       inMessage = { text: reason(error), error: true };
@@ -110,16 +134,17 @@
   }
 
   /**
-   * Takes over. The access to the WebDAV address is asked for first thing in the click:
-   * browsers (Firefox strictly) allow it only right in it, not after a wait.
+   * Takes over. The access to the WebDAV and server addresses is asked for first thing in the
+   * click: browsers (Firefox strictly) allow it only right in it, not after a wait.
    */
   async function apply() {
     const url = opened?.sync.url;
+    // A server switched off in the access is set up without asking: its switch asks when on.
+    const server = opened?.server?.enabled !== false ? opened?.server?.url : undefined;
     // As when connecting by hand: an address someone else may read along asks first. The
     // click on the dialog's button lets the browser ask for access right after.
     if (
-      url &&
-      insecureUrl(url) &&
+      [url, server].some((address) => address && insecureUrl(address)) &&
       !(await confirmAction({
         title: t.options.insecureTitle,
         text: t.options.insecureConfirm,
@@ -131,13 +156,16 @@
     }
     let permission: Promise<boolean>;
     try {
-      permission = url
-        ? // Firefox: with the consent to send browsing activity, in the same prompt.
-          // ignore: refused counts as not granted: applying says so.
-          browser.permissions
-            .request(sendingAccess(WebDav.originOf(url), isFirefox))
-            .catch(() => false)
-        : Promise.resolve(true);
+      const origins = [
+        ...(url ? [WebDav.originOf(url)] : []),
+        ...(server ? [TabBatServer.originOf(server)] : []),
+      ];
+      permission =
+        origins.length > 0
+          ? // Firefox: with the consent to send browsing activity, in the same prompt.
+            // ignore: refused counts as not granted: applying says so.
+            browser.permissions.request(sendingAccess(origins, isFirefox)).catch(() => false)
+          : Promise.resolve(true);
     } catch {
       // ignore: an address from the file that cannot be read gets no access: applying says so.
       permission = Promise.resolve(false);
@@ -180,6 +208,16 @@
           connected,
           target: connected[0] ?? 'off',
         });
+        // As connecting it in its section: address, token and the switch. Decided on the
+        // server set up here now (the preview may be older); the same one stays as it is,
+        // another one was named in the preview. An access without a server leaves this
+        // device's own as it is.
+        const server = serverTakeover(await serverSetting.getValue(), access.server);
+        if (server.kind !== 'none') {
+          await serverSetting.setValue({ server: server.server });
+          // ignore: the background syncs on its own schedule anyway.
+          void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+        }
       }
       // Said last, after everything is written; nothing written is not "taken over".
       inMessage = {
@@ -240,12 +278,15 @@
     {:else if opened}
       <p>
         {t.options.transferAccessOpened(
-          opened.sync.url || t.options.syncLocalShort,
+          placesOf(opened),
           opened.sync.encryption === 'none' ? 'none' : opened.key ? 'key' : 'missing',
         )}
       </p>
       {#if replacing}
         <p><strong>{t.options.transferReplacesAccess(replacing.where)}</strong></p>
+      {/if}
+      {#if replacingServer}
+        <p><strong>{t.options.transferReplacesServer(replacingServer)}</strong></p>
       {/if}
     {/if}
     <div class="buttons">

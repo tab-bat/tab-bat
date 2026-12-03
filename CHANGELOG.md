@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- A settings file or setup code made with the access to the storage locations now includes the Tab-Bat server (address and token, encrypted with the rest); the preview names it, and taking over sets it up. Before, only WebDAV came along.
+
 ## 1.0.0 – 2026-11-30
 
 The first version in the Chrome Web Store and on Firefox Add-ons.
