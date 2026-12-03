@@ -1,6 +1,7 @@
 <script lang="ts">
   import { explainError } from '@/lib/errors';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { followStored } from '@/lib/ui/follow-stored';
   import { intlLocale, t } from '@/lib/i18n';
   import { TabBatServer } from '@/lib/shared/server-client';
   import { insecureUrl } from '@/lib/sync/insecure';
@@ -53,13 +54,19 @@
   let status = $state<SyncStatus>({});
   let encryption = $state<'none' | 'key' | 'passphrase'>('key');
   let hasKey = $state(false);
-  void serverSetting.getValue().then((value) => {
+  /** The fields show what is set up, to change it; changed elsewhere, they follow it. */
+  function showStored(value: ServerConfig) {
+    const fields = followStored(
+      { url, token },
+      { url: settings.server?.url ?? '', token: settings.server?.token ?? '' },
+      { url: value.server?.url ?? '', token: value.server?.token ?? '' },
+    );
+    url = fields.url;
+    token = fields.token;
     settings = value;
-    // The fields show what is set up, to change it.
-    url = value.server?.url ?? '';
-    token = value.server?.token ?? '';
-  });
-  serverSetting.watch((value) => (settings = value));
+  }
+  void serverSetting.getValue().then(showStored);
+  serverSetting.watch(showStored);
   /** Switched on: set up and not switched off (0.37.2). */
   const on = $derived(Boolean(settings.server) && settings.server?.enabled !== false);
   /** Ticks now and then: a round marked as running is not believed for ever. */
@@ -75,7 +82,10 @@
   });
   void syncSetting.getValue().then((value) => (encryption = value.encryption));
   syncSetting.watch((value) => (encryption = value.encryption));
-  void loadSyncKey().then((key) => (hasKey = Boolean(key)));
+  const loadHasKey = () => void loadSyncKey().then((key) => (hasKey = Boolean(key)));
+  loadHasKey();
+  // Taking settings over may bring a key; it is saved before the settings are.
+  syncSetting.watch(loadHasKey);
 
   let url = $state('');
   let token = $state('');

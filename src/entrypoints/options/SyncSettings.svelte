@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { explainError } from '@/lib/errors';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { followStored } from '@/lib/ui/follow-stored';
   import { intlLocale, t } from '@/lib/i18n';
   import {
     connectedTargets,
@@ -93,8 +94,20 @@
    * their windows over, take over the place of one after a reinstall, or remove old ones.
    */
   let settings = $state<SyncSettings>(syncSetting.fallback);
+  /** The settings as last read from the storage: what the fields showed before editing. */
+  let stored: SyncSettings = syncSetting.fallback;
   let status = $state<SyncStatus>({});
-  void syncSetting.getValue().then((value) => (settings = value));
+  void syncSetting.getValue().then((value) => {
+    settings = followStored($state.snapshot(settings), stored, value);
+    stored = value;
+  });
+  // Changed elsewhere (taking settings over, another page): the fields follow, except one
+  // being edited; the key and the folder may have changed with it.
+  syncSetting.watch((value) => {
+    settings = followStored($state.snapshot(settings), stored, value);
+    stored = value;
+    loadKeyState();
+  });
   /** Whether the status was read once: the first read is not news for the live region. */
   let statusRead = $state(false);
   /** Ticks now and then: a round marked as running is not believed for ever. */
@@ -122,10 +135,8 @@
     .catch(() => undefined);
 
   let hasKey = $state(false);
-  void loadSyncKey().then((key) => (hasKey = key !== undefined));
   /** How the key on this computer was made: a recovery code or a passphrase. */
   let storedKind = $state<KeyCheck['kind'] | undefined>();
-  void loadKeyCheck().then((text) => (storedKind = parseKeyCheck(text)?.kind));
   /** The fields for a key are shown although one is set up: it did not fit, or asked for. */
   let keyEntry = $state(false);
   /** Whether to ask for a key: none here yet, another kind chosen, or it did not fit. */
@@ -137,7 +148,13 @@
         (storedKind !== undefined && storedKind !== kindOf(settings.encryption))),
   );
   let folderName = $state<string | undefined>();
-  void loadSyncFolder().then((handle) => (folderName = handle?.name));
+  /** The key and the chosen folder of this device, read again when the settings change. */
+  function loadKeyState() {
+    void loadSyncKey().then((key) => (hasKey = key !== undefined));
+    void loadKeyCheck().then((text) => (storedKind = parseKeyCheck(text)?.kind));
+    void loadSyncFolder().then((handle) => (folderName = handle?.name));
+  }
+  loadKeyState();
 
   /** Entered by the user: a recovery code or a passphrase (twice for a new one). */
   let code = $state('');

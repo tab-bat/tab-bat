@@ -662,6 +662,8 @@ export default defineMessages({
         : 'The key of this device is then replaced by the one from the file.',
     transferReplacesServer: (url: string) =>
       `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
+    transferSwitchesOnServer: (url: string) =>
+      `The Tab-Bat server ${url} is set up here but switched off; taking over switches it on.`,
     transferServerPlace: (url: string, on: boolean) =>
       `Tab-Bat server ${url}${on ? '' : ' (switched off)'}`,
     transferHasAccess: 'It contains the access to the storage locations. Enter its password:',
@@ -1370,6 +1372,8 @@ export default defineMessages({
         : 'Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt.',
     transferReplacesServer: (url: string) =>
       `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
+    transferSwitchesOnServer: (url: string) =>
+      `Der Tab-Bat-Server ${url} ist hier eingerichtet, aber ausgeschaltet; beim Übernehmen wird er eingeschaltet.`,
     transferServerPlace: (url: string, on: boolean) =>
       `Tab-Bat-Server ${url}${on ? '' : ' (ausgeschaltet)'}`,
     transferHasAccess: 'Darin ist der Zugang zu den Speicherorten. Gib sein Passwort ein:',
