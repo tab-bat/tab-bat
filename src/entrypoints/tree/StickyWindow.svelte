@@ -47,7 +47,8 @@
    * Each row is an item of its own (the tree is a virtual list): the window of the row just
    * below the head, if that window's own row is above the edge (or not drawn, which there
    * means far above). Where a gap is at the edge, the rows for it are about to be drawn: it
-   * looks again in the next frame, a few times at most.
+   * looks again in the next frame, a few times at most. Where a list's head is at the edge,
+   * no window is: the window above belongs to the list before.
    */
   let gapTries = 0;
 
@@ -57,11 +58,12 @@
       const box = item.getBoundingClientRect();
       if (box.bottom <= edge) continue;
       if (box.top >= edge) return undefined;
-      if (!item.classList.contains('flat')) {
+      if (item.classList.contains('gap')) {
         if (gapTries++ < 10) requestAnimationFrame(update);
         return windowId;
       }
       gapTries = 0;
+      if (!item.classList.contains('flat')) return undefined;
       const id = item.dataset.window;
       if (id === undefined) return undefined;
       const windowRow = list.querySelector<HTMLElement>(

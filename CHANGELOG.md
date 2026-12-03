@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- With several lists, the sticky window head at the top of the tree no longer stays over the head of the next list after a quick scroll; it hides as soon as that list's head reaches it.
 - Ctrl+A in the tree widens step by step: the whole window, pressed again its list, then all lists, then everything with the archive (on the head of a list it starts with that list). Only what the tree shows is selected.
 - Shift+click (or Shift+Enter) on "Show active tab" switches "Follow the active tab" on or off; screen readers hear whether the tree follows.
 - Firefox: a box in a tab's row marks a tab that is in a container, open or saved (the tooltip says "In a Firefox container"; it does not name the container).
