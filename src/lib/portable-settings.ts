@@ -8,6 +8,7 @@
 import { fromBase64, gunzipText, gzipText, keyFromPassphrase, toBase64 } from './sync/format';
 import { checkPortable } from './portable-values';
 import { isRecord, isStamp, own, setOwn } from './guards';
+import { pageTextAccess, type AccessRequest } from './permissions';
 import { MAX_DEVICE_NAME_LENGTH, MAX_TEXT_LENGTH } from './limits';
 import type { ServerConfig, SyncSettings, SyncTarget } from './settings';
 
@@ -141,6 +142,36 @@ export function changeWarning(key: string, from: unknown, to: unknown): ChangeWa
   }
   if (key === 'cleanupAge') return to < from ? 'cleans-up-sooner' : undefined;
   return undefined;
+}
+
+/**
+ * The portable settings that need access the browser grants only when asked (an optional
+ * permission of the manifest) with some value. The others that need one do not travel: the
+ * containers (Firefox, `cookies`; the permission is the switch) and the backup into the
+ * download folder (`downloads`) stay with each device.
+ */
+const SETTING_ACCESS = {
+  // Switched on: all pages and `scripting`, the same in every browser.
+  searchPageText: (value: unknown) => (value === true ? pageTextAccess() : undefined),
+} satisfies Partial<Record<PortableKey, (value: unknown) => AccessRequest | undefined>>;
+
+export type AccessSetting = keyof typeof SETTING_ACCESS;
+
+const isAccessSetting = (key: string): key is AccessSetting => Object.hasOwn(SETTING_ACCESS, key);
+
+/**
+ * Of the changes taking over settings would make (or the values a file brings, as
+ * `{ key, to }`), those that need access with their value, with it: asked for in the click
+ * on "Take over", together with the addresses of an access.
+ */
+export function accessNeeded(
+  changes: readonly { key: string; to: unknown }[],
+): { key: AccessSetting; access: AccessRequest }[] {
+  return changes.flatMap(({ key, to }) => {
+    if (!isAccessSetting(key)) return [];
+    const access = SETTING_ACCESS[key](to);
+    return access ? [{ key, access }] : [];
+  });
 }
 
 /**

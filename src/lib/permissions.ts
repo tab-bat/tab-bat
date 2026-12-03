@@ -209,3 +209,54 @@ export function removalOf(entry: string): AccessRequest {
   }
   return { origins: [entry] };
 }
+
+/**
+ * Several requests as one, each name once: the browser asks for them all in one prompt, and
+ * only one prompt fits into a click (Firefox allows a request only right in it).
+ */
+export function joinAccess(requests: readonly AccessRequest[]): AccessRequest {
+  const join = <T>(lists: readonly (readonly T[] | undefined)[]) => [
+    ...new Set(lists.flatMap((list) => list ?? [])),
+  ];
+  const origins = join(requests.map((request) => request.origins));
+  const permissions = join(requests.map((request) => request.permissions));
+  const consent = join(requests.map((request) => request.data_collection));
+  return {
+    ...(origins.length > 0 ? { origins } : {}),
+    ...(permissions.length > 0 ? { permissions } : {}),
+    ...(consent.length > 0 ? { data_collection: consent } : {}),
+  };
+}
+
+/** What `permissions.contains` answers, never throwing: an error counts as not held. */
+export async function holdsQuietly(
+  contains: (access: AccessRequest) => Promise<boolean>,
+  access: AccessRequest,
+): Promise<boolean> {
+  try {
+    return await contains(access);
+  } catch {
+    // ignore: not known counts as not held: what needs it stays as it is.
+    return false;
+  }
+}
+
+/**
+ * After the browser answered one request: the keys whose access is there. A key asked for
+ * in a request that was granted has it; any other (refused, or not asked for) is checked,
+ * as access granted before stays granted when a joint request is refused.
+ */
+export async function keysWithAccess(
+  needed: readonly { key: string; access: AccessRequest }[],
+  granted: boolean,
+  asked: readonly string[],
+  contains: (access: AccessRequest) => Promise<boolean>,
+): Promise<Set<string>> {
+  const allowed = new Set<string>();
+  for (const { key, access } of needed) {
+    if ((granted && asked.includes(key)) || (await holdsQuietly(contains, access))) {
+      allowed.add(key);
+    }
+  }
+  return allowed;
+}

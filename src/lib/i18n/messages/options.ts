@@ -644,6 +644,12 @@ export default defineMessages({
     transferWrongPassword: 'Wrong password.',
     transferNotSettings:
       'This is not a Tab-Bat settings file or setup code. Choose the file made under “As a file or setup code”, or paste the whole setup code.',
+    transferAsksAccess: (names: string[]) =>
+      `When taking over, the browser asks for the access needed by ${names.map((name) => `“${name}”`).join(', ')}. If it is not given, that stays as it is here.`,
+    transferLeftOut: (names: string[]) =>
+      `Left out, as the browser did not give the access it needs: ${names.map((name) => `“${name}”`).join(', ')}. Switch it on later in its section of the settings; the browser asks then.`,
+    transferAccessRefused: (names: string[]) =>
+      `Nothing taken over: the browser did not give the access. It was asked for the storage locations together with the access for ${names.map((name) => `“${name}”`).join(', ')}. Take over again to ask only for the storage locations; that then stays as it is here.`,
     backUp: 'Back up',
     everyMinutes: (minutes: number) => `every ${minutes} minutes`,
     hourly: 'hourly',
@@ -1314,6 +1320,12 @@ export default defineMessages({
     transferWrongPassword: 'Falsches Passwort.',
     transferNotSettings:
       'Das ist keine Einstellungsdatei und kein Einrichtungscode von Tab-Bat. Wähle die Datei, die unter „Als Datei oder Einrichtungscode“ entstanden ist, oder füge den ganzen Einrichtungscode ein.',
+    transferAsksAccess: (names: string[]) =>
+      `Beim Übernehmen fragt der Browser nach dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Gibt er ihn nicht, bleibt das hier, wie es ist.`,
+    transferLeftOut: (names: string[]) =>
+      `Ausgelassen, weil der Browser den nötigen Zugriff nicht gegeben hat: ${names.map((name) => `„${name}“`).join(', ')}. Schalte es später in seinem Abschnitt der Einstellungen ein; der Browser fragt dann.`,
+    transferAccessRefused: (names: string[]) =>
+      `Nichts übernommen: Der Browser hat den Zugriff nicht gegeben. Gefragt wurde für die Speicherorte zusammen mit dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Übernimm noch einmal, um nur für die Speicherorte zu fragen; das bleibt dann hier, wie es ist.`,
     backUp: 'Sichern',
     everyMinutes: (minutes: number) => `alle ${minutes} Minuten`,
     hourly: 'stündlich',

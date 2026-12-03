@@ -1,7 +1,9 @@
 <script lang="ts">
   import { readPickedFile } from '@/lib/backup';
   import { t } from '@/lib/i18n';
+  import { explainError } from '@/lib/errors';
   import {
+    accessNeeded,
     fromSetupCode,
     isSetupCode,
     openAccess,
@@ -9,6 +11,7 @@
     serverTakeover,
     settingsChanges,
     SettingsFileError,
+    type AccessSetting,
     type SettingsFile,
     type SyncAccess,
   } from '@/lib/portable-settings';
@@ -22,10 +25,18 @@
   import { fromBase64, importRaw } from '@/lib/sync/format';
   import { loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
-  import { sendingAccess } from '@/lib/permissions';
+  import {
+    holdsQuietly,
+    joinAccess,
+    keysWithAccess,
+    requestQuietly,
+    sendingAccess,
+    type AccessRequest,
+  } from '@/lib/permissions';
   import { isFirefox } from '@/lib/platform';
   import { WebDav } from '@/lib/sync/webdav';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { accessSettingName } from '../group-titles';
   import SettingsChanges from '../SettingsChanges.svelte';
 
   /** Settings in from a file or a setup code: a preview of the changes, then take over. */
@@ -42,12 +53,21 @@
         : error.reason === 'wrong-password'
           ? t.options.transferWrongPassword
           : t.options.transferNotSettings
-      : String(error);
+      : explainError(error);
 
   /** Counts the files and codes read: only the last one read is shown. */
   let reads = 0;
   /** While taking over: the button waits. */
   let applying = $state(false);
+
+  /**
+   * The browser refused the access asked for the storage locations together with that of
+   * settings: one prompt, so it is not known which part was not wanted. The next "Take over"
+   * asks only for the storage locations and leaves those settings as they are.
+   */
+  let withoutAccessSettings = $state(false);
+  /** The changes the browser is asked for access for when taking over. */
+  const asking = $derived(withoutAccessSettings ? [] : accessNeeded(changes));
 
   async function preview(file: SettingsFile) {
     const read = ++reads;
@@ -58,6 +78,7 @@
     changes = found;
     incoming = file;
     opened = undefined;
+    withoutAccessSettings = false;
     inMessage = undefined;
   }
 
@@ -134,8 +155,10 @@
   }
 
   /**
-   * Takes over. The access to the WebDAV and server addresses is asked for first thing in the
-   * click: browsers (Firefox strictly) allow it only right in it, not after a wait.
+   * Takes over. The access to the WebDAV and server addresses, and the one settings need when
+   * on (the page text search: all pages), is asked for in one prompt first thing in the click:
+   * browsers (Firefox strictly) allow it only right in it, not after a wait. Nothing is
+   * awaited before it, so what is granted already is asked for again (granted at once).
    */
   async function apply() {
     const url = opened?.sync.url;
@@ -154,26 +177,47 @@
     ) {
       return;
     }
+    // Plain keys and fresh requests, never the page's state proxies (Chrome refuses those).
+    const settings = asking.map(({ key, access }) => ({ key, access }));
+    let sending: AccessRequest | 'unreadable' | undefined;
     let permission: Promise<boolean>;
     try {
       const origins = [
         ...(url ? [WebDav.originOf(url)] : []),
         ...(server ? [TabBatServer.originOf(server)] : []),
       ];
-      permission =
-        origins.length > 0
-          ? // Firefox: with the consent to send browsing activity, in the same prompt.
-            // ignore: refused counts as not granted: applying says so.
-            browser.permissions.request(sendingAccess(origins, isFirefox)).catch(() => false)
-          : Promise.resolve(true);
+      // Firefox: with the consent to send browsing activity, in the same prompt.
+      sending = origins.length > 0 ? sendingAccess(origins, isFirefox) : undefined;
+      // Refused counts as not granted: applying looks at what is held and says so.
+      permission = requestQuietly(
+        (request) => browser.permissions.request(request),
+        joinAccess([...(sending ? [sending] : []), ...settings.map(({ access }) => access)]),
+      );
     } catch {
       // ignore: an address from the file that cannot be read gets no access: applying says so.
+      sending = 'unreadable';
       permission = Promise.resolve(false);
     }
-    void finishApply(permission);
+    void finishApply(
+      permission,
+      sending,
+      settings.map(({ key }) => key),
+    );
   }
 
-  async function finishApply(permission: Promise<boolean>) {
+  /** Whether the browser holds this access (an error counts as not). */
+  const holds = (request: AccessRequest) =>
+    holdsQuietly((access) => browser.permissions.contains(access), request);
+
+  /**
+   * `sending`: the access the addresses need (unreadable: an address that is none);
+   * `asked`: the settings whose access was asked for with it.
+   */
+  async function finishApply(
+    permission: Promise<boolean>,
+    sending: AccessRequest | 'unreadable' | undefined,
+    asked: AccessSetting[],
+  ) {
     // Plain values: Firefox cannot store the page's reactive proxies.
     const file = $state.snapshot(incoming);
     if (!file || applying) return;
@@ -181,12 +225,27 @@
     try {
       if (file.access && !opened) throw new Error(t.options.transferUnlockFirst);
       const access = $state.snapshot(opened);
-      if (!(await permission)) {
+      const granted = await permission;
+      // Refused: the addresses may still be granted from before (what was refused may have
+      // been only the access for a setting). Without them nothing is taken over, as before.
+      if (sending === 'unreadable' || (sending && !granted && !(await holds(sending)))) {
+        if (sending !== 'unreadable' && asked.length > 0) {
+          withoutAccessSettings = true;
+          throw new Error(t.options.transferAccessRefused(asked.map(accessSettingName)));
+        }
         throw new Error(isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess);
       }
+      // A setting that needs access is taken over only with it: asked for in the click, or
+      // granted before. Without, it stays as it is here; everything else is taken over.
+      const needing = accessNeeded(Object.entries(file.settings).map(([key, to]) => ({ key, to })));
+      const allowed = await keysWithAccess(needing, granted, asked, holds);
       // Only what changes, against the values as they are now (the preview may be older than
       // a change made since); the rest stays as it is, and defaults stay defaults.
-      const now = settingsChanges(await effectivePortableSettings(), file.settings);
+      const all = settingsChanges(await effectivePortableSettings(), file.settings);
+      const leftOut = accessNeeded(all)
+        .map(({ key }) => key)
+        .filter((key) => !allowed.has(key));
+      const now = all.filter((change) => !(leftOut as string[]).includes(change.key));
       if (now.length > 0) {
         await browser.storage.local.set(
           Object.fromEntries(now.map((change) => [change.key, change.to])),
@@ -219,15 +278,24 @@
           void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
         }
       }
-      // Said last, after everything is written; nothing written is not "taken over".
+      // Said last, after everything is written; nothing written is not "taken over", and
+      // what was left out is named.
+      const done = access
+        ? access.key || access.sync.encryption === 'none'
+          ? t.options.transferAppliedWithAccess
+          : t.options.transferAppliedNoKey
+        : now.length > 0
+          ? t.options.transferApplied
+          : leftOut.length > 0
+            ? undefined
+            : t.options.transferNoChanges;
       inMessage = {
-        text: access
-          ? access.key || access.sync.encryption === 'none'
-            ? t.options.transferAppliedWithAccess
-            : t.options.transferAppliedNoKey
-          : now.length > 0
-            ? t.options.transferApplied
-            : t.options.transferNoChanges,
+        text: [
+          done,
+          leftOut.length > 0 ? t.options.transferLeftOut(leftOut.map(accessSettingName)) : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       };
       incoming = undefined;
       opened = undefined;
@@ -263,6 +331,9 @@
     {:else}
       <p>{t.options.transferChanges(changes.length)}</p>
       <SettingsChanges {changes} />
+      {#if asking.length > 0}
+        <p>{t.options.transferAsksAccess(asking.map(({ key }) => accessSettingName(key)))}</p>
+      {/if}
     {/if}
     {#if incoming.access && !opened}
       <p>{t.options.transferHasAccess}</p>

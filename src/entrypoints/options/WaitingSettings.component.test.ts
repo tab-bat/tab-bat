@@ -99,6 +99,69 @@ describe('settings from another device that wait', () => {
     expect(screen.queryByRole('heading')).toBeNull();
   });
 
+  describe('the page text search, which needs access to all pages', () => {
+    let request: ReturnType<typeof vi.fn>;
+    let contains: ReturnType<typeof vi.fn>;
+    beforeEach(async () => {
+      request = vi.fn(() => Promise.resolve(true));
+      contains = vi.fn(() => Promise.resolve(false));
+      Object.assign(fakeBrowser.permissions, { request, contains });
+      await settingsWaiting.setValue({
+        privateClose: { v: 'discard', t: AT, from: 'Laptop' },
+        searchPageText: { v: true, t: AT - 2000 },
+      });
+    });
+
+    it('says before that the browser asks, and asks in the click', async () => {
+      render(WaitingSettings);
+      await screen.findByText(/the browser asks for the access needed by “Also search/);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Take over all' }));
+      await screen.findByText(/2 settings taken over/);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0]![0]).toEqual({
+        origins: ['<all_urls>'],
+        permissions: ['scripting'],
+      });
+      expect(asked).toEqual([
+        {
+          type: 'settings-take',
+          picks: [
+            { key: 'searchPageText', t: AT - 2000 },
+            { key: 'privateClose', t: AT },
+          ],
+        },
+      ]);
+    });
+
+    it('refused: it stays waiting and is named, the rest is taken over', async () => {
+      request.mockImplementation(() => Promise.resolve(false));
+      render(WaitingSettings);
+      await fireEvent.click(await screen.findByRole('button', { name: 'Take over all' }));
+      await screen.findByText(/Left out, as the browser did not give the access/);
+      expect(asked).toEqual([{ type: 'settings-take', picks: [{ key: 'privateClose', t: AT }] }]);
+    });
+
+    it('refused alone: nothing is asked of the background', async () => {
+      request.mockImplementation(() => Promise.resolve(false));
+      render(WaitingSettings);
+      await fireEvent.click(
+        await screen.findByRole('button', { name: 'Take over searchPageText' }),
+      );
+      await screen.findByText(/Left out/);
+      expect(screen.queryByText(/Nothing taken over/)).toBeNull();
+      expect(asked).toEqual([]);
+    });
+
+    it('keeping mine asks the browser for nothing', async () => {
+      render(WaitingSettings);
+      await fireEvent.click(
+        await screen.findByRole('button', { name: 'Keep mine for searchPageText' }),
+      );
+      await screen.findByText(/Kept/);
+      expect(request).not.toHaveBeenCalled();
+    });
+  });
+
   it('goes when nothing waits any more', async () => {
     render(WaitingSettings);
     await screen.findByRole('heading', { name: /wait for you/ });
