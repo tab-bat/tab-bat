@@ -79,7 +79,13 @@ describe('the paths that may cross between private and normal', () => {
     expect(listNow(t, 'w')).toBe(MAIN_LIST);
     await t.fromView({ type: 'undo' });
     expect(listNow(t, 'w')).toBe(VAULT);
+    // Redo takes it out of the private list again: as any move, only with the user's yes.
+    expect(t.views.filter((m) => m.type === 'undo-state').at(-1)).toMatchObject({
+      redoLeaves: [VAULT],
+    });
     await t.fromView({ type: 'redo' });
+    expect(listNow(t, 'w')).toBe(VAULT);
+    await t.fromView({ type: 'redo', leave: true });
     expect(listNow(t, 'w')).toBe(MAIN_LIST);
     expect((await t.store.loadNodes()).find((n) => n.id === 'w')?.listId).toBe(MAIN_LIST);
     expect(refused(t)).toEqual([]);

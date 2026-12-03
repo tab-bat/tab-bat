@@ -5,19 +5,19 @@
   },
   "src/entrypoints/options/time.ts": {
     "lines": 28.57,
-    "branches": 16.66
+    "branches": 33.33
   },
   "src/entrypoints/tree/context-menu-items.ts": {
     "lines": 67.16,
     "branches": 70.95
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 55.2,
-    "branches": 50.69
+    "lines": 57.91,
+    "branches": 52.36
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 68.72,
-    "branches": 57.42
+    "lines": 73.8,
+    "branches": 61.4
   },
   "src/lib/background/browser-io.ts": {
     "lines": 37.93,
@@ -32,8 +32,8 @@
     "branches": 79.16
   },
   "src/lib/background/view-messages.ts": {
-    "lines": 84.04,
-    "branches": 62.21
+    "lines": 85.21,
+    "branches": 64.38
   },
   "src/lib/favicon.ts": {
     "lines": 41.77,
@@ -65,15 +65,15 @@
   },
   "src/lib/tree-keys.ts": {
     "lines": 100,
-    "branches": 0
+    "branches": 50
   },
   "src/lib/tree-window.ts": {
     "lines": 85.18,
     "branches": 65.71
   },
   "src/lib/tree/markdown.ts": {
-    "lines": 88.15,
-    "branches": 75.64
+    "lines": 89.47,
+    "branches": 77.56
   },
   "src/lib/tree/remote-copy.ts": {
     "lines": 100,

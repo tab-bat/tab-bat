@@ -94,10 +94,10 @@
       focusSearch();
     } else if (route === 'redo') {
       event.preventDefault();
-      if (client.redoLabel) client.send({ type: 'redo' });
+      client.takeBack('redo');
     } else if (route === 'undo') {
       event.preventDefault();
-      if (client.undoLabel) client.send({ type: 'undo' });
+      client.takeBack('undo');
     } else if (
       route === 'tree' &&
       handleTreeKey(client, event, { openHelp: () => help.open(), focusSearch })
@@ -343,7 +343,7 @@
       title={client.undoLabel ? t.tree.undoTitle(client.undoLabel) : t.tree.nothingToUndo}
       aria-label={t.tree.undo}
       disabled={!client.undoLabel}
-      onclick={() => client.send({ type: 'undo' })}
+      onclick={() => client.takeBack('undo')}
     >
       <Icon name="undo" />
     </button>
@@ -353,7 +353,7 @@
       title={client.redoLabel ? t.tree.redoTitle(client.redoLabel) : t.tree.nothingToRedo}
       aria-label={t.tree.redo}
       disabled={!client.redoLabel}
-      onclick={() => client.send({ type: 'redo' })}
+      onclick={() => client.takeBack('redo')}
     >
       <Icon name="redo" />
     </button>

@@ -20,17 +20,29 @@ export function createUndoActions(
     Pick<GroupActions, 'applyGroups'> &
     Pick<OpeningActions, 'restore'>,
 ) {
-  const { state, commit, log, notify } = bg;
+  const { state, commit, log, notify, broadcast } = bg;
 
   /**
    * Takes back the latest step of a list: undo takes back a step, redo takes back an undo.
    * Tabs and windows the step closed come back in their old place and are opened again.
-   * The result goes onto the other list, with what to reopen and close swapped.
+   * The result goes onto the other list, with what to reopen and close swapped. A step that
+   * moved entries between private and normal windows (`moveAcross`) names what it reopened
+   * to close (saved where it is first) and what was open before to open again: they go back
+   * into their list and open in their old kind of window.
    */
-  async function takeBack(kind: 'undo' | 'redo'): Promise<Undoable | void> {
+  async function takeBack(
+    kind: 'undo' | 'redo',
+    { leave = false }: { leave?: boolean } = {},
+  ): Promise<Undoable | void> {
     // Off the list only once taken back in the tree: a step that fails before stays.
     const step = commit.latest(kind);
     if (!step) return;
+    // Out of a private list only with the user's yes, as any move (decision 0002). The view
+    // asked on what it was told last: it is told again what the step would leave now.
+    if (!leave && commit.leavesOf(kind).length > 0) {
+      broadcast(commit.undoState());
+      return;
+    }
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
     // Without the label, which names tabs and windows. The entries of private windows by the

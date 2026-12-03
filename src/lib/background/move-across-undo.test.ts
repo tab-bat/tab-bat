@@ -1,0 +1,288 @@
+/**
+ * A move of a mixed selection into another list, through the real queue, lists and handlers,
+ * against a fake browser: only what changes between private and normal windows closes and
+ * opens again, the rest moves as it is, and the whole move is one step that undo takes back,
+ * the private entries reopened privately, the step kept in memory only.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { listOf, type ListInfo } from '../tree/lists';
+import { listId } from '../tree/test-tree';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type WindowNode,
+} from '../tree/types';
+import { persisted, testBackground } from './test-background';
+import { UNDO_SESSION_KEY } from './undo-session';
+
+type Background = Awaited<ReturnType<typeof testBackground>>;
+
+const VAULT: ListId = listId('vault');
+const WORK: ListId = listId('work');
+const MARKER = 'secretMARKER';
+const LISTS: ListInfo[] = [
+  { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+  { id: VAULT, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
+  { id: WORK, name: 'Work', archiveSize: 50 },
+];
+
+/**
+ * The browser's windows and tabs as far as closing and opening use them, kept in the
+ * background's model of the browser. `refuse`: new windows are refused while it says so.
+ */
+function fakeChrome(t: Background, refuse = { now: false }) {
+  const created: { id: number; incognito: boolean }[] = [];
+  const removed: number[] = [];
+  let nextTabId = 100;
+  let nextWindowId = 5;
+  vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+    Promise.resolve([])) as never);
+  vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
+  vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([] as never);
+  vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
+    if (refuse.now) return Promise.reject(new Error('refused'));
+    const id = nextWindowId++;
+    const incognito = Boolean(data?.incognito);
+    created.push({ id, incognito });
+    t.browserModel.open(id, incognito);
+    const tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+    return Promise.resolve({ id, incognito, tabs: [tab] });
+  }) as never);
+  vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) => {
+    removed.push(id);
+    t.browserModel.windows.delete(id);
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) => {
+    const window = t.browserModel.windows.get(id);
+    return window
+      ? Promise.resolve({ id, incognito: Boolean(window.incognito) })
+      : Promise.reject(new Error('No window'));
+  }) as never);
+  vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'create').mockImplementation(((props: Browser.tabs.CreateProperties) =>
+    Promise.resolve(
+      t.browserModel.addTab(props.windowId!, nextTabId++, props.url ?? 'chrome://newtab/'),
+    )) as never);
+  vi.spyOn(browser.tabs, 'remove').mockImplementation(((ids: number | number[]) => {
+    for (const id of [ids].flat()) t.browserModel.removeTab(id);
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'move').mockResolvedValue([] as never);
+  vi.spyOn(browser.tabs, 'query').mockImplementation(((query: { windowId?: number }) =>
+    Promise.resolve(
+      (t.browserModel.windows.get(query.windowId!)?.tabs ?? []).map((tab) =>
+        t.browserModel.tab(tab.id)!,
+      ),
+    )) as never);
+  vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) => {
+    const tab = t.browserModel.tab(id);
+    return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
+  }) as never);
+  return { created, removed };
+}
+
+/** An open window with one tab, as the browser's events bring it; then into `list`. */
+async function openWindow(
+  t: Background,
+  windowId: number,
+  { incognito = false, list }: { incognito?: boolean; list?: ListId } = {},
+): Promise<NodeId> {
+  t.browserModel.open(windowId, incognito);
+  t.events.windowCreated({ id: windowId, incognito });
+  const url = `https://example.com/${incognito ? MARKER : 'normal'}-${windowId}`;
+  t.events.tabCreated(t.browserModel.addTab(windowId, windowId * 10, url));
+  await t.settle();
+  const id = t.state.sync.tree
+    .childrenOf(ROOT_ID)
+    .find((n) => n.type === 'window' && n.chromeWindowId === windowId)!.id;
+  if (list !== undefined) {
+    // Only between lists of the same kind here (the private windows into a private list).
+    t.commit.enqueue(() => void t.state.sync.tree.update(id, { listId: list }));
+    await t.settle();
+  }
+  return id;
+}
+
+/** A saved window with one tab in a list, straight into the tree and saved. */
+async function savedWindow(t: Background, id: string, list: ListId): Promise<void> {
+  t.commit.enqueue(() => {
+    const tree = t.state.sync.tree;
+    tree.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId: list }, ROOT_ID);
+    tree.insert(
+      {
+        id: `${id}-tab`,
+        type: 'tab',
+        chromeTabId: null,
+        url: `https://example.com/${id}`,
+        title: id,
+        pinned: false,
+        active: false,
+      },
+      id,
+    );
+  });
+  await t.settle();
+}
+
+const listNow = (t: Background, id: NodeId) => listOf(t.state.sync.tree.map, id);
+const windowNow = (t: Background, id: NodeId) => t.state.sync.tree.get(id) as WindowNode;
+const incognitoOf = (t: Background, id: NodeId) =>
+  t.browserModel.windows.get(windowNow(t, id).chromeWindowId!)?.incognito === true;
+const lastUndoState = (t: Background) => t.views.filter((m) => m.type === 'undo-state').at(-1);
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('a mixed move into a normal list', () => {
+  it('reopens only what changes its kind of window; normal windows stay open', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const p = await openWindow(t, 2, { incognito: true, list: VAULT });
+    await savedWindow(t, 'c', WORK);
+    const fake = fakeChrome(t);
+    const cBefore = structuredClone(t.state.sync.tree.get('c'));
+
+    await t.fromView({
+      type: 'move-to-list',
+      nodeIds: [a, p, 'c'],
+      listId: WORK,
+      reopen: true,
+      leave: true,
+    });
+
+    // Only the private window closed, and it opened again in a normal window.
+    expect(fake.removed).toEqual([2]);
+    expect(fake.created).toEqual([{ id: 5, incognito: false }]);
+    expect(windowNow(t, a)).toMatchObject({ chromeWindowId: 1, listId: WORK });
+    expect(windowNow(t, p)).toMatchObject({ chromeWindowId: 5, listId: WORK });
+    // What was in the list already is not touched.
+    expect(t.state.sync.tree.get('c')).toEqual(cBefore);
+    // One step to undo.
+    expect(t.commit.latest('undo')?.label).toBeDefined();
+  });
+
+  it('without the yes to the reload nothing moves, not even the normal window', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const p = await openWindow(t, 2, { incognito: true, list: VAULT });
+    const fake = fakeChrome(t);
+    await t.fromView({ type: 'move-to-list', nodeIds: [a, p], listId: WORK, leave: true });
+    expect([listNow(t, a), listNow(t, p)]).toEqual([MAIN_LIST, VAULT]);
+    expect(fake.removed).toEqual([]);
+  });
+
+  it('undo puts both back: the private one reopened privately, the step in memory only', async () => {
+    const kept = persisted('move-across-undo', LISTS);
+    const t = await testBackground({ lists: LISTS, persisted: kept });
+    const a = await openWindow(t, 1);
+    const p = await openWindow(t, 2, { incognito: true, list: VAULT });
+    const fake = fakeChrome(t);
+    await t.fromView({
+      type: 'move-to-list',
+      nodeIds: [a, p],
+      listId: WORK,
+      reopen: true,
+      leave: true,
+    });
+    expect(JSON.stringify(kept.session[UNDO_SESSION_KEY] ?? null)).not.toContain(p);
+    // Back into the private list: it leaves no private list, so nothing to ask.
+    expect(lastUndoState(t)).not.toHaveProperty('undoLeaves');
+
+    await t.fromView({ type: 'undo' });
+
+    expect(windowNow(t, a)).toMatchObject({ chromeWindowId: 1, listId: MAIN_LIST });
+    expect(listNow(t, p)).toBe(VAULT);
+    // The normal window it was reopened in closed; it opened again privately.
+    expect(fake.removed).toEqual([2, 5]);
+    expect(fake.created.at(-1)).toMatchObject({ incognito: true });
+    expect(incognitoOf(t, p)).toBe(true);
+    expect(t.browserModel.windows.has(1)).toBe(true);
+    // Neither the step nor its undo reach the session's memory.
+    const session = JSON.stringify(kept.session[UNDO_SESSION_KEY] ?? null);
+    expect(session).not.toContain(p);
+    expect(session).not.toContain(MARKER);
+    // Redo takes it out of the private list again: asked, as any move.
+    expect(lastUndoState(t)).toMatchObject({ redoLeaves: [VAULT] });
+  });
+
+  it('out of the private windows and back: kept nowhere again, nothing of it in the database', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const p = await openWindow(t, 2, { incognito: true });
+    const fake = fakeChrome(t);
+    const batch = {
+      type: 'batch' as const,
+      label: 'Move',
+      messages: [
+        { type: 'move' as const, nodeId: a, targetId: 'w', position: 'after' as const },
+        {
+          type: 'move' as const,
+          nodeId: p,
+          targetId: a,
+          position: 'after' as const,
+          reopen: true,
+          leave: true,
+        },
+      ],
+    };
+    await savedWindow(t, 'w', WORK);
+    await t.fromView(batch);
+    expect([listNow(t, a), listNow(t, p)]).toEqual([WORK, WORK]);
+    expect((await t.store.loadNodes()).some((n) => n.id === p)).toBe(true);
+    // A drop of a mixed selection is one step too.
+    expect(t.commit.latest('undo')?.label).toBe('Move');
+
+    await t.fromView({ type: 'undo' });
+    expect([listNow(t, a), listNow(t, p)]).toEqual([MAIN_LIST, PRIVATE_LIST]);
+    expect(incognitoOf(t, p)).toBe(true);
+    expect(fake.created.map((w) => w.incognito)).toEqual([false, true]);
+    expect((await t.store.loadNodes()).some((n) => n.id === p)).toBe(false);
+  });
+
+  it('a window that cannot open again on undo stays saved in its list', async () => {
+    const t = await testBackground({ lists: LISTS, onError: () => undefined });
+    const p = await openWindow(t, 2, { incognito: true, list: VAULT });
+    const refuse = { now: false };
+    fakeChrome(t, refuse);
+    await t.fromView({
+      type: 'move-to-list',
+      nodeIds: [p],
+      listId: WORK,
+      reopen: true,
+      leave: true,
+    });
+    refuse.now = true;
+    await t.fromView({ type: 'undo' });
+    expect(windowNow(t, p)).toMatchObject({ chromeWindowId: null, listId: VAULT });
+    expect(t.state.sync.tree.descendantsOf(p)).toHaveLength(1);
+    const stored = (await t.store.loadNodes()).find((n) => n.id === p);
+    expect(stored).toMatchObject({ chromeWindowId: null, listId: VAULT });
+  });
+});
+
+describe('undo of a move into a private list', () => {
+  it('asks as any move out of it: not taken back without the yes', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const fake = fakeChrome(t);
+    await t.fromView({ type: 'move-to-list', nodeIds: [a], listId: VAULT, reopen: true });
+    expect(listNow(t, a)).toBe(VAULT);
+    expect(incognitoOf(t, a)).toBe(true);
+    expect(lastUndoState(t)).toMatchObject({ undoLeaves: [VAULT] });
+
+    await t.fromView({ type: 'undo' });
+    expect(listNow(t, a)).toBe(VAULT);
+    expect(t.commit.latest('undo')).toBeDefined();
+
+    await t.fromView({ type: 'undo', leave: true });
+    expect(listNow(t, a)).toBe(MAIN_LIST);
+    expect(incognitoOf(t, a)).toBe(false);
+    expect(fake.created.map((w) => w.incognito)).toEqual([true, false]);
+  });
+});

@@ -79,12 +79,118 @@ export function privateListsLeft(
   from: Iterable<ListId>,
   to: ListId,
 ): ListId[] {
+  return privateListsLeftBy((listId) => keptPrivate(lists, listId), from, to);
+}
+
+/** `privateListsLeft` with "kept private" as a question (as the background's `Commit` has it). */
+export function privateListsLeftBy(
+  isKeptPrivate: (listId: ListId) => boolean,
+  from: Iterable<ListId>,
+  to: ListId,
+): ListId[] {
   if (neverStored(to)) return [];
   const left = new Set<ListId>();
   for (const listId of from) {
-    if (listId !== to && keptPrivate(lists, listId)) left.add(listId);
+    if (listId !== to && isKeptPrivate(listId)) left.add(listId);
   }
   return [...left];
+}
+
+/**
+ * The private lists that taking back a step (undo, or redo of an undo) leaves (see
+ * `privateListsLeft`): an entry goes back from the list it had after the step (`listsAfter`)
+ * into the one it had before (`lists`), if it is still in the list the step left it in (`now`);
+ * one that changed its list since stays where it is (decision 0004), so it leaves nothing.
+ */
+export function privateListsUndoLeaves(
+  isKeptPrivate: (listId: ListId) => boolean,
+  step: { lists: ReadonlyMap<NodeId, ListId>; listsAfter: ReadonlyMap<NodeId, ListId> },
+  now: ReadonlyMap<NodeId, TreeNode>,
+): ListId[] {
+  const left = new Set<ListId>();
+  for (const [id, after] of step.listsAfter) {
+    const before = step.lists.get(id);
+    if (before === undefined || !now.has(id) || listOf(now, id) !== after) continue;
+    for (const listId of privateListsLeftBy(isKeptPrivate, [after], before)) left.add(listId);
+  }
+  return [...left];
+}
+
+/** One entry of a move to the end of a list (see `movesIntoList`). */
+export interface MoveIntoList {
+  id: NodeId;
+  /** Between private and normal windows: what is open of it closes and opens again. */
+  reopen: boolean;
+}
+
+/**
+ * What a move of the entries `ids` to the end of the list `to` does with each, in their
+ * order: an entry whose windows change between private and normal windows (`opensPrivately`)
+ * has to close and open again; any other just moves and stays open as it is. Entries already
+ * in `to`, gone, or not on the top level are left out: they are not touched.
+ */
+export function movesIntoList(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  ids: readonly NodeId[],
+  to: ListId,
+  opensPrivately: (listId: ListId) => boolean,
+): MoveIntoList[] {
+  const toPrivate = opensPrivately(to);
+  const seen = new Set<NodeId>();
+  const moves: MoveIntoList[] = [];
+  for (const id of ids) {
+    if (seen.has(id) || nodes.get(id)?.parentId !== ROOT_ID) continue;
+    seen.add(id);
+    const from = listOf(nodes, id);
+    if (from === to) continue;
+    moves.push({ id, reopen: opensPrivately(from) !== toPrivate });
+  }
+  return moves;
+}
+
+/**
+ * The text of the last copy out of a list kept private, with the lists it came from: kept by
+ * the tree view in memory only, never stored, sent or logged. The clipboard carries no mark of
+ * where its text came from (decision 0016), so a paste is matched by its text.
+ */
+export interface PrivateCopy {
+  text: string;
+  from: ListId[];
+}
+
+/** Line ends as the clipboard may change them (Windows), and space at the end left out. */
+function sameText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').trimEnd();
+}
+
+/**
+ * What to remember of a copy (see `PrivateCopy`): only when some of the lists it came from is
+ * kept private, else nothing.
+ */
+export function privateCopyOf(
+  lists: readonly ListInfo[],
+  text: string,
+  from: Iterable<ListId>,
+): PrivateCopy | undefined {
+  const kept = [...new Set(from)].filter((listId) => keptPrivate(lists, listId));
+  return kept.length > 0 ? { text: sameText(text), from: kept } : undefined;
+}
+
+/**
+ * The private lists a paste of `text` into the list `to` leaves (see `privateListsLeft`):
+ * those of the last private copy when the text is still the one copied, none for text copied
+ * elsewhere. Where the paste goes is unknown (`to` undefined): all of them, as a question too
+ * many is better than entries out of a private list without one.
+ */
+export function privateListsPasteLeaves(
+  lists: readonly ListInfo[],
+  copied: PrivateCopy | undefined,
+  text: string,
+  to: ListId | undefined,
+): ListId[] {
+  if (!copied || copied.text !== sameText(text)) return [];
+  if (to === undefined) return copied.from.filter((listId) => keptPrivate(lists, listId));
+  return privateListsLeft(lists, copied.from, to);
 }
 
 /**

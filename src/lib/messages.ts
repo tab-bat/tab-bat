@@ -25,8 +25,17 @@ export type ToViewMessage =
   /** A message for the user; a `transient` one only confirms something and may close itself. */
   | { type: 'notice'; message: string; transient?: boolean }
   | { type: 'backups'; backups: BackupInfo[] }
-  /** What `undo` would take back next and `redo` would do again; no label if nothing. */
-  | { type: 'undo-state'; label?: string; redoLabel?: string }
+  /**
+   * What `undo` would take back next and `redo` would do again; no label if nothing. With the
+   * private lists each would take entries out of (`privateListsUndoLeaves`): the view asks.
+   */
+  | {
+      type: 'undo-state';
+      label?: string;
+      redoLabel?: string;
+      undoLeaves?: ListId[];
+      redoLeaves?: ListId[];
+    }
   /** The active tab of the browser window used last (not the tree window), if known. */
   /** The other computers' trees, read-only. */
   | { type: 'remotes'; remotes: RemoteTree[] }
@@ -238,10 +247,13 @@ export type FromViewMessage =
   | { type: 'list-backups' }
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
-  /** Takes back the latest step. */
-  | { type: 'undo' }
-  /** Does the latest step taken back again. */
-  | { type: 'redo' }
+  /**
+   * Takes back the latest step. `leave`: it takes entries out of a private list, and the user
+   * agreed (see `privateListsUndoLeaves`); without it such a step is not taken back.
+   */
+  | { type: 'undo'; leave?: boolean }
+  /** Does the latest step taken back again; `leave` as for `undo`. */
+  | { type: 'redo'; leave?: boolean }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
