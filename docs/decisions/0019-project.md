@@ -64,8 +64,8 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 
 ## Rejected alternatives
 
-- Publishing the ticket archive or moving it to issues: much work for little use.
-- A planning note as a hidden comment in the issue template, filled in by the maintainers: it means editing the author's text, and authors did not know whether to keep it. A private planning repository: other developers could not see or take part.
+- Publishing the ticket archive or moving it to issues: much work for little use. A private planning repository: other developers could not see or take part.
+- A planning note as a hidden comment in the issue template, filled in by the maintainers: it means editing the author's text, and authors did not know whether to keep it.
 - MIT: allows closed copies of Tab-Bat under its name in the stores. GPL without "Affero": a changed server offered over the network would not have to publish its source. A contributor licence agreement: puts off contributors and is needed only for a dual licence. Name and icon only as a request in the README: no effect.
 - Licence texts of other projects kept by hand: out of date with the next update; the build knows what it bundled.
 - Requiring the noreply address of every contributor: a red check and a rewritten history for an address they chose to publish; the rule protects the maintainers.
