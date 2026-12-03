@@ -689,5 +689,75 @@
     "pattern": "if ((window as WindowNode).favoriteAt !== undefined) others++;",
     "mutation": "",
     "tests": ["src/lib/tree/cleanup.test.ts"]
+  },
+  {
+    "id": "tests-not-on-the-machine",
+    "what": "the tests see a fixed platform, never the machine's (a Mac runner took its own keys)",
+    "file": "vitest.config.ts",
+    "pattern": "'src/test/machine.ts', ",
+    "mutation": "",
+    "tests": ["src/lib/platform.test.ts"]
+  },
+  {
+    "id": "mixed-move-needs-reload-yes",
+    "what": "a move into a list that must open private pages again needs the yes to that",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "if (moves.some((entry) => entry.reopen) && !message.reopen) return;",
+    "mutation": "",
+    "tests": [
+      "src/lib/background/move-across-undo.test.ts",
+      "src/lib/background/crossing-guard.test.ts",
+      "src/lib/background/move-all-windows.test.ts",
+      "src/lib/background/private-sink-table.test.ts"
+    ]
+  },
+  {
+    "id": "undo-out-of-private-needs-leave",
+    "what": "undo and redo take nothing out of a private list without the yes to leave it",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "if (!leave && commit.leavesOf(kind).length > 0) {",
+    "mutation": "if (false) {",
+    "tests": [
+      "src/lib/background/crossing-guard.test.ts",
+      "src/lib/background/move-across-undo.test.ts",
+      "src/lib/background/private-sink.test.ts",
+      "src/lib/background/private-sink-table.test.ts",
+      "src/lib/background/private-open.test.ts"
+    ]
+  },
+  {
+    "id": "close-others-looks-again",
+    "what": "\"close the others\" looks at each tab again after the awaits before it",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (!closesKept(state.sync.tree.map, id)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/closing.test.ts"]
+  },
+  {
+    "id": "close-others-shortcut-not-private",
+    "what": "the shortcut for \"close the others\" leaves a private window alone",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (window?.id === undefined || window.incognito) return;\n    const keep =",
+    "mutation": "if (window?.id === undefined) return;\n    const keep =",
+    "tests": [
+      "src/lib/background/browser-actions/closing.test.ts",
+      "src/lib/background/private-sink-table.test.ts"
+    ]
+  },
+  {
+    "id": "docs-scope-needs-checked-commit",
+    "what": "CI leaves out the long checks for documentation only after a commit CI succeeded for",
+    "file": "src/lib/ci-scope.ts",
+    "pattern": "if (onlyDocs(facts.changedFiles) && facts.beforeChecked) return 'docs';",
+    "mutation": "if (onlyDocs(facts.changedFiles)) return 'docs';",
+    "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
+    "id": "ci-scope-no-renames",
+    "what": "a code file renamed into docs/ counts as a change of code",
+    "file": "src/lib/ci-scope.ts",
+    "pattern": "'--no-renames', ",
+    "mutation": "",
+    "tests": ["src/lib/ci-scope.test.ts"]
   }
 ]

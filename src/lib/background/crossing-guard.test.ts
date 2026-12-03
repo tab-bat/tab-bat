@@ -85,7 +85,7 @@ describe('the paths that may cross between private and normal', () => {
     });
     await t.fromView({ type: 'redo' });
     expect(listNow(t, 'w')).toBe(VAULT);
-    await t.fromView({ type: 'redo', leave: true });
+    await t.fromView({ type: 'redo', leave: [VAULT] });
     expect(listNow(t, 'w')).toBe(MAIN_LIST);
     expect((await t.store.loadNodes()).find((n) => n.id === 'w')?.listId).toBe(MAIN_LIST);
     expect(refused(t)).toEqual([]);

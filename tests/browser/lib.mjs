@@ -7,7 +7,8 @@
 //   node --test tests/browser/undo.test.mjs  one flow, against the build in .output/
 //   TAB_BAT_BUILD=<folder> node --test …     against another build (an older version)
 //
-// Known findings that are still open run as `todo`: reported, but the run stays green.
+// Known findings that are still open run as `todo`: reported, but the run stays green (none
+// at the moment).
 import puppeteer from 'puppeteer-core';
 import { spawn } from 'node:child_process';
 import {
@@ -344,16 +345,38 @@ export async function slowProxy(target) {
   };
 }
 
-/** Waits until `check` returns something truthy; returns that, or the last value on timeout. */
-export async function waitFor(check, { timeout = 10000, every = 200 } = {}) {
+/**
+ * Waits until `check` returns something truthy, and returns that. When it does not in time, the
+ * wait fails there, naming the check: a missed wait must not go on and fail later as another
+ * assertion or a `TypeError` on `undefined` (#195). With `soft`, it returns the last value
+ * instead (undefined when the check threw), for a caller that decides itself what a timeout
+ * means; it must look at the result.
+ */
+export async function waitFor(check, { timeout = 10000, every = 200, soft = false } = {}) {
   const end = Date.now() + timeout;
   let value;
   for (;;) {
     value = await check().catch((error) => ({ error: String(error) }));
     if (value && !value.error) return value;
-    if (Date.now() > end) return value && value.error ? undefined : value;
+    if (Date.now() > end) {
+      if (soft) return value && value.error ? undefined : value;
+      throw new Error(`waitFor: not within ${timeout} ms: ${waitedFor(check, value)}`);
+    }
     await sleep(every);
   }
+}
+
+/** The check of a wait that ran out, and what it gave last, short. */
+function waitedFor(check, value) {
+  const source = String(check).replace(/\s+/g, ' ').slice(0, 300);
+  if (value && value.error) return `${source} (it threw: ${value.error.slice(0, 300)})`;
+  let last;
+  try {
+    last = JSON.stringify(value) ?? String(value);
+  } catch {
+    last = String(value);
+  }
+  return `${source} (last: ${last.slice(0, 200)})`;
 }
 
 /** When a device last finished a sync round with a place (`server`, `webdav`, `local`). */
@@ -374,7 +397,7 @@ export async function rounds(sessions, place, timeout = 15000) {
         (await Promise.all(sessions.map((s) => lastRound(s, place)))).every(
           (at, i) => at > before[i],
         ),
-      { timeout, every: 100 },
+      { timeout, every: 100, soft: true },
     ),
   );
 }
@@ -517,7 +540,11 @@ export class Session {
   }
 
   async inWorkerOnce(fn, args) {
-    const targetId = await waitFor(() => this.workerTarget(), { timeout: 15000, every: 100 });
+    const targetId = await waitFor(() => this.workerTarget(), {
+      timeout: 15000,
+      every: 100,
+      soft: true,
+    });
     if (!targetId) throw new Error('No service worker');
     const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
     const session = this.cdp.connection().session(sessionId);
@@ -622,7 +649,9 @@ export class Session {
         (t) => t.type === 'service_worker' && t.url.startsWith(this.base) && t.attached,
       );
     };
-    if (!(await waitFor(async () => !(await attached()), { timeout: 5000, every: 50 }))) {
+    if (
+      !(await waitFor(async () => !(await attached()), { timeout: 5000, every: 50, soft: true }))
+    ) {
       return false;
     }
     return this.inWorker(() => String(chrome.system.display.getInfo).includes('isPrimary: true'));
@@ -664,10 +693,8 @@ export class Session {
       await session.send('ServiceWorker.enable');
       await waitFor(
         async () => [...versions.values()].some((v) => v.scriptURL.startsWith(this.base)),
-        {
-          timeout: 3000,
-          every: 50,
-        },
+        // None reported: nothing to stop, and the wait below says whether it runs.
+        { timeout: 3000, every: 50, soft: true },
       );
       for (const v of versions.values()) {
         if (v.scriptURL.startsWith(this.base) && v.runningStatus !== 'stopped') {
@@ -679,6 +706,7 @@ export class Session {
         await waitFor(async () => (mayWake && reportedStopped) || !(await this.workerRunning()), {
           timeout: 5000,
           every: 50,
+          soft: true,
         }),
       );
     } finally {
@@ -691,7 +719,7 @@ export class Session {
     const tree = `${this.base}/tree.html`;
     const open = await waitFor(
       async () => this.extensionPages().some((t) => t.url().startsWith(tree)),
-      { timeout: 5000, every: 50 },
+      { timeout: 5000, every: 50, soft: true },
     );
     if (!open) return;
     for (const target of this.extensionPages()) {
@@ -701,7 +729,7 @@ export class Session {
     }
     const closed = await waitFor(
       async () => !this.extensionPages().some((t) => t.url().startsWith(tree)),
-      { timeout: 5000, every: 50 },
+      { timeout: 5000, every: 50, soft: true },
     );
     if (!closed) throw new Error('The tree window did not close');
   }
@@ -1065,7 +1093,7 @@ export async function settled(session, timeout = 10000) {
   };
   const end = Date.now() + timeout;
   while (Date.now() < end) {
-    if (await waitFor(check, { timeout: Math.max(0, end - Date.now()), every: 300 })) {
+    if (await waitFor(check, { timeout: Math.max(0, end - Date.now()), every: 300, soft: true })) {
       // A fixed wait: nothing may change the tree meanwhile (a late event).
       await sleep(1000);
       if (await check()) return [];

@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { explainError } from '@/lib/errors';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import CopyText from '@/lib/ui/CopyText.svelte';
+  import { focusIfLost } from '@/lib/ui/focus';
   import { followStored } from '@/lib/ui/follow-stored';
   import { intlLocale, t } from '@/lib/i18n';
   import { TabBatServer } from '@/lib/shared/server-client';
@@ -334,6 +337,7 @@
       await sendForget(['server']);
     } catch (error) {
       message = { text: t.options.forgetFailed(explainError(error)), error: true };
+      await focusSaid();
       return;
     } finally {
       busy = false;
@@ -348,6 +352,13 @@
     newCode = undefined;
     code = passphrase = '';
     message = { text: t.options.forgetPlaceDone(name) };
+    await focusSaid();
+  }
+
+  /** After forgetting, the focus goes to what was said: the button it was on is gone. */
+  async function focusSaid() {
+    await tick();
+    focusIfLost(document.getElementById('server-message') ?? undefined);
   }
 
   /**
@@ -419,9 +430,10 @@
   {#if on && status.places?.server?.liveRefused}
     <p class="hint">{t.options.serverLiveRefused}</p>
   {/if}
-  {#if message}
-    <p class="message" class:error={message.error} id="server-message">{message.text}</p>
-  {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="message" class:error={message?.error} id="server-message" role="status" tabindex="-1">
+    {message?.text ?? ''}
+  </p>
   {#if on && ((encryption !== 'none' && !hasKey) || asking)}
     <h4>{t.options.serverKey}</h4>
     {#if !asking}
@@ -468,13 +480,7 @@
     <div class="code">
       <p>{newCodeText}</p>
       <code>{newCode}</code>
-      <button
-        class="btn"
-        type="button"
-        onclick={() => void navigator.clipboard.writeText(newCode!)}
-      >
-        {t.options.syncCopy}
-      </button>
+      <CopyText text={newCode} label={t.options.syncCopy} />
     </div>
   {/if}
   {#if settings.server}

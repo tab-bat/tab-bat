@@ -139,6 +139,7 @@ export function createMoveActions(
       }
     }
     // What did not open again (refused, gone) stays saved where it went: nothing to close.
+    // `saveAndClose` would skip it anyway; filtered here so that the undo does not rely on that.
     const isOpen = (id: NodeId) => {
       const now = state.sync.tree.get(id);
       return (

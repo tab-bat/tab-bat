@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { explainError } from '@/lib/errors';
   import { t } from '@/lib/i18n';
   import { serverSetting, syncSetting, type ServerConfig, type SyncSettings } from '@/lib/settings';
@@ -6,6 +7,8 @@
   import { knownPlaces } from '@/lib/sync/forget';
   import { loadSyncFolder, loadSyncKey } from '@/lib/sync/keystore';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import CopyText from '@/lib/ui/CopyText.svelte';
+  import { focusIfLost } from '@/lib/ui/focus';
   import { forgetName, sendForget } from '../forget-place';
 
   /**
@@ -19,19 +22,21 @@
   let hasKey = $state(false);
 
   /** The storage settings, the folder and the key, read again when the settings change. */
-  function load() {
-    void syncSetting.getValue().then((value) => (sync = value));
-    void serverSetting.getValue().then((value) => (server = value));
-    // ignore: not readable: no folder counted, its storage location then shows by its setting.
-    void loadSyncFolder()
-      .then((handle) => (folderName = handle?.name))
-      .catch(() => undefined);
-    // ignore: not readable: no key counted, the box to remove it is not offered.
-    void loadSyncKey()
-      .then((key) => (hasKey = key !== undefined))
-      .catch(() => undefined);
+  function load(): Promise<unknown> {
+    return Promise.all([
+      syncSetting.getValue().then((value) => (sync = value)),
+      serverSetting.getValue().then((value) => (server = value)),
+      // ignore: not readable: no folder counted, its storage location then shows by its setting.
+      loadSyncFolder()
+        .then((handle) => (folderName = handle?.name))
+        .catch(() => undefined),
+      // ignore: not readable: no key counted, the box to remove it is not offered.
+      loadSyncKey()
+        .then((key) => (hasKey = key !== undefined))
+        .catch(() => undefined),
+    ]);
   }
-  load();
+  void load();
   syncSetting.watch(load);
   serverSetting.watch(load);
 
@@ -42,6 +47,8 @@
   let shownKey = $state<string | undefined>();
   let busy = $state(false);
   let message = $state<{ text: string; error?: boolean } | undefined>();
+  /** The status line, where the focus goes when the button it was on is disabled. */
+  let said = $state<HTMLElement>();
 
   /** Ticking the box shows the key first, or says where to find it. */
   async function tickKey(on: boolean) {
@@ -83,12 +90,14 @@
       message = { text: t.options.forgetAllDone(key) };
       withKey = false;
       shownKey = undefined;
-      load();
+      await load();
     } catch (error) {
       message = { text: t.options.forgetFailed(explainError(error)), error: true };
     } finally {
       busy = false;
     }
+    await tick();
+    focusIfLost(said);
   }
 
   /**
@@ -137,13 +146,7 @@
       {#if shownKey}
         <p>{t.options.forgetAllKeyShown}</p>
         <code>{shownKey}</code>
-        <button
-          class="btn"
-          type="button"
-          onclick={() => void navigator.clipboard.writeText(shownKey!)}
-        >
-          {t.options.syncCopy}
-        </button>
+        <CopyText text={shownKey} label={t.options.syncCopy} />
       {:else if sync.encryption === 'passphrase'}
         <p>{t.options.forgetAllKeyPassphrase}</p>
       {:else}
@@ -174,9 +177,10 @@
     </button>
   {/if}
 </div>
-{#if message}
-  <p class="message" class:error={message.error} role="status">{message.text}</p>
-{/if}
+<!-- Always there, so that screen readers hear it when it is filled. -->
+<p class="message" class:error={message?.error} role="status" tabindex="-1" bind:this={said}>
+  {message?.text ?? ''}
+</p>
 
 <style>
   .intro {

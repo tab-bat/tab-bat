@@ -1,7 +1,19 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES, explainError } from './errors';
 import { setLocale, t } from './i18n';
 import { DavError } from './sync/webdav';
+import { syncErrorText } from './sync/badge';
+
+/** Codes thrown that never reach the user as a message of their own, with the reason. */
+const INTERNAL_CODES: Record<string, string> = {
+  // Caught by the settings page, which asks for the comparison code instead.
+  'not-ready': 'SyncSettings.svelte',
+  // Guards against a caller's mistake (a folder for what is no list, a path out of its
+  // folder): should one fire, "unexpected" with the code is what a bug report needs.
+  'not-a-list-id': 'event-log.ts',
+  'not-a-path': 'store.ts',
+};
 
 describe('errors as the user reads them', () => {
   it('every code Tab-Bat throws has a text, in both languages', () => {
@@ -12,6 +24,38 @@ describe('errors as the user reads them', () => {
         expect(text, `${locale} ${code}`).not.toBe(code);
         expect(text).not.toContain('unexpected');
         expect(text).not.toContain('Unerwartet');
+        expect(text.length).toBeGreaterThan(10);
+      }
+    }
+    setLocale('en');
+  });
+
+  it('every code thrown in the source reads as a sentence, not as "unexpected"', () => {
+    const thrown = new Map<string, string>();
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) {
+          // Test helpers throw codes of their own fakes.
+          if (entry.name !== 'test') walk(path);
+        } else if (/\.(ts|svelte)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+          for (const match of readFileSync(path, 'utf8').matchAll(
+            /new Error\('([a-z][a-z0-9-]*)'\)/g,
+          )) {
+            thrown.set(match[1] ?? '', path);
+          }
+        }
+      }
+    };
+    walk('src');
+    expect(thrown.size).toBeGreaterThan(5);
+    const readable = [...thrown].filter(([code]) => !Object.hasOwn(INTERNAL_CODES, code));
+    for (const locale of ['en', 'de'] as const) {
+      setLocale(locale);
+      for (const [code, path] of readable) {
+        // The sync status says its own codes (no access, no consent) through syncErrorText.
+        const text = syncErrorText(code) ?? '';
+        expect(text, `${locale} ${code} (${path})`).not.toBe(t.errors.unexpected(code));
         expect(text.length).toBeGreaterThan(10);
       }
     }

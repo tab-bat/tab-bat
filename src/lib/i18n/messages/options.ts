@@ -858,7 +858,7 @@ export default defineMessages({
     shortcutsIntro:
       'Hier gibt es nichts einzustellen: die Tasten im Baum und die Kürzel überall im Browser, die der Browser selbst ändern lässt.',
     newsIntro:
-      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, sagt es außerdem einmal auf diesem Gerät eine Zeile oben im Baum.',
+      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, weist außerdem eine Zeile oben im Baum einmal auf diesem Gerät darauf hin.',
     newTabs: 'Neue und verschobene Tabs',
     tabBatWindow: 'Das Tab-Bat-Fenster',
     cleanupOld: 'Alte Tabs aufräumen',

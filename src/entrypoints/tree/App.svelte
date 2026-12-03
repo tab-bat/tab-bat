@@ -512,28 +512,33 @@
   />
 </div>
 
-<!-- Floats over the list, so that the list never jumps when a notice comes or goes. -->
-{#if client.notice}
-  <div class="notice" role="status">
-    <span>{client.notice}</span>
-    {#if client.noticeAction}
-      {@const action = client.noticeAction}
-      <button
-        type="button"
-        class="notice-action"
-        onclick={() => {
-          client.notice = undefined;
-          action.run();
-        }}
-      >
-        {action.label}
+<!--
+  Floats over the list, so that the list never jumps when a notice comes or goes. The live
+  region around it is always there, so that screen readers hear a notice when it comes.
+-->
+<div role="status">
+  {#if client.notice}
+    <div class="notice">
+      <span>{client.notice}</span>
+      {#if client.noticeAction}
+        {@const action = client.noticeAction}
+        <button
+          type="button"
+          class="notice-action"
+          onclick={() => {
+            client.notice = undefined;
+            action.run();
+          }}
+        >
+          {action.label}
+        </button>
+      {/if}
+      <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
+        ×
       </button>
-    {/if}
-    <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
-      ×
-    </button>
-  </div>
-{/if}
+    </div>
+  {/if}
+</div>
 
 <main
   bind:this={main}

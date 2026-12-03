@@ -213,6 +213,7 @@ describe('parseMenuId', () => {
   it('reads targets and the search, nothing else', () => {
     expect(parseMenuId('tb-link:find')).toEqual({ find: true });
     expect(parseMenuId('tb-link:fav:t:abc')).toEqual({ targetId: 'abc' });
+    expect(parseMenuId('tb-link:fav:in:t:abc')).toEqual({ targetId: 'abc' });
     expect(parseMenuId('tb-link:open:w:abc')).toBeUndefined();
     expect(parseMenuId('tb-link:sep:1')).toBeUndefined();
     expect(parseMenuId('new-tab-below')).toBeUndefined();
@@ -322,6 +323,41 @@ describe('linkMenu', () => {
     const menu = lines(linkMenu(nodes, options()));
     expect(menu).toContain('    Office (4) ›');
     expect(menu).toContain('      Work (1)');
+  });
+
+  it('gives every entry an id of its own, and each target id reads back as its target', () => {
+    // Favourite open window with a favourite group; a locked favourite with a group; targets
+    // used last that are favourites too, a group among them.
+    const nodes = sample();
+    nodes.set('o', { ...nodes.get('o')!, favoriteAt: 3 } as TreeNode);
+    nodes.set('og', { ...nodes.get('og')!, favoriteAt: 4 } as TreeNode);
+    nodes.set('q', { ...nodes.get('q')!, favoriteAt: 5, children: ['qg'] } as TreeNode);
+    nodes.set('qg', {
+      id: 'qg',
+      type: 'group',
+      parentId: 'q',
+      children: [],
+      chromeGroupId: 9,
+      title: 'Next',
+      color: 'grey',
+      favoriteAt: 6,
+    });
+    const ids: string[] = [];
+    const targets: string[] = [];
+    const walk = (entry: MenuEntry) => {
+      ids.push(entry.id);
+      if (entry.kind === 'target') targets.push(entry.id);
+      if (entry.kind === 'submenu') entry.children.forEach(walk);
+    };
+    walk(linkMenu(nodes, options({ used: ['og', 'o', 'l', 'qg'], recentCount: 10 })));
+    expect(ids.length).toBeGreaterThan(20);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The favourite group in its window's submenu and on its own: both add to it.
+    const ofGroup = targets.filter(
+      (id) => (parseMenuId(id) as { targetId?: string })?.targetId === 'og',
+    );
+    expect(ofGroup.length).toBeGreaterThanOrEqual(3);
+    for (const id of targets) expect(parseMenuId(id)).toBeDefined();
   });
 
   it('formats large counts in each language', async () => {

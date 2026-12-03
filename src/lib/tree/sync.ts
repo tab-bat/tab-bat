@@ -2484,6 +2484,29 @@ export class TreeSync {
     // A section heading is copied without the windows below it.
     const alone = node.type === 'separator' && node.parentId === ROOT_ID;
     if (!canMove(this.tree.map, nodeId, targetId, position, { alone })) return undefined;
+    const copyId = this.cloneBeside(nodeId, node.parentId);
+    if (!this.move(copyId, targetId, position, { alone })) {
+      this.tree.remove(copyId);
+      return undefined;
+    }
+    return copyId;
+  }
+
+  /**
+   * Copies an entry of the top level with everything below it to the end of a list, as
+   * saved entries ("Copy into list"). Needs no neighbour there: the list may be empty, and
+   * the entry may be the only one of the tree. Gives the copy's id.
+   */
+  copyToList(nodeId: NodeId, listId: ListId): NodeId | undefined {
+    if (this.tree.get(nodeId)?.parentId !== ROOT_ID) return undefined;
+    const copyId = this.cloneBeside(nodeId, ROOT_ID);
+    this.tree.move(copyId, ROOT_ID);
+    this.tree.update(copyId, { listId });
+    return copyId;
+  }
+
+  /** A copy of a node with everything below it, as saved entries, right after it. */
+  private cloneBeside(nodeId: NodeId, parentOf: NodeId): NodeId {
     const clone = (id: NodeId, parentId: NodeId, index?: number): NodeId => {
       const original = this.tree.require(id);
       const fields: Record<string, unknown> = { ...original, id: this.newId() };
@@ -2510,13 +2533,8 @@ export class TreeSync {
       for (const child of original.children) clone(child, created.id);
       return created.id;
     };
-    const siblings = this.tree.require(node.parentId).children;
-    const copyId = clone(nodeId, node.parentId, siblings.indexOf(nodeId) + 1);
-    if (!this.move(copyId, targetId, position, { alone })) {
-      this.tree.remove(copyId);
-      return undefined;
-    }
-    return copyId;
+    const siblings = this.tree.require(parentOf).children;
+    return clone(nodeId, parentOf, siblings.indexOf(nodeId) + 1);
   }
 
   /** Tabs the browser reported as moved, for the next fitting. */

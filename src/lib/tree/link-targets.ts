@@ -215,15 +215,21 @@ export interface MenuOptions {
   ampersands: boolean;
 }
 
-/** A menu entry's id for a target in a section; `parseMenuId` reads it back. */
-const targetId = (section: string, id: NodeId) => `${LINK_MENU_ROOT}:${section}:t:${id}`;
+/**
+ * A menu entry's id for a target in a section; `parseMenuId` reads it back. A target in a
+ * window's submenu (its groups, "(whole window)") has `in:` before it: a favourite group of a
+ * favourite window is in the section twice, once in the window and once on its own, and the
+ * browser refuses a second entry with the same id.
+ */
+const targetId = (section: string, id: NodeId, inWindow = false) =>
+  `${LINK_MENU_ROOT}:${section}:${inWindow ? 'in:' : ''}t:${id}`;
 const windowMenuId = (section: string, id: NodeId) => `${LINK_MENU_ROOT}:${section}:w:${id}`;
 
 /** What a click on a menu entry asks for: a target, or the search; undefined if none of ours. */
 export function parseMenuId(id: unknown): { find: true } | { targetId: NodeId } | undefined {
   if (typeof id !== 'string') return undefined;
   if (id === FIND_ID) return { find: true };
-  const match = /^tb-link:(?:recent|fav|locked|open):t:(.+)$/s.exec(id);
+  const match = /^tb-link:(?:recent|fav|locked|open):(?:in:)?t:(.+)$/s.exec(id);
   return match ? { targetId: match[1]! } : undefined;
 }
 
@@ -268,10 +274,14 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
       id: windowMenuId(section, target.id),
       title,
       children: [
-        { kind: 'target', id: targetId(section, target.id), title: `${warn}${texts.wholeWindow}` },
+        {
+          kind: 'target',
+          id: targetId(section, target.id, true),
+          title: `${warn}${texts.wholeWindow}`,
+        },
         ...groups.slice(0, MENU_LEVEL_MAX - 1).map((group): MenuEntry => ({
           kind: 'target',
-          id: targetId(section, group.id),
+          id: targetId(section, group.id, true),
           title: `${warn}${shown(group.title || texts.unnamedGroup, counted(group))}`,
         })),
       ],

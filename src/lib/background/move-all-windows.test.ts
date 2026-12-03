@@ -151,6 +151,43 @@ describe('all windows of a list into another list', () => {
     expect(tree.get(open)).toMatchObject({ chromeWindowId: 7, listId: MAIN_LIST });
   });
 
+  it('the only entry of the tree copied into an empty list is there; undo removes it', async () => {
+    const t = await testBackground({ lists: LISTS });
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: MAIN_LIST },
+        ROOT_ID,
+      );
+      tree.insert(
+        {
+          id: 'w-tab',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://example.com/only',
+          title: 'only',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+    });
+    await t.settle();
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: WORK, copy: true });
+    const tree = t.state.sync.tree;
+    const [copy] = topLevelIn(tree.map, WORK);
+    expect(copy).toBeDefined();
+    expect(copy).not.toBe('w');
+    expect(tree.childrenOf(copy!).map((n) => n.type === 'tab' && n.url)).toEqual([
+      'https://example.com/only',
+    ]);
+    expect(topLevelIn(tree.map, MAIN_LIST)).toEqual(['w']);
+    expect((await t.store.loadNodes()).find((n) => n.id === copy)?.listId).toBe(WORK);
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(t.state.sync.tree.map, WORK)).toEqual([]);
+    expect(t.state.sync.tree.get(copy!)).toBeUndefined();
+  });
+
   it('hundreds of windows in as many writes as one', async () => {
     const one = await testBackground({ lists: LISTS });
     await fill(one, 1);

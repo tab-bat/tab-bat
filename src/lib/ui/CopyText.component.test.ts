@@ -1,11 +1,11 @@
 /**
- * The button that copies an address: it says "Copied" in a status after the copy, and
- * nothing when the clipboard refuses.
+ * The button that copies a text (an address, a key): it says "Copied" in a status after the
+ * copy, and nothing when the clipboard refuses.
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '@/lib/i18n';
-import CopyAddress from './CopyAddress.svelte';
+import CopyText from './CopyText.svelte';
 
 const ADDRESS = 'chrome://extensions/shortcuts';
 
@@ -15,7 +15,7 @@ function clipboard(writeText: (text: string) => Promise<void>) {
   return write;
 }
 
-describe('copying an address', () => {
+describe('copying a text', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -24,7 +24,7 @@ describe('copying an address', () => {
   it('copies, says so in a status, and stops saying so after a moment', async () => {
     vi.useFakeTimers();
     const write = clipboard(() => Promise.resolve());
-    render(CopyAddress, { address: ADDRESS });
+    render(CopyText, { text: ADDRESS, label: t.options.newTabCopyAddress });
     const status = screen.getByRole('status');
     expect(status.textContent).toBe('');
     await fireEvent.click(screen.getByRole('button', { name: t.options.newTabCopyAddress }));
@@ -37,7 +37,7 @@ describe('copying an address', () => {
 
   it('a refused clipboard is not an error and nothing is claimed', async () => {
     const write = clipboard(() => Promise.reject(new Error('refused')));
-    render(CopyAddress, { address: ADDRESS });
+    render(CopyText, { text: ADDRESS, label: t.options.newTabCopyAddress });
     await fireEvent.click(screen.getByRole('button', { name: t.options.newTabCopyAddress }));
     await new Promise((done) => setTimeout(done));
     expect(write).toHaveBeenCalledWith(ADDRESS);

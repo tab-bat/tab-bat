@@ -232,6 +232,11 @@ test('add link to', { timeout: 180000 }, async (t) => {
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
     assert.ok(sideways <= 0, `the small window scrolls ${sideways} px sideways`);
+    // The link wraps instead of being cut where addresses differ, and the status for a link
+    // gone meanwhile is in the page before it is filled, so that screen readers hear it.
+    const line = await page.$eval('.head .link', (p) => getComputedStyle(p).whiteSpace);
+    assert.equal(line, 'normal');
+    assert.equal(await page.$eval('.window > [role="status"]', (p) => p.textContent), '');
     await search.type('Office');
     await page.keyboard.press('Enter');
     assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added');

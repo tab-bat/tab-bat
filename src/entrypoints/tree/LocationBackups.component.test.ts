@@ -20,6 +20,8 @@ import {
 } from '@/lib/sync/location-backups';
 import { deviceId, TestTree } from '@/lib/tree/test-tree';
 import { asking } from '@/lib/ui/ask.svelte';
+import { setLocale, t } from '@/lib/i18n';
+import { expectAnnounced, liveRegions } from '@/test/live-region';
 import { connectedView } from '@/test/view';
 import LocationBackups from './LocationBackups.svelte';
 
@@ -169,15 +171,39 @@ describe('the daily backups of the storage locations', () => {
     expect(await screen.findByRole('heading', { name: 'This device' })).toBeTruthy();
   });
 
-  it('no storage location, and no answer: each said in the dialog', async () => {
+  it('no storage location, and no answer: each said in the dialog, in its live region', async () => {
     const { open } = shown([]);
+    const regions = liveRegions();
     await open();
-    expect(await screen.findByText(/No storage location is set up yet/)).toBeTruthy();
+    await expectAnnounced(regions, /No storage location is set up yet/);
     vi.mocked(browser.runtime.sendMessage).mockRejectedValue(new Error('gone'));
     await open();
-    expect(await screen.findByRole('alert')).toHaveProperty(
-      'textContent',
-      expect.stringContaining('No answer from the background service'),
-    );
+    await expectAnnounced(regions, /No answer from the background service/);
   });
+
+  it('says in its live region that it is loading, then that the list arrived', async () => {
+    const { open } = shown([{ place: 'webdav', name: 'dav.example', store: await storeWith() }]);
+    const regions = liveRegions();
+    const opened = open();
+    await expectAnnounced(regions, 'Loading …');
+    await opened;
+    await expectAnnounced(regions, '1 backup found.');
+  });
+
+  it.each(['en', 'de'] as const)(
+    'the name of "Add" starts with its visible word (%s), for voice control',
+    async (locale) => {
+      setLocale(locale);
+      try {
+        const { open } = shown([{ place: 'webdav', store: await storeWith() }]);
+        await open();
+        const add = await screen.findByRole('button', {
+          name: (name) => name.startsWith(t.dialogs.restoreBackup),
+        });
+        expect(add.textContent?.trim()).toBe(t.dialogs.restoreBackup);
+      } finally {
+        setLocale('en');
+      }
+    },
+  );
 });

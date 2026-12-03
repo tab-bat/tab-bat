@@ -3,7 +3,7 @@ import { PRIVATE_MARK } from '../../diagnostics';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { neverStored } from '../../tree/private-list';
-import { ROOT_ID, type NodeId } from '../../tree/types';
+import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { ClosingActions } from './closing';
@@ -32,14 +32,17 @@ export function createUndoActions(
    */
   async function takeBack(
     kind: 'undo' | 'redo',
-    { leave = false }: { leave?: boolean } = {},
+    { leave = [] }: { leave?: readonly ListId[] } = {},
   ): Promise<Undoable | void> {
     // Off the list only once taken back in the tree: a step that fails before stays.
     const step = commit.latest(kind);
     if (!step) return;
-    // Out of a private list only with the user's yes, as any move (decision 0002). The view
-    // asked on what it was told last: it is told again what the step would leave now.
-    if (!leave && commit.leavesOf(kind).length > 0) {
+    // Out of a private list only with the user's yes, as any move (decision 0002), and only
+    // out of the lists the question named. The view asked on what it was told last (another
+    // step may be the latest by now, or a list private since): it is told again what the
+    // step would leave now, and asks again.
+    const leaves = commit.leavesOf(kind);
+    if (leaves.some((listId) => !leave.includes(listId))) {
       broadcast(commit.undoState());
       return;
     }
@@ -54,8 +57,11 @@ export function createUndoActions(
       reopen: (step.reopen ?? []).map(shown),
       close: (step.close ?? []).map(shown),
     });
-    // A step that crossed between private and normal with leave may cross back; no other.
+    // A step that crossed between private and normal with leave may cross back, and one the
+    // user agreed to take out of a private list (the question and this mark decided by
+    // `leavesOf` alike); no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
+    else if (leaves.length > 0) commit.allowCrossing('confirmed-undo');
     state.sync.undo(step.previous, step.lists, {
       lists: step.listsAfter,
       nodes: step.nodesAfter,

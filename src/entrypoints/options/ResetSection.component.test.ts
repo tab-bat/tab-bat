@@ -118,6 +118,8 @@ describe('resetting a section from the section itself', () => {
     expect(await clickModeSetting.getValue()).toBe('single');
     expect(resetIn('clicking')).not.toBeNull();
 
+    // From the keyboard: the button has the focus, which the question gives back to it.
+    resetIn('clicking')!.focus();
     await fireEvent.click(resetIn('clicking')!);
     await answer(true);
     await vi.waitFor(async () => expect(await openWarningSetting.getValue()).toBe(50));
@@ -127,7 +129,10 @@ describe('resetting a section from the section itself', () => {
     // Only this section.
     expect(await motionSetting.getValue()).toBe('off');
     await vi.waitFor(() => expect(resetIn('clicking')).toBeNull());
-    expect(within(section('clicking')).getByRole('status').textContent).toBe(t.options.resetDone);
+    const status = within(section('clicking')).getByRole('status');
+    expect(status.textContent).toBe(t.options.resetDone);
+    // The button went with the last change: the focus goes to what was said, not to the top.
+    await vi.waitFor(() => expect(document.activeElement).toBe(status));
     // No access given back for settings that need none.
     expect(access.removed).toEqual([]);
   });

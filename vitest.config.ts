@@ -11,8 +11,9 @@ export default defineConfig({
   // Svelte compiles the runes of `.svelte.ts` modules, so that `TreeClient` can be tested.
   plugins: [WxtVitest(), svelte({ configFile: false })],
   test: {
-    // WXT's fake browser first: modules read the global `browser` when they load.
-    setupFiles: ['virtual:wxt-setup', 'src/test/setup.ts'],
+    // The machine and WXT's fake browser first: modules read the global `navigator` and
+    // `browser` when they load.
+    setupFiles: ['src/test/machine.ts', 'virtual:wxt-setup', 'src/test/setup.ts'],
     // Six times Vitest's default: a test that takes a second alone is not stopped when the
     // machine is busy (several runs at once, coverage on CI), and one that hangs still ends.
     // Tests that measure time or play long runs set their own (src/lib/test/large.ts).

@@ -17,6 +17,8 @@ export const ERROR_CODES = [
   'damaged',
   'old-format',
   'join-older',
+  'places-left',
+  'no-answer',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -31,6 +33,9 @@ const CODE_TEXT: Record<ErrorCode, () => string> = {
   damaged: () => t.errors.damaged,
   'old-format': () => t.errors.oldFormat,
   'join-older': () => t.errors.joinOlder,
+  'places-left': () => t.errors.placesLeft,
+  // The background did not answer a request (it was stopping or starting).
+  'no-answer': () => t.options.syncNotRunning,
 };
 
 /** A text the user can act on, for any error or error text. */

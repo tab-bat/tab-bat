@@ -13,9 +13,10 @@ import { t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { holdsJust } from '../tree/cleanup';
 import { windowOf } from '../tree/rules';
-import { listAt, listOf, topLevelIn } from '../tree/lists';
+import { listAt, listOf } from '../tree/lists';
 import { movesIntoList, neverStored } from '../tree/private-list';
 import {
+  isListId,
   PRIVATE_LIST,
   type ListId,
   type NodeId,
@@ -55,6 +56,11 @@ function acrossUndo(parts: readonly AcrossUndo[]): Pick<Undoable, 'close' | 'reo
   const close = parts.flatMap((part) => part.close);
   const reopen = parts.flatMap((part) => part.reopen);
   return { ...(close.length > 0 ? { close } : {}), ...(reopen.length > 0 ? { reopen } : {}) };
+}
+
+/** The private lists a view says the user agreed to leave: only ids, anything else is none. */
+function agreedLists(leave: unknown): ListId[] {
+  return Array.isArray(leave) ? leave.filter(isListId) : [];
 }
 
 export function createViewMessages(
@@ -420,8 +426,8 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async (message) => takeBack('undo', { leave: message.leave === true }),
-    redo: async (message) => takeBack('redo', { leave: message.leave === true }),
+    undo: async (message) => takeBack('undo', { leave: agreedLists(message.leave) }),
+    redo: async (message) => takeBack('redo', { leave: agreedLists(message.leave) }),
     move: async (message) => {
       const to = listAt(state.sync.tree.map, message.targetId);
       if (!message.leave && leavesPrivate([message.nodeId], to)) return;
@@ -465,16 +471,8 @@ export function createViewMessages(
         // windows into a normal list.
         let copied = 0;
         for (const id of message.nodeIds) {
-          if (state.sync.tree.get(id)?.parentId !== ROOT_ID) continue;
-          // After the list's last entry; for an empty list, next to any other entry first.
-          const anchor =
-            topLevelIn(state.sync.tree.map, message.listId).at(-1) ??
-            state.sync.tree.root.children.find((other) => other !== id);
-          const copyId = anchor === undefined ? undefined : state.sync.copy(id, anchor, 'after');
-          if (copyId === undefined) continue;
-          state.sync.tree.move(copyId, ROOT_ID);
-          state.sync.tree.update(copyId, { listId: message.listId });
-          copied++;
+          // Only entries of the top level; the list may be empty, the entry the only one.
+          if (state.sync.copyToList(id, message.listId) !== undefined) copied++;
         }
         if (copied === 0) return;
         return { label: t.background.copied };
@@ -498,7 +496,7 @@ export function createViewMessages(
         if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));
         else toEnd(entry.id);
       }
-      if (moves.length === 0) return;
+      // Nothing moved: no step either, `Commit.flush` adds none without changes.
       return { label: t.background.move, ...acrossUndo(across) };
     },
     copy: async (message) => {

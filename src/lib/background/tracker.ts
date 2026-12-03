@@ -84,7 +84,7 @@ import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context'
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
-import { createLinkMenu, type LinkMenus, type LinkSourceTab } from './link-menu';
+import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
 import { DEFAULT_LINK_RECENT, parseLinkRecent } from '../tree/link-targets';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
 import { ownOrigin } from '../placeholder';
@@ -389,7 +389,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   const menus = browserMenus();
   const linkMenu = createLinkMenu(bg, actions, {
-    menus: menus && linkMenusOf(menus),
+    menus:
+      menus &&
+      linkMenusOf(menus as unknown as BrowserMenusApi, {
+        firefox: isFirefox,
+        lastError: () => browser.runtime.lastError,
+      }),
     ampersands: isFirefox,
     on: () => linkMenuSetting.getValue(),
     recentCount: async () =>
@@ -548,26 +553,6 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
    * The menus as the link menu uses them: Chrome reports failures in `lastError` to a
    * callback (a promise only in newer versions), Firefox with promises.
    */
-  function linkMenusOf(api: NonNullable<ReturnType<typeof browserMenus>>): LinkMenus {
-    const settled = (resolve: () => void) => () => {
-      // ignore: an entry not there to remove, or one there already: built again next time.
-      void browser.runtime.lastError;
-      resolve();
-    };
-    return {
-      create: (item) =>
-        new Promise((resolve) => {
-          // The typings know no separator without a title; the browsers do.
-          api.create(item as Browser.contextMenus.CreateProperties, settled(resolve));
-        }),
-      remove: (id) =>
-        isFirefox
-          ? // ignore: not there yet.
-            Promise.resolve(api.remove(id)).catch(() => undefined)
-          : new Promise((resolve) => void api.remove(id, settled(resolve))),
-      ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
-    };
-  }
   /** Firefox lets extensions into the menu of the tab strip; Chrome does not. */
   function firefoxTabMenu() {
     const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
@@ -902,6 +887,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   // The hidden developer menu on the settings page (decision 0021).
   const devMenu = createDevMenu({
     inQueue: (step) => commit.inQueueAsync(step),
+    savedSoFar: async () => (await commit.inQueueSaved(() => undefined)).saved,
     backup: () => commit.inQueueAsync(() => commit.backup()),
     updateBackup: backupBeforeUpdate(commit),
     backupCount: async () => (await state.store.listBackups()).length,

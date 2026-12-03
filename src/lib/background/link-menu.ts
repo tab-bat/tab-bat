@@ -55,6 +55,51 @@ export interface LinkMenus {
   refresh?(): void;
 }
 
+/** The browser's `contextMenus` (Chrome) or `menus` (Firefox), as far as `linkMenusOf` uses it. */
+export interface BrowserMenusApi {
+  create(item: MenuItem, done: () => void): unknown;
+  /** Chrome calls `done`; Firefox gives a promise. */
+  remove(id: string, done?: () => void): unknown;
+  refresh?(): void;
+}
+
+/**
+ * The browser's menus for the link menu. A `create` the browser refuses (a duplicate id, an
+ * entry under a parent that is not there) fails, so that the build is logged and done again;
+ * only a `remove` of an entry that is not there is expected and no error.
+ */
+export function linkMenusOf(
+  api: BrowserMenusApi,
+  { firefox, lastError }: { firefox: boolean; lastError: () => { message?: string } | undefined },
+): LinkMenus {
+  return {
+    create: (item) =>
+      new Promise((resolve, reject) => {
+        api.create(item, () => {
+          const error = lastError();
+          if (error) reject(new Error(error.message ?? 'the browser refused a menu entry'));
+          else resolve();
+        });
+      }),
+    remove: (id) =>
+      firefox
+        ? // ignore: not there yet.
+          Promise.resolve(api.remove(id)).then(
+            () => undefined,
+            () => undefined,
+          )
+        : new Promise(
+            (resolve) =>
+              void api.remove(id, () => {
+                // ignore: an entry not there to remove; it is built anew in any case.
+                void lastError();
+                resolve();
+              }),
+          ),
+    ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
+  };
+}
+
 export interface LinkMenuDeps {
   /** Undefined where the browser has no menus for extensions. */
   menus: LinkMenus | undefined;
@@ -110,15 +155,19 @@ export function createLinkMenu(
   const waiting = new Map<string, Waiting>();
 
   /**
-   * The list of the page the menu was used on. A tab of a private window is in the private
-   * windows; one the browser does not name counts as private too (decision 0002), so that it
-   * asks rather than lets a link through.
+   * The list of the page the menu was used on, as the tree has it: a tab of a private list is
+   * in that list, also in a private window (decision 0002). A tab of a private window the tree
+   * does not have in a list kept private is in the private windows; one the browser does not
+   * name counts as private too, so that it asks rather than lets a link through.
    */
   function sourceOf(tab: LinkSourceTab | undefined): ListId | undefined {
-    if (!tab || tab.incognito) return PRIVATE_LIST;
+    if (!tab) return PRIVATE_LIST;
     const sync = loaded();
     const node = tab.id === undefined ? undefined : sync?.nodeOfTab(tab.id);
-    return node && sync ? listOf(sync.tree.map, node.id) : undefined;
+    const list = node && sync ? listOf(sync.tree.map, node.id) : undefined;
+    if (!tab.incognito) return list;
+    // A private tab whose entry is in a normal list (which must not be) still counts as private.
+    return list !== undefined && keptPrivate(list) ? list : PRIVATE_LIST;
   }
 
   const keptPrivate = (source: ListId | undefined) =>

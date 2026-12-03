@@ -32,6 +32,19 @@
   const deviceLabel = (device: DeviceBackups) =>
     t.dialogs.locationDevice(device.name, device.self, device.device);
 
+  /** What reading the storage locations gave, as one line for the live region. */
+  const said = $derived.by(() => {
+    if (failed !== undefined) return failed;
+    if (locations === undefined) return t.dialogs.loading;
+    if (locations.length === 0) return t.errors.noPlace;
+    const count = locations.reduce(
+      (sum, location) =>
+        sum + location.devices.reduce((all, device) => all + device.backups.length, 0),
+      0,
+    );
+    return t.dialogs.locationBackupsFound(count);
+  });
+
   /** Opens the dialog and reads the storage locations; each one says what it holds. */
   export async function open() {
     locations = undefined;
@@ -82,14 +95,10 @@
 <dialog aria-labelledby="location-backups-title" bind:this={dialog}>
   <h2 id="location-backups-title">{t.dialogs.locationBackups}</h2>
   <p class="explain">{t.dialogs.locationBackupsExplain(BACKUPS_KEPT)}</p>
+  <!-- Always there, so that screen readers hear when the list arrives or why it did not. -->
+  <p class="said" role="status">{said}</p>
   <div class="places" aria-busy={locations === undefined && failed === undefined}>
-    {#if failed !== undefined}
-      <p role="alert">{failed}</p>
-    {:else if locations === undefined}
-      <p>{t.dialogs.loading}</p>
-    {:else if locations.length === 0}
-      <p>{t.errors.noPlace}</p>
-    {:else}
+    {#if failed === undefined && locations !== undefined}
       {#each locations as location, at (location.place)}
         <section aria-labelledby="location-backups-{at}">
           <h3 id="location-backups-{at}">{placeLabel(location.place, location.name)}</h3>
@@ -170,6 +179,10 @@
 
   .problem {
     margin: 0.25rem 0;
+  }
+
+  .said {
+    margin: 0 0 0.25rem;
   }
 
   .places {

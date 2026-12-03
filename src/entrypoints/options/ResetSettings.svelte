@@ -74,9 +74,8 @@
       {t.options.resetChosen}
     </button>
   </div>
-  {#if message}
-    <p class="hint" role="status">{message}</p>
-  {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="hint" role="status">{message ?? ''}</p>
 </Section>
 
 <style>
