@@ -43,6 +43,7 @@ Background, tree window, popup and settings page all need the settings, and peop
 - The two private-window questions and "open tabs moved into a closed window" travel: they are preferences, not private data.
 - A backup overview shows one line per place with its last backup, from what Tab-Bat already notes.
 - Hints that name a browser shortcut read the key bound here (`commands.getAll`) and link to the shortcuts page.
+- 2026-12-03 (#131): each section with a sync group ends with "Reset to the defaults …" beside "More about it in the help", shown only while one of its settings differs from its default (`sectionChanges` in `src/lib/section-reset.ts`); the question lists each setting with its value and default. Not a third icon at the heading, which already carries the sync switch and the device mark. A section's reset and "Reset settings" are one way (`resetSettings` in `src/entrypoints/options/reset.ts`): the section's portable settings and its device-only ones (the backup into the download folder) in one write, then the access of a setting switched off goes back as its switch gives it back. Never the lists, the storage locations, keys, the device name or window positions, nor a setting whose default is a browser permission (the Firefox containers).
 - The red "Start over" box is the last thing on the page "Advanced"; nothing comes after it. "Reset settings" stands right above it: both undo what was set up. A new destructive action for everything goes into that box.
 
 ### Labs

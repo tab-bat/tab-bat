@@ -9,6 +9,7 @@
     downloadBackupSetting,
   } from '@/lib/settings';
   import { when } from '../time';
+  import { giveDownloadsBack } from '../reset';
   import { save } from './save.svelte';
 
   /** A backup into the download folder now and then; asks for the right to it. */
@@ -23,6 +24,9 @@
   downloadBackupErrorSetting.watch((value) => (downloadBackupError = value));
   void downloadBackupSetting.getValue().then((value) => (downloadBackup = value));
   void downloadBackupKeepSetting.getValue().then((value) => (downloadBackupKeep = value));
+  // Set back elsewhere (a reset of the section): the page follows.
+  downloadBackupSetting.watch((value) => (downloadBackup = value));
+  downloadBackupKeepSetting.watch((value) => (downloadBackupKeep = value));
 
   /** Switched on: the browser asks for the right to downloads, in this very click. */
   async function chooseDownloadBackup(select: HTMLSelectElement) {
@@ -39,10 +43,7 @@
     }
     void save(downloadBackupSetting.setValue((downloadBackup = value)));
     // Off: the right to downloads goes back.
-    if (value === 'off') {
-      // ignore: not removed: the access stays, no download is made while off.
-      await browser.permissions.remove({ permissions: ['downloads'] }).catch(() => false);
-    }
+    if (value === 'off') await giveDownloadsBack();
   }
 </script>
 

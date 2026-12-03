@@ -616,6 +616,13 @@ export default defineMessages({
     resetChosen: 'Reset chosen …',
     resetConfirm: (sections: string) => `Reset to the defaults: ${sections}?`,
     resetDone: 'Reset to the defaults.',
+    resetSection: 'Reset to the defaults …',
+    resetSectionTitle: (section: string) => `Reset “${section}” to the defaults?`,
+    resetSectionText: (lines: string[]) =>
+      `${lines.length === 1 ? 'This setting goes back' : 'These settings go back'}:\n${lines.join('\n')}`,
+    resetSectionLine: (name: string, from: string, to: string) => `${name}: ${from} → ${to}`,
+    quickSortName: 'Order of the quick list',
+    themeColorsName: 'Customized colors',
     transferUnlock: 'Unlock',
     transferUnlockFirst: 'Unlock the access to the storage locations with its password first.',
     transferAccessOpened: (where: string, key: 'key' | 'none' | 'missing') =>
@@ -1325,6 +1332,13 @@ export default defineMessages({
     resetChosen: 'Ausgewählte zurücksetzen …',
     resetConfirm: (sections: string) => `Auf die Standardwerte zurücksetzen: ${sections}?`,
     resetDone: 'Auf die Standardwerte zurückgesetzt.',
+    resetSection: 'Auf die Standardwerte zurücksetzen …',
+    resetSectionTitle: (section: string) => `„${section}“ auf die Standardwerte zurücksetzen?`,
+    resetSectionText: (lines: string[]) =>
+      `${lines.length === 1 ? 'Diese Einstellung geht zurück' : 'Diese Einstellungen gehen zurück'}:\n${lines.join('\n')}`,
+    resetSectionLine: (name: string, from: string, to: string) => `${name}: ${from} → ${to}`,
+    quickSortName: 'Reihenfolge der Schnellwahl',
+    themeColorsName: 'Angepasste Farben',
     transferUnlock: 'Entsperren',
     transferUnlockFirst: 'Entsperre den Zugang zu den Speicherorten zuerst mit seinem Passwort.',
     transferAccessOpened: (where: string, key: 'key' | 'none' | 'missing') =>

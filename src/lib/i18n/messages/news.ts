@@ -60,6 +60,10 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'Reset a section of the settings',
+          text: 'A section with a setting changed ends with “Reset to the defaults …”, which lists what goes back before it does.',
+        },
+        {
           title: 'Ctrl+A selects step by step',
           text: 'Each Ctrl+A in the tree selects more: the window, its list, all lists that are not private, then the private lists, then the private windows, then everything with the archive.',
           help: 'controls',
@@ -124,6 +128,10 @@ export default defineMessages({
           title: 'Dem aktiven Tab folgen mit Umschalt+Klick',
           text: 'Umschalt+Klick auf „Aktiven Tab zeigen“ schaltet das Folgen ein oder aus.',
           help: 'controls',
+        },
+        {
+          title: 'Einen Abschnitt der Einstellungen zurücksetzen',
+          text: 'Ein Abschnitt mit einer geänderten Einstellung endet mit „Auf die Standardwerte zurücksetzen …“, das vorher zeigt, was zurückgeht.',
         },
         {
           title: 'Strg+A wählt Schritt für Schritt aus',
