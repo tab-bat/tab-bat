@@ -471,16 +471,8 @@ export function createViewMessages(
         // windows into a normal list.
         let copied = 0;
         for (const id of message.nodeIds) {
-          if (state.sync.tree.get(id)?.parentId !== ROOT_ID) continue;
-          // After the list's last entry; for an empty list, next to any other entry first.
-          const anchor =
-            topLevelIn(state.sync.tree.map, message.listId).at(-1) ??
-            state.sync.tree.root.children.find((other) => other !== id);
-          const copyId = anchor === undefined ? undefined : state.sync.copy(id, anchor, 'after');
-          if (copyId === undefined) continue;
-          state.sync.tree.move(copyId, ROOT_ID);
-          state.sync.tree.update(copyId, { listId: message.listId });
-          copied++;
+          // Only entries of the top level; the list may be empty, the entry the only one.
+          if (state.sync.copyToList(id, message.listId) !== undefined) copied++;
         }
         if (copied === 0) return;
         return { label: t.background.copied };
