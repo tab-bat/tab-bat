@@ -6,7 +6,7 @@ import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
 import { listId, TestTree } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, type NodeId, type TabNode } from '../tree/types';
+import { MAIN_LIST, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { Commit } from './commit';
 import { newState } from './context';
 import type { ListsController } from './lists-controller';
@@ -47,7 +47,20 @@ interface Faults {
   createFails?: boolean;
   windowFails?: boolean;
   usedFails?: boolean;
+  /** The browser's answer about a window waits until `answers` lets it go. */
+  slowWindows?: boolean;
+  /** How long the menu waits after a change (0 unless given). */
+  delayMs?: number;
 }
+
+/** Browser windows by id: whether each is private; any other is gone. */
+const WINDOWS = new Map([
+  [1, false],
+  [2, false],
+  [3, false],
+  [50, true],
+]);
+const NO_WINDOW = -1;
 
 function setup(start: Faults = {}) {
   const faults: Faults = { on: true, ...start };
@@ -78,6 +91,10 @@ function setup(start: Faults = {}) {
     }),
   };
   const items = new Map<string, MenuItem>();
+  /** How often the menu was built again in the browser, and its setting read. */
+  const counts = { rebuilt: 0, read: 0, asked: 0 };
+  /** Answers about windows held back (`slowWindows`), to let go in any order. */
+  const answers: (() => void)[] = [];
   const refreshed = vi.fn();
   const windows: string[] = [];
   let used: unknown = [];
@@ -99,6 +116,7 @@ function setup(start: Faults = {}) {
               items.set(item.id, item);
             },
             remove: async (id) => {
+              if (id === 'tb-link') counts.rebuilt++;
               for (const [other, item] of items) {
                 if (other === id || item.parentId === id || other.startsWith(`${id}:`))
                   items.delete(other);
@@ -108,6 +126,7 @@ function setup(start: Faults = {}) {
           },
       ampersands: false,
       on: async () => {
+        counts.read++;
         if (faults.settingFails) throw new Error('storage refused');
         return faults.on!;
       },
@@ -123,7 +142,21 @@ function setup(start: Faults = {}) {
         if (faults.windowFails) throw new Error('no window');
         windows.push(token);
       },
-      delayMs: 0,
+      windowIncognito: (windowId) => {
+        counts.asked++;
+        const answer = () => {
+          const incognito = WINDOWS.get(windowId);
+          return incognito === undefined
+            ? Promise.reject(new Error('no window'))
+            : Promise.resolve(incognito);
+        };
+        if (!faults.slowWindows) return answer();
+        return new Promise<boolean>((resolve, reject) =>
+          answers.push(() => void answer().then(resolve, reject)),
+        );
+      },
+      noWindow: NO_WINDOW,
+      delayMs: start.delayMs ?? 0,
     },
   );
   const views: ToViewMessage[] = [];
@@ -164,6 +197,8 @@ function setup(start: Faults = {}) {
     used: () => used,
     faults,
     refreshed,
+    counts,
+    answers,
   };
 }
 
@@ -172,8 +207,8 @@ describe('the link menu', () => {
     const s = setup();
     expect(await s.links.build()).toBe(true);
     const titles = [...s.items.values()].map((item) => item.title).filter(Boolean);
-    expect(titles).toContain('Office');
-    expect(titles).toContain('Queue');
+    expect(titles).toContain('Office (1)');
+    expect(titles).toContain('Queue (0)');
     expect(titles.join(' ')).not.toContain('Vault');
     // Nothing changed: the browser's menu is left alone.
     expect(await s.links.build()).toBe(false);
@@ -429,5 +464,228 @@ describe('where a link comes from', () => {
     // Still waiting, for another target (with the question again).
     await s.links.answer(token, 'o', false, s.port);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'o' } } });
+  });
+});
+
+/** The titles of the menu's targets (not its submenus of windows, nor the search). */
+const targetTitles = (items: Map<string, MenuItem>) =>
+  [...items.values()].flatMap((item) =>
+    item.title && item.id.includes(':t:') ? [item.title] : [],
+  );
+const allMarked = (items: Map<string, MenuItem>) => {
+  const titles = targetTitles(items);
+  return titles.length > 0 && titles.every((title) => title.startsWith('⚠'));
+};
+const noneMarked = (items: Map<string, MenuItem>) => {
+  const titles = targetTitles(items);
+  return titles.length > 0 && titles.every((title) => !title.includes('⚠'));
+};
+/** Waits out a delay for changes of the tree (a few ms in these tests). */
+const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('the link menu follows the window in front', () => {
+  it('marks every target while a private window is in front, none for a normal one', async () => {
+    const s = setup();
+    await s.links.build();
+    expect(noneMarked(s.items)).toBe(true);
+    s.links.focused(50);
+    await s.settle();
+    expect(allMarked(s.items)).toBe(true);
+    s.links.focused(1);
+    await s.settle();
+    expect(noneMarked(s.items)).toBe(true);
+    expect(s.counts.rebuilt).toBe(3);
+  });
+
+  it('marks them for a window of a list kept private too', async () => {
+    const s = setup();
+    await s.links.build();
+    s.links.focused(3);
+    await s.settle();
+    expect(allMarked(s.items)).toBe(true);
+    // The private list's window itself is still no target.
+    expect(targetTitles(s.items).join(' ')).not.toContain('Vault');
+  });
+
+  it('builds nothing when the variant stays, nor when the focus leaves the browser', async () => {
+    const s = setup();
+    await s.links.build();
+    const read = s.counts.read;
+    s.links.focused(2);
+    s.links.focused(NO_WINDOW);
+    await s.settle();
+    // The browser was asked about window 2 only; the menu neither read nor built again.
+    expect(s.counts).toEqual({ rebuilt: 1, read, asked: 1 });
+    s.links.focused(50);
+    await s.settle();
+    s.links.focused(NO_WINDOW);
+    await s.settle();
+    expect(s.counts.rebuilt).toBe(2);
+    expect(allMarked(s.items)).toBe(true);
+  });
+
+  it('switches at once, not after the delay for changes of the tree', async () => {
+    const s = setup({ delayMs: 60000 });
+    await s.links.build();
+    s.links.focused(50);
+    await s.settle();
+    expect(allMarked(s.items)).toBe(true);
+  });
+
+  it('a switch takes along a change of the tree waiting for its delay', async () => {
+    const s = setup({ delayMs: 20 });
+    await s.links.build();
+    s.links.changed();
+    s.links.focused(50);
+    await s.settle();
+    const read = s.counts.read;
+    // Waits out the delay: nothing is left to build.
+    await waitMs(40);
+    expect(s.counts.read).toBe(read);
+  });
+
+  it('builds once for any number of calls before the build starts', async () => {
+    const s = setup();
+    await s.links.build();
+    const read = s.counts.read;
+    await Promise.all([s.links.build(), s.links.build(), s.links.build()]);
+    expect(s.counts.read).toBe(read + 1);
+  });
+
+  it('keeps the variant when the tree changes', async () => {
+    const s = setup();
+    await s.links.build();
+    s.links.focused(50);
+    await s.settle();
+    s.commit.enqueue(() => void s.state.sync.tree.update<WindowNode>('q', { name: 'Queue on' }));
+    await s.settle();
+    s.links.changed();
+    await waitMs(5);
+    await s.links.build();
+    expect(targetTitles(s.items)).toContain('⚠ Queue on (0)');
+    expect(allMarked(s.items)).toBe(true);
+  });
+
+  it('a burst of focus changes: the last one decides, in one build', async () => {
+    const s = setup({ slowWindows: true });
+    await s.links.build();
+    s.links.focused(50);
+    s.links.focused(1);
+    s.links.focused(50);
+    // The answers come back in another order than asked.
+    for (const i of [2, 0, 1]) s.answers[i]!();
+    await s.settle();
+    expect(allMarked(s.items)).toBe(true);
+    expect(s.counts.rebuilt).toBe(2);
+  });
+
+  it('an older answer coming last does not undo a newer focus', async () => {
+    const s = setup({ slowWindows: true });
+    await s.links.build();
+    s.links.focused(50);
+    s.links.focused(1);
+    s.answers[1]!();
+    await s.settle();
+    s.answers[0]!();
+    await s.settle();
+    expect(noneMarked(s.items)).toBe(true);
+    expect(s.counts.rebuilt).toBe(1);
+  });
+
+  it('ignores a window that is gone', async () => {
+    const s = setup();
+    await s.links.build();
+    s.links.focused(77);
+    await s.settle();
+    expect(s.counts.rebuilt).toBe(1);
+    expect(s.logged).toEqual([]);
+  });
+
+  it('before the tree is loaded: remembered, and the first build uses it', async () => {
+    const s = setup({ unloaded: true });
+    s.links.focused(50);
+    await s.settle();
+    expect(s.items.size).toBe(0);
+    s.state.sync = sampleSync();
+    await s.links.build();
+    expect(allMarked(s.items)).toBe(true);
+  });
+
+  it('the window in front at the start counts only if no focus came first', async () => {
+    const s = setup();
+    await s.links.build();
+    s.links.focused(1);
+    s.links.focused(50, true);
+    await s.settle();
+    expect(noneMarked(s.items)).toBe(true);
+
+    const fresh = setup();
+    await fresh.links.build();
+    fresh.links.focused(50, true);
+    await fresh.settle();
+    expect(allMarked(fresh.items)).toBe(true);
+  });
+
+  it('Firefox: the page shown on decides until the focus moves', async () => {
+    const s = setup();
+    await s.links.build();
+    s.links.shown({ id: 99, incognito: true });
+    await s.settle();
+    expect(allMarked(s.items)).toBe(true);
+    // A change of the tree keeps the marks of the page shown on.
+    s.links.changed();
+    await waitMs(5);
+    await s.links.build();
+    expect(allMarked(s.items)).toBe(true);
+    s.links.focused(1);
+    await s.settle();
+    expect(noneMarked(s.items)).toBe(true);
+  });
+
+  it('does nothing without menus for extensions', async () => {
+    const s = setup({ noMenus: true });
+    s.links.focused(50);
+    await s.settle();
+    expect(s.counts.read).toBe(0);
+  });
+});
+
+describe('the link menu counts tabs', () => {
+  it("shows each window's and group's tabs after its name, not after (whole window)", async () => {
+    const s = setup();
+    await s.links.build();
+    const titles = [...s.items.values()].map((item) => item.title);
+    expect(titles).toContain('Office (1)');
+    expect(titles).toContain('Work (0)');
+    expect(titles).toContain('(whole window)');
+  });
+
+  it('a burst of tab changes builds the menu once, with the counts after it', async () => {
+    const s = setup({ delayMs: 20 });
+    await s.links.build();
+    expect(s.counts.rebuilt).toBe(1);
+    for (let i = 0; i < 30; i++) {
+      s.commit.enqueue(() => {
+        s.state.sync.tree.insert(
+          {
+            id: `n${i}`,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://n${i}.example/`,
+            title: `n${i}`,
+            pinned: false,
+            active: false,
+          },
+          'o',
+        );
+      });
+      // As every save of the tree does.
+      s.links.changed();
+    }
+    await s.settle();
+    await waitMs(80);
+    await s.links.build();
+    expect(s.counts.rebuilt).toBe(2);
+    expect([...s.items.values()].map((item) => item.title)).toContain('Office (31)');
   });
 });

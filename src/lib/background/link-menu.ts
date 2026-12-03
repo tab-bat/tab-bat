@@ -14,6 +14,7 @@ import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
 import {
   LINK_MENU_ROOT,
+  marksForFront,
   linkContainer,
   linkLanding,
   linkMenu,
@@ -23,6 +24,7 @@ import {
   rememberTarget,
   targetLabel,
   usedTargetsOf,
+  type FrontWindow,
   type MenuEntry,
   type LinkTarget,
   type MenuLink,
@@ -65,6 +67,10 @@ export interface LinkMenuDeps {
   used: StoredValue<unknown>;
   /** Opens Tab-Bat's small window for a link waiting under this token. */
   openWindow(token: string): Promise<void>;
+  /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
+  windowIncognito(windowId: number): Promise<boolean>;
+  /** The browser's "no window" in `windows.onFocusChanged`. */
+  noWindow: number;
   /** How long the menu waits after a change before it is built again. */
   delayMs?: number;
 }
@@ -130,8 +136,18 @@ export function createLinkMenu(
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The menu as built last, to leave the browser's alone when nothing changed. */
   let built = '';
+  /** Whether the menu built last marks its targets (undefined: none built yet). */
+  let builtMarks: boolean | undefined;
   /** One build after another: the browser's menus are changed in several calls. */
   let building: Promise<boolean> = Promise.resolve(false);
+  /** A build waits in `building` and has not started: later calls take that one. */
+  let queued = false;
+  /** The window in front, as the last focus said (Chrome builds the menu for it). */
+  let front: FrontWindow | undefined;
+  /** Firefox: the marks for the page the menu was shown on, until the focus moves. */
+  let shownMarks: boolean | undefined;
+  /** Counts the focus changes, so that only the latest one's answer is taken. */
+  let focusCount = 0;
 
   /** The tree or a setting changed: the menu is built again a moment later. */
   function changed(): void {
@@ -141,36 +157,52 @@ export function createLinkMenu(
   }
 
   /**
-   * Builds the menu as the tree is now, if that differs from the last one (`fromPrivate`: for
-   * a page kept private, every target marked). Gives whether it changed the browser's menu.
+   * Builds the menu as the tree is now, if that differs from the last one; one build for any
+   * number of calls before it starts. Gives whether it changed the browser's menu.
    */
-  function build(fromPrivate = false): Promise<boolean> {
-    building = building.then(() => buildNow(fromPrivate));
+  function build(): Promise<boolean> {
+    if (!queued) {
+      queued = true;
+      building = building.then(() => {
+        queued = false;
+        return buildNow();
+      });
+    }
     return building;
   }
 
-  async function buildNow(fromPrivate: boolean): Promise<boolean> {
+  /** Whether the menu marks its targets now: for the page shown on, else the window in front. */
+  function marks(sync: TreeSync): boolean {
+    return shownMarks ?? marksForFront(sync.tree.map, front, (id) => bg.lists.keptPrivate(id));
+  }
+
+  async function buildNow(): Promise<boolean> {
     const menus = deps.menus;
     const sync = loaded();
     if (!menus) return false;
+    // A build now covers a change waiting for its own.
+    clearTimeout(timer);
     let model: MenuEntry | undefined;
+    let marked = false;
     try {
       const on = await deps.on();
       // Not loaded yet: the start builds it once it is.
       if (on && !sync) return false;
+      if (sync) marked = marks(sync);
       model =
         on && sync
           ? linkMenu(sync.tree.map, {
               keptPrivate: (id) => bg.lists.keptPrivate(id),
               used: usedTargetsOf(await deps.used.getValue()),
               recentCount: await deps.recentCount(),
-              fromPrivate,
+              fromPrivate: marked,
               texts: {
                 root: t.linkMenu.root,
                 openWindows: t.linkMenu.openWindows,
                 wholeWindow: t.linkMenu.wholeWindow,
                 find: t.linkMenu.find,
                 unnamedGroup: t.treeItem.unnamedGroup,
+                tabCount: t.linkMenu.tabCount,
               },
               ampersands: deps.ampersands,
             })
@@ -181,15 +213,20 @@ export function createLinkMenu(
       return false;
     }
     const shape = JSON.stringify(model ?? null);
-    if (shape === built) return false;
+    if (shape === built) {
+      builtMarks = marked;
+      return false;
+    }
     built = shape;
     try {
       await menus.remove(LINK_MENU_ROOT);
       if (model) await create(menus, model);
+      builtMarks = marked;
       return true;
     } catch (error) {
       // Built again at the next change, whatever is there now.
       built = '';
+      builtMarks = undefined;
       log('link-menu-error', { message: errorForLog(error) });
       return false;
     }
@@ -212,9 +249,37 @@ export function createLinkMenu(
    * target (all of normal lists) with ⚠; the menu shows the change at once.
    */
   function shown(tab: LinkSourceTab | undefined): void {
-    void build(keptPrivate(sourceOf(tab))).then((rebuilt) => {
+    shownMarks = keptPrivate(sourceOf(tab));
+    void build().then((rebuilt) => {
       if (rebuilt) deps.menus?.refresh?.();
     });
+  }
+
+  /**
+   * A window came to the front (a right-click brings its window there first). Chrome builds its
+   * menu ahead, the same in every window: when the window's marks differ from the menu's, it
+   * is built again at once in the other variant, ⚠ on every target in a private window. Focus
+   * leaving the browser changes nothing. A right-click straight after the focus may still find
+   * the menu as it was; the question after the click covers that. `atStart`: the window in
+   * front when the background starts, taken only if no focus came first.
+   */
+  function focused(windowId: number, atStart = false): void {
+    if (!deps.menus || windowId === deps.noWindow || (atStart && focusCount > 0)) return;
+    const count = ++focusCount;
+    void deps.windowIncognito(windowId).then(
+      (incognito) => {
+        // A later focus came meanwhile: its answer decides.
+        if (count !== focusCount) return;
+        front = { windowId, incognito };
+        shownMarks = undefined;
+        const sync = loaded();
+        // Not loaded yet: the start builds it for this window. Same marks: nothing to do.
+        if (!sync || builtMarks === undefined || marks(sync) === builtMarks) return;
+        void build();
+      },
+      // ignore: the window is gone; the next focus says which one is in front.
+      () => undefined,
+    );
   }
 
   // --- A click ---------------------------------------------------------------------------
@@ -359,7 +424,7 @@ export function createLinkMenu(
     waiting.delete(token);
   }
 
-  return { changed, build, shown, clicked, view, answer, cancel };
+  return { changed, build, shown, focused, clicked, view, answer, cancel };
 }
 
 export type LinkMenu = ReturnType<typeof createLinkMenu>;

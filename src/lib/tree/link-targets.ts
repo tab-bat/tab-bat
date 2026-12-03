@@ -5,9 +5,10 @@
  * menu from `linkMenu` and adds the link with `linkLanding` and `linkContainer`.
  *
  * The menu is the browser's own: Chrome builds it before the right-click, the same in every
- * window, private ones too. So it offers only entries of normal lists (like the address bar's
- * search); the private windows and private lists are targets only in "Find a target …", Tab-Bat's
- * own window.
+ * window, private ones too (one background spans both, `incognito: 'spanning'`). So it offers
+ * only entries of normal lists (like the address bar's search); the private windows and private
+ * lists are targets only in "Find a target …", Tab-Bat's own window. Its ⚠ marks follow the
+ * window in front (`marksForFront`), as a right-click brings its window to the front.
  */
 import { MAX_NODE_ID_LENGTH, MAX_TEXT_LENGTH } from '../limits';
 import { droppableUrl } from './dropped-links';
@@ -191,6 +192,8 @@ export interface MenuTexts {
   wholeWindow: string;
   find: string;
   unnamedGroup: string;
+  /** A target's number of tabs, after its name: "(12)". */
+  tabCount: (count: number) => string;
 }
 
 export interface MenuOptions {
@@ -202,8 +205,9 @@ export interface MenuOptions {
   recentCount: number;
   /**
    * The link is on a page kept private (a private window, a private list's tab): every
-   * target, all normal, carries a ⚠, and adding asks first. Known only where the browser says
-   * which tab the menu opens on before it shows (Firefox); Chrome asks after the click.
+   * target, all normal, carries a ⚠, and adding asks first. Firefox says on which tab the menu
+   * opens before it shows; Chrome builds it ahead for the window in front (`marksForFront`),
+   * and asks after the click either way.
    */
   fromPrivate: boolean;
   texts: MenuTexts;
@@ -228,15 +232,22 @@ export function parseMenuId(id: unknown): { find: true } | { targetId: NodeId } 
  * left out when empty: used last; favourites (windows and groups); windows set to "open tabs
  * one by one only"; "Open windows ›"; "Find a target …". A window with groups is a submenu:
  * "(whole window)", then its groups. At most `MENU_LEVEL_MAX` entries on a level: the sections
- * that come first fill it, and everything else is found through "Find a target …".
+ * that come first fill it, and everything else is found through "Find a target …". Every target
+ * shows its number of tabs after its name, "(whole window)" not: its window's line above has it.
  */
 export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
   const { texts } = options;
   const warn = options.fromPrivate ? '⚠ ' : '';
-  const shown = (text: string) => {
-    const short = text.length > MENU_LABEL_MAX ? `${text.slice(0, MENU_LABEL_MAX - 1)}…` : text;
-    return options.ampersands ? short.replace(/&/g, '&&') : short;
+  /** A name cut to `MENU_LABEL_MAX` with the count after it: the name is cut, not the count. */
+  const shown = (text: string, count?: number) => {
+    const after = count === undefined ? '' : ` ${texts.tabCount(count)}`;
+    const room = MENU_LABEL_MAX - after.length;
+    const short = text.length > room ? `${text.slice(0, room - 1)}…` : text;
+    const title = `${short}${after}`;
+    return options.ampersands ? title.replace(/&/g, '&&') : title;
   };
+  /** The tabs of a target as the tree and the quick list count them, open and saved. */
+  const counted = (target: LinkTarget) => tabsOf(nodes, target.id).length;
   const offered = (target: LinkTarget | undefined): target is LinkTarget =>
     target !== undefined && !options.keptPrivate(listOf(nodes, target.id));
 
@@ -248,7 +259,8 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
 
   /** A target as a leaf, or a window with groups as a submenu (not with `leaf`). */
   const entry = (section: string, target: LinkTarget, prefix = '', leaf = false): MenuEntry => {
-    const title = `${warn}${prefix}${shown(targetLabel(nodes, target, texts.unnamedGroup))}`;
+    const label = targetLabel(nodes, target, texts.unnamedGroup);
+    const title = `${warn}${prefix}${shown(label, counted(target))}`;
     const groups = target.type === 'window' && !leaf ? groupsOf(nodes, target) : [];
     if (groups.length === 0) return { kind: 'target', id: targetId(section, target.id), title };
     return {
@@ -260,7 +272,7 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
         ...groups.slice(0, MENU_LEVEL_MAX - 1).map((group): MenuEntry => ({
           kind: 'target',
           id: targetId(section, group.id),
-          title: `${warn}${shown(group.title || texts.unnamedGroup)}`,
+          title: `${warn}${shown(group.title || texts.unnamedGroup, counted(group))}`,
         })),
       ],
     };
@@ -312,4 +324,32 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
     children.push(...section);
   });
   return { kind: 'submenu', id: LINK_MENU_ROOT, title: shown(texts.root), children };
+}
+
+/** The window in front, as the browser says: its id, and whether it is a private window. */
+export interface FrontWindow {
+  windowId: number;
+  incognito: boolean;
+}
+
+/**
+ * Whether the menu marks its targets with ⚠ while this window is in front: a private window,
+ * or an open window of a list kept private (found by its browser id). A window the tree does
+ * not know (yet), and no window known in front, mark nothing: the question after the click
+ * still asks for every link that would leave a private list.
+ */
+export function marksForFront(
+  nodes: Nodes,
+  front: FrontWindow | undefined,
+  keptPrivate: (listId: ListId) => boolean,
+): boolean {
+  if (!front) return false;
+  if (front.incognito) return true;
+  for (const id of nodes.get(ROOT_ID)?.children ?? []) {
+    const node = nodes.get(id);
+    if (node?.type === 'window' && node.chromeWindowId === front.windowId) {
+      return keptPrivate(listOf(nodes, node.id));
+    }
+  }
+  return false;
 }

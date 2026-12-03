@@ -10,6 +10,8 @@ export default defineMessages({
     openWindows: 'Open windows',
     wholeWindow: '(whole window)',
     find: 'Find a target …',
+    /** A target's number of tabs, after its name in the menu. */
+    tabCount: (count: number) => `(${count.toLocaleString('en-US')})`,
     /** The undo step. */
     step: 'Add link',
     opened: (target: string) => `Link opened in the background in “${target}”.`,
@@ -41,6 +43,7 @@ export default defineMessages({
     openWindows: 'Offene Fenster',
     wholeWindow: '(ganzes Fenster)',
     find: 'Ziel suchen …',
+    tabCount: (count: number) => `(${count.toLocaleString('de-DE')})`,
     step: 'Link hinzufügen',
     opened: (target: string) => `Link im Hintergrund in „${target}“ geöffnet.`,
     saved: (target: string) => `Link in „${target}“ gespeichert.`,
