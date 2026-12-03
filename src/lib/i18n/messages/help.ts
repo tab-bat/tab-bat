@@ -273,6 +273,18 @@ export default defineMessages({
 
     importText:
       '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. It also reads the daily backup a storage location keeps for each device, as a file (in its folder “backups”, one folder per device; easier: ⋯ → Backup from a storage location): pick the file, and Tab-Bat opens it with the key of the storage location, or asks for the key if this device does not have it. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
+    storedText: [
+      b('Stored in this browser'),
+      ' (on this device): your lists, the settings, the automatic backups, the access to your storage locations with their key and, only while “Also search the text of pages” is on, the text of pages. Removing Tab-Bat deletes all of it. A storage location gets your lists, one backup of each device a day and, if you choose, your settings, encrypted by default; files you save (exports, settings files, the backup into the download folder) stay where you save them. Private windows are kept in memory only and reach none of these, unless you keep one in a list or let a private list open its windows privately. Nothing goes to the developer.',
+    ] as HelpPart[],
+    permissionsText: [
+      b('Permissions'),
+      ' held always, as Tab-Bat cannot work without them: tabs, tab groups, keeping its data in the browser (also beyond the usual limit) and alarms (a sync round every few minutes); in Chrome also display information (window positions), favicons, the side panel and the menu on links (“Add link to”); in Firefox menus (on links and on the tab strip). Everything else is asked for only in the click that needs it, also when you take over settings that need it from a settings file, a setup code or another device: access to the address of a WebDAV or Tab-Bat server when you connect it (in Firefox together with the consent to share “browsing activity”), access to all pages and to reading them when you switch on “Also search the text of pages”, downloads for the backup into the download folder, and in Firefox cookies for “Open saved tabs in their Firefox container” (Tab-Bat reads no cookies). Switching a feature off, or removing its storage location, gives its permission back.',
+    ] as HelpPart[],
+    privacyText:
+      'The privacy policy says it in full, with what a storage location still sees and why Tab-Bat holds each permission:',
+    privacyLink: 'Tab-Bat’s privacy policy',
+    privacyUrl: 'https://tab-bat.com/en/privacy/',
 
     contents: 'Contents',
     searchLabel: 'Search the help',
@@ -591,6 +603,18 @@ export default defineMessages({
 
     importText:
       '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Er liest auch das tägliche Backup, das ein Speicherort für jedes Gerät aufhebt, als Datei (in seinem Ordner „backups“, ein Ordner pro Gerät; einfacher: ⋯ → Backup aus einem Speicherort): Wähle die Datei, und Tab-Bat öffnet sie mit dem Schlüssel des Speicherorts oder fragt nach ihm, wenn er auf diesem Gerät nicht liegt. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
+    storedText: [
+      b('In diesem Browser gespeichert'),
+      ' (auf diesem Gerät): deine Listen, die Einstellungen, die automatischen Backups, der Zugang zu deinen Speicherorten mit ihrem Schlüssel und, nur solange „Auch im Text der Seiten suchen“ an ist, der Text von Seiten. Entfernst du Tab-Bat, ist all das gelöscht. Ein Speicherort bekommt deine Listen, von jedem Gerät ein Backup am Tag und, wenn du willst, deine Einstellungen, standardmäßig verschlüsselt; Dateien, die du speicherst (Exporte, Einstellungsdateien, das Backup in den Download-Ordner), bleiben, wo du sie speicherst. Private Fenster hält Tab-Bat nur im Arbeitsspeicher, und sie erreichen nichts davon, außer du behältst eins in einer Liste oder lässt eine private Liste ihre Fenster privat öffnen. Nichts geht an den Entwickler.',
+    ] as HelpPart[],
+    permissionsText: [
+      b('Berechtigungen'),
+      ', die Tab-Bat immer hat, weil es ohne sie nicht arbeiten kann: Tabs, Tabgruppen, Daten im Browser ablegen (auch über die übliche Grenze hinaus) und Alarme (eine Abgleichsrunde alle paar Minuten); in Chrome auch Bildschirminformationen (Fensterpositionen), Favicons, die Seitenleiste und das Menü auf Links („Link hinzufügen zu“); in Firefox Menüs (auf Links und in der Tableiste). Alles andere wird erst bei dem Klick erfragt, der es braucht, auch wenn du Einstellungen, die es brauchen, aus einer Einstellungsdatei, einem Einrichtungscode oder von einem anderen Gerät übernimmst: Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers beim Verbinden (in Firefox zusammen mit der Zustimmung, „Surf-Aktivität“ zu teilen), Zugriff auf alle Seiten und darauf, sie zu lesen, beim Einschalten von „Auch im Text der Seiten suchen“, Downloads für das Backup in den Download-Ordner und in Firefox Cookies für „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ (Tab-Bat liest keine Cookies). Schaltest du eine Funktion aus oder entfernst ihren Speicherort, gibt Tab-Bat ihre Berechtigung zurück.',
+    ] as HelpPart[],
+    privacyText:
+      'Ausführlich steht es in der Datenschutzerklärung, mit dem, was ein Speicherort trotzdem sieht, und wozu Tab-Bat jede Berechtigung braucht:',
+    privacyLink: 'Datenschutzerklärung von Tab-Bat',
+    privacyUrl: 'https://tab-bat.com/de/datenschutz/',
 
     contents: 'Inhalt',
     searchLabel: 'Hilfe durchsuchen',

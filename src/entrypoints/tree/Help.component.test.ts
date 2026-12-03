@@ -59,6 +59,35 @@ describe('reporting bugs', () => {
   });
 });
 
+describe('what is stored where, and the permissions', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.spyOn(fakeBrowser.commands, 'getAll').mockResolvedValue([] as never);
+  });
+  afterEach(() => setLocale('en'));
+
+  it('are in the safety net, which links to the privacy policy in the language shown', () => {
+    for (const [locale, href] of [
+      ['en', 'https://tab-bat.com/en/privacy/'],
+      ['de', 'https://tab-bat.com/de/datenschutz/'],
+    ] as const) {
+      setLocale(locale);
+      const { container, unmount } = render(Help, {
+        client: { clickMode: 'double' } as TreeClient,
+      });
+      const safety = container.querySelector<HTMLElement>('section[data-part="safety"]')!;
+      expect(safety.textContent).toContain(text(t.help.storedText));
+      expect(safety.textContent).toContain(text(t.help.permissionsText));
+      const link = screen.getByRole('link', { name: t.help.privacyLink, hidden: true });
+      expect(safety.contains(link)).toBe(true);
+      expect(link.getAttribute('href')).toBe(href);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+      unmount();
+    }
+  });
+});
+
 describe('what is new, in the help', () => {
   beforeEach(() => {
     fakeBrowser.reset();
@@ -300,6 +329,15 @@ describe('the search in the help', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('finds what is stored where and the permissions in the safety net', async () => {
+    const { field, container } = await openHelp();
+    await type(field, 'stored in this browser');
+    expect(shownParts(container)).toEqual(['safety']);
+    await type(field, 'asked for only in the click');
+    expect(shownParts(container)).toEqual(['safety']);
+    expect(currentLine(container)).toMatch(/^Permissions held always/);
   });
 
   it('works in German: label, matches and the count', async () => {

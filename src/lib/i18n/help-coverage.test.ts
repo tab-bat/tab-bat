@@ -233,6 +233,8 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
     none: 'hidden on purpose (decision 0021): for testing, described here for contributors',
   },
   // 12. Privacy and permissions
+  'What is stored where': { part: 'safety', mentioned: /Stored in this browser/ },
+  Permissions: { part: 'safety', mentioned: /asked for only in the click that needs it/ },
   'Diagnostic log': { part: 'bugs', mentioned: /Save diagnostic log/ },
 };
 
@@ -241,14 +243,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
  * that would show it there. A ratchet: once the help has them, the test says to move the entry
  * to `SECTIONS`.
  */
-const FEATURE_GAPS: Record<string, Covered> = {
-  // The lists part says that lists go only to the storage location, never to the developer;
-  // what stays in the browser (the database, backups, page texts) is not said anywhere.
-  'What is stored where': { part: 'safety', mentioned: /stored in (?:this )?browser/i },
-  // The lists part names the Firefox consent to share browsing activity; which permission
-  // each feature asks for, and when, is not said anywhere.
-  Permissions: { part: 'safety', mentioned: /permission/i },
-};
+const FEATURE_GAPS: Record<string, Covered> = {};
 
 /** The text of a message: strings, pieces and lists as they are, functions with each choice. */
 function textOf(value: unknown): string {
