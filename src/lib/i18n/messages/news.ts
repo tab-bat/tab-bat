@@ -60,6 +60,11 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'Ctrl+A selects step by step',
+          text: 'Each Ctrl+A in the tree selects more: the window, its list, all lists, then everything with the archive.',
+          help: 'controls',
+        },
+        {
           title: 'Tabs in containers marked',
           text: 'A box in a tab’s row marks a tab that is in a Firefox container, open or saved.',
           help: 'controls',
@@ -113,6 +118,11 @@ export default defineMessages({
         {
           title: 'Dem aktiven Tab folgen mit Umschalt+Klick',
           text: 'Umschalt+Klick auf „Aktiven Tab zeigen“ schaltet das Folgen ein oder aus.',
+          help: 'controls',
+        },
+        {
+          title: 'Strg+A wählt Schritt für Schritt aus',
+          text: 'Jedes Strg+A im Baum wählt mehr aus: das Fenster, seine Liste, alle Listen, dann alles mit dem Archiv.',
           help: 'controls',
         },
         {

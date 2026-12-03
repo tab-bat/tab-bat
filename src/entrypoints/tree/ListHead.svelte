@@ -33,6 +33,7 @@
 <li
   class="list-head"
   role="presentation"
+  data-list-head={list.id}
   class:drop
   {@attach measure}
   ondragover={(event) => {

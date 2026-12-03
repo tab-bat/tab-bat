@@ -1,5 +1,6 @@
 import { canMove } from '@/lib/tree/rules';
 import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection';
+import { nextSelectAll, selectAllSteps, type SelectAllStart } from '@/lib/tree/select-all';
 import { isMac } from '@/lib/platform';
 import { composing } from '@/lib/ui/composing';
 import { ROOT_ID, type NodeId } from '@/lib/tree/types';
@@ -30,6 +31,8 @@ const TEXT_FIELDS = 'input, textarea';
  * "⋯" opens the menu, not the row that had the focus before; Tab leaves the tree.
  */
 const CONTROLS = 'button, select, a, summary, [role="menu"]';
+/** The head of a list or of the archive: Ctrl+A there selects what is under it. */
+const HEADS = '[data-list-head], [data-archive-head]';
 
 /**
  * Whether a key belongs to its target or to what is open over the tree, not to the tree:
@@ -61,6 +64,7 @@ export function routeKey(
   if (ownsKey(target, owners)) return 'none';
   if (ctrl && (key === 'y' || (event.shiftKey && key === 'z'))) return 'redo';
   if (ctrl && key === 'z') return 'undo';
+  if (ctrl && key === 'a' && target?.closest(HEADS)) return 'tree';
   if (target?.closest(CONTROLS)) return 'none';
   return 'tree';
 }
@@ -401,19 +405,9 @@ export function handleTreeKey(
     return true;
   }
   if (ctrl && event.key.toLowerCase() === 'a') {
-    // First the window (the top-level entry) of the focus, a second time everything.
-    const topOf = (id: NodeId | undefined) => {
-      let current = id;
-      for (let n = client.nodes.get(current ?? ''); n && n.parentId !== ROOT_ID;) {
-        current = n.parentId ?? undefined;
-        n = current === undefined ? undefined : client.nodes.get(current);
-      }
-      return current;
-    };
-    const windowId = topOf(focus);
-    const inWindow = order.filter((id) => topOf(id) === windowId);
-    const all = windowId !== undefined && !inWindow.every((id) => client.selection.has(id));
-    client.selectAll(all ? inWindow : order);
+    // Wider with each press: the window, its list, all lists, everything (see select-all.ts).
+    const steps = selectAllSteps(client.nodes, order, selectAllStart(event.target, focus));
+    client.selectAll(nextSelectAll(steps, client.selection));
     return true;
   }
   if (ctrl && event.key.toLowerCase() === 'c') {
@@ -424,6 +418,15 @@ export function handleTreeKey(
     return true;
   }
   return false;
+}
+
+/** Where Ctrl+A starts: on the head that has the focus, else on the keyboard's row. */
+function selectAllStart(target: EventTarget | null, focus: NodeId | undefined): SelectAllStart {
+  const head = target instanceof Element ? target.closest<HTMLElement>(HEADS) : null;
+  if (head?.dataset.archiveHead !== undefined) return { kind: 'archive' };
+  const listId = head?.dataset.listHead;
+  if (listId !== undefined) return { kind: 'list', listId };
+  return focus === undefined ? { kind: 'none' } : { kind: 'row', id: focus };
 }
 
 /** The window a row is in (the row itself for a window), if any. */

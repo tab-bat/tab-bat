@@ -302,6 +302,15 @@ describe('which keys the tree takes', () => {
     expect(routeKey(key('Delete'), null, free)).toBe('tree');
   });
 
+  it("Ctrl+A on a list's or the archive's head goes to the tree; on other buttons it does not", () => {
+    for (const head of ['[data-list-head]', '[data-archive-head]']) {
+      expect(routeKey(key('a', { ctrl: true }), inside('button', head), free)).toBe('tree');
+      expect(routeKey(key('Enter'), inside('button', head), free)).toBe('none');
+    }
+    expect(routeKey(key('a', { ctrl: true }), inside('button'), free)).toBe('none');
+    expect(routeKey(key('a', { ctrl: true }), inside('input'), free)).toBe('none');
+  });
+
   it('undo and redo also on a button, but not while typing or in a dialog', () => {
     expect(routeKey(key('z', { ctrl: true }), inside('button'), free)).toBe('undo');
     expect(routeKey(key('Z', { meta: true }), row, free)).toBe('undo');
