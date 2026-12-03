@@ -486,6 +486,19 @@ describe('the Tab-Bat server as a place', () => {
     expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
   });
 
+  it('without encryption here, a key check left here does not go there (#186)', async () => {
+    start();
+    await settle();
+    await withServer();
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'none' });
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('the key check does not go there when the server could not be read', async () => {
     start();
     await settle();

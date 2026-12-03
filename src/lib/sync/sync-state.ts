@@ -34,6 +34,7 @@ const NEEDS_THE_USER = new Set([
   'folder-access',
   'no-folder',
   'key-changed',
+  'place-encrypted',
 ]);
 
 /** Whether Tab-Bat may get past this problem by itself, by trying again. */

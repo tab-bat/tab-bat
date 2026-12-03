@@ -17,6 +17,8 @@ export function syncErrorText(error: string | undefined): string | undefined {
       return t.options.syncNoFolder;
     case 'key-changed':
       return t.options.syncKeyChanged;
+    case 'place-encrypted':
+      return t.options.syncPlaceEncrypted;
     default:
       // Anything else as the user can read it.
       return error === undefined ? undefined : explainError(error);

@@ -140,6 +140,50 @@ describe('connectTarget', () => {
     expect(store.files.size).toBe(0);
   });
 
+  // Was a bug (#186): "None" chosen on a device whose storage location others use with a key
+  // was answered 'plain' without looking, and plain text was written next to their files.
+  it('without encryption, a place encrypted by other devices: its key asked for, nothing written', async () => {
+    for (const kind of ['code', 'passphrase'] as const) {
+      const there = await newKey();
+      const check =
+        kind === 'code'
+          ? there.check
+          : JSON.stringify(
+              await makeKeyCheck(
+                await keyFromPassphrase('a long passphrase', new Uint8Array(16)),
+                'passphrase',
+                new Uint8Array(16),
+              ),
+            );
+      const store = new MemoryStore();
+      await store.put(`${F}/keycheck.json`, check);
+      await store.put(`${F}/devices/${OTHER}.json`, 'note');
+      const before = filesOf(store);
+      const result = await connectTarget(store, options({ encryption: 'none' }));
+      expect(result).toEqual({
+        status: 'needs-key',
+        error: `${t.options.placeEncryptedNone} ${placeKeyText('in-use', kind, true)}`,
+        placeCheck: check,
+        placeKind: kind,
+      });
+      expect(filesOf(store)).toEqual(before);
+    }
+  });
+
+  it('without encryption, a key check with only this device’s files: they and it go aside', async () => {
+    const old = await newKey();
+    const store = new MemoryStore();
+    await store.put(`${F}/keycheck.json`, old.check);
+    await store.put(`${F}/backups/${ME}/1.json`, 'sealed');
+    expect(await connectTarget(store, options({ encryption: 'none' }))).toEqual({
+      status: 'plain',
+      movedAside: `${F}/_removed/${ME}--1000`,
+    });
+    expect(store.files.has(`${F}/keycheck.json`)).toBe(false);
+    expect(store.files.get(`${F}/_removed/${ME}--1000/keycheck.json`)).toBe(old.check);
+    expect(store.files.get(`${F}/_removed/${ME}--1000/backups/${ME}/1.json`)).toBe('sealed');
+  });
+
   it('gives an empty place the key of this computer and its check', async () => {
     const here = await newKey();
     const store = new MemoryStore();

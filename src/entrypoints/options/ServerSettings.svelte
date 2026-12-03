@@ -199,7 +199,8 @@
       const check = parseKeyCheck(text);
       // There but not readable here (a newer Tab-Bat, damaged): unknown, not an empty server.
       if (text && !check) return undefined;
-      const key = await loadSyncKey();
+      // Without encryption here no key counts: a server encrypted by others asks for its key.
+      const key = encryption === 'none' ? undefined : await loadSyncKey();
       const fits = key !== undefined && check !== undefined && (await keyMatches(key, check));
       // A server with only this device's files and another key is left to "Create a new key
       // for all devices …" (`rekeyTargets`): here it counts as in use with another key.
@@ -220,7 +221,8 @@
     known && (known.state === 'in-use' || known.state === 'other-key')
       ? { state: known.state, kind: known.kind }
       : undefined;
-  const asking = $derived(encryption !== 'none' ? askedFor(keyState) : undefined);
+  /** Also without encryption here: the round sends nothing to a server encrypted by others. */
+  const asking = $derived(askedFor(keyState));
   /** Read once the page knows the server is on, so that a reload asks the same. */
   let keyStateAsked = false;
   $effect(() => {
@@ -392,7 +394,7 @@
       )}
     </p>
   {/if}
-  {#if on && status.errors?.server && !(asking && status.errors.server === 'key-changed')}
+  {#if on && status.errors?.server && !(asking && ['key-changed', 'place-encrypted'].includes(status.errors.server))}
     <p class="message error">{syncStateLine(serverState, now, intlLocale())}</p>
   {/if}
   {#if on && status.places?.server?.liveRefused}
@@ -401,7 +403,7 @@
   {#if message}
     <p class="message" class:error={message.error} id="server-message">{message.text}</p>
   {/if}
-  {#if on && encryption !== 'none' && (!hasKey || asking)}
+  {#if on && ((encryption !== 'none' && !hasKey) || asking)}
     <h4>{t.options.serverKey}</h4>
     {#if !asking}
       <p class="hint">{t.options.serverKeyHint}</p>

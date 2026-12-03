@@ -374,7 +374,9 @@ export function startSyncEngine({
     const api = await openServer();
     if (!api) return undefined;
     const check = await loadKeyCheck();
-    if (check) {
+    // Without encryption here, a check left from an earlier key would mark the server as
+    // encrypted, and this device would then write nothing there.
+    if (check && (await syncSetting.getValue()).encryption !== 'none') {
       // Only where the server surely has none: one not read now may be another key's check.
       const there = await unknownOnError(api.get('keycheck.json'));
       if (there !== UNKNOWN && !there) await api.put('keycheck.json', check);

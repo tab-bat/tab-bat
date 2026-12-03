@@ -201,6 +201,20 @@
    * `connectTarget` (lib/sync/connect.ts). Here the key is kept and the page updated.
    */
   async function connectTo(store: SyncStore, target: SyncTarget): Promise<boolean> {
+    // "None" chosen while a key is here: connecting without encryption removes it, and the
+    // other devices and the files in the storage locations still need it. Asked first.
+    if (
+      settings.encryption === 'none' &&
+      (await loadSyncKey()) !== undefined &&
+      !(await confirmAction({
+        title: t.options.noEncryptionTitle,
+        text: t.options.noEncryptionText,
+        action: t.options.noEncryptionAction,
+        danger: true,
+      }))
+    ) {
+      return false;
+    }
     const stored =
       settings.encryption !== 'none' && hasKey && !keyEntry ? await loadSyncKey() : undefined;
     let storedCheck: string | undefined;
@@ -1069,6 +1083,13 @@
             </button>
           </div>
         {/if}
+      {:else if settings.encryption === 'none' && hasKey && storedKind === 'code'}
+        <!-- "None" chosen, not saved yet: the key here can still be noted before it goes. -->
+        <div class="buttons">
+          <button class="btn" type="button" onclick={() => void showKey()}>
+            {t.options.syncShowKey}
+          </button>
+        </div>
       {/if}
     </fieldset>
 

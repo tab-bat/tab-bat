@@ -53,6 +53,22 @@ export async function keyStillFits(
   return fits;
 }
 
+/**
+ * What keeps the round from writing into a place, if anything: with a key, a key check there
+ * it does not fit ('key-changed'); without one (no encryption here), any key check there: the
+ * place is encrypted for the other devices and gets no plain text ('place-encrypted').
+ */
+export async function placeKeyProblem(
+  store: SyncStore,
+  folder: string,
+  key: CryptoKey | undefined,
+  checks: KeyChecks,
+): Promise<'key-changed' | 'place-encrypted' | undefined> {
+  if (key) return (await keyStillFits(store, folder, key, checks)) ? undefined : 'key-changed';
+  const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
+  return text ? 'place-encrypted' : undefined;
+}
+
 /** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */
 export async function uploadBackup(
   dav: SyncStore,
@@ -216,10 +232,12 @@ export async function syncRound(
   for (const { target, store, folder } of stores) {
     progress.stage = target;
     try {
-      // The key was changed elsewhere: nothing more with the old one. Not known (the check
-      // cannot be read): the place is left out of this round.
-      if (key && !(await keyStillFits(store, folder, key, deps.checks))) {
-        errors[target] = 'key-changed';
+      // The key was changed elsewhere: nothing more with the old one; encrypted there and
+      // none here: no plain text. Not known (the check cannot be read): the place is left
+      // out of this round.
+      const problem = await placeKeyProblem(store, folder, key, deps.checks);
+      if (problem) {
+        errors[target] = problem;
         continue;
       }
     } catch (error) {
@@ -246,8 +264,9 @@ export async function syncRound(
   if (server) {
     let fits = false;
     try {
-      fits = !key || (await keyStillFits(server.store, '', key, deps.checks));
-      if (!fits) errors.server = 'key-changed';
+      const problem = await placeKeyProblem(server.store, '', key, deps.checks);
+      fits = problem === undefined;
+      if (problem) errors.server = problem;
     } catch (error) {
       errors.server = error instanceof Error ? error.message : String(error);
     }

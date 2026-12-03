@@ -279,6 +279,14 @@ export default defineMessages({
     syncLocalShort: 'Local folder',
     syncKeyChanged:
       'The key in the storage location was changed on another device. Enter the new one, or let this device join with a confirmation.',
+    syncPlaceEncrypted:
+      'This storage location is encrypted, but this device is set to encrypt nothing (“None”), so nothing goes there. Under “Key that encrypts the storage location”, choose the kind of key it uses and enter that key.',
+    placeEncryptedNone:
+      'This storage location is encrypted, so this device cannot use it without encryption.',
+    noEncryptionTitle: 'Stop encrypting on this device?',
+    noEncryptionText:
+      'This device then writes its lists and backups into the storage location as plain text, readable by whoever can open it, and the key is removed from this device. Your other devices and the files already in your storage locations still need the key: if you have not kept it anywhere else, cancel and keep it first (“Show key”). A storage location that is encrypted gets nothing from this device without its key.',
+    noEncryptionAction: 'Stop encrypting',
     syncKeyChangedHere:
       'New key set. Note it down: your other devices need it (or join with a confirmation).',
     syncChangeKey: 'Create a new key for all devices …',
@@ -1025,6 +1033,14 @@ export default defineMessages({
     syncLocalShort: 'Lokaler Ordner',
     syncKeyChanged:
       'Der Schlüssel im Speicherort wurde auf einem anderen Gerät gewechselt. Gib den neuen ein oder lass dieses Gerät mit Bestätigung beitreten.',
+    syncPlaceEncrypted:
+      'Dieser Speicherort ist verschlüsselt, aber dieses Gerät ist auf keine Verschlüsselung („Keine“) eingestellt, daher geht nichts dorthin. Wähle unter „Schlüssel, der den Speicherort verschlüsselt“ die Art von Schlüssel, die er nutzt, und gib diesen Schlüssel ein.',
+    placeEncryptedNone:
+      'Dieser Speicherort ist verschlüsselt, daher kann dieses Gerät ihn nicht ohne Verschlüsselung nutzen.',
+    noEncryptionTitle: 'Auf diesem Gerät nicht mehr verschlüsseln?',
+    noEncryptionText:
+      'Dieses Gerät schreibt seine Listen und Backups dann als Klartext in den Speicherort, lesbar für jeden, der ihn öffnen kann, und der Schlüssel wird von diesem Gerät entfernt. Deine anderen Geräte und die Dateien, die schon in deinen Speicherorten liegen, brauchen den Schlüssel weiter: Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“). Ein verschlüsselter Speicherort bekommt von diesem Gerät ohne seinen Schlüssel nichts.',
+    noEncryptionAction: 'Nicht mehr verschlüsseln',
     syncKeyChangedHere:
       'Neuer Schlüssel eingerichtet. Schreib ihn dir auf: Deine anderen Geräte brauchen ihn (oder treten mit Bestätigung bei).',
     syncChangeKey: 'Neuen Schlüssel für alle Geräte erzeugen …',
