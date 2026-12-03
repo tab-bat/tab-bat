@@ -253,10 +253,13 @@
     try {
       if (file.access && !opened) throw new Error(t.options.transferUnlockFirst);
       const access = $state.snapshot(opened);
-      const granted = await permission;
-      // Refused: the addresses may still be granted from before (what was refused may have
-      // been only the access for a setting). Without them nothing is taken over, as before.
-      if (sending === 'unreadable' || (sending && !granted && !(await holds(sending)))) {
+      // The browser's answer first; what it holds is looked up after.
+      await permission;
+      // The addresses are looked up whatever the answer: refused, they may still be granted
+      // from before (what was refused may have been only the access for a setting); granted
+      // is not proof (Firefox was seen to leave part of a joint request out). Without them
+      // nothing is taken over, as before.
+      if (sending === 'unreadable' || (sending && !(await holds(sending)))) {
         if (sending !== 'unreadable' && asked.length > 0) {
           withoutAccessSettings = true;
           throw new Error(t.options.transferAccessRefused(asked.map(accessSettingName)));

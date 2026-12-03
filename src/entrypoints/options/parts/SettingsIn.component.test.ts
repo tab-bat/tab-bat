@@ -220,6 +220,16 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     expect((await serverSetting.getValue()).server?.enabled).toBe(false);
   });
 
+  it('nothing is set up when the browser answers granted but does not hold the addresses', async () => {
+    request.mockImplementation(() => Promise.resolve(true));
+    render(SettingsIn);
+    await unlockCode(davAndServer);
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/access/i, { selector: '.message' });
+    expect(await serverSetting.getValue()).toEqual({});
+    expect((await syncSetting.getValue()).url).not.toBe('https://dav.example/');
+  });
+
   it('nothing is set up when the browser refuses access to the addresses', async () => {
     request.mockImplementation(() => Promise.resolve(false));
     render(SettingsIn);
