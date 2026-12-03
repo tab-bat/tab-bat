@@ -1042,6 +1042,60 @@ describe('a list made public again', () => {
   });
 });
 
+describe('a list made private while a storage location was away (#180)', () => {
+  // Was a bug: forgetting the place that was away dropped the clearing it was still owed, and
+  // connected again it kept the list's old packs, readable without the list's key.
+  it('forgotten meanwhile and connected again: it is cleared before anything is read', async () => {
+    const folder = new MemoryStore();
+    const dav = new MemoryStore();
+    const p1 = placeOn(folder, placeId('local'));
+    const p2 = placeOn(dav, placeId('webdav'));
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([p1, p2]);
+    // Another device adds a tab there while the list is public.
+    const b = device('B', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    await b.round([p2]);
+    b.tree.insert(
+      {
+        id: 't2',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://example.org',
+        title: 'Hotel B',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    await b.round([p2]);
+    const readable = async (store: MemoryStore) => {
+      const found: string[] = [];
+      for (const [path, text] of store.files) {
+        if (!path.startsWith(`lists/${LIST}/`)) continue;
+        // ignore: sealed with the list's key: not readable without it, as it should be.
+        const clear = await openText(undefined, text).catch(() => '');
+        if (clear.includes('Hotel')) found.push(path);
+      }
+      return found;
+    };
+    expect(await readable(dav)).toContain(`lists/${LIST}/events/dev-B/0000000001.json`);
+    // Made private on A while WebDAV is away: only the folder is cleared and written anew.
+    await a.keys.saveListKey(LIST, (await generateKey()).key);
+    a.setLists([{ id: LIST, name: 'Holiday', updatedAt: Date.now(), private: true }]);
+    a.rekeyed.add(LIST);
+    await a.as(() => a.sync.round([p1], undefined, a.self, [p1.id, p2.id]));
+    expect(await readable(folder)).toEqual([]);
+    // WebDAV forgotten on A, then the same WebDAV connected again.
+    await a.sync.forgetPlaces([p2.id]);
+    a.log.mockClear();
+    await a.round([p1, p2]);
+    await a.round([p1, p2]);
+    expect(await readable(dav)).toEqual([]);
+    expect(a.log).toHaveBeenCalledWith('list-place-cleared', { list: LIST });
+  });
+});
+
 describe('joining a private list through the list sync', () => {
   it('with an invitation: request, check, compare, approve, and the list is there', async () => {
     const { place, a, b, key } = await privateOnA();

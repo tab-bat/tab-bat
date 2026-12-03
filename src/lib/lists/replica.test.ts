@@ -1817,7 +1817,7 @@ describe('the first exchange and a list loaded again', () => {
 });
 
 describe('a storage location forgotten on this device (#172)', () => {
-  it('the record forgets how far it read and sent there, what waits and what it owes it', () => {
+  it('the record forgets how far it read and sent there, what waits and the snapshot it owes it', () => {
     const record: ListRecord = {
       ...newListRecord(listId('s'), deviceId('a')),
       seq: 7,
@@ -1835,7 +1835,9 @@ describe('a storage location forgotten on this device (#172)', () => {
       sent: { [placeId('server')]: 7 },
       waitingSince: {},
       snapshotOwed: [placeId('server')],
-      clearPending: [],
+      // The clearing it is owed after a key change stays: connected again, it is emptied
+      // before anything is read there (#180).
+      clearPending: [placeId('webdav')],
     });
     // The numbers, the packs and the state stay; the record given in is not changed.
     expect(next.seq).toBe(7);
@@ -1856,5 +1858,8 @@ describe('a storage location forgotten on this device (#172)', () => {
     expect(withoutPlaceState(record, [placeId('webdav')])).toBe(record);
     const bare = newListRecord(listId('s'), deviceId('a'));
     expect(withoutPlaceState(bare, [placeId('webdav')])).toBe(bare);
+    // Only a clearing owed to it: nothing to forget.
+    const owed: ListRecord = { ...bare, clearPending: [placeId('webdav')] };
+    expect(withoutPlaceState(owed, [placeId('webdav')])).toBe(owed);
   });
 });

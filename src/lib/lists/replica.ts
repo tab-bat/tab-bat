@@ -719,10 +719,12 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
 
 /**
  * The record without what it knows of places this device forgot (#172): how far it read
- * there, what it sent there, what waits there, what it still owes them. Connected again
+ * there, what it sent there, what waits there, the snapshot it owes them. Connected again
  * later, such a place is read from the start and gets what it lacks, as a new one does; the
- * packs, the state and the numbers stay. Gives the record itself when it knows nothing of
- * them.
+ * packs, the state and the numbers stay. The clearing it is owed after a key change
+ * (`clearPending`) stays: it is a duty, not a cursor, and the same storage location connected
+ * again is emptied for the list before anything is read there, as if it had only been away
+ * (#180). Gives the record itself when it knows nothing of them.
  */
 export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]): ListRecord {
   const has = (object: Record<string, unknown> | undefined) =>
@@ -733,8 +735,7 @@ export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]
     !has(record.cursors) &&
     !has(record.sent) &&
     !has(record.waitingSince) &&
-    !listed(record.snapshotOwed) &&
-    !listed(record.clearPending)
+    !listed(record.snapshotOwed)
   ) {
     return record;
   }
@@ -750,8 +751,6 @@ export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]
   if (record.waitingSince) next.waitingSince = without(record.waitingSince);
   if (record.snapshotOwed)
     next.snapshotOwed = record.snapshotOwed.filter((id) => !places.includes(id));
-  if (record.clearPending)
-    next.clearPending = record.clearPending.filter((id) => !places.includes(id));
   return next;
 }
 
