@@ -249,12 +249,13 @@ export type FromViewMessage =
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
   /**
-   * Takes back the latest step. `leave`: it takes entries out of a private list, and the user
-   * agreed (see `privateListsUndoLeaves`); without it such a step is not taken back.
+   * Takes back the latest step. `leave`: the private lists the user agreed to take entries
+   * out of, as the question named them (`undoLeaves`, see `privateListsUndoLeaves`); a step
+   * that would leave any other is not taken back.
    */
-  | { type: 'undo'; leave?: boolean }
-  /** Does the latest step taken back again; `leave` as for `undo`. */
-  | { type: 'redo'; leave?: boolean }
+  | { type: 'undo'; leave?: ListId[] }
+  /** Does the latest step taken back again; `leave` as for `undo` (`redoLeaves`). */
+  | { type: 'redo'; leave?: ListId[] }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored

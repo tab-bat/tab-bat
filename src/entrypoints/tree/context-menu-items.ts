@@ -83,6 +83,7 @@ export type MenuClient = Omit<
     | 'toggleLocked'
     | 'copyTree'
     | 'copyAsCode'
+    | 'copyAddress'
     | 'copyAddresses'
     | 'startRename'
     | 'insertBelow'
@@ -612,7 +613,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     );
     copy.push({
       label: text.copyAddress,
-      run: () => void navigator.clipboard.writeText(node.url),
+      run: () => void client.copyAddress(nodeId),
     });
   }
   if (

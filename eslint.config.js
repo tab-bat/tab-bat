@@ -71,4 +71,23 @@ export default ts.config(
       '@typescript-eslint/await-thenable': 'error',
     },
   },
+  // Every copy of the tree view goes through `TreeClient`, which remembers a copy out of a
+  // private list so that its paste into a normal list asks (decision 0016).
+  {
+    files: ['src/entrypoints/tree/**/*.ts', 'src/entrypoints/tree/**/*.svelte'],
+    ignores: ['**/*.test.ts', 'src/entrypoints/tree/tree-client.svelte.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        JSON_PARSE_CAST,
+        SHARED_SET_VALUE,
+        {
+          selector:
+            "MemberExpression[object.object.name='navigator'][object.property.name='clipboard'][property.name='writeText']",
+          message:
+            'Copy through TreeClient (copyTree, copyAddresses, copyAddress): it remembers a copy out of a private list.',
+        },
+      ],
+    },
+  },
 );

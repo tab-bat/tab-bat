@@ -280,9 +280,51 @@ describe('undo of a move into a private list', () => {
     expect(listNow(t, a)).toBe(VAULT);
     expect(t.commit.latest('undo')).toBeDefined();
 
-    await t.fromView({ type: 'undo', leave: true });
+    await t.fromView({ type: 'undo', leave: [VAULT] });
     expect(listNow(t, a)).toBe(MAIN_LIST);
     expect(incognitoOf(t, a)).toBe(false);
     expect(fake.created.map((w) => w.incognito)).toEqual([true, false]);
+  });
+});
+
+describe('undo out of a list made private after the step', () => {
+  /** A saved window moved from Main into Work (both normal), then Work made private. */
+  async function movedThenPrivate() {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', MAIN_LIST);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: WORK });
+    expect(listNow(t, 'w')).toBe(WORK);
+    await t.lists.makePrivate(WORK, true);
+    // As the background does when the lists change (the watch of the setting).
+    t.commit.enqueue(() => undefined);
+    await t.settle();
+    return t;
+  }
+
+  it('the views are told at once that undo now leaves it', async () => {
+    const t = await movedThenPrivate();
+    expect(lastUndoState(t)).toMatchObject({ label: 'Move', undoLeaves: [WORK] });
+  });
+
+  it('with the yes the window goes back, nothing refused, the step kept in memory only', async () => {
+    const t = await movedThenPrivate();
+    await t.fromView({ type: 'undo' });
+    expect(listNow(t, 'w')).toBe(WORK);
+    expect(t.commit.latest('undo')?.label).toBe('Move');
+
+    await t.fromView({ type: 'undo', leave: [WORK] });
+    expect(listNow(t, 'w')).toBe(MAIN_LIST);
+    expect((await t.store.loadNodes()).find((n) => n.id === 'w')?.listId).toBe(MAIN_LIST);
+    expect(t.logged.filter((entry) => entry.kind === 'crossing-refused')).toEqual([]);
+    expect(t.commit.latest('undo')).toBeUndefined();
+    expect(t.commit.latest('redo')?.crossing).toBeDefined();
+  });
+
+  it('a yes for other lists than the step leaves takes nothing back', async () => {
+    const t = await movedThenPrivate();
+    await t.fromView({ type: 'undo', leave: [VAULT] });
+    expect(listNow(t, 'w')).toBe(WORK);
+    expect(t.commit.latest('undo')?.label).toBe('Move');
+    expect(lastUndoState(t)).toMatchObject({ undoLeaves: [WORK] });
   });
 });
