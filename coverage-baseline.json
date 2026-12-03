@@ -12,8 +12,8 @@
     "branches": 70.95
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 57.91,
-    "branches": 52.36
+    "lines": 65.15,
+    "branches": 64.06
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
     "lines": 73.8,
@@ -33,7 +33,7 @@
   },
   "src/lib/background/view-messages.ts": {
     "lines": 85.21,
-    "branches": 64.38
+    "branches": 64.51
   },
   "src/lib/favicon.ts": {
     "lines": 41.77,
