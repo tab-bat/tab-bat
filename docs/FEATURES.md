@@ -552,9 +552,9 @@ Bugs and wishes go to the [issues on GitHub](https://github.com/tab-bat/tab-bat/
 
 ### Permissions
 
-Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons and side panel; in Firefox menus (the tab strip's "New tab below").
+Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons, side panel and context menus ("Tab-Bat: Add link to" in the menu on links); in Firefox menus (the tab strip's "New tab below", and "Tab-Bat: Add link to").
 
-Asked for at the moment of use, and given back when no longer needed:
+Asked for at the moment of use (also in the click that takes over settings that need them from a settings file, a setup code or another device), and given back when no longer needed:
 
 - Access to a WebDAV or Tab-Bat server address: in the click that connects.
 - Firefox: the consent Firefox calls "browsing activity" ("Surf-Aktivität" in German): the tabs' addresses and titles that go to the storage location, in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.

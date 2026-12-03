@@ -467,7 +467,13 @@
       <li>{t.help.backupsText}</li>
       <li>{t.help.bookmarksText}</li>
       <li>{t.help.importText}</li>
+      <li>{@render rich(t.help.storedText)}</li>
+      <li>{@render rich(t.help.permissionsText)}</li>
     </ul>
+    <p>
+      {t.help.privacyText}
+      <a href={t.help.privacyUrl} target="_blank" rel="noopener noreferrer">{t.help.privacyLink}</a>
+    </p>
   </section>
 
   <section data-part="bugs" hidden={!partShown('bugs')}>

@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- The help's part "Safety net" says what is stored in this browser and what goes to a storage location, which permissions Tab-Bat always holds, which it asks for only in the click that needs them (also when taking over settings from a settings file, a setup code or another device) and that switching a feature off gives its permission back; it links to the privacy policy.
 - With several lists, the sticky window head at the top of the tree no longer stays over the head of the next list after a quick scroll; it hides as soon as that list's head reaches it.
 - Ctrl+A in the tree widens step by step: the whole window, pressed again its list, then all lists that are not private, then also the private lists, then also the private windows, then everything with the archive (on the head of a list it starts with that list). Only what the tree shows is selected. Pasting into another list what Ctrl+C copied out of a private list or the private windows asks first, as copying out of them does, and so does an undo or redo that would take entries out of a private list. A move of private and normal windows together into a list closes and reopens only the ones that change between private and normal; normal windows stay open, and one undo takes the whole move back (before, such a move could not be undone).
 - Shift+click (or Shift+Enter) on "Show active tab" switches "Follow the active tab" on or off; screen readers hear whether the tree follows.
