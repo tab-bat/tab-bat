@@ -8,6 +8,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 - A settings file or setup code made with the access to the storage locations now includes the Tab-Bat server (address and token, encrypted with the rest); the preview names it, and taking over sets it up. Before, only WebDAV came along.
 - Taking over settings with "Also search the text of pages" on (from a settings file, a setup code or another device) now asks the browser for the access to all pages it needs, in the same click; before, the setting was switched on without it and no page text was read. Refused, the page search stays as it was and the page says how to switch it on later; the other settings are taken over.
+- With several lists, the sticky window head at the top of the tree no longer stays over the head of the next list after a quick scroll; it hides as soon as that list's head reaches it.
 
 ## 1.0.0 – 2026-11-30
 
