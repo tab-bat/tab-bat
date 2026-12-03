@@ -394,6 +394,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
+    windowIncognito: async (windowId) => (await browser.windows.get(windowId)).incognito,
+    noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
     openWindow: async (token) => {
       await browser.windows.create({
@@ -413,6 +415,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   menus?.onShown?.addListener((info, tab) => {
     if (info.contexts.includes('link')) linkMenu.shown(tab as LinkSourceTab | undefined);
   });
+  // The window in front: a right-click brings its window there, so Chrome's menu, built ahead,
+  // gets its ⚠ marks for a private window then.
+  browser.windows.onFocusChanged.addListener((windowId) => linkMenu.focused(windowId));
+  // The menu outlasts the background in Chrome; a new one builds it for the window in front.
+  void browser.windows
+    .getLastFocused()
+    .then((window) => window.id !== undefined && linkMenu.focused(window.id, true))
+    // ignore: no window: the next focus says which one is in front.
+    .catch(() => undefined);
   for (const setting of [linkMenuSetting, linkMenuRecentSetting, languageSetting, listsSetting]) {
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }

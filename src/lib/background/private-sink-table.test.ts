@@ -616,7 +616,15 @@ const shortcuts: Record<string, Row> = {
   // Firefox: the menu shown on a private page marks its targets; it offers none private.
   'the link menu shown on a private page': async (w) => {
     w.t.links.shown({ id: TAB_ONE, incognito: true });
-    await w.t.links.build(true);
+    await w.t.links.build();
+    expect([...w.t.linkMenuItems.values()].some((item) => item.title?.startsWith('⚠'))).toBe(true);
+  },
+  // Chrome: the menu built again for the private window in front; it offers none private.
+  'the link menu with a private window in front': async (w) => {
+    await w.t.links.build();
+    w.t.links.focused(PRIVATE_WINDOW);
+    await w.t.settle();
+    await w.t.links.build();
     expect([...w.t.linkMenuItems.values()].some((item) => item.title?.startsWith('⚠'))).toBe(true);
   },
 };

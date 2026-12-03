@@ -432,6 +432,13 @@ export async function testBackground({
         return Promise.resolve();
       },
     },
+    windowIncognito: (windowId) => {
+      const window = browserModel.windows.get(windowId);
+      return window
+        ? Promise.resolve(window.incognito === true)
+        : Promise.reject(new Error('gone'));
+    },
+    noWindow: -1,
     openWindow: (token) => {
       linkWindows.push(token);
       return Promise.resolve();

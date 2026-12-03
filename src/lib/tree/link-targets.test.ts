@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  marksForFront,
   linkContainer,
   linkLanding,
   linkMenu,
@@ -94,6 +95,7 @@ const texts = {
   wholeWindow: '(whole window)',
   find: 'Find …',
   unnamedGroup: 'Group',
+  tabCount: (count: number) => `(${count})`,
 };
 
 const options = (more: Partial<MenuOptions> = {}): MenuOptions => ({
@@ -223,20 +225,20 @@ describe('linkMenu', () => {
     const menu = linkMenu(sample(), options({ used: ['og', 'gone', 'p', 'l'] }));
     expect(lines(menu)).toEqual([
       'Add link to ›',
-      '  ↻ Work · Office',
-      '  ↻ Later',
+      '  ↻ Work · Office (1)',
+      '  ↻ Later (1)',
       '  --',
-      '  ★ Later',
-      '  ★ Rome · Trips',
+      '  ★ Later (1)',
+      '  ★ Rome · Trips (0)',
       '  --',
-      '  Queue',
+      '  Queue (0)',
       '  --',
       '  Open windows ›',
-      '    Office ›',
+      '    Office (2) ›',
       '      (whole window)',
-      '      Work',
-      '      Group',
-      '    Queue',
+      '      Work (1)',
+      '      Group (0)',
+      '    Queue (0)',
       '  --',
       '  Find …',
     ]);
@@ -261,14 +263,14 @@ describe('linkMenu', () => {
         line.includes('↻'),
       );
     expect(recent(0)).toEqual([]);
-    expect(recent(2)).toEqual(['  ↻ Office', '  ↻ Later']);
+    expect(recent(2)).toEqual(['  ↻ Office (2)', '  ↻ Later (1)']);
   });
 
   it('marks every target from a private page and doubles "&" for Firefox', () => {
     const nodes = sample();
     nodes.set('l', { ...(nodes.get('l') as WindowNode), name: 'Tom & Jerry' });
     const menu = lines(linkMenu(nodes, options({ fromPrivate: true, ampersands: true })));
-    expect(menu).toContain('  ⚠ ★ Tom && Jerry');
+    expect(menu).toContain('  ⚠ ★ Tom && Jerry (1)');
     expect(menu).toContain('      ⚠ (whole window)');
     expect(menu.filter((line) => line.includes('★')).every((line) => line.includes('⚠'))).toBe(
       true,
@@ -294,11 +296,60 @@ describe('linkMenu', () => {
     expect(open?.kind === 'submenu' && open.children).toHaveLength(MENU_LEVEL_MAX);
   });
 
-  it('shortens long names', () => {
+  it('shortens long names, the count staying whole after them', () => {
     const nodes = sample();
     nodes.set('l', { ...(nodes.get('l') as WindowNode), name: 'x'.repeat(200) });
     const long = lines(linkMenu(nodes, options())).find((line) => line.includes('xxx'))!;
     expect(long.trim()).toHaveLength('★ '.length + 60);
-    expect(long.endsWith('…')).toBe(true);
+    expect(long.endsWith('… (1)')).toBe(true);
+    // A name that fits with its count is left whole.
+    nodes.set('l', { ...(nodes.get('l') as WindowNode), name: 'y'.repeat(56) });
+    const fits = lines(linkMenu(nodes, options())).find((line) => line.includes('yyy'))!;
+    expect(fits.trim()).toBe(`★ ${'y'.repeat(56)} (1)`);
+    nodes.set('l', { ...(nodes.get('l') as WindowNode), name: 'y'.repeat(57) });
+    const cut = lines(linkMenu(nodes, options())).find((line) => line.includes('yyy'))!;
+    expect(cut.trim()).toBe(`★ ${'y'.repeat(55)}… (1)`);
+  });
+
+  it('counts the tabs as the tree does: open and saved, below tabs, notes and in groups', () => {
+    const nodes = sample();
+    const open = { ...(tab('o2', 'o1') as TreeNode), chromeTabId: 5 } as TreeNode;
+    nodes.set('o2', open);
+    nodes.set('o1', { ...nodes.get('o1')!, children: ['o2'] } as TreeNode);
+    nodes.set('n', { id: 'n', type: 'note', parentId: 'o', children: ['n1'], text: 'A note' });
+    nodes.set('n1', tab('n1', 'n'));
+    nodes.set('o', { ...nodes.get('o')!, children: ['o1', 'n', 'og', 'sg'] } as TreeNode);
+    const menu = lines(linkMenu(nodes, options()));
+    expect(menu).toContain('    Office (4) ›');
+    expect(menu).toContain('      Work (1)');
+  });
+
+  it('formats large counts in each language', async () => {
+    const { setLocale, t } = await import('../i18n');
+    expect(t.linkMenu.tabCount(1234)).toBe('(1,234)');
+    setLocale('de');
+    try {
+      expect(t.linkMenu.tabCount(1234)).toBe('(1.234)');
+      expect(t.linkMenu.tabCount(4)).toBe('(4)');
+    } finally {
+      setLocale('en');
+    }
+  });
+});
+
+describe('marksForFront', () => {
+  const keptPrivate = (list: string) => list === HIDDEN || list === 'private';
+  it('marks for a private window and an open window of a list kept private', () => {
+    const nodes = sample();
+    expect(marksForFront(nodes, { windowId: 99, incognito: true }, keptPrivate)).toBe(true);
+    expect(marksForFront(nodes, { windowId: 3, incognito: false }, keptPrivate)).toBe(true);
+  });
+
+  it('marks nothing for a normal window, one not known, or none in front', () => {
+    const nodes = sample();
+    expect(marksForFront(nodes, { windowId: 1, incognito: false }, keptPrivate)).toBe(false);
+    expect(marksForFront(nodes, { windowId: 42, incognito: false }, keptPrivate)).toBe(false);
+    expect(marksForFront(nodes, undefined, keptPrivate)).toBe(false);
+    expect(marksForFront(new Map(), { windowId: 1, incognito: false }, keptPrivate)).toBe(false);
   });
 });
