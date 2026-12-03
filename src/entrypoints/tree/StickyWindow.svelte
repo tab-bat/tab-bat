@@ -63,7 +63,7 @@
         return windowId;
       }
       gapTries = 0;
-      if (!item.classList.contains('flat')) return undefined;
+      // Only the rows carry their window; a list's head has none.
       const id = item.dataset.window;
       if (id === undefined) return undefined;
       const windowRow = list.querySelector<HTMLElement>(

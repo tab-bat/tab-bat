@@ -350,40 +350,44 @@ test(
   async () => {
     await s.setStorage({ language: 'de' });
     const panel = await s.browser.newPage();
-    panel.on('pageerror', (error) => s.errors.push(`panel: ${error.message}`));
-    await panel.setViewport({ width: 320, height: 600 });
-    await panel.goto(`${s.base}/tree.html?panel=1`);
-    await panel.bringToFront();
-    const row = await panel.waitForSelector('.tree .row.window');
-    // At the right edge of the row: the menu has no room to its right.
-    const box = await row.boundingBox();
-    await panel.mouse.click(box.x + box.width - 4, box.y + box.height / 2, { button: 'right' });
-    const item = await panel.waitForSelector('.context-menu ::-p-text(Tab für Tab ›)');
-    await item.click();
-    await panel.waitForSelector('.context-menu ::-p-text(Nach dem Schließen eines Tabs)');
-    const fits = () =>
-      panel.$eval('.context-menu', (menu) => {
-        const box = menu.getBoundingClientRect();
-        return {
-          inside:
-            box.left >= 0 &&
-            box.top >= 0 &&
-            box.right <= window.innerWidth &&
-            box.bottom <= window.innerHeight,
-          cut: [...menu.querySelectorAll('button, button *')]
-            .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth)
-            .map((e) => e.textContent.trim()),
-          entries: menu.querySelectorAll('button').length,
-        };
-      });
-    // The menu is placed again once its new size is measured.
-    await waitFor(async () => (await fits()).inside, { timeout: 3000 });
-    const result = await fits();
-    assert.ok(result.inside, 'the menu is inside the window');
-    assert.deepEqual(result.cut, [], 'no entry is cut off');
-    assert.equal(result.entries, 4, 'the three choices and back');
-    await panel.close();
-    await s.setStorage({ language: 'en' });
+    // A failure must not leave German or the panel behind for the tests after this one.
+    try {
+      panel.on('pageerror', (error) => s.errors.push(`panel: ${error.message}`));
+      await panel.setViewport({ width: 320, height: 600 });
+      await panel.goto(`${s.base}/tree.html?panel=1`);
+      await panel.bringToFront();
+      const row = await panel.waitForSelector('.tree .row.window');
+      // At the right edge of the row: the menu has no room to its right.
+      const box = await row.boundingBox();
+      await panel.mouse.click(box.x + box.width - 4, box.y + box.height / 2, { button: 'right' });
+      const item = await panel.waitForSelector('.context-menu ::-p-text(Tab für Tab ›)');
+      await item.click();
+      await panel.waitForSelector('.context-menu ::-p-text(Nach dem Schließen eines Tabs)');
+      const fits = () =>
+        panel.$eval('.context-menu', (menu) => {
+          const box = menu.getBoundingClientRect();
+          return {
+            inside:
+              box.left >= 0 &&
+              box.top >= 0 &&
+              box.right <= window.innerWidth &&
+              box.bottom <= window.innerHeight,
+            cut: [...menu.querySelectorAll('button, button *')]
+              .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth)
+              .map((e) => e.textContent.trim()),
+            entries: menu.querySelectorAll('button').length,
+          };
+        });
+      // The menu is placed again once its new size is measured.
+      await waitFor(async () => (await fits()).inside, { timeout: 3000 });
+      const result = await fits();
+      assert.ok(result.inside, 'the menu is inside the window');
+      assert.deepEqual(result.cut, [], 'no entry is cut off');
+      assert.equal(result.entries, 4, 'the three choices and back');
+    } finally {
+      await panel.close();
+      await s.setStorage({ language: 'en' });
+    }
     assert.deepEqual(s.errors, []);
   },
 );

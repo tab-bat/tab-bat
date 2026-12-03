@@ -498,7 +498,7 @@ export function createViewMessages(
         if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));
         else toEnd(entry.id);
       }
-      if (moves.length === 0) return;
+      // Nothing moved: no step either, `Commit.flush` adds none without changes.
       return { label: t.background.move, ...acrossUndo(across) };
     },
     copy: async (message) => {
