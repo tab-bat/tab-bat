@@ -50,7 +50,7 @@
   <WaitingSettings />
 </Section>
 
-<Section id="backups-local" title={t.options.backupHeading}>
+<Section id="backups-local" title={t.options.backupHeading} resets="backups">
   {#snippet markEnd()}<SectionSync groups={['backups']} />{/snippet}
   <p class="intro">{t.options.backupIntro}</p>
   <BackupInterval />

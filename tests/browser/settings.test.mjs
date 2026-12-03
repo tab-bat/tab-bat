@@ -107,3 +107,51 @@ test(
     await page.close();
   },
 );
+
+test(
+  'a section reset to its defaults: the page search goes off, with no error, and stays off',
+  { timeout: 60000 },
+  async () => {
+    await s.setStorage({
+      searchPageText: true,
+      searchWords: false,
+      rooms: { server: { url: server.url, token: server.token, enabled: true } },
+    });
+    const page = await s.browser.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${s.base}/options.html#search`);
+    // Shown only while a setting of the section differs from its default.
+    const reset = await page.waitForSelector('#search ::-p-text(Reset to the defaults …)');
+    await reset.click();
+    const dialog = await page.waitForSelector('dialog[open]');
+    const text = await dialog.evaluate((d) => d.textContent);
+    assert.ok(text.includes('Also search the text of pages: on → off'), text);
+    assert.ok(text.includes('Search in your own words: off → on'), text);
+    // The question's action, in the click that gives the access back.
+    await (await dialog.waitForSelector('button[type="submit"]')).click();
+    assert.ok(
+      await waitFor(async () => {
+        const stored = await s.storage(['searchPageText', 'searchWords']);
+        return stored.searchPageText === false && stored.searchWords === true;
+      }),
+      'both at their defaults',
+    );
+    assert.ok(
+      await waitFor(async () =>
+        page.evaluate(
+          () =>
+            ![...document.querySelectorAll('#search button')].some(
+              (button) => button.textContent.trim() === 'Reset to the defaults …',
+            ),
+        ),
+      ),
+      'the action is gone',
+    );
+    assert.deepEqual(errors, []);
+    // Still off a while later (nothing sets it back).
+    await sleep(2000);
+    assert.equal((await s.storage(['searchPageText'])).searchPageText, false);
+    await page.close();
+  },
+);

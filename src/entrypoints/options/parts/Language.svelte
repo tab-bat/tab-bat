@@ -8,6 +8,8 @@
   const browserLocale = localeFor(uiLanguage());
   let language = $state<LanguageChoice>(languageSetting.fallback);
   void languageSetting.getValue().then((choice) => (language = choice));
+  // Set back elsewhere (a reset of the section): the page follows.
+  languageSetting.watch((choice) => (language = choice));
 </script>
 
 <label class="field">

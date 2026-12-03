@@ -494,13 +494,52 @@ const PORTABLE_ITEMS = {
 export const PORTABLE_ITEM_KEYS = Object.keys(PORTABLE_ITEMS);
 
 /**
- * Sets portable settings back to their defaults by writing the default: only removing
- * them would leave nothing for the sync to send, and the old value would stay elsewhere.
+ * The settings a reset sets back to their default: those that travel, and the device-only
+ * ones that belong to a section with them (the backup into the download folder). Never the
+ * lists, the storage locations and their key, the device's name or window positions, and
+ * nothing whose "default" is the browser's permission (the Firefox containers).
  */
-export async function resetPortable(keys: readonly string[]): Promise<void> {
+const RESETTABLE_ITEMS = {
+  ...PORTABLE_ITEMS,
+  downloadBackup: downloadBackupSetting,
+  downloadBackupKeep: downloadBackupKeepSetting,
+} as const;
+
+export type ResettableKey = keyof typeof RESETTABLE_ITEMS;
+
+export const isResettableKey = (key: string): key is ResettableKey =>
+  Object.hasOwn(RESETTABLE_ITEMS, key);
+
+/** The default of a setting a reset sets back. */
+export const defaultOf = (key: ResettableKey): unknown => RESETTABLE_ITEMS[key].fallback;
+
+/** Some settings a reset sets back, as they are in effect here: as set, else their default. */
+export async function resettableValues(
+  keys: readonly ResettableKey[],
+): Promise<Partial<Record<ResettableKey, unknown>>> {
+  const entries = await Promise.all(
+    keys.map(async (key) => [key, await RESETTABLE_ITEMS[key].getValue()] as const),
+  );
+  return Object.fromEntries(entries);
+}
+
+/** Calls `changed` whenever one of these settings changes; gives back what stops it. */
+export function watchResettable(keys: readonly ResettableKey[], changed: () => void): () => void {
+  const stops = keys.map((key) =>
+    (RESETTABLE_ITEMS[key] as { watch: (cb: () => void) => () => void }).watch(changed),
+  );
+  return () => stops.forEach((stop) => stop());
+}
+
+/**
+ * Sets settings back to their defaults by writing the default: only removing them would
+ * leave nothing for the sync to send, and the old value would stay elsewhere. A key that
+ * is not one of the settings a reset sets back is left out.
+ */
+export async function resetToDefaults(keys: readonly string[]): Promise<void> {
   const defaults = keys
-    .filter((key): key is keyof typeof PORTABLE_ITEMS => Object.hasOwn(PORTABLE_ITEMS, key))
-    .map((key) => ({ key: `local:${key}` as const, value: PORTABLE_ITEMS[key].fallback }));
+    .filter(isResettableKey)
+    .map((key) => ({ key: `local:${key}` as const, value: defaultOf(key) }));
   // In one write, so in one change event: the background notes all their times in one step.
   if (defaults.length > 0) await storage.setItems(defaults);
 }

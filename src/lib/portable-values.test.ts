@@ -161,22 +161,33 @@ describe('portable settings only with values that fit', () => {
 describe('setting back to the defaults goes out like any change', () => {
   beforeEach(() => fakeBrowser.reset());
   it('writes the default instead of removing the value', async () => {
-    const { resetPortable } = await import('./settings');
+    const { resetToDefaults } = await import('./settings');
     await fakeBrowser.storage.local.set({ motion: 'off', backupInterval: 15 });
-    await resetPortable(['motion', 'backupInterval', 'not-portable']);
+    await resetToDefaults(['motion', 'backupInterval', 'not-portable']);
     const stored = await fakeBrowser.storage.local.get(['motion', 'backupInterval']);
     expect(stored).toEqual({ motion: 'system', backupInterval: 60 });
   });
 
+  it('sets the device-only settings of a section back too, never the storage location', async () => {
+    const { resetToDefaults } = await import('./settings');
+    const sync = { target: 'webdav', url: 'https://dav.example', folder: 'Tab-Bat' };
+    await fakeBrowser.storage.local.set({ downloadBackup: 'daily', downloadBackupKeep: 3, sync });
+    await resetToDefaults(['downloadBackup', 'downloadBackupKeep', 'sync', 'dockWidths']);
+    expect(
+      await fakeBrowser.storage.local.get(['downloadBackup', 'downloadBackupKeep', 'sync']),
+    ).toEqual({ downloadBackup: 'off', downloadBackupKeep: 10, sync });
+    expect(await fakeBrowser.storage.local.get('dockWidths')).toEqual({});
+  });
+
   it('writes all of them in one step, so that their times are noted together', async () => {
-    const { resetPortable } = await import('./settings');
+    const { resetToDefaults } = await import('./settings');
     const changes: string[][] = [];
     fakeBrowser.storage.onChanged.addListener((change) => changes.push(Object.keys(change)));
     await fakeBrowser.storage.local.set({ motion: 'off', backupInterval: 15, theme: 'dark' });
     changes.length = 0;
-    await resetPortable(['motion', 'backupInterval', 'theme']);
+    await resetToDefaults(['motion', 'backupInterval', 'theme']);
     expect(changes.map((keys) => keys.sort())).toEqual([['backupInterval', 'motion', 'theme']]);
-    await resetPortable(['not-portable']);
+    await resetToDefaults(['not-portable']);
     expect(changes).toHaveLength(1);
   });
 });
