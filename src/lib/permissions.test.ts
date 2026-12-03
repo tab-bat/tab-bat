@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   accessKeeper,
+  accessToGiveBack,
   consentAccess,
   grantedAccess,
   holdsQuietly,
@@ -319,5 +320,57 @@ describe('what the browser holds after one joint request', () => {
     ).toBe(false);
     expect(await holdsQuietly(() => Promise.resolve(true), pageTextAccess())).toBe(true);
     expect(await keysWithAccess([page], () => Promise.reject(new Error('no')))).toEqual(new Set());
+  });
+});
+
+describe('a storage location forgotten (#172): the access given back', () => {
+  const DAV = 'https://dav.example/*';
+  const SERVER = 'https://tabbat.example/*';
+  const CONSENT = 'data_collection:browsingActivity';
+
+  it('its address, when granted and nothing else needs it', () => {
+    expect(
+      accessToGiveBack([DAV], [DAV, SERVER], neededAccess(undefined, SERVER, false, false), false),
+    ).toEqual([DAV]);
+    // Not granted (switched off before, the keeper took it back): nothing to give back.
+    expect(accessToGiveBack([DAV], [SERVER], [], false)).toEqual([]);
+  });
+
+  it('never the access to all pages or scripting while the page search is on', () => {
+    const granted = [DAV, '<all_urls>', 'permission:scripting'];
+    const needed = neededAccess(undefined, undefined, true, false);
+    expect(accessToGiveBack([DAV], granted, needed, false)).toEqual([DAV]);
+    // Not even when asked for by an address that reads as all pages.
+    expect(accessToGiveBack(['<all_urls>', DAV], granted, needed, false)).toEqual([DAV]);
+  });
+
+  it('an address another storage location still uses stays', () => {
+    const needed = neededAccess('https://dav.example/files/', undefined, false, false);
+    expect(accessToGiveBack([DAV], [DAV], needed, false)).toEqual([]);
+  });
+
+  it('what the manifest holds stays', () => {
+    expect(accessToGiveBack([DAV], [DAV], [], false, [DAV])).toEqual([]);
+  });
+
+  it('Firefox: the data consent only when no storage location sending out is left', () => {
+    const granted = [DAV, SERVER, CONSENT];
+    // The server still sends: the consent stays.
+    expect(
+      accessToGiveBack([DAV], granted, neededAccess(undefined, SERVER, false, true), true),
+    ).toEqual([DAV]);
+    // None left: it goes with the address.
+    expect(
+      accessToGiveBack(
+        [DAV, SERVER],
+        granted,
+        neededAccess(undefined, undefined, false, true),
+        true,
+      ),
+    ).toEqual([DAV, SERVER, CONSENT]);
+    // A local folder forgotten in Firefox: no address, the consent as the rule says.
+    expect(accessToGiveBack([], [CONSENT], [], true)).toEqual([CONSENT]);
+    // Chrome has no such consent: never asked to give it back.
+    expect(accessToGiveBack([DAV], granted, [], false)).toEqual([DAV]);
   });
 });

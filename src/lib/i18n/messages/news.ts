@@ -55,6 +55,11 @@ export default defineMessages({
           help: 'safety',
         },
         {
+          title: 'Forget a storage location',
+          text: '“Forget this storage location …” in its section makes this device forget it; nothing in it is deleted, and your lists here stay.',
+          help: 'lists',
+        },
+        {
           title: 'Follow the active tab with Shift+click',
           text: 'Shift+click on “Show active tab” switches following the active tab on or off.',
           help: 'controls',
@@ -119,6 +124,11 @@ export default defineMessages({
           title: 'Backups aus Speicherorten',
           text: '⋯ → „Backup aus einem Speicherort …“ zeigt die täglichen Backups aller Speicherorte, auch des Tab-Bat-Servers, um eines zurückzuholen.',
           help: 'safety',
+        },
+        {
+          title: 'Einen Speicherort vergessen',
+          text: '„Diesen Speicherort vergessen …“ in seinem Abschnitt lässt dieses Gerät ihn vergessen; darin wird nichts gelöscht, und deine Listen hier bleiben.',
+          help: 'lists',
         },
         {
           title: 'Dem aktiven Tab folgen mit Umschalt+Klick',

@@ -51,6 +51,35 @@ export default defineMessages({
     lineLocal: (name: string | undefined) => (name ? `Local folder (${name})` : 'Local folder'),
     lineServer: (name: string | undefined) =>
       name ? `Tab-Bat server (${name})` : 'Tab-Bat server',
+    forgetPlace: 'Forget this storage location …',
+    forgetPlaceTitle: (name: string) => `Forget ${name} on this device?`,
+    forgetPlaceText:
+      'This device stops syncing with it and forgets its address, login or folder, its status and times, and the access the browser gave for it. Nothing is deleted in the storage location itself: the lists, backups and other devices’ files stay there. The lists on this device stay as they are, and so does the key. Connecting again later works as on a new device: first the address (or the folder), then the key.',
+    forgetPlaceAction: 'Forget',
+    forgetPlaceDone: (name: string) =>
+      `${name} is forgotten on this device. Nothing was deleted in it.`,
+    forgetFailed: (reason: string) => `Not forgotten: ${reason}`,
+    forgetAllHeading: 'Forget storage locations',
+    forgetAllIntro:
+      'This device forgets every storage location, as “Forget this storage location …” does for one. Nothing is deleted in the storage locations, and the lists on this device stay as they are.',
+    forgetAllNone: 'No storage location is set up on this device.',
+    forgetAllKey: 'Also remove the key from this device',
+    forgetAllKeyShown: 'The key, to keep before it goes from this device:',
+    forgetAllKeyPassphrase:
+      'This device uses a passphrase: to connect again, you need that passphrase once more.',
+    forgetAllKeyNotShown:
+      'This device cannot show its key (it was set up with a Tab-Bat older than 0.29).',
+    forgetAllKeyWarning:
+      'Without the key, the lists and backups in your storage locations can no longer be read from here. Keep it, or make sure another device still has it.',
+    forgetAll: 'Forget all storage locations …',
+    forgetAllTitle: 'Forget all storage locations on this device?',
+    forgetAllText: (names: string, key: boolean) =>
+      `This device forgets ${names}: it stops syncing with them and forgets their addresses, logins and folders, their status and times, and the access the browser gave for them. Nothing is deleted in the storage locations themselves, and the lists on this device stay as they are. ${key ? 'The key is removed from this device too: without it, the lists and backups in the storage locations can no longer be read from here.' : 'The key stays on this device.'} Connecting again later works as on a new device: first the address (or the folder), then the key.`,
+    forgetAllAction: 'Forget all',
+    forgetAllDone: (key: boolean): string =>
+      key
+        ? 'All storage locations and the key are forgotten on this device. Nothing was deleted in the storage locations.'
+        : 'All storage locations are forgotten on this device; the key stays. Nothing was deleted in the storage locations.',
     backupNever: 'no backup yet',
     backupFailed: 'failed last time',
     backupToday: (time: string) => `today ${time}`,
@@ -758,6 +787,35 @@ export default defineMessages({
     lineLocal: (name: string | undefined) => (name ? `Lokaler Ordner (${name})` : 'Lokaler Ordner'),
     lineServer: (name: string | undefined) =>
       name ? `Tab-Bat-Server (${name})` : 'Tab-Bat-Server',
+    forgetPlace: 'Diesen Speicherort vergessen …',
+    forgetPlaceTitle: (name: string) => `${name} auf diesem Gerät vergessen?`,
+    forgetPlaceText:
+      'Dieses Gerät gleicht nicht mehr mit ihm ab und vergisst seine Adresse, Anmeldung oder seinen Ordner, seinen Stand und seine Zeiten und den Zugriff, den der Browser dafür gegeben hat. Im Speicherort selbst wird nichts gelöscht: Die Listen, Backups und Dateien anderer Geräte bleiben dort. Die Listen auf diesem Gerät bleiben, wie sie sind, ebenso der Schlüssel. Später wieder verbinden geht wie auf einem neuen Gerät: erst die Adresse (oder den Ordner), dann den Schlüssel.',
+    forgetPlaceAction: 'Vergessen',
+    forgetPlaceDone: (name: string) =>
+      `${name} ist auf diesem Gerät vergessen. Darin wurde nichts gelöscht.`,
+    forgetFailed: (reason: string) => `Nicht vergessen: ${reason}`,
+    forgetAllHeading: 'Speicherorte vergessen',
+    forgetAllIntro:
+      'Dieses Gerät vergisst alle Speicherorte, so wie „Diesen Speicherort vergessen …“ einen. In den Speicherorten wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind.',
+    forgetAllNone: 'Auf diesem Gerät ist kein Speicherort eingerichtet.',
+    forgetAllKey: 'Auch den Schlüssel von diesem Gerät entfernen',
+    forgetAllKeyShown: 'Der Schlüssel, zum Aufheben, bevor er von diesem Gerät geht:',
+    forgetAllKeyPassphrase:
+      'Dieses Gerät nutzt eine Passphrase: Um wieder zu verbinden, brauchst du diese Passphrase noch einmal.',
+    forgetAllKeyNotShown:
+      'Dieses Gerät kann seinen Schlüssel nicht zeigen (er wurde mit einem Tab-Bat vor 0.29 eingerichtet).',
+    forgetAllKeyWarning:
+      'Ohne den Schlüssel lassen sich die Listen und Backups in deinen Speicherorten von hier aus nicht mehr lesen. Heb ihn auf, oder sorge dafür, dass ein anderes Gerät ihn noch hat.',
+    forgetAll: 'Alle Speicherorte vergessen …',
+    forgetAllTitle: 'Alle Speicherorte auf diesem Gerät vergessen?',
+    forgetAllText: (names: string, key: boolean) =>
+      `Dieses Gerät vergisst ${names}: Es gleicht nicht mehr mit ihnen ab und vergisst ihre Adressen, Anmeldungen und Ordner, ihren Stand und ihre Zeiten und den Zugriff, den der Browser dafür gegeben hat. In den Speicherorten selbst wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind. ${key ? 'Auch der Schlüssel wird von diesem Gerät entfernt: Ohne ihn lassen sich die Listen und Backups in den Speicherorten von hier aus nicht mehr lesen.' : 'Der Schlüssel bleibt auf diesem Gerät.'} Später wieder verbinden geht wie auf einem neuen Gerät: erst die Adresse (oder den Ordner), dann den Schlüssel.`,
+    forgetAllAction: 'Alle vergessen',
+    forgetAllDone: (key: boolean): string =>
+      key
+        ? 'Alle Speicherorte und der Schlüssel sind auf diesem Gerät vergessen. In den Speicherorten wurde nichts gelöscht.'
+        : 'Alle Speicherorte sind auf diesem Gerät vergessen; der Schlüssel bleibt. In den Speicherorten wurde nichts gelöscht.',
     backupNever: 'noch kein Backup',
     backupFailed: 'beim letzten Mal fehlgeschlagen',
     backupToday: (time: string) => `heute ${time}`,

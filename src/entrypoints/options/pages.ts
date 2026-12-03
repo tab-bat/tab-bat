@@ -30,6 +30,7 @@ export const SECTION_PAGE: Record<string, Page> = {
   'transfer-out': 'data',
   'transfer-in': 'data',
   export: 'data',
+  'forget-places': 'data',
   labs: 'advanced',
   'reset-settings': 'advanced',
   'start-over': 'advanced',

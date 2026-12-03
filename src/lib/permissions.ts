@@ -199,6 +199,32 @@ export function grantedAccess(all: {
   ];
 }
 
+/**
+ * What to give back when storage locations are forgotten (#172), as entries of
+ * `grantedAccess`: the access to their addresses (`forgotten`, as `neededOrigins` gives them)
+ * and, in Firefox, the data consent, each only if granted and if nothing still needs it
+ * (`needed`, as `neededAccess` gives it after forgetting: another storage location at the
+ * same address, one still sending out). Access to all pages and `scripting` belong to the
+ * page search and are never given back here, nor is what the manifest holds (`fixed`).
+ */
+export function accessToGiveBack(
+  forgotten: readonly string[],
+  granted: readonly string[],
+  needed: readonly string[],
+  firefox: boolean,
+  fixed: readonly string[] = [],
+): string[] {
+  const candidates = new Set([
+    ...forgotten.filter((origin) => origin !== '<all_urls>'),
+    ...(firefox ? DATA_COLLECTION.map((type) => CONSENT_PREFIX + type) : []),
+  ]);
+  return originsToDrop(
+    granted.filter((entry) => candidates.has(entry)),
+    needed,
+    fixed,
+  );
+}
+
 /** One entry of `grantedAccess` as `permissions.remove` takes it. */
 export function removalOf(entry: string): AccessRequest {
   if (entry.startsWith(CONSENT_PREFIX)) {

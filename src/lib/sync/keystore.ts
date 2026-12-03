@@ -87,6 +87,11 @@ export function keyStore(namespace = '') {
     await run('readwrite', (store) => store.put(handle, FOLDER));
   }
 
+  /** The local folder forgotten (#172): the browser's access to it goes with the handle. */
+  async function clearSyncFolder(): Promise<void> {
+    await run('readwrite', (store) => store.delete(FOLDER));
+  }
+
   /** The own key of a private list, by the list's id. */
   async function loadListKey(list: string): Promise<CryptoKey | undefined> {
     return (await run('readonly', (store) => store.get(`list:${list}`))) as CryptoKey | undefined;
@@ -151,6 +156,7 @@ export function keyStore(namespace = '') {
     saveKeyCheck,
     loadSyncFolder,
     saveSyncFolder,
+    clearSyncFolder,
     loadListKey,
     saveListKey,
     clearListKey,
@@ -171,6 +177,7 @@ export const loadKeyCheck = own.loadKeyCheck;
 export const saveKeyCheck = own.saveKeyCheck;
 export const loadSyncFolder = own.loadSyncFolder;
 export const saveSyncFolder = own.saveSyncFolder;
+export const clearSyncFolder = own.clearSyncFolder;
 export const loadListKey = own.loadListKey;
 export const saveListKey = own.saveListKey;
 export const clearListKey = own.clearListKey;

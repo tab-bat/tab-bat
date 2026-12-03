@@ -638,3 +638,28 @@ describe("a list's record is stored only when the round changed it", () => {
     expect((await recordDb().load(LIST))?.cursors).not.toEqual(before);
   });
 });
+
+describe('storage locations forgotten on this device (#172)', () => {
+  it('every record forgets how far it read and sent there; the other place and the list stay', async () => {
+    const a = setup();
+    const other = new MemoryStore();
+    const second: ListPlace = { id: placeId('server'), store: other, log: new FileLog(other) };
+    await a.sync.round([a.place, second], undefined, device);
+    const before = (await recordDb().load(LIST))!;
+    expect(Object.keys(before.sent).sort()).toEqual(['folder', 'server']);
+    await a.sync.forgetPlaces([placeId('folder')]);
+    const after = (await recordDb().load(LIST))!;
+    expect(Object.keys(after.sent)).toEqual(['server']);
+    expect(Object.keys(after.cursors)).not.toContain('folder');
+    expect(after.seq).toBe(before.seq);
+    expect([...after.state.keys()].sort()).toEqual([...before.state.keys()].sort());
+    // A round without it goes on with the other place; nothing is sent as deleted.
+    await a.sync.round([second], undefined, device, [placeId('server')]);
+    expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+    // Connected again, it is a place as a new one: it gets what it lacks again.
+    a.store.files.clear();
+    await a.sync.round([a.place, second], undefined, device);
+    expect(Object.keys((await recordDb().load(LIST))!.sent).sort()).toEqual(['folder', 'server']);
+    expect((await a.sent()).length).toBeGreaterThan(0);
+  });
+});

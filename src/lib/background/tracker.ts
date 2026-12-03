@@ -96,7 +96,8 @@ import { answer, isListsMessage, ListsController } from './lists-controller';
 import { keepOwnSettings, takeWaitingSettings } from './settings-sync';
 import { picksOf } from '../settings-waiting';
 import { openBackupEnvelope } from '../sync/backup-envelope';
-import { loadSyncKey } from '../sync/keystore';
+import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
+import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
@@ -958,6 +959,29 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     if (message?.type === 'settings-keep') {
       return answer(() => keepOwnSettings(picksOf(message.picks)));
+    }
+    // Also before the sync has started: the settings go at once, the rest follows with it.
+    if (message?.type === 'forget-places') {
+      return answer(() =>
+        forgetPlaces(forgetRequestOf(message), {
+          engine: state.syncEngine,
+          folderKept: async () => (await loadSyncFolder()) !== undefined,
+          clearFolder: clearSyncFolder,
+          clearKey: clearSyncKey,
+          pageText: () => searchPageTextSetting.getValue(),
+          granted: async () =>
+            grantedAccess(
+              await browser.permissions
+                .getAll()
+                // ignore: unknown counts as nothing granted; the next session's sweep gives it back.
+                .catch(() => ({ origins: [] })),
+            ),
+          remove: (entry) => browser.permissions.remove(removalOf(entry)),
+          fixed: browser.runtime.getManifest().host_permissions ?? [],
+          firefox: isFirefox,
+          log,
+        }),
+      );
     }
     if (!state.syncEngine) return;
     const engine = state.syncEngine;

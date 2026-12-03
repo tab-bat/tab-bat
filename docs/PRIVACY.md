@@ -50,7 +50,7 @@ A list of the latest 500 events (browser events, actions in Tab-Bat, sync rounds
 
 ## Deleting everything
 
-- **In the browser:** remove Tab-Bat (in `chrome://extensions` or `about:addons`). The browser deletes its database, settings, keys, automatic backups, the page text and the diagnostic log. To keep Tab-Bat but empty it: Settings → Advanced → Start over, and delete or leave each list under Settings → Lists.
+- **In the browser:** remove Tab-Bat (in `chrome://extensions` or `about:addons`). The browser deletes its database, settings, keys, automatic backups, the page text and the diagnostic log. To keep Tab-Bat but empty it: Settings → Advanced → Start over, and delete or leave each list under Settings → Lists. To make this device forget its storage locations (addresses, logins, tokens, the chosen folder and the access to them; the key too, if you tick it), without deleting anything in them: Settings → Data and devices → “Forget all storage locations …”.
 - **The backup into the download folder:** delete the folder `Tab-Bat` in your downloads.
 - **A storage location:** delete the folder Tab-Bat wrote to (the chosen local folder; on WebDAV the folder `Tab-Bat`). On a Tab-Bat server, delete its database, or remove lists and devices with its command line (`tab-bat-server delete-list`, `delete-device`; see the server's README). Deleting a list in Tab-Bat leaves a deletion mark there, so that your other devices delete it too; its stored data stay in the storage location until you delete them there.
 - **Settings in the browser's sync:** Tab-Bat no longer uses the browser's own sync. Where an older version had it switched on, Tab-Bat takes the settings from there and then removes its entries there by itself; nothing is left to do.

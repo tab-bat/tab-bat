@@ -57,6 +57,7 @@ import {
   sealOwn,
   snapshotPlaces,
   SNAPSHOT_AFTER_PACKS,
+  withoutPlaceState,
   writeSnapshots,
   type ListRecord,
   type Place,
@@ -176,6 +177,11 @@ export interface ListSync {
   removeDevice(id: DeviceId): Promise<void>;
   /** Forgets a list's record (the list left this device), in the database and in memory. */
   forget(id: ListId): Promise<void>;
+  /**
+   * Forgets what is known of storage locations this device forgot (#172): in every list's
+   * record, and the device notes, waiting packs and problems found there. Run between rounds.
+   */
+  forgetPlaces(places: readonly PlaceId[]): Promise<void>;
   /** The lists to listen to, also one this device asked to join. */
   ids(): ListId[];
   /** Joining a private list with an invitation code, and answering such requests. */
@@ -1332,8 +1338,22 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     deps.log('device-removed', {});
   }
 
+  async function forgetPlaces(forgotten: readonly PlaceId[]): Promise<void> {
+    for (const id of forgotten) {
+      knownPlaces.delete(id);
+      notesByPlace.delete(id);
+      waiting.delete(id);
+      placeErrors.delete(id);
+    }
+    lastPlaces = [...knownPlaces.values()];
+    for (const id of await records.ids()) {
+      await records.edit(id, (now) => now && withoutPlaceState(now, forgotten));
+    }
+  }
+
   return {
     round,
+    forgetPlaces,
     waiting: () => [...allWaiting()],
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,
