@@ -308,6 +308,31 @@ describe('closing private windows from a view', () => {
   });
 });
 
+describe('opening one saved window loading all its tabs', () => {
+  it('asks before many tabs as Enter does, and the request keeps how it opens', async () => {
+    const t = await testBackground();
+    t.state.openWarning = 2;
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11, 12]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const windowNode = t.state.sync.nodeOfTab(10)!.parentId!;
+    t.state.sync.rename(windowNode, 'Kept');
+    t.state.sync.saveWindow(windowNode);
+    t.state.sync.windowRemoved(1);
+    t.state.sync.finishPendingClosings();
+    for (const request of [
+      { type: 'restore', nodeId: windowNode },
+      { type: 'restore', nodeId: windowNode, unloaded: false },
+    ] as const) {
+      await t.fromView(request);
+      expect(t.views).toContainEqual({ type: 'confirm-open', count: 3, request });
+    }
+  });
+});
+
 describe('unloading tabs', () => {
   it('unloads the tabs the tree names now, not the active one, and says how many', async () => {
     const t = await testBackground();
