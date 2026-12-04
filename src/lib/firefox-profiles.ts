@@ -21,9 +21,9 @@ export function profileEntries(ini: string): ProfilesIniEntry[] {
   let current: ProfilesIniEntry | undefined;
   for (const raw of ini.split(/\r?\n/)) {
     const line = raw.trim();
-    const section = /^\[(.+)\]$/.exec(line);
-    if (section) {
-      current = /^Profile\d+$/.test(section[1]) ? {} : undefined;
+    const section = /^\[(.+)\]$/.exec(line)?.[1];
+    if (section !== undefined) {
+      current = /^Profile\d+$/.test(section) ? {} : undefined;
       if (current) entries.push(current);
       continue;
     }
