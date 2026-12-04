@@ -116,7 +116,12 @@ const navItems: { label: UiKey; href: string; route?: RouteKey }[] = [
     </main>
     <footer class="site-footer">
       <div class="container site-footer__inner">
-        <p>{t('footer.licence')}</p>
+        <p>
+          {t('footer.licence')}
+          <a href={pathFor('stats', lang)} aria-current={route === 'stats' ? 'page' : undefined}>
+            {t('nav.stats')}
+          </a>
+        </p>
         <nav aria-label={t('nav.footer')}>
           <ul class="nav-list">
             <li>

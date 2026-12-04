@@ -572,7 +572,7 @@ export function readmeLine(snapshot: Snapshot): string {
   if (guards.total !== null && guards.caught !== null)
     parts.push(`${guards.caught} of ${guards.total} guards caught`);
   if (code.testRatio !== null)
-    parts.push(`${code.testRatio.toFixed(2)} lines of tests per line of code`);
+    parts.push(`${code.testRatio.toFixed(2)} lines of tests per line of the program`);
   const numbers = parts.length > 0 ? `${parts.join(' · ')}. ` : '';
   return `**${snapshot.version} in numbers:** ${numbers}[More statistics](${STATS_PAGE})`;
 }

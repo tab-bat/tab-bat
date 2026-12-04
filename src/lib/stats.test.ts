@@ -418,7 +418,7 @@ describe('README', () => {
     expect(line).toBe(
       '**1.1.0 in numbers:** 4,511 tests (4,000 unit, 300 component, 61 browser, 150 server) · ' +
         '93 % of lines and 85 % of branches covered · 89 of 89 guards caught · ' +
-        '1.20 lines of tests per line of code. [More statistics](https://tab-bat.com/en/stats/)',
+        '1.20 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)',
     );
   });
 

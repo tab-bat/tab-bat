@@ -2,6 +2,10 @@
 // news of src/lib/i18n/messages/news.ts) into the website's sources, from one commit of this
 // repository. The list and the rules are in src/lib/website-texts.ts, with their tests; this
 // script only reads, runs news.ts and writes.
+// Writes the extension's texts the website shows (docs/PRIVACY.md, docs/PRIVACY.de.md) into
+// the website's sources, from one commit of this repository, and the statistics
+// (docs/stats/history.json), checked, always from the working tree. The list and the rules are in
+// src/lib/website-texts.ts, with their tests; this script only reads and writes.
 //
 //   npm run texts                      the working tree as it is (local builds, CI)
 //   TEXTS_FROM=release npm run texts   the newest release tag v* (production)
@@ -22,6 +26,13 @@ import {
   websiteNews,
 } from '../../src/lib/website-texts.ts';
 import { newsMessages } from './news-messages.mjs';
+import { parseHistory } from '../../src/lib/stats.ts';
+import {
+  textsRef,
+  WEBSITE_STATS,
+  WEBSITE_TEXTS,
+  websiteMarkdown,
+} from '../../src/lib/website-texts.ts';
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(site, '..');
@@ -56,6 +67,8 @@ function write(target, content) {
   const file = path.join(site, target);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, content);
+/** Fails unless git ignores a file the script writes, so that a copy never gets committed. */
+function mustBeIgnored(target) {
   try {
     git('check-ignore', '--quiet', '--no-index', `website/${target}`);
   } catch {
@@ -73,3 +86,24 @@ const news = websiteNews(
 );
 write(WEBSITE_NEWS.target, `${JSON.stringify(news, null, 2)}\n`);
 console.log(`texts: ${WEBSITE_TEXTS.length + 1} texts of the extension from ${label}`);
+}
+
+for (const text of WEBSITE_TEXTS) {
+  const markdown =
+    commit === undefined
+      ? readFileSync(path.join(repo, text.source), 'utf8')
+      : git('show', `${commit}:${text.source}`);
+  const target = path.join(site, text.target);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, websiteMarkdown(text, markdown, { label, linkRef }));
+  mustBeIgnored(text.target);
+}
+console.log(`texts: ${WEBSITE_TEXTS.length} texts of the extension from ${label}`);
+
+// The statistics: a history that does not read is a failed build, not an empty page.
+const history = parseHistory(readFileSync(path.join(repo, WEBSITE_STATS.source), 'utf8'));
+const statsTarget = path.join(site, WEBSITE_STATS.target);
+mkdirSync(path.dirname(statsTarget), { recursive: true });
+writeFileSync(statsTarget, `${JSON.stringify(history, null, 2)}\n`);
+mustBeIgnored(WEBSITE_STATS.target);
+console.log(`texts: statistics of ${history.releases.length} releases from the working tree`);

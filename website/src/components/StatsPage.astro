@@ -1,0 +1,269 @@
+---
+// The statistics page: the numbers of the newest release, charts over all releases and the
+// code per area. The numbers are in docs/stats/history.json (src/lib/stats.ts), the texts
+// in src/content/stats.ts.
+import Base from '../layouts/Base.astro';
+import StatsChart from './StatsChart.astro';
+import { type Language } from '../i18n/routes';
+import { stats } from '../content/stats';
+import { links } from '../lib/links';
+import {
+  browserTotal,
+  hasMissing,
+  milestoneIssues,
+  releases,
+  testTotal,
+  type Release,
+  type TestKind,
+} from '../lib/stats';
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+const text = stats[lang];
+const locale = lang === 'de' ? 'de-DE' : 'en-US';
+const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+const decimal = new Intl.NumberFormat(locale, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const oneDecimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+const percent = (value: number) => `${oneDecimal.format(value)} %`;
+const megabytes = (bytes: number) => `${oneDecimal.format(bytes / 1_000_000)} MB`;
+const day = (date: string) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+const show = (value: number | null | undefined, format: (n: number) => string) =>
+  value === null || value === undefined ? text.missing : format(value);
+
+const latest: Release | undefined = releases.at(-1);
+const versions = releases.map((release) => release.version);
+const anyMissing = releases.some(hasMissing);
+
+const tests = latest ? testTotal(latest) : null;
+const missingKinds = (kinds: TestKind[]) => {
+  const names = kinds.map((kind) => text.kindNames[kind]);
+  return names.length < 2
+    ? names.join('')
+    : `${names.slice(0, -1).join(', ')} ${text.and} ${names.at(-1)}`;
+};
+
+const tiles = latest
+  ? [
+      {
+        label: text.tiles.tests,
+        value: show(tests?.sum, integer.format),
+        note:
+          tests && tests.missing.length > 0
+            ? text.tiles.testsPartial(missingKinds(tests.missing))
+            : text.tiles.testsNote,
+      },
+      {
+        label: text.tiles.lines,
+        value: show(latest.coverage.extension?.lines, percent),
+        note: text.tiles.linesNote,
+      },
+      {
+        label: text.tiles.branches,
+        value: show(latest.coverage.extension?.branches, percent),
+        note: text.tiles.branchesNote,
+      },
+      { label: text.tiles.serverLines, value: show(latest.coverage.server?.lines, percent) },
+      {
+        label: text.tiles.belowMark,
+        value: show(latest.coverage.filesBelowMark, integer.format),
+        note: text.tiles.belowMarkNote,
+      },
+      {
+        label: text.tiles.guards,
+        value:
+          latest.guards.caught === null || latest.guards.total === null
+            ? text.missing
+            : text.guardsOf(
+                integer.format(latest.guards.caught),
+                integer.format(latest.guards.total),
+              ),
+        note: text.tiles.guardsNote,
+      },
+      { label: text.tiles.ratio, value: show(latest.code.testRatio, decimal.format) },
+      { label: text.tiles.decisions, value: show(latest.project.decisions, integer.format) },
+      {
+        label: text.tiles.pitfalls,
+        value: show(latest.project.pitfalls, integer.format),
+        note: text.tiles.pitfallsNote,
+      },
+      { label: text.tiles.issues, value: show(milestoneIssues(latest), integer.format) },
+      { label: text.tiles.releases, value: show(latest.project.releases, integer.format) },
+      { label: text.tiles.buildChrome, value: show(latest.project.build.chrome, megabytes) },
+      { label: text.tiles.buildFirefox, value: show(latest.project.build.firefox, megabytes) },
+    ]
+  : [];
+---
+
+<Base lang={lang} route="stats" title={text.title} description={text.description}>
+  <div class="page-head">
+    <h1>{text.title}</h1>
+    <p class="lead">{text.lead}</p>
+    <p>
+      <a href={`${links.source}/blob/main/scripts/stats.mjs`} rel="noopener">
+        {text.howLink}
+      </a>
+    </p>
+    {anyMissing && <p class="muted">{text.missingNote}</p>}
+  </div>
+
+  {latest && (
+    <section class="section" aria-labelledby="current-heading">
+      <h2 id="current-heading">{text.current(latest.version, day(latest.date))}</h2>
+      <dl class="stats-tiles">
+        {tiles.map((tile) => (
+          <div class="stats-tile">
+            <dt>{tile.label}</dt>
+            <dd class="stats-tile__value">{tile.value}</dd>
+            {tile.note && <dd class="stats-tile__note">{tile.note}</dd>}
+          </div>
+        ))}
+      </dl>
+    </section>
+  )}
+
+  {releases.length > 0 && (
+    <section class="section">
+      <StatsChart
+        id="chart-tests"
+        title={text.charts.tests}
+        categories={versions}
+        stacked
+        series={[
+          { name: text.series.unit, values: releases.map((r) => r.tests.unit?.total ?? null) },
+          {
+            name: text.series.component,
+            values: releases.map((r) => r.tests.component?.total ?? null),
+          },
+          { name: text.series.browser, values: releases.map(browserTotal) },
+          { name: text.series.server, values: releases.map((r) => r.tests.server?.total ?? null) },
+        ]}
+        format={integer.format}
+        missing={text.missing}
+        categoryLabel={text.release}
+      />
+      <StatsChart
+        id="chart-coverage"
+        title={text.charts.coverage}
+        categories={versions}
+        max={100}
+        series={[
+          {
+            name: text.series.lines,
+            values: releases.map((r) => r.coverage.extension?.lines ?? null),
+          },
+          {
+            name: text.series.branches,
+            values: releases.map((r) => r.coverage.extension?.branches ?? null),
+          },
+        ]}
+        format={percent}
+        missing={text.missing}
+        categoryLabel={text.release}
+      />
+      <StatsChart
+        id="chart-code"
+        title={text.charts.code}
+        categories={versions}
+        series={[
+          {
+            name: text.series.production,
+            values: releases.map((r) => r.code.totals.production.lines),
+          },
+          { name: text.series.test, values: releases.map((r) => r.code.totals.test.lines) },
+        ]}
+        format={integer.format}
+        missing={text.missing}
+        categoryLabel={text.release}
+      />
+    </section>
+  )}
+
+  {latest && (
+    <section class="section" aria-labelledby="areas-heading">
+      <h2 id="areas-heading">{text.areas.heading(latest.version)}</h2>
+      <p class="muted">{text.areas.note}</p>
+      <div class="stats-table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{text.areas.area}</th>
+              <th scope="col">{text.areas.kind}</th>
+              <th scope="col">{text.areas.files}</th>
+              <th scope="col">{text.areas.lines}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {latest.code.areas.map((area) => (
+              <tr>
+                <th scope="row">{text.areas.names[area.area] ?? area.area}</th>
+                <td>{text.areas.kinds[area.kind] ?? area.kind}</td>
+                <td>{integer.format(area.files)}</td>
+                <td>{integer.format(area.lines)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+</Base>
+
+<style>
+  .stats-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+  }
+  .stats-tile {
+    padding: 0.75rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+  }
+  .stats-tile dt {
+    color: var(--text-label);
+    font-size: 0.9rem;
+  }
+  .stats-tile dd {
+    margin: 0;
+  }
+  .stats-tile__value {
+    font-size: 1.6rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-tile__note {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+  }
+  .stats-table {
+    overflow-x: auto;
+  }
+  .stats-table table {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats-table th,
+  .stats-table td {
+    padding: 0.3rem 1rem 0.3rem 0;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+  }
+  .stats-table th:first-child,
+  .stats-table td:nth-child(2) {
+    text-align: left;
+  }
+  .stats-table thead th {
+    color: var(--text-label);
+  }
+</style>
