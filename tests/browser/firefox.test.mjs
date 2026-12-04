@@ -1,6 +1,7 @@
 /* global chrome -- code run in the extension pages */
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
-// firefox.mjs). A window and tab appear in the tree and in "Add link to" on links, the tree
+// firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
+// there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a private window leaves no trace, and after a restart the
 // tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
@@ -85,6 +86,42 @@ test(
       });
       assert.ok(stored, 'stored below its window');
       assert.ok(await viewSaw(plain), 'shown in the tree view');
+    });
+
+    await t.test('a window opened from the archive goes back there when closed', async () => {
+      const url = pages.url(`archive${plain}`);
+      const first = await s.run((u) => chrome.windows.create({ url: u }).then((w) => w.id), url);
+      const nodeId = await waitFor(async () => {
+        const nodes = await s.nodes();
+        const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === first);
+        return window && nodes.some((n) => n.parentId === window.id) ? window.id : undefined;
+      });
+      const archived = async () => {
+        const node = (await s.nodes()).find((n) => n.id === nodeId);
+        return node?.archivedAt && node.chromeWindowId === null ? node : undefined;
+      };
+      await s.run((id) => chrome.windows.remove(id), first);
+      const before = await waitFor(archived, { timeout: 10000 });
+      const tab = (await s.nodes()).find((n) => n.parentId === nodeId);
+      await s.send({ type: 'restore', nodeId: tab.id });
+      const opened = await waitFor(async () => {
+        const node = (await s.nodes()).find((n) => n.id === nodeId);
+        return node?.chromeWindowId && node.fromArchive ? node : undefined;
+      });
+      await waitFor(async () => (await s.nodes()).find((n) => n.id === tab.id).chromeTabId);
+      await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
+      const back = await waitFor(
+        async () => {
+          const node = await archived();
+          return node && node.archivedAt > before.archivedAt ? node : undefined;
+        },
+        { timeout: 10000 },
+      );
+      assert.equal(back.fromArchive, undefined);
+      assert.ok(
+        (await s.nodes()).some((n) => n.id === tab.id && n.chromeTabId === null),
+        'its tab is back as a saved entry',
+      );
     });
 
     await t.test('"Add link to" in the menu on links offers the open window', async () => {

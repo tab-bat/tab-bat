@@ -84,6 +84,8 @@ export type MenuClient = Omit<
     | 'mergeWindows'
     | 'toggleFavorite'
     | 'toggleLocked'
+    | 'isGhost'
+    | 'keepFromArchive'
     | 'copyTree'
     | 'copyAsCode'
     | 'copyAddress'
@@ -596,6 +598,13 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       },
       ...openAtStartItems(client, [nodeId], o),
     );
+    // Opened from the archive: closing would send it back; this keeps it in the list.
+    if (client.isGhost(nodeId)) {
+      properties.unshift({
+        label: text.keepFromArchive,
+        run: () => client.keepFromArchive([nodeId]),
+      });
+    }
     // Tab by tab: rarely used, so behind one entry.
     properties.push({
       label: text.tabByTab,

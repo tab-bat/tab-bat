@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
+import { ghostPrint, isGhost } from '@/lib/tree/ghost';
 import { tabsOf } from '@/lib/tree/labels';
 import { listOf, type ListInfo } from '@/lib/tree/lists';
 import { sectionMembers } from '@/lib/tree/sections';
@@ -122,6 +123,35 @@ describe('menuFor', () => {
     expect(items).not.toContain(text.openAllTabs);
     expect(items).toContain(text.bringToFront);
     expect(items).toContain(text.unlock);
+  });
+
+  it('a window opened from the archive offers “Keep in the list”; a normal one does not', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w');
+    const kept: NodeId[][] = [];
+    const client = stubClient(tree.nodes);
+    const withGhost = new Proxy(client, {
+      get: (target, key: string) =>
+        key === 'isGhost'
+          ? (id: NodeId) => isGhost((n) => tree.nodes.get(n), id)
+          : key === 'keepFromArchive'
+            ? (ids: NodeId[]) => kept.push(ids)
+            : target[key as never],
+    }) as MenuClient;
+    expect(labels(withGhost, 'w')).not.toContain(text.keepFromArchive);
+
+    tree.nodes.set('w', {
+      ...tree.nodes.get('w')!,
+      fromArchive: ghostPrint((n) => tree.nodes.get(n), 'w'),
+    } as TreeNode);
+    const keep = menuFor(withGhost, { nodeId: 'w' }, options())
+      .flat()
+      .find((item) => item.label === text.keepFromArchive);
+    expect(keep).toBeDefined();
+    keep!.run();
+    expect(kept).toEqual([['w']]);
   });
 
   it('a partly open window offers opening all its tabs', () => {

@@ -405,6 +405,10 @@ export function createViewMessages(
       if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;
       return { label: message.locked ? t.background.lock : t.background.unlock };
     },
+    'keep-from-archive': async (message) => {
+      if (state.sync.keepFromArchive(message.nodeIds) === 0) return;
+      return { label: t.background.keepFromArchive };
+    },
     'set-favorite': async (message) => {
       if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;
       return {

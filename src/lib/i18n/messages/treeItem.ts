@@ -68,6 +68,13 @@ export default defineMessages({
     soundTitle: 'Plays sound; click to mute',
     mutedTitle: 'Muted; click to unmute',
     openElsewhere: (names: string) => `Open on ${names} too (mirrored)`,
+    /** The mark of a window opened from the archive: one word or two, it sits in the row. */
+    fromArchive: 'From archive',
+    fromArchiveTitle:
+      'Opened from the archive: when you close it, it goes back to the archive with all its tabs. Click to keep it in the list.',
+    /** Read after the mark's word by screen readers. */
+    fromArchiveState:
+      'goes back to the archive when closed; “Keep in the list” in the context menu keeps it',
   },
   de: {
     kindWindow: 'Fenster',
@@ -132,5 +139,10 @@ export default defineMessages({
     soundTitle: 'Spielt Ton ab; Klick schaltet stumm',
     mutedTitle: 'Stummgeschaltet; Klick schaltet wieder laut',
     openElsewhere: (names: string) => `Auch offen auf ${names} (gespiegelt)`,
+    fromArchive: 'Aus dem Archiv',
+    fromArchiveTitle:
+      'Aus dem Archiv geöffnet: Beim Schließen geht es mit allen Tabs zurück ins Archiv. Klick behält es in der Liste.',
+    fromArchiveState:
+      'geht beim Schließen zurück ins Archiv; „In der Liste behalten“ im Kontextmenü behält es',
   },
 });

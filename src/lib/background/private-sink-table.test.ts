@@ -408,6 +408,7 @@ const messages: Record<FromViewMessage['type'], Row> = {
     noNode: 'opens from another device or a read-only list: in the list kinds table',
   },
   'set-locked': (w) => send(w, { type: 'set-locked', nodeIds: [w.window], locked: true }),
+  'keep-from-archive': (w) => send(w, { type: 'keep-from-archive', nodeIds: [w.window] }),
   'set-next-on-close': (w) =>
     send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' }),
   // The private windows cannot carry the mark: nothing changes.

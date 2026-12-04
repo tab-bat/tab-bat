@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'Mark a window or section with “Open at start” (right-click, once switched on in the settings, The Tab-Bat window): it opens when the browser starts, never twice. The browser’s empty start window can close by itself, too.',
           help: 'controls',
         },
+        {
+          title: 'A quick look into the archive',
+          text: 'A window you open from the archive shows “From archive” and goes back there with all its tabs when you close it. A name, a note, another tab or “Keep in the list” keeps it in the list.',
+          help: 'states',
+        },
       ),
       '1.1': news(
         {
@@ -140,6 +145,11 @@ export default defineMessages({
           title: 'Fenster, die beim Start aufgehen',
           text: 'Markiere ein Fenster oder einen Abschnitt mit „Beim Start öffnen“ (Rechtsklick, sobald in den Einstellungen unter Das Tab-Bat-Fenster eingeschaltet): Es öffnet sich beim Start des Browsers, nie doppelt. Auch das leere Startfenster des Browsers kann sich von selbst schließen.',
           help: 'controls',
+        },
+        {
+          title: 'Kurz ins Archiv schauen',
+          text: 'Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und geht beim Schließen mit allen Tabs dorthin zurück. Ein Name, eine Notiz, ein weiterer Tab oder „In der Liste behalten“ behält es in der Liste.',
+          help: 'states',
         },
       ),
       '1.1': news(
