@@ -18,6 +18,7 @@ import { Tree } from './tree/tree';
 import {
   DEVICE_FIELDS,
   ROOT_ID,
+  type SeparatorNode,
   type TabNode,
   type TreeNode,
   type WindowNode,
@@ -401,8 +402,8 @@ describe('every field comes through export and import', () => {
 
   it('the mark "Open at start" stays on this device: an import would open the windows twice', () => {
     const source = fullTree();
-    source.update('w', { openAtStart: true });
-    source.update('s', { openAtStart: true });
+    source.update<WindowNode>('w', { openAtStart: true });
+    source.update<SeparatorNode>('s', { openAtStart: true });
     const target = Tree.empty();
     importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
     const marked = [...target.all()].filter((n) => 'openAtStart' in n);
