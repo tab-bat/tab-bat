@@ -28,7 +28,9 @@ import { isFirefox } from '../platform';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
   arrangeTabStripSetting,
+  autostartSetting,
   backupIntervalSetting,
+  closeStartWindowSetting,
   backupsKeptSetting,
   defaultListSetting,
   defaultPrivateListSetting,
@@ -48,6 +50,7 @@ import {
   moveIntoSavedSetting,
   newTabBelowSetting,
   OPEN_WARNING_DEFAULT,
+  openAtStartSetting,
   openWarningSetting,
   parseBackupsKept,
   parseOpenWarning,
@@ -55,6 +58,7 @@ import {
   quickListPopupSetting,
   searchPageTextSetting,
   serverSetting,
+  startWindowHintShownSetting,
   syncSetting,
   syncTargets,
 } from '../settings';
@@ -101,6 +105,14 @@ import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
+import {
+  atBrowserStart,
+  BROWSER_START_DELAY_MS,
+  waitUntil,
+  wasUpdated,
+  windowAtStart,
+  type BrowserStartDeps,
+} from './browser-start';
 import { openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
@@ -720,7 +732,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // A backup time not readable counts as none: one backup too many rather than one missing.
     // ignore: a backup is made with the next change.
     commit.lastBackupAt = await store.latestBackupTime().catch(() => undefined);
-    const { newSession, windows, linkedBefore, matched } = await matchSession({
+    const { newSession, windows, linkedBefore, recognized, matched } = await matchSession({
       commit,
       sync,
       // Session storage is empty after a browser start (and after an extension update).
@@ -755,6 +767,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
+    // The browser's windows at its start, after this task: marked ones open, the empty start
+    // window closes, where their settings say so. Not matched: nothing is known to be restored.
+    if (matched && newSession) {
+      setTimeout(() => {
+        atBrowserStart(browserStartDeps(), recognized).catch((error: unknown) =>
+          log('browser-start-error', { message: errorForLog(error) }),
+        );
+      }, BROWSER_START_DELAY_MS);
+    }
     // The page search on without the access it needs (an install from before `scripting`
     // was optional): said once per browser session, nothing read meanwhile, nothing deleted.
     if (matched && newSession && (await searchPageTextSetting.getValue())) {
@@ -842,6 +863,46 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     earlyAlarms.clear();
     // The menu on links as the tree is now (Firefox keeps none across starts).
     linkMenu.changed();
+  }
+
+  /** What the browser start (`browser-start.ts`) works with. */
+  function browserStartDeps(): BrowserStartDeps {
+    const treeViewOpen = () => [...views].some(isTreeView);
+    return {
+      settings: async () => ({
+        openMarked: await openAtStartSetting.getValue(),
+        closeEmpty: await closeStartWindowSetting.getValue(),
+        hintShown: await startWindowHintShownSetting.getValue(),
+      }),
+      updated: wasUpdated,
+      inQueue: (step) => commit.inQueueAsync(step),
+      nodes: () => state.sync.tree.map,
+      open: (id) => actions.restore(id),
+      treeWindow: async () => {
+        // Without autostart no tree window is coming; with it, its page connects soon.
+        if (!(await autostartSetting.getValue())) return getTreeWindowId();
+        return waitUntil(
+          async () =>
+            (await getTreeWindowId()) !== null && treeViewOpen() ? getTreeWindowId() : null,
+          { timeoutMs: 10_000, everyMs: 200 },
+        ).then((id) => id ?? getTreeWindowId());
+      },
+      windows: async () =>
+        (await browser.windows.getAll({ populate: true })).flatMap((w) => {
+          const window = windowAtStart(w);
+          return window ? [window] : [];
+        }),
+      closeWindow: (id) => browser.windows.remove(id),
+      forgetWindow: (id) => state.sync.forgetWindow(id),
+      tellClosed: () => {
+        const ports = [...views].filter(isTreeView);
+        for (const port of ports)
+          port.postMessage({ type: 'start-window-closed' } satisfies ToViewMessage);
+        return ports.length > 0;
+      },
+      hintShown: () => startWindowHintShownSetting.setValue(true),
+      log,
+    };
   }
 
   // --- The browser's events ---------------------------------------------------------------

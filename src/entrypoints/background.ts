@@ -1,4 +1,5 @@
 import { startAttach } from '@/lib/background/attach';
+import { noteUpdate } from '@/lib/background/browser-start';
 import { startSettingsSync } from '@/lib/background/settings-sync';
 import { startTracker } from '@/lib/background/tracker';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
@@ -31,6 +32,10 @@ export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
     if (reason === 'install') void setupPendingSetting.setValue(true);
     if (reason === 'update') {
+      // Not a browser start: the start's rules leave the open windows alone (browser-start.ts).
+      // Not stored, this start counts as one, where only a lone new tab may close.
+      // ignore: see the line above.
+      void noteUpdate().catch(() => undefined);
       const current = browser.runtime.getManifest().version;
       // ignore: not stored: this update shows no news; nothing else depends on it.
       void rememberUpdate(newsPendingSetting, previousVersion, current).catch(() => undefined);

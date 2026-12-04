@@ -1,0 +1,158 @@
+/**
+ * What Tab-Bat does with the browser's windows once a browser start is matched: it opens
+ * the windows marked "Open at start" that the browser did not bring back itself, then
+ * closes the browser's empty start window, each only where its setting is on. The rules
+ * are pure (`tree/start-windows.ts`); this applies them, with the browser and the tree
+ * injected so that the order can be tested.
+ */
+import { errorForLog } from '../diagnostics';
+import { emptyStartWindow, windowsToOpenAtStart, type WindowAtStart } from '../tree/start-windows';
+import type { NodeId, TreeNode } from '../tree/types';
+
+/**
+ * Set when Tab-Bat itself was updated (or reloaded for an update) in this browser session:
+ * its start then finds a new session, but the browser did not start, and the windows open
+ * are the user's. Session storage, so a real browser start finds it empty.
+ */
+const updatedThisSession = storage.defineItem<boolean>('session:updatedThisSession', {
+  fallback: false,
+});
+
+/**
+ * Notes an update of Tab-Bat (`runtime.onInstalled` with "update"). An install needs no
+ * note: the settings are new then, and both are off. A browser update ("chrome_update")
+ * comes with a real browser start.
+ */
+export function noteUpdate(): Promise<void> {
+  return updatedThisSession.setValue(true);
+}
+
+/** Whether Tab-Bat was updated in this browser session; unknown counts as updated. */
+export function wasUpdated(): Promise<boolean> {
+  // ignore: not readable: taken as an update, so that no window of the user's is closed.
+  return updatedThisSession.getValue().catch(() => true);
+}
+
+/** How long after the start's matching Tab-Bat turns to the start's windows. */
+export const BROWSER_START_DELAY_MS = 1000;
+
+/** A browser window as the start's rules see it. */
+export function windowAtStart(window: {
+  id?: number;
+  type?: string;
+  incognito: boolean;
+  tabs?: { url?: string; pendingUrl?: string }[];
+}): WindowAtStart | undefined {
+  if (window.id === undefined) return undefined;
+  return {
+    id: window.id,
+    type: window.type,
+    incognito: window.incognito,
+    tabs: (window.tabs ?? []).map((tab) => tab.url || tab.pendingUrl || ''),
+  };
+}
+
+/**
+ * Waits until `ready` gives a value (asked every `everyMs`), at most `timeoutMs`; the last
+ * answer (null) after that.
+ */
+export async function waitUntil<T>(
+  ready: () => Promise<T | null>,
+  { timeoutMs, everyMs }: { timeoutMs: number; everyMs: number },
+  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+): Promise<T | null> {
+  for (let waited = 0; ; waited += everyMs) {
+    const value = await ready();
+    if (value !== null || waited >= timeoutMs) return value;
+    await sleep(everyMs);
+  }
+}
+
+export interface BrowserStartDeps {
+  /** The two settings and whether the hint was shown, as stored now. */
+  settings(): Promise<{ openMarked: boolean; closeEmpty: boolean; hintShown: boolean }>;
+  /** Whether Tab-Bat was updated in this browser session (see `noteUpdate`). */
+  updated(): Promise<boolean>;
+  /** Runs a step in the queue, on the tree as it is then. */
+  inQueue<T>(step: () => Promise<T>): Promise<T>;
+  /** The tree as it is at the moment of asking. */
+  nodes(): ReadonlyMap<NodeId, TreeNode>;
+  /** Opens a saved window as the menu's "Open" does. */
+  open(nodeId: NodeId): Promise<void>;
+  /** The tree window, once it is open (waited for a while); null if it does not open. */
+  treeWindow(): Promise<number | null>;
+  /** The browser's windows with their kind and their tabs' addresses. */
+  windows(): Promise<WindowAtStart[]>;
+  /** Closes a browser window. */
+  closeWindow(windowId: number): Promise<void>;
+  /** Forgets the entry of a window Tab-Bat closed at start: it held only the new tab. */
+  forgetWindow(windowId: number): void;
+  /** Tells the tree window that the start window was closed; false if no tree view listens. */
+  tellClosed(): boolean;
+  /** Notes that the hint was shown. */
+  hintShown(): Promise<void>;
+  log(kind: string, data?: Record<string, unknown>): void;
+}
+
+/**
+ * After a matched browser start: the marked windows first, then the empty start window,
+ * which may close only while another window of Tab-Bat's is open (the tree window, or a
+ * window it just opened). `recognized`: the browser windows the start matched with windows
+ * of the tree from before, which the browser brought back and which are never closed.
+ */
+export async function atBrowserStart(
+  deps: BrowserStartDeps,
+  recognized: ReadonlySet<number>,
+): Promise<void> {
+  // An update is no browser start: the windows open now are the user's.
+  if (await deps.updated()) return;
+  const { openMarked, closeEmpty, hintShown } = await deps.settings();
+  const opened = new Set<number>();
+  if (openMarked) await openMarkedWindows(deps, opened);
+  if (closeEmpty) await closeStartWindow(deps, opened, recognized, hintShown);
+}
+
+/** Opens the marked windows, one after the other; one that fails does not stop the rest. */
+async function openMarkedWindows(deps: BrowserStartDeps, opened: Set<number>): Promise<void> {
+  await deps.inQueue(async () => {
+    // Decided on the tree as it is in this step: what the start matched is open by now.
+    const chosen = windowsToOpenAtStart(deps.nodes());
+    if (chosen.length > 0) deps.log('start-open-marked', { windows: chosen.length });
+    for (const id of chosen) {
+      try {
+        await deps.open(id);
+      } catch (error) {
+        // Said in the log; the window stays saved, and the next one opens.
+        deps.log('start-open-error', { node: id, message: errorForLog(error) });
+      }
+      const node = deps.nodes().get(id);
+      if (node?.type === 'window' && node.chromeWindowId !== null) opened.add(node.chromeWindowId);
+    }
+  });
+}
+
+/** Closes the empty start window, if there is exactly one, and says so the first time. */
+async function closeStartWindow(
+  deps: BrowserStartDeps,
+  opened: Set<number>,
+  recognized: ReadonlySet<number>,
+  hintShown: boolean,
+): Promise<void> {
+  const tree = await deps.treeWindow();
+  if (tree !== null) opened.add(tree);
+  // Read anew just before closing: the user may have started typing in the new tab.
+  const candidate = emptyStartWindow(await deps.windows(), opened, recognized);
+  if (candidate === undefined) return;
+  try {
+    await deps.closeWindow(candidate);
+  } catch (error) {
+    // Not closed (gone already, or refused): nothing else to do, and nothing to say.
+    deps.log('start-window-error', { message: errorForLog(error) });
+    return;
+  }
+  deps.log('start-window-closed', {});
+  // Its entry held only the new tab: it goes instead of into the archive.
+  await deps.inQueue(async () => deps.forgetWindow(candidate));
+  // The mark after the hint reached the tree; without a listening view it is said next time.
+  if (!hintShown && deps.tellClosed()) await deps.hintShown();
+}
