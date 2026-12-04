@@ -26,7 +26,7 @@ export default defineMessages({
       '1.2': news(
         {
           title: 'Unload tabs',
-          text: 'A moon marks a tab that is not loaded. “Unload tab”, “Unload tabs” and “Unload the other tabs” in the context menu free memory; the tabs load again when you go to them.',
+          text: 'A moon marks an unloaded tab. “Unload tab”, “Unload tabs” and “Unload the other tabs” in the context menu free memory; the tabs load again when you go to them.',
           help: 'controls',
         },
         {
@@ -133,7 +133,7 @@ export default defineMessages({
       '1.2': news(
         {
           title: 'Tabs entladen',
-          text: 'Ein Mond zeigt einen Tab, der nicht geladen ist. „Tab entladen“, „Tabs entladen“ und „Andere Tabs entladen“ im Kontextmenü geben Arbeitsspeicher frei; die Tabs laden wieder, wenn du zu ihnen gehst.',
+          text: 'Ein Mond zeigt einen entladenen Tab. „Tab entladen“, „Tabs entladen“ und „Andere Tabs entladen“ im Kontextmenü geben Arbeitsspeicher frei; die Tabs laden wieder, wenn du zu ihnen gehst.',
           help: 'controls',
         },
         {

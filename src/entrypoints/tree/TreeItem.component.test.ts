@@ -200,7 +200,7 @@ describe('the mark of an unloaded tab', () => {
     tree.tab('c', 'w', { title: 'Saved', discarded: true });
     const { client } = connectedView(tree.nodes);
     draw(client, 'w');
-    const name = 'Not loaded: the page loads when you go to the tab';
+    const name = 'Unloaded: the page loads when you go to the tab';
     const marks = screen.getAllByRole('img', { name });
     expect(marks).toHaveLength(1);
     expect(marks[0]!.closest('.row')?.getAttribute('data-id')).toBe('a');

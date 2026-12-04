@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- A moon in a tab's row marks an open tab that is unloaded, also one the browser's memory saver unloaded; screen readers hear "Not loaded". "Unload tab", "Unload tabs" (a window, a tab group, a selection) and "Unload the other tabs" in the context menu unload tabs; the active tab stays loaded, and so do tabs that play sound unless one is unloaded alone.
+- A moon in a tab's row marks an open tab that is unloaded, also one the browser's memory saver unloaded; screen readers hear "Unloaded". "Unload tab", "Unload tabs" (a window, a tab group, a selection) and "Unload the other tabs" in the context menu unload tabs; the active tab stays loaded, and so do tabs that play sound unless one is unloaded alone.
 - "Open without loading" in the context menu opens a saved window with only its active tab loaded, the others unloaded with their titles and icons kept in the tree (Firefox shows the titles in its tab strip too), a saved tab of an open window behind the active one, or the tabs of a saved tab group of an open window. Settings → Clicking and opening → "When a saved window opens" makes it the default; the menu then offers "Open and load all tabs". Pinned tabs, new tab pages and addresses that are not on the web still load.
 
 ## 1.1.0 – 2026-12-04
