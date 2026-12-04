@@ -577,10 +577,13 @@ export function readmeLine(snapshot: Snapshot): string {
   return `**${snapshot.version} in numbers:** ${numbers}[More statistics](${STATS_PAGE})`;
 }
 
-/** The README with the text between its statistics markers replaced by `line`. */
+/**
+ * The README with the text between its statistics markers replaced by `line`, after a blank
+ * line as Prettier writes it.
+ */
 export function withReadmeLine(readme: string, line: string): string {
   const start = readme.indexOf(START);
   const end = readme.indexOf(END);
   if (start < 0 || end < start) throw new Error(`the README has no ${START} … ${END}`);
-  return `${readme.slice(0, start + START.length)}\n${line}\n${readme.slice(end)}`;
+  return `${readme.slice(0, start + START.length)}\n\n${line}\n${readme.slice(end)}`;
 }

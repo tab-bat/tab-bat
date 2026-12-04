@@ -283,6 +283,9 @@ if (historyFile !== undefined) {
 
 if (readmeFile !== undefined) {
   const readme = readFileSync(readmeFile, 'utf8');
-  writeFileSync(readmeFile, withReadmeLine(readme, readmeLine(snapshot)));
+  writeFileSync(
+    readmeFile,
+    await formatted(readmeFile, withReadmeLine(readme, readmeLine(snapshot))),
+  );
   console.log(`Key numbers of ${version} written into ${path.relative(process.cwd(), readmeFile)}`);
 }

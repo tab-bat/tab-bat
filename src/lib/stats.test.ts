@@ -438,7 +438,7 @@ describe('README', () => {
   it('replaces the text between the markers', () => {
     const readme = 'a\n<!-- stats:start -->\nold\n<!-- stats:end -->\nb\n';
     expect(withReadmeLine(readme, 'new')).toBe(
-      'a\n<!-- stats:start -->\nnew\n<!-- stats:end -->\nb\n',
+      'a\n<!-- stats:start -->\n\nnew\n<!-- stats:end -->\nb\n',
     );
     expect(() => withReadmeLine('no markers', 'new')).toThrow('stats:start');
   });
