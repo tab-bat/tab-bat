@@ -1,12 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { textsIn } from './i18n/define';
+import devMenuMessages from './i18n/messages/devMenu';
+import newsMessages from './i18n/messages/news';
+import { allNews, NOTHING_TO_SHOW, type NewsCatalog } from './news';
 import {
   isWebsiteInput,
   newestReleaseTag,
   textsRef,
   WEBSITE_DEPLOY_PATHS,
+  WEBSITE_LANGUAGES,
+  WEBSITE_NEWS,
   WEBSITE_TEXTS,
   websiteMarkdown,
+  websiteNews,
 } from './website-texts.ts';
 
 const [english, german] = WEBSITE_TEXTS;
@@ -86,6 +93,7 @@ describe('what concerns the website', () => {
       'website/package-lock.json',
       'docs/PRIVACY.md',
       'docs/PRIVACY.de.md',
+      'src/lib/i18n/messages/news.ts',
       'src/lib/i18n/GLOSSARY.md',
       'src/lib/i18n/glossary-exceptions.json',
       'src/lib/website-texts.ts',
@@ -103,6 +111,7 @@ describe('what concerns the website', () => {
       'website/**',
       'docs/PRIVACY.md',
       'docs/PRIVACY.de.md',
+      'src/lib/i18n/messages/news.ts',
       'src/lib/website-texts.ts',
       '.github/workflows/website.yml',
     ]);
@@ -123,5 +132,105 @@ describe('what concerns the website', () => {
     for (const text of WEBSITE_TEXTS) {
       expect(readFileSync(text.source, 'utf8').length, text.source).toBeGreaterThan(100);
     }
+  });
+});
+
+describe('the news on the website', () => {
+  const version = (milestone: string) => `Version ${milestone}`;
+  const language = (milestones: Record<string, unknown>) => ({
+    label: 'What is new',
+    version,
+    milestones,
+  });
+  const both = (milestones: Record<string, unknown>) => ({
+    en: language(milestones),
+    de: language(milestones),
+  });
+
+  it('shows every milestone with news, newest first, as numbers', () => {
+    const news = websiteNews(
+      both({
+        '1.9': [{ title: 'Nine', text: 'A nine.' }],
+        '1.10': [{ title: 'Ten', text: 'A ten.' }],
+        '1.2': [{ title: 'Two', text: 'A two.' }],
+      }),
+      'news.ts from the working tree',
+    );
+    expect(news.from).toBe('news.ts from the working tree');
+    expect(news.languages.en.label).toBe('What is new');
+    expect(news.languages.en.milestones.map((m) => m.milestone)).toEqual(['1.10', '1.9', '1.2']);
+    expect(news.languages.de.milestones[0]?.heading).toBe('Version 1.10');
+  });
+
+  it('leaves out a milestone with nothing to show', () => {
+    const news = websiteNews(
+      both({ '1.0': NOTHING_TO_SHOW, '1.1': [{ title: 'One', text: 'A one.' }] }),
+      'x',
+    );
+    expect(news.languages.en.milestones.map((m) => m.milestone)).toEqual(['1.1']);
+  });
+
+  it('keeps the entries of one browser, marked, and only the fields it shows', () => {
+    const news = websiteNews(
+      both({
+        '1.1': [
+          { title: 'All', text: 'Everywhere.', help: 'controls', extra: 'dropped' },
+          { title: 'Firefox', text: 'Only there.', only: 'firefox' },
+        ],
+      }),
+      'x',
+    );
+    expect(news.languages.en.milestones[0]?.entries).toEqual([
+      { title: 'All', text: 'Everywhere.', help: 'controls' },
+      { title: 'Firefox', text: 'Only there.', only: 'firefox' },
+    ]);
+  });
+
+  it('fails on anything not in the shape of news.ts, instead of showing less', () => {
+    expect(() => websiteNews({ en: language({}) }, 'x')).toThrow(/"de"/);
+    expect(() => websiteNews(both({ next: [] }), 'x')).toThrow(/not a milestone/);
+    expect(() => websiteNews(both({ '1.1': 'soon' }), 'x')).toThrow(/not a list/);
+    expect(() => websiteNews(both({ '1.1': [{ title: 'No text' }] }), 'x')).toThrow(/no title/);
+    expect(() =>
+      websiteNews(both({ '1.1': [{ title: 'A', text: 'B', only: 'edge' }] }), 'x'),
+    ).toThrow(/only "edge"/);
+    expect(() =>
+      websiteNews({ en: { ...language({}), version: 'Version' }, de: language({}) }, 'x'),
+    ).toThrow(/version/);
+  });
+
+  it('shows the extension’s news, the same as its full list, and no sample news', () => {
+    const messages = Object.fromEntries(
+      WEBSITE_LANGUAGES.map((lang) => [lang, textsIn(newsMessages, lang)]),
+    );
+    const news = websiteNews(messages, 'x');
+    for (const lang of WEBSITE_LANGUAGES) {
+      const catalog: NewsCatalog = textsIn(newsMessages, lang).milestones;
+      const shown = news.languages[lang].milestones;
+      // The extension's list for one browser is the website's without the other browser's.
+      for (const browser of ['chrome', 'firefox'] as const) {
+        expect(
+          shown
+            .map((m) => ({
+              milestone: m.milestone,
+              entries: m.entries.filter((e) => !e.only || e.only === browser),
+            }))
+            .filter((m) => m.entries.length > 0)
+            .map((m) => [m.milestone, m.entries.map((e) => e.title)]),
+        ).toEqual(
+          allNews(catalog, browser).map((m) => [m.milestone, m.entries.map((e) => e.title)]),
+        );
+      }
+      const samples = Object.values(textsIn(devMenuMessages, lang).sampleNews).flatMap((m) =>
+        m === NOTHING_TO_SHOW ? [] : m.map((e) => e.title),
+      );
+      const titles = shown.flatMap((m) => m.entries.map((e) => e.title));
+      expect(samples.length).toBeGreaterThan(0);
+      for (const sample of samples) expect(titles).not.toContain(sample);
+    }
+  });
+
+  it('is read from a file that exists', () => {
+    expect(readFileSync(WEBSITE_NEWS.source, 'utf8')).toContain('milestones');
   });
 });
