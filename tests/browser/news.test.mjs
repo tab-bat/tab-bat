@@ -27,8 +27,8 @@ let version;
 /**
  * The milestones with news, newest first, read from the messages. The help lists all of them,
  * also one ahead of the version (between a milestone's first news and its release the build
- * still has the version before); the line, also for a range of the developer menu, ends at
- * the version running (decisions 0020, 0021).
+ * still has the version before); the line after an update ends at the version running, the
+ * line for a range of the developer menu where the range ends (decisions 0020, 0021).
  */
 const milestones = (() => {
   const text = readFileSync(
@@ -373,9 +373,8 @@ test(
   'the developer menu’s sample news: a range over two milestones, in the line and the help',
   { timeout: 90000 },
   async () => {
-    const minor = version.split('.').slice(0, 2).join('.');
-    /** The real milestones the line shows for the range: those up to the version running. */
-    const upToVersion = milestones.filter((m) => compareMilestones(m, minor) <= 0);
+    // Up to the newest milestone with news, also past the version running (decision 0021).
+    const minor = newest;
     await fresh.setStorage({ devNewsSamples: true, newsPendingSince: `0.98>${minor}` });
     const page = await treeView(fresh);
     await page.waitForFunction(() => document.querySelector('.news .line')?.textContent.trim(), {
@@ -392,7 +391,7 @@ test(
     );
     assert.deepEqual(
       headings,
-      [...upToVersion, '0.99'].map((m) => `Version ${m}`),
+      [...milestones, '0.99'].map((m) => `Version ${m}`),
     );
     const titles = await page.$$eval('#news-list li b', (bs) => bs.map((b) => b.textContent));
     assert.ok(
