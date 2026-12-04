@@ -81,6 +81,21 @@ describe('TreeSync', () => {
     expect(shape(sync)).toEqual([[2, [20]]]);
   });
 
+  it('a forgotten window with an open tab that has a note or a star stays saved, as on closing', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(win(2, [20]));
+    const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
+    sync.tree.update<TabNode>(sync.tree.childrenOf(w1!)[0]!.id, { note: 'Keep this' });
+    sync.tree.update<TabNode>(sync.tree.childrenOf(w2!)[0]!.id, { favoriteAt: 3 });
+    sync.forgetWindow(1);
+    sync.forgetWindow(2);
+    expect(shape(sync)).toEqual([
+      [null, [null]],
+      [null, [null]],
+    ]);
+  });
+
   it('adds new tabs and follows reordering', () => {
     const sync = newSync();
     sync.syncWindow(win(1, [10, 11]));
