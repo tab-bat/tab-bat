@@ -1,4 +1,4 @@
-/* global gBrowser, PrivateBrowsingUtils, SidebarController -- code run in Firefox's own windows */
+/* global chrome, gBrowser, PrivateBrowsingUtils, SidebarController -- code run in the extension pages and in Firefox's own windows */
 // The test Firefox from `.browsers/firefox`, headless, driven by puppeteer over WebDriver
 // BiDi, with the Firefox build of the extension loaded as a temporary add-on. Everything a
 // test reads goes through an extension page, as in Chrome (`Session` in lib.mjs).
@@ -152,6 +152,21 @@ class FirefoxSession extends Session {
     );
     if (!loaded) throw new Error(`${url} did not load`);
     return page;
+  }
+
+  /**
+   * The settings page loads itself again when the language changes, and Firefox does not
+   * report that navigation either: the page is closed, the next `control()` opens it anew.
+   */
+  async setStorage(values) {
+    if (!('language' in values)) return super.setStorage(values);
+    const page = await this.control();
+    // ignore: the page may load again before it answers; the value is read back below.
+    await page.evaluate((v) => chrome.storage.local.set(v), values).catch(() => undefined);
+    await page.close();
+    this.page = undefined;
+    const stored = await this.storage('language');
+    if (stored.language !== values.language) throw new Error('the language was not stored');
   }
 
   /** Firefox's own windows (`browser.xhtml`), as BiDi browsing contexts. */
