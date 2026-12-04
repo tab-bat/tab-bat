@@ -9,11 +9,13 @@
 //   node scripts/stats-backfill.mjs v1.1.0 --browser --readme
 //
 //   --browser   also the browser tests (minutes; the test browsers of .browsers/ here)
+//   --mutate    also the mutation check, with this checkout's scripts/mutate.mjs on the tag's
+//               guards and tests (it writes the report the tags' own version cannot)
 //   --readme    the README's line of key numbers from the last tag given
 //
-// What a tag cannot give stays missing in its entry: the guards caught (the tags' mutation
-// check writes no report), the browser tests without --browser, and every report whose
-// check failed to run there. A failing test is counted as failed, not left out.
+// What a tag cannot give stays missing in its entry: the browser tests without --browser,
+// the guards caught without --mutate, and every report whose check failed to run there. A
+// failing test is counted as failed, not left out.
 import { execSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, rmdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +27,7 @@ const args = process.argv.slice(2);
 const tags = args.filter((arg) => !arg.startsWith('--'));
 const browser = args.includes('--browser');
 const readme = args.includes('--readme');
+const mutate = args.includes('--mutate');
 if (tags.length === 0) {
   console.error('Name the tags: node scripts/stats-backfill.mjs v1.0.0 v1.1.0');
   process.exit(1);
@@ -89,6 +92,12 @@ for (const [index, tag] of tags.entries()) {
       run(
         'node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout ' +
           '--test-reporter=junit --test-reporter-destination=.stats/browser-tests.xml "tests/browser/*.test.mjs"',
+        tree,
+      );
+    }
+    if (mutate) {
+      run(
+        `node "${path.join(here, 'scripts/mutate.mjs')}" --report .stats/mutate.json`,
         tree,
       );
     }
