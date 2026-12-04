@@ -105,8 +105,9 @@ American spelling in English (color, gray, favorite). German labels of menu item
 
 The same pages in both languages; each links to its counterpart in the other language.
 
-- **Home:** one sentence of what it is, a screenshot of the tree, the five key messages, buttons to both stores, a link to the source code, the three states (open, saved, archive) as the setup's first step names them, and a "Coming from Tabs Outliner" section. The order of its sections is `homeSections` in `src/content/home.ts`.
+- **Home:** one sentence of what it is, a screenshot of the tree, the five key messages, buttons to both stores, a link to the source code, the three states (open, saved, archive) as the setup's first step names them, a "Coming from Tabs Outliner" section, and the line "New in 1.x:" (`NewsTeaser.astro`). The order of its sections is `homeSections` in `src/content/home.ts`.
 - **Features:** the overview of [FEATURES.md](../docs/FEATURES.md), grouped as it is there, close to its wording, with its limits (Chrome only, defaults, what is not kept), with screenshots and a "Coming from Tabs Outliner" section (how to import the export, and how to find one's way in Tab-Bat, in Tab-Bat's words). Texts in `src/content/features.ts`. Every section names its pictures or says why it has none (`pictures`, required by the type); the build stops when the two languages differ in their sections or pictures.
+- **What is new:** the news of every milestone, newest first, as the extension's settings page "What is new" lists them: the extension's `src/lib/i18n/messages/news.ts`, never written here ([Texts from the extension](#texts-from-the-extension)). All browsers' news, those of one browser marked "Only in Chrome" or "Only in Firefox"; an entry links to the section of the features page its part of the help is about (`src/content/news.ts`; a section that no longer exists fails the build). The home page has one line "New in 1.x:" with the first titles of the newest milestone, linking there (`NewsTeaser.astro`).
 - **Privacy:** the extension's privacy policy, [PRIVACY.md](../docs/PRIVACY.md) and [PRIVACY.de.md](../docs/PRIVACY.de.md) as they are (the English one counts where they differ). The store listings link to it.
 - **Website privacy** and **legal notice:** about this website, not the extension (see [Privacy and security rules](#privacy-and-security-rules)).
 - Not built yet, each a step of its own when the maintainer decides: **sync and storage locations** (the three kinds, the key and why to write it down, a second device with the comparison code, private lists and invitations, what syncs and what not, a short guide for the Tab-Bat server pointing to [server/README.md](../server/README.md)); **help and FAQ** (the help texts of `src/lib/i18n/messages/help.ts`, plus: Is it free? Does it work in Edge, Brave, Vivaldi? What happens to my tabs if I remove it? How do I move from Tabs Outliner? How do I report a bug?); **open source** (the repository, the licence in one plain sentence as in the README, [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md), how it is made); **changelog** (from [CHANGELOG.md](../CHANGELOG.md); versions before 1.0.0 need not be shown in full). A page that shows a text of the extension reads it as the privacy page does ([Texts from the extension](#texts-from-the-extension)).
@@ -131,7 +132,9 @@ Store links: Chrome https://chromewebstore.google.com/detail/tab-bat/ndoedkiidia
 
 ## Texts from the extension
 
-The website shows some texts of the extension as they are, without a copy in git: `npm run texts` (`scripts/texts.mjs`) writes them into the website's sources before a build. The list and the rules are in [src/lib/website-texts.ts](../src/lib/website-texts.ts), with their tests; today these are the privacy policy in both languages, written to `src/content/privacy/en.md` and `de.md` (git ignores them; never edit them). Their first heading is dropped (the page writes its own), the links between the two point to their pages here, and other relative links to the file on GitHub at the commit they were read from.
+The website shows some texts of the extension as they are, without a copy in git: `npm run texts` (`scripts/texts.mjs`) writes them into the website's sources before a build. The list and the rules are in [src/lib/website-texts.ts](../src/lib/website-texts.ts), with their tests; today these are the privacy policy in both languages, written to `src/content/privacy/en.md` and `de.md`, and the news of each milestone, written to `src/content/news.json` (git ignores them; never edit them). The privacy policy's first heading is dropped (the page writes its own), the links between the two point to their pages here, and other relative links to the file on GitHub at the commit they were read from.
+
+The news are TypeScript, not Markdown: the script runs `news.ts` as it is at that commit, in a folder of its own with a stand-in for `defineMessages`, and keeps every milestone with news, newest first (`websiteNews`). The developer menu's sample news are in another file and never reach it. A milestone with nothing to show is left out; anything not in the shape of `news.ts` (also an import it gains) fails the build instead of showing less.
 
 From which commit, set by `TEXTS_FROM`:
 
@@ -139,7 +142,7 @@ From which commit, set by `TEXTS_FROM`:
 - `release`: the newest release tag `v*` (production: the website describes the version users can get, not what `main` already holds),
 - a ref, such as `HEAD`: that commit (QA: the branch's own texts, the next version's).
 
-A page that shows another text of the extension (FEATURES.md, the help, the changelog) adds it to `WEBSITE_TEXTS` there, to `.gitignore` here and to the `paths` of `.github/workflows/website.yml` (a test compares those with the list). The glossary check reads the glossary and its exceptions from the working tree: a newer glossary only makes words stricter.
+A page that shows another text of the extension (FEATURES.md, the help, the changelog) adds it to `WEBSITE_TEXTS` there (the news are `WEBSITE_NEWS`), to `.gitignore` here and to the `paths` of `.github/workflows/website.yml` (a test compares those with the list). The glossary check reads the glossary and its exceptions from the working tree: a newer glossary only makes words stricter.
 
 ## Stack
 
@@ -212,7 +215,7 @@ The quick list and the settings are cut to their content, so their height varies
 - Direction "Tree" (`src/styles/global.css`): the page borrows from the extension's tree. Group headings are pills like window names (`.pill`), their points hang on dotted tree lines (`.tree`), what does not exist yet is dashed like a saved window (`.btn--soon`, `.notice`), small labels are monospace (`.label`).
 - Colors are custom properties with a light and a dark set that follow the system setting. Change both sets together and keep text contrast at WCAG AA. There is no theme switch (it would need a script and storage).
 - System fonts only. No web fonts.
-- The header links to pages of their own where they exist (Features, Privacy) and to home page sections otherwise (Sync, Download); `aria-current="page"` marks the current one.
+- The header links to pages of their own where they exist (Features, What is new, Privacy) and to home page sections otherwise (Sync, Download); `aria-current="page"` marks the current one.
 - External links (`href` starting with `http`) get a ↗ from CSS, read by screen readers as "external site" / "externe Seite" (`global.css`). They open in the same tab, never `target="_blank"`: the reader chooses. Internal links stay relative so they do not get the arrow.
 - Text pages (`.prose`): on narrow screens table rows stack as blocks; the stacked second column is labeled "Browser:" for the permission table of the privacy policy. Revisit when another table appears.
 

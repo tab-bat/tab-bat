@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # The website as a static site served by nginx (README.md, "Deployment"). Build it from
 # website/ after `npm run texts`: the extension's texts are written into src/content/privacy/
-# beforehand, because the image has no git to read them from.
+# and src/content/news.json beforehand, because the image has no git to read them from.
 
 # Stage 1: build the static site
 FROM node:26-alpine AS builder
@@ -11,7 +11,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN test -s src/content/privacy/en.md && test -s src/content/privacy/de.md || \
+RUN test -s src/content/privacy/en.md && test -s src/content/privacy/de.md && \
+    test -s src/content/news.json || \
     { echo 'The extension texts are missing: run "npm run texts" before the build.'; exit 1; }
 
 # The legal notice is never in a file of the repository, a log or a build argument: its values

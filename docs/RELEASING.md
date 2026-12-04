@@ -26,7 +26,7 @@ Each commit is checked in full once ([0019](decisions/0019-project.md)). The fir
 
 Documentation goes by name, not by what reads a file: a rename counts as its old and its new name (`git diff --no-renames`), so code moved into `docs/` is a change of code. `src/lib/ci-scope.test.ts` fails when the browser tests or the server image start to read a file under `docs/` or a Markdown file; then that file must leave the documentation rule, or the documentation scope must run what reads it.
 
-Besides that, the job "Website" (format, `astro check`, build, glossary check and the image of `website/`) runs whenever something it reads changed: `website/`, a text of the extension it shows, the glossary and its exceptions, `src/lib/website-texts.ts` or a workflow ([0022](decisions/0022-website.md)); not for the release merge.
+Besides that, the job "Website" (format, `astro check`, build, glossary check and the image of `website/`) runs whenever something it reads changed: `website/`, a text of the extension it shows (the privacy policy, the news), the glossary and its exceptions, `src/lib/website-texts.ts` or a workflow ([0022](decisions/0022-website.md)); not for the release merge.
 
 Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
 
@@ -58,7 +58,7 @@ When the server changed:
 cd server && npm test   # with the server's coverage floors
 ```
 
-When the website or a text it shows changed (`docs/PRIVACY*.md`, the glossary):
+When the website or a text it shows changed (`docs/PRIVACY*.md`, `src/lib/i18n/messages/news.ts`, the glossary):
 
 ```bash
 cd website && npm ci && npm run verify && npm run glossary:check
@@ -165,7 +165,7 @@ Notes for the reviewers of Firefox Add-ons, with the sources zip: "Build with No
 
 Before an upload, check that the store's forms (data declarations, permission justifications, the privacy policy link) match the manifest (see step 2 and the checklist in [docs/store/README.md](store/README.md#what-must-match)).
 
-The stores link to the website for the homepage (https://tab-bat.com/) and the privacy policy (https://tab-bat.com/en/privacy/, https://tab-bat.com/de/datenschutz/); the support link stays with the GitHub issues. The website (`website/`, [0022](decisions/0022-website.md)) shows [PRIVACY.md](PRIVACY.md) and [PRIVACY.de.md](PRIVACY.de.md) as they are in the newest release tag. So when either changed since the version last uploaded to a store, deploy the website first: the release merge on `main` started the workflow "Website", whose production job waits for approval (Actions → Website → Review deployments); approve it after the tag is pushed (step 7), right before the upload. It reads the texts from the newest tag when it starts. Check that the privacy pages show the new text, then upload to the stores: a store's reviewers and users must never find a privacy page older than the version they get. When the release did not start it (nothing the website shows changed) and the website should still name the new version: Actions → Website → Run workflow on `main` with "production".
+The stores link to the website for the homepage (https://tab-bat.com/) and the privacy policy (https://tab-bat.com/en/privacy/, https://tab-bat.com/de/datenschutz/); the support link stays with the GitHub issues. The website (`website/`, [0022](decisions/0022-website.md)) shows [PRIVACY.md](PRIVACY.md) and [PRIVACY.de.md](PRIVACY.de.md) as they are in the newest release tag, and the news of each milestone from `news.ts` of that tag (so a milestone's news appear there with its deploy). So when either changed since the version last uploaded to a store, deploy the website first: the release merge on `main` started the workflow "Website", whose production job waits for approval (Actions → Website → Review deployments); approve it after the tag is pushed (step 7), right before the upload. It reads the texts from the newest tag when it starts. Check that the privacy pages show the new text, then upload to the stores: a store's reviewers and users must never find a privacy page older than the version they get. When the release did not start it (nothing the website shows changed) and the website should still name the new version: Actions → Website → Run workflow on `main` with "production".
 
 Before the release, the test server shows the next version's texts: every push to the release branch that changes the website or a text it shows deploys QA by itself.
 

@@ -7,6 +7,8 @@ export const defaultLanguage: Language = 'en';
 export const routes = {
   home: { en: '', de: '' },
   features: { en: 'features', de: 'funktionen' },
+  // The news of each milestone, from the extension's news.ts.
+  news: { en: 'news', de: 'neuigkeiten' },
   // The extension's privacy policy (the store listings link here).
   privacy: { en: 'privacy', de: 'datenschutz' },
   legalNotice: { en: 'legal-notice', de: 'impressum' },

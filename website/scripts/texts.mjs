@@ -1,6 +1,7 @@
-// Writes the extension's texts the website shows (docs/PRIVACY.md, docs/PRIVACY.de.md) into
-// the website's sources, from one commit of this repository. The list and the rules are in
-// src/lib/website-texts.ts, with their tests; this script only reads and writes.
+// Writes the extension's texts the website shows (docs/PRIVACY.md, docs/PRIVACY.de.md, and the
+// news of src/lib/i18n/messages/news.ts) into the website's sources, from one commit of this
+// repository. The list and the rules are in src/lib/website-texts.ts, with their tests; this
+// script only reads, runs news.ts and writes.
 //
 //   npm run texts                      the working tree as it is (local builds, CI)
 //   TEXTS_FROM=release npm run texts   the newest release tag v* (production)
@@ -13,7 +14,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { textsRef, WEBSITE_TEXTS, websiteMarkdown } from '../../src/lib/website-texts.ts';
+import {
+  textsRef,
+  WEBSITE_NEWS,
+  WEBSITE_TEXTS,
+  websiteMarkdown,
+  websiteNews,
+} from '../../src/lib/website-texts.ts';
+import { newsMessages } from './news-messages.mjs';
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(site, '..');
@@ -37,19 +45,31 @@ const commit =
 const linkRef = ref === undefined ? 'main' : release ? ref : commit;
 const label = ref === undefined ? 'the working tree' : `${ref} (${commit.slice(0, 10)})`;
 
-for (const text of WEBSITE_TEXTS) {
-  const markdown =
-    commit === undefined
-      ? readFileSync(path.join(repo, text.source), 'utf8')
-      : git('show', `${commit}:${text.source}`);
-  const target = path.join(site, text.target);
-  mkdirSync(path.dirname(target), { recursive: true });
-  writeFileSync(target, websiteMarkdown(text, markdown, { label, linkRef }));
+/** A file of the extension as it is at the commit, or in the working tree. */
+const read = (source) =>
+  commit === undefined
+    ? readFileSync(path.join(repo, source), 'utf8')
+    : git('show', `${commit}:${source}`);
+
+/** Writes a file into the website's sources; it must be ignored by git there. */
+function write(target, content) {
+  const file = path.join(site, target);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, content);
   try {
-    git('check-ignore', '--quiet', '--no-index', `website/${text.target}`);
+    git('check-ignore', '--quiet', '--no-index', `website/${target}`);
   } catch {
-    console.error(`texts: website/${text.target} is not ignored by git (website/.gitignore).`);
+    console.error(`texts: website/${target} is not ignored by git (website/.gitignore).`);
     process.exit(1);
   }
 }
-console.log(`texts: ${WEBSITE_TEXTS.length} texts of the extension from ${label}`);
+
+for (const text of WEBSITE_TEXTS) {
+  write(text.target, websiteMarkdown(text, read(text.source), { label, linkRef }));
+}
+const news = websiteNews(
+  await newsMessages(read(WEBSITE_NEWS.source)),
+  `${WEBSITE_NEWS.source} from ${label}`,
+);
+write(WEBSITE_NEWS.target, `${JSON.stringify(news, null, 2)}\n`);
+console.log(`texts: ${WEBSITE_TEXTS.length + 1} texts of the extension from ${label}`);

@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Screenshot from './Screenshot.astro';
 import StoreButtons from './StoreButtons.astro';
+import NewsTeaser from './NewsTeaser.astro';
 import { pathFor, type Language } from '../i18n/routes';
 import { home, homeSections } from '../content/home';
 import { ui } from '../i18n/ui';
@@ -61,6 +62,7 @@ const structuredData = {
       <Screenshot lang={lang} name="tree" alt={text.shotAlt} eager />
     </figure>
   </div>
+  <NewsTeaser lang={lang} />
 
   {homeSections.map((key) => (
     <>
