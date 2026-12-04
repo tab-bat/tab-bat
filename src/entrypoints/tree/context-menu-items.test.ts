@@ -308,9 +308,19 @@ describe('menuFor', () => {
       expect(entry('s', text.openUnloaded, 'load', ['s', 'b']).many).toEqual([
         [['s', 'b'], { unloaded: true }],
       ]);
-      expect(entry('s', text.openUnloaded, 'unloaded', ['s', 'b']).item).toBeUndefined();
       expect(entry('s', text.openLoaded, 'unloaded', ['s', 'b']).many).toEqual([
         [['s', 'b'], { unloaded: false }],
+      ]);
+      // Saved windows only: "Open" already opens them unloaded.
+      expect(entry('s', text.openUnloaded, 'unloaded', ['s', 'st']).item).toBeUndefined();
+    });
+
+    it('saved tabs of open windows in a selection can open unloaded whatever the setting', () => {
+      expect(entry('b', text.openUnloaded, 'unloaded', ['s', 'b']).many).toEqual([
+        [['s', 'b'], { unloaded: true }],
+      ]);
+      expect(entry('b', text.openUnloaded, 'load', ['b', 'gt']).many).toEqual([
+        [['b', 'gt'], { unloaded: true }],
       ]);
     });
   });

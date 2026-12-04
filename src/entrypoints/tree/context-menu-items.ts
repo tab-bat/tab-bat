@@ -284,6 +284,19 @@ function selectionGroups(
       { label: text.open, key: k.enter, run: () => client.openMany(ids) },
       otherLoadItem(client, (unloaded) => client.openMany(ids, { unloaded })),
     );
+    // The setting is for windows: saved tabs of open windows open loaded by "Open".
+    const savedTabInOpenWindow = each.some(
+      (n) =>
+        n.type === 'tab' &&
+        !client.isOpen(n) &&
+        windowOf(client.nodes, n.id)?.chromeWindowId != null,
+    );
+    if (client.openLoad === 'unloaded' && savedTabInOpenWindow) {
+      show.push({
+        label: text.openUnloaded,
+        run: () => client.openMany(ids, { unloaded: true }),
+      });
+    }
   }
   const privately = each.filter((n) => n.type === 'window' || n.type === 'tab');
   if (privately.length > 0)
