@@ -54,13 +54,35 @@ describe('OneTab text', () => {
     });
   });
 
-  it('is recognised only when every line is an address, with a title for the paste', () => {
+  it('one odd line among many does not refuse the list: it is skipped and counted', () => {
+    const text = [
+      'My tabs',
+      'https://a.example/ | A',
+      'https://b.example/some page | Space in the address',
+      'https://c.example/ | C',
+      'https://d.example/ | D',
+    ].join('\n');
+    expect(isOneTabText(text)).toBe(true);
+    expect(isOneTabText(text, { titles: true })).toBe(true);
+    const { groups, skipped } = parseOneTab(text);
+    expect(groups.flat().map((link) => link.title)).toEqual(['A', 'C', 'D']);
+    expect(skipped).toBe(2);
+    const file = readImportFile(text);
+    expect(file.source).toBe('onetab');
+    expect(file.skipped).toBe(2);
+  });
+
+  it('is recognised when most lines are addresses, with a title for the paste', () => {
     expect(isOneTabText(EXPORT)).toBe(true);
     expect(isOneTabText(EXPORT, { titles: true })).toBe(true);
     expect(isOneTabText('https://a.example/\nhttps://b.example/')).toBe(true);
     expect(isOneTabText('https://a.example/\nhttps://b.example/', { titles: true })).toBe(false);
     expect(isOneTabText('- [A](https://a.example/)')).toBe(false);
+    // Half the lines or fewer: other text that happens to hold an address.
     expect(isOneTabText('https://a.example/ | A\nSome words')).toBe(false);
+    expect(isOneTabText('Dear all,\nsee https://a.example/ | A\nhttps://b.example/\nBye')).toBe(
+      false,
+    );
     expect(isOneTabText('Note: something | else')).toBe(false);
     expect(isOneTabText('')).toBe(false);
     expect(isOneTabText('\n\n')).toBe(false);
@@ -95,7 +117,8 @@ describe('OneTab text', () => {
   });
 
   it('pastes as windows; a plain list of addresses still pastes as before', () => {
-    const items = oneTabItems(EXPORT);
+    const { items, skipped } = oneTabItems(EXPORT);
+    expect(skipped).toBe(1);
     expect(items.map((item) => item.kind)).toEqual(['window', 'window', 'window']);
     expect(items[0]!.children.map((tab) => [tab.url, tab.text])).toEqual([
       ['https://a.example/', 'A page'],

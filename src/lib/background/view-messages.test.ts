@@ -105,6 +105,19 @@ describe('a paste from a view', () => {
     expect(texts).not.toContain('left out');
     expect(texts).toHaveLength(1 + 1001);
   });
+
+  it('says how many lines of a list were left out, with what was pasted', async () => {
+    const t = await testBackground();
+    const tab = { kind: 'tab' as const, url: 'https://a.example/', text: 'A', children: [] };
+    await t.fromView({ type: 'paste', items: [{ kind: 'window', children: [tab] }], skipped: 2 });
+    await t.fromView({ type: 'paste', items: [tab] });
+    const notices = t.views.flatMap((m) => (m.type === 'notice' ? [m.message] : []));
+    expect(notices).toEqual([
+      '2 entries pasted. 2 lines without an address or with a special address are skipped.',
+      // Without lines left out, as before (the lone tab gets a window of its own).
+      '2 entries pasted.',
+    ]);
+  });
 });
 
 describe('importing with "replace"', () => {

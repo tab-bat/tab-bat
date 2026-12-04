@@ -94,6 +94,12 @@ describe('TreeClient', () => {
       type: 'paste',
       items: [{ kind: 'tab' }, { kind: 'tab' }],
     });
+    expect(background.sent[0]).not.toHaveProperty('skipped');
+    // Lines left out of OneTab's list go along, for the background to say so.
+    background.sent.length = 0;
+    const odd = ['My tabs', 'https://x.example/ | X', 'https://y.example/ | Y'].join('\n');
+    expect(client.paste(odd)).toBe(true);
+    expect(background.sent[0]).toMatchObject({ type: 'paste', skipped: 1 });
   });
 
   it('takes the tree from the snapshot and patches', () => {

@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- Import from OneTab and Session Buddy: OneTab's list ("Import / Export URLs" there, one `address | title` per line) can be pasted into the tree or picked as a text file in ⋯ → "Import (Tab-Bat or Tabs Outliner) …"; each group becomes a saved window with the titles of its tabs. A file with a plain list of addresses comes in the same way, a window per block of lines. The import also reads Session Buddy's JSON export: collections become sections, their windows saved windows with their names, tab groups gray groups; tabs from private windows stay out. Addresses that run code are skipped, as in the bookmark import.
+- Import from OneTab and Session Buddy: OneTab's list ("Import / Export URLs" there, one `address | title` per line) can be pasted into the tree or picked as a text file in ⋯ → "Import (Tab-Bat or Tabs Outliner) …"; each group becomes a saved window with the titles of its tabs. Lines that are no address are skipped and counted, also in the notice of a paste. A file with a plain list of addresses comes in the same way, a window per block of lines. The import also reads Session Buddy's JSON export: collections become sections, their windows saved windows with their names, tab groups gray groups (windows of collections without a title first, outside any section); tabs from private windows stay out. Addresses that run code are skipped, as in the bookmark import.
 
 ## 1.1.0 – 2026-12-04
 

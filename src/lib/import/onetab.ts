@@ -6,8 +6,9 @@
  * A plain list of addresses (without ` | title`) reads the same way, as a file: each block of
  * lines a window. Pasted, such a list stays with the usual paste, which reads it as tabs.
  *
- * Addresses that run code or show made-up content (`javascript:`, `data:`, see
- * `bookmarkableUrl`) stay out, as in the bookmark import.
+ * Lines that are no address (a heading, an address with a space in it) and addresses that run
+ * code or show made-up content (`javascript:`, `data:`, see `bookmarkableUrl`) stay out and
+ * are counted, as in the bookmark import: one odd line does not make the whole list useless.
  */
 import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
 import { MAX_BACKUP_NODES, MAX_TEXT_LENGTH } from '../limits';
@@ -21,8 +22,10 @@ export interface OneTabLink {
   title: string;
 }
 
-/** An address (anything up to the first space, with a scheme), then ` | title` or nothing. */
-/** Read on a trimmed line; the parts do not overlap, so a long line is read in one pass. */
+/**
+ * An address (anything up to the first space, with a scheme), then ` | title` or nothing.
+ * Read on a trimmed line; the parts do not overlap, so a long line is read in one pass.
+ */
 const LINE = /^([a-z][a-z0-9+.-]*:\S*)(?:\s+\|(.*))?$/i;
 
 /** One line as a link, or undefined if it is not an address with an optional title. */
@@ -36,22 +39,27 @@ function readLine(line: string): (OneTabLink & { titled: boolean }) | undefined 
 const linesOf = (text: string) => text.split(/\r\n?|\n/);
 
 /**
- * Whether a text is OneTab's export: every line that is not empty is an address, optionally
- * with ` | title`, and at least one is a page. `titles`: at least one line must have a title,
- * so that a plain list of addresses is not taken for one (for the paste).
+ * Whether a text is OneTab's export: most lines that are not empty (more than half) are an
+ * address, optionally with ` | title`, and at least one is a page; the others are skipped
+ * when it is read. `titles`: at least one line must have a title, so that a plain list of
+ * addresses is not taken for one (for the paste).
  */
 export function isOneTabText(text: string, { titles = false } = {}): boolean {
   if (/^\s*[[{<]/.test(text)) return false;
+  let lines = 0;
+  let readable = 0;
   let pages = 0;
   let titled = false;
   for (const line of linesOf(text)) {
     if (!line.trim()) continue;
+    lines++;
     const link = readLine(line);
-    if (!link) return false;
+    if (!link) continue;
+    readable++;
     if (bookmarkableUrl(link.url)) pages++;
     if (link.titled) titled = true;
   }
-  return pages > 0 && (titled || !titles);
+  return pages > 0 && readable * 2 > lines && (titled || !titles);
 }
 
 export interface OneTabParse {
@@ -137,9 +145,10 @@ export function convertOneTab(text: string, now = Date.now()): OneTabImport {
   };
 }
 
-/** OneTab's export as items to paste: a saved window per group. */
-export function oneTabItems(text: string): PastedItem[] {
-  return parseOneTab(text).groups.map((group) => ({
+/** OneTab's export as items to paste, a saved window per group, and the lines left out. */
+export function oneTabItems(text: string): { items: PastedItem[]; skipped: number } {
+  const { groups, skipped } = parseOneTab(text);
+  const items = groups.map((group): PastedItem => ({
     kind: 'window',
     children: group.map((link) => ({
       kind: 'tab',
@@ -148,4 +157,5 @@ export function oneTabItems(text: string): PastedItem[] {
       children: [],
     })),
   }));
+  return { items, skipped };
 }

@@ -1473,9 +1473,13 @@ export class TreeClient {
       return true;
     }
     // OneTab's export keeps its titles and groups; anything else is read as Markdown.
-    const items = isOneTabText(text, { titles: true }) ? oneTabItems(text) : parseMarkdown(text);
+    const { items, skipped } = isOneTabText(text, { titles: true })
+      ? oneTabItems(text)
+      : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
-    this.leaveOrNot(left, 'paste', () => this.send({ type: 'paste', items, rowId }));
+    this.leaveOrNot(left, 'paste', () =>
+      this.send({ type: 'paste', items, rowId, ...(skipped > 0 ? { skipped } : {}) }),
+    );
     return true;
   }
 
