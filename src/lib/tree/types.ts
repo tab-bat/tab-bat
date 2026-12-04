@@ -121,6 +121,13 @@ export interface WindowNode extends BaseNode {
    * browser shutting down is only clear a moment later, see `TreeSync.windowRemoved`.
    */
   closingSince?: number;
+  /**
+   * Set when the window was opened from the archive: a print of what it held then (its list
+   * and entries, see `ghost.ts`). While it still holds just that and nothing the user chose
+   * to keep, it is a "ghost": closing it sends it back to the archive whole. Of this device
+   * only, like being open.
+   */
+  fromArchive?: string;
 }
 
 /**
@@ -245,6 +252,7 @@ export const DEVICE_FIELDS = [
   'chromeTabId',
   'chromeGroupId',
   'closingSince',
+  'fromArchive',
   'splitViewId',
   'audible',
   'muted',

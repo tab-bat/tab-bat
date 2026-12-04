@@ -1,4 +1,5 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
+import { ghostClosing, ghostPrint, isGhost } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
 import { fitToOrder } from './fit-order';
@@ -520,6 +521,7 @@ export class TreeSync {
     this.reconciling = true;
     try {
       this.reconcileInner(windows, newSession, waking);
+      this.settleGhosts();
     } finally {
       this.reconciling = false;
     }
@@ -580,6 +582,7 @@ export class TreeSync {
     for (const [windowId, nodeId] of [...this.windowNodes]) {
       if (!windows.some((w) => w.id === windowId)) this.unlinkWindow(nodeId);
     }
+    this.settleGhosts();
   }
 
   /**
@@ -842,7 +845,13 @@ export class TreeSync {
       closeTabId = emptyNode.chromeTabId ?? undefined;
       this.removeNode(emptyNode.id);
     }
+    // Opened from the archive, it is a ghost of what it held there (see `ghost.ts`).
+    const print =
+      saved.archivedAt !== undefined
+        ? ghostPrint((id) => this.tree.get(id), windowNodeId)
+        : undefined;
     this.takeOverWindow(openId, windowNodeId);
+    if (print !== undefined) this.tree.update<WindowNode>(windowNodeId, { fromArchive: print });
     return { windowId: chromeWindowId, emptyTabId: closeTabId };
   }
 
@@ -1551,6 +1560,12 @@ export class TreeSync {
       this.unlinkTab(nodeId);
       return;
     }
+    // A tab of a ghost stays as the saved entry it was in the archive.
+    const windowNodeId = this.windowOf(nodeId);
+    if (windowNodeId !== undefined && this.isGhost(windowNodeId)) {
+      this.unlinkTab(nodeId);
+      return;
+    }
     // Nested tabs are still open in the browser: they take the closed tab's place.
     this.liftChildren(nodeId);
     this.removeNode(nodeId);
@@ -1634,8 +1649,9 @@ export class TreeSync {
       this.removeNode(nodeId);
       return;
     }
-    const node = this.tree.require(nodeId) as WindowNode;
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
+    if (this.closeGhost(nodeId)) return;
+    const node = this.tree.require(nodeId) as WindowNode;
     const descendants = this.tree.descendantsOf(nodeId);
     // A favourite group keeps its window whole, as the target it was marked to be.
     if (isKeptWindow(node) || descendants.some(isFavoriteGroup)) {
@@ -1772,6 +1788,10 @@ export class TreeSync {
     const result = this.moveWithin(nodeId, targetId, position, { alone, keepOpen });
     // On the top level, an entry belongs to the list it landed in.
     const node = this.tree.get(nodeId);
+    // A window the user moved is one to keep: no longer a ghost (see `ghost.ts`).
+    if (result && node?.type === 'window' && node.fromArchive !== undefined) {
+      this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
+    }
     if (result && node && listId !== undefined) {
       if (node.parentId === ROOT_ID && node.listId !== listId) this.tree.update(nodeId, { listId });
       if (node.parentId !== ROOT_ID && node.listId !== undefined) {
@@ -2134,17 +2154,85 @@ export class TreeSync {
   saveWindow(nodeId: NodeId): void {
     const windowId = (this.tree.get(nodeId) as WindowNode | undefined)?.chromeWindowId;
     if (windowId !== null && windowId !== undefined) this.closingByUs.add(windowId);
-    this.unlinkWindow(nodeId);
+    // Closed by Tab-Bat, a ghost goes back to the archive as when the browser closes it.
+    if (!this.closeGhost(nodeId)) this.unlinkWindow(nodeId);
   }
 
-  /** Connects a saved window node to a browser window that was opened for it. */
-  linkWindow(nodeId: NodeId, windowId: number): void {
+  /**
+   * Connects a saved window node to a browser window that was opened for it. With `fromArchive`
+   * (the user opens it), an archived window remembers what it held: a ghost (see `ghost.ts`).
+   */
+  linkWindow(
+    nodeId: NodeId,
+    windowId: number,
+    { fromArchive = false }: { fromArchive?: boolean } = {},
+  ): void {
+    const node = this.tree.get(nodeId);
+    const print =
+      fromArchive && node?.type === 'window' && node.archivedAt !== undefined
+        ? ghostPrint((id) => this.tree.get(id), nodeId)
+        : undefined;
     this.tree.update<WindowNode>(nodeId, {
       chromeWindowId: windowId,
       closingSince: undefined,
       archivedAt: undefined,
+      ...(print !== undefined ? { fromArchive: print } : {}),
     });
     this.windowNodes.set(windowId, nodeId);
+  }
+
+  /** Whether a window is a ghost now (see `ghost.ts`). */
+  isGhost(nodeId: NodeId): boolean {
+    return isGhost((id) => this.tree.get(id), nodeId);
+  }
+
+  /** "Keep": windows stop being ghosts and stay as normal ones. Returns how many changed. */
+  keepFromArchive(nodeIds: readonly NodeId[]): number {
+    let changed = 0;
+    for (const id of nodeIds) {
+      const node = this.tree.get(id);
+      if (node?.type !== 'window' || node.fromArchive === undefined) continue;
+      this.tree.update<WindowNode>(id, { fromArchive: undefined });
+      changed++;
+    }
+    return changed;
+  }
+
+  /**
+   * A ghost that is no longer open goes back to the archive whole, at its top, with its tabs
+   * as saved entries (see `ghostClosing`). Any other window with a print that is no longer
+   * open forgets it. Returns whether the window was a ghost and has been dealt with.
+   */
+  private closeGhost(nodeId: NodeId): boolean {
+    const node = this.tree.get(nodeId);
+    if (node?.type !== 'window' || node.fromArchive === undefined) return false;
+    const listId = node.listId ?? MAIN_LIST;
+    const outcome = ghostClosing((id) => this.tree.get(id), nodeId, this.sizeOf(listId));
+    if (outcome === undefined) {
+      this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
+      return false;
+    }
+    this.unlinkWindow(nodeId);
+    this.tree.update<WindowNode>(nodeId, {
+      fromArchive: undefined,
+      ...(outcome === 'archive' ? { archivedAt: this.now() } : {}),
+    });
+    if (outcome === 'archive') this.pruneArchive([listId]);
+    return true;
+  }
+
+  /** Ghosts that are no longer open (and not closing): see `closeGhost`. */
+  private settleGhosts(): void {
+    for (const node of this.tree.childrenOf(ROOT_ID)) {
+      if (
+        node.type === 'window' &&
+        node.fromArchive !== undefined &&
+        node.chromeWindowId === null &&
+        node.closingSince === undefined
+      ) {
+        this.closeGhost(node.id);
+      }
+    }
   }
 
   /** Connects a saved tab node to a browser tab that was opened for it. */

@@ -248,7 +248,7 @@ export function createOpeningActions(
     if (created?.id === undefined) {
       return notify(incognito ? t.background.privateNotAllowed : t.background.windowNotOpened);
     }
-    state.sync.linkWindow(plan.windowNodeId, created.id);
+    state.sync.linkWindow(plan.windowNodeId, created.id, { fromArchive: true });
     // Not remembered with its browser window (logged): the record from before still names the
     // saved window, and a start after a stop finds its browser window among the new ones.
     await rememberOpening({ ...opening, windowId: created.id, emptyTabId: created.tabs?.[0]?.id });
