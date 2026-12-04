@@ -103,9 +103,11 @@ export interface WindowNode extends BaseNode {
   nextOnClose?: 'order' | 'random';
   /**
    * "Open at start": Tab-Bat opens the window when the browser starts, unless the browser
-   * brought it back itself. Of this device: kept in its backups, but not sent to other
-   * devices, which start with windows of their own. Such a window is kept when it is
-   * closed, like a named one, so that it is still there to open.
+   * brought it back itself. Of this device only (`DEVICE_FIELDS`): not sent to other
+   * devices, which start with windows of their own, and not taken over by an import or a
+   * restore, which would open the windows of another device or of an older day at every
+   * start; a copy leaves it out too. Such a window is kept when it is closed, like a named
+   * one, so that it is still there to open.
    */
   openAtStart?: boolean;
   createdAt: number;
@@ -222,7 +224,7 @@ export interface SeparatorNode extends BaseNode {
   favoriteAt?: number;
   /**
    * "Open at start" on a section: Tab-Bat opens its saved windows when the browser starts.
-   * Of this device, like the mark on a window.
+   * Of this device only, like the mark on a window (`DEVICE_FIELDS`).
    */
   openAtStart?: boolean;
 }
@@ -260,6 +262,7 @@ export const DEVICE_FIELDS = [
   'splitViewId',
   'audible',
   'muted',
+  'openAtStart',
 ] as const;
 
 export type DeviceField = (typeof DEVICE_FIELDS)[number];

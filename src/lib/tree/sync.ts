@@ -2510,6 +2510,8 @@ export class TreeSync {
         'favoriteAt',
         'archivedAt',
         'lastFocusedAt',
+        // A copy would open a second time at the browser start.
+        'openAtStart',
       ] as const) {
         delete fields[key];
       }

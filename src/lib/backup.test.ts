@@ -274,7 +274,6 @@ describe('every field comes through export and import', () => {
         lastFocusedAt: 7,
         locked: true,
         nextOnClose: 'random',
-        openAtStart: true,
         bounds,
         maximizedBounds: bounds,
         state: 'maximized',
@@ -322,7 +321,6 @@ describe('every field comes through export and import', () => {
         text: 'Section',
         color: 'red',
         favoriteAt: 11,
-        openAtStart: true,
       },
       ROOT_ID,
     );
@@ -399,6 +397,16 @@ describe('every field comes through export and import', () => {
     const tab = [...target.all()].find((n) => n.type === 'tab' && n.title === 'T') as TabNode;
     expect(tab.audible).toBeUndefined();
     expect(tab.muted).toBeUndefined();
+  });
+
+  it('the mark "Open at start" stays on this device: an import would open the windows twice', () => {
+    const source = fullTree();
+    source.update('w', { openAtStart: true });
+    source.update('s', { openAtStart: true });
+    const target = Tree.empty();
+    importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
+    const marked = [...target.all()].filter((n) => 'openAtStart' in n);
+    expect(marked).toEqual([]);
   });
 
   it('archived windows stay archived', () => {

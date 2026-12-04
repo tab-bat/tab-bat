@@ -1597,7 +1597,8 @@ describe('copy', () => {
     const sync = newSync();
     sync.reconcile([win(1, [10, 11]), win(2, [20])]);
     const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
-    sync.tree.update<WindowNode>(w1!, { favoriteAt: 5 });
+    // Neither a favorite nor opened at the browser start a second time.
+    sync.tree.update<WindowNode>(w1!, { favoriteAt: 5, openAtStart: true });
     const copyId = sync.copy(w1!, w2!, 'after');
     expect(copyId).toBeDefined();
     expect(shape(sync)).toEqual([
@@ -1607,6 +1608,7 @@ describe('copy', () => {
     ]);
     const copy = sync.tree.require(copyId!) as WindowNode;
     expect(copy.favoriteAt).toBeUndefined();
+    expect(copy.openAtStart).toBeUndefined();
     const titles = sync.tree.childrenOf(copyId!).map((t) => (t as TabNode).title);
     expect(titles).toEqual(['Tab 10', 'Tab 11']);
   });

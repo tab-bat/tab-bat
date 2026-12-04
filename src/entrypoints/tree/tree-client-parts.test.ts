@@ -224,7 +224,7 @@ describe('the browser start', () => {
 
   it('says that the start window was closed, with the way to the setting', () => {
     const { client, receive } = connectedView();
-    const query = vi.spyOn(browser.tabs, 'query').mockResolvedValue([]);
+    const query = vi.spyOn(browser.tabs, 'query').mockImplementation(async () => []);
     receive({ type: 'start-window-closed' });
     expect(client.notice).toBe(t.tree.startWindowClosed);
     expect(client.noticeAction?.label).toBe(t.tree.startWindowClosedSetting);
