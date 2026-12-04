@@ -176,6 +176,12 @@ export default defineMessages({
     importTitle: 'Import',
     importFromTabsOutliner: 'Import from Tabs Outliner',
     importFromBookmarks: 'Import bookmarks',
+    importFromOneTab: 'Import from OneTab',
+    importFromSessionBuddy: 'Import from Session Buddy',
+    importSkippedLines: (count: number) =>
+      `${plural(count, 'line without an address or with a special address is', 'lines without an address or with a special address are')} skipped.`,
+    importSkippedSessionBuddy: (count: number) =>
+      `${plural(count, 'tab from a private window or with a special address is', 'tabs from private windows or with special addresses are')} skipped.`,
     importSkippedBookmarks: (count: number) =>
       `${plural(count, 'bookmarklet or special address is', 'bookmarklets or special addresses are')} skipped.`,
     importExplain: (fileName: string, windows: number) =>
@@ -403,6 +409,12 @@ export default defineMessages({
     importTitle: 'Importieren',
     importFromTabsOutliner: 'Aus Tabs Outliner importieren',
     importFromBookmarks: 'Lesezeichen importieren',
+    importFromOneTab: 'Aus OneTab importieren',
+    importFromSessionBuddy: 'Aus Session Buddy importieren',
+    importSkippedLines: (count: number) =>
+      `${count} ${count === 1 ? 'Zeile ohne Adresse oder mit besonderer Adresse wird' : 'Zeilen ohne Adresse oder mit besonderer Adresse werden'} übersprungen.`,
+    importSkippedSessionBuddy: (count: number) =>
+      `${count} ${count === 1 ? 'Tab aus einem privaten Fenster oder mit besonderer Adresse wird' : 'Tabs aus privaten Fenstern oder mit besonderen Adressen werden'} übersprungen.`,
     importSkippedBookmarks: (count: number) =>
       `${count} ${count === 1 ? 'Bookmarklet oder besondere Adresse wird' : 'Bookmarklets oder besondere Adressen werden'} übersprungen.`,
     importExplain: (fileName: string, windows: number) =>

@@ -184,20 +184,26 @@
 <dialog aria-labelledby="importdialog-title" bind:this={dialog} onclose={() => (file = undefined)}>
   {#if file}
     <h2 id="importdialog-title">
-      {file.source === 'tabs-outliner'
-        ? t.dialogs.importFromTabsOutliner
-        : file.source === 'bookmarks'
-          ? t.dialogs.importFromBookmarks
-          : t.dialogs.importTitle}
+      {{
+        'tabs-outliner': t.dialogs.importFromTabsOutliner,
+        bookmarks: t.dialogs.importFromBookmarks,
+        onetab: t.dialogs.importFromOneTab,
+        'session-buddy': t.dialogs.importFromSessionBuddy,
+        'tab-bat': t.dialogs.importTitle,
+      }[file.source]}
     </h2>
     <p class="explain">
       {onlySealed
         ? t.dialogs.importOnlySealed(fileName)
         : t.dialogs.importExplain(fileName, windows.length)}
       {#if file.skipped > 0}
-        {file.source === 'bookmarks'
-          ? t.dialogs.importSkippedBookmarks(file.skipped)
-          : t.dialogs.importSkipped(file.skipped)}
+        {{
+          bookmarks: t.dialogs.importSkippedBookmarks,
+          onetab: t.dialogs.importSkippedLines,
+          'session-buddy': t.dialogs.importSkippedSessionBuddy,
+          'tabs-outliner': t.dialogs.importSkipped,
+          'tab-bat': t.dialogs.importSkipped,
+        }[file.source](file.skipped)}
       {/if}
     </p>
 

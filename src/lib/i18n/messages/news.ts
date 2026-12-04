@@ -23,6 +23,11 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.2': news({
+        title: 'Coming from OneTab or Session Buddy',
+        text: 'Paste OneTab’s list into the tree, or import it as a text file: each group becomes a saved window. The import reads Session Buddy’s JSON export too.',
+        help: 'safety',
+      }),
       '1.1': news(
         {
           title: 'Add a link to a window or tab group',
@@ -118,6 +123,11 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.2': news({
+        title: 'Umzug von OneTab oder Session Buddy',
+        text: 'Füge die Liste aus OneTab in den Baum ein oder importiere sie als Textdatei: Jede Gruppe wird ein gespeichertes Fenster. Der Import liest auch den JSON-Export von Session Buddy.',
+        help: 'safety',
+      }),
       '1.1': news(
         {
           title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',
