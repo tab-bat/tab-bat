@@ -60,6 +60,41 @@ const labels = (client: MenuClient, nodeId: NodeId, choosing?: Choosing) =>
 
 const text = t.contextMenu;
 
+describe('the mark "Open at start" in the menu', () => {
+  const withSetting = { ...options(), openAtStart: true };
+  const items = (client: MenuClient, nodeId: NodeId, o: MenuOptions = withSetting) =>
+    menuFor(client, { nodeId }, o).flat();
+
+  it('is offered for windows and sections only while its setting is on', () => {
+    const tree = new TestTree();
+    tree.window('w');
+    tree.tab('a', 'w');
+    tree.separator('s');
+    tree.window('l', { locked: true });
+    const client = stubClient(tree.nodes);
+    expect(items(client, 'w').map((i) => i.label)).toContain(text.openAtStart);
+    expect(items(client, 's').map((i) => i.label)).toContain(text.openAtStart);
+    expect(items(client, 'a').map((i) => i.label)).not.toContain(text.openAtStart);
+    expect(items(client, 'l').map((i) => i.label)).not.toContain(text.openAtStart);
+    expect(labels(client, 'w')).not.toContain(text.openAtStart);
+  });
+
+  it('takes the mark off when all carry it, and acts on the selection', () => {
+    const tree = new TestTree();
+    tree.window('w', { openAtStart: true });
+    tree.window('v');
+    const sent: unknown[] = [];
+    const client = stubClient(tree.nodes, ['w', 'v']);
+    (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+    const single = stubClient(tree.nodes);
+    expect(items(single, 'w').map((i) => i.label)).toContain(text.notOpenAtStart);
+    items(client, 'w')
+      .find((i) => i.label === text.openAtStart)!
+      .run();
+    expect(sent).toEqual([{ type: 'set-open-at-start', nodeIds: ['w', 'v'], on: true }]);
+  });
+});
+
 describe('menuFor', () => {
   it('a locked window offers no "open all tabs", only bringing it to the front', () => {
     const tree = new TestTree();

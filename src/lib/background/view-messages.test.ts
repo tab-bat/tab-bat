@@ -44,6 +44,30 @@ const ids = (t: Background) => [...t.state.sync.tree.all()].map((node) => node.i
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('the mark "Open at start"', () => {
+  it('goes on windows and sections that can carry it, is one undo step, and comes off', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const mark = (id: string) => {
+      const node = t.state.sync.tree.get(id);
+      return node?.type === 'window' || node?.type === 'separator' ? node.openAtStart : 'none';
+    };
+    await t.fromView({ type: 'set-open-at-start', nodeIds: ['w1', 'a', 'gone'], on: true });
+    expect([mark('w1'), mark('a')]).toEqual([true, 'none']);
+    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.openAtStart);
+    await t.fromView({ type: 'undo' });
+    expect(mark('w1')).toBeUndefined();
+    await t.fromView({ type: 'redo' });
+    expect(mark('w1')).toBe(true);
+    await t.fromView({ type: 'set-open-at-start', nodeIds: ['w1'], on: false });
+    expect(mark('w1')).toBeUndefined();
+    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.notOpenAtStart);
+    // Nothing that can carry it: no step.
+    await t.fromView({ type: 'set-open-at-start', nodeIds: ['a'], on: true });
+    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.notOpenAtStart);
+  });
+});
+
 describe('a batch from a view', () => {
   // Deleting a selection where one entry is gone by now (deleted on another device, or in
   // a second view): the rest is deleted, and the whole can still be undone.
