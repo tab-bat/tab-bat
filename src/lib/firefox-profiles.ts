@@ -1,0 +1,65 @@
+/**
+ * Which Firefox profiles `npm run install:firefox` installs into: those of the Developer
+ * Edition (scripts/install-firefox.mjs reads the files, this decides).
+ *
+ * Without Firefox's profile manager, profiles.ini names the Developer Edition's profile by
+ * its folder (`…dev-edition-default`). With it, profiles.ini keeps one entry per profile
+ * group, named `dev-edition-default`, whose `Path` is the profile used last and whose
+ * `StoreID` names the group's database (`Profile Groups/<StoreID>.sqlite`), which lists every
+ * profile of the group. Then every profile there gets Tab-Bat, not only the one used last.
+ */
+
+export interface ProfilesIniEntry {
+  name?: string;
+  path?: string;
+  storeId?: string;
+}
+
+/** The [ProfileN] sections of a profiles.ini. */
+export function profileEntries(ini: string): ProfilesIniEntry[] {
+  const entries: ProfilesIniEntry[] = [];
+  let current: ProfilesIniEntry | undefined;
+  for (const raw of ini.split(/\r?\n/)) {
+    const line = raw.trim();
+    const section = /^\[(.+)\]$/.exec(line);
+    if (section) {
+      current = /^Profile\d+$/.test(section[1]) ? {} : undefined;
+      if (current) entries.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const pair = /^([^=]+)=(.*)$/.exec(line);
+    if (!pair) continue;
+    const [, key, value] = pair;
+    if (key === 'Name') current.name = value;
+    else if (key === 'Path') current.path = value;
+    else if (key === 'StoreID') current.storeId = value;
+  }
+  return entries;
+}
+
+/**
+ * The profile folders (relative to the Firefox folder) of the Developer Edition.
+ * `groupPaths(storeId)` gives the paths a profile group's database lists, or undefined
+ * when it cannot be read.
+ */
+export function devEditionProfiles(
+  ini: string,
+  groupPaths: (storeId: string) => string[] | undefined,
+): string[] {
+  const found = new Set<string>();
+  for (const entry of profileEntries(ini)) {
+    const named = entry.name === 'dev-edition-default';
+    if (entry.storeId && named) {
+      for (const path of groupPaths(entry.storeId) ?? []) found.add(normalized(path));
+    }
+    if (entry.path && (named || entry.path.includes('dev-edition-default'))) {
+      found.add(normalized(entry.path));
+    }
+  }
+  return [...found];
+}
+
+function normalized(path: string): string {
+  return path.replace(/\\/g, '/');
+}

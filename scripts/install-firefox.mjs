@@ -17,25 +17,53 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { delimiter, join, relative, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { devEditionProfiles } from '../src/lib/firefox-profiles.ts';
 
 const GECKO_ID = 'tab-bat@tab-bat';
 const BUILD_FILE = 'local-build.json';
 const source = resolve('.output', 'firefox-mv3-everyday');
 const target = resolve(process.env.TAB_BAT_FIREFOX_DIR ?? join('local', 'firefox-addon'));
 
-/** The profile of the Developer Edition (or the one named in TAB_BAT_FIREFOX_PROFILE). */
-function profileDir() {
-  if (process.env.TAB_BAT_FIREFOX_PROFILE) return process.env.TAB_BAT_FIREFOX_PROFILE;
+/**
+ * The profiles of the Developer Edition: every profile of its profile group, when Firefox's
+ * profile manager is in use (src/lib/firefox-profiles.ts), or the ones named in
+ * TAB_BAT_FIREFOX_PROFILE (several separated by the path delimiter, ";" on Windows).
+ */
+function profileDirs() {
+  if (process.env.TAB_BAT_FIREFOX_PROFILE) {
+    return process.env.TAB_BAT_FIREFOX_PROFILE.split(delimiter).filter(Boolean);
+  }
   const base = process.env.APPDATA
     ? join(process.env.APPDATA, 'Mozilla', 'Firefox')
     : process.platform === 'darwin'
       ? join(homedir(), 'Library', 'Application Support', 'Firefox')
       : join(homedir(), '.mozilla', 'firefox');
   const ini = readFileSync(join(base, 'profiles.ini'), 'utf8');
-  const path = ini.match(/^Path=(.*dev-edition-default.*)$/m)?.[1]?.trim();
-  if (!path) throw new Error('No Developer Edition profile found (set TAB_BAT_FIREFOX_PROFILE).');
-  return resolve(base, path);
+  const groupPaths = (storeId) => {
+    const file = join(base, 'Profile Groups', `${storeId}.sqlite`);
+    if (!existsSync(file)) return undefined;
+    try {
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        return db
+          .prepare('SELECT path FROM Profiles')
+          .all()
+          .map((row) => String(row.path));
+      } finally {
+        db.close();
+      }
+    } catch {
+      // Locked or another layout: the profile profiles.ini names is still found.
+      return undefined;
+    }
+  };
+  const paths = devEditionProfiles(ini, groupPaths);
+  if (paths.length === 0) {
+    throw new Error('No Developer Edition profile found (set TAB_BAT_FIREFOX_PROFILE).');
+  }
+  return paths.map((path) => resolve(base, path));
 }
 
 const firstInstall = !existsSync(join(target, BUILD_FILE));
@@ -70,10 +98,14 @@ utimesSync(target, touched, touched);
 utimesSync(join(target, 'manifest.json'), touched, touched);
 console.log(`\nTab-Bat ${version} is in ${target}`);
 
-// The proxy file: the profile's extensions folder points at the build folder.
-const extensions = join(profileDir(), 'extensions');
-const proxy = join(extensions, GECKO_ID);
-if (!existsSync(proxy) || readFileSync(proxy, 'utf8').trim() !== target) {
+// The proxy file: each profile's extensions folder points at the build folder.
+const missing = profileDirs()
+  .map((profile) => join(profile, 'extensions'))
+  .filter((extensions) => {
+    const proxy = join(extensions, GECKO_ID);
+    return !existsSync(proxy) || readFileSync(proxy, 'utf8').trim() !== target;
+  });
+if (missing.length > 0) {
   // Only the Developer Edition counts; an ordinary Firefox may run alongside.
   const running = (() => {
     try {
@@ -87,17 +119,19 @@ if (!existsSync(proxy) || readFileSync(proxy, 'utf8').trim() !== target) {
   })();
   if (running && process.env.TAB_BAT_FIREFOX_FORCE !== '1') {
     console.log(`
-Once: please close Firefox Developer Edition and run the script again.
-(The proxy file goes into ${extensions}; then start Firefox and allow Tab-Bat
+Once: please close Firefox Developer Edition (all its profiles) and run the script again.
+(The proxy file goes into ${missing.join(', ')}; then start Firefox and allow Tab-Bat
 if Firefox asks.)`);
     process.exit(0);
   }
-  mkdirSync(extensions, { recursive: true });
-  // A Tab-Bat installed from a file goes; its data stays (it belongs to the id).
-  rmSync(join(extensions, `${GECKO_ID}.xpi`), { force: true });
-  writeFileSync(proxy, target);
+  for (const extensions of missing) {
+    mkdirSync(extensions, { recursive: true });
+    // A Tab-Bat installed from a file goes; its data stays (it belongs to the id).
+    rmSync(join(extensions, `${GECKO_ID}.xpi`), { force: true });
+    writeFileSync(join(extensions, GECKO_ID), target);
+    console.log(`Proxy file written: ${join(extensions, GECKO_ID)}`);
+  }
   console.log(`
-Proxy file written: ${proxy}
 Now start Firefox Developer Edition. If Firefox asks about the new extension, allow it.
 After that, \`npm run install:firefox\` is enough; Tab-Bat reloads itself within a few seconds.`);
 } else {
