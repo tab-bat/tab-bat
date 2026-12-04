@@ -79,7 +79,12 @@ async function menuOnLink(page, check) {
     last = await s.shownPageMenu();
     return last && check(last.labels) ? last : undefined;
   });
-  assert.ok(shown, `the menu as expected (last seen: ${JSON.stringify(last)})`);
+  assert.ok(
+    shown,
+    last
+      ? `the menu as expected (last seen: ${JSON.stringify(last)})`
+      : 'the menu on the link did not open (no window of Firefox shows it)',
+  );
   return shown;
 }
 

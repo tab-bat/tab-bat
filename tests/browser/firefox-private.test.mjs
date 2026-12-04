@@ -103,13 +103,20 @@ test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t
     const nodes = await s.viewNodes();
     const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === privateWindow);
     assert.equal(window?.listId, 'private');
-    const section = await waitFor(() =>
-      tree.evaluate((id) => {
-        const row = document.querySelector(`.row[data-id="${id}"]`);
-        return row ? document.body.innerText.includes('Private windows') : undefined;
-      }, window.id),
-    );
-    assert.ok(section, 'the window is shown under "Private windows"');
+    const normal = nodes.find((n) => n.type === 'window' && n.chromeWindowId === normalWindow);
+    // The list's head above a row (the tree is one flat list of heads and rows).
+    const headAbove = (id) =>
+      tree.evaluate((rowId) => {
+        const row = document.querySelector(`.row[data-id="${rowId}"]`);
+        if (!row) return undefined;
+        const heads = [...document.querySelectorAll('.list-head')].filter(
+          (head) => head.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        return heads.at(-1)?.querySelector('.list-name')?.textContent.trim() ?? null;
+      }, id);
+    assert.equal(await waitFor(() => headAbove(window.id)), 'Private windows');
+    const above = await waitFor(() => headAbove(normal.id));
+    assert.ok(above && above !== 'Private windows', `the normal window is under ${above}`);
     assert.ok(!JSON.stringify(await s.nodes()).includes(kept), 'and not stored');
   });
 

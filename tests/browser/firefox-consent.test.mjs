@@ -137,9 +137,6 @@ test(
     await t.test('taken back, both pause with the message and nothing is sent', async () => {
       assert.equal(await s.run((c) => chrome.permissions.remove(c), CONSENT), true);
       assert.equal(await consentGiven(), false);
-      const davRequests = dav.state.requests;
-      const serverRequests = line.state.requests;
-      await saved(held);
       const paused = await waitFor(
         async () => {
           await s.send({ type: 'sync-now' });
@@ -149,6 +146,23 @@ test(
         { timeout: 20000, every: 500 },
       );
       assert.ok(paused, `both paused (status: ${JSON.stringify(await status())})`);
+      // Counted from here: a round of the step before may still have been under way.
+      const davRequests = dav.state.requests;
+      const serverRequests = line.state.requests;
+      await saved(held);
+      // Rounds that end (a newer failure time) without sending: the positive sign that one ran.
+      for (let i = 0; i < 2; i++) {
+        const since = (await status()).failedAt ?? 0;
+        await s.send({ type: 'sync-now' });
+        const ended = await waitFor(async () => ((await status()).failedAt ?? 0) > since, {
+          timeout: 15000,
+          every: 200,
+        });
+        assert.ok(ended, `round ${i + 1} ended`);
+      }
+      const errors = (await status()).errors ?? {};
+      assert.equal(errors.webdav, 'no-consent', 'still paused');
+      assert.equal(errors.server, 'no-consent');
       assert.equal(dav.state.requests, davRequests, 'no request to WebDAV');
       assert.equal(line.state.requests, serverRequests, 'no request to the server');
       assert.ok(!folderText().includes(held), 'the new window is not in the folder');
@@ -198,7 +212,7 @@ test(
 // lets such a request through.
 test(
   'Firefox: access to an address with a port lets its requests through',
-  { timeout: 60000, skip, todo: 'Firefox does not apply a granted origin with a port' },
+  { timeout: 60000, skip, todo: 'a granted origin with a port is still blocked in Firefox' },
   async () => {
     const profile = firefoxProfile();
     const other = await launchFirefox({

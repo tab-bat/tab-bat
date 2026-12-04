@@ -257,7 +257,11 @@ class FirefoxSession extends Session {
         const menu = document.getElementById('tabContextMenu');
         const shown = new Promise((r) => menu.addEventListener('popupshown', r, { once: true }));
         menu.openPopup(gBrowser.tabs[i], { position: 'after_start', isContextMenu: true });
-        await Promise.race([shown, new Promise((r) => setTimeout(r, 5000))]);
+        const opened = await Promise.race([
+          shown.then(() => true),
+          new Promise((r) => setTimeout(() => r(false), 5000)),
+        ]);
+        if (!opened) throw new Error(`the tab strip menu did not open (state: ${menu.state})`);
         return [...menu.querySelectorAll('menuitem')]
           .filter((item) => item.id.startsWith('tab-bat'))
           .map((item) => item.label);
@@ -316,7 +320,11 @@ class FirefoxSession extends Session {
   async openSidebar(context) {
     await this.inChrome(context, async () => {
       const id = [...SidebarController.sidebars.keys()].find((key) => key.startsWith('tab-bat'));
+      if (!id) throw new Error('Firefox knows no sidebar of Tab-Bat');
       await SidebarController.show(id);
+      if (!SidebarController.isOpen || SidebarController.currentID !== id) {
+        throw new Error(`the sidebar did not open (showing: ${SidebarController.currentID})`);
+      }
     });
   }
 }
