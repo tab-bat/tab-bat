@@ -19,6 +19,13 @@ import { MAIN_LIST, type NodeId, type TreeNode } from './types';
 type Lookup = (id: NodeId) => TreeNode | undefined;
 
 /**
+ * `fromArchive` of a window the user chose to keep ("Keep in the list"): no longer a ghost,
+ * and when it closes it stays whole as a saved window, like a named one, also its tabs that
+ * were never opened. A print is eight hex digits, so it never reads like this.
+ */
+export const KEPT_FROM_ARCHIVE = 'kept';
+
+/**
  * A print of a window's list and entries: the same as long as no entry comes or goes (tabs
  * opening, closing as saved, loading another page or moving within it do not change it).
  * A short hash (FNV-1a, 32 bits): a collision would only let a changed window go back to the
@@ -44,7 +51,7 @@ export function ghostPrint(get: Lookup, windowId: NodeId): string | undefined {
 export function isGhost(get: Lookup, windowId: NodeId): boolean {
   const window = get(windowId);
   if (window?.type !== 'window' || window.fromArchive === undefined) return false;
-  if (window.archivedAt !== undefined) return false;
+  if (window.fromArchive === KEPT_FROM_ARCHIVE || window.archivedAt !== undefined) return false;
   if (holdsKept(get, windowId)) return false;
   return ghostPrint(get, windowId) === window.fromArchive;
 }
@@ -53,8 +60,9 @@ export function isGhost(get: Lookup, windowId: NodeId): boolean {
  * What becomes of a window that closes, if it is a ghost: back to the archive whole, its open
  * tabs kept as saved entries; or, when the archive of its list keeps no windows (it was set
  * to none meanwhile), kept whole as a saved window, since the archive would delete it and
- * closing a window brought out to look at is no reason to lose it. Undefined for any other
- * window: the usual rules of closing apply.
+ * closing a window brought out to look at is no reason to lose it. A window the user chose
+ * to keep (`KEPT_FROM_ARCHIVE`) is kept whole too. Undefined for any other window: the usual
+ * rules of closing apply.
  */
 export function ghostClosing(
   get: Lookup,
@@ -63,6 +71,7 @@ export function ghostClosing(
 ): 'archive' | 'keep' | undefined {
   const window = get(windowId);
   if (window?.type !== 'window' || window.children.length === 0) return undefined;
+  if (window.fromArchive === KEPT_FROM_ARCHIVE) return 'keep';
   if (!isGhost(get, windowId)) return undefined;
   return archiveSize === 0 ? 'keep' : 'archive';
 }

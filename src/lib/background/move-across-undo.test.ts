@@ -7,6 +7,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
+import { ghostPrint } from '../tree/ghost';
 import { listOf, type ListInfo } from '../tree/lists';
 import { listId } from '../tree/test-tree';
 import {
@@ -326,5 +327,33 @@ describe('undo out of a list made private after the step', () => {
     expect(listNow(t, 'w')).toBe(WORK);
     expect(t.commit.latest('undo')?.label).toBe('Move');
     expect(lastUndoState(t)).toMatchObject({ undoLeaves: [WORK] });
+  });
+});
+
+describe('a window opened from the archive, moved between private and normal windows', () => {
+  it('becomes a normal window: not archived on the way, nothing pruned, no mark after', async () => {
+    const lists: ListInfo[] = [
+      { id: MAIN_LIST, name: 'Main', archiveSize: 1 },
+      { id: VAULT, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
+    ];
+    const t = await testBackground({ lists });
+    const a = await openWindow(t, 1);
+    // An older window in the archive of its list, which holds one only.
+    await savedWindow(t, 'old', MAIN_LIST);
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      tree.update<WindowNode>('old', { archivedAt: 1 });
+      tree.update<WindowNode>(a, { fromArchive: ghostPrint((id) => tree.get(id), a) });
+    });
+    await t.settle();
+    expect(t.state.sync.isGhost(a)).toBe(true);
+    fakeChrome(t);
+
+    await t.fromView({ type: 'move-to-list', nodeIds: [a], listId: VAULT, reopen: true });
+
+    expect(windowNow(t, a)).toMatchObject({ listId: VAULT, archivedAt: undefined });
+    expect(windowNow(t, a).fromArchive).toBeUndefined();
+    expect(incognitoOf(t, a)).toBe(true);
+    expect(t.state.sync.tree.get('old')).toMatchObject({ archivedAt: 1 });
   });
 });

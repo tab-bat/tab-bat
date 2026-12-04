@@ -102,10 +102,62 @@ describe('the ghost window', () => {
     expect(tabsOf(sync, windowId)).toHaveLength(3);
   });
 
-  it('closed by Tab-Bat as a whole, it goes back to the archive too', () => {
+  it('“Close and keep” in Tab-Bat keeps it: a normal saved window, whole, not archived', () => {
     const { sync, windowId } = ghost();
     sync.saveWindow(windowId);
-    expect(windowNode(sync, windowId)).toMatchObject({ archivedAt: 2000, chromeWindowId: null });
+    const node = windowNode(sync, windowId);
+    expect(node).toMatchObject({ archivedAt: undefined, chromeWindowId: null });
+    expect(node.fromArchive).toBeUndefined();
+    expect(tabsOf(sync, windowId).map((t) => t.chromeTabId)).toEqual([null, null, null]);
+    // Nothing comes back into the archive later either (a start, waking).
+    sync.reconcile([]);
+    expect(windowNode(sync, windowId).archivedAt).toBeUndefined();
+  });
+
+  it('“Close and keep” on a tab of it counts as “Keep in the list”', () => {
+    const { sync, windowId } = ghost();
+    sync.saveTab(tabsOf(sync, windowId)[1]!.id);
+    expect(sync.isGhost(windowId)).toBe(false);
+    closeWindow(sync, []);
+    expect(windowNode(sync, windowId).archivedAt).toBeUndefined();
+    expect(tabsOf(sync, windowId)).toHaveLength(3);
+  });
+
+  it('“Keep in the list” keeps it whole when closed, like a named window, also after a move', () => {
+    const { sync, windowId } = ghost();
+    sync.keepFromArchive([windowId]);
+    expect(sync.isGhost(windowId)).toBe(false);
+    sync.syncWindow(win(7, [70]));
+    const other = sync.tree.childrenOf(ROOT_ID).find((n) => n.id !== windowId)!;
+    sync.move(windowId, other.id, 'after');
+
+    closeWindow(sync);
+
+    const node = windowNode(sync, windowId);
+    expect(node.archivedAt).toBeUndefined();
+    expect(node.fromArchive).toBeUndefined();
+    // Every tab stays in it, the one that was open too; nothing goes to the archive.
+    expect(tabsOf(sync, windowId).map((t) => [t.url, t.chromeTabId])).toEqual([
+      ['https://example.com/10', null],
+      ['https://example.com/11', null],
+      ['https://example.com/12', null],
+    ]);
+    expect(
+      (sync.tree.childrenOf(ROOT_ID) as WindowNode[]).filter((n) => n.archivedAt !== undefined),
+    ).toEqual([]);
+  });
+
+  it('kept, and not restored after a restart: stays whole as a saved window', () => {
+    const { sync, windowId } = ghost();
+    sync.keepFromArchive([windowId]);
+    sync.tabRemoved(50, { isWindowClosing: true });
+    sync.windowRemoved(5);
+    const { sync: next } = setup({}, sync.tree);
+    next.reconcile([win(9, [90])], { newSession: true });
+    const node = windowNode(next, windowId);
+    expect(node).toMatchObject({ archivedAt: undefined, chromeWindowId: null });
+    expect(node.fromArchive).toBeUndefined();
+    expect(tabsOf(next, windowId)).toHaveLength(3);
   });
 
   it('another tab makes it a normal window, and closing keeps the saved entries as before', () => {
@@ -341,6 +393,8 @@ describe('ghostClosing', () => {
     expect(ghostClosing(get(sync), windowId, -1)).toBe('archive');
     expect(ghostClosing(get(sync), windowId, 0)).toBe('keep');
     sync.keepFromArchive([windowId]);
+    expect(ghostClosing(get(sync), windowId, 20)).toBe('keep');
+    sync.tree.update<WindowNode>(windowId, { fromArchive: undefined });
     expect(ghostClosing(get(sync), windowId, 20)).toBeUndefined();
     expect(ghostClosing(get(sync), 'missing', 20)).toBeUndefined();
     expect(isGhost(get(sync), 'missing')).toBe(false);

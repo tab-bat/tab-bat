@@ -1,5 +1,5 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
-import { ghostClosing, ghostPrint, isGhost } from './ghost';
+import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
 import { fitToOrder } from './fit-order';
@@ -1788,8 +1788,14 @@ export class TreeSync {
     const result = this.moveWithin(nodeId, targetId, position, { alone, keepOpen });
     // On the top level, an entry belongs to the list it landed in.
     const node = this.tree.get(nodeId);
-    // A window the user moved is one to keep: no longer a ghost (see `ghost.ts`).
-    if (result && node?.type === 'window' && node.fromArchive !== undefined) {
+    // A window the user moved is one to keep: no longer a ghost (see `ghost.ts`). One the
+    // user kept stays kept.
+    if (
+      result &&
+      node?.type === 'window' &&
+      node.fromArchive !== undefined &&
+      node.fromArchive !== KEPT_FROM_ARCHIVE
+    ) {
       this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
     }
     if (result && node && listId !== undefined) {
@@ -2145,8 +2151,13 @@ export class TreeSync {
     this.tree.update(nodeId, { collapsed: collapsed || undefined });
   }
 
-  /** Turns an open tab into a saved one. The caller then closes it in the browser. */
+  /**
+   * Turns an open tab into a saved one. The caller then closes it in the browser. "Close and
+   * keep" counts as "Keep in the list" for a window opened from the archive.
+   */
   saveTab(nodeId: NodeId): void {
+    const windowId = this.windowOf(nodeId);
+    if (windowId !== undefined) this.keepFromArchive([windowId]);
     this.unlinkTab(nodeId);
   }
 
@@ -2154,8 +2165,14 @@ export class TreeSync {
   saveWindow(nodeId: NodeId): void {
     const windowId = (this.tree.get(nodeId) as WindowNode | undefined)?.chromeWindowId;
     if (windowId !== null && windowId !== undefined) this.closingByUs.add(windowId);
-    // Closed by Tab-Bat, a ghost goes back to the archive as when the browser closes it.
-    if (!this.closeGhost(nodeId)) this.unlinkWindow(nodeId);
+    // "Close and keep" keeps: a window opened from the archive stays whole as a normal saved
+    // window, not back into the archive (where it could be pruned); also when it is closed
+    // to move it between private and normal windows.
+    const node = this.tree.get(nodeId);
+    if (node?.type === 'window' && node.fromArchive !== undefined) {
+      this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
+    }
+    this.unlinkWindow(nodeId);
   }
 
   /**
@@ -2186,13 +2203,22 @@ export class TreeSync {
     return isGhost((id) => this.tree.get(id), nodeId);
   }
 
-  /** "Keep": windows stop being ghosts and stay as normal ones. Returns how many changed. */
+  /**
+   * "Keep in the list": windows opened from the archive stop being ghosts and, when they
+   * close, stay whole as saved windows, like named ones (`KEPT_FROM_ARCHIVE`). Returns how
+   * many changed.
+   */
   keepFromArchive(nodeIds: readonly NodeId[]): number {
     let changed = 0;
     for (const id of nodeIds) {
       const node = this.tree.get(id);
-      if (node?.type !== 'window' || node.fromArchive === undefined) continue;
-      this.tree.update<WindowNode>(id, { fromArchive: undefined });
+      if (
+        node?.type !== 'window' ||
+        node.fromArchive === undefined ||
+        node.fromArchive === KEPT_FROM_ARCHIVE
+      )
+        continue;
+      this.tree.update<WindowNode>(id, { fromArchive: KEPT_FROM_ARCHIVE });
       changed++;
     }
     return changed;
@@ -2200,8 +2226,9 @@ export class TreeSync {
 
   /**
    * A ghost that is no longer open goes back to the archive whole, at its top, with its tabs
-   * as saved entries (see `ghostClosing`). Any other window with a print that is no longer
-   * open forgets it. Returns whether the window was a ghost and has been dealt with.
+   * as saved entries; one the user kept stays whole as a saved window (see `ghostClosing`).
+   * Any other window with a print that is no longer open forgets it. Returns whether the
+   * window has been dealt with.
    */
   private closeGhost(nodeId: NodeId): boolean {
     const node = this.tree.get(nodeId);
