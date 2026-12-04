@@ -1,0 +1,221 @@
+/* global chrome -- code run in the extension pages */
+// Settings in Firefox. The takeover of a setup code with WebDAV, the Tab-Bat server and the page
+// text search: Tab-Bat asks for everything in one request in the click on "Take over" (both
+// addresses, all pages, `scripting`, and Firefox's consent to send browsing activity), as
+// Firefox allows a request only right in a click. The prompt is not answered here: with
+// `GRANT_WITHOUT_PROMPT` Firefox grants what a click asks for (see firefox.mjs), so the test
+// sees the request, its click and what Firefox then holds, not the prompt. And the settings
+// that differ in Firefox: where keys are set (about:addons, no address to copy), the sidebar
+// command; the container setting is in firefox-containers.test.mjs, the "no consent" message
+// with its way back in about:addons in firefox-consent.test.mjs.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { davFolder, pageServer, removeTempDirs, tabBatServer, waitFor } from './lib.mjs';
+import {
+  GRANT_WITHOUT_PROMPT,
+  firefoxExtensionCopy,
+  firefoxProfile,
+  firefoxSkip,
+  launchFirefox,
+  requireFirefox,
+} from './firefox.mjs';
+
+let pages;
+let dav;
+let server;
+let s;
+const skip = firefoxSkip();
+const PASSWORD = 'setup-test-pass';
+
+before(async () => {
+  if (skip) return;
+  requireFirefox();
+  pages = await pageServer();
+  dav = await davFolder();
+  server = await tabBatServer();
+});
+after(async () => {
+  await s?.close();
+  await server?.stop();
+  await dav?.close();
+  await pages?.close();
+  removeTempDirs();
+});
+
+async function firefox() {
+  const session = await launchFirefox({
+    profile: firefoxProfile(),
+    extension: firefoxExtensionCopy(),
+    prefs: GRANT_WITHOUT_PROMPT,
+  });
+  await session.setStorage({ language: 'en' });
+  return session;
+}
+
+/** A visible, enabled element with this text, clicked with the mouse (a user's gesture). */
+async function click(page, text, selector = 'button, label') {
+  const found = await waitFor(async () => {
+    const handle = await page.evaluateHandle(
+      (sel, wanted) =>
+        [...document.querySelectorAll(sel)].find(
+          (e) => e.textContent.trim() === wanted && !e.disabled && e.offsetParent !== null,
+        ) ?? null,
+      selector,
+      text,
+    );
+    const element = handle.asElement();
+    if (!element) await handle.dispose();
+    return element ?? undefined;
+  });
+  assert.ok(found, `"${text}" to click`);
+  await found.click();
+  await found.dispose();
+}
+
+/** Puts text into a field as typing does (the page listens to `input`). */
+async function fill(page, selector, value, index = 0) {
+  await page.waitForSelector(selector);
+  await page.evaluate(
+    (sel, text, i) => {
+      const field = document.querySelectorAll(sel)[i];
+      field.value = text;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    selector,
+    value,
+    index,
+  );
+}
+
+const pageText = (page) => page.evaluate(() => document.body.innerText);
+
+test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
+  await t.test('a setup code is taken over with one request in the click', async () => {
+    // A: WebDAV, the server and the page text search; its code with the access.
+    const a = await firefox();
+    let code;
+    try {
+      await a.setStorage({
+        sync: {
+          webdav: true,
+          target: 'webdav',
+          connected: ['webdav'],
+          url: dav.url,
+          user: 'test',
+          password: 'dav-test-password',
+          folder: 'Tab-Bat',
+          machineName: 'Firefox A',
+          encryption: 'none',
+        },
+        rooms: { server: { url: server.url, token: server.token, enabled: true } },
+        searchPageText: true,
+      });
+      const out = await a.extensionPage('options.html#transfer-out');
+      await out.evaluate(() => {
+        navigator.clipboard.writeText = async (text) => void (window.__code = text);
+      });
+      await click(
+        out,
+        'Include the access to the storage locations (address, login or token, key), encrypted with a password',
+      );
+      await fill(out, '#transfer-out input[autocomplete="new-password"]', PASSWORD, 0);
+      await fill(out, '#transfer-out input[autocomplete="new-password"]', PASSWORD, 1);
+      await click(out, 'Copy setup code');
+      code = await waitFor(() => out.evaluate(() => window.__code));
+      assert.match(code ?? '', /^TBS1-/, 'a setup code');
+    } finally {
+      await a.close();
+    }
+
+    // B: new, takes it over with the real buttons; what it asks Firefox for is noted.
+    s = await firefox();
+    const inPage = await s.extensionPage('options.html#transfer-in');
+    const errors = [];
+    inPage.on('pageerror', (error) => errors.push(error.message));
+    await inPage.evaluate(() => {
+      window.__asked = [];
+      const request = browser.permissions.request.bind(browser.permissions);
+      browser.permissions.request = (access) => {
+        window.__asked.push({
+          access: JSON.parse(JSON.stringify(access)),
+          inClick: navigator.userActivation.isActive,
+        });
+        return request(access);
+      };
+    });
+    await fill(inPage, '#transfer-in textarea', code);
+    await click(inPage, 'Check');
+    await fill(inPage, '#transfer-in input[autocomplete="current-password"]', PASSWORD);
+    await click(inPage, 'Unlock');
+    assert.ok(
+      await waitFor(async () =>
+        (
+          await inPage.evaluate(
+            () => document.querySelector('#transfer-in .preview')?.textContent ?? '',
+          )
+        ).includes('unlocked'),
+      ),
+      'the access is unlocked',
+    );
+    await click(inPage, 'Take over');
+    const message = await waitFor(
+      async () =>
+        (await inPage.evaluate(
+          () => document.querySelector('#transfer-in .message')?.textContent.trim() ?? '',
+        )) || undefined,
+      { timeout: 20000 },
+    );
+    assert.match(message ?? '', /Taken over, storage locations included/);
+    assert.deepEqual(errors, []);
+
+    const asked = await inPage.evaluate(() => window.__asked);
+    assert.equal(asked.length, 1, `one request: ${JSON.stringify(asked)}`);
+    const [{ access, inClick }] = asked;
+    assert.equal(inClick, true, 'in the click');
+    const origin = (url) => `${new URL(url).origin}/*`;
+    assert.deepEqual(
+      [...access.origins].sort(),
+      [origin(dav.url), origin(server.url), '<all_urls>'].sort(),
+    );
+    assert.deepEqual(access.permissions, ['scripting']);
+    assert.deepEqual(access.data_collection, ['browsingActivity']);
+    await inPage.close();
+
+    // Firefox holds all of it, and B has the settings.
+    const held = await s.run(() => chrome.permissions.getAll());
+    assert.ok(held.origins.includes('<all_urls>'), JSON.stringify(held));
+    assert.ok(held.permissions.includes('scripting'), JSON.stringify(held));
+    assert.deepEqual(held.data_collection, ['browsingActivity']);
+    const stored = await s.storage(['rooms', 'sync', 'searchPageText']);
+    assert.deepEqual(stored.rooms, {
+      server: { url: server.url, token: server.token, enabled: true },
+    });
+    assert.equal(stored.sync.url, dav.url);
+    assert.equal(stored.searchPageText, true, 'the page text search is on');
+  });
+
+  await t.test('keys are set in about:addons, with no address to copy', async () => {
+    // The key of "New tab, alternative behavior" cleared, as a user may in about:addons.
+    await s.run(() => browser.commands.update({ name: 'new-tab-other', shortcut: '' }));
+    const settings = await s.extensionPage('options.html#new-tabs');
+    const text = await waitFor(async () => {
+      const now = await pageText(settings);
+      return now.includes('It is not set yet') ? now : undefined;
+    });
+    assert.ok(text, 'the hint for a key not set');
+    assert.match(text, /choose a key at about:addons → gear menu → “Manage Extension Shortcuts”/);
+    assert.ok(!text.includes('chrome://extensions'), 'not the address of Chrome');
+    assert.ok(!text.includes('Copy address'), 'and nothing to copy');
+    await settings.close();
+
+    const keys = await s.extensionPage('options.html#shortcuts');
+    const shortcuts = await waitFor(async () => {
+      const now = await pageText(keys);
+      return now.includes('Manage Extension Shortcuts') ? now : undefined;
+    });
+    assert.ok(shortcuts, 'the keys page says where Firefox sets keys');
+    assert.match(shortcuts, /Tab-Bat in the sidebar of the current window: open or close it/);
+    assert.ok(!shortcuts.includes('chrome://extensions'));
+    await keys.close();
+  });
+});

@@ -994,6 +994,7 @@ export function backupOf(windows) {
         chromeTabId: null,
         pinned: false,
         active: false,
+        ...(t.container ? { container: t.container } : {}),
       });
     }
   }
