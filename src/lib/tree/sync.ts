@@ -235,6 +235,15 @@ const BROWSER_TAB_FIELDS = [
 ] as const satisfies readonly (keyof TabNode)[];
 
 /**
+ * Whether a browser tab still shows the entry's page: the same address, or none known because
+ * the tab is unloaded (Chrome at times reports no address for a tab it unloaded right after
+ * opening it). An unknown address is not another page.
+ */
+export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'discarded'>): boolean {
+  return tab.url === nodeUrl || (tab.discarded === true && tab.url === '');
+}
+
+/**
  * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
  * nothing new about them when the browser has none (a tab opened without loading never
  * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
@@ -567,7 +576,7 @@ export class TreeSync {
       const browserTab = browserTabs.get(tabId);
       if (waking) {
         if (!browserTab) continue;
-      } else if (!browserTab || browserTab.url !== node.url) this.unlinkTab(nodeId);
+      } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
     }
 
     for (const [windowId, nodeId] of [...this.windowNodes]) {
@@ -1213,11 +1222,21 @@ export class TreeSync {
       used.nodes.add(candidate.windowNodeId);
       this.linkWindow(candidate.windowNodeId, browserWindow.id);
       const unusedTabs = [...candidate.tabs];
+      const unknown: BrowserTab[] = [];
       for (const tab of browserWindow.tabs) {
         const index = unusedTabs.findIndex((node) => node.url === tab.url);
-        if (index === -1) continue;
+        if (index === -1) {
+          if (showsEntry('', tab)) unknown.push(tab);
+          continue;
+        }
         this.linkTab(unusedTabs[index]!.id, tab);
         unusedTabs.splice(index, 1);
+      }
+      // Unloaded tabs without an address take the entries left over, in order, rather than
+      // becoming new entries without one.
+      for (const tab of unknown) {
+        const node = unusedTabs.shift();
+        if (node) this.linkTab(node.id, tab);
       }
     }
   }

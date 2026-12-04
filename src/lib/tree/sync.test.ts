@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   fieldsUndone,
+  showsEntry,
   tabLook,
   TreeSync,
   UNLIMITED_ARCHIVE,
@@ -814,6 +815,47 @@ describe('TreeSync', () => {
       ]);
       expect((windowNodeOf(second, 7) as WindowNode).name).toBe('music');
       expect((windowNodeOf(second, 7) as WindowNode).closingSince).toBeUndefined();
+    });
+
+    it('an unloaded tab without an address stays the entry it was, after an undo or a restart', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12])]);
+      const asleep = sync.nodeOfTab(11)!;
+      // Chrome unloaded it right after it opened: no address at all.
+      const unloaded = tab(11, 1, { url: '', title: '', discarded: true });
+      sync.tabUpdated(unloaded);
+      // A reconcile as after an undo or an import: no new entry, the old one stays linked.
+      sync.reconcile([{ id: 1, tabs: [tab(10, 1), unloaded, tab(12, 1)] }]);
+      expect(shape(sync)).toEqual([[1, [10, 11, 12]]]);
+      expect(sync.nodeOfTab(11)).toMatchObject({ id: asleep.id, url: asleep.url });
+
+      // After a restart the browser restores it with a new id and still no address: it takes
+      // the entry left over, rather than becoming one without an address.
+      sync.tree.update<WindowNode>(windowNodeOf(sync, 1).id, { name: 'kept' });
+      sync.windowRemoved(1);
+      const second = newSync(sync.tree);
+      second.reconcile(
+        [
+          {
+            id: 5,
+            tabs: [
+              tab(50, 5, { url: 'https://example.com/10' }),
+              tab(51, 5, { url: '', title: '', discarded: true }),
+              tab(52, 5, { url: 'https://example.com/12' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      expect(shape(second)).toEqual([[5, [50, 51, 52]]]);
+      expect(second.nodeOfTab(51)).toMatchObject({ id: asleep.id, url: asleep.url });
+    });
+
+    it('showsEntry: the same address, or none known of an unloaded tab', () => {
+      expect(showsEntry('https://a/', { url: 'https://a/' })).toBe(true);
+      expect(showsEntry('https://a/', { url: '', discarded: true })).toBe(true);
+      expect(showsEntry('https://a/', { url: '' })).toBe(false);
+      expect(showsEntry('https://a/', { url: 'https://b/', discarded: true })).toBe(false);
     });
 
     it('matches a restored window that already counted as closed', () => {
