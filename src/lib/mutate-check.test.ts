@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   applyMutation,
   outcomeOf,
@@ -167,5 +168,19 @@ describe('outcomeOf and summarize', () => {
       'BROKEN   c (not-found)',
       '1 of 3 caught, 2 not.',
     ]);
+  });
+});
+
+describe('the guards of the repository', () => {
+  // Without this, a guard whose line was rewritten (or copied into a second place) is only
+  // found by `npm run mutate` at release time; here every push finds it.
+  it('each finds its line exactly once and changes it', () => {
+    const guards = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
+    expect(guards.length).toBeGreaterThan(0);
+    const problems = guards.flatMap((g) => {
+      const mutated = applyMutation(readFileSync(g.file, 'utf8'), g);
+      return mutated.ok ? [] : [`${g.id}: ${mutated.problem}`];
+    });
+    expect(problems).toEqual([]);
   });
 });

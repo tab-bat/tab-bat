@@ -423,8 +423,8 @@
     "id": "shortcut-not-private-window",
     "what": "the shortcut \"save and close\" does nothing in a private window",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": " || window.incognito) return;",
-    "mutation": ") return;",
+    "pattern": "if (window?.id === undefined || window.incognito) return;\n    const node =",
+    "mutation": "if (window?.id === undefined) return;\n    const node =",
     "tests": ["src/lib/background/browser-actions/closing.test.ts"]
   },
   {
@@ -715,7 +715,7 @@
     "id": "undo-out-of-private-needs-leave",
     "what": "undo and redo take nothing out of a private list without the yes to leave it",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "if (!leave && commit.leavesOf(kind).length > 0) {",
+    "pattern": "if (leaves.some((listId) => !leave.includes(listId))) {",
     "mutation": "if (false) {",
     "tests": [
       "src/lib/background/crossing-guard.test.ts",
