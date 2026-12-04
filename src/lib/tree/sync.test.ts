@@ -1146,6 +1146,20 @@ describe('TreeSync', () => {
       expect(shape(sync)).toEqual([[9, [91, 92, null, null]]]);
     });
 
+    it('an unloaded tab stays marked when the saved window takes it over', () => {
+      const { sync, savedId } = savedWindow();
+      sync.reconcile(
+        [{ id: 9, tabs: [blank(90, 9), at(91, 9, 10), { ...at(92, 9, 11), discarded: true }] }],
+        { waking: true },
+      );
+      // A tab the browser reports unloaded is a new entry with the mark at once.
+      expect(sync.nodeOfTab(92)).toMatchObject({ discarded: true });
+      sync.resumeOpening(savedId, { windowId: 9, emptyTabId: 90, newWindowIds: [9] });
+      expect(shape(sync)).toEqual([[9, [91, 92, null, null]]]);
+      expect(sync.nodeOfTab(92)).toMatchObject({ discarded: true });
+      expect(sync.nodeOfTab(91)?.discarded).toBeUndefined();
+    });
+
     it('finds the window without its id when it is the only one that fits', () => {
       const { sync, savedId } = savedWindow();
       sync.reconcile([win(5, [50]), { id: 9, tabs: [blank(90, 9), at(91, 9, 10)] }], {

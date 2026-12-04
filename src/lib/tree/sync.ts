@@ -781,6 +781,9 @@ export class TreeSync {
         favIconUrl: tab.favIconUrl,
         pinned: tab.pinned,
         active: tab.active,
+        audible: tab.audible,
+        muted: tab.muted,
+        discarded: tab.discarded,
       };
       // The old node lets go of the tab; its nested entries take its place.
       this.unlinkTab(tab.id);
@@ -2438,6 +2441,7 @@ export class TreeSync {
         active: tab.active,
         ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
         ...(tab.container ? { container: tab.container } : {}),
+        ...(tab.discarded ? { discarded: true } : {}),
         ...splitOf(tab),
       },
       parentId,
