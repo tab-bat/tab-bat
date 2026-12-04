@@ -4,7 +4,7 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
-## Unreleased
+## 1.1.0 – 2026-12-04
 
 - The help's part "Safety net" says what is stored in this browser and what goes to a storage location, which permissions Tab-Bat always holds, which it asks for only in the click that needs them (also when taking over settings from a settings file, a setup code or another device) and that switching a feature off gives its permission back; it links to the privacy policy.
 - Settings: a section with a changed setting ends with "Reset to the defaults …", beside "More about it in the help"; the question lists what goes back ("Animations: Off → As the system says"). In the backups section it also switches off the backup into the download folder. Advanced → Reset settings stays for several sections at once and now does the same: it also resets the backup into the download folder, and switching off "Also search the text of pages" or the download backup gives back their access as their switches do, the storage locations keeping theirs. The language and the download backup on the settings page show a reset at once.
