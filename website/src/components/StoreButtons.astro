@@ -1,0 +1,44 @@
+---
+import type { Language } from '../i18n/routes';
+import { links } from '../lib/links';
+
+interface Props {
+  lang: Language;
+  /** Also show the link to the source code. */
+  source?: boolean;
+}
+
+const { lang, source = false } = Astro.props;
+const text = {
+  en: { soon: 'not yet', source: 'Source code' },
+  de: { soon: 'noch nicht', source: 'Quellcode' },
+}[lang];
+// The stores' own names, the same in every language.
+const stores = [
+  { name: 'Chrome Web Store', href: links.chromeWebStore },
+  { name: 'Firefox Add-ons', href: links.firefoxAddons },
+];
+---
+
+<ul class="buttons">
+  {stores.map((store) => (
+    <li>
+      {store.href ? (
+        <a class="btn" href={store.href} rel="noopener">
+          {store.name}
+        </a>
+      ) : (
+        <span class="btn btn--soon">
+          {store.name} · {text.soon}
+        </span>
+      )}
+    </li>
+  ))}
+  {source && (
+    <li>
+      <a class="btn btn--ghost" href={links.source} rel="noopener">
+        {text.source}
+      </a>
+    </li>
+  )}
+</ul>

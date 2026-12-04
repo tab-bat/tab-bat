@@ -3,7 +3,16 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type CiFacts, changedFilesCommand, ciScope, isDocsFile, onlyDocs } from './ci-scope.ts';
+import {
+  type CiFacts,
+  changedFilesCommand,
+  ciScope,
+  ciWebsite,
+  isDocsFile,
+  isWebsiteFile,
+  onlyDocs,
+  WEBSITE_FILES_TESTED_HERE,
+} from './ci-scope.ts';
 
 const facts = (over: Partial<CiFacts> = {}): CiFacts => ({
   branch: 'release/1.1.0',
@@ -32,10 +41,25 @@ describe('isDocsFile', () => {
   });
 });
 
+describe('isWebsiteFile', () => {
+  it('takes the website folder only', () => {
+    expect(isWebsiteFile('website/src/pages/en/index.astro')).toBe(true);
+    expect(isWebsiteFile('website/README.md')).toBe(true);
+    expect(isWebsiteFile('docs/PRIVACY.md')).toBe(false);
+    expect(isWebsiteFile('src/lib/website-texts.ts')).toBe(false);
+    expect(isWebsiteFile('scripts/screenshots/website.mjs')).toBe(false);
+    // Read by a test here: a change of it runs the extension's checks too.
+    expect(isWebsiteFile('website/Dockerfile')).toBe(false);
+    expect(ciScope(facts({ changedFiles: ['website/Dockerfile'] }))).toBe('full');
+  });
+});
+
 describe('onlyDocs', () => {
-  it('needs at least one file, all of them documentation', () => {
+  it('needs at least one file, all of them documentation or the website', () => {
     expect(onlyDocs(['docs/RELEASING.md', 'README.md'])).toBe(true);
+    expect(onlyDocs(['docs/RELEASING.md', 'website/src/content/home.ts'])).toBe(true);
     expect(onlyDocs(['docs/RELEASING.md', 'CHANGELOG.md'])).toBe(false);
+    expect(onlyDocs(['website/package.json', 'package.json'])).toBe(false);
     expect(onlyDocs([])).toBe(false);
     expect(onlyDocs(undefined)).toBe(false);
   });
@@ -70,12 +94,60 @@ describe('ciScope', () => {
     expect(ciScope(facts({ branch: undefined, changedFiles: ['README.md'] }))).toBe('docs');
   });
 
+  it('runs only the website’s checks when only the website changed after a checked commit', () => {
+    const website = ['website/src/content/home.ts', 'website/package-lock.json'];
+    expect(ciScope(facts({ changedFiles: website }))).toBe('website');
+    expect(ciScope(facts({ changedFiles: website, beforeChecked: false }))).toBe('full');
+  });
+
+  it('runs the light checks for the website’s Markdown and for the website with documentation', () => {
+    // The documentation tests read Markdown files, the website's too.
+    expect(ciScope(facts({ changedFiles: ['website/README.md'] }))).toBe('docs');
+    expect(ciScope(facts({ changedFiles: ['website/src/x.astro', 'docs/PRIVACY.md'] }))).toBe(
+      'docs',
+    );
+    expect(ciScope(facts({ changedFiles: ['website/src/x.astro', 'src/lib/x.ts'] }))).toBe('full');
+  });
+
   it('runs everything for documentation when the commit before is not known to be checked', () => {
     expect(ciScope(facts({ changedFiles: ['docs/FEATURES.md'], beforeChecked: false }))).toBe(
       'full',
     );
     expect(ciScope(facts({ changedFiles: undefined }))).toBe('full');
     expect(ciScope(facts({ changedFiles: [] }))).toBe('full');
+  });
+});
+
+describe('ciWebsite', () => {
+  it('checks the website when something it reads changed', () => {
+    for (const file of [
+      'website/src/pages/en/index.astro',
+      'docs/PRIVACY.de.md',
+      'src/lib/i18n/GLOSSARY.md',
+      '.github/workflows/ci.yml',
+    ]) {
+      const changed = facts({ changedFiles: ['src/lib/tree/tree.ts', file] });
+      expect(ciWebsite(changed, ciScope(changed)), file).toBe(true);
+    }
+  });
+
+  it('leaves the website out when nothing it reads changed', () => {
+    const changed = facts({ changedFiles: ['src/lib/tree/tree.ts', 'docs/RELEASING.md'] });
+    expect(ciWebsite(changed, 'full')).toBe(false);
+  });
+
+  it('checks the website when the changes are not known', () => {
+    expect(ciWebsite(facts({ changedFiles: undefined }), 'full')).toBe(true);
+  });
+
+  it('leaves it out for the release merge, checked on the release branch', () => {
+    const merge = facts({
+      branch: 'main',
+      treeOfSecondParent: true,
+      secondParentChecked: true,
+      changedFiles: ['website/src/content/home.ts'],
+    });
+    expect(ciWebsite(merge, ciScope(merge))).toBe(false);
   });
 });
 
@@ -149,6 +221,47 @@ describe('what the documentation scope skips reads no documentation', () => {
         // Comments may name a document; code and instructions may not.
         .filter((line) => !/^\s*(\/\/|\/?\*|#)/.test(line))
         .filter((line) => /\bdocs\/|\.md\b/.test(line))
+        .map((line) => `${file}: ${line.trim()}`),
+    );
+    expect(reading).toEqual([]);
+  });
+});
+
+// The website scope runs no check of the extension or the server. That holds only while none
+// of them reads a file under website/ other than its Markdown (which makes the run `docs`):
+// the sources zip and the tools leave the folder out. When this fails, something there reads
+// the website: let it read only Markdown, or make ciScope run its check for such a change.
+describe('what the website scope skips reads nothing of the website', () => {
+  it('neither the tests, the browser tests, the scripts nor the server', () => {
+    const own = new Set([
+      // The rules of the scope and of what the website reads, and their tests.
+      'src/lib/ci-scope.ts',
+      'src/lib/ci-scope.test.ts',
+      'src/lib/website-texts.ts',
+      'src/lib/website-texts.test.ts',
+      // What must never be in the sources zip or pushed: names, not reads.
+      'src/lib/publish-check.ts',
+      'src/lib/publish-check.test.ts',
+    ]);
+    const files = [
+      ...filesBelow('src'),
+      ...filesBelow('tests'),
+      ...filesBelow('server/src'),
+      ...filesBelow('eslint-rules'),
+      ...readdirSync('scripts')
+        .filter((name) => name.endsWith('.mjs'))
+        .map((name) => `scripts/${name}`),
+      // wxt.config.ts names the folder only to leave it out of the sources zip.
+      'vitest.config.ts',
+    ].filter((file) => /\.(ts|mjs|js|svelte)$/.test(file) && !own.has(file));
+    expect(files.length).toBeGreaterThan(100);
+    const reading = files.flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\/?\*|#)/.test(line))
+        .filter((line) => /\bwebsite\/(?![\w./-]*\.md\b)/.test(line))
+        // The files the scope counts as not the website's alone.
+        .filter((line) => !WEBSITE_FILES_TESTED_HERE.some((tested) => line.includes(tested)))
         .map((line) => `${file}: ${line.trim()}`),
     );
     expect(reading).toEqual([]);

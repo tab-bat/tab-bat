@@ -1,0 +1,49 @@
+---
+import Base from '../layouts/Base.astro';
+import Email from './Email.astro';
+import ImprintAddress from './ImprintAddress.astro';
+import { pathFor, type Language } from '../i18n/routes';
+import { getImprint } from '../lib/imprint';
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+const imprint = getImprint();
+const text = {
+  en: {
+    title: 'Legal notice',
+    provider: 'Information according to § 5 DDG (German Digital Services Act)',
+    contact: 'Contact',
+    email: 'Email',
+    privacy: 'Privacy of this website',
+  },
+  de: {
+    title: 'Impressum',
+    provider: 'Angaben gemäß § 5 DDG',
+    contact: 'Kontakt',
+    email: 'E-Mail',
+    privacy: 'Datenschutz dieser Website',
+  },
+}[lang];
+---
+
+<Base lang={lang} route="legalNotice" title={text.title}>
+  <article class="prose">
+    <h1>{text.title}</h1>
+    <h2>{text.provider}</h2>
+    <ImprintAddress lang={lang} />
+    {imprint && (
+      <>
+        <h2>{text.contact}</h2>
+        <p>
+          {text.email}: <Email address={imprint.email} />
+        </p>
+      </>
+    )}
+    <p>
+      <a href={pathFor('sitePrivacy', lang)}>{text.privacy}</a>
+    </p>
+  </article>
+</Base>

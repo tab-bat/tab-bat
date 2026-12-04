@@ -189,4 +189,4 @@ Certify all three:
 https://tab-bat.com/en/privacy/
 ```
 
-(The website shows PRIVACY.md; see RELEASING step 8: the website is updated before an upload when the statement changed.)
+(The website shows PRIVACY.md from the newest release tag; see RELEASING step 8: the website is deployed before an upload when the statement changed.)

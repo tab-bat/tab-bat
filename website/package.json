@@ -1,0 +1,35 @@
+{
+  "name": "tab-bat.com",
+  "private": true,
+  "type": "module",
+  "description": "Website of Tab-Bat (tab-bat.com, tab-bat.de)",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "texts": "node scripts/texts.mjs",
+    "dev": "npm run texts && astro dev",
+    "build": "npm run texts && astro build",
+    "preview": "astro preview",
+    "check": "npm run texts && astro check",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify": "npm run format:check && npm run check && astro build",
+    "render:images": "node scripts/render-images.mjs",
+    "glossary:check": "node scripts/glossary-check.mjs"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.6",
+    "astro": "^7.4.13"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "prettier": "^3.10.1",
+    "prettier-plugin-astro": "^1.1.2",
+    "typescript": "^6.0.3"
+  },
+  "volta": {
+    "node": "26.13.1"
+  }
+}

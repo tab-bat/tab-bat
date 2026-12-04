@@ -1,0 +1,60 @@
+{
+  "about": "Phrases that may contain a word GLOSSARY.md lists under \"Avoid\", each with its reason. They are blanked out before the search, like the preferred words of the glossary. \"messages\" hold for the texts of the app (messages/*.ts) and for the documents; \"documents\" only for the documents users and the stores read (FEATURES.md, PRIVACY*.md, docs/store/). Read by terms.test.ts and by the website's glossary check (website/scripts/glossary-check.mjs), which applies both. terms.test.ts fails on an exception that no checked text uses any more.",
+  "messages": {
+    "en": [
+      {
+        "text": "run code",
+        "reason": "Program code a javascript: or data: address can run (placeholder page)."
+      }
+    ],
+    "de": [
+      {
+        "text": "Sync-Programm",
+        "reason": "The sync program of a cloud (OneDrive, Dropbox …) carries the folder; not Tab-Bat's."
+      },
+      { "text": "Syncthing", "reason": "Product name." },
+      {
+        "text": "Code ausführen",
+        "reason": "Program code a javascript: or data: address can run (placeholder page)."
+      }
+    ]
+  },
+  "documents": {
+    "en": [
+      { "text": "remote code", "reason": "Program code, as in the messages." },
+      { "text": "Firefox Add-ons", "reason": "The store's own name." },
+      { "text": "about:addons", "reason": "Firefox's own name for its page of add-ons." },
+      {
+        "text": "the browser's storage for this extension",
+        "reason": "What is stored in the browser, in the privacy policy: not a storage location."
+      },
+      { "text": "Source code", "reason": "Program code, in the store texts." },
+      { "text": "any code", "reason": "Program code, in the store texts." },
+      { "text": "All code", "reason": "Program code, in the store texts." },
+      { "text": "No code is", "reason": "Program code, in the store texts." },
+      { "text": "own code never", "reason": "Program code, in the store texts." },
+      { "text": "npm ci", "reason": "A command, in the notes for reviewers." },
+      { "text": "Add-on URL", "reason": "A field name of the store's form." },
+      { "text": "This add-on", "reason": "The store's own form wording." },
+      { "text": "my item's", "reason": "The store's own form wording." },
+      {
+        "text": "extension's own storage",
+        "reason": "The browser's storage for the extension, not a storage location."
+      },
+      {
+        "text": "storage, unlimitedStorage",
+        "reason": "The permission names, in the notes for reviewers."
+      }
+    ],
+    "de": [
+      { "text": "nachgeladenen Code", "reason": "Program code, as \"remote code\" in English." },
+      {
+        "text": "Synchronisierung des Browsers",
+        "reason": "The browser's own sync (Chrome's name for it), not Tab-Bat's."
+      },
+      { "text": "about:addons", "reason": "Firefox's own name for its page of add-ons." },
+      { "text": "Firefox Add-ons", "reason": "The store's own name." },
+      { "text": "ohne Code", "reason": "Program code, in the store texts." }
+    ]
+  }
+}

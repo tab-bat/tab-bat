@@ -1,0 +1,159 @@
+# The website (website/, decision 0022): builds its image, pushes it to
+# ghcr.io/tab-bat/tab-bat.com and lets Dockhand deploy it. Its checks run in ci.yml.
+#
+# - QA (the test server, GitHub environment "qa"): on a push to a release branch that changes
+#   the website or a text it shows, and by hand from any branch (Actions → Website → Run
+#   workflow). The extension's texts come from the branch itself. Tags `qa` and `sha-<commit>`.
+# - Production (tab-bat.com, environment "production", which waits for the maintainer's
+#   approval): on a push to main that changes the same, and by hand from main. Approved right
+#   before a store upload (docs/RELEASING.md, step 8). The extension's texts come from the
+#   newest release tag, read when the approved job starts. Tags `latest` and `sha-<commit>`.
+#
+# Each environment holds the secrets IMPRINT_NAME, IMPRINT_STREET, IMPRINT_CITY and
+# IMPRINT_EMAIL (production fails without them), and may hold DOCKHAND_WEBHOOK_URL and
+# DOCKHAND_WEBHOOK_SECRET. The legal notice reaches the build only as Docker build secrets:
+# never a build argument, a file or a line of the log.
+name: Website
+
+on:
+  push:
+    branches: [main, 'release/**']
+    # The same list as WEBSITE_DEPLOY_PATHS in src/lib/website-texts.ts (a test compares them).
+    paths:
+      - 'website/**'
+      - 'docs/PRIVACY.md'
+      - 'docs/PRIVACY.de.md'
+      - 'src/lib/website-texts.ts'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'qa from any branch, production from main only'
+        type: choice
+        options: [qa, production]
+        default: qa
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/tab-bat/tab-bat.com
+
+# Actions are pinned by commit as in ci.yml; the comment names the version.
+
+jobs:
+  deploy:
+    name: Deploy (${{ (github.ref == 'refs/heads/main' && inputs.target != 'qa') && 'production' || 'qa' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ (github.ref == 'refs/heads/main' && inputs.target != 'qa') && 'production' || 'qa' }}
+    # One deploy per environment at a time; a newer one waits, and replaces one still waiting.
+    concurrency:
+      group: website-${{ (github.ref == 'refs/heads/main' && inputs.target != 'qa') && 'production' || 'qa' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TARGET: ${{ (github.ref == 'refs/heads/main' && inputs.target != 'qa') && 'production' || 'qa' }}
+    steps:
+      - name: Target
+        env:
+          WANTED: ${{ inputs.target }}
+        run: |
+          if [ "$WANTED" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production is deployed from main only, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+          echo "Deploying $GITHUB_REF_NAME to $TARGET."
+
+      # The whole history with its tags: production reads the newest release tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      # The extension's texts into website/src/content/ (website/scripts/texts.mjs): from the
+      # newest release tag for production, from this commit for QA.
+      - name: Texts
+        env:
+          TEXTS_FROM: ${{ env.TARGET == 'production' && 'release' || 'HEAD' }}
+        run: node website/scripts/texts.mjs
+
+      - name: Tags
+        id: tags
+        run: |
+          short=$(git rev-parse --short=7 HEAD)
+          if [ "$TARGET" = "production" ]; then moving=latest; else moving=qa; fi
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:$moving"
+            echo "$IMAGE:sha-$short"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # A hash of the values, never the values: a changed legal notice misses the build cache.
+      - name: Legal notice
+        id: imprint
+        env:
+          IMPRINT_NAME: ${{ secrets.IMPRINT_NAME }}
+          IMPRINT_STREET: ${{ secrets.IMPRINT_STREET }}
+          IMPRINT_CITY: ${{ secrets.IMPRINT_CITY }}
+          IMPRINT_EMAIL: ${{ secrets.IMPRINT_EMAIL }}
+        run: |
+          hash=$(printf '%s\n' "$IMPRINT_NAME" "$IMPRINT_STREET" "$IMPRINT_CITY" "$IMPRINT_EMAIL" | sha256sum | cut -d' ' -f1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      # No build cache from GitHub's cache: the build stage holds the legal notice, and the
+      # caches of this repository can be read by the runs of its pull requests.
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          IMPRINT_NAME: ${{ secrets.IMPRINT_NAME }}
+          IMPRINT_STREET: ${{ secrets.IMPRINT_STREET }}
+          IMPRINT_CITY: ${{ secrets.IMPRINT_CITY }}
+          IMPRINT_EMAIL: ${{ secrets.IMPRINT_EMAIL }}
+        with:
+          context: website
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          secret-envs: |
+            IMPRINT_NAME=IMPRINT_NAME
+            IMPRINT_STREET=IMPRINT_STREET
+            IMPRINT_CITY=IMPRINT_CITY
+            IMPRINT_EMAIL=IMPRINT_EMAIL
+          build-args: |
+            REQUIRE_IMPRINT=${{ env.TARGET == 'production' && 'true' || 'false' }}
+            IMPRINT_HASH=${{ steps.imprint.outputs.hash }}
+          labels: |
+            org.opencontainers.image.title=tab-bat.com
+            org.opencontainers.image.description=The website of Tab-Bat
+            org.opencontainers.image.source=https://github.com/tab-bat/tab-bat
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Trigger Dockhand redeploy
+        env:
+          WEBHOOK_URL: ${{ secrets.DOCKHAND_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.DOCKHAND_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "No DOCKHAND_WEBHOOK_URL in the environment $TARGET: the image is pushed, nothing redeployed."
+            exit 0
+          fi
+          BODY=$(printf '{"ref":"%s"}' "$GITHUB_REF")
+          SIGNATURE=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | cut -d' ' -f2)
+          curl --silent --show-error --fail --max-time 30 \
+            -X POST "$WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: sha256=$SIGNATURE" \
+            -d "$BODY"

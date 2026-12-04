@@ -40,6 +40,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - The release workflow checks nothing again: it waits for the successful CI run of the tagged commit, runs the checks once on macOS (the one system CI leaves out), builds the packages and makes the release. The server image stays on the tag.
 - A newer push to the same branch or pull request cancels the older run, never on `main` and never for tags or releases.
 - Documentation is decided by name (`docs/`, `*.md`), not by what reads a file, and a rename counts as its old and its new name. A test holds that what the documentation scope leaves out (the browser tests, the server image) reads no such file. The macOS checks are run once by hand before the tag, so that the release is not their first run. (2026-12-03, #179, #193)
+- 2026-12-04 (#140): the website's checks are a scope of their own, run when something they read changed; a change of the website alone after a checked commit runs only them and the publish check ([0022](0022-website.md)).
 
 ### Publishing
 

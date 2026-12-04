@@ -746,10 +746,10 @@
   },
   {
     "id": "docs-scope-needs-checked-commit",
-    "what": "CI leaves out the long checks for documentation only after a commit CI succeeded for",
+    "what": "CI leaves out the long checks for documentation or the website only after a commit CI succeeded for",
     "file": "src/lib/ci-scope.ts",
-    "pattern": "if (onlyDocs(facts.changedFiles) && facts.beforeChecked) return 'docs';",
-    "mutation": "if (onlyDocs(facts.changedFiles)) return 'docs';",
+    "pattern": "if (onlyDocs(facts.changedFiles) && facts.beforeChecked) {",
+    "mutation": "if (onlyDocs(facts.changedFiles)) {",
     "tests": ["src/lib/ci-scope.test.ts"]
   },
   {

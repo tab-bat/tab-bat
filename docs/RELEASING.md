@@ -16,14 +16,17 @@ A version is made on its release branch (`release/1.1.0`) and released from `mai
 
 Each commit is checked in full once ([0019](decisions/0019-project.md)). The first job of `.github/workflows/ci.yml`, "Scope" (`scripts/ci-scope.mjs`, the rules in `src/lib/ci-scope.ts`), decides what a run checks and says why in a notice:
 
-| Event                                                                                                                                    | What runs                                                                                                                   |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Push to `release/**`, `hotfix/**`, a fix on `main`, a pull request (Dependabot too)                                                      | Everything: the publish check, the checks on Ubuntu and Windows, the browser tests, the server image                        |
-| The release merge on `main`: a merge commit with the tree of its second parent, and CI succeeded for a push of that parent               | Only the publish check; the other jobs show as skipped                                                                      |
-| Only documentation changed since a commit CI succeeded for (files under `docs/` or `*.md`, not `CHANGELOG.md`, nothing under `.github/`) | The publish check and the checks on Ubuntu (tests read FEATURES.md and the help); no Windows, browser tests or server image |
-| Tag `v*`                                                                                                                                 | No CI run: `release.yml` (step 7) and `server-image.yml`                                                                    |
+| Event                                                                                                                                                              | What runs                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Push to `release/**`, `hotfix/**`, a fix on `main`, a pull request (Dependabot too)                                                                                | Everything: the publish check, the checks on Ubuntu and Windows, the browser tests, the server image                        |
+| The release merge on `main`: a merge commit with the tree of its second parent, and CI succeeded for a push of that parent                                         | Only the publish check; the other jobs show as skipped                                                                      |
+| Only documentation changed since a commit CI succeeded for (files under `docs/` or `*.md`, not `CHANGELOG.md`, nothing under `.github/`), perhaps with the website | The publish check and the checks on Ubuntu (tests read FEATURES.md and the help); no Windows, browser tests or server image |
+| Only the website changed since a commit CI succeeded for (files under `website/` but its Markdown and the files tests here read)                                   | The publish check and the website's checks                                                                                  |
+| Tag `v*`                                                                                                                                                           | No CI run: `release.yml` (step 7) and `server-image.yml`                                                                    |
 
 Documentation goes by name, not by what reads a file: a rename counts as its old and its new name (`git diff --no-renames`), so code moved into `docs/` is a change of code. `src/lib/ci-scope.test.ts` fails when the browser tests or the server image start to read a file under `docs/` or a Markdown file; then that file must leave the documentation rule, or the documentation scope must run what reads it.
+
+Besides that, the job "Website" (format, `astro check`, build, glossary check and the image of `website/`) runs whenever something it reads changed: `website/`, a text of the extension it shows, the glossary and its exceptions, `src/lib/website-texts.ts` or a workflow ([0022](decisions/0022-website.md)); not for the release merge.
 
 Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
 
@@ -53,6 +56,12 @@ When the server changed:
 
 ```bash
 cd server && npm test   # with the server's coverage floors
+```
+
+When the website or a text it shows changed (`docs/PRIVACY*.md`, the glossary):
+
+```bash
+cd website && npm ci && npm run verify && npm run glossary:check
 ```
 
 and raise `version` in `server/package.json` (and its lockfile: `npm install --package-lock-only --ignore-scripts` in `server/`) by the server's own semantic version, independent of the extension's (decision 0012): a patch for fixes, a minor version for something new, a major version only when installations that worked with it stop working with it. Its changelog line names that version: "The Tab-Bat server 1.1.0: …". The server's tests fail when `server/package.json` is not the newest version such a line names, or when a line about the server names none.
@@ -156,7 +165,9 @@ Notes for the reviewers of Firefox Add-ons, with the sources zip: "Build with No
 
 Before an upload, check that the store's forms (data declarations, permission justifications, the privacy policy link) match the manifest (see step 2 and the checklist in [docs/store/README.md](store/README.md#what-must-match)).
 
-The stores link to the website for the homepage (https://tab-bat.com/) and the privacy policy (https://tab-bat.com/en/privacy/, https://tab-bat.com/de/datenschutz/); the support link stays with the GitHub issues. The website takes [PRIVACY.md](PRIVACY.md) and [PRIVACY.de.md](PRIVACY.de.md) from this repository. So when either changed since the version last uploaded to a store, update the website first: in the website's repository `npm run sync:extension`, then deploy it, and check that the privacy pages show the new text. Only then upload to the stores: a store's reviewers and users must never find a privacy page older than the version they get.
+The stores link to the website for the homepage (https://tab-bat.com/) and the privacy policy (https://tab-bat.com/en/privacy/, https://tab-bat.com/de/datenschutz/); the support link stays with the GitHub issues. The website (`website/`, [0022](decisions/0022-website.md)) shows [PRIVACY.md](PRIVACY.md) and [PRIVACY.de.md](PRIVACY.de.md) as they are in the newest release tag. So when either changed since the version last uploaded to a store, deploy the website first: the release merge on `main` started the workflow "Website", whose production job waits for approval (Actions → Website → Review deployments); approve it after the tag is pushed (step 7), right before the upload. It reads the texts from the newest tag when it starts. Check that the privacy pages show the new text, then upload to the stores: a store's reviewers and users must never find a privacy page older than the version they get. When the release did not start it (nothing the website shows changed) and the website should still name the new version: Actions → Website → Run workflow on `main` with "production".
+
+Before the release, the test server shows the next version's texts: every push to the release branch that changes the website or a text it shows deploys QA by itself.
 
 ## Before the repository goes public
 
@@ -172,6 +183,6 @@ Right after switching to public: turn on private vulnerability reporting (reposi
 
 In the same settings (General → Pull Requests): allow only "Squash merging", for every pull request. A squash commit keeps the pull request's author as its author and their sign-off lines in its message, and GitHub makes it with the author's noreply address when they keep their address private; merge commits or rebases would carry a contributor's own commits onto `main`, where the publish check refuses addresses that are not noreply (decision 0019).
 
-Dependencies: Dependabot opens pull requests once a week (`.github/dependabot.yml`: the packages of the extension and of the server, minor and patch versions grouped; the actions pinned in the workflow; the server's base image). It does not see the gitleaks image named in a `run:` line of `ci.yml`: update its tag and digest by hand, together.
+Dependencies: Dependabot opens pull requests once a week (`.github/dependabot.yml`: the packages of the extension, the server and the website, minor and patch versions grouped; the actions pinned in the workflows; the base images of the server and the website). It does not see the gitleaks image named in a `run:` line of `ci.yml`: update its tag and digest by hand, together.
 
 The server's base image is pinned in `server/Dockerfile` by tag and digest (`node:26-alpine@sha256:…`), so that a build takes exactly the image that was checked; Dependabot proposes each new digest and each new tag.

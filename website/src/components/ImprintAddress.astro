@@ -1,0 +1,40 @@
+---
+// The operator's name, address and email from the imprint data (src/lib/imprint.ts), or a
+// placeholder when the build has none. Used by the legal notice and the website's privacy
+// statement. The operator lives in Germany; the country is written in the page's language.
+import type { Language } from '../i18n/routes';
+import { useTranslations } from '../i18n/ui';
+import { getImprint } from '../lib/imprint';
+import Email from './Email.astro';
+
+interface Props {
+  lang: Language;
+  /** Also show the email address below the postal address. */
+  withEmail?: boolean;
+}
+
+const { lang, withEmail = false } = Astro.props;
+const t = useTranslations(lang);
+const imprint = getImprint();
+const country = { en: 'Germany', de: 'Deutschland' }[lang];
+---
+
+{imprint ? (
+  <address>
+    {imprint.name}
+    <br />
+    {imprint.street}
+    <br />
+    {imprint.city}
+    <br />
+    {country}
+    {withEmail && (
+      <>
+        <br />
+        <Email address={imprint.email} />
+      </>
+    )}
+  </address>
+) : (
+  <p class="notice">{t('imprint.missing')}</p>
+)}

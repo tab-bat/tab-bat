@@ -1,0 +1,108 @@
+---
+// The privacy statement of this website (GDPR), not of the extension (that is PrivacyPage).
+// What it says about the server must stay true for the deployment (README.md, "Privacy and
+// security rules"): nginx logs requests without addresses (nginx/default.conf), and the
+// reverse proxy (Traefik) keeps no access log. A change to either changes this text.
+import Base from '../layouts/Base.astro';
+import ImprintAddress from './ImprintAddress.astro';
+import { pathFor, type Language } from '../i18n/routes';
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+
+const text = {
+  en: {
+    title: 'Privacy of this website',
+    intro: [
+      'This statement is about the website tab-bat.com (also reached as tab-bat.de). What the extension Tab-Bat stores and sends is in its own privacy policy.',
+      'In short: this website sets no cookies, stores nothing in your browser, has no analytics and no tracking, and loads nothing from other servers: fonts, pictures and styles come from this website itself.',
+    ],
+    policyLink: 'Privacy policy of the extension',
+    controller: 'Who is responsible',
+    controllerText: 'Responsible for the processing of personal data on this website is:',
+    hosting: 'Hosting',
+    hostingText:
+      'The website runs on a rented virtual server of a hosting provider in Germany. The provider runs the hardware and the network; the software on the server is run by the operator of this website.',
+    access: 'When you open the website',
+    accessText: [
+      'Your browser sends what every website receives in order to be delivered: your IP address, the date and time, the address of the page, the address of the page you came from (if your browser sends it), and the name and version of your browser and operating system.',
+      'The server needs your IP address to send the page back to you. It does not keep it: there is no log with IP addresses. To find errors, the web server logs each request without the IP address (time, address of the page, result, browser). Nothing is combined with other data or used to find out who you are.',
+      'Legal basis: Art. 6(1)(f) GDPR. The legitimate interest is to deliver the website and to keep it running.',
+    ],
+    email: 'When you write an email',
+    emailText:
+      'If you write to the address in the legal notice, your address and your message are used to answer you and are deleted when they are no longer needed for that, unless the law requires to keep them. Legal basis: Art. 6(1)(f) GDPR, or Art. 6(1)(b) GDPR when your message is about a contract.',
+    links: 'Links to other websites',
+    linksText:
+      'This website links to other websites, for example to GitHub and to the browser stores. They are only contacted when you follow such a link; from then on, their privacy statements apply.',
+    rights: 'Your rights',
+    rightsText:
+      'You have the right to access your personal data (Art. 15 GDPR), to have it corrected (Art. 16), deleted (Art. 17) or its processing restricted (Art. 18), to receive it in a portable format (Art. 20), and to object to processing based on Art. 6(1)(f) for reasons arising from your situation (Art. 21). To use these rights, write to the address above. You also have the right to lodge a complaint with a data protection supervisory authority (Art. 77 GDPR).',
+  },
+  de: {
+    title: 'Datenschutz dieser Website',
+    intro: [
+      'Diese Erklärung betrifft die Website tab-bat.com (auch erreichbar als tab-bat.de). Was die Erweiterung Tab-Bat speichert und sendet, steht in ihrer eigenen Datenschutzerklärung.',
+      'Kurz gesagt: Diese Website setzt keine Cookies, speichert nichts in deinem Browser, hat keine Analyse und kein Tracking und lädt nichts von anderen Servern: Schriften, Bilder und Styles kommen von dieser Website selbst.',
+    ],
+    policyLink: 'Datenschutzerklärung der Erweiterung',
+    controller: 'Verantwortlich',
+    controllerText:
+      'Verantwortlich für die Verarbeitung personenbezogener Daten auf dieser Website:',
+    hosting: 'Hosting',
+    hostingText:
+      'Die Website läuft auf einem gemieteten virtuellen Server eines Hosting-Anbieters in Deutschland. Der Anbieter betreibt die Hardware und das Netz; die Software auf dem Server betreibt der Betreiber dieser Website selbst.',
+    access: 'Wenn du die Website aufrufst',
+    accessText: [
+      'Dein Browser übermittelt, was jede Website bekommt, um ausgeliefert zu werden: deine IP-Adresse, Datum und Uhrzeit, die Adresse der Seite, die Adresse der Seite, von der du kommst (wenn dein Browser sie mitschickt), sowie Name und Version deines Browsers und Betriebssystems.',
+      'Der Server braucht deine IP-Adresse, um dir die Seite zurückzuschicken. Er speichert sie nicht: Es gibt kein Protokoll mit IP-Adressen. Um Fehler zu finden, protokolliert der Webserver jeden Aufruf ohne IP-Adresse (Zeit, Adresse der Seite, Ergebnis, Browser). Nichts davon wird mit anderen Daten zusammengeführt oder genutzt, um herauszufinden, wer du bist.',
+      'Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO. Das berechtigte Interesse ist, die Website auszuliefern und am Laufen zu halten.',
+    ],
+    email: 'Wenn du eine E-Mail schreibst',
+    emailText:
+      'Wenn du an die Adresse im Impressum schreibst, werden deine Adresse und deine Nachricht genutzt, um dir zu antworten, und gelöscht, wenn sie dafür nicht mehr gebraucht werden, außer das Gesetz verlangt, sie aufzubewahren. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO, oder Art. 6 Abs. 1 lit. b DSGVO, wenn es um einen Vertrag geht.',
+    links: 'Links auf andere Websites',
+    linksText:
+      'Diese Website verlinkt auf andere Websites, zum Beispiel auf GitHub und die Stores der Browser. Sie werden erst kontaktiert, wenn du einem solchen Link folgst; ab dann gelten deren Datenschutzerklärungen.',
+    rights: 'Deine Rechte',
+    rightsText:
+      'Du hast das Recht auf Auskunft über deine personenbezogenen Daten (Art. 15 DSGVO), auf Berichtigung (Art. 16), Löschung (Art. 17) und Einschränkung der Verarbeitung (Art. 18), auf Datenübertragbarkeit (Art. 20) und darauf, einer Verarbeitung nach Art. 6 Abs. 1 lit. f aus Gründen deiner besonderen Situation zu widersprechen (Art. 21). Schreib dafür an die Adresse oben. Außerdem hast du das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren (Art. 77 DSGVO).',
+  },
+}[lang];
+---
+
+<Base lang={lang} route="sitePrivacy" title={text.title}>
+  <article class="prose">
+    <h1>{text.title}</h1>
+    {text.intro.map((paragraph) => (
+      <p>{paragraph}</p>
+    ))}
+    <p>
+      <a href={pathFor('privacy', lang)}>{text.policyLink}</a>
+    </p>
+
+    <h2>{text.controller}</h2>
+    <p>{text.controllerText}</p>
+    <ImprintAddress lang={lang} withEmail />
+
+    <h2>{text.hosting}</h2>
+    <p>{text.hostingText}</p>
+
+    <h2>{text.access}</h2>
+    {text.accessText.map((paragraph) => (
+      <p>{paragraph}</p>
+    ))}
+
+    <h2>{text.email}</h2>
+    <p>{text.emailText}</p>
+
+    <h2>{text.links}</h2>
+    <p>{text.linksText}</p>
+
+    <h2>{text.rights}</h2>
+    <p>{text.rightsText}</p>
+  </article>
+</Base>

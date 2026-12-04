@@ -1,15 +1,16 @@
 /**
  * The first job of the CI workflow: decides what the run checks and writes `scope=full`,
- * `docs` or `checked` to the job's outputs. The rules are in `src/lib/ci-scope.ts`, with
- * their tests; this script only gathers the facts, with git (the whole history is checked
- * out) and the GitHub API (`GITHUB_TOKEN` with `actions: read`). Whatever it cannot find
- * out counts as not checked, and then everything runs.
+ * `docs`, `website` or `checked`, and `website=true` or `false` (whether the website's checks
+ * run), to the job's outputs. The rules are in `src/lib/ci-scope.ts`, with their tests; this
+ * script only gathers the facts, with git (the whole history is checked out) and the GitHub
+ * API (`GITHUB_TOKEN` with `actions: read`). Whatever it cannot find out counts as not
+ * checked, and then everything runs.
  *
  *   BEFORE=<push's before or pull request's base> node scripts/ci-scope.mjs
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { changedFilesCommand, ciScope, onlyDocs } from '../src/lib/ci-scope.ts';
+import { changedFilesCommand, ciScope, ciWebsite, onlyDocs } from '../src/lib/ci-scope.ts';
 
 const env = process.env;
 
@@ -74,16 +75,22 @@ async function scope() {
   const changedFiles = diff === undefined ? undefined : diff.split('\n').filter(Boolean);
   const beforeRun = onlyDocs(changedFiles) ? await checkedRun(before) : undefined;
 
-  const result = ciScope({
+  const facts = {
     branch,
     treeOfSecondParent,
     secondParentChecked: secondParentRun !== undefined,
     changedFiles,
     beforeChecked: beforeRun !== undefined,
-  });
+  };
+  const result = ciScope(facts);
+  const website = ciWebsite(facts, result);
   if (result === 'checked') {
     console.log(
       `::notice::The release merge: the same files as ${secondParent}, checked in ${secondParentRun}. Only the publish check runs.`,
+    );
+  } else if (result === 'website') {
+    console.log(
+      `::notice::Only the website changed since ${before}, checked in ${beforeRun}: only its checks and the publish check run.`,
     );
   } else if (result === 'docs') {
     console.log(
@@ -92,14 +99,16 @@ async function scope() {
   } else {
     console.log('Everything runs.');
   }
-  return result;
+  console.log(website ? 'The website is checked.' : 'Nothing the website reads changed.');
+  return { result, website };
 }
 
-let result = 'full';
+let outputs = { result: 'full', website: true };
 try {
-  result = await scope();
+  outputs = await scope();
 } catch (error) {
   console.log(`::warning::The scope could not be decided (${error}): everything runs.`);
 }
-if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `scope=${result}\n`);
-else console.log(`scope=${result}`);
+const lines = `scope=${outputs.result}\nwebsite=${outputs.website}\n`;
+if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, lines);
+else console.log(lines.trim());

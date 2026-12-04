@@ -6,7 +6,8 @@
 //   node scripts/screenshots.mjs store [de|en]    (`npm run screenshots`): the captioned
 //     pictures for the stores in local/store/ (scripts/screenshots/store.mjs)
 //   node scripts/screenshots.mjs website [de|en]  (`npm run screenshots:website`): the plain
-//     views for the website in local/website/<de|en>/<light|dark>/ (website.mjs there)
+//     views for the website in website/src/assets/screenshots/<de|en>/<light|dark>/
+//     (website.mjs there)
 //
 // The sample and how each view is taken: scripts/screenshots/sample.mjs.
 import { chromePath, LANGUAGES, withRetry } from './screenshots/sample.mjs';

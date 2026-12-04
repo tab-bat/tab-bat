@@ -1,0 +1,34 @@
+---
+// Fallback only. In production nginx answers "/" with a redirect chosen from the browser's
+// Accept-Language header (nginx.conf) and never serves this file. It exists for
+// `astro dev`, `astro preview` and any host without that redirect.
+import '../styles/global.css';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Tab-Bat</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>Tab-Bat</h1>
+      <ul class="nav-list">
+        <li>
+          <a href="/en/" hreflang="en" lang="en">
+            English
+          </a>
+        </li>
+        <li>
+          <a href="/de/" hreflang="de" lang="de">
+            Deutsch
+          </a>
+        </li>
+      </ul>
+    </main>
+  </body>
+</html>

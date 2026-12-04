@@ -1,3 +1,5 @@
+import { isWebsiteInput } from './website-texts.ts';
+
 /**
  * What the CI workflow runs for a push or a pull request (docs/RELEASING.md, "What CI runs").
  * `scripts/ci-scope.mjs` gathers the facts with git and the GitHub API; a fact it cannot
@@ -6,12 +8,18 @@
  * - `checked`: the release merge on `main`. Its tree is the tree of its second parent, the
  *   release or hotfix branch, and CI succeeded for a push of that commit: the same files
  *   were checked already. Only the publish check runs.
- * - `docs`: only documentation changed since a commit CI succeeded for. The publish check
- *   and the checks on Ubuntu run (tests read FEATURES.md and the help); Windows, the browser
- *   tests and the server image do not.
+ * - `website`: only the website changed since a commit CI succeeded for, none of its Markdown
+ *   files (the documentation tests read those). The publish check and the website's checks
+ *   run; nothing of the extension or the server does.
+ * - `docs`: only documentation and the website changed since a commit CI succeeded for. The
+ *   publish check and the checks on Ubuntu run (tests read FEATURES.md and the help); Windows,
+ *   the browser tests and the server image do not.
  * - `full`: everything.
+ *
+ * Besides the scope, `ciWebsite` says whether the website's checks run: when something they
+ * read changed, or when the changes are not known.
  */
-export type CiScope = 'full' | 'docs' | 'checked';
+export type CiScope = 'full' | 'docs' | 'website' | 'checked';
 
 export interface CiFacts {
   /** The branch of a push (`main`); undefined for a pull request. */
@@ -47,15 +55,49 @@ export function changedFilesCommand(before: string): string[] {
   return ['diff', '--no-renames', '--name-only', before, 'HEAD'];
 }
 
-/** Only documentation changed: at least one file, and every file a documentation file. */
+/**
+ * Files of the website that tests here read: `workflows.test.ts` holds the Dockerfile to taking
+ * the legal notice as build secrets only, `node-version.test.ts` both to the Node version of
+ * the rest. A change of one is not the website's alone.
+ */
+export const WEBSITE_FILES_TESTED_HERE: readonly string[] = [
+  'website/Dockerfile',
+  'website/package.json',
+];
+
+/** A file of the website, which the extension's checks leave out (decision 0022). */
+export function isWebsiteFile(path: string): boolean {
+  return path.startsWith('website/') && !WEBSITE_FILES_TESTED_HERE.includes(path);
+}
+
+/**
+ * Only documentation and the website changed: at least one file, and every file one of them.
+ * Then the commit before decides whether the run can be narrowed (`ciScope`).
+ */
 export function onlyDocs(files: readonly string[] | undefined): boolean {
-  return files !== undefined && files.length > 0 && files.every(isDocsFile);
+  return (
+    files !== undefined &&
+    files.length > 0 &&
+    files.every((file) => isDocsFile(file) || isWebsiteFile(file))
+  );
 }
 
 export function ciScope(facts: CiFacts): CiScope {
   if (facts.branch === 'main' && facts.treeOfSecondParent && facts.secondParentChecked) {
     return 'checked';
   }
-  if (onlyDocs(facts.changedFiles) && facts.beforeChecked) return 'docs';
+  if (onlyDocs(facts.changedFiles) && facts.beforeChecked) {
+    const files = facts.changedFiles ?? [];
+    return files.every((file) => isWebsiteFile(file) && !isDocsFile(file)) ? 'website' : 'docs';
+  }
   return 'full';
+}
+
+/**
+ * Whether the website's checks run: not for the release merge (its files were checked on the
+ * release branch), and otherwise when a file they read changed or the changes are not known.
+ */
+export function ciWebsite(facts: CiFacts, scope: CiScope): boolean {
+  if (scope === 'checked') return false;
+  return facts.changedFiles === undefined || facts.changedFiles.some(isWebsiteInput);
 }

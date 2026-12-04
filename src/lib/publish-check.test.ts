@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -65,10 +65,12 @@ describe('the sources zip for addons.mozilla.org', () => {
     expect(sourcesZipProblems(['notes.txt'], tracked)).toEqual(['notes.txt: not in git']);
   });
 
-  it('refuses local data, the server and private planning, tracked or not', () => {
+  it('refuses local data, the server, the website and private planning, tracked or not', () => {
     for (const name of [
       'server/data/x.sqlite',
       'server/package.json',
+      'website/package.json',
+      'website/src/pages/en/index.astro',
       'tab-bat.sqlite-wal',
       '.env',
       'server/.env',
@@ -78,6 +80,17 @@ describe('the sources zip for addons.mozilla.org', () => {
       '.claude/settings.local.json',
     ]) {
       expect(sourcesZipProblems([name], tracked), name).toEqual([`${name}: never in the sources`]);
+    }
+  });
+});
+
+describe('the folders WXT leaves out of the sources zip', () => {
+  // WXT packs the folder, not what git has: a folder the check refuses but WXT packs would
+  // only fail at `npm run zip`, at the release.
+  it('are the server and the website, besides local files', () => {
+    const config = readFileSync('wxt.config.ts', 'utf8');
+    for (const folder of ['server', 'website', 'local', 'tickets', '.claude']) {
+      expect(config, folder).toContain(`'${folder}/**'`);
     }
   });
 });
@@ -106,6 +119,11 @@ describe('what must not be pushed', () => {
     expect(forbiddenPath('server/.env.example')).toBeUndefined();
     expect(forbiddenPath('server/data/tab-bat.sqlite')).toBeDefined();
     expect(forbiddenPath('.chrome-profile-real/Default/x')).toBeDefined();
+    expect(forbiddenPath('website/.env')).toBeDefined();
+    expect(forbiddenPath('website/.env.example')).toBeUndefined();
+    expect(forbiddenPath('website/dist/index.html')).toBeDefined();
+    expect(forbiddenPath('website/.astro/types.d.ts')).toBeDefined();
+    expect(forbiddenPath('website/src/pages/en/index.astro')).toBeUndefined();
     expect(forbiddenPath('docs/tab-bat-diagnose-2026-11-22.json')).toBeDefined();
     expect(forbiddenPath('my-TabsOutliner-export.json')).toBeDefined();
     expect(forbiddenPath('src\\lib\\tree\\tree.ts')).toBeUndefined();

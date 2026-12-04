@@ -69,7 +69,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 **Texts and records**
 
 12. **Help and texts:** do the help (`src/lib/i18n/messages/help.ts`), hints, tooltips, empty states, error messages (with a next step) and `docs/FEATURES.md` describe the change, with words from the glossary? English is enough: the maintainers add or help with the other languages the app offers.
-13. **Outside texts:** were the store and website texts, the store's data declarations, the privacy policy (`docs/PRIVACY.md` and its German version `docs/PRIVACY.de.md`, which change together), the README and the screenshots checked?
+13. **Outside texts:** were the store texts, the website (`website/`, changed in the same change where it says something that is no longer true; [its README](website/README.md)), the store's data declarations, the privacy policy (`docs/PRIVACY.md` and its German version `docs/PRIVACY.de.md`, which change together and which the website shows as they are), the README and the screenshots checked?
 14. **Records:** is a lasting decision recorded in its topic's file in `docs/decisions/`, a PITFALLS line with its test for a bug that teaches something general, and a line in the changelog? Does a change that users notice add its news for the line "What is new" with the change, in its milestone's entry in `src/lib/i18n/messages/news.ts` (a title of a few words, a sentence, the part of the help) ([0020](docs/decisions/0020-news.md))?
 
 ## Code

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tab-bat.com/sitemap-index.xml

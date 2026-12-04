@@ -24,9 +24,11 @@ concurrency:
 jobs:
   # What this run checks (scripts/ci-scope.mjs, the rules in src/lib/ci-scope.ts): `checked`
   # for the release merge on main whose files CI checked already on the release branch (only
-  # the publish check), `docs` when only documentation changed (no Windows, browser tests or
-  # server image), `full` otherwise. Whatever it cannot find out means `full`; when the job
-  # itself fails, the others still run everything.
+  # the publish check), `website` when only the website changed (its checks and the publish
+  # check), `docs` when only documentation (and the website) changed (no Windows, browser
+  # tests or server image), `full` otherwise; and `website`, whether the website's checks
+  # run (something they read changed). Whatever it cannot find out means `full` and the
+  # website's checks; when the job itself fails, the others still run everything.
   scope:
     name: Scope
     runs-on: ubuntu-latest
@@ -36,6 +38,7 @@ jobs:
       actions: read
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
+      website: ${{ steps.scope.outputs.website }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,7 +90,7 @@ jobs:
   checks:
     name: Checks (${{ matrix.os }})
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' }}
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'website' }}
     strategy:
       fail-fast: false
       matrix:
@@ -145,7 +148,7 @@ jobs:
   server-image:
     name: Server image
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' }}
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' && needs.scope.outputs.scope != 'website' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,7 +169,7 @@ jobs:
   browser:
     name: Browser tests
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' }}
+    if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' && needs.scope.outputs.scope != 'website' }}
     runs-on: ubuntu-latest
     # They have hung before (a view that never closed): the run takes about ten minutes, and
     # `node --test` stops no test without its own limit.
@@ -184,3 +187,42 @@ jobs:
       - name: Test browsers installed
         run: node tests/browser/check-browsers.mjs
       - run: npm run test:browser
+
+  # The website (website/, decision 0022): its format, astro check and build, its glossary
+  # check, and its image, built and started once without the legal notice, as a pull request
+  # from a fork builds it: no secret is used here. Deploying is website.yml's.
+  website:
+    name: Website
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.website != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      # Format, astro check and build, with the extension's texts from this commit.
+      - run: npm run verify
+      - run: npm run glossary:check
+      - run: npm audit --omit=dev --audit-level=moderate
+      # The image as the deploy builds it (the texts are written by verify above).
+      - run: docker build -t tab-bat.com .
+      - name: Starts and answers
+        run: |
+          docker run -d --name site -p 8080:8080 tab-bat.com
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/healthz; then
+              curl -fsS -o /dev/null http://127.0.0.1:8080/en/privacy/
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs site
+          exit 1

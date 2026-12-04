@@ -4,5 +4,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true
-  }
+  },
+  // The website has its own tsconfig (Astro) and checks itself with astro check.
+  "exclude": ["**/node_modules", ".output", "website"]
 }

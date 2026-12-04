@@ -1,0 +1,25 @@
+---
+// An email address that is not in the page's source as plain text, so that harvesters
+// which only read the HTML do not find it. A small script (src/scripts/email.ts) puts the
+// address and its mailto link together in the browser; without JavaScript the address
+// shows with "(at)". It does not stop a harvester that runs a full browser.
+interface Props {
+  address: string;
+}
+
+const { address } = Astro.props;
+const [user = '', domain = ''] = address.split('@');
+// Reversed and Base64-encoded, the parts in two attributes.
+const encode = (value: string) =>
+  Buffer.from([...value].reverse().join(''), 'utf8').toString('base64');
+---
+
+<span class="email" data-u={encode(user)} data-d={encode(domain)}>
+  <noscript>
+    {user} (at) {domain}
+  </noscript>
+</span>
+
+<script>
+  import '../scripts/email';
+</script>
