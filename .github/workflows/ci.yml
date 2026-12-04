@@ -144,6 +144,23 @@ jobs:
           else
             node scripts/check-coverage.mjs --base "$BEFORE"
           fi
+      # The reports of this job for the statistics (the job "Statistics"), on main only.
+      - name: Statistics reports
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stats-reports-checks
+          path: |
+            coverage/coverage-final.json
+            .stats/vitest.json
+            server/coverage/lcov.info
+            server/coverage/junit.xml
+            .output/chrome-mv3
+            .output/firefox-mv3
+          if-no-files-found: warn
+          # `.stats` and `.output` start with a dot: upload-artifact leaves them out unless told.
+          include-hidden-files: true
+          retention-days: 7
 
   server-image:
     name: Server image
@@ -187,6 +204,55 @@ jobs:
       - name: Test browsers installed
         run: node tests/browser/check-browsers.mjs
       - run: npm run test:browser
+      # Which tests ran, for the statistics (the job "Statistics"), on main only.
+      - name: Statistics reports
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stats-reports-browser
+          path: .stats/browser-tests.xml
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 7
+
+  # The project's statistics (scripts/stats.mjs) for each push to main, as the artifact
+  # "stats": from the reports the jobs above left, and the repository. A job that did not run
+  # (the scope left it out) leaves its numbers missing. Nothing from npm runs here.
+  stats:
+    name: Statistics
+    needs: [checks, browser]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reading the closed issues per milestone.
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      # The whole history with its tags: the number of releases.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      # None there when the scope left the jobs out: then the numbers they count are missing.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: stats-reports-*
+          merge-multiple: true
+      - name: Statistics
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/stats.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stats
+          path: .stats/stats.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 90
 
   # The website (website/, decision 0022): its format, astro check and build, its glossary
   # check, and its image, built and started once without the legal notice, as a pull request

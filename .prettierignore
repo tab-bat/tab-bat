@@ -10,3 +10,4 @@ tickets/
 local/
 # The website has its own Prettier settings and plugin, and checks itself (website/README.md).
 website/
+.stats/

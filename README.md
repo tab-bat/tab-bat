@@ -18,6 +18,10 @@ Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-
 - [Contributing](CONTRIBUTING.md), [decisions](docs/decisions/README.md), [pitfalls](docs/PITFALLS.md), [releasing](docs/RELEASING.md)
 - [Changelog](CHANGELOG.md)
 
+<!-- The line of key numbers is written at each release by `node scripts/stats.mjs --release` (docs/RELEASING.md). -->
+<!-- stats:start -->
+<!-- stats:end -->
+
 ## Thanks to Tabs Outliner
 
 Tab-Bat is inspired by [Tabs Outliner](https://chromewebstore.google.com/detail/tabs-outliner/eggkanocgddhmamlbiijnphhppkpkmkl), which has shown the idea of "windows and tabs as a tree" for many years. Tab-Bat is an independent implementation without any code from Tabs Outliner and has no affiliation with its developer. If you use and like Tabs Outliner, consider supporting the original as well.

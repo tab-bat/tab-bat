@@ -1,0 +1,291 @@
+// The project's statistics in one JSON file: tests per kind, coverage, guards, code per area
+// and project numbers (docs/RELEASING.md, step 3; the website's page "Statistics"). The
+// counting rules are in src/lib/stats.ts, with their tests; this script only reads what the
+// checks that already ran left behind, and the repository itself.
+//
+//   node scripts/stats.mjs              this checkout's numbers into .stats/stats.json
+//   node scripts/stats.mjs --release    also this version's entry in docs/stats/history.json
+//                                       and the line of key numbers in the README
+//
+//   --root <dir>       the numbers of another checkout (scripts/stats-backfill.mjs)
+//   --out <file>       where the snapshot goes (default .stats/stats.json under --root)
+//   --history <file>   put the snapshot into this history, as its version's one entry
+//   --readme <file>    write the line of key numbers into this README
+//   --allow-missing    with --release: write even with a report missing
+//   --no-issues        do not ask GitHub for the closed issues
+//
+// The reports it reads, relative to the checkout, and what writes them:
+//
+//   coverage/coverage-final.json, .stats/vitest.json      npm run coverage
+//   server/coverage/lcov.info, server/coverage/junit.xml  npm test in server/
+//   .stats/browser-tests.xml                              npm run test:browser
+//   .stats/mutate.json                                    npm run mutate -- --report .stats/mutate.json
+//   .output/chrome-mv3, .output/firefox-mv3               npm run build
+//
+// A report that is not there, or covers only some of the test files, gives a missing number
+// (null), never a guess. Each report's age is printed: a report older than the code it counts
+// counts something else. The closed issues per milestone come from GitHub's API (with
+// GITHUB_TOKEN when it is set); without an answer they are missing too.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fromIstanbul, fromLcov } from '../src/lib/coverage-check.ts';
+import { parseGuards } from '../src/lib/mutate-check.ts';
+import {
+  browserTestFiles,
+  caughtGuards,
+  closedIssues,
+  codeStats,
+  countLines,
+  coverageTotals,
+  decisionCount,
+  filesBelowMark,
+  guardTotal,
+  isCode,
+  junitCounts,
+  junitTotal,
+  milestoneCounts,
+  parseHistory,
+  pitfallCount,
+  readmeLine,
+  releaseCount,
+  STATS_FORMAT,
+  vitestCounts,
+  withReadmeLine,
+  withRelease,
+} from '../src/lib/stats.ts';
+
+const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const flag = (name) => args.includes(name);
+function option(name) {
+  const at = args.indexOf(name);
+  return at >= 0 ? args[at + 1] : undefined;
+}
+
+const root = path.resolve(option('--root') ?? here);
+const release = flag('--release');
+const out = path.resolve(root, option('--out') ?? '.stats/stats.json');
+const historyFile =
+  option('--history') ?? (release ? path.join(here, 'docs/stats/history.json') : undefined);
+const readmeFile = option('--readme') ?? (release ? path.join(here, 'README.md') : undefined);
+
+const git = (...command) =>
+  execFileSync('git', ['-C', root, ...command], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 256 * 1024 * 1024,
+  });
+
+const at = (file) => path.join(root, file);
+
+/** The text of a report, or undefined when it is not there; says how old it is. */
+const missing = [];
+function report(file) {
+  if (!existsSync(at(file))) {
+    console.log(`  ${file}: not there`);
+    missing.push(file);
+    return undefined;
+  }
+  const minutes = Math.round((Date.now() - statSync(at(file)).mtimeMs) / 60_000);
+  console.log(
+    `  ${file}: ${minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} old`,
+  );
+  return readFileSync(at(file), 'utf8');
+}
+
+function json(file) {
+  const text = report(file);
+  if (text === undefined) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // ignore: a report that does not parse counts as not there; its numbers are missing.
+    console.log(`  ${file}: not valid JSON`);
+    missing.push(file);
+    return undefined;
+  }
+}
+
+/** The bytes of all files below a folder, or null when it is not there. */
+function folderBytes(folder) {
+  if (!existsSync(at(folder))) {
+    console.log(`  ${folder}: not there`);
+    missing.push(folder);
+    return null;
+  }
+  let bytes = 0;
+  for (const entry of readdirSync(at(folder), { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) bytes += statSync(path.join(entry.parentPath, entry.name)).size;
+  }
+  const minutes = Math.round((Date.now() - statSync(at(folder)).mtimeMs) / 60_000);
+  console.log(
+    `  ${folder}: built ${minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} ago`,
+  );
+  return bytes;
+}
+
+/** Every closed issue of the repository, page by page; undefined without an answer. */
+async function fetchClosedIssues() {
+  const repository = process.env.GITHUB_REPOSITORY || 'tab-bat/tab-bat';
+  const api = process.env.GITHUB_API_URL || 'https://api.github.com';
+  const headers = { accept: 'application/vnd.github+json' };
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const pages = [];
+  try {
+    for (let page = 1; page <= 50; page++) {
+      const url = `${api}/repos/${repository}/issues?state=closed&per_page=100&page=${page}`;
+      const response = await fetch(url, { headers });
+      if (!response.ok) {
+        console.log(`  closed issues: GitHub answered ${response.status}`);
+        return undefined;
+      }
+      const body = await response.json();
+      pages.push(body);
+      if (!Array.isArray(body) || body.length < 100) return closedIssues(pages);
+    }
+    console.log('  closed issues: more than 50 pages, left out');
+    return undefined;
+  } catch (error) {
+    console.log(`  closed issues: no answer from GitHub (${error.message})`);
+    return undefined;
+  }
+}
+
+console.log(`Statistics of ${root}`);
+const files = git('ls-files', '-z').split('\0').filter(Boolean);
+const version = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;
+const [commit, commitTime, commitDay] = git('log', '-1', '--format=%H%n%cI%n%cs')
+  .trim()
+  .split('\n');
+const now = new Date();
+const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+// Tests
+const testFiles = files.filter((file) => /^(src|eslint-rules)\/.*\.test\.(ts|js)$/.test(file));
+const vitest = vitestCounts(json('.stats/vitest.json') ?? null, testFiles);
+const browserFiles = browserTestFiles(files);
+const browserXml = report('.stats/browser-tests.xml');
+const browserCounts = junitCounts(browserXml ?? '');
+const serverXml = report('server/coverage/junit.xml');
+const serverFiles = files.filter((file) => /^server\/test\/.*\.test\.ts$/.test(file));
+const tests = {
+  unit: vitest.unit,
+  component: vitest.component,
+  browserChrome: junitTotal(browserCounts, browserFiles.chrome),
+  browserFirefox: junitTotal(browserCounts, browserFiles.firefox),
+  server: junitTotal(junitCounts(serverXml ?? ''), serverFiles),
+};
+
+// Coverage
+const istanbul = json('coverage/coverage-final.json');
+const extensionFiles = istanbul === undefined ? new Map() : fromIstanbul(istanbul, root);
+const lcov = report('server/coverage/lcov.info');
+const serverCoverage = lcov === undefined ? new Map() : fromLcov(lcov, 'server/');
+const coverage = {
+  extension: coverageTotals(extensionFiles),
+  server: coverageTotals(serverCoverage),
+  filesBelowMark:
+    extensionFiles.size > 0 && serverCoverage.size > 0
+      ? filesBelowMark(new Map([...extensionFiles, ...serverCoverage]))
+      : null,
+};
+
+// Guards
+const guardsText = report('scripts/guards.json');
+let guardIds = [];
+try {
+  guardIds = guardsText === undefined ? [] : parseGuards(guardsText).map((guard) => guard.id);
+} catch {
+  // ignore: guardTotal below says missing for a list that does not parse.
+}
+const guards = {
+  total: guardTotal(guardsText),
+  caught: caughtGuards(json('.stats/mutate.json') ?? null, guardIds),
+};
+
+// Code
+const code = codeStats(
+  files.filter(isCode).flatMap((file) => {
+    // A file git knows but the checkout does not have (deleted, not committed yet) is left out.
+    if (!existsSync(at(file))) return [];
+    return [{ path: file, lines: countLines(readFileSync(at(file), 'utf8')) }];
+  }),
+);
+
+// Project
+const decisions = existsSync(at('docs/decisions'))
+  ? decisionCount(readdirSync(at('docs/decisions')))
+  : null;
+const pitfallsText = report('docs/PITFALLS.md');
+const issues = flag('--no-issues') ? undefined : await fetchClosedIssues();
+const firefoxBuild = ['.output/firefox-mv3', '.output/firefox-mv2'].find((folder) =>
+  existsSync(at(folder)),
+);
+const project = {
+  decisions,
+  pitfalls: pitfallsText === undefined ? null : pitfallCount(pitfallsText),
+  releases: releaseCount(git('tag', '--list', 'v*').split('\n'), version),
+  milestones:
+    issues === undefined ? null : milestoneCounts(issues, release ? now.toISOString() : commitTime),
+  build: {
+    chrome: folderBytes('.output/chrome-mv3'),
+    firefox: folderBytes(firefoxBuild ?? '.output/firefox-mv3'),
+  },
+};
+if (issues === undefined) missing.push('closed issues');
+
+const snapshot = {
+  format: STATS_FORMAT,
+  version,
+  date: release ? today : commitDay,
+  commit: release ? null : commit,
+  tests,
+  coverage,
+  guards,
+  code,
+  project,
+};
+
+mkdirSync(path.dirname(out), { recursive: true });
+writeFileSync(out, `${JSON.stringify(snapshot, null, 2)}\n`);
+console.log(`Written: ${path.relative(process.cwd(), out) || out}`);
+
+if (release && missing.length > 0 && !flag('--allow-missing')) {
+  console.error(
+    `Missing for the release: ${missing.join(', ')}. Run the checks that write them ` +
+      '(docs/RELEASING.md, step 3), or add --allow-missing to record them as missing.',
+  );
+  process.exit(1);
+}
+
+/** Formats a file of the repository as `npm run format` would, when Prettier is there. */
+async function formatted(file, text) {
+  try {
+    const prettier = await import('prettier');
+    const options = (await prettier.resolveConfig(file)) ?? {};
+    return await prettier.format(text, { ...options, filepath: file });
+  } catch {
+    // ignore: without Prettier the text stays as written; format:check names the file.
+    return text;
+  }
+}
+
+if (historyFile !== undefined) {
+  // A release's own entry names no commit: the release commit is the one that adds it. An
+  // entry made later from a tag names the tag's commit.
+  const history = existsSync(historyFile)
+    ? parseHistory(readFileSync(historyFile, 'utf8'))
+    : { format: STATS_FORMAT, releases: [] };
+  const next = withRelease(history, snapshot);
+  mkdirSync(path.dirname(historyFile), { recursive: true });
+  writeFileSync(historyFile, await formatted(historyFile, `${JSON.stringify(next, null, 2)}\n`));
+  console.log(`${version} written into ${path.relative(process.cwd(), historyFile)}`);
+}
+
+if (readmeFile !== undefined) {
+  const readme = readFileSync(readmeFile, 'utf8');
+  writeFileSync(readmeFile, withReadmeLine(readme, readmeLine(snapshot)));
+  console.log(`Key numbers of ${version} written into ${path.relative(process.cwd(), readmeFile)}`);
+}

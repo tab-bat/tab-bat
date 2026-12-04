@@ -95,6 +95,7 @@ describe('what concerns the website', () => {
       'docs/PRIVACY.md',
       'docs/PRIVACY.de.md',
       'src/lib/i18n/messages/news.ts',
+      'docs/stats/history.json',
       'src/lib/i18n/GLOSSARY.md',
       'src/lib/i18n/glossary-exceptions.json',
       'src/lib/website-texts.ts',
@@ -113,6 +114,7 @@ describe('what concerns the website', () => {
       'docs/PRIVACY.md',
       'docs/PRIVACY.de.md',
       'src/lib/i18n/messages/news.ts',
+      'docs/stats/history.json',
       'src/lib/website-texts.ts',
       '.github/workflows/website.yml',
     ]);

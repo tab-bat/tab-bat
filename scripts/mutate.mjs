@@ -7,10 +7,11 @@
 //
 //   npm run mutate                  every guard
 //   npm run mutate -- --only <id>   one guard (ids are in scripts/guards.json)
+//   npm run mutate -- --report <file>   also the outcome of each guard as JSON (for scripts/stats.mjs)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   applyMutation,
   outcomeOf,
@@ -148,6 +149,20 @@ const after = git('status', '--porcelain');
 if (after !== before) {
   console.error(`git shows other changes than before:\n${after}`);
   process.exit(1);
+}
+const outcomeFile = process.argv.includes('--report')
+  ? process.argv[process.argv.indexOf('--report') + 1]
+  : undefined;
+if (outcomeFile) {
+  mkdirSync(dirname(outcomeFile), { recursive: true });
+  writeFileSync(
+    outcomeFile,
+    `${JSON.stringify(
+      results.map(({ id, outcome }) => ({ id, outcome })),
+      null,
+      2,
+    )}\n`,
+  );
 }
 const { lines, failed } = summarize(results);
 console.log(lines.join('\n'));

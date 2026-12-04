@@ -168,6 +168,17 @@ function compareMilestones(a: string, b: string): number {
 }
 
 /**
+ * The statistics the website's page "Statistics" shows: one snapshot per release
+ * (`scripts/stats.mjs`). `website/scripts/texts.mjs` checks the file and writes it into the
+ * website's sources, always from the working tree, never from a tag: the history holds only
+ * released versions anyway, and the tags made before it existed do not have it.
+ */
+export const WEBSITE_STATS = {
+  source: 'docs/stats/history.json',
+  target: 'src/content/stats/history.json',
+} as const;
+
+/**
  * Files of the extension the website's checks read from the working tree: its glossary check
  * holds the pages to the extension's glossary and exceptions. A newer glossary only makes
  * words stricter, so it is never taken from a tag.
@@ -179,13 +190,14 @@ const RULES = 'src/lib/website-texts.ts';
 
 /**
  * What a push must touch for the website to be deployed again (the `paths` of
- * `.github/workflows/website.yml`): the website, the texts it shows and the rules that make
- * them, and the workflow itself.
+ * `.github/workflows/website.yml`): the website, the texts and the statistics it shows and the
+ * rules that make them, and the workflow itself.
  */
 export const WEBSITE_DEPLOY_PATHS: readonly string[] = [
   'website/**',
   ...WEBSITE_TEXTS.map((text) => text.source),
   WEBSITE_NEWS.source,
+  WEBSITE_STATS.source,
   RULES,
   '.github/workflows/website.yml',
 ];
@@ -201,6 +213,7 @@ export function isWebsiteInput(path: string): boolean {
     path === RULES ||
     WEBSITE_TEXTS.some((text) => text.source === path) ||
     path === WEBSITE_NEWS.source ||
+    path === WEBSITE_STATS.source ||
     WEBSITE_CHECK_INPUTS.includes(path)
   );
 }
