@@ -244,6 +244,10 @@ describe('menuFor', () => {
       tree.window('w', { chromeWindowId: 1 });
       tree.tab('a', 'w', { chromeTabId: 1, active: true });
       tree.tab('b', 'w');
+      tree.group('g', 'w');
+      tree.tab('gt', 'g');
+      tree.group('sg', 's');
+      tree.tab('sgt', 'sg');
       return tree.nodes;
     }
     /** The menu's entry with this label, through a client with that setting. */
@@ -291,6 +295,13 @@ describe('menuFor', () => {
         { type: 'restore', nodeId: 'b', unloaded: true },
       ]);
       expect(entry('st', text.openUnloaded, 'load').item).toBeUndefined();
+    });
+
+    it('a saved group of an open window, not one of a saved window', () => {
+      expect(entry('g', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'restore', nodeId: 'g', unloaded: true },
+      ]);
+      expect(entry('sg', text.openUnloaded, 'load').item).toBeUndefined();
     });
 
     it('a selection with saved entries: the other way than the setting', () => {

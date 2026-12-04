@@ -219,6 +219,35 @@ describe('saved tabs opened without loading', () => {
     expect(discard.mock.calls).toEqual([[100]]);
   });
 
+  it('a saved group of an open window: its tabs unloaded when asked, loaded otherwise', async () => {
+    for (const unloaded of [true, undefined]) {
+      const t = await background();
+      const tree = t.state.sync.tree;
+      tree.insert(
+        { id: 'g', type: 'group', title: 'G', color: 'blue', collapsed: false } as never,
+        'w',
+      );
+      for (const id of ['g1', 'g2']) {
+        tree.insert(
+          {
+            id,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://example.com/${id}`,
+            title: id,
+          } as never,
+          'g',
+        );
+      }
+      vi.spyOn(browser.tabs, 'group').mockResolvedValue(5 as never);
+      vi.spyOn(browser.tabGroups, 'update').mockResolvedValue({} as never);
+      const { discard } = browserOpens(fakeStrip({ 1: [1], 9: [99] }));
+      discard.mockClear();
+      await t.actions.restore('g', { unloaded });
+      expect(discard.mock.calls).toEqual(unloaded ? [[100], [101]] : []);
+    }
+  });
+
   it('Chrome refuses to unload it: it loads, as if opened normally', async () => {
     const t = await background();
     const { discard } = browserOpens(fakeStrip({ 1: [1], 9: [99] }));

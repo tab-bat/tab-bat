@@ -502,6 +502,13 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         key: k.enter,
         run: () => client.open(nodeId),
       });
+      // Into its open window, behind the active tab.
+      if (windowOf(client.nodes, nodeId)?.chromeWindowId != null) {
+        show.push({
+          label: text.openUnloaded,
+          run: () => send({ type: 'restore', nodeId, unloaded: true }),
+        });
+      }
     } else if (open) {
       show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
     }

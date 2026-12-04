@@ -212,7 +212,9 @@ export function createOpeningActions(
     if (state.sync.blockedByLock(nodeId)) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
-    if (node?.type === 'group' && windowId !== null) return restoreGroup(node, windowId);
+    if (node?.type === 'group' && windowId !== null) {
+      return restoreGroup(node, windowId, { unloaded: unloaded === true });
+    }
     const plan = state.sync.restorePlan(nodeId);
     log('restore', {
       node: nodeId,
@@ -370,13 +372,19 @@ export function createOpeningActions(
    * Opens a saved group in its open window: its saved tabs open at their places, and the
    * browser group comes back. (A group in a saved window opens through `restore`.)
    */
-  async function restoreGroup(group: GroupNode, chromeWindowId: number): Promise<void> {
+  async function restoreGroup(
+    group: GroupNode,
+    chromeWindowId: number,
+    { unloaded }: { unloaded: boolean },
+  ): Promise<void> {
     const staySaved: string[] = [];
     for (const tab of state.sync.tree.descendantsOf(group.id)) {
       if (tab.type !== 'tab' || tab.chromeTabId !== null) continue;
       const plan = state.sync.restorePlan(tab.id);
-      if (plan?.kind === 'tab')
-        await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved);
+      if (plan?.kind !== 'tab') continue;
+      await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved, {
+        unloaded: unloaded && opensUnloaded(plan.tab, false),
+      });
     }
     tellStaySaved(staySaved);
     await applyGroups(group.parentId!);
