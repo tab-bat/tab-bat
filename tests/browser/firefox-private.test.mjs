@@ -1,0 +1,163 @@
+/* global chrome -- code run in the extension pages */
+// Private windows in Firefox, beyond the smoke flow: the tree shows them in their own section;
+// a tab moved from there into a normal window asks first, as Firefox cannot move a tab between
+// private and normal windows (it closes and opens again there). "Cancel" leaves it where it
+// was, and then its address is nowhere in IndexedDB or `storage.local`, also after a backup;
+// the yes moves it, and the tab moved is stored like any other (which shows the check would
+// see a leak). Moved by keyboard (Ctrl+X, arrows, Enter) in Tab-Bat's tree page.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
+import {
+  firefoxExtensionCopy,
+  firefoxProfile,
+  firefoxSkip,
+  launchFirefox,
+  requireFirefox,
+} from './firefox.mjs';
+
+let pages;
+let s;
+let tree;
+const skip = firefoxSkip();
+const plain = `normal${randomBytes(6).toString('hex')}`;
+const kept = `kept${randomBytes(6).toString('hex')}`;
+const moved = `moved${randomBytes(6).toString('hex')}`;
+const DIALOG = 'dialog[aria-labelledby="confirmacross-title"]';
+
+before(async () => {
+  if (skip) return;
+  requireFirefox();
+  pages = await pageServer();
+  s = await launchFirefox({ profile: firefoxProfile(), extension: firefoxExtensionCopy() });
+  await s.setStorage({ language: 'en' });
+});
+after(async () => {
+  await s?.close();
+  await pages?.close();
+  removeTempDirs();
+});
+
+/** Everything the extension stores in IndexedDB and `storage.local`, as text per place. */
+async function everything() {
+  const places = { ...(await s.allIndexedDb()) };
+  places['storage.local'] = JSON.stringify(await s.storage());
+  return Object.fromEntries(Object.entries(places).map(([k, v]) => [k, readable(v)]));
+}
+const placesWith = (places, text) => Object.keys(places).filter((k) => places[k].includes(text));
+
+const focusedRow = () => tree.evaluate(() => document.activeElement?.closest('.row')?.dataset.id);
+const viewTab = async (url) => (await s.viewNodes()).find((n) => n.type === 'tab' && n.url === url);
+
+/** Cuts the row of a node and pastes it on another row, by keyboard; waits for the question. */
+async function moveByKeys(fromId, toId) {
+  const row = await tree.waitForSelector(`.row[data-id="${fromId}"] .main`);
+  await row.focus();
+  await tree.keyboard.down('Control');
+  await tree.keyboard.press('x');
+  await tree.keyboard.up('Control');
+  for (let i = 0; i < 60 && (await focusedRow()) !== toId; i++) {
+    await tree.keyboard.press('ArrowUp');
+  }
+  assert.equal(await focusedRow(), toId, 'the target row has the focus');
+  await tree.keyboard.press('Enter');
+  await tree.waitForSelector(`${DIALOG}[open]`);
+  return tree.evaluate(
+    (d) => ({
+      title: document.querySelector(`${d} h2`).textContent.trim(),
+      buttons: [...document.querySelectorAll(`${d} .actions button`)].map((b) =>
+        b.textContent.trim(),
+      ),
+    }),
+    DIALOG,
+  );
+}
+async function answer(label) {
+  const button = await tree.evaluateHandle(
+    (d, l) =>
+      [...document.querySelectorAll(`${d} .actions button`)].find(
+        (b) => b.textContent.trim() === l,
+      ),
+    DIALOG,
+    label,
+  );
+  await button.asElement().click();
+  await tree.waitForSelector(DIALOG, { hidden: true });
+}
+
+test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t) => {
+  const normalWindow = await s.run(
+    (url) => chrome.windows.create({ url }).then((w) => w.id),
+    pages.url(plain),
+  );
+  const privateWindow = await s.run(
+    (urls) => chrome.windows.create({ url: urls, incognito: true }).then((w) => w.id),
+    [pages.url(kept), pages.url(moved)],
+  );
+  assert.ok(await waitFor(() => viewTab(pages.url(moved))), 'the private tabs are in the tree');
+  tree = await s.extensionPage('tree.html');
+  tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+
+  await t.test('the private windows have their own section', async () => {
+    const nodes = await s.viewNodes();
+    const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === privateWindow);
+    assert.equal(window?.listId, 'private');
+    const section = await waitFor(() =>
+      tree.evaluate((id) => {
+        const row = document.querySelector(`.row[data-id="${id}"]`);
+        return row ? document.body.innerText.includes('Private windows') : undefined;
+      }, window.id),
+    );
+    assert.ok(section, 'the window is shown under "Private windows"');
+    assert.ok(!JSON.stringify(await s.nodes()).includes(kept), 'and not stored');
+  });
+
+  const normalRow = async () =>
+    (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === normalWindow).id;
+
+  await t.test('moving a tab out asks first; "Cancel" leaves it private', async () => {
+    const question = await moveByKeys((await viewTab(pages.url(kept))).id, await normalRow());
+    assert.equal(question.title, 'Move out of private windows?');
+    assert.deepEqual(question.buttons, ['Cancel', 'Move and reload']);
+    await answer('Cancel');
+    const tab = await viewTab(pages.url(kept));
+    const window = (await s.viewNodes()).find((n) => n.id === tab.parentId);
+    assert.equal(window.chromeWindowId, privateWindow, 'still in the private window');
+  });
+
+  await t.test('the yes moves it into the normal window', async () => {
+    const question = await moveByKeys((await viewTab(pages.url(moved))).id, await normalRow());
+    assert.deepEqual(question.buttons, ['Cancel', 'Move and reload']);
+    await answer('Move and reload');
+    const tabs = await waitFor(async () => {
+      const now = await s.run((id) => chrome.tabs.query({ windowId: id }), normalWindow);
+      return now.some((tab) => tab.url === pages.url(moved)) ? now : undefined;
+    });
+    assert.ok(tabs, 'the tab opened in the normal window');
+    assert.ok(
+      tabs.every((tab) => !tab.incognito),
+      'as a normal tab',
+    );
+    const left = await s.run((id) => chrome.tabs.query({ windowId: id }), privateWindow);
+    assert.ok(!left.some((tab) => tab.url === pages.url(moved)), 'and closed in the private one');
+  });
+
+  await t.test('afterwards: the tab left private is nowhere, the moved one stored', async () => {
+    await s.run((id) => chrome.windows.remove(id), privateWindow);
+    assert.ok(
+      await waitFor(
+        async () => !(await s.viewNodes()).some((n) => n.chromeWindowId === privateWindow),
+      ),
+      'the private window left the tree',
+    );
+    await s.send({ type: 'backup-now' });
+    const places = await waitFor(async () => {
+      const now = await everything();
+      return placesWith(now, moved).includes('tab-bat/backups') ? now : undefined;
+    });
+    assert.ok(places, 'the backup holds the moved tab (the check sees a leak)');
+    assert.ok(placesWith(places, plain).includes('tab-bat/nodes'));
+    assert.deepEqual(placesWith(places, kept), [], 'the private address is nowhere');
+  });
+});
