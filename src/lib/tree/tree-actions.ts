@@ -124,7 +124,7 @@ export function openMessages(
 export function openManyMessages(
   nodes: Nodes,
   ids: NodeId[],
-  { unloaded = false }: { unloaded?: boolean } = {},
+  { unloaded }: { unloaded?: boolean } = {},
 ): FromViewMessage[] {
   return ids
     .filter((id) => {
@@ -134,7 +134,7 @@ export function openManyMessages(
         !countsAsOpen(node)
       );
     })
-    .map((nodeId) => ({ type: 'restore', nodeId, ...(unloaded ? { unloaded } : {}) }));
+    .map((nodeId) => ({ type: 'restore', nodeId, ...(unloaded === undefined ? {} : { unloaded }) }));
 }
 
 /** Closes the open ones among the nodes that may be kept (see `closesKept`); they stay saved. */

@@ -969,8 +969,8 @@ export class TreeClient {
    * Opens the saved ones among several nodes, with `unloaded` without loading their tabs; a
    * single node is otherwise opened like with `open`.
    */
-  openMany(ids: NodeId[], { unloaded = false }: { unloaded?: boolean } = {}): void {
-    if (ids.length === 1 && !unloaded) return this.open(ids[0]!);
+  openMany(ids: NodeId[], { unloaded }: { unloaded?: boolean } = {}): void {
+    if (ids.length === 1 && unloaded === undefined) return this.open(ids[0]!);
     this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }));
   }
 

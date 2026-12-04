@@ -293,9 +293,13 @@ describe('menuFor', () => {
       expect(entry('st', text.openUnloaded, 'load').item).toBeUndefined();
     });
 
-    it('a selection with saved entries', () => {
+    it('a selection with saved entries: the other way than the setting', () => {
       expect(entry('s', text.openUnloaded, 'load', ['s', 'b']).many).toEqual([
         [['s', 'b'], { unloaded: true }],
+      ]);
+      expect(entry('s', text.openUnloaded, 'unloaded', ['s', 'b']).item).toBeUndefined();
+      expect(entry('s', text.openLoaded, 'unloaded', ['s', 'b']).many).toEqual([
+        [['s', 'b'], { unloaded: false }],
       ]);
     });
   });

@@ -53,4 +53,10 @@ describe('opening without loading in the view', () => {
     client.openMany(['b']);
     expect(sent.at(-1)).toEqual({ type: 'restore', nodeId: 'b' });
   });
+
+  it('a selection opened loading all its tabs says so, against the setting', () => {
+    const { client, sent } = view();
+    client.openMany(['s'], { unloaded: false });
+    expect(sent.at(-1)).toEqual({ type: 'restore', nodeId: 's', unloaded: false });
+  });
 });
