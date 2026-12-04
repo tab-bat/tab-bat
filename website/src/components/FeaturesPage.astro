@@ -92,11 +92,17 @@ const groupSections = [text.browsers, text.tabsOutliner];
                 </ul>
                 {section.link && (
                   <p class="feature-link">
-                    <a
-                      href={`${pathFor(section.link.route, lang)}${section.link.hash ? `#${section.link.hash}` : ''}`}
-                    >
-                      {section.link.label}
-                    </a>
+                    {'href' in section.link ? (
+                      <a href={section.link.href} rel="noopener">
+                        {section.link.label}
+                      </a>
+                    ) : (
+                      <a
+                        href={`${pathFor(section.link.route, lang)}${section.link.hash ? `#${section.link.hash}` : ''}`}
+                      >
+                        {section.link.label}
+                      </a>
+                    )}
                   </p>
                 )}
               </div>

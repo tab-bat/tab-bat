@@ -1,4 +1,5 @@
 import type { Language, RouteKey } from '../i18n/routes';
+import { links } from '../lib/links';
 
 // The features page's texts. Source: docs/FEATURES.md of this repository, grouped as it is
 // there (website/README.md, "Pages"), checked against the extension's own texts
@@ -28,7 +29,8 @@ export interface FeatureSection {
   intro: string;
   points: string[];
   pictures: Pictures;
-  link?: { label: string; route: RouteKey; hash?: string };
+  /** A page of this website (route, hash), or an address outside it (href). */
+  link?: { label: string; route: RouteKey; hash?: string } | { label: string; href: string };
 }
 
 export interface Group {
@@ -253,6 +255,27 @@ export const features: Record<Language, FeaturesText> = {
           label: 'What a storage location still sees despite the encryption',
           route: 'privacy',
           hash: 'what-a-storage-location-still-sees',
+        },
+      },
+      {
+        id: 'server',
+        title: 'Your own Tab-Bat server',
+        intro:
+          'The fastest storage location: a small server you run yourself, on a home server, a NAS or a rented server.',
+        points: [
+          'It tells your other devices about a change at once, instead of every two minutes',
+          'A ready image for Docker, also for ARM (NAS, Raspberry Pi); one SQLite file holds the data',
+          'With a key set in Tab-Bat, your lists arrive encrypted: the server cannot read tabs, titles or list names',
+          'One token protects it; from outside, access goes through a reverse proxy with HTTPS',
+          'It keeps one backup per device and day, and Tab-Bat brings them back from there',
+          'Open source like Tab-Bat, with a version of its own that changes only when the server changes',
+        ],
+        pictures: {
+          none: 'The server has no interface of its own; its settings in Tab-Bat are in the picture of “Storage locations and sync”.',
+        },
+        link: {
+          label: 'Setting up the server (on GitHub)',
+          href: links.server,
         },
       },
       {
@@ -590,6 +613,27 @@ export const features: Record<Language, FeaturesText> = {
           label: 'Was ein Speicherort trotz Verschlüsselung sieht',
           route: 'privacy',
           hash: 'was-ein-speicherort-trotzdem-sieht',
+        },
+      },
+      {
+        id: 'server',
+        title: 'Dein eigener Tab-Bat-Server',
+        intro:
+          'Der schnellste Speicherort: ein kleiner Server, den du selbst betreibst, auf einem Heimserver, einem NAS oder einem gemieteten Server.',
+        points: [
+          'Er meldet eine Änderung sofort an deine anderen Geräte, statt alle zwei Minuten',
+          'Ein fertiges Image für Docker, auch für ARM (NAS, Raspberry Pi); eine SQLite-Datei hält die Daten',
+          'Mit einem Schlüssel in Tab-Bat kommen deine Listen verschlüsselt an: Der Server kann Tabs, Titel und Listennamen nicht lesen',
+          'Ein Token schützt ihn; von außen geht der Zugriff über einen Reverse Proxy mit HTTPS',
+          'Er hält ein Backup je Gerät und Tag, und Tab-Bat holt sie von dort zurück',
+          'Open Source wie Tab-Bat, mit einer eigenen Version, die sich nur ändert, wenn sich der Server ändert',
+        ],
+        pictures: {
+          none: 'Der Server hat keine eigene Oberfläche; seine Einstellungen in Tab-Bat sind im Bild von „Speicherorte und Abgleich“.',
+        },
+        link: {
+          label: 'Den Server einrichten (auf GitHub)',
+          href: links.server,
         },
       },
       {
