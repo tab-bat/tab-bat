@@ -1,6 +1,6 @@
 /**
- * Which Firefox profiles `npm run install:firefox` installs into: those of the Developer
- * Edition (scripts/install-firefox.mjs reads the files, this decides).
+ * Which Firefox profiles `npm run install:firefox-dev` installs into: those of the Developer
+ * Edition (scripts/install-firefox-dev.mjs reads the files, this decides).
  *
  * Without Firefox's profile manager, profiles.ini names the Developer Edition's profile by
  * its folder (`…dev-edition-default`). With it, profiles.ini keeps one entry per profile

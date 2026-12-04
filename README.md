@@ -65,19 +65,42 @@ npm run start:chrome
 
 It builds Tab-Bat and starts Chrome for Testing with the extension loaded from the start, with its own persistent profile in `.chrome-profile-real/` and with session restore. After code changes, close the browser and run the command again.
 
-## Using it in your regular Chrome
+## Your own build for everyday use
+
+To use the current state of the code in the browser you work with, and to get each new build without reinstalling, use the install commands. Each builds Tab-Bat into a fixed folder in the repository (ignored by git). The installed Tab-Bat watches that folder: after the first setup, running the command again is all it takes; within a few seconds Tab-Bat makes a backup, reloads itself and opens its window again. Built from a branch other than `main`, it shows "-dev" and the commit after the version.
+
+| Command                       | For                                                         | Folder                |
+| ----------------------------- | ----------------------------------------------------------- | --------------------- |
+| `npm run install:chrome`      | Chrome and other Chromium browsers (Edge, Brave, Vivaldi …) | `local/chrome`        |
+| `npm run install:firefox-dev` | Firefox Developer Edition (or Nightly)                      | `local/firefox-addon` |
+
+### Chrome
 
 ```bash
 npm run install:chrome
 ```
 
-This builds Tab-Bat and puts it into the folder `local/chrome` in the repository (another place: environment variable `TAB_BAT_INSTALL_DIR`). Once in Chrome:
+Once, in each browser profile that should have it:
 
 1. Open `chrome://extensions`
 2. Turn on developer mode (top right)
-3. Click "Load unpacked" and choose that folder
+3. Click "Load unpacked" and choose the folder `local/chrome`
 
-After that, `npm run install:chrome` is enough: the installed Tab-Bat notices the new build within a few seconds, reloads itself and opens its window again. If that does not work, use the reload button for Tab-Bat in `chrome://extensions`.
+After that, `npm run install:chrome` is enough. If Tab-Bat does not reload itself, use its reload button in `chrome://extensions`. Another folder: environment variable `TAB_BAT_INSTALL_DIR`.
+
+### Firefox Developer Edition
+
+An ordinary Firefox keeps only signed extensions. The Developer Edition (or Nightly) keeps an unsigned one when `xpinstall.signatures.required` is `false` in `about:config`; set that once.
+
+```bash
+npm run install:firefox-dev
+```
+
+The first time, the command also writes a small file into the extensions folder of every profile of the Developer Edition, pointing at `local/firefox-addon`; with Firefox's profile manager, that is every profile of its group. Firefox must be closed for that: the command says so if it is running. Then start Firefox and allow Tab-Bat if it asks. A profile added later gets it the same way: close Firefox, run the command again. After that, `npm run install:firefox-dev` is enough. Other folders: `TAB_BAT_FIREFOX_DIR` for the build, `TAB_BAT_FIREFOX_PROFILE` for the profiles (several separated by `;` on Windows, `:` elsewhere).
+
+Each profile keeps its own data, in Chrome as in Firefox; with a storage location, each profile counts as a device of its own.
+
+### The ID of the Chrome build
 
 This build has a fixed ID (`agfddpneefbpngbacdleacpfbhfhdkch`, via the `key` in the manifest). The stored data belongs to that ID, so it survives updates, even if the folder moves. Store builds get their ID from the store.
 
@@ -101,7 +124,7 @@ Firefox keeps the ID `tab-bat@tab-bat` in every build, so there is nothing to mo
 
 ## Use in Firefox
 
-For everyday use, install Tab-Bat from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tab-bat/). To try a build of your own:
+For everyday use, install Tab-Bat from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tab-bat/), or your own build in the Developer Edition with `npm run install:firefox-dev` ([above](#firefox-developer-edition)). To try a build once:
 
 ```bash
 npm run build:firefox
@@ -139,8 +162,8 @@ Under Wayland the window manager decides where new windows appear, and ignores t
 | --------------------------------------- | ---------------------------------------------------------- |
 | `npm run dev:chrome`, `dev:firefox`     | Development with hot reload in the test browser            |
 | `npm run start:chrome`                  | Test like a real installation (Chrome for Testing)         |
-| `npm run install:chrome`                | Build for your regular Chrome                              |
-| `npm run install:firefox`               | Build for Firefox Developer Edition or Nightly             |
+| `npm run install:chrome`                | Your own build in Chrome, updated by running it again      |
+| `npm run install:firefox-dev`           | Your own build in Firefox Developer Edition, the same way  |
 | `npm run build`                         | Production builds for both browsers into `.output/`        |
 | `npm run build:chrome`, `build:firefox` | Production build for one browser                           |
 | `npm run zip`                           | ZIPs for the stores (`zip:chrome`, `zip:firefox` for one)  |

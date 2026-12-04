@@ -133,7 +133,7 @@ if Firefox asks.)`);
   }
   console.log(`
 Now start Firefox Developer Edition. If Firefox asks about the new extension, allow it.
-After that, \`npm run install:firefox\` is enough; Tab-Bat reloads itself within a few seconds.`);
+After that, \`npm run install:firefox-dev\` is enough; Tab-Bat reloads itself within a few seconds.`);
 } else {
   console.log('The installed Tab-Bat reloads itself within a few seconds.');
 }

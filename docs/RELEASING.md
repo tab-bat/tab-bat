@@ -6,7 +6,7 @@ Every version bump goes through these steps, in this order. Versions before 1.0.
 
 A version is made on its release branch (`release/1.1.0`) and released from `main` ([0019](decisions/0019-project.md)):
 
-- **Starting a version:** `git switch -c release/1.1.0 main`, set the version in `package.json` (step 3, without a changelog heading) and, for a milestone, add its entry to `src/lib/i18n/messages/news.ts` (`NOTHING_TO_SHOW` until a change adds news), push. Each issue then gets a branch from it (`git switch -c 163-branches release/1.1.0`) and goes back with `git merge --no-ff`; the issue then gets the label `implemented`. After each merged issue, `npm run install:chrome` and `install:firefox` (step 4), so that the maintainer tests what is there.
+- **Starting a version:** `git switch -c release/1.1.0 main`, set the version in `package.json` (step 3, without a changelog heading) and, for a milestone, add its entry to `src/lib/i18n/messages/news.ts` (`NOTHING_TO_SHOW` until a change adds news), push. Each issue then gets a branch from it (`git switch -c 163-branches release/1.1.0`) and goes back with `git merge --no-ff`; the issue then gets the label `implemented`. After each merged issue, `npm run install:chrome` and `install:firefox-dev` (step 4), so that the maintainer tests what is there.
 - **A fix on `main`** (also a Dependabot update): afterwards `git switch release/1.1.0 && git merge main`. A conflict in `package.json` or the lockfile keeps the release branch's version.
 - **Releasing:** steps 1 to 6 on the release branch, with `## Unreleased` renamed to the version and date in step 3. Then `git switch main && git merge --no-ff release/1.1.0`, push, and step 7 on `main`. The branch is deleted afterwards (`git branch -d`, `git push origin :release/1.1.0`). Issues opened by others that the release closes get a short comment with the version ([0019](decisions/0019-project.md)). Remove `implemented` from the issues it closed, and from an issue taken out of the version.
 - **Taking an issue out of a version:** make the release branch again from `main` and bring back the issues that stay, in their order. An issue's own commits are those between the two parents of its merge commit in the old branch; an issue branch also holds the issues merged before it, so merging it whole would bring the removed one back. For each: `git switch -c <issue branch>` on the new release branch, `git cherry-pick <merge>^1..<merge>^2`, then `git merge --no-ff` into the new release branch as usual. Keep the old branch under another name until the new one is checked. Merge commits are not reverted: merging the issue again later would bring nothing back.
@@ -120,7 +120,7 @@ For developers who run Tab-Bat from a local build in their everyday browser (see
 
 ```bash
 npm run install:chrome
-npm run install:firefox
+npm run install:firefox-dev
 ```
 
 ## 5. Packages

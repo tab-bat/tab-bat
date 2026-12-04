@@ -12,7 +12,7 @@
     "dev:firefox": "wxt -b firefox",
     "start:chrome": "wxt build -b chrome && node scripts/start-chrome.mjs",
     "install:chrome": "node scripts/install-chrome.mjs",
-    "install:firefox": "node scripts/install-firefox.mjs",
+    "install:firefox-dev": "node scripts/install-firefox-dev.mjs",
     "build": "npm run build:chrome && npm run build:firefox",
     "build:chrome": "wxt build -b chrome",
     "build:firefox": "wxt build -b firefox",

@@ -54,7 +54,7 @@ export default defineBackground(() => {
   })();
 
   // The local build for the everyday browser updates itself (npm run install:chrome or
-  // install:firefox), with the same backup before it as a store update, and brings the tree
+  // install:firefox-dev), with the same backup before it as a store update, and brings the tree
   // window back afterwards.
   if (import.meta.env.MODE === 'everyday') {
     void reopenAfterLocalUpdate();

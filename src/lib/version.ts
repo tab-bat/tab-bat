@@ -1,6 +1,6 @@
 /**
  * The version as people see it. A local build for the everyday browser (`npm run install:chrome`,
- * `install:firefox`) made from any branch other than `main` is a test build of work in progress:
+ * `install:firefox-dev`) made from any branch other than `main` is a test build of work in progress:
  * it shows "1.1.0-dev (3f2a9c1)", so that it is never mistaken for the version in the stores.
  * The build reads the branch and commit from git and passes the commit on as `TB_DEV_BUILD`.
  */
