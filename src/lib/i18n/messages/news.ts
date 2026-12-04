@@ -23,6 +23,11 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.2': news({
+        title: 'A quick look into the archive',
+        text: 'A window you open from the archive shows “From archive” and goes back there with all its tabs when you close it. A name, a note, another tab or “Keep in the list” keeps it in the list.',
+        help: 'states',
+      }),
       '1.1': news(
         {
           title: 'Add a link to a window or tab group',
@@ -118,6 +123,11 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.2': news({
+        title: 'Kurz ins Archiv schauen',
+        text: 'Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und geht beim Schließen mit allen Tabs dorthin zurück. Ein Name, eine Notiz, ein weiterer Tab oder „In der Liste behalten“ behält es in der Liste.',
+        help: 'states',
+      }),
       '1.1': news(
         {
           title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',

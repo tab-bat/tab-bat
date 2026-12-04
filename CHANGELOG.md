@@ -4,6 +4,10 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- A window opened from the archive (one tab or all) shows "From archive" and a dashed frame, and goes back to the top of the archive with all its tabs when it is closed, instead of staying in the list as a saved window. A name, a favorite mark, a note, another tab, moving it or "Keep in the list" (context menu, or a click on the mark) keep it in the list.
+
 ## 1.1.0 – 2026-12-04
 
 - The help's part "Safety net" says what is stored in this browser and what goes to a storage location, which permissions Tab-Bat always holds, which it asks for only in the click that needs them (also when taking over settings from a settings file, a setup code or another device) and that switching a feature off gives its permission back; it links to the privacy policy.

@@ -42,6 +42,7 @@ export default defineMessages({
     privateNothing: 'There is no web page among them to open privately.',
     lock: 'Open tabs one by one only',
     unlock: 'Open as a whole again',
+    keepFromArchive: 'Keep in the list',
     lockedWindow: (title: string) =>
       `“${title}” opens one by one only, not as a whole. Open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
@@ -252,6 +253,7 @@ export default defineMessages({
     privateNothing: 'Darunter ist keine Webseite, die sich privat öffnen ließe.',
     lock: 'Nur einzeln öffnen',
     unlock: 'Wieder als Ganzes öffnen',
+    keepFromArchive: 'In der Liste behalten',
     lockedWindow: (title: string) =>
       `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Öffne die Tabs einzeln oder wähle mehrere aus.`,
     markFavorite: 'Als Favorit markieren',

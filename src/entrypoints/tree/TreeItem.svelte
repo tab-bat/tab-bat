@@ -186,6 +186,8 @@
   const editing = $derived(marks.renaming);
 
   /** A row inside an open window has the window's tint. */
+  /** Its window was opened from the archive and goes back there when closed (`ghost.ts`). */
+  const ghost = $derived(client.isGhost(flat.row.windowId ?? id));
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
     if (windowId === undefined || windowId === id) return false;
@@ -558,6 +560,7 @@
     data-window={flat.row.windowId}
     class:in-open-window={inOpenWindow}
     class:window-end={flat.row.windowEnd}
+    class:ghost
     style:--indent="{(level - 1) * 1.05}rem"
     {@attach flat.measure}
   >
@@ -733,6 +736,25 @@
                 {t.common.tabs(tabCount)}
               {/if}
             </span>
+            {#if ghost}
+              <!-- The mark of a window opened from the archive. A click keeps it in the list;
+                   it sits inside the row's tree item, so it is no button itself: keyboards
+                   reach "Keep in the list" in the context menu, as for the star. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+              <span
+                class="ghost-mark"
+                role="img"
+                aria-label={`${t.treeItem.fromArchive}: ${t.treeItem.fromArchiveState}`}
+                title={t.treeItem.fromArchiveTitle}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  client.keepFromArchive([id]);
+                }}
+                ondblclick={(event) => event.stopPropagation()}
+              >
+                <Icon name="ghost" /><span class="ghost-word">{t.treeItem.fromArchive}</span>
+              </span>
+            {/if}
             {#if node.locked}
               <span
                 class="locked"
@@ -1102,6 +1124,55 @@
 
   li.flat.in-open-window {
     background: var(--open-bg);
+  }
+
+  /*
+   * A window opened from the archive: a dashed frame around its block, like the outline of
+   * something not quite there. Drawn over the rows, so that nothing moves.
+   */
+  li.flat.ghost::before {
+    position: absolute;
+    inset: 0 0.15rem;
+    border-inline: 1.5px dashed var(--ghost-line);
+    content: '';
+    pointer-events: none;
+  }
+
+  li.flat.ghost.window-item::before {
+    top: 0.3rem;
+    border-top: 1.5px dashed var(--ghost-line);
+    border-start-start-radius: 6px;
+    border-start-end-radius: 6px;
+  }
+
+  li.flat.ghost.window-end::before {
+    border-bottom: 1.5px dashed var(--ghost-line);
+    border-end-start-radius: 6px;
+    border-end-end-radius: 6px;
+  }
+
+  li.flat.ghost {
+    --ghost-line: color-mix(in srgb, var(--text) 45%, var(--bg));
+  }
+
+  .ghost-mark {
+    display: inline-flex;
+    flex: none;
+    gap: 0.2rem;
+    align-items: center;
+    padding: 0 0.35rem;
+    border: 1px dashed var(--ghost-line);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ghost-mark:hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 
   li.flat.in-open-window .toggle {

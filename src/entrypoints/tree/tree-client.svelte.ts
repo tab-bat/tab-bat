@@ -55,6 +55,7 @@ import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
+import { isGhost } from '@/lib/tree/ghost';
 import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
@@ -1035,6 +1036,22 @@ export class TreeClient {
     this.confirmOpen = undefined;
     // Every request the background asked about goes again, confirmed.
     for (const message of confirmOpenMessages(pending?.request, open)) this.send(message);
+  }
+
+  /**
+   * Whether a window is open and opened from the archive, unchanged since: closing it sends
+   * it back there (see `ghost.ts`).
+   */
+  isGhost(windowId: NodeId): boolean {
+    const node = this.nodes.get(windowId);
+    if (node?.type !== 'window' || node.fromArchive === undefined) return false;
+    if (node.chromeWindowId === null || node.closingSince !== undefined) return false;
+    return isGhost((id) => this.nodes.get(id), windowId);
+  }
+
+  /** "Keep in the list": windows opened from the archive stay as normal windows. */
+  keepFromArchive(ids: NodeId[]): void {
+    this.send({ type: 'keep-from-archive', nodeIds: ids });
   }
 
   /**

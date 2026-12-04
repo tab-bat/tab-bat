@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage } from '@/lib/messages';
 import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST } from '@/lib/tree/types';
+import { ghostPrint } from '@/lib/tree/ghost';
+import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { connectedView } from '@/test/view';
 import type { TreeClient } from './tree-client.svelte';
 import VirtualTree from './VirtualTree.svelte';
@@ -185,6 +186,50 @@ describe('the container mark of a tab', () => {
   it('Chrome: nothing, also for a tab that kept its container from a backup', () => {
     containers();
     expect(screen.queryAllByRole('img', { name: 'In a Firefox container' })).toEqual([]);
+  });
+});
+
+describe('the mark of a window opened from the archive', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  function fromArchive() {
+    const tree = new TestTree();
+    tree.window('g', { chromeWindowId: 1 });
+    tree.tab('a', 'g', { chromeTabId: 10, title: 'Bat' });
+    tree.tab('b', 'g', { title: 'Microbat' });
+    tree.window('w', { chromeWindowId: 2, name: 'Work' });
+    tree.tab('c', 'w', { chromeTabId: 20, title: 'Mail' });
+    const g = tree.nodes.get('g')!;
+    tree.nodes.set('g', {
+      ...g,
+      fromArchive: ghostPrint((id) => tree.nodes.get(id), 'g'),
+    } as TreeNode);
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'g', 'w');
+    return view;
+  }
+
+  it('is read out with what closing does, and a click keeps the window', async () => {
+    const { sent } = fromArchive();
+    const mark = screen.getByRole('img', { name: /^From archive: goes back to the archive/ });
+    expect(mark.textContent).toBe('From archive');
+    expect(mark.getAttribute('title')).toMatch(/Click to keep it in the list/);
+    await fireEvent.click(mark);
+    expect(sent.filter((m) => m.type === 'keep-from-archive')).toEqual([
+      { type: 'keep-from-archive', nodeIds: ['g'] },
+    ]);
+    // The click is the mark's own: it does not act on the row (open, bring to front).
+    expect(sent.filter((m) => m.type === 'activate')).toEqual([]);
+  });
+
+  it('frames every row of that window, and nothing of another', () => {
+    fromArchive();
+    const framed = (id: string) =>
+      document.querySelector(`.row[data-id="${id}"]`)!.closest('li')!.classList.contains('ghost');
+    expect(['g', 'a', 'b'].map(framed)).toEqual([true, true, true]);
+    expect(['w', 'c'].map(framed)).toEqual([false, false]);
+    expect(screen.getAllByRole('img', { name: /^From archive/ })).toHaveLength(1);
   });
 });
 

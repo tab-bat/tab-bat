@@ -135,8 +135,8 @@ describe('the settings page', () => {
     const news = section('dev-news');
     expect(news.textContent).toContain(t.devMenu.newsNothingWaiting);
     await fireEvent.click(within(news).getByRole('button', { name: t.devMenu.newsShow }));
-    await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBe('1.0>1.1'));
-    await vi.waitFor(() => expect(news.textContent).toContain(t.devMenu.newsWaiting('1.0', '1.1')));
+    await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBe('1.0>1.2'));
+    await vi.waitFor(() => expect(news.textContent).toContain(t.devMenu.newsWaiting('1.0', '1.2')));
     await fireEvent.click(within(news).getByRole('button', { name: t.devMenu.newsClear }));
     await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBeNull());
 

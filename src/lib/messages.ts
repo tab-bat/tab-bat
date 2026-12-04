@@ -178,6 +178,8 @@ export type FromViewMessage =
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
+  /** Windows opened from the archive stay in the list when closed (see `ghost.ts`). */
+  | { type: 'keep-from-archive'; nodeIds: NodeId[] }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
   | { type: 'open-random-tab'; nodeId: NodeId }
