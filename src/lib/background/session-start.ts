@@ -28,12 +28,6 @@ export interface SessionStart {
   windows: BrowserWindow[];
   /** The browser windows the tree was linked to before matching. */
   linkedBefore: Set<number>;
-  /**
-   * The browser windows matched with a window the tree had before the start: those the
-   * browser brought back (or, woken in the same session, those it kept). A window that got
-   * a new entry at this start is not among them.
-   */
-  recognized: Set<number>;
   /** False when the browser could not be read: the tree is not matched with it. */
   matched: boolean;
 }
@@ -50,9 +44,6 @@ export interface SessionStart {
 export async function matchSession(deps: SessionStartDeps): Promise<SessionStart> {
   const { commit, sync } = deps;
   const linkedBefore = linked(sync);
-  const windowsBefore = new Set(
-    sync.tree.childrenOf(ROOT_ID).flatMap((n) => (n.type === 'window' ? [n.id] : [])),
-  );
   let newSession: boolean | undefined;
   let windows: BrowserWindow[];
   try {
@@ -69,32 +60,21 @@ export async function matchSession(deps: SessionStartDeps): Promise<SessionStart
     deps.log('start-match-error', { message: errorForLog(error) });
     if (newSession !== false) sync.unlinkAll();
     deps.matchFailed(error);
-    return {
-      newSession: newSession ?? true,
-      windows: [],
-      linkedBefore,
-      recognized: new Set(),
-      matched: false,
-    };
+    return { newSession: newSession ?? true, windows: [], linkedBefore, matched: false };
   }
   // A failed save keeps it unseen until a later save works.
   if (newSession) {
     commit.enqueue(() => commit.whenSaved(() => deps.sessionSeen.set(true).then(() => undefined)));
   }
-  const recognized = linked(sync, windowsBefore);
-  return { newSession, windows, linkedBefore, recognized, matched: true };
+  return { newSession, windows, linkedBefore, matched: true };
 }
 
-/** The browser windows the tree's windows (or only some of them) are linked to. */
-function linked(sync: Pick<TreeSync, 'tree'>, among?: ReadonlySet<string>): Set<number> {
+/** The browser windows the tree's windows are linked to. */
+function linked(sync: Pick<TreeSync, 'tree'>): Set<number> {
   return new Set(
     sync.tree
       .childrenOf(ROOT_ID)
-      .flatMap((n) =>
-        n.type === 'window' && n.chromeWindowId !== null && (!among || among.has(n.id))
-          ? [n.chromeWindowId]
-          : [],
-      ),
+      .flatMap((n) => (n.type === 'window' && n.chromeWindowId !== null ? [n.chromeWindowId] : [])),
   );
 }
 

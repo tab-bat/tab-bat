@@ -97,19 +97,15 @@ export interface BrowserStartDeps {
 /**
  * After a matched browser start: the marked windows first, then the empty start window,
  * which may close only while another window of Tab-Bat's is open (the tree window, or a
- * window it just opened). `recognized`: the browser windows the start matched with windows
- * of the tree from before, which the browser brought back and which are never closed.
+ * window it just opened).
  */
-export async function atBrowserStart(
-  deps: BrowserStartDeps,
-  recognized: ReadonlySet<number>,
-): Promise<void> {
+export async function atBrowserStart(deps: BrowserStartDeps): Promise<void> {
   // An update is no browser start: the windows open now are the user's.
   if (await deps.updated()) return;
   const { openMarked, closeEmpty, hintShown } = await deps.settings();
   const opened = new Set<number>();
   if (openMarked) await openMarkedWindows(deps, opened);
-  if (closeEmpty) await closeStartWindow(deps, opened, recognized, hintShown);
+  if (closeEmpty) await closeStartWindow(deps, opened, hintShown);
 }
 
 /** Opens the marked windows, one after the other; one that fails does not stop the rest. */
@@ -135,13 +131,12 @@ async function openMarkedWindows(deps: BrowserStartDeps, opened: Set<number>): P
 async function closeStartWindow(
   deps: BrowserStartDeps,
   opened: Set<number>,
-  recognized: ReadonlySet<number>,
   hintShown: boolean,
 ): Promise<void> {
   const tree = await deps.treeWindow();
   if (tree !== null) opened.add(tree);
   // Read anew just before closing: the user may have started typing in the new tab.
-  const candidate = emptyStartWindow(await deps.windows(), opened, recognized);
+  const candidate = emptyStartWindow(await deps.windows(), opened);
   if (candidate === undefined) return;
   try {
     await deps.closeWindow(candidate);

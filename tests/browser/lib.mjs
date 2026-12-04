@@ -427,9 +427,17 @@ const SCREEN_PATCH = `(${fixScreen})(${JSON.stringify(SCREEN)})`;
 /**
  * Starts the test Chrome headless with a profile and the extension. Same profile and same
  * extension path again: the same device after a restart (`restore` like the everyday
- * browser with "continue where you left off").
+ * browser with "continue where you left off"). `asStarted`: the start as the background makes
+ * it, with its tree window and the autostart setting as stored (for tests of the start itself).
  */
-export async function launch({ profile, extension, restore = false, incognito = true, args = [] }) {
+export async function launch({
+  profile,
+  extension,
+  restore = false,
+  incognito = true,
+  args = [],
+  asStarted = false,
+}) {
   const browser = await puppeteer.launch({
     executablePath: chromePath(),
     pipe: true,
@@ -462,6 +470,7 @@ export async function launch({ profile, extension, restore = false, incognito = 
   try {
     await session.keepScreen();
     await session.fixWorker();
+    if (asStarted) return session;
     // No tree window of its own at the start: a view keeps the worker awake. On a new
     // profile the start after installing has read the setting before (it opens the tree
     // window then): that window goes again.

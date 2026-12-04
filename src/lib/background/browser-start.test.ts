@@ -74,7 +74,7 @@ describe('the browser start', () => {
     const w = world();
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
-    await atBrowserStart(w, new Set());
+    await atBrowserStart(w);
     expect(actions(w.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell', 'hint shown']);
   });
 
@@ -83,7 +83,7 @@ describe('the browser start', () => {
     w.updated = async () => true;
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
-    await atBrowserStart(w, new Set());
+    await atBrowserStart(w);
     expect(w.done).toEqual([]);
   });
 
@@ -91,25 +91,19 @@ describe('the browser start', () => {
     const w = world({ openMarked: false, closeEmpty: false, hintShown: false });
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
-    await atBrowserStart(w, new Set());
+    await atBrowserStart(w);
     expect(w.done).toEqual([]);
-  });
-
-  it('never closes a window the browser restored', async () => {
-    const w = world();
-    await atBrowserStart(w, new Set([1]));
-    expect(actions(w.done)).toEqual([]);
   });
 
   it('closes nothing without a tree window, unless a window opened at start keeps the browser', async () => {
     const alone = world({ openMarked: true, closeEmpty: true, hintShown: false }, [startWindow]);
-    await atBrowserStart(alone, new Set());
+    await atBrowserStart(alone);
     expect(actions(alone.done)).toEqual([]);
 
     const opened = world({ openMarked: true, closeEmpty: true, hintShown: false }, [startWindow]);
     opened.tree.window('m', { openAtStart: true });
     opened.tree.tab('mt', 'm');
-    await atBrowserStart(opened, new Set());
+    await atBrowserStart(opened);
     expect(actions(opened.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell', 'hint shown']);
   });
 
@@ -119,19 +113,19 @@ describe('the browser start', () => {
     w.tree.tab('at', 'a');
     w.tree.window('b', { openAtStart: true });
     w.tree.tab('bt', 'b');
-    await atBrowserStart(w, new Set());
+    await atBrowserStart(w);
     expect(actions(w.done)).toEqual(['open b', 'close 1', 'forget 1']);
     expect(w.done).toContain('log start-open-error');
   });
 
   it('says the hint only once, and notes it only when a tree view heard it', async () => {
     const shown = world({ openMarked: false, closeEmpty: true, hintShown: true });
-    await atBrowserStart(shown, new Set());
+    await atBrowserStart(shown);
     expect(actions(shown.done)).toEqual(['close 1', 'forget 1']);
 
     const unheard = world({ openMarked: false, closeEmpty: true, hintShown: false });
     unheard.viewOpen = false;
-    await atBrowserStart(unheard, new Set());
+    await atBrowserStart(unheard);
     expect(actions(unheard.done)).toEqual(['close 1', 'forget 1', 'tell']);
   });
 
@@ -140,7 +134,7 @@ describe('the browser start', () => {
     w.closeWindow = async () => {
       throw new Error('No window with id: 1');
     };
-    await atBrowserStart(w, new Set());
+    await atBrowserStart(w);
     expect(actions(w.done)).toEqual([]);
     expect(w.done).toContain('log start-window-error');
   });

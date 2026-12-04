@@ -732,7 +732,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // A backup time not readable counts as none: one backup too many rather than one missing.
     // ignore: a backup is made with the next change.
     commit.lastBackupAt = await store.latestBackupTime().catch(() => undefined);
-    const { newSession, windows, linkedBefore, recognized, matched } = await matchSession({
+    const { newSession, windows, linkedBefore, matched } = await matchSession({
       commit,
       sync,
       // Session storage is empty after a browser start (and after an extension update).
@@ -768,10 +768,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
     // The browser's windows at its start, after this task: marked ones open, the empty start
-    // window closes, where their settings say so. Not matched: nothing is known to be restored.
+    // window closes, where their settings say so. Not matched: what the browser restored is unknown.
     if (matched && newSession) {
       setTimeout(() => {
-        atBrowserStart(browserStartDeps(), recognized).catch((error: unknown) =>
+        atBrowserStart(browserStartDeps()).catch((error: unknown) =>
           log('browser-start-error', { message: errorForLog(error) }),
         );
       }, BROWSER_START_DELAY_MS);

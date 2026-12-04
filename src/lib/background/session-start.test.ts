@@ -96,19 +96,6 @@ describe('the start of a browser session', () => {
     expect(links(seen.storedWhenSet!)).toEqual([]);
   });
 
-  it('names the windows matched with a window from before, not the new ones', async () => {
-    const t = await testBackground();
-    await lastSession(t);
-    // The browser brought window w back (new ids), and opened an empty start window.
-    t.browserModel.open(9, false);
-    t.browserModel.addTab(9, 90, 'https://example.com/a');
-    t.browserModel.open(10, false);
-    t.browserModel.addTab(10, 100, 'chrome://newtab/');
-    const result = await start(t, marker());
-    expect(result).toMatchObject({ newSession: true, recognized: new Set([9]) });
-    expect(links(t.state.sync.tree.all()).sort((a, b) => a - b)).toEqual([9, 10, 90, 100]);
-  });
-
   it('a failed backup is said and does not stop the start', async () => {
     const t = await testBackground();
     await lastSession(t);

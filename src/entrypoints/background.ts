@@ -33,8 +33,7 @@ export default defineBackground(() => {
     if (reason === 'install') void setupPendingSetting.setValue(true);
     if (reason === 'update') {
       // Not a browser start: the start's rules leave the open windows alone (browser-start.ts).
-      // Not stored, this start counts as one, where only a lone new tab may close.
-      // ignore: see the line above.
+      // ignore: not stored: this start then counts as a browser start (a lone new tab may close).
       void noteUpdate().catch(() => undefined);
       const current = browser.runtime.getManifest().version;
       // ignore: not stored: this update shows no news; nothing else depends on it.

@@ -91,23 +91,24 @@ export interface WindowAtStart {
  * at start"). At least one of those must be open, so that closing the start window never
  * closes the last window (which would quit the browser on Windows and Linux).
  *
- * Never a window the browser brought back from the last session (`restored`: matched with a
- * window of the tree that was there before the start), a private window, a window with more
- * than the new tab, or any window while another one is open: then the user has more than
- * the empty start window in front of them, or Tab-Bat cannot tell which one it is.
+ * Never a private window, a window with more than the new tab, or any window while another
+ * one is open: then the user has more than the empty start window in front of them, or
+ * Tab-Bat cannot tell which one it is. With the last session restored ("continue where you
+ * left off") the browser brings back windows with their pages, so this closes nothing,
+ * unless all it brought back is one window with only a new tab: that holds nothing either.
+ * Whether such a window was restored or new cannot be told (the start matches a lone new
+ * tab with any window that had one); the entry of a closed window keeps what was saved in
+ * it (`forgetWindow`).
  */
 export function emptyStartWindow(
   windows: readonly WindowAtStart[],
   opened: ReadonlySet<number>,
-  restored: ReadonlySet<number>,
 ): number | undefined {
   if (!windows.some((w) => opened.has(w.id))) return undefined;
   const others = windows.filter((w) => !opened.has(w.id));
   if (others.length !== 1) return undefined;
   const [candidate] = others as [WindowAtStart];
-  if (candidate.type !== 'normal' || candidate.incognito || restored.has(candidate.id)) {
-    return undefined;
-  }
+  if (candidate.type !== 'normal' || candidate.incognito) return undefined;
   if (candidate.tabs.length !== 1 || !isNewTabPage(candidate.tabs[0])) return undefined;
   return candidate.id;
 }

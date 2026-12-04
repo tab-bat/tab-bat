@@ -135,47 +135,34 @@ describe('the empty start window', () => {
     ...extra,
   });
   const treeWindow = win(tree, ['chrome-extension://x/tree.html'], { type: 'popup' });
-  const none = new Set<number>();
 
   it('is the one normal window with only the new tab, once the tree window is open', () => {
-    expect(
-      emptyStartWindow([treeWindow, win(1, ['chrome://newtab/'])], new Set([tree]), none),
-    ).toBe(1);
+    expect(emptyStartWindow([treeWindow, win(1, ['chrome://newtab/'])], new Set([tree]))).toBe(1);
   });
 
   it("takes Firefox's new tab and home page", () => {
     for (const url of ['about:newtab', 'about:home']) {
-      expect(emptyStartWindow([treeWindow, win(1, [url])], new Set([tree]), none)).toBe(1);
+      expect(emptyStartWindow([treeWindow, win(1, [url])], new Set([tree]))).toBe(1);
     }
   });
 
   it('closes nothing while no window of Tab-Bat is open: it would be the last window', () => {
-    expect(emptyStartWindow([win(1, ['chrome://newtab/'])], none, none)).toBeUndefined();
-    expect(emptyStartWindow([win(1, ['chrome://newtab/'])], new Set([tree]), none)).toBeUndefined();
+    expect(emptyStartWindow([win(1, ['chrome://newtab/'])], new Set())).toBeUndefined();
+    expect(emptyStartWindow([win(1, ['chrome://newtab/'])], new Set([tree]))).toBeUndefined();
   });
 
   it('counts the windows Tab-Bat opened at start as its own', () => {
     const opened = new Set([5]);
     expect(
-      emptyStartWindow(
-        [win(5, ['https://a.example/']), win(1, ['chrome://newtab/'])],
-        opened,
-        none,
-      ),
+      emptyStartWindow([win(5, ['https://a.example/']), win(1, ['chrome://newtab/'])], opened),
     ).toBe(1);
-  });
-
-  it('never closes a window the browser restored from the last session', () => {
-    expect(
-      emptyStartWindow([treeWindow, win(1, ['chrome://newtab/'])], new Set([tree]), new Set([1])),
-    ).toBeUndefined();
   });
 
   it('closes nothing when there is another window, as with "continue where you left off"', () => {
     const windows = [treeWindow, win(1, ['chrome://newtab/']), win(2, ['https://a.example/'])];
-    expect(emptyStartWindow(windows, new Set([tree]), none)).toBeUndefined();
+    expect(emptyStartWindow(windows, new Set([tree]))).toBeUndefined();
     const two = [treeWindow, win(1, ['chrome://newtab/']), win(2, ['chrome://newtab/'])];
-    expect(emptyStartWindow(two, new Set([tree]), none)).toBeUndefined();
+    expect(emptyStartWindow(two, new Set([tree]))).toBeUndefined();
   });
 
   it('closes no window with more than the new tab, or with another page', () => {
@@ -188,14 +175,14 @@ describe('the empty start window', () => {
       [],
     ];
     for (const tabs of cases) {
-      expect(emptyStartWindow([treeWindow, win(1, tabs)], new Set([tree]), none)).toBeUndefined();
+      expect(emptyStartWindow([treeWindow, win(1, tabs)], new Set([tree]))).toBeUndefined();
     }
   });
 
   it('closes no private window and no popup', () => {
     for (const extra of [{ incognito: true }, { type: 'popup' }, { type: undefined }]) {
       expect(
-        emptyStartWindow([treeWindow, win(1, ['chrome://newtab/'], extra)], new Set([tree]), none),
+        emptyStartWindow([treeWindow, win(1, ['chrome://newtab/'], extra)], new Set([tree])),
       ).toBeUndefined();
     }
   });
