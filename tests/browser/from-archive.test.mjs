@@ -142,11 +142,14 @@ test('a window opened from the archive', async (t) => {
     const windowId = await openOneTab(nodeId);
     const mark = await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`);
     await mark.click();
-    await waitFor(async () => !(await s.nodes()).find((n) => n.id === nodeId).fromArchive);
+    // Kept: no longer a window from the archive, but one to keep whole when it closes.
+    await waitFor(
+      async () => (await s.nodes()).find((n) => n.id === nodeId).fromArchive === 'kept',
+    );
     await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`, { hidden: true });
 
     await s.run((id) => chrome.windows.remove(id), windowId);
-    // The usual rules: its saved tabs stay in the list, the open one goes to the archive.
+    // Kept whole, like a named window: every tab stays in it, nothing goes to the archive.
     await waitFor(
       async () => {
         const n = (await s.nodes()).find((x) => x.id === nodeId);
@@ -156,7 +159,21 @@ test('a window opened from the archive', async (t) => {
     );
     const nodes = await s.nodes();
     assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
-    assert.equal(tabsIn(nodes, nodeId).length, 2, 'with its saved tabs');
+    assert.deepEqual(
+      tabsIn(nodes, nodeId).map((n) => n.chromeTabId),
+      [null, null, null],
+      'with all its tabs, saved',
+    );
+    assert.ok(
+      !nodes.some(
+        (n) =>
+          n.type === 'window' &&
+          n.archivedAt &&
+          n.id !== nodeId &&
+          descendants(nodes, n.id).some((t) => t.url?.includes('kept-')),
+      ),
+      'nothing of it in the archive',
+    );
     assert.deepEqual(s.errors, []);
   });
 });
