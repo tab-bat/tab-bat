@@ -28,7 +28,8 @@
   import { splitNeighbour } from '@/lib/tree/split';
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
-  import { isMac } from '@/lib/platform';
+  import { isFirefox, isMac } from '@/lib/platform';
+  import { showsContainerMark } from '@/lib/tree/container';
   import type { TreeClient } from './tree-client.svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { EntryRow } from '@/lib/tree/virtual-rows';
@@ -816,6 +817,17 @@
               <span class="inline-note">{node.note}</span>
             {/if}
             <span class="title" class:active={open && node.active}>{node.title}</span>
+            {#if showsContainerMark(node, isFirefox)}
+              <!-- Firefox: in a container. Neutral, without its name or color. -->
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.containerTitle}
+                title={t.treeItem.containerTitle}
+              >
+                <Icon name="container" />
+              </span>
+            {/if}
             {#if node.pinned}
               <span
                 class="locked"

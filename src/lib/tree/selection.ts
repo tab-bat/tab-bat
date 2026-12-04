@@ -1,16 +1,13 @@
 import { hiddenBySections } from './sections';
-import { ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
+import { isArchivedWindow, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
-
-const isArchived = (node: TreeNode | undefined): node is WindowNode =>
-  node?.type === 'window' && node.archivedAt !== undefined;
 
 /** Archived windows, newest first, as the archive shows them. */
 export function archivedWindows(nodes: Nodes): WindowNode[] {
   return (nodes.get(ROOT_ID)?.children ?? [])
     .map((id) => nodes.get(id))
-    .filter(isArchived)
+    .filter(isArchivedWindow)
     .sort((a, b) => b.archivedAt! - a.archivedAt!);
 }
 
@@ -54,7 +51,7 @@ export function visibleOrder(
   const listHidden = (id: NodeId) =>
     !visible && hiddenLists !== undefined && hiddenLists.has(nodes.get(id)?.listId ?? 'main');
   const top = (nodes.get(ROOT_ID)?.children ?? []).filter(
-    (id) => !isArchived(nodes.get(id)) && !hidden.has(id) && !listHidden(id),
+    (id) => !isArchivedWindow(nodes.get(id)) && !hidden.has(id) && !listHidden(id),
   );
   top.forEach(visit);
   if (archiveOpen || visible) {
@@ -73,7 +70,7 @@ export function inArchive(nodes: Nodes, id: NodeId): boolean {
     node;
     node = node.parentId ? nodes.get(node.parentId) : undefined
   ) {
-    if (isArchived(node)) return true;
+    if (isArchivedWindow(node)) return true;
   }
   return false;
 }

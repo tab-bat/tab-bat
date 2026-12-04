@@ -41,8 +41,11 @@ export function releaseOf(pkg: unknown): string {
       : undefined;
   return typeof version === 'string' ? version : 'unknown';
 }
-/** What this server can do beyond version 1; installations look here. */
-export const FEATURES = ['prune', 'auth-message', 'limits'];
+/**
+ * What this server can do beyond version 1; installations look here. `root-files`: a single
+ * file at the root (the key check) can be removed.
+ */
+export const FEATURES = ['prune', 'auth-message', 'limits', 'root-files'];
 /** Events in one page; a page also ends past the body limit in bytes of data. */
 const PAGE = 500;
 /** Events per request; the body limit applies as well. */
@@ -91,7 +94,7 @@ export const ROUTES = [
     name: 'deleteFile',
     method: 'DELETE',
     path: FILE,
-    about: 'removes a file or a folder (not a whole root)',
+    about: 'removes a file or a folder (not a whole root; a single file at the root, yes)',
   },
   { name: 'list', method: 'GET', path: /^\/v1\/list(?:\/(.*))?$/s, about: 'what is in a folder' },
   {
@@ -243,7 +246,8 @@ export function createTabBatServer(
         return send(response, error.status, { error: error.message, ...error.extra });
       }
       // The caller learns nothing of the inside; whoever runs the server finds it in the log.
-      console.error(`${request.method} ${pathOnly(request.url)}:`, error);
+      // A fixed format: the path comes from outside, and `%c` or `%d` in it would take the error.
+      console.error('%s %s:', request.method, pathOnly(request.url), error);
       send(response, 500, { error: 'server' });
     });
   });
@@ -340,8 +344,14 @@ export function createTabBatServer(
 
     deleteFile: ({ params, response }) => {
       const file = fileOf(params[0]!);
-      // A whole root (lists, backups, the sync folder) would be every device's.
-      if (!file.includes('/')) return send(response, 400, { error: 'root' });
+      if (!file.includes('/')) {
+        // A whole root (lists, backups, the sync folder) would be every device's. A single
+        // file there (the key check, removed when a storage location goes back to no
+        // encryption) is only itself: that file goes, nothing below a folder of its name.
+        if (!store.get(file)) return send(response, 400, { error: 'root' });
+        store.deleteFile(file);
+        return send(response, 200, { ok: true });
+      }
       store.delete(file);
       // A device left, a request was answered: the list's devices look, too.
       const room = roomOf(file);

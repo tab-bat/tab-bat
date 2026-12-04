@@ -51,7 +51,24 @@ const before = git('status', '--porcelain');
 // The text of each file as it is, put back by `restore` (byte for byte, also line ends).
 const originals = new Map(files.map((file) => [file, readFileSync(file)]));
 function restore() {
-  for (const [file, content] of originals) writeFileSync(file, content);
+  for (const [file, content] of originals) writeWithRetry(file, content);
+}
+
+// Windows may hold a file a moment after it was written (a virus scanner, the indexer): a
+// failed write is tried again for a few seconds instead of ending the run with the file
+// still changed.
+function writeWithRetry(file, content) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      writeFileSync(file, content);
+      return;
+    } catch (error) {
+      if (attempt >= 20 || !['UNKNOWN', 'EBUSY', 'EPERM', 'EACCES'].includes(error.code)) {
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
 }
 process.on('exit', () => {
   restore();
@@ -108,7 +125,7 @@ try {
         outcome = 'broken';
         detail = mutated.problem;
       } else {
-        writeFileSync(guard.file, mutated.source);
+        writeWithRetry(guard.file, mutated.source);
         try {
           const result = run(guard.tests);
           ({ outcome, detail } = outcomeOf(result.status, result.report));

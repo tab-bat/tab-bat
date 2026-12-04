@@ -83,12 +83,17 @@ export function bookmarkableUrl(url: string): boolean {
   );
 }
 
+/**
+ * Whether an address is a web page (`http:` or `https:`, in any case), by the parsed scheme;
+ * with `file`, a local file as well. The one answer to "is this a web address" for every
+ * place that asks (the icon, the page text, private windows, drops, labels, settings).
+ */
+export function isWebUrl(url: string, { file = false }: { file?: boolean } = {}): boolean {
+  const scheme = parse(url)?.protocol.toLowerCase();
+  return scheme === 'http:' || scheme === 'https:' || (file && scheme === 'file:');
+}
+
 /** Whether a tab that is open may be sent to an address by itself (following a list). */
 export function followableUrl(url: string): boolean {
-  try {
-    return ['http:', 'https:'].includes(new URL(url).protocol);
-  } catch {
-    // ignore: not an address: not followed.
-    return false;
-  }
+  return isWebUrl(url);
 }

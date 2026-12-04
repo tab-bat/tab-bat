@@ -3,6 +3,7 @@ import type { WindowLabelMode } from './tree/labels';
 import type { Locale } from './i18n/locale';
 import type { PrivateCloseMode } from './private-windows';
 import { DEFAULT_QUICK_SORT, type QuickSort } from './tree/quick-list';
+import { DEFAULT_LINK_RECENT } from './tree/link-targets';
 import type { CustomColors, Theme } from './themes';
 import { UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
@@ -89,7 +90,8 @@ export const autostartSetting = storage.defineItem<boolean>('local:autostart', {
  * How long movements in the interface take: as the system asks (no movement with
  * "reduce motion"), none, short or normal.
  */
-export type MotionChoice = 'system' | 'off' | 'short' | 'normal';
+export const MOTION_CHOICES = ['system', 'normal', 'short', 'off'] as const;
+export type MotionChoice = (typeof MOTION_CHOICES)[number];
 
 export const motionSetting = storage.defineItem<MotionChoice>('local:motion', {
   fallback: 'system',
@@ -149,6 +151,26 @@ export const newTabBelowSetting = storage.defineItem<boolean>('local:newTabBelow
 });
 
 /**
+ * Whether the browser's menu on a link offers "Tab-Bat: Add link to ›" (`link-targets.ts`).
+ */
+export const linkMenuSetting = storage.defineItem<boolean>('local:linkMenu', {
+  fallback: true,
+});
+
+/** How many targets used last that menu shows at its top (0 to 10). */
+export const linkMenuRecentSetting = storage.defineItem<number>('local:linkMenuRecent', {
+  fallback: DEFAULT_LINK_RECENT,
+});
+
+/**
+ * The targets of that menu used last on this device, newest first: ids of windows and groups
+ * of normal lists only (read through `usedTargetsOf`). Not a setting the user sets.
+ */
+export const linkTargetsUsedSetting = storage.defineItem<unknown>('local:linkTargetsUsed', {
+  fallback: [],
+});
+
+/**
  * Whether the tabs below a tab dragged in the tab strip come along. Otherwise the
  * browser decides and the tree follows: they take its old place.
  */
@@ -157,7 +179,8 @@ export const arrangeTabStripSetting = storage.defineItem<boolean>('local:arrange
 });
 
 /** Whether a single or a double click opens an entry or brings it to the front. */
-export type ClickMode = 'single' | 'double';
+export const CLICK_MODES = ['single', 'double'] as const;
+export type ClickMode = (typeof CLICK_MODES)[number];
 
 export const clickModeSetting = storage.defineItem<ClickMode>('local:clickMode', {
   fallback: 'double',
@@ -185,7 +208,8 @@ export function parseArchiveSize(value: unknown): number | undefined {
  * What opening a window that is only partly open does: open its saved tabs as well
  * (`open-all`), or only bring it to the front (`focus`).
  */
-export type PartialWindowMode = 'open-all' | 'focus';
+export const PARTIAL_WINDOW_MODES = ['open-all', 'focus'] as const;
+export type PartialWindowMode = (typeof PARTIAL_WINDOW_MODES)[number];
 
 export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local:partialWindow', {
   fallback: 'open-all',
@@ -195,7 +219,8 @@ export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local
  * Open tabs moved into a saved window: the window opens with them (and, with `open-all`,
  * its other tabs too), or they close and stay saved there (`close`).
  */
-export type MoveIntoSavedMode = 'open-all' | 'open-moved' | 'close';
+export const MOVE_INTO_SAVED_MODES = ['open-moved', 'open-all', 'close'] as const;
+export type MoveIntoSavedMode = (typeof MOVE_INTO_SAVED_MODES)[number];
 
 export const moveIntoSavedSetting = storage.defineItem<MoveIntoSavedMode>('local:moveIntoSaved', {
   fallback: 'open-moved',
@@ -284,7 +309,8 @@ export const cleanupLastPrompt = storage.defineItem<number | null>('local:cleanu
  * How the search shows its matches: as a filter (only matches and their windows) or in
  * context (the whole list, matches highlighted, Next/Previous jumps between them).
  */
-export type SearchMode = 'filter' | 'context';
+export const SEARCH_MODES = ['filter', 'context'] as const;
+export type SearchMode = (typeof SEARCH_MODES)[number];
 
 export const searchModeSetting = storage.defineItem<SearchMode>('local:searchMode', {
   fallback: 'filter',
@@ -304,7 +330,8 @@ export const searchPageTextSetting = storage.defineItem<boolean>('local:searchPa
  * Docking: the tree window at the left edge of its screen (`tree`), and with `all`
  * the browser windows on that screen next to it as well.
  */
-export type DockMode = 'off' | 'tree' | 'all';
+export const DOCK_MODES = ['off', 'tree', 'all'] as const;
+export type DockMode = (typeof DOCK_MODES)[number];
 
 export const dockModeSetting = storage.defineItem<DockMode>('local:dockMode', {
   fallback: 'off',
@@ -389,6 +416,14 @@ export interface SyncStatus {
   /** The first problem, for the heading; `errors` has them per target. */
   error?: string;
   errors?: Partial<Record<SyncTarget | 'server' | 'lists', string>>;
+  /** When the last round that ended with a problem ended: the time `error` is from. */
+  failedAt?: number;
+  /**
+   * A round running now: since when, and the places it goes to. Read through `syncState`
+   * (`src/lib/sync/sync-state.ts`), which does not trust it past a bound: a background that
+   * stopped in the middle of a round leaves it behind.
+   */
+  syncing?: { since: number; places: (SyncTarget | 'server')[] };
   /** Per place (0.37.4): when it was last synced with, and when it last got a backup. */
   places?: Partial<Record<SyncTarget | 'server', PlaceStatus>>;
 }
@@ -396,6 +431,8 @@ export interface SyncStatus {
 export interface PlaceStatus {
   lastSync?: number;
   lastBackup?: number;
+  /** When a round last failed at this place: the time its entry in `errors` is from. */
+  failedAt?: number;
   /** The server only: the live connection was refused several times in a row. */
   liveRefused?: boolean;
 }
@@ -435,6 +472,8 @@ const PORTABLE_ITEMS = {
   quickListPopup: quickListPopupSetting,
   newTabBelow: newTabBelowSetting,
   arrangeTabStrip: arrangeTabStripSetting,
+  linkMenu: linkMenuSetting,
+  linkMenuRecent: linkMenuRecentSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   quickSort: quickSortSetting,
@@ -461,13 +500,52 @@ const PORTABLE_ITEMS = {
 export const PORTABLE_ITEM_KEYS = Object.keys(PORTABLE_ITEMS);
 
 /**
- * Sets portable settings back to their defaults by writing the default: only removing
- * them would leave nothing for the sync to send, and the old value would stay elsewhere.
+ * The settings a reset sets back to their default: those that travel, and the device-only
+ * ones that belong to a section with them (the backup into the download folder). Never the
+ * lists, the storage locations and their key, the device's name or window positions, and
+ * nothing whose "default" is the browser's permission (the Firefox containers).
  */
-export async function resetPortable(keys: readonly string[]): Promise<void> {
+const RESETTABLE_ITEMS = {
+  ...PORTABLE_ITEMS,
+  downloadBackup: downloadBackupSetting,
+  downloadBackupKeep: downloadBackupKeepSetting,
+} as const;
+
+export type ResettableKey = keyof typeof RESETTABLE_ITEMS;
+
+export const isResettableKey = (key: string): key is ResettableKey =>
+  Object.hasOwn(RESETTABLE_ITEMS, key);
+
+/** The default of a setting a reset sets back. */
+export const defaultOf = (key: ResettableKey): unknown => RESETTABLE_ITEMS[key].fallback;
+
+/** Some settings a reset sets back, as they are in effect here: as set, else their default. */
+export async function resettableValues(
+  keys: readonly ResettableKey[],
+): Promise<Partial<Record<ResettableKey, unknown>>> {
+  const entries = await Promise.all(
+    keys.map(async (key) => [key, await RESETTABLE_ITEMS[key].getValue()] as const),
+  );
+  return Object.fromEntries(entries);
+}
+
+/** Calls `changed` whenever one of these settings changes; gives back what stops it. */
+export function watchResettable(keys: readonly ResettableKey[], changed: () => void): () => void {
+  const stops = keys.map((key) =>
+    (RESETTABLE_ITEMS[key] as { watch: (cb: () => void) => () => void }).watch(changed),
+  );
+  return () => stops.forEach((stop) => stop());
+}
+
+/**
+ * Sets settings back to their defaults by writing the default: only removing them would
+ * leave nothing for the sync to send, and the old value would stay elsewhere. A key that
+ * is not one of the settings a reset sets back is left out.
+ */
+export async function resetToDefaults(keys: readonly string[]): Promise<void> {
   const defaults = keys
-    .filter((key): key is keyof typeof PORTABLE_ITEMS => Object.hasOwn(PORTABLE_ITEMS, key))
-    .map((key) => ({ key: `local:${key}` as const, value: PORTABLE_ITEMS[key].fallback }));
+    .filter(isResettableKey)
+    .map((key) => ({ key: `local:${key}` as const, value: defaultOf(key) }));
   // In one write, so in one change event: the background notes all their times in one step.
   if (defaults.length > 0) await storage.setItems(defaults);
 }
@@ -556,6 +634,38 @@ export const defaultPrivateListSetting = storage.defineItem<ListId>('local:defau
  * from the settings; it shows at the top of Tab-Bat until done or skipped.
  */
 export const setupPendingSetting = storage.defineItem<boolean>('local:setupPending', {
+  fallback: false,
+});
+
+/**
+ * What is new (`news.ts`): the version of an update whose news were not shown yet on this
+ * device, or null. Set from `runtime.onInstalled`, forgotten once the line was shown; never
+ * set on a fresh install. Not portable: each device shows the news once.
+ */
+export const newsPendingSetting = storage.defineItem<string | null>('local:newsPendingSince', {
+  fallback: null,
+});
+
+/**
+ * The hidden developer menu (decision 0021): opened on this device by clicking the version
+ * on the settings page, until it is switched off in the menu itself. Not portable.
+ */
+export const devMenuSetting = storage.defineItem<boolean>('local:devMenu', { fallback: false });
+
+/**
+ * The test list the developer menu filled with many windows and tabs, to take it away again;
+ * null when there is none. Stored only after the list is filled (the work first).
+ */
+export const devTestListSetting = storage.defineItem<string | null>('local:devTestList', {
+  fallback: null,
+});
+
+/**
+ * The developer menu's "Include sample news" (decision 0021): while true, the line of what is
+ * new and the help's list take two made-up milestones along, on this device. Switched off
+ * with "Hide the developer menu". Not portable.
+ */
+export const devNewsSamplesSetting = storage.defineItem<boolean>('local:devNewsSamples', {
   fallback: false,
 });
 

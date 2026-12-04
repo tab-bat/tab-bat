@@ -440,10 +440,14 @@
 
   async function remove(list: ListInfo) {
     if (lists.length <= 1) return;
+    // Where its windows can go instead: the list's head in the tree, shown with another
+    // active list beside it.
+    const moveFirst =
+      statusOf(list.id) === 'active' && activeCount > 1 ? ` ${t.options.listDeleteMoveFirst}` : '';
     const question =
-      list.private || list.openPrivately
+      (list.private || list.openPrivately
         ? t.options.listDeletePrivateConfirm(label(list))
-        : t.options.listDeleteConfirm(label(list));
+        : t.options.listDeleteConfirm(label(list))) + moveFirst;
     // Maybe in use elsewhere: said, and first the way that touches no other device.
     if (!askOf(list.id) && usedElsewhere(list.id, activityOf(list.id), devices, Date.now())) {
       const choice = await chooseAction({
@@ -893,9 +897,8 @@
       </div>
     </div>
   {/each}
-  {#if message}
-    <p class="message" class:error={message.error}>{message.text}</p>
-  {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="message" class:error={message?.error} role="status">{message?.text ?? ''}</p>
 </Section>
 
 <LeaveDialog

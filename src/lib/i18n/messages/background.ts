@@ -25,6 +25,8 @@ export default defineMessages({
       'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
     closed: (title: string) => `“${title}” closed`,
+    othersClosed: (count: number) =>
+      count === 1 ? '1 other tab closed' : `${count} other tabs closed`,
     allWindowsClosed: 'All windows closed',
     sidePanelUnavailable:
       'This browser has no side panel for extensions. Tab-Bat shows all windows here in its own window instead.',
@@ -71,6 +73,8 @@ export default defineMessages({
     itemsPasted: (count: number) => (count === 1 ? '1 entry pasted.' : `${count} entries pasted.`),
     backupSaved: (count: number) => `Backup saved (${count} in total).`,
     backupGone: 'This backup no longer exists.',
+    locationBackupGone:
+      'This backup is no longer in the storage location: a newer one has taken its place. Open “Backup from a storage location …” again and choose another one.',
     groupingRefused: 'The browser refused to group the tabs (for example pinned tabs).',
     omniboxDefault: 'Search Tab-Bat: saved and open tabs and windows',
     omniboxOpen: 'open',
@@ -230,6 +234,8 @@ export default defineMessages({
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
     closed: (title: string) => `„${title}“ geschlossen`,
+    othersClosed: (count: number) =>
+      count === 1 ? '1 anderer Tab geschlossen' : `${count} andere Tabs geschlossen`,
     allWindowsClosed: 'Alle Fenster geschlossen',
     sidePanelUnavailable:
       'Dieser Browser hat keine Seitenleiste für Erweiterungen. Tab-Bat zeigt alle Fenster stattdessen hier in seinem eigenen Fenster.',
@@ -277,6 +283,8 @@ export default defineMessages({
       count === 1 ? '1 Eintrag eingefügt.' : `${count} Einträge eingefügt.`,
     backupSaved: (count: number) => `Backup gespeichert (${count} vorhanden).`,
     backupGone: 'Dieses Backup gibt es nicht mehr.',
+    locationBackupGone:
+      'Dieses Backup ist nicht mehr im Speicherort: Ein neueres hat seinen Platz eingenommen. Öffne „Backup aus einem Speicherort …“ noch einmal und wähle ein anderes.',
     groupingRefused:
       'Der Browser hat das Gruppieren abgelehnt (zum Beispiel bei angehefteten Tabs).',
     omniboxDefault: 'In Tab-Bat suchen: gespeicherte und offene Tabs und Fenster',

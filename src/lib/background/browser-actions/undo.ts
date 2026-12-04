@@ -3,7 +3,7 @@ import { PRIVATE_MARK } from '../../diagnostics';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { neverStored } from '../../tree/private-list';
-import { ROOT_ID, type NodeId } from '../../tree/types';
+import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { ClosingActions } from './closing';
@@ -20,17 +20,32 @@ export function createUndoActions(
     Pick<GroupActions, 'applyGroups'> &
     Pick<OpeningActions, 'restore'>,
 ) {
-  const { state, commit, log, notify } = bg;
+  const { state, commit, log, notify, broadcast } = bg;
 
   /**
    * Takes back the latest step of a list: undo takes back a step, redo takes back an undo.
    * Tabs and windows the step closed come back in their old place and are opened again.
-   * The result goes onto the other list, with what to reopen and close swapped.
+   * The result goes onto the other list, with what to reopen and close swapped. A step that
+   * moved entries between private and normal windows (`moveAcross`) names what it reopened
+   * to close (saved where it is first) and what was open before to open again: they go back
+   * into their list and open in their old kind of window.
    */
-  async function takeBack(kind: 'undo' | 'redo'): Promise<Undoable | void> {
+  async function takeBack(
+    kind: 'undo' | 'redo',
+    { leave = [] }: { leave?: readonly ListId[] } = {},
+  ): Promise<Undoable | void> {
     // Off the list only once taken back in the tree: a step that fails before stays.
     const step = commit.latest(kind);
     if (!step) return;
+    // Out of a private list only with the user's yes, as any move (decision 0002), and only
+    // out of the lists the question named. The view asked on what it was told last (another
+    // step may be the latest by now, or a list private since): it is told again what the
+    // step would leave now, and asks again.
+    const leaves = commit.leavesOf(kind);
+    if (leaves.some((listId) => !leave.includes(listId))) {
+      broadcast(commit.undoState());
+      return;
+    }
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
     // Without the label, which names tabs and windows. The entries of private windows by the
@@ -42,8 +57,11 @@ export function createUndoActions(
       reopen: (step.reopen ?? []).map(shown),
       close: (step.close ?? []).map(shown),
     });
-    // A step that crossed between private and normal with leave may cross back; no other.
+    // A step that crossed between private and normal with leave may cross back, and one the
+    // user agreed to take out of a private list (the question and this mark decided by
+    // `leavesOf` alike); no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
+    else if (leaves.length > 0) commit.allowCrossing('confirmed-undo');
     state.sync.undo(step.previous, step.lists, {
       lists: step.listsAfter,
       nodes: step.nodesAfter,

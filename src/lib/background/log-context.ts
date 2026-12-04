@@ -5,7 +5,8 @@
  */
 import { privateIdTest, scrubPrivate } from '../diagnostics';
 import type { Tree } from '../tree/tree';
-import { PRIVATE_LIST, ROOT_ID, type NodeId } from '../tree/types';
+import { neverStored } from '../tree/private-list';
+import { ROOT_ID, type NodeId } from '../tree/types';
 
 /** Which browser window each open window node is linked to, for the log; private ones left out. */
 export function windowLinks(tree: Pick<Tree, 'childrenOf'>): Record<string, number> {
@@ -13,7 +14,7 @@ export function windowLinks(tree: Pick<Tree, 'childrenOf'>): Record<string, numb
     tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
-        n.type === 'window' && n.chromeWindowId !== null && n.listId !== PRIVATE_LIST
+        n.type === 'window' && n.chromeWindowId !== null && !neverStored(n.listId)
           ? [[n.id, n.chromeWindowId]]
           : [],
       ),

@@ -62,15 +62,11 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { t } from '@/lib/i18n';
-  import { HELP_FOR_SECTION, helpRequestSetting, type HelpPart } from '@/lib/help-links';
+  import { HELP_FOR_SECTION } from '@/lib/help-links';
   import { own } from '@/lib/guards';
-  import { showTreeWindow } from '@/lib/tree-window';
-
-  /** The help at a part, in the tree window. */
-  async function openHelp(part: HelpPart) {
-    await helpRequestSetting.setValue({ part, at: Date.now() });
-    await showTreeWindow();
-  }
+  import type { PortableGroup } from '@/lib/portable-settings';
+  import { openHelp } from './open-help';
+  import ResetSection from './ResetSection.svelte';
 
   /**
    * A section of the settings page that folds open and shut. With `enabled`, it has
@@ -90,6 +86,7 @@
     openable = false,
     mark,
     markEnd,
+    resets,
     children,
   }: {
     id: string;
@@ -114,6 +111,8 @@
     mark?: Snippet;
     /** A mark at the right of the heading (the per-section sync switch). */
     markEnd?: Snippet;
+    /** The settings it holds, set back to their defaults by an action at its end. */
+    resets?: PortableGroup;
     children: Snippet;
   } = $props();
 
@@ -209,16 +208,22 @@
   {#if shown}
     <div class="body" id={bodyId}>
       {@render children()}
-      {#if own(HELP_FOR_SECTION, id)}
-        <!-- More about it, right where the setting is. -->
-        <p class="help-link">
-          <button
-            type="button"
-            class="link"
-            onclick={() => void openHelp(own(HELP_FOR_SECTION, id)!)}
-          >
-            {t.options.moreInHelp}
-          </button>
+      {#if own(HELP_FOR_SECTION, id) || resets}
+        <p class="section-end">
+          {#if own(HELP_FOR_SECTION, id)}
+            <!-- More about it, right where the setting is. -->
+            <button
+              type="button"
+              class="link"
+              onclick={() => void openHelp(own(HELP_FOR_SECTION, id)!)}
+            >
+              {t.options.moreInHelp}
+            </button>
+          {/if}
+          {#if resets}
+            <!-- Only while a setting of the section differs from its default. -->
+            <ResetSection group={resets} {title} />
+          {/if}
         </p>
       {/if}
     </div>
@@ -368,7 +373,12 @@
     padding-bottom: 0.6rem;
   }
 
-  .help-link {
+  /* The help link and the reset, side by side at the end of the section. */
+  .section-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-4);
     margin: var(--space-2) 0 var(--space-3);
     font-size: 0.9em;
   }

@@ -11,7 +11,9 @@
  * keyboard shortcuts and the tab menu. Not in them, after a look at each: the settings page's
  * requests (the lists requests that move or delete entries are in the private-list table, the
  * export is a sink checked by `expectNoSink`, the rest carry settings, files the user chose,
- * or device and list metadata), the alarms (they start a sync round, which runs inside every
+ * or device and list metadata), the developer menu's requests (its counts leave the private
+ * windows out, its diagnostic log is the help's, its test list is a normal list of its own;
+ * `dev-menu.test.ts`), the alarms (they start a sync round, which runs inside every
  * row's check) and the address bar (its hits leave out private lists; Enter opens through
  * rows that are there).
  */
@@ -355,6 +357,7 @@ const messages: Record<FromViewMessage['type'], Row> = {
   ping: { noNode: 'answered on arrival, before the queue; it names nothing' },
   activate: (w) => send(w, { type: 'activate', nodeId: w.one }),
   'save-close': (w) => send(w, { type: 'save-close', nodeId: w.one }),
+  'save-close-others': (w) => send(w, { type: 'save-close-others', nodeIds: [w.one] }),
   'save-close-all': (w) => send(w, { type: 'save-close-all' }),
   'save-close-quit': (w) => send(w, { type: 'save-close-quit' }),
   'open-all-tabs': (w) => send(w, { type: 'open-all-tabs', nodeId: w.window }),
@@ -439,6 +442,25 @@ const messages: Record<FromViewMessage['type'], Row> = {
       position: 'after',
       open: true,
     }),
+  'link-ask': async (w) => {
+    const token = await linkWaiting(w);
+    await send(w, { type: 'link-ask', token });
+  },
+  // Without the user's yes: asked about, not added; into the private window it goes.
+  'link-add': async (w) => {
+    const token = await linkWaiting(w);
+    await send(w, { type: 'link-add', token, targetId: w.normalWindow });
+    expect(w.t.views.at(-1)).toMatchObject({
+      type: 'link',
+      link: { ask: { targetId: w.normalWindow } },
+    });
+    await send(w, { type: 'link-add', token, targetId: w.window });
+    expect(w.t.views).toContainEqual({ type: 'link', token, added: true });
+  },
+  'link-cancel': async (w) => {
+    const token = await linkWaiting(w);
+    await send(w, { type: 'link-cancel', token });
+  },
   'backup-now': (w) => send(w, { type: 'backup-now' }),
   'list-backups': (w) => send(w, { type: 'list-backups' }),
   'restore-backup': async (w) => {
@@ -565,6 +587,10 @@ const shortcuts: Record<string, Row> = {
     privateInFront(w);
     w.t.commit.enqueue(() => w.t.actions.saveCloseCurrent('tab'));
   },
+  'close the other tabs of the current window and keep them': async (w) => {
+    privateInFront(w);
+    w.t.commit.enqueue(() => w.t.actions.saveCloseOthersCurrent());
+  },
   'a new tab at the end of the current window': async (w) => {
     privateInFront(w);
     await w.t.actions.newTabAtEnd();
@@ -575,7 +601,47 @@ const shortcuts: Record<string, Row> = {
   },
   // Firefox's menu of the tab strip.
   'the tab menu: a new tab below this one': (w) => w.t.actions.openTabBelow(TAB_ONE),
+  // The browser's menu on a link of a private page: to a normal window only after a yes.
+  'the link menu: a private link to a normal window': async (w) => {
+    w.t.links.clicked(
+      { menuItemId: `tb-link:open:t:${w.normalWindow}`, linkUrl: `https://${w.secret}.example/l` },
+      { id: TAB_ONE, incognito: true },
+    );
+    await w.t.settle();
+    expect(w.t.linkWindows).toHaveLength(1);
+  },
+  'the link menu: a private link to a target found': async (w) => {
+    await linkWaiting(w);
+  },
+  // Firefox: the menu shown on a private page marks its targets; it offers none private.
+  'the link menu shown on a private page': async (w) => {
+    w.t.links.shown({ id: TAB_ONE, incognito: true });
+    await w.t.links.build();
+    expect([...w.t.linkMenuItems.values()].some((item) => item.title?.startsWith('⚠'))).toBe(true);
+  },
+  // Chrome: the menu built again for the private window in front; it offers none private.
+  'the link menu with a private window in front': async (w) => {
+    await w.t.links.build();
+    w.t.links.focused(PRIVATE_WINDOW);
+    await w.t.settle();
+    await w.t.links.build();
+    expect([...w.t.linkMenuItems.values()].some((item) => item.title?.startsWith('⚠'))).toBe(true);
+  },
 };
+
+/** A link of the private window waiting in the small window ("Find a target …"): its token. */
+async function linkWaiting(w: PrivateWorld): Promise<string> {
+  w.t.links.clicked(
+    {
+      menuItemId: 'tb-link:find',
+      linkUrl: `https://${w.secret}.example/link`,
+      linkText: `Link ${w.secret}`,
+    },
+    { id: TAB_ONE, incognito: true },
+  );
+  await w.t.settle();
+  return w.t.linkWindows.at(-1)!;
+}
 
 describe('the check itself', () => {
   it('finds a private address that went into a normal list, wherever it went', async () => {
@@ -623,6 +689,17 @@ describe('every message from a view, on a private window', () => {
     await expectNoSink(w.t, w.secret, {
       ids: { ...w.ids, nodes: [...(w.ids.nodes ?? []), group] },
     });
+  });
+});
+
+describe('close the other tabs and keep them, in a private window', () => {
+  it('closes nothing there: there is nothing to keep', async () => {
+    const w = await privateWorld();
+    await send(w, { type: 'save-close-others', nodeIds: [w.one] });
+    await w.t.settle();
+    expect(w.t.browserModel.tab(TAB_ONE)).toBeDefined();
+    expect(w.t.browserModel.tab(TAB_TWO)).toBeDefined();
+    expect(w.t.state.sync.tree.get(w.two)).toMatchObject({ chromeTabId: TAB_TWO });
   });
 });
 
@@ -869,6 +946,30 @@ const paths: Record<string, Path> = {
     if (k.keptIn === undefined) return;
     await k.t.lists.handleMessage({ type: 'lists-leave', listId: k.keptIn });
     await k.t.settle();
+  },
+  // "Add link to" on a page of its open window: into its own list without the yes, into a
+  // normal one only with it (not given here).
+  'a link from its open window, into its own list and into a normal one': async (k) => {
+    const window =
+      k.openWindow === undefined ? undefined : k.t.browserModel.windows.get(k.openWindow);
+    const tabId = window?.tabs[0]?.id;
+    if (!window || tabId === undefined) return;
+    const link = async () => {
+      k.t.links.clicked(
+        { menuItemId: 'tb-link:find', linkUrl: `https://${k.secret}.example/link` },
+        { id: tabId, incognito: Boolean(window.incognito) },
+      );
+      await k.t.settle();
+      return k.t.linkWindows.at(-1)!;
+    };
+    await k.t.fromView({ type: 'link-add', token: await link(), targetId: 'normal' });
+    if (k.keptIn === undefined) return;
+    const own = await link();
+    await k.t.fromView({ type: 'link-add', token: own, targetId: 'saved-kept' });
+    // Within the list it is in: no question, also from a private window of it.
+    if (k.kind === 'list that opens privately') {
+      expect(k.t.views).toContainEqual({ type: 'link', token: own, added: true });
+    }
   },
 };
 

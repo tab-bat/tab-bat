@@ -14,6 +14,10 @@ describe('which pages are read', () => {
   it('web pages only, not those of the browser, extensions or files', () => {
     expect(readablePage('https://example.com/')).toBe(true);
     expect(readablePage('http://example.com/a')).toBe(true);
+    // Decided by the parsed scheme, as everywhere (`isWebUrl`): in any case, and a short
+    // form the browser would open as https://example.com/ is that page.
+    expect(readablePage('HTTPS://EXAMPLE.COM/')).toBe(true);
+    expect(readablePage('https:example.com')).toBe(true);
     for (const url of [
       undefined,
       '',
@@ -25,7 +29,7 @@ describe('which pages are read', () => {
       'data:text/html,x',
       'javascript:alert(1)',
       'view-source:https://example.com',
-      'https:example.com',
+      'https://',
     ]) {
       expect(readablePage(url), String(url)).toBe(false);
     }

@@ -1,11 +1,13 @@
 <script lang="ts">
   /**
    * The sync's state in the tree window's head: a small dot, green when it went
-   * through (with when), a red "!" with the problem; a click opens the storage settings. Nothing
-   * when no place is set up.
+   * through (with when), a ring while a round runs, a red "!" with the problem (also while it
+   * is tried again); a click opens the storage settings. Nothing when no place is set up. A
+   * problem that comes or goes is said to screen readers, a round that only ran is not.
    */
   import { intlLocale, t } from '@/lib/i18n';
   import { openOptions } from '@/lib/options-link';
+  import { clockText } from '@/lib/relative-time';
   import {
     serverSetting,
     syncSetting,
@@ -15,13 +17,34 @@
     type SyncSettings,
     type SyncStatus,
   } from '@/lib/settings';
-  import { syncBadge, syncErrorText } from '@/lib/sync/badge';
+  import {
+    syncAnnouncement,
+    syncState,
+    syncStateLine,
+    type SyncState,
+  } from '@/lib/sync/sync-state';
+
+  /** Ticks now and then: a round marked as running is not believed for ever. */
+  let now = $state(Date.now());
+  $effect(() => {
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
 
   let status = $state<SyncStatus>({});
   let settings = $state<SyncSettings | undefined>();
   let rooms = $state<ServerConfig>({});
-  void syncStatusSetting.getValue().then((value) => (status = value));
-  syncStatusSetting.watch((value) => (status = value));
+  /** Whether the status was read once: the first read is not news. */
+  let read = $state(false);
+  void syncStatusSetting.getValue().then((value) => {
+    status = value;
+    read = true;
+  });
+  syncStatusSetting.watch((value) => {
+    status = value;
+    read = true;
+    now = Date.now();
+  });
   void syncSetting.getValue().then((value) => (settings = value));
   syncSetting.watch((value) => (settings = value));
   void serverSetting.getValue().then((value) => (rooms = value));
@@ -31,47 +54,50 @@
     (settings !== undefined && syncTargets(settings).length > 0) ||
       (rooms.server !== undefined && rooms.server.enabled !== false),
   );
-  const badge = $derived(syncBadge(status, places));
 
-  /** Ticks now and then, so that "2 minutes ago" stays right. */
-  let now = $state(Date.now());
-  $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(timer);
+  const shown = $derived(syncState(status, 'all', now));
+  const problem = $derived(shown.kind === 'failed' || shown.kind === 'retrying');
+
+  const title = $derived.by(() => {
+    const at = Date.now();
+    switch (shown.kind) {
+      case 'idle':
+        return shown.lastSync === undefined
+          ? t.tree.syncOkNever
+          : t.tree.syncOk(clockText(shown.lastSync, at, intlLocale()));
+      case 'syncing':
+        return t.tree.syncRunning;
+      default:
+        return t.tree.syncError(syncStateLine(shown, at, intlLocale()));
+    }
   });
 
-  function ago(at: number): string {
-    const minutes = Math.round((now - at) / 60000);
-    const format = new Intl.RelativeTimeFormat(intlLocale(), { numeric: 'auto' });
-    if (minutes < 60) return format.format(-minutes, 'minute');
-    if (minutes < 48 * 60) return format.format(-Math.round(minutes / 60), 'hour');
-    return format.format(-Math.round(minutes / 1440), 'day');
-  }
-
-  const title = $derived(
-    badge.state === 'error'
-      ? t.tree.syncError((syncErrorText(badge.error) ?? badge.error).replace(/\.$/, ''))
-      : badge.state === 'ok'
-        ? badge.lastSync
-          ? t.tree.syncOk(ago(badge.lastSync))
-          : t.tree.syncOkNever
-        : '',
-  );
+  /** What the live region says: a problem that came or went, never the same twice in a row. */
+  let said = $state('');
+  let before: SyncState | undefined;
+  $effect(() => {
+    if (!read || !places) return;
+    const news = syncAnnouncement(before, shown);
+    before = shown;
+    if (news) said = syncStateLine(news, Date.now(), intlLocale());
+  });
 </script>
 
-{#if badge.state !== 'off'}
+{#if places}
   <button
     type="button"
     class="sync-badge"
-    class:error={badge.state === 'error'}
+    class:error={problem}
+    class:syncing={shown.kind === 'syncing'}
     {title}
     aria-label={title}
     onclick={() => void openOptions('sync')}
   >
-    <!-- Not by colour alone: a problem shows as a "!", larger than the dot. -->
-    <span class="dot" aria-hidden="true">{badge.state === 'error' ? '!' : ''}</span>
+    <!-- Not by colour alone: a problem shows as a "!", larger than the dot; a round as a ring. -->
+    <span class="dot" aria-hidden="true">{problem ? '!' : ''}</span>
   </button>
 {/if}
+<span class="sr-only" role="status">{said}</span>
 
 <style>
   .sync-badge {
@@ -96,6 +122,12 @@
     height: 0.55rem;
     border-radius: 50%;
     background: var(--open);
+  }
+
+  .syncing .dot {
+    box-sizing: border-box;
+    border: 2px solid var(--open);
+    background: transparent;
   }
 
   .error .dot {

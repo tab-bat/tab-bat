@@ -6,7 +6,7 @@ Every version bump goes through these steps, in this order. Versions before 1.0.
 
 A version is made on its release branch (`release/1.1.0`) and released from `main` ([0019](decisions/0019-project.md)):
 
-- **Starting a version:** `git switch -c release/1.1.0 main`, set the version in `package.json` (step 3, without a changelog heading), push. Each issue then gets a branch from it (`git switch -c 163-branches release/1.1.0`) and goes back with `git merge --no-ff`; the issue then gets the label `implemented`. After each merged issue, `npm run install:chrome` and `install:firefox` (step 4), so that the maintainer tests what is there.
+- **Starting a version:** `git switch -c release/1.1.0 main`, set the version in `package.json` (step 3, without a changelog heading) and, for a milestone, add its entry to `src/lib/i18n/messages/news.ts` (`NOTHING_TO_SHOW` until a change adds news), push. Each issue then gets a branch from it (`git switch -c 163-branches release/1.1.0`) and goes back with `git merge --no-ff`; the issue then gets the label `implemented`. After each merged issue, `npm run install:chrome` and `install:firefox` (step 4), so that the maintainer tests what is there.
 - **A fix on `main`** (also a Dependabot update): afterwards `git switch release/1.1.0 && git merge main`. A conflict in `package.json` or the lockfile keeps the release branch's version.
 - **Releasing:** steps 1 to 6 on the release branch, with `## Unreleased` renamed to the version and date in step 3. Then `git switch main && git merge --no-ff release/1.1.0`, push, and step 7 on `main`. The branch is deleted afterwards (`git branch -d`, `git push origin :release/1.1.0`). Issues opened by others that the release closes get a short comment with the version ([0019](decisions/0019-project.md)). Remove `implemented` from the issues it closed, and from an issue taken out of the version.
 - **Taking an issue out of a version:** make the release branch again from `main` and bring back the issues that stay, in their order. An issue's own commits are those between the two parents of its merge commit in the old branch; an issue branch also holds the issues merged before it, so merging it whole would bring the removed one back. For each: `git switch -c <issue branch>` on the new release branch, `git cherry-pick <merge>^1..<merge>^2`, then `git merge --no-ff` into the new release branch as usual. Keep the old branch under another name until the new one is checked. Merge commits are not reverted: merging the issue again later would bring nothing back.
@@ -22,6 +22,8 @@ Each commit is checked in full once ([0019](decisions/0019-project.md)). The fir
 | The release merge on `main`: a merge commit with the tree of its second parent, and CI succeeded for a push of that parent               | Only the publish check; the other jobs show as skipped                                                                      |
 | Only documentation changed since a commit CI succeeded for (files under `docs/` or `*.md`, not `CHANGELOG.md`, nothing under `.github/`) | The publish check and the checks on Ubuntu (tests read FEATURES.md and the help); no Windows, browser tests or server image |
 | Tag `v*`                                                                                                                                 | No CI run: `release.yml` (step 7) and `server-image.yml`                                                                    |
+
+Documentation goes by name, not by what reads a file: a rename counts as its old and its new name (`git diff --no-renames`), so code moved into `docs/` is a change of code. `src/lib/ci-scope.test.ts` fails when the browser tests or the server image start to read a file under `docs/` or a Markdown file; then that file must leave the documentation rule, or the documentation scope must run what reads it.
 
 Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
 
@@ -71,6 +73,8 @@ npm run mutate         # each guard in scripts/guards.json removed or flipped on
 
 It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught: a test fails one of its checks. A run in which tests only timed out, a test file could not be loaded or no report was written says nothing about the guard and counts as broken, not as caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. Every closed critical or high finding has its guard line there: a fix of one adds it to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
 
+Before the tag, once the release branch has everything: the checks on macOS, which CI leaves out. Actions → "Release" → "Run workflow" on the release branch runs only the job "Checks (macos-latest)" (no packages, no release), so that the tag is not its first run. Fix what fails there before tagging.
+
 Before a push, on the machine it leaves from (decision [0019](decisions/0019-project.md)):
 
 ```bash
@@ -83,7 +87,9 @@ In CI the same check runs as "Nothing private published", with the terms from th
 
 ## 2. Review the change against the checklist
 
-Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: interruptions, awaits, failures, deleting, lists, sinks, data from outside, other participants, browsers, tests and the coverage of the changed files, siblings of fixes, help and texts, store and website texts, records. Decide which changes are worth a line in the "what's new" notes for users.
+Go through the checklist in [CONTRIBUTING.md](../CONTRIBUTING.md#checklist-for-changes) for everything in this release: interruptions, awaits, failures, deleting, lists, sinks, data from outside, other participants, browsers, tests and the coverage of the changed files, siblings of fixes, help and texts, store and website texts, records.
+
+What is new ([0020](decisions/0020-news.md)): for a milestone, check that every change users notice has its news in the milestone's entry in `src/lib/i18n/messages/news.ts` (each change adds it, like its changelog line; compare with `## Unreleased`), short, in English and German, with the part of the help; a milestone with nothing users notice says `NOTHING_TO_SHOW`. `src/lib/news.test.ts` fails when the milestone in `package.json` has no entry at all, so a new release branch adds one (step 3). Patch versions show nothing and need no news.
 
 For every milestone (a new minor version), review the [decisions](decisions/README.md) changed since the last milestone (`git log <commit of the last milestone>.. -- docs/decisions`): merge a new file that belongs to an existing topic into that topic's file, remove content a later decision superseded, and keep the index in the README right (every topic file listed once, with its line).
 

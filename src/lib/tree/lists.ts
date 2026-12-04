@@ -6,7 +6,15 @@
  * Everything here is pure.
  */
 import type { NewNode, Tree } from './tree';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import {
+  isArchivedWindow,
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+} from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -132,6 +140,38 @@ export function listOf(nodes: Nodes, id: NodeId): ListId {
 export function topLevelIn(nodes: Nodes, listId: ListId): NodeId[] {
   return (nodes.get(ROOT_ID)?.children ?? []).filter(
     (id) => (nodes.get(id)?.listId ?? MAIN_LIST) === listId,
+  );
+}
+
+/**
+ * What "Move all windows to ›" and "Copy all windows to ›" take: the list's entries on the
+ * top level outside the archive (saved and open windows, section headings, notes), in their
+ * order, as a selection of them all dragged onto a list's head. The archive stays with its
+ * list: its size there decides how long the windows are kept, and another list's smaller
+ * archive would delete the oldest at the next window that closes.
+ */
+export function wholeList(nodes: Nodes, listId: ListId): NodeId[] {
+  return topLevelIn(nodes, listId).filter((id) => !isArchivedWindow(nodes.get(id)));
+}
+
+/**
+ * The lists that entries can be moved or copied into from a menu, as onto a list's head: the
+ * active lists (`active`, without the read-only ones and the private windows) other than the
+ * one all of them are in. Only entries on the top level go to another list, and not from
+ * the archive; for anything else there is none.
+ */
+export function listTargets(
+  nodes: Nodes,
+  ids: readonly NodeId[],
+  active: readonly ListInfo[],
+): ListInfo[] {
+  if (ids.length === 0) return [];
+  const top = ids.map((id) => nodes.get(id));
+  if (top.some((node) => node?.parentId !== ROOT_ID || isArchivedWindow(node))) return [];
+  const from = new Set(top.map((node) => node?.listId ?? MAIN_LIST));
+  const [only] = from;
+  return active.filter(
+    (list) => list.id !== PRIVATE_LIST && !(from.size === 1 && list.id === only),
   );
 }
 

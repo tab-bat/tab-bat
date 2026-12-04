@@ -16,16 +16,15 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { parseKeyCheck } from '../sync/connect';
+import { keyCheckThere } from '../sync/connect';
 import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
 import { within, type SyncStore } from '../sync/store';
+import { BACKUPS_KEPT } from '../limits';
 import type { ListPlace, ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
 
 /** A backup a day into every place. */
 export const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
-/** How many backups of a device a place keeps. */
-export const BACKUPS_KEPT = 14;
 
 /** The key check kept on this device (0.28.1). */
 export interface KeyChecks {
@@ -33,7 +32,11 @@ export interface KeyChecks {
   save(text: string): Promise<void>;
 }
 
-/** Whether the key here still fits the key check in a target. */
+/**
+ * Whether the key the round holds still fits the key check in a target. Decided from that
+ * key, never from the text kept here alone: the key here may have been replaced since the
+ * round loaded it, and the text kept here then belongs to the new key, not to the round's.
+ */
 export async function keyStillFits(
   store: SyncStore,
   folder: string,
@@ -41,12 +44,30 @@ export async function keyStillFits(
   checks: KeyChecks,
 ): Promise<boolean> {
   const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
-  if (!text || text === (await checks.load())) return true;
-  const check = parseKeyCheck(text);
-  const fits = check !== undefined && (await keyMatches(key, check));
-  // Set up before 0.28.1, the check was not kept here yet.
-  if (fits) await checks.save(text);
+  const there = keyCheckThere(text);
+  if (there === 'none') return true;
+  // One there but not readable (an empty file too) is not this key's: nothing is written.
+  const fits = there !== 'unreadable' && (await keyMatches(key, there));
+  // Set up before 0.28.1, the check was not kept here yet. Only then: one kept here may be
+  // of a key that replaced the round's meanwhile, and is not written over.
+  if (fits && text !== undefined && (await checks.load()) === undefined) await checks.save(text);
   return fits;
+}
+
+/**
+ * What keeps the round from writing into a place, if anything: with a key, a key check there
+ * it does not fit ('key-changed'); without one (no encryption here), any key check there: the
+ * place is encrypted for the other devices and gets no plain text ('place-encrypted').
+ */
+export async function placeKeyProblem(
+  store: SyncStore,
+  folder: string,
+  key: CryptoKey | undefined,
+  checks: KeyChecks,
+): Promise<'key-changed' | 'place-encrypted' | undefined> {
+  if (key) return (await keyStillFits(store, folder, key, checks)) ? undefined : 'key-changed';
+  const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
+  return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
 }
 
 /** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */
@@ -134,14 +155,21 @@ export async function syncRound(
   if (quick && !server) return 'skipped';
   // Only the server, and it cannot be used now: said, and nothing else to do.
   if (targets.length === 0 && !server && serverError.message) {
-    await deps.setStatus({ error: serverError.message, errors: { server: serverError.message } });
+    const failedAt = deps.now();
+    const current = await deps.status();
+    await deps.setStatus({
+      error: serverError.message,
+      errors: { server: serverError.message },
+      failedAt,
+      places: { ...current.places, server: { ...current.places?.server, failedAt } },
+    });
     return 'skipped';
   }
   // Switched off: the other computers are no longer shown.
   if (targets.length === 0 && !server) return 'off';
   const key = settings.encryption === 'none' ? undefined : await deps.loadKey();
   if (settings.encryption !== 'none' && !key) {
-    await deps.setStatus({ error: 'no-key', errors: {} });
+    await deps.setStatus({ error: 'no-key', errors: {}, failedAt: deps.now() });
     return 'skipped';
   }
   const errors: Partial<Record<SyncTarget | 'server' | 'lists', string>> = {};
@@ -197,18 +225,21 @@ export async function syncRound(
     try {
       await work();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      errors[place] ??= message;
-      log('sync-step-error', { place, step, message });
+      // The text for the screen; the log gets its kind only: a WebDAV error names the folder
+      // the user chose and a status text the server chose.
+      errors[place] ??= error instanceof Error ? error.message : String(error);
+      log('sync-step-error', { place, step, message: errorForLog(error) });
     }
   };
   for (const { target, store, folder } of stores) {
     progress.stage = target;
     try {
-      // The key was changed elsewhere: nothing more with the old one. Not known (the check
-      // cannot be read): the place is left out of this round.
-      if (key && !(await keyStillFits(store, folder, key, deps.checks))) {
-        errors[target] = 'key-changed';
+      // The key was changed elsewhere: nothing more with the old one; encrypted there and
+      // none here: no plain text. Not known (the check cannot be read): the place is left
+      // out of this round.
+      const problem = await placeKeyProblem(store, folder, key, deps.checks);
+      if (problem) {
+        errors[target] = problem;
         continue;
       }
     } catch (error) {
@@ -235,8 +266,9 @@ export async function syncRound(
   if (server) {
     let fits = false;
     try {
-      fits = !key || (await keyStillFits(server.store, '', key, deps.checks));
-      if (!fits) errors.server = 'key-changed';
+      const problem = await placeKeyProblem(server.store, '', key, deps.checks);
+      fits = problem === undefined;
+      if (problem) errors.server = problem;
     } catch (error) {
       errors.server = error instanceof Error ? error.message : String(error);
     }
@@ -288,6 +320,22 @@ export async function syncRound(
   }
   progress.stage = 'status';
   deps.onRemotes(lists.passive());
+  const endedAt = deps.now();
+  const failed = Object.keys(errors).length > 0;
+  // Each problem of this round with its time, for "Last attempt failed at …".
+  for (const place of Object.keys(errors)) {
+    if (place === 'lists') continue;
+    const placeId = place as SyncTarget | 'server';
+    placeStatus[placeId] = { ...placeStatus[placeId], failedAt: endedAt };
+  }
+  // A quick round goes to the server alone: the problems of the places it left out stay as
+  // they are until a round that goes there says otherwise.
+  if (quick) {
+    for (const target of syncTargets(settings)) {
+      const before = current.errors?.[target];
+      if (before !== undefined) errors[target] ??= before;
+    }
+  }
   const firstError = Object.values(errors)[0];
   await deps.setStatus({
     ...(read ? { lastUpload: writtenAt } : {}),
@@ -295,6 +343,7 @@ export async function syncRound(
     ...(read ? { lastFetch: deps.now() } : {}),
     error: firstError,
     errors,
+    ...(failed ? { failedAt: endedAt } : {}),
     places: placeStatus,
   });
   return 'done';

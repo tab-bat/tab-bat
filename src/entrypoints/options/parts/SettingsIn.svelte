@@ -7,11 +7,13 @@
     accessToAsk,
     fromSetupCode,
     isSetupCode,
+    namesFileLocation,
     openAccess,
     parseSettingsFile,
     serverTakeover,
     settingsChanges,
     SettingsFileError,
+    syncAfterTakeover,
     type AccessSetting,
     type SettingsFile,
     type SyncAccess,
@@ -23,7 +25,7 @@
     syncSetting,
   } from '@/lib/settings';
   import { TabBatServer } from '@/lib/shared/server-client';
-  import { fromBase64, importRaw } from '@/lib/sync/format';
+  import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
   import { loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
   import {
@@ -142,6 +144,22 @@
    * (`where`), or only its key. Undefined when there is nothing to replace.
    */
   let replacing = $state<{ where: string | undefined } | undefined>();
+  /**
+   * The storage locations that stay set up here while the key here is replaced by another
+   * one from the access (#178): those of this device when the access names only a server,
+   * and the server here when the access names none.
+   */
+  let keyStays = $state<string | undefined>();
+  /**
+   * The storage locations that stay here as they are, used without encryption, while the
+   * access (only a Tab-Bat server) brings a key: this device then encrypts there too (#199).
+   */
+  let encryptsStaying = $state<string | undefined>();
+  /**
+   * The Tab-Bat server set up here, which stays, while the access brings "None" and the key
+   * stays here unused: an encrypted server then gets nothing from this device (#199).
+   */
+  let noneMeetsServer = $state<string | undefined>();
   /** The address of the Tab-Bat server set up here that the one of the access replaces. */
   let replacingServer = $state<string | undefined>();
   /** The address of the same Tab-Bat server, switched off here, that taking over switches on. */
@@ -164,22 +182,60 @@
     if (!incoming) return;
     try {
       const file = incoming;
-      opened = await openAccess(file, inPassword);
+      const access = await openAccess(file, inPassword);
+      opened = access;
       // Looked at again: access may have been given or taken back since the preview.
       const held = await heldOf(file);
       if (incoming === file) heldHere = held;
       const own = await syncSetting.getValue();
+      const ownServer = await serverSetting.getValue();
       const targets = connectedTargets(own);
-      const where =
-        targets.includes('webdav') && own.url
-          ? own.url
-          : targets.includes('local')
-            ? t.options.syncLocalShort
-            : undefined;
-      replacing = where !== undefined || (await loadSyncKey()) ? { where } : undefined;
-      const server = serverTakeover(await serverSetting.getValue(), opened.server);
+      const ownPlaces = [
+        ...(targets.includes('webdav') && own.url ? [own.url] : []),
+        ...(targets.includes('local') ? [t.options.syncLocalShort] : []),
+      ];
+      const keyHere = await loadSyncKey();
+      const fileLocation = namesFileLocation(access);
+      replacing =
+        fileLocation && (ownPlaces.length > 0 || keyHere) ? { where: ownPlaces[0] } : undefined;
+      const server = serverTakeover(ownServer, access.server);
       replacingServer = server.kind === 'replace' ? server.from : undefined;
       switchingOnServer = server.kind === 'switch-on' ? server.server.url : undefined;
+      // A key from the file other than the one here: the places that stay need to know.
+      const otherKey =
+        access.key !== undefined &&
+        keyHere !== undefined &&
+        (await exportRaw(keyHere).then(
+          (raw) => !raw || toBase64(raw) !== access.key,
+          () => true,
+        ));
+      // From "None" to the access's key: the places that stay are plain, not "encrypted with
+      // the old key"; they get sealed files their devices without encryption cannot read.
+      const fromNone = own.encryption === 'none' && access.key !== undefined;
+      encryptsStaying =
+        fromNone && !fileLocation && ownPlaces.length > 0 ? ownPlaces.join(', ') : undefined;
+      noneMeetsServer =
+        fileLocation &&
+        access.sync.encryption === 'none' &&
+        own.encryption !== 'none' &&
+        keyHere !== undefined &&
+        !access.server &&
+        ownServer.server
+          ? ownServer.server.url
+          : undefined;
+      const staying = [
+        ...(fileLocation || fromNone ? [] : ownPlaces),
+        ...(!access.server && ownServer.server
+          ? [
+              t.options.transferServerPlace(
+                ownServer.server.url,
+                ownServer.server.enabled !== false,
+              ),
+            ]
+          : []),
+      ];
+      keyStays = otherKey && staying.length > 0 ? staying.join(', ') : undefined;
+      if (!fileLocation && otherKey && !keyStays) replacing = { where: undefined };
       inMessage = undefined;
     } catch (error) {
       inMessage = { text: reason(error), error: true };
@@ -289,17 +345,9 @@
           await saveSyncKey(await importRaw(fromBase64(access.key)));
           if (access.keyCheck) await saveKeyCheck(access.keyCheck);
         }
-        const own = await syncSetting.getValue();
-        // A local folder has to be chosen again here; everything else comes along.
-        const connected = connectedTargets({ ...own, ...access.sync }).filter(
-          (target) => target !== 'local',
-        );
-        await syncSetting.setValue({
-          ...access.sync,
-          machineName: own.machineName,
-          connected,
-          target: connected[0] ?? 'off',
-        });
+        // A local folder has to be chosen again here; everything else comes along. Only a
+        // server in the access: WebDAV and the folder here stay as they are.
+        await syncSetting.setValue(syncAfterTakeover(await syncSetting.getValue(), access));
         // As connecting it in its section: address, token and the switch. Decided on the
         // server set up here now (the preview may be older); the same one stays as it is,
         // switched on when the access has it on (never switched off), another one was named
@@ -389,6 +437,15 @@
       {#if replacing}
         <p><strong>{t.options.transferReplacesAccess(replacing.where)}</strong></p>
       {/if}
+      {#if keyStays}
+        <p><strong>{t.options.transferKeyStays(keyStays)}</strong></p>
+      {/if}
+      {#if encryptsStaying}
+        <p><strong>{t.options.transferEncryptsStaying(encryptsStaying)}</strong></p>
+      {/if}
+      {#if noneMeetsServer}
+        <p><strong>{t.options.transferNoneMeetsServer(noneMeetsServer)}</strong></p>
+      {/if}
       {#if replacingServer}
         <p><strong>{t.options.transferReplacesServer(replacingServer)}</strong></p>
       {/if}
@@ -411,9 +468,8 @@
     </div>
   </div>
 {/if}
-{#if inMessage}
-  <p class="message" class:error={inMessage.error}>{inMessage.text}</p>
-{/if}
+<!-- Always there, so that screen readers hear what taking over did when it is filled. -->
+<p class="message" class:error={inMessage?.error} role="status">{inMessage?.text ?? ''}</p>
 
 <style>
   .intro {

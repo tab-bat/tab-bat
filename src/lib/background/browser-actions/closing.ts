@@ -6,7 +6,9 @@ import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { windowOf } from '../../tree/rules';
-import { PRIVATE_LIST, ROOT_ID, type NodeId } from '../../tree/types';
+import { closesKept, othersClosedKept } from '../../tree/tree-actions';
+import { neverStored } from '../../tree/private-list';
+import { ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
@@ -104,7 +106,7 @@ export function createClosingActions(
   async function saveAndClose(nodeId: string): Promise<void> {
     const node = state.sync.tree.get(nodeId);
     // The private list is never saved: its entries only close.
-    if (node && listOf(state.sync.tree.map, nodeId) === PRIVATE_LIST) {
+    if (node && neverStored(listOf(state.sync.tree.map, nodeId))) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
         await ignoreGone(browser.tabs.remove(node.chromeTabId));
       } else if (node.type === 'window' && node.chromeWindowId !== null) {
@@ -126,6 +128,52 @@ export function createClosingActions(
       state.sync.saveWindow(nodeId);
       await ignoreGone(browser.windows.remove(windowId));
     }
+  }
+
+  /**
+   * "Close the other tabs and keep them": decided on the tree as it is now (`othersClosedKept`),
+   * each tab closed by `saveAndClose` like "Close and keep", as one step to undo. A kept tab
+   * comes to the front first where the tab in front closes.
+   */
+  async function saveCloseOthers(keepIds: readonly NodeId[]): Promise<Undoable | void> {
+    const { close, front } = othersClosedKept(state.sync.tree.map, keepIds);
+    if (close.length === 0) return;
+    for (const id of front) {
+      const tab = state.sync.tree.get(id);
+      if (tab?.type === 'tab' && tab.chromeTabId !== null) {
+        await ignoreGone(browser.tabs.update(tab.chromeTabId, { active: true }));
+      }
+    }
+    // Each is looked at again after the awaits before it: one closed meanwhile, or in a list
+    // that became private meanwhile, is left as it is.
+    const closed: NodeId[] = [];
+    for (const id of close) {
+      if (!closesKept(state.sync.tree.map, id)) continue;
+      await saveAndClose(id);
+      closed.push(id);
+    }
+    if (closed.length === 0) return;
+    log('save-close-others', { tabs: closed.length });
+    return { label: t.background.othersClosed(closed.length), reopen: closed };
+  }
+
+  /**
+   * The shortcut for "close the other tabs and keep them": in the normal window used last,
+   * its selected tabs (or the one in front) stay open.
+   */
+  async function saveCloseOthersCurrent(): Promise<Undoable | void> {
+    const window = await browser.windows
+      .getLastFocused({ windowTypes: ['normal'], populate: true })
+      // ignore: no window: nothing is saved or closed.
+      .catch(() => undefined);
+    if (window?.id === undefined || window.incognito) return;
+    const keep = (window.tabs ?? [])
+      .filter((tab) => tab.highlighted || tab.active)
+      .flatMap((tab) => {
+        const node = tab.id === undefined ? undefined : state.sync.nodeOfTab(tab.id);
+        return node ? [node.id] : [];
+      });
+    return saveCloseOthers(keep);
   }
 
   /** The shortcuts for the current window or tab: of the normal window used last. */
@@ -174,7 +222,7 @@ export function createClosingActions(
       if (node.type === 'window' && node.chromeWindowId !== null) {
         windowIds.push(node.chromeWindowId);
         // A private window only closes.
-        if (node.listId === PRIVATE_LIST) continue;
+        if (neverStored(node.listId)) continue;
         nodeIds.push(node.id);
         state.sync.saveWindow(node.id);
       }
@@ -223,6 +271,8 @@ export function createClosingActions(
     reopenWithNext,
     saveAndClose,
     saveCloseCurrent,
+    saveCloseOthers,
+    saveCloseOthersCurrent,
     saveCloseQuit,
     saveAndCloseAll,
     finishClosingLater,

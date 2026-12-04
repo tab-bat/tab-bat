@@ -55,6 +55,15 @@ describe('which node may go where', () => {
     expect(windowOf(nodes, 'nothing')).toBeUndefined();
   });
 
+  it('windowOf gives up on parents that go round in a circle (a damaged tree)', () => {
+    const looped = new Map(nodes);
+    const t1 = nodes.get('t1')!;
+    const t2 = nodes.get('t2')!;
+    looped.set('t1', { ...t1, parentId: 't2' });
+    looped.set('t2', { ...t2, parentId: 't1' });
+    expect(windowOf(looped, 't2')).toBeUndefined();
+  });
+
   const contain: [string, string, boolean][] = [
     // [parent, child, allowed]
     [ROOT_ID, 'w2', true],

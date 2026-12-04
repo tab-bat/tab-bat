@@ -46,7 +46,11 @@ export default defineMessages({
       kbd('Ctrl'),
       '+click adds more, ',
       kbd('Shift'),
-      '+click selects a range. Or drag a frame on an empty area. Dragging, the context menu and keys then apply to all selected entries.',
+      '+click selects a range. Or drag a frame on an empty area. ',
+      kbd('Ctrl'),
+      '+',
+      kbd('A'),
+      ' selects the whole window; pressed again, its list, all lists that are not private, then also the private lists, then also the private windows, then everything with the archive (on the head of a list: that list first). What is private comes last, so that a move or Delete right after does not take it along by surprise; moving or copying it out still asks first. Only what is shown counts, not a collapsed list or the closed archive. Dragging, the context menu and keys then apply to all selected entries.',
     ],
     rightClickItem: [b('Right-click'), ': context menu with all actions.'] as HelpPart[],
     dragItem: [
@@ -54,6 +58,8 @@ export default defineMessages({
       ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab; a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too: they become tabs at the mark, open in a window that is open, otherwise saved for later.',
     ] as HelpPart[],
     closeText: ' closes it in the browser; the entry stays saved.',
+    closeOthersText:
+      '“Close the other tabs and keep them” (right-click a tab) closes every other open tab of its window, pinned ones and those in tab groups too; the selected tabs stay open. Each closed tab stays saved where it was: a pinned one is pinned again when you open it, and undo opens them all again.',
     delete: 'Delete',
     deleteText: [
       ' deletes it from the list; open entries are closed in the browser as well. Child tabs move up; with ',
@@ -64,7 +70,7 @@ export default defineMessages({
     renameText: ' names a window. Named windows stay in the list when you close them.',
     favorite: 'Favorite',
     favoriteText:
-      ' (or F) marks a window, tab or section as a favorite. A favorite window stays in the list when you close it, like a named window. All favorites show in the quick list.',
+      ' (or F) marks a window, tab, tab group or section as a favorite. A favorite window, or one with a favorite tab group, stays in the list when you close it, like a named window. All favorites show in the quick list.',
     privateText:
       'Private windows show under their own head “Private windows” if the browser allows Tab-Bat in them, with everything a list can do, but never saved. Right-click the head to keep them all in a list or close them all; Ctrl+drag copies one into a list. A private list can open its windows privately (settings, Lists).',
     lock: 'One by one',
@@ -92,6 +98,10 @@ export default defineMessages({
       kbd('Esc'),
       ' cancels. Open tabs moved into a closed window open the window with just these tabs; Settings → New and moved tabs can open all its tabs or close the moved ones instead.',
     ] as HelpPart[],
+    addLinkItem: [
+      b('Add link to'),
+      ': right-click a link in a page, then “Tab-Bat: Add link to ›” and a target: a window or tab group used last, a favorite, a window set to “Open tabs one by one only”, an open window, or “Find a target …” to search them all. A window open here gets the link opened in the background (unless it opens tabs one by one only); any other target gets it as a saved tab at its end. A link from a private window goes into a normal list only after Tab-Bat asks. In Firefox the link opens in the container that most of the target’s tabs are in. Settings → New and moved tabs can turn it off.',
+    ] as HelpPart[],
     lastOpenItem: [
       b('Open the tabs open last'),
       ': for a saved window, the context menu (or ',
@@ -109,6 +119,11 @@ export default defineMessages({
     soundItem: [
       b('Pinned and sound'),
       ': a pin marks a tab pinned in the browser (it opens pinned again); “Pin tab” and “Unpin tab” in the context menu switch it. A loudspeaker shows an open tab that plays sound, crossed out when it is muted; a click on it, or “Mute tab” in the context menu, switches.',
+    ] as HelpPart[],
+    /** Shown in Firefox only. */
+    containerItem: [
+      b('Containers'),
+      ': a symbol (a box) marks a tab that is in a Firefox container, open or saved. It does not say which one. With “Open saved tabs in their Firefox container” in the settings, a saved tab opens in its container again, on this device only.',
     ] as HelpPart[],
     /** Firefox has a sidebar of the current window instead of the side panel, and no docking. */
     sidePanelItem: (firefox: boolean): HelpPart[] =>
@@ -137,9 +152,11 @@ export default defineMessages({
           ],
     placeholderItem:
       'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly: a placeholder page says why and offers “Open anyway”. Not in a private window: there such a tab stays saved and does not open.',
+    newsText:
+      'After an update that brings something new, a line at the top of the tree says once what is new on this device; “More” lists it with links to the help, × hides it. Small fixes show nothing. “Show what is new” lists the news of every version at any time, as does Settings → What is new.',
     showActive: 'Show active tab',
     showActiveText:
-      ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, the tree keeps up with every tab switch.',
+      ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, or Shift+click (Shift+Enter) on the button, the tree keeps up with every tab switch; the button is then highlighted, and the same again switches it off.',
     omniboxItem: [
       b('From the address bar'),
       ': type ',
@@ -224,17 +241,17 @@ export default defineMessages({
 
     listsHeading: 'Lists and devices',
     listsText:
-      'Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Active lists show in the tree, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved but out of the way. New windows the browser opens on its own go to the list with the dot; windows opened from a window of a list stay in that list. Drag windows onto a list head to move them there (Ctrl copies).',
+      'Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Active lists show in the tree, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved but out of the way. New windows the browser opens on its own go to the list with the dot; windows opened from a window of a list stay in that list. Drag windows onto a list head to move them there (Ctrl copies), or use “Move ›” and “Copy into list ›” in their context menu. The context menu of a list head moves or copies all its windows at once (“Move all windows to ›”, “Copy all windows to ›”); open windows stay open, the archive stays with its list. Before deleting a list, this keeps its windows.',
     listsSettingsText:
       'In the settings each list has a name, its status and “More …” with rename, move up, archive size, private, hide or leave, and delete. Leaving a private list offers to take a copy along as a file, best sealed with a passphrase: importing it later needs only that. With a storage location, each list also shows the devices seen from here that have it active, and when and where it was changed last.',
     listsDeleteText:
       'Deleting a list deletes it on all devices; if another device may still use it, Tab-Bat says so and offers to hide it only here. A device that uses a list deleted elsewhere keeps it and asks: keep it (it comes back everywhere) or delete it there as well.',
     storageText:
-      'A storage location (WebDAV, a Tab-Bat server or, in Chrome, a folder synced by your cloud; Settings → Data and devices → Storage location) keeps your lists outside the browser, encrypted by default with a key only your devices have, and syncs them between your devices. The icon in Tab-Bat’s toolbar shows when it last synced, or a “!” when something went wrong. Showing a list loads the icons of its entries from their websites, also of entries added on other devices: those sites see that, and when, the list is viewed here. Saved tabs of private lists never do: they show only icons the browser already has (Chrome), or a neutral icon (Firefox). In Firefox, connecting WebDAV or a Tab-Bat server also asks for “browsing activity”: that means your tabs’ addresses and titles, which go (encrypted by default) only to your storage location, never to the developer; without it nothing goes there.',
+      'A storage location (WebDAV, a Tab-Bat server or, in Chrome, a folder synced by your cloud; Settings → Data and devices → Storage location) keeps your lists outside the browser, encrypted by default with a key only your devices have, and syncs them between your devices. The icon in Tab-Bat’s toolbar shows when it last synced, a ring while it syncs, or a “!” when something went wrong; the settings say when an attempt failed and that Tab-Bat tries again. Showing a list loads the icons of its entries from their websites, also of entries added on other devices: those sites see that, and when, the list is viewed here. Saved tabs of private lists never do: they show only icons the browser already has (Chrome), or a neutral icon (Firefox). In Firefox, connecting WebDAV or a Tab-Bat server also asks for “browsing activity”: that means your tabs’ addresses and titles, which go (encrypted by default) only to your storage location, never to the developer; without it nothing goes there. Connecting a storage location tells whether it is empty or already in use: empty, this device makes the key and shows it to write down; in use by your other devices, Tab-Bat asks for its key (or passphrase) right there, and this device then uses that key for its other storage locations too. So on a second device: first the address and token (or the folder), then the key. A device that has the key shows it under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”; with a folder or WebDAV, one of your devices can also confirm the new one with a comparison code instead. “Forget this storage location …” in its section, or “Forget all storage locations …” at the end of Data and devices, makes this device forget it: its address, login or folder, its status and the access for it. Nothing in the storage location and none of your lists here is deleted, and the key stays unless you remove it too.',
     devicesText:
       'Each browser profile that uses the storage location counts as a device; Settings → Data and devices → Other devices lists them with their active lists. Read-only lists, for example those of your other devices, show at the bottom of the tree below the archive as “Other lists”, collapsed at first: open a tab or window from there, or copy it into your own list. Entries of a private list open only in a private window and are not copied. Settings can go along too (Settings → Data and devices → Also sync these settings): a change from another device that drops a question, deletes sooner or more, or keeps the text of pages is not taken over by itself; a notice says so, and the settings show it to take over or keep yours.',
     privateListsText:
-      'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows. The storage location still sees that a private list exists, when it changes, how much it holds and which devices use it; its name and entries stay sealed. Older backups keep a list made private as it was until they are replaced. Moving or copying entries out of a private list into another asks first: there they are stored without its key.',
+      'A private list has a key of its own: only devices with that key see it. Another device joins with an invitation code (TBL-…), confirmed on both devices after both show the same comparison code, or directly with the list’s key (TBK-…). A private list can open its windows as private windows. The storage location still sees that a private list exists, when it changes, how much it holds and which devices use it; its name and entries stay sealed. Older backups keep a list made private as it was until they are replaced. Moving or copying entries out of a private list into another asks first: there they are stored without its key. So does pasting there what was copied out of a private list in the tree (not elsewhere), and an undo or redo that would take entries out of one. In a selection of private and normal windows, only those that change their kind close and open again; one undo takes the whole move back.',
 
     safetyHeading: 'Safety net',
     undoText: [
@@ -250,14 +267,45 @@ export default defineMessages({
       ' redoes it. The last steps are kept until the browser closes.',
     ] as HelpPart[],
     backupsText:
-      'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake, also against an update that goes wrong: one is made before every update of Tab-Bat (“before the update to …”). A backup into the download folder also survives a new browser, a storage location also the loss of the device. Settings → Data and devices → Where your backups are shows what you are protected against.',
+      'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake, also against an update that goes wrong: one is made before every update of Tab-Bat (“before the update to …”). A backup into the download folder also survives a new browser, a storage location also the loss of the device: each one keeps a backup of every device a day, the last 14. ⋯ → Backup from a storage location lists them for every storage location (folder, WebDAV and Tab-Bat server) and device; “Add” brings the windows of one back, each into its list, and asks for the key of the storage location if this device does not have it. Settings → Data and devices → Where your backups are shows what you are protected against.',
     bookmarksText:
       '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import (Tab-Bat or Tabs Outliner) …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
 
     importText:
-      '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. It also reads the daily backup a storage location keeps for each device (in its folder “backups”, one folder per device): pick the file, and Tab-Bat opens it with the key of the storage location, or asks for the key if this device does not have it. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
+      '“Import (Tab-Bat or Tabs Outliner) …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. It also reads the daily backup a storage location keeps for each device, as a file (in its folder “backups”, one folder per device; easier: ⋯ → Backup from a storage location): pick the file, and Tab-Bat opens it with the key of the storage location, or asks for the key if this device does not have it. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them.',
+    storedText: [
+      b('Stored in this browser'),
+      ' (on this device): your lists, the settings, the automatic backups, the access to your storage locations with their key and, only while “Also search the text of pages” is on, the text of pages. Removing Tab-Bat deletes all of it. A storage location gets your lists, one backup of each device a day and, if you choose, your settings, encrypted by default; files you save (exports, settings files, the backup into the download folder) stay where you save them. Private windows are kept in memory only and reach none of these, unless you keep one in a list or let a private list open its windows privately. Nothing goes to the developer.',
+    ] as HelpPart[],
+    permissionsText: [
+      b('Permissions'),
+      ' held always, as Tab-Bat cannot work without them: tabs, tab groups, keeping its data in the browser (also beyond the usual limit) and alarms (a sync round every few minutes); in Chrome also display information (window positions), favicons, the side panel and the menu on links (“Add link to”); in Firefox menus (on links and on the tab strip). Everything else is asked for only in the click that needs it, also when you take over settings that need it from a settings file, a setup code or another device: access to the address of a WebDAV or Tab-Bat server when you connect it (in Firefox together with the consent to share “browsing activity”), access to all pages and to reading them when you switch on “Also search the text of pages”, downloads for the backup into the download folder, and in Firefox cookies for “Open saved tabs in their Firefox container” (Tab-Bat reads no cookies). Switching a feature off, or removing its storage location, gives its permission back.',
+    ] as HelpPart[],
+    privacyText:
+      'The privacy policy says it in full, with what a storage location still sees and why Tab-Bat holds each permission:',
+    privacyLink: 'Tab-Bat’s privacy policy',
+    privacyUrl: 'https://tab-bat.com/en/privacy/',
 
     contents: 'Contents',
+    searchLabel: 'Search the help',
+    searchPlaceholder: 'Search the help (Ctrl+F)',
+    noMatches: 'No matches',
+    matchOf: (match: number, count: number) => `Match ${match} of ${count}`,
+    helpSearchItem: [
+      'In this help, ',
+      kbd('Ctrl'),
+      '+',
+      kbd('F'),
+      ' goes to the field at its top, which searches the help: only the parts with a match stay, ',
+      kbd('Enter'),
+      ' goes to the next match (',
+      kbd('Shift'),
+      '+',
+      kbd('Enter'),
+      ' back), and ',
+      kbd('Esc'),
+      ' clears the field.',
+    ] as HelpPart[],
     searchHeading: 'Search',
     searchText: [
       kbd('Ctrl'),
@@ -283,6 +331,9 @@ export default defineMessages({
     bugsHeading: 'Reporting bugs',
     bugsText:
       'If Tab-Bat behaves oddly, “Save diagnostic log …” in the ⋯ menu helps. The file contains the latest events with identifiers, but no page titles or addresses.',
+    bugsReport:
+      'Found a bug, or missing something? Tell us on GitHub, with the diagnostic log if it helps:',
+    bugsLink: 'Tab-Bat’s issues on GitHub',
 
     labsHeading: 'Labs',
     labsText:
@@ -326,7 +377,11 @@ export default defineMessages({
       kbd('Strg'),
       '+Klick weitere, ',
       kbd('Umschalt'),
-      '+Klick einen Bereich. Oder einen Rahmen auf freier Fläche aufziehen. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
+      '+Klick einen Bereich. Oder einen Rahmen auf freier Fläche aufziehen. ',
+      kbd('Strg'),
+      '+',
+      kbd('A'),
+      ' wählt das ganze Fenster aus; noch einmal gedrückt seine Liste, alle Listen, die nicht privat sind, dann auch die privaten Listen, dann auch die privaten Fenster, dann alles mit dem Archiv (auf dem Kopf einer Liste: zuerst diese Liste). Was privat ist, kommt zuletzt, damit ein Verschieben oder Entf gleich danach es nicht unversehens mitnimmt; vor dem Verschieben oder Kopieren aus einer privaten Liste hinaus fragt Tab-Bat weiterhin. Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
     ],
     rightClickItem: [b('Rechtsklick'), ': Kontextmenü mit allen Aktionen.'],
     dragItem: [
@@ -334,6 +389,8 @@ export default defineMessages({
       ': Tabs und Fenster umsortieren. Ein Tab auf die Mitte eines Tabs wird zum Unter-Tab, ein Fenster auf die Mitte eines Fensters führt beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm lassen sich hineinziehen: Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
     ],
     closeText: ' schließt im Browser, der Eintrag bleibt gespeichert.',
+    closeOthersText:
+      '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tabgruppen; die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert: Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
     delete: 'Löschen',
     deleteText: [
       ' löscht aus der Liste, offene Einträge werden dabei auch im Browser geschlossen. Unter-Tabs rücken hoch, mit ',
@@ -344,7 +401,7 @@ export default defineMessages({
     renameText: ' benennt ein Fenster. Benannte Fenster bleiben beim Schließen in der Liste.',
     favorite: 'Favorit',
     favoriteText:
-      ' (oder F) markiert ein Fenster, einen Tab oder einen Abschnitt als Favorit. Ein Fenster als Favorit bleibt beim Schließen in der Liste wie ein benanntes Fenster. Alle Favoriten erscheinen in der Schnellwahl.',
+      ' (oder F) markiert ein Fenster, einen Tab, eine Tabgruppe oder einen Abschnitt als Favorit. Ein Fenster als Favorit, oder eines mit einer Tabgruppe als Favorit, bleibt beim Schließen in der Liste wie ein benanntes Fenster. Alle Favoriten erscheinen in der Schnellwahl.',
     privateText:
       'Private Fenster stehen unter einem eigenen Kopf „Private Fenster“, wenn der Browser Tab-Bat dort erlaubt, mit allem, was eine Liste kann, aber nie gespeichert. Ein Rechtsklick auf den Kopf übernimmt alle in eine Liste oder schließt alle; Strg+Ziehen kopiert eines in eine Liste. Eine private Liste kann ihre Fenster privat öffnen (Einstellungen, Listen).',
     lock: 'Einzeln öffnen',
@@ -372,6 +429,10 @@ export default defineMessages({
       kbd('Esc'),
       ' bricht ab. Offene Tabs, die in ein geschlossenes Fenster kommen, öffnen das Fenster nur mit diesen Tabs; unter Einstellungen → Neue und verschobene Tabs lassen sich stattdessen alle seine Tabs öffnen oder die verschobenen schließen.',
     ],
+    addLinkItem: [
+      b('Link hinzufügen zu'),
+      ': Rechtsklick auf einen Link in einer Seite, dann „Tab-Bat: Link hinzufügen zu ›“ und ein Ziel: ein zuletzt benutztes Fenster oder eine Tabgruppe, ein Favorit, ein Fenster mit „Nur einzeln öffnen“, ein offenes Fenster oder „Ziel suchen …“, um alle zu durchsuchen. Ein hier offenes Fenster bekommt den Link im Hintergrund geöffnet (außer es öffnet Tabs nur einzeln); jedes andere Ziel bekommt ihn als gespeicherten Tab an seinem Ende. Ein Link aus einem privaten Fenster kommt erst nach einer Nachfrage von Tab-Bat in eine normale Liste. In Firefox öffnet sich der Link in der Tab-Umgebung, in der die meisten Tabs des Ziels sind. Einstellungen → Neue und verschobene Tabs kann es ausschalten.',
+    ] as HelpPart[],
     lastOpenItem: [
       b('Zuletzt offene Tabs öffnen'),
       ': Bei einem gespeicherten Fenster öffnet das Kontextmenü (oder ',
@@ -389,6 +450,10 @@ export default defineMessages({
     soundItem: [
       b('Angeheftet und Ton'),
       ': Eine Nadel zeigt einen Tab, der im Browser angeheftet ist (er öffnet sich auch wieder angeheftet); „Tab anheften“ und „Tab lösen“ im Kontextmenü schalten um. Ein Lautsprecher zeigt einen offenen Tab, der Ton abspielt, durchgestrichen, wenn er stummgeschaltet ist; ein Klick darauf oder „Tab stummschalten“ im Kontextmenü schaltet um.',
+    ],
+    containerItem: [
+      b('Tab-Umgebungen'),
+      ': Ein Symbol (ein Kästchen) zeigt einen Tab, der in einer Tab-Umgebung von Firefox ist, offen oder gespeichert. In welcher, zeigt es nicht. Mit „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ in den Einstellungen öffnet sich ein gespeicherter Tab wieder in seiner Tab-Umgebung, nur auf diesem Gerät.',
     ],
     sidePanelItem: (firefox: boolean): HelpPart[] =>
       firefox
@@ -416,9 +481,11 @@ export default defineMessages({
           ],
     placeholderItem:
       'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an. Nicht in einem privaten Fenster: Dort bleibt ein solcher Tab gespeichert und öffnet sich nicht.',
+    newsText:
+      'Nach einem Update, das Neues bringt, sagt eine Zeile oben im Baum einmal auf diesem Gerät, was neu ist; „Mehr“ listet es mit Links in die Hilfe, × blendet sie aus. Kleine Korrekturen zeigen nichts. „Zeigen, was neu ist“ listet die Neuigkeiten aller Versionen jederzeit, ebenso Einstellungen → Neuigkeiten.',
     showActive: 'Aktiven Tab zeigen',
     showActiveText:
-      ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ läuft der Baum bei jedem Tab-Wechsel mit.',
+      ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ oder Umschalt+Klick (Umschalt+Enter) auf den Knopf läuft der Baum bei jedem Tab-Wechsel mit; der Knopf ist dann hervorgehoben, und dasselbe noch einmal schaltet es aus.',
     omniboxItem: [
       b('Aus der Adressleiste'),
       ': ',
@@ -435,9 +502,9 @@ export default defineMessages({
     collapseAllText:
       ' klappt alle Fenster oder alle Abschnitte auf einmal zu oder auf; Rückgängig nimmt es zurück.',
 
-    groupsHeading: 'Tab-Gruppen',
+    groupsHeading: 'Tabgruppen',
     groupsSync:
-      'Die Tab-Gruppen des Browsers erscheinen im Baum als farbige Einträge im Fenster, und Tab-Bat hält sie in beide Richtungen gleich: Umbenennen, Farbe, Zuklappen und Tabs hinein- oder herausziehen wirken auch im Browser.',
+      'Die Tabgruppen des Browsers erscheinen im Baum als farbige Einträge im Fenster, und Tab-Bat hält sie in beide Richtungen gleich: Umbenennen, Farbe, Zuklappen und Tabs hinein- oder herausziehen wirken auch im Browser.',
     groupsNew: [
       'Neue Gruppe: Tabs auswählen, Kontextmenü „Als Gruppe zusammenfassen“. Auflösen lässt die Tabs stehen, mit ',
       kbd('Umschalt'),
@@ -504,17 +571,17 @@ export default defineMessages({
 
     listsHeading: 'Listen und Geräte',
     listsText:
-      'Tab-Bat kann mehrere Listen von Fenstern führen, zum Beispiel Arbeit und Zuhause (Einstellungen → Listen). Aktive Listen stehen im Baum, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Neue Fenster, die der Browser von sich aus öffnet, kommen in die Liste mit dem Punkt; Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste. Fenster auf den Kopf einer Liste ziehen verschiebt sie dorthin (mit Strg kopiert es).',
+      'Tab-Bat kann mehrere Listen von Fenstern führen, zum Beispiel Arbeit und Zuhause (Einstellungen → Listen). Aktive Listen stehen im Baum, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Neue Fenster, die der Browser von sich aus öffnet, kommen in die Liste mit dem Punkt; Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste. Fenster auf den Kopf einer Liste ziehen verschiebt sie dorthin (mit Strg kopiert es), ebenso „Verschieben ›“ und „In Liste kopieren ›“ in ihrem Kontextmenü. Das Kontextmenü des Kopfs einer Liste verschiebt oder kopiert alle ihre Fenster auf einmal („Alle Fenster verschieben nach ›“, „Alle Fenster kopieren nach ›“); offene Fenster bleiben offen, das Archiv bleibt bei seiner Liste. Vor dem Löschen einer Liste behältst du so ihre Fenster.',
     listsSettingsText:
       'In den Einstellungen hat jede Liste Name, Status und „Mehr …“ mit Umbenennen, Nach oben, Archivgröße, Privat, Ausblenden oder Verlassen und Löschen. Beim Verlassen einer privaten Liste lässt sich eine Kopie als Datei mitnehmen, am besten mit einer Passphrase versiegelt: Zum späteren Import reicht dann diese. Mit einem Speicherort zeigt jede Liste auch, welche von hier sichtbaren Geräte sie aktiv haben und wann und wo sie zuletzt geändert wurde.',
     listsDeleteText:
       'Löschen löscht eine Liste auf allen Geräten; nutzt ein anderes Gerät sie vielleicht noch, sagt Tab-Bat das und bietet an, sie nur hier auszublenden. Ein Gerät, das eine anderswo gelöschte Liste nutzt, behält sie und fragt: behalten (sie kommt überall zurück) oder auch dort löschen.',
     storageText:
-      'Ein Speicherort (WebDAV, ein Tab-Bat-Server oder in Chrome ein Ordner, den deine Cloud abgleicht; Einstellungen → Daten und Geräte → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, standardmäßig verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Symbol in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde, oder ein „!“, wenn etwas schiefging. Wird eine Liste angezeigt, lädt Tab-Bat die Symbole ihrer Einträge von deren Websites, auch für Einträge von anderen Geräten: Diese Websites sehen, dass und wann die Liste hier angesehen wird. Gespeicherte Tabs privater Listen nie: Sie zeigen nur Symbole, die der Browser schon hat (Chrome), sonst ein neutrales Symbol (Firefox). In Firefox fragt das Verbinden von WebDAV oder einem Tab-Bat-Server auch nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen, nie zum Entwickler; ohne das geht nichts dorthin.',
+      'Ein Speicherort (WebDAV, ein Tab-Bat-Server oder in Chrome ein Ordner, den deine Cloud abgleicht; Einstellungen → Daten und Geräte → Speicherort) bewahrt deine Listen außerhalb des Browsers auf, standardmäßig verschlüsselt mit einem Schlüssel, den nur deine Geräte haben, und gleicht sie zwischen deinen Geräten ab. Das Symbol in der Werkzeugleiste von Tab-Bat zeigt, wann zuletzt abgeglichen wurde, einen Ring, während abgeglichen wird, oder ein „!“, wenn etwas schiefging; die Einstellungen sagen, wann ein Versuch fehlschlug und dass Tab-Bat es erneut versucht. Wird eine Liste angezeigt, lädt Tab-Bat die Symbole ihrer Einträge von deren Websites, auch für Einträge von anderen Geräten: Diese Websites sehen, dass und wann die Liste hier angesehen wird. Gespeicherte Tabs privater Listen nie: Sie zeigen nur Symbole, die der Browser schon hat (Chrome), sonst ein neutrales Symbol (Firefox). In Firefox fragt das Verbinden von WebDAV oder einem Tab-Bat-Server auch nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen, nie zum Entwickler; ohne das geht nichts dorthin. Beim Verbinden eines Speicherorts sieht Tab-Bat, ob er leer ist oder schon genutzt wird: Ist er leer, erzeugt dieses Gerät den Schlüssel und zeigt ihn zum Aufschreiben; nutzen ihn schon deine anderen Geräte, fragt Tab-Bat gleich dort nach seinem Schlüssel (oder seiner Passphrase), und dieses Gerät nutzt diesen Schlüssel dann auch für seine anderen Speicherorte. Auf einem zweiten Gerät also zuerst Adresse und Token (oder den Ordner), dann den Schlüssel. Ein Gerät, das den Schlüssel hat, zeigt ihn unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“; bei Ordner und WebDAV kann stattdessen auch eines deiner Geräte das neue mit einem Vergleichscode bestätigen. „Diesen Speicherort vergessen …“ in seinem Abschnitt, oder „Alle Speicherorte vergessen …“ am Ende von Daten und Geräte, lässt dieses Gerät ihn vergessen: Adresse, Anmeldung oder Ordner, seinen Stand und den Zugriff dafür. Im Speicherort und von deinen Listen hier wird nichts gelöscht, und der Schlüssel bleibt, außer du entfernst ihn mit.',
     devicesText:
       'Jedes Browser-Profil, das den Speicherort nutzt, zählt als Gerät; Einstellungen → Daten und Geräte → Andere Geräte zeigt sie mit ihren aktiven Listen. Lesende Listen, etwa die deiner anderen Geräte, stehen unten im Baum unter dem Archiv als „Andere Listen“, zuerst zugeklappt: Von dort öffnest du einen Tab oder ein Fenster oder übernimmst es in deine eigene Liste. Einträge einer privaten Liste öffnen sich nur in einem privaten Fenster und werden nicht übernommen. Auch Einstellungen können mitgehen (Einstellungen → Daten und Geräte → Auch diese Einstellungen abgleichen): Eine Änderung von einem anderen Gerät, die eine Nachfrage abschaltet, früher oder mehr löscht oder den Text von Seiten speichert, wird nicht von selbst übernommen; ein Hinweis sagt es dir, und die Einstellungen zeigen sie, damit du sie übernimmst oder deine behältst.',
     privateListsText:
-      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden. Einträge aus einer privaten Liste in eine andere zu verschieben oder zu kopieren, fragt vorher: Dort werden sie ohne ihren Schlüssel gespeichert.',
+      'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie. Ein anderes Gerät tritt mit einem Einladungscode (TBL-…) bei, den du auf beiden Geräten bestätigst, nachdem beide denselben Vergleichscode zeigen, oder direkt mit dem Schlüssel der Liste (TBK-…). Eine private Liste kann ihre Fenster als private Fenster öffnen. Der Speicherort sieht trotzdem, dass es eine private Liste gibt, wann sie sich ändert, wie viel sie enthält und welche Geräte sie nutzen; Name und Einträge bleiben versiegelt. Ältere Backups behalten eine privat gemachte Liste, wie sie war, bis sie ersetzt werden. Einträge aus einer privaten Liste in eine andere zu verschieben oder zu kopieren, fragt vorher: Dort werden sie ohne ihren Schlüssel gespeichert. Ebenso fragt Tab-Bat, bevor dort eingefügt wird, was im Baum (nicht anderswo) aus einer privaten Liste kopiert wurde, und vor einem Rückgängig oder Wiederholen, das Einträge aus einer herausnähme. Bei einer Auswahl aus privaten und normalen Fenstern schließen sich nur die, die ihre Art wechseln, und gehen neu auf; ein Rückgängig nimmt die ganze Verschiebung zurück.',
 
     safetyHeading: 'Sicherheitsnetz',
     undoText: [
@@ -530,14 +597,45 @@ export default defineMessages({
       ' stellt sie wieder her. Die letzten Schritte bleiben, bis der Browser schließt.',
     ],
     backupsText:
-      'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen, auch gegen ein Update, das schiefgeht: Vor jedem Update von Tab-Bat entsteht eins („vor dem Update auf …“). Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts. Einstellungen → Daten und Geräte → Wo deine Backups liegen zeigt, wogegen du geschützt bist.',
+      'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen, auch gegen ein Update, das schiefgeht: Vor jedem Update von Tab-Bat entsteht eins („vor dem Update auf …“). Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts: Jeder hält von jedem Gerät ein Backup am Tag, die letzten 14. ⋯ → Backup aus einem Speicherort zeigt sie für jeden Speicherort (Ordner, WebDAV und Tab-Bat-Server) und jedes Gerät; „Hinzufügen“ holt die Fenster eines davon zurück, jedes in seine Liste, und fragt nach dem Schlüssel des Speicherorts, wenn er auf diesem Gerät nicht liegt. Einstellungen → Daten und Geräte → Wo deine Backups liegen zeigt, wogegen du geschützt bist.',
     bookmarksText:
       '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren (Tab-Bat oder Tabs Outliner) …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, ebenso wenig Tabs, deren Adresse Code ausführen würde.',
 
     importText:
-      '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Er liest auch das tägliche Backup, das ein Speicherort für jedes Gerät aufhebt (in seinem Ordner „backups“, ein Ordner pro Gerät): Wähle die Datei, und Tab-Bat öffnet sie mit dem Schlüssel des Speicherorts oder fragt nach ihm, wenn er auf diesem Gerät nicht liegt. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
+      '„Importieren (Tab-Bat oder Tabs Outliner) …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trennlinien und Verschachtelung kommen mit. Er liest auch das tägliche Backup, das ein Speicherort für jedes Gerät aufhebt, als Datei (in seinem Ordner „backups“, ein Ordner pro Gerät; einfacher: ⋯ → Backup aus einem Speicherort): Wähle die Datei, und Tab-Bat öffnet sie mit dem Schlüssel des Speicherorts oder fragt nach ihm, wenn er auf diesem Gerät nicht liegt. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen.',
+    storedText: [
+      b('In diesem Browser gespeichert'),
+      ' (auf diesem Gerät): deine Listen, die Einstellungen, die automatischen Backups, der Zugang zu deinen Speicherorten mit ihrem Schlüssel und, nur solange „Auch im Text der Seiten suchen“ an ist, der Text von Seiten. Entfernst du Tab-Bat, ist all das gelöscht. Ein Speicherort bekommt deine Listen, von jedem Gerät ein Backup am Tag und, wenn du willst, deine Einstellungen, standardmäßig verschlüsselt; Dateien, die du speicherst (Exporte, Einstellungsdateien, das Backup in den Download-Ordner), bleiben, wo du sie speicherst. Private Fenster hält Tab-Bat nur im Arbeitsspeicher, und sie erreichen nichts davon, außer du behältst eins in einer Liste oder lässt eine private Liste ihre Fenster privat öffnen. Nichts geht an den Entwickler.',
+    ] as HelpPart[],
+    permissionsText: [
+      b('Berechtigungen'),
+      ', die Tab-Bat immer hat, weil es ohne sie nicht arbeiten kann: Tabs, Tabgruppen, Daten im Browser ablegen (auch über die übliche Grenze hinaus) und Alarme (eine Abgleichsrunde alle paar Minuten); in Chrome auch Bildschirminformationen (Fensterpositionen), Favicons, die Seitenleiste und das Menü auf Links („Link hinzufügen zu“); in Firefox Menüs (auf Links und in der Tableiste). Alles andere wird erst bei dem Klick erfragt, der es braucht, auch wenn du Einstellungen, die es brauchen, aus einer Einstellungsdatei, einem Einrichtungscode oder von einem anderen Gerät übernimmst: Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers beim Verbinden (in Firefox zusammen mit der Zustimmung, „Surf-Aktivität“ zu teilen), Zugriff auf alle Seiten und darauf, sie zu lesen, beim Einschalten von „Auch im Text der Seiten suchen“, Downloads für das Backup in den Download-Ordner und in Firefox Cookies für „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ (Tab-Bat liest keine Cookies). Schaltest du eine Funktion aus oder entfernst ihren Speicherort, gibt Tab-Bat ihre Berechtigung zurück.',
+    ] as HelpPart[],
+    privacyText:
+      'Ausführlich steht es in der Datenschutzerklärung, mit dem, was ein Speicherort trotzdem sieht, und wozu Tab-Bat jede Berechtigung braucht:',
+    privacyLink: 'Datenschutzerklärung von Tab-Bat',
+    privacyUrl: 'https://tab-bat.com/de/datenschutz/',
 
     contents: 'Inhalt',
+    searchLabel: 'Hilfe durchsuchen',
+    searchPlaceholder: 'Hilfe durchsuchen (Strg+F)',
+    noMatches: 'Keine Treffer',
+    matchOf: (match: number, count: number) => `Treffer ${match} von ${count}`,
+    helpSearchItem: [
+      'In dieser Hilfe springt ',
+      kbd('Strg'),
+      '+',
+      kbd('F'),
+      ' in das Feld ganz oben, das die Hilfe durchsucht: Nur die Teile mit einem Treffer bleiben, ',
+      kbd('Enter'),
+      ' springt zum nächsten Treffer (',
+      kbd('Umschalt'),
+      '+',
+      kbd('Enter'),
+      ' zurück), und ',
+      kbd('Esc'),
+      ' leert das Feld.',
+    ],
     searchHeading: 'Suche',
     searchText: [
       kbd('Strg'),
@@ -563,6 +661,9 @@ export default defineMessages({
     bugsHeading: 'Fehler melden',
     bugsText:
       'Verhält sich Tab-Bat seltsam, hilft „Diagnose-Protokoll speichern …“ im Menü ⋯. Die Datei enthält die letzten Ereignisse mit Kennungen, aber keine Seitentitel oder Adressen.',
+    bugsReport:
+      'Einen Fehler gefunden oder fehlt dir etwas? Schreib es uns auf GitHub, wenn es hilft, mit dem Diagnose-Protokoll:',
+    bugsLink: 'Die Issues von Tab-Bat auf GitHub',
 
     labsHeading: 'Labor',
     labsText:

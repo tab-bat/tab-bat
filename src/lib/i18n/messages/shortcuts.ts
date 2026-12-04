@@ -25,7 +25,8 @@ export default defineMessages({
     open: 'Open or bring to the front',
     toggleSelection: 'Toggle selection',
     extendSelection: 'Extend selection',
-    selectAll: 'Select the whole window, a second time everything',
+    selectAll:
+      'Select the whole window (again: its list, the lists that are not private, then the private lists and windows too, then everything)',
     closeOrDelete: 'Close (open) or delete (saved)',
     deleteWithChildren: 'Delete with child tabs, open ones too',
     rename: 'Rename window or section, edit a note or the note on a tab',
@@ -36,6 +37,7 @@ export default defineMessages({
     openLastOpen: 'Saved window: open only the tabs open last (also Alt+double-click)',
     plusMinus: 'Expand / collapse',
     closeKeepSaved: 'Close, stays saved (never deletes)',
+    closeOthersKept: 'Close the other tabs of the window and keep them',
     moveToEdge: 'Move to the top / bottom (windows: in the list, tabs: in the window)',
     moveByClick:
       'Move with a click instead of dragging; Enter or Ctrl+V puts them next to the chosen row, Esc cancels',
@@ -78,6 +80,7 @@ export default defineMessages({
       'save-close-quit': 'Close all windows, keep them and quit',
       'save-close-window': 'Close window and keep it',
       'save-close-tab': 'Close tab and keep it',
+      'save-close-others': 'Close the other tabs of the window and keep them',
       'close-private': 'Close private windows',
       'adopt-private': 'Keep private windows in a list',
     } as Record<string, string>,
@@ -106,7 +109,8 @@ export default defineMessages({
     open: 'Öffnen bzw. nach vorn holen',
     toggleSelection: 'Auswahl umschalten',
     extendSelection: 'Auswahl erweitern',
-    selectAll: 'Ganzes Fenster auswählen, beim zweiten Mal alles',
+    selectAll:
+      'Ganzes Fenster auswählen (noch einmal: seine Liste, die nicht privaten Listen, dann auch die privaten Listen und Fenster, dann alles)',
     closeOrDelete: 'Schließen (offen) bzw. löschen (gespeichert)',
     deleteWithChildren: 'Mit Unter-Tabs löschen, auch offene',
     rename: 'Fenster oder Abschnitt umbenennen, Notiz oder Notiz am Tab bearbeiten',
@@ -118,6 +122,7 @@ export default defineMessages({
       'Gespeichertes Fenster: nur die zuletzt offenen Tabs öffnen (auch Alt+Doppelklick)',
     plusMinus: 'Aufklappen / zuklappen',
     closeKeepSaved: 'Schließen, bleibt gespeichert (löscht nie)',
+    closeOthersKept: 'Andere Tabs des Fensters schließen und behalten',
     moveToEdge: 'Ganz nach oben / unten verschieben (Fenster: in der Liste, Tabs: im Fenster)',
     moveByClick:
       'Verschieben per Klick statt Ziehen; Enter oder Strg+V setzt neben die gewählte Zeile, Esc bricht ab',
@@ -159,6 +164,7 @@ export default defineMessages({
       'save-close-quit': 'Alle Fenster schließen, behalten und beenden',
       'save-close-window': 'Fenster schließen und behalten',
       'save-close-tab': 'Tab schließen und behalten',
+      'save-close-others': 'Andere Tabs des Fensters schließen und behalten',
       'close-private': 'Private Fenster schließen',
       'adopt-private': 'Private Fenster in eine Liste übernehmen',
     } as Record<string, string>,

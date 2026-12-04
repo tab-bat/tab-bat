@@ -12,6 +12,7 @@ const QUOTES: [string, () => string, () => string][] = [
   ['the import help', () => t.help.importText, () => t.dialogs.import],
   ['the import help', () => t.help.importText, () => t.dialogs.linkOpenWindows],
   ['the bookmarks help', () => t.help.bookmarksText, () => t.dialogs.import],
+  ['the close-others help', () => t.help.closeOthersText, () => t.contextMenu.closeOthersKept],
   ['the close-all help', () => t.help.closeAllText, () => t.tree.closeAll],
   ['the close-all help', () => t.help.closeAllText, () => t.tree.closeAllQuit],
   ['the search help', () => t.help.searchWordsText, () => t.options.searchWords],
@@ -20,6 +21,20 @@ const QUOTES: [string, () => string, () => string][] = [
   ['the private windows help', () => t.help.privateKeepText, () => t.options.privateAsk],
   ['the clean-up hint', () => t.dialogs.cleanupHint, () => t.dialogs.cleanupKeep(0)],
   ['the paused clean-up', () => t.dialogs.cleanupAwaySaid, () => t.dialogs.cleanupBack],
+  ['where the key is', () => t.options.keyWhere, () => t.options.syncShowKey],
+  ['the key made for an empty place', () => t.options.placeEmptyMade, () => t.options.syncShowKey],
+  ['a place in use', () => t.options.placeInUse(false, true), () => t.options.syncShowKey],
+  [
+    'a place with another key',
+    () => t.options.placeOtherKey(false, true),
+    () => t.options.syncShowKey,
+  ],
+  ['a new key', () => t.options.syncNewCode, () => t.options.syncShowKey],
+  ['the storage help', () => t.help.storageText, () => t.options.syncShowKey],
+  ['an old key', () => t.options.syncKeyNotShown, () => t.options.syncKeyOther],
+  ['forgetting all', () => t.options.forgetAllIntro, () => t.options.forgetPlace],
+  ['the storage help', () => t.help.storageText, () => t.options.forgetPlace],
+  ['the storage help', () => t.help.storageText, () => t.options.forgetAll],
 ];
 
 /** The opening and closing quotes of each language. */

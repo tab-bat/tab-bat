@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { canLoadFavicon, iconFromSite, iconTone, loadableFavicon } from './favicon';
+import {
+  canLoadFavicon,
+  faviconTone,
+  iconFromSite,
+  iconTone,
+  loadableFavicon,
+  storedFavicon,
+} from './favicon';
+import { hasFaviconStore } from './platform';
 
 describe('page icons', () => {
   const own = 'chrome-extension://agfddpneefbpngbacdleacpfbhfhdkch';
@@ -13,6 +21,21 @@ describe('page icons', () => {
     ).toBe(false);
     expect(canLoadFavicon('chrome://theme/IDR_EXTENSIONS_FAVICON', own)).toBe(false);
     expect(canLoadFavicon(undefined, own)).toBe(false);
+  });
+
+  it("asks the browser's store only for web pages and files, in any case", () => {
+    expect(storedFavicon('chrome://settings/')).toBeUndefined();
+    expect(storedFavicon('javascript:alert(1)')).toBeUndefined();
+    for (const page of ['https://example.com/', 'HTTP://EXAMPLE.COM/', 'file:///C:/a.html']) {
+      const stored = storedFavicon(page, 16);
+      if (!hasFaviconStore) expect(stored).toBeUndefined();
+      else expect(new URL(stored!).searchParams.get('pageUrl')).toBe(page);
+    }
+  });
+
+  it('an icon not drawn yet and not on the web has no tone (no second copy is asked for)', async () => {
+    const image = { currentSrc: 'blob:own/icon', src: '', naturalWidth: 0, naturalHeight: 0 };
+    expect(await faviconTone(image as HTMLImageElement)).toBeUndefined();
   });
 });
 

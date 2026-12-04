@@ -215,8 +215,10 @@ export default defineConfig({
       'unlimitedStorage',
       // A sync round every few minutes, also while the background sleeps.
       'alarms',
-      ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel'] : []),
-      // The menu of the tab strip; Chrome does not let extensions in there.
+      // contextMenus (Chrome): "Tab-Bat: Add link to" in the menu on links; no warning on
+      // install (checked with management.getPermissionWarningsByManifest, decision 0015).
+      ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel', 'contextMenus'] : []),
+      // The menu on links, and of the tab strip (Chrome does not let extensions in there).
       ...(browser === 'firefox' ? ['menus'] : []),
     ],
     // The list of the current window in the browser's side panel / sidebar. It only
@@ -285,6 +287,7 @@ export default defineConfig({
       'save-close-quit': { description: '__MSG_saveCloseQuitCommand__' },
       'save-close-window': { description: '__MSG_saveCloseWindowCommand__' },
       'save-close-tab': { description: '__MSG_saveCloseTabCommand__' },
+      'save-close-others': { description: '__MSG_saveCloseOthersCommand__' },
       'close-private': { description: '__MSG_closePrivateCommand__' },
       'adopt-private': { description: '__MSG_adoptPrivateCommand__' },
       // Ctrl+T cannot be taken over; this one does the other thing than Ctrl+T. Chrome

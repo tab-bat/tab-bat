@@ -2,7 +2,7 @@
   import DefaultChoice from '../marks/DefaultChoice.svelte';
   import { t } from '@/lib/i18n';
   import { windowLabelSetting } from '@/lib/settings';
-  import type { WindowLabelMode } from '@/lib/tree/labels';
+  import { WINDOW_LABEL_MODES, type WindowLabelMode } from '@/lib/tree/labels';
   import OptionImage from '../OptionImage.svelte';
   import { save } from './save.svelte';
 
@@ -15,7 +15,7 @@
 <!-- Each choice with its picture, to see it before choosing. -->
 <fieldset>
   <legend>{t.options.windowLabel}</legend>
-  {#each ['domains', 'favicons', 'active-tab'] as const as choice (choice)}
+  {#each WINDOW_LABEL_MODES as choice (choice)}
     <label>
       <input
         type="radio"

@@ -2044,6 +2044,39 @@ describe('the archive never deletes what the user chose to keep', () => {
     ]);
   });
 
+  it('a starred tab group keeps its window whole when it is closed', () => {
+    const sync = clocked();
+    sync.syncWindow(win(1, [10, 11]));
+    const window = nodeOfWindow(sync, 1).id;
+    sync.tree.insert({ id: 'g', type: 'group', chromeGroupId: null, color: 'blue' }, window);
+    expect(sync.setFavorite(['g'], true)).toBe(1);
+    close(sync, 1);
+    expect((sync.tree.require(window) as WindowNode).archivedAt).toBeUndefined();
+    expect(sync.tree.childrenOf(window).map((n) => n.id)).toContain('g');
+    expect(sync.tree.childrenOf(window)).toHaveLength(3);
+  });
+
+  it('adds a link at the end of a window or group, not to anything else', () => {
+    const sync = clocked();
+    sync.syncWindow(win(1, [10]));
+    const window = nodeOfWindow(sync, 1).id;
+    sync.tree.insert({ id: 'g', type: 'group', chromeGroupId: null, color: 'blue' }, window);
+    const link = { url: 'https://example.com/link', title: 'Link', container: 'work' };
+    const id = sync.addLink(window, link)!;
+    expect(sync.tree.childrenOf(window).at(-1)).toMatchObject({
+      id,
+      type: 'tab',
+      chromeTabId: null,
+      url: link.url,
+      title: 'Link',
+      container: 'work',
+    });
+    const inGroup = sync.addLink('g', link);
+    expect(sync.tree.childrenOf('g').map((n) => n.id)).toEqual([inGroup]);
+    expect(sync.addLink(sync.nodeOfTab(10)!.id, link)).toBeUndefined();
+    expect(sync.addLink('gone', link)).toBeUndefined();
+  });
+
   it('a window closing in one list does not prune the archive of another', () => {
     const sync = clocked((list) => (list === 'other' ? 1 : 5));
     for (const i of [0, 1, 2]) {

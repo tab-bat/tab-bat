@@ -11,6 +11,7 @@
   import NewTab from '../parts/NewTab.svelte';
   import ArrangeTabStrip from '../parts/ArrangeTabStrip.svelte';
   import MoveIntoSaved from '../parts/MoveIntoSaved.svelte';
+  import LinkMenu from '../parts/LinkMenu.svelte';
   import Autostart from '../parts/Autostart.svelte';
   import Dock, { canDock } from '../parts/Dock.svelte';
   import QuickListPopup from '../parts/QuickListPopup.svelte';
@@ -31,7 +32,7 @@
    */
 </script>
 
-<Section id="clicking" title={t.options.clicking}>
+<Section id="clicking" title={t.options.clicking} resets="clicking">
   {#snippet markEnd()}<SectionSync groups={['clicking']} />{/snippet}
   <ClickMode />
   <PartialWindow />
@@ -41,14 +42,15 @@
   {/if}
 </Section>
 
-<Section id="new-tabs" title={t.options.newTabs}>
+<Section id="new-tabs" title={t.options.newTabs} resets="newTabs">
   {#snippet markEnd()}<SectionSync groups={['newTabs']} />{/snippet}
   <NewTab />
   <ArrangeTabStrip />
   <MoveIntoSaved />
+  <LinkMenu />
 </Section>
 
-<Section id="window" title={t.options.tabBatWindow}>
+<Section id="window" title={t.options.tabBatWindow} resets="window">
   {#snippet markEnd()}<SectionSync groups={['window']} />{/snippet}
   <Autostart />
   <QuickListPopup />
@@ -59,7 +61,7 @@
   {/if}
 </Section>
 
-<Section id="appearance" title={t.options.appearance}>
+<Section id="appearance" title={t.options.appearance} resets="appearance">
   {#snippet markEnd()}<SectionSync groups={['appearance']} />{/snippet}
   <Colors />
   <WindowLabel />
@@ -67,21 +69,21 @@
   <Language />
 </Section>
 
-<Section id="search" title={t.options.searchHeading}>
+<Section id="search" title={t.options.searchHeading} resets="search">
   {#snippet markEnd()}<SectionSync groups={['search']} />{/snippet}
   <Search />
 </Section>
 
 <Lists />
 
-<Section id="cleanup" title={t.options.cleanupOld}>
+<Section id="cleanup" title={t.options.cleanupOld} resets="cleanup">
   {#snippet markEnd()}<SectionSync groups={['cleanup']} />{/snippet}
   <p class="intro">{t.options.cleanupIntro}</p>
   <CleanupInterval />
   <CleanupAge />
 </Section>
 
-<Section id="private" title={t.options.privateHeading}>
+<Section id="private" title={t.options.privateHeading} resets="private">
   {#snippet markEnd()}<SectionSync groups={['private']} />{/snippet}
   <PrivateIntro />
   <PrivateClose />

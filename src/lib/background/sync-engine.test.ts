@@ -12,7 +12,14 @@ import { JOIN_FOLDER } from '../sync/join';
 import type { ListSync } from './list-sync';
 import { settingsTimes } from './settings-sync';
 import type { RoundDeps, RoundResult } from './sync-round';
-import { liveLasted, reconnectDelay, startSyncEngine, type RemoteTree } from './sync-engine';
+import {
+  liveLasted,
+  openLocations,
+  reconnectDelay,
+  startSyncEngine,
+  type RemoteTree,
+} from './sync-engine';
+import { WebDav } from '../sync/webdav';
 
 /** The round itself has its own tests (sync-round.test.ts): here only when rounds run. */
 const syncRound = vi.hoisted(() =>
@@ -26,6 +33,16 @@ const syncRound = vi.hoisted(() =>
   >(),
 );
 vi.mock('./sync-round', () => ({ syncRound }));
+/** The local folder's handle cannot be read (its database fails). */
+const folder = vi.hoisted(() => ({ fails: false }));
+vi.mock('../sync/keystore', async (original) => {
+  const real = await original<typeof import('../sync/keystore')>();
+  return {
+    ...real,
+    loadSyncFolder: () =>
+      folder.fails ? Promise.reject(new Error('broken')) : real.loadSyncFolder(),
+  };
+});
 /** The Firefox build, where the lists go out only with the consent to send browsing activity. */
 const platform = vi.hoisted(() => ({ firefox: false }));
 vi.mock('../platform', async (original) => ({
@@ -94,7 +111,9 @@ const rounds = () => syncRound.mock.calls.map(([, , quick]) => (quick ? 'quick' 
 const lastDeps = () => syncRound.mock.calls.at(-1)![0];
 
 let rooms = ROOMS;
-const lists = { ids: () => rooms } as unknown as ListSync;
+/** What the lists' records forget of forgotten storage locations (#172). */
+const forgetPlaces = vi.fn<(places: readonly string[]) => Promise<void>>();
+const lists = { ids: () => rooms, forgetPlaces } as unknown as ListSync;
 const log = vi.fn<(kind: string, data?: Record<string, unknown>) => void>();
 const onNotice = vi.fn<(text: string) => void>();
 const onRemotes = vi.fn<(remotes: RemoteTree[]) => void>();
@@ -127,8 +146,11 @@ beforeEach(() => {
   allowed = true;
   consent = true;
   platform.firefox = false;
+  folder.fails = false;
   alarms = [];
   log.mockReset();
+  forgetPlaces.mockReset();
+  forgetPlaces.mockResolvedValue();
   onNotice.mockReset();
   onRemotes.mockReset();
   vi.spyOn(fakeBrowser.alarms, 'create').mockImplementation(((name: string, info: unknown) => {
@@ -255,6 +277,86 @@ describe('when rounds run', () => {
     expect(syncRound).toHaveBeenCalledTimes(2);
   });
 
+  it('changed server settings start a round right away', async () => {
+    start();
+    await settle();
+    await withServer();
+    await settle();
+    expect(rounds()).toEqual(['full', 'full']);
+    await withServer(false);
+    await settle();
+    expect(rounds()).toEqual(['full', 'full', 'full']);
+  });
+
+  it('what is asked for while a round runs makes one round after it, not one each', async () => {
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () => new Promise<RoundResult>((resolve) => (finish = () => resolve('done'))),
+    );
+    const engine = start();
+    await settle();
+    // A settings change and the "Sync now" the page sends after it, while the first runs.
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), machineName: 'Laptop' });
+    const asked = engine.now();
+    await settle();
+    expect(syncRound).toHaveBeenCalledTimes(1);
+    finish();
+    await asked;
+    await settle();
+    expect(rounds()).toEqual(['full', 'full']);
+    // The round waited for reads the settings as they are when it starts.
+    expect(syncRound.mock.calls[1]![1].machineName).toBe('Laptop');
+  });
+
+  it('a full round asked for while a quick one waits makes the waiting one full', async () => {
+    await withServer();
+    const engine = start();
+    await settle();
+    FakeSocket.all[0]!.open();
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () => new Promise<RoundResult>((resolve) => (finish = () => resolve('done'))),
+    );
+    const running = engine.now();
+    await settle();
+    // A change goes out quickly: waits behind the running round; then "Sync now".
+    engine.changed();
+    await settle(800);
+    const asked = engine.now();
+    await settle();
+    finish();
+    await running;
+    await asked;
+    await settle();
+    expect(rounds()).toEqual(['full', 'full', 'full']);
+  });
+
+  it('a full round is marked as running, with its places, until it ended; a quick one not', async () => {
+    await withServer();
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      connected: ['webdav'],
+      target: 'webdav',
+      url: 'https://dav.example/',
+      webdav: true,
+    });
+    const seen: [boolean, unknown][] = [];
+    syncRound.mockImplementation(async (deps, _settings, quick) => {
+      seen.push([Boolean(quick), (await syncStatusSetting.getValue()).syncing]);
+      const server = await deps.serverPlace().catch(() => undefined);
+      deps.live?.(server);
+      return 'done';
+    });
+    const engine = start();
+    await settle();
+    expect(seen).toEqual([[false, { since: NOW, places: ['webdav', 'server'] }]]);
+    expect((await syncStatusSetting.getValue()).syncing).toBeUndefined();
+    FakeSocket.all[0]!.open();
+    engine.changed();
+    await settle(800);
+    expect(seen.at(-1)).toEqual([true, undefined]);
+  });
+
   it('a failed round is logged and shown with its step', async () => {
     syncRound.mockImplementation((_deps, _settings, _quick, progress) => {
       progress!.stage = 'lists';
@@ -265,6 +367,9 @@ describe('when rounds run', () => {
     // The log keeps the kind of the error, not its text; the notice shows the text.
     expect(log).toHaveBeenCalledWith('sync-error', { message: 'Error', stage: 'lists' });
     expect((await syncStatusSetting.getValue()).error).toBe('lists: timeout');
+    // With its time; the round no longer counts as running.
+    expect((await syncStatusSetting.getValue()).failedAt).toBe(NOW);
+    expect((await syncStatusSetting.getValue()).syncing).toBeUndefined();
     // Without a step: the message alone. And the engine goes on.
     syncRound.mockImplementation((_deps, _settings, _quick, progress) => {
       progress!.stage = '';
@@ -379,6 +484,32 @@ describe('the Tab-Bat server as a place', () => {
     vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
     await lastDeps().serverPlace();
     expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
+  });
+
+  // Was a bug (#197): an empty key check on the server counted as none and was written over.
+  it('an empty key check on the server is there, not none: not written over', async () => {
+    start();
+    await settle();
+    await withServer();
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue('');
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('without encryption here, a key check left here does not go there (#186)', async () => {
+    start();
+    await settle();
+    await withServer();
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'none' });
+    await saveKeyCheck('{"check":"here"}');
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it('the key check does not go there when the server could not be read', async () => {
@@ -663,5 +794,268 @@ describe('a WebDAV location', () => {
     expect(await lastDeps().openStore(await webdav(), 'webdav')).toEqual({ error: 'no-consent' });
     consent = true;
     expect('store' in (await lastDeps().openStore(await webdav(), 'webdav'))).toBe(true);
+  });
+});
+
+describe('a storage location made to fail by the developer menu', () => {
+  const webdav = async () => ({
+    ...(await syncSetting.getValue()),
+    url: 'https://dav.example.com/remote.php/dav/files/me',
+  });
+
+  it('fails once, as an unreachable one does, before anything is read there; a round starts', async () => {
+    const engine = start();
+    await settle();
+    await withServer();
+    await settle();
+    // Rounds that open no place, so that the test opens them.
+    syncRound.mockImplementation(() => Promise.resolve('done'));
+    const before = syncRound.mock.calls.length;
+    const get = vi.mocked(TabBatServer.prototype.get);
+    get.mockClear();
+    engine.failOnce('webdav');
+    engine.failOnce('server');
+    await settle();
+    expect(syncRound.mock.calls.length).toBeGreaterThan(before);
+    const deps = lastDeps();
+    await expect(deps.openStore(await webdav(), 'webdav')).rejects.toThrow('Failed to fetch');
+    await expect(deps.serverPlace()).rejects.toThrow('Failed to fetch');
+    expect(get).not.toHaveBeenCalled();
+    // Once only: then as it is.
+    expect('store' in (await deps.openStore(await webdav(), 'webdav'))).toBe(true);
+    expect((await deps.serverPlace())?.id).toBe('server');
+  });
+});
+
+describe('the storage locations, opened to read their daily backups', () => {
+  it('each one set up and on, with its name, or why it cannot be read now', async () => {
+    expect(await openLocations()).toEqual([]);
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'webdav',
+      connected: ['webdav', 'local'],
+      url: 'https://dav.example.com/remote.php/dav/files/me',
+    });
+    await withServer();
+    const put = vi.mocked(TabBatServer.prototype.put);
+    const opened = await openLocations();
+    expect(opened.map(({ place, name }) => ({ place, name }))).toEqual([
+      { place: 'webdav', name: 'dav.example.com' },
+      { place: 'local', name: undefined },
+      { place: 'server', name: 'tab-bat.example' },
+    ]);
+    expect('store' in opened[0]!).toBe(true);
+    // No folder picked on this device: said, not taken as empty.
+    expect(opened[1]).toMatchObject({ error: 'no-folder' });
+    expect((opened[2] as { store: unknown }).store).toBeInstanceOf(TabBatServer);
+    // Nothing is written to the server for reading it (no key check put there).
+    expect(put).not.toHaveBeenCalled();
+
+    allowed = false;
+    expect(await openLocations()).toEqual([
+      { place: 'webdav', name: 'dav.example.com', error: 'no-access' },
+      { place: 'local', error: 'no-folder' },
+      { place: 'server', name: 'tab-bat.example', error: 'no-access' },
+    ]);
+    // Switched off: not read.
+    await withServer(false);
+    expect((await openLocations()).map((location) => location.place)).toEqual(['webdav', 'local']);
+  });
+
+  it('a WebDAV location reads inside its folder', async () => {
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'webdav',
+      folder: '/Mine/',
+      url: 'https://dav.example.com/files/me',
+    });
+    const list = vi.spyOn(WebDav.prototype, 'list').mockResolvedValue([]);
+    const [webdav] = await openLocations();
+    await (webdav as { store: { list(path: string): Promise<unknown> } }).store.list('backups');
+    expect(list).toHaveBeenCalledWith('Mine/backups');
+  });
+
+  it('a folder that cannot be read is said, and the others are still opened', async () => {
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'local',
+      connected: ['local', 'webdav'],
+      url: 'https://dav.example.com/files/me',
+    });
+    folder.fails = true;
+    expect(await openLocations()).toMatchObject([
+      { place: 'local', error: 'broken' },
+      { place: 'webdav', name: 'dav.example.com' },
+    ]);
+  });
+});
+
+describe('a storage location forgotten (#172)', () => {
+  const WEBDAV: Partial<SyncSettings> = {
+    connected: ['webdav'],
+    target: 'webdav',
+    url: 'https://dav.example/',
+    webdav: true,
+  };
+  /** A round that holds until `finish`, then writes what a round writes about its places. */
+  function holdingRound() {
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      (deps) =>
+        new Promise<RoundResult>((resolve) => {
+          finish = () =>
+            void deps
+              .setStatus({
+                error: 'HTTP 503',
+                errors: { webdav: 'HTTP 503' },
+                failedAt: NOW,
+                places: { webdav: { lastSync: NOW }, server: { lastSync: NOW } },
+              })
+              .then(() => resolve('done'));
+        }),
+    );
+    return () => finish();
+  }
+
+  it('a round running while it is forgotten does not write it back into the status', async () => {
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    // The round goes to the server too, which stays.
+    await withServer();
+    const finish = holdingRound();
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav']);
+    // What the background writes then: the settings and the status without it.
+    await syncSetting.setValue({ ...syncSetting.fallback });
+    await syncStatusSetting.setValue({});
+    finish();
+    await settle();
+    const status = await syncStatusSetting.getValue();
+    expect(Object.keys(status.places ?? {})).toEqual(['server']);
+    expect(status.errors).toEqual({});
+    expect(status.error).toBeUndefined();
+    expect(status.failedAt).toBeUndefined();
+    // And the rounds after it.
+    syncRound.mockImplementationOnce(async (deps) => {
+      await deps.setStatus({ places: { webdav: { lastSync: NOW + 1 } } });
+      return 'done';
+    });
+    await engine.now();
+    expect((await syncStatusSetting.getValue()).places?.webdav).toBeUndefined();
+  });
+
+  // Was a bug (#191): "Forget all" emptied the status, and the round still running wrote its
+  // times and the lists' problem back; a storage location connected later showed them.
+  it('every storage location of a running round forgotten: nothing it says reaches the status', async () => {
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      (deps) =>
+        new Promise<RoundResult>((resolve) => {
+          finish = () =>
+            void deps
+              .setStatus({
+                lastUpload: NOW,
+                lastFetch: NOW,
+                error: 'packs wait',
+                errors: { lists: 'packs wait' },
+                failedAt: NOW,
+                places: { webdav: { lastSync: NOW } },
+              })
+              .then(() => resolve('done'));
+        }),
+    );
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav']);
+    await syncSetting.setValue({ ...syncSetting.fallback });
+    await syncStatusSetting.setValue({});
+    finish();
+    await settle();
+    expect(await syncStatusSetting.getValue()).toEqual({});
+  });
+
+  it('connected again, the rounds write it as before', async () => {
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav', 'local']);
+    await syncSetting.setValue({ ...(await syncSetting.getValue()), ...WEBDAV });
+    await settle();
+    syncRound.mockImplementationOnce(async (deps) => {
+      await deps.setStatus({ places: { webdav: { lastSync: NOW }, local: { lastSync: NOW } } });
+      return 'done';
+    });
+    await engine.now();
+    // WebDAV is set up again; the folder is not.
+    expect((await syncStatusSetting.getValue()).places).toEqual({ webdav: { lastSync: NOW } });
+  });
+
+  it('the records forget it once the round running ended, before the next starts; then a round', async () => {
+    const order: string[] = [];
+    let finish: () => void = () => undefined;
+    syncRound.mockImplementationOnce(
+      () =>
+        new Promise<RoundResult>((resolve) => {
+          finish = () => {
+            order.push('round ended');
+            resolve('done');
+          };
+        }),
+    );
+    syncRound.mockImplementation(() => {
+      order.push('round');
+      return Promise.resolve('done');
+    });
+    forgetPlaces.mockImplementation(() => {
+      order.push('records');
+      return Promise.resolve();
+    });
+    const engine = start();
+    await settle();
+    engine.forgetting(['webdav']);
+    const done = engine.forgotten(['webdav']);
+    // A round asked for meanwhile (the settings changed) waits for the records too.
+    const asked = engine.now();
+    await settle();
+    expect(forgetPlaces).not.toHaveBeenCalled();
+    finish();
+    await done;
+    await asked;
+    await settle();
+    expect(forgetPlaces).toHaveBeenCalledWith(['webdav']);
+    expect(order.slice(0, 2)).toEqual(['round ended', 'records']);
+    expect(order).toContain('round');
+  });
+
+  it('records that cannot forget it: logged, and the rounds go on', async () => {
+    forgetPlaces.mockRejectedValue(new Error('broken'));
+    const engine = start();
+    await settle();
+    await engine.forgotten(['server']);
+    expect(log).toHaveBeenCalledWith('sync-forget-error', { message: 'Error' });
+    await settle();
+    syncRound.mockClear();
+    await engine.now();
+    expect(syncRound).toHaveBeenCalledTimes(1);
+  });
+
+  it('a forgotten server: the live connection closes, and its hint is not written back', async () => {
+    await withServer();
+    const engine = start();
+    await settle();
+    // Refused again and again: the hint is in the status.
+    for (let i = 0; i < 3; i++) {
+      FakeSocket.all.at(-1)!.drop();
+      await settle(120_000);
+    }
+    expect((await syncStatusSetting.getValue()).places?.server?.liveRefused).toBe(true);
+    const socket = FakeSocket.all.at(-1)!;
+    engine.forgetting(['server']);
+    expect(socket.readyState).toBe(FakeSocket.CLOSED);
+    await serverSetting.setValue({});
+    await syncStatusSetting.setValue({});
+    await settle(120_000);
+    expect(FakeSocket.all.at(-1)).toBe(socket);
+    expect(await syncStatusSetting.getValue()).toEqual({});
   });
 });

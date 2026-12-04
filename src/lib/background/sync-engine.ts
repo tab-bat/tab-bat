@@ -20,14 +20,17 @@ import { settingsTimes, syncSettingsFile } from './settings-sync';
 import type { BackupData } from '../backup';
 import { t } from '../i18n';
 import {
+  editValue,
   machineIdSetting,
   serverSetting,
   syncSetting,
   syncStatusSetting,
+  syncTargets,
   type SyncSettings,
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
+import { keyCheckThere } from '../sync/connect';
 import { type MachineInfo } from '../sync/format';
 import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
 import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
@@ -35,10 +38,13 @@ import { isDeviceId, isRecord, newDeviceId, parseAs, type DeviceId } from '../gu
 import { UNKNOWN, unknownOnError } from '../unknown';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
-import { type SyncStore } from '../sync/store';
+import { within, type SyncStore } from '../sync/store';
+import type { OpenedLocation } from '../sync/location-backups';
+import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
 import { placeIdOf } from '../lists/replica';
+import { placesSetUp, withoutPlaces, type ForgetPlace } from '../sync/forget';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
@@ -112,6 +118,27 @@ export interface SyncEngine {
   remotes(): RemoteTree[];
   /** Tab-Bat came to the front: read the others again, unless that was just now. */
   refresh(): void;
+  /**
+   * The developer menu (decision 0021): the next round fails at this place as an unreachable
+   * one does, before anything is read or written there; a round starts now.
+   */
+  failOnce(place: SyncTarget | 'server'): void;
+  /**
+   * Storage locations are being forgotten (#172), called before their settings go: a round
+   * running now no longer writes them into the status, and the live connection to a forgotten
+   * server closes. Until one of them is set up again.
+   */
+  forgetting(places: readonly ForgetPlace[]): void;
+  /**
+   * Their settings are gone: once the round running now ended, what the lists' records know
+   * of them is forgotten, before the next round starts; then a round, without them.
+   */
+  forgotten(places: readonly ForgetPlace[]): Promise<void>;
+}
+
+/** What a place made to fail says: the browser's words for no network. */
+function simulatedFailure(): Error {
+  return new TypeError('Failed to fetch');
 }
 
 /** A target as set in the settings, or why it cannot be used right now. */
@@ -136,6 +163,55 @@ async function openStore(
   }
   if (!(await mayCarryOut())) return { error: 'no-consent' };
   return { store: new WebDav(settings.url, settings.user, settings.password), folder };
+}
+
+/**
+ * The Tab-Bat server set up and switched on, to talk to: undefined when there is none.
+ * Throws when it may not be used now (no access to its address, or in Firefox no consent).
+ */
+async function openServer(): Promise<TabBatServer | undefined> {
+  const server = (await serverSetting.getValue()).server;
+  if (!server || server.enabled === false) return undefined;
+  const allowed = await browser.permissions
+    .contains({ origins: [TabBatServer.originOf(server.url)] })
+    // ignore: unknown access counts as none: the server is left out, said as such.
+    .catch(() => false);
+  if (!allowed) throw new Error('no-access');
+  if (!(await mayCarryOut())) throw new Error('no-consent');
+  return new TabBatServer(server.url, server.token);
+}
+
+/**
+ * Every storage location this device syncs with, opened to read its daily backups (⋯ →
+ * "Backup from a storage location …"), or why it cannot be read now. Each one on its own:
+ * one that fails leaves the others.
+ */
+export async function openLocations(): Promise<OpenedLocation[]> {
+  const settings = await syncSetting.getValue();
+  const opened: OpenedLocation[] = [];
+  for (const target of syncTargets(settings)) {
+    // ignore: a folder not readable now: shown without its name.
+    const handle = target === 'local' ? await loadSyncFolder().catch(() => undefined) : undefined;
+    const name = target === 'webdav' ? hostOf(settings.url) : handle?.name;
+    const head = { place: target, ...(name ? { name } : {}) };
+    const store = await openStore(settings, target).catch((error: unknown) => ({
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    opened.push(
+      'store' in store
+        ? { ...head, store: within(store.store, store.folder) }
+        : { ...head, error: store.error },
+    );
+  }
+  const url = (await serverSetting.getValue()).server?.url;
+  const head = { place: 'server' as const, ...(url ? { name: hostOf(url) } : {}) };
+  try {
+    const server = await openServer();
+    if (server) opened.push({ ...head, store: server });
+  } catch (error) {
+    opened.push({ ...head, error: error instanceof Error ? error.message : String(error) });
+  }
+  return opened;
 }
 
 /**
@@ -167,11 +243,55 @@ export function startSyncEngine({
   let lastRound = 0;
   let soonPending = false;
   let running: Promise<void> | undefined;
+  /**
+   * A round asked for while another runs: it starts once that one ended, and what is asked
+   * for meanwhile joins it (it has not started yet, so it reads everything as it is then).
+   * Several wishes while a round runs (a settings change, "Sync now") make one round after
+   * it, not one each.
+   */
+  let queued: { quick: boolean; done: Promise<void> } | undefined;
   let remotes: RemoteTree[] = [];
-  /** What was read of each other computer, by target and folder, to read only what changed. */
+  /**
+   * Storage locations forgotten here (#172) and not set up again since: nothing the rounds
+   * write about them reaches the status, also from a round that started before.
+   */
+  const forgotten = new Set<ForgetPlace>();
+  /** The storage locations the round running now goes to (a quick one: the server). */
+  let roundGoesTo: readonly ForgetPlace[] = [];
 
+  /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
-    await syncStatusSetting.setValue({ ...(await syncStatusSetting.getValue()), ...change });
+    // Every storage location the round went to was forgotten meanwhile ("Forget all"): its
+    // times, the lists' problem and the heading were of them alone, and a storage location
+    // connected later would show them as its own.
+    if (roundGoesTo.length > 0 && roundGoesTo.every((place) => forgotten.has(place))) return;
+    await editValue(syncStatusSetting, (current) => ({
+      ...current,
+      ...withoutPlaces(change, forgotten),
+    }));
+  }
+
+  /** The round marked as running is over (or never was): the mark goes. */
+  async function notSyncing(): Promise<void> {
+    await editValue(syncStatusSetting, (current) => {
+      if (current.syncing === undefined) return current;
+      const next = { ...current };
+      delete next.syncing;
+      return next;
+    });
+  }
+
+  /**
+   * The places a full round goes to, for the status to show them as syncing. Quick rounds
+   * (the server, after each change) are not marked: they take a moment and follow every
+   * change, so the status would blink with each one.
+   */
+  async function roundPlaces(settings: SyncSettings): Promise<(SyncTarget | 'server')[]> {
+    const server = (await serverSetting.getValue()).server;
+    return [
+      ...syncTargets(settings),
+      ...(server && server.enabled !== false ? (['server'] as const) : []),
+    ];
   }
 
   async function machineId(): Promise<DeviceId> {
@@ -186,12 +306,17 @@ export function startSyncEngine({
   /** Where the round is, so that a problem says which step and place it was (0.37.1). */
   const progress = { stage: '' };
 
+  /** Places the developer menu made fail in the next round that opens them. */
+  const failing = new Set<SyncTarget | 'server'>();
+
   const roundDeps: RoundDeps = {
-    serverPlace,
+    serverPlace: () =>
+      failing.delete('server') ? Promise.reject(simulatedFailure()) : serverPlace(),
     live,
     loadKey: loadSyncKey,
     checks: { load: loadKeyCheck, save: saveKeyCheck },
-    openStore,
+    openStore: (settings, target) =>
+      failing.delete(target) ? Promise.reject(simulatedFailure()) : openStore(settings, target),
     machine: async (settings) => {
       const id = await machineId();
       return {
@@ -211,9 +336,12 @@ export function startSyncEngine({
     },
     status: () => syncStatusSetting.getValue(),
     // The round writes places as it read them; the live state may have changed meanwhile.
+    // Only for a server in what it writes, or with the hint to show: none is added otherwise.
     setStatus: (change) =>
       status(
-        change.places && change.places.server?.liveRefused !== showLiveHint(liveFailures)
+        change.places &&
+          (change.places.server || showLiveHint(liveFailures)) &&
+          change.places.server?.liveRefused !== showLiveHint(liveFailures)
           ? {
               ...change,
               places: {
@@ -249,21 +377,19 @@ export function startSyncEngine({
    * its events. A key check is put there by the first device.
    */
   async function serverPlace(): Promise<ListPlace | undefined> {
-    const server = (await serverSetting.getValue()).server;
-    if (!server || server.enabled === false) return undefined;
-    const allowed = await browser.permissions
-      .contains({ origins: [TabBatServer.originOf(server.url)] })
-      // ignore: unknown access counts as none: the server is left out, said as such.
-      .catch(() => false);
-    // Left out this round, and said: the other places go on.
-    if (!allowed) throw new Error('no-access');
-    if (!(await mayCarryOut())) throw new Error('no-consent');
-    const api = new TabBatServer(server.url, server.token);
+    // Not allowed: left out this round, and said; the other places go on.
+    const api = await openServer();
+    if (!api) return undefined;
     const check = await loadKeyCheck();
-    if (check) {
-      // Only where the server surely has none: one not read now may be another key's check.
+    // Without encryption here, a check left from an earlier key would mark the server as
+    // encrypted, and this device would then write nothing there.
+    if (check && (await syncSetting.getValue()).encryption !== 'none') {
+      // Only where the server surely has none: one not read now may be another key's check,
+      // and one there but not readable (an empty file too) is unknown, not none.
       const there = await unknownOnError(api.get('keycheck.json'));
-      if (there !== UNKNOWN && !there) await api.put('keycheck.json', check);
+      if (there !== UNKNOWN && keyCheckThere(there) === 'none') {
+        await api.put('keycheck.json', check);
+      }
     }
     return { id: placeIdOf('server'), store: api, log: new ServerLog(api) };
   }
@@ -316,16 +442,18 @@ export function startSyncEngine({
     const before = showLiveHint(liveFailures);
     liveFailures = count;
     if (showLiveHint(count) === before) return;
-    void syncStatusSetting
-      .getValue()
-      .then((current) =>
-        status({
-          places: {
-            ...current.places,
-            server: { ...current.places?.server, liveRefused: showLiveHint(count) },
+    void editValue(syncStatusSetting, (current) =>
+      // A server forgotten, or gone from the status: the hint going adds nothing back.
+      forgotten.has('server') || (!current.places?.server && !showLiveHint(count))
+        ? current
+        : {
+            ...current,
+            places: {
+              ...current.places,
+              server: { ...current.places?.server, liveRefused: showLiveHint(count) },
+            },
           },
-        }),
-      )
+    )
       // ignore: the hint is not written now.
       .catch(() => undefined); // The hint is only a hint; the next change writes it again.
   }
@@ -421,18 +549,44 @@ export function startSyncEngine({
 
   async function now(quick = false): Promise<void> {
     lastRound = Date.now();
-    while (running) await running;
+    if (queued) {
+      // A full round covers a quick one.
+      if (!quick) queued.quick = false;
+      return queued.done;
+    }
+    if (running === undefined) return start(quick);
+    const wish: { quick: boolean; done: Promise<void> } = { quick, done: Promise.resolve() };
+    queued = wish;
+    wish.done = (async () => {
+      while (running !== undefined) await running;
+      queued = undefined;
+      await start(wish.quick);
+    })();
+    return wish.done;
+  }
+
+  /** A round now; none runs. */
+  function start(quick: boolean): Promise<void> {
     running = (async () => {
       try {
-        await round(await syncSetting.getValue(), quick);
+        const settings = await syncSetting.getValue();
+        const places = quick ? [] : await roundPlaces(settings);
+        roundGoesTo = quick ? ['server'] : places;
+        // Shown while it runs: also an old error is then said to be tried again.
+        if (places.length > 0) await status({ syncing: { since: Date.now(), places } });
+        await round(settings, quick);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const stage = progress.stage;
         log('sync-error', { message: errorForLog(error), stage });
-        await status({ error: stage ? `${stage}: ${message}` : message });
+        await status({ error: stage ? `${stage}: ${message}` : message, failedAt: Date.now() });
+      } finally {
+        // ignore: a mark left behind is not believed after a while (`SYNCING_STALE_MS`).
+        await notSyncing().catch(() => undefined);
+        roundGoesTo = [];
       }
     })().finally(() => (running = undefined));
-    await running;
+    return running;
   }
 
   // Every few minutes, also while no view is open; and right away when switched on.
@@ -445,10 +599,32 @@ export function startSyncEngine({
     soonPending = true;
     void browser.alarms?.create(SOON_ALARM, { when: Date.now() + 5000 });
   });
-  syncSetting.watch(() => {
+  // A storage location's settings changed (address, token, key, a switch): a round at
+  // once, whose result replaces the old message.
+  syncSetting.watch((settings) => {
+    // A storage location connected again is no longer forgotten.
+    for (const place of placesSetUp(settings, {})) forgotten.delete(place);
+    void now();
+  });
+  serverSetting.watch((config) => {
+    if (config.server) forgotten.delete('server');
     void now();
   });
   void now();
+
+  /** Runs `work` between rounds: after the one running, before the next one starts. */
+  async function betweenRounds(work: () => Promise<void>): Promise<void> {
+    while (running !== undefined) await running;
+    // As a round: one asked for meanwhile waits for it (`now`), and it never fails that one.
+    running = work()
+      .catch((error: unknown) => {
+        // ignore: logged; what was not forgotten only makes a storage location connected again
+        // read from where this device was there before.
+        log('sync-forget-error', { message: errorForLog(error) });
+      })
+      .finally(() => (running = undefined));
+    await running;
+  }
 
   return {
     alarm: (name) => {
@@ -467,6 +643,19 @@ export function startSyncEngine({
     remotes: () => remotes,
     refresh: () => {
       if (Date.now() - lastRound >= REFRESH_MS) void now();
+    },
+    failOnce: (place) => {
+      failing.add(place);
+      void now();
+    },
+    forgetting: (places) => {
+      for (const place of places) forgotten.add(place);
+      // The next round would close it too; one running now would not.
+      if (places.includes('server')) closeSocket();
+    },
+    forgotten: async (places) => {
+      await betweenRounds(() => lists.forgetPlaces(places.map(placeIdOf)));
+      void now();
     },
   };
 }

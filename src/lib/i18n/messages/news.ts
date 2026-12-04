@@ -1,0 +1,205 @@
+import type { MilestoneNews, NewsEntry } from '../../news';
+import { defineMessages } from '../define';
+
+/** A milestone's news, typed so that every language has the same shape. */
+const news = (...entries: NewsEntry[]): MilestoneNews => entries;
+
+/**
+ * What is new, once after a bigger update (decision 0020): the line at the top of the tree
+ * and the news of each milestone (minor version). A change that users notice adds its news
+ * here with the change, in its milestone's entry; a milestone with nothing to show says so
+ * with `NOTHING_TO_SHOW` (`src/lib/news.ts`). Short, in the words of the interface: a few
+ * words as the title for the line, one or two sentences for the list.
+ */
+export default defineMessages({
+  en: {
+    newIn: (oldest: string, newest: string) =>
+      oldest === newest ? `New in ${newest}:` : `New in ${oldest} to ${newest}:`,
+    version: (milestone: string) => `Version ${milestone}`,
+    more: 'More',
+    close: 'Hide what is new',
+    inHelp: 'In the help',
+    label: 'What is new',
+    showAll: 'Show what is new',
+    nothingYet: 'Nothing new to show yet.',
+    milestones: {
+      '1.1': news(
+        {
+          title: 'Add a link to a window or tab group',
+          text: 'Right-click a link in a page: “Tab-Bat: Add link to ›” puts it into a window or tab group, opened in the background where that window is open, else saved for later.',
+          help: 'controls',
+        },
+        {
+          title: 'Tab groups as favorites',
+          text: 'A tab group can be a favorite now, like a window or a tab: it shows in the quick list, and its window stays in the list when you close it, like a named window.',
+          help: 'controls',
+        },
+        {
+          title: 'Close the other tabs and keep them',
+          text: 'In the context menu of a tab: every other open tab of the window closes and stays saved in its place. One undo opens them all again.',
+          help: 'controls',
+        },
+        {
+          title: 'Search in the help',
+          text: 'Ctrl+F in the open help goes to a search field at its top that shows only the parts with a match.',
+          help: 'search',
+        },
+        {
+          title: 'When the sync last ran',
+          text: 'A storage location’s status shows when a round runs, when the last one got through, and when Tab-Bat tries again after a problem.',
+          help: 'lists',
+        },
+        {
+          title: 'The key right when connecting',
+          text: 'Connecting a storage location your other devices already use asks for its key (or passphrase) right there, and says where to find it: “Show key” in the settings of a device that has it.',
+          help: 'lists',
+        },
+        {
+          title: 'Backups from storage locations',
+          text: '⋯ → “Backup from a storage location …” lists the daily backups of every storage location, the Tab-Bat server included, to bring one back.',
+          help: 'safety',
+        },
+        {
+          title: 'Forget a storage location',
+          text: '“Forget this storage location …” in its section makes this device forget it; nothing in it is deleted, and your lists here stay.',
+          help: 'lists',
+        },
+        {
+          title: 'Setup codes with the Tab-Bat server',
+          text: 'A settings file or setup code with the access to the storage locations now brings the Tab-Bat server along too. Taking settings over asks in the same click for the access they need, such as for “Also search the text of pages”.',
+          help: 'lists',
+        },
+        {
+          title: 'What is stored where',
+          text: 'The help’s part “Safety net” says what stays in this browser, what goes to a storage location, and which permissions Tab-Bat holds or asks for.',
+          help: 'safety',
+        },
+        {
+          title: 'Follow the active tab with Shift+click',
+          text: 'Shift+click on “Show active tab” switches following the active tab on or off.',
+          help: 'controls',
+        },
+        {
+          title: 'Reset a section of the settings',
+          text: 'A section with a setting changed ends with “Reset to the defaults …”, which lists what goes back before it does.',
+        },
+        {
+          title: 'Ctrl+A selects step by step',
+          text: 'Each Ctrl+A in the tree selects more: the window, its list, all lists that are not private, then the private lists, then the private windows, then everything with the archive.',
+          help: 'controls',
+        },
+        {
+          title: 'All windows of a list into another',
+          text: 'Right-click a list’s head: “Move all windows to ›” or “Copy all windows to ›”. The “Move ›” of a window lists the other lists too.',
+          help: 'lists',
+        },
+        {
+          title: 'Tabs in containers marked',
+          text: 'A box in a tab’s row marks a tab that is in a Firefox container, open or saved.',
+          help: 'controls',
+          only: 'firefox',
+        },
+        {
+          title: 'What is new, at any time',
+          text: 'The settings page “What is new” lists the news of every version, as does “Show what is new” in the help.',
+          help: 'controls',
+        },
+      ),
+    },
+  },
+  de: {
+    newIn: (oldest: string, newest: string) =>
+      oldest === newest ? `Neu in ${newest}:` : `Neu in ${oldest} bis ${newest}:`,
+    version: (milestone: string) => `Version ${milestone}`,
+    more: 'Mehr',
+    close: 'Neuigkeiten ausblenden',
+    inHelp: 'In der Hilfe',
+    label: 'Neuigkeiten',
+    showAll: 'Zeigen, was neu ist',
+    nothingYet: 'Noch nichts Neues zu zeigen.',
+    milestones: {
+      '1.1': news(
+        {
+          title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',
+          text: 'Rechtsklick auf einen Link in einer Seite: „Tab-Bat: Link hinzufügen zu ›“ bringt ihn in ein Fenster oder eine Tabgruppe, im Hintergrund geöffnet, wo das Fenster offen ist, sonst für später gespeichert.',
+          help: 'controls',
+        },
+        {
+          title: 'Tabgruppen als Favoriten',
+          text: 'Auch eine Tabgruppe kann jetzt ein Favorit sein, wie ein Fenster oder ein Tab: Sie erscheint in der Schnellwahl, und ihr Fenster bleibt beim Schließen in der Liste wie ein benanntes Fenster.',
+          help: 'controls',
+        },
+        {
+          title: 'Andere Tabs schließen und behalten',
+          text: 'Im Kontextmenü eines Tabs: Alle anderen offenen Tabs des Fensters schließen und bleiben an ihrem Platz gespeichert. Einmal Rückgängig öffnet sie alle wieder.',
+          help: 'controls',
+        },
+        {
+          title: 'Suche in der Hilfe',
+          text: 'Strg+F in der offenen Hilfe führt zu einem Suchfeld oben, das nur die Teile mit einem Treffer zeigt.',
+          help: 'search',
+        },
+        {
+          title: 'Wann zuletzt abgeglichen wurde',
+          text: 'Der Status eines Speicherorts zeigt, wann ein Abgleich läuft, wann der letzte durchkam und wann Tab-Bat es nach einem Problem wieder versucht.',
+          help: 'lists',
+        },
+        {
+          title: 'Der Schlüssel gleich beim Verbinden',
+          text: 'Verbindest du einen Speicherort, den deine anderen Geräte schon nutzen, fragt Tab-Bat gleich dort nach seinem Schlüssel (oder seiner Passphrase) und sagt, wo er steht: „Schlüssel zeigen“ in den Einstellungen eines Geräts, das ihn hat.',
+          help: 'lists',
+        },
+        {
+          title: 'Backups aus Speicherorten',
+          text: '⋯ → „Backup aus einem Speicherort …“ zeigt die täglichen Backups aller Speicherorte, auch des Tab-Bat-Servers, um eines zurückzuholen.',
+          help: 'safety',
+        },
+        {
+          title: 'Einen Speicherort vergessen',
+          text: '„Diesen Speicherort vergessen …“ in seinem Abschnitt lässt dieses Gerät ihn vergessen; darin wird nichts gelöscht, und deine Listen hier bleiben.',
+          help: 'lists',
+        },
+        {
+          title: 'Einrichtungscodes mit dem Tab-Bat-Server',
+          text: 'Eine Einstellungsdatei oder ein Einrichtungscode mit dem Zugang zu den Speicherorten nimmt jetzt auch den Tab-Bat-Server mit. Beim Übernehmen von Einstellungen fragt Tab-Bat im selben Klick nach dem Zugriff, den sie brauchen, etwa für „Auch im Text der Seiten suchen“.',
+          help: 'lists',
+        },
+        {
+          title: 'Was wo gespeichert wird',
+          text: 'Der Teil „Sicherheitsnetz“ der Hilfe sagt, was in diesem Browser bleibt, was zu einem Speicherort geht und welche Berechtigungen Tab-Bat immer hat oder erfragt.',
+          help: 'safety',
+        },
+        {
+          title: 'Dem aktiven Tab folgen mit Umschalt+Klick',
+          text: 'Umschalt+Klick auf „Aktiven Tab zeigen“ schaltet das Folgen ein oder aus.',
+          help: 'controls',
+        },
+        {
+          title: 'Einen Abschnitt der Einstellungen zurücksetzen',
+          text: 'Ein Abschnitt mit einer geänderten Einstellung endet mit „Auf die Standardwerte zurücksetzen …“, das vorher zeigt, was zurückgeht.',
+        },
+        {
+          title: 'Strg+A wählt Schritt für Schritt aus',
+          text: 'Jedes Strg+A im Baum wählt mehr aus: das Fenster, seine Liste, alle Listen, die nicht privat sind, dann die privaten Listen, dann die privaten Fenster, dann alles mit dem Archiv.',
+          help: 'controls',
+        },
+        {
+          title: 'Alle Fenster einer Liste in eine andere',
+          text: 'Rechtsklick auf den Kopf einer Liste: „Alle Fenster verschieben nach ›“ oder „Alle Fenster kopieren nach ›“. „Verschieben ›“ eines Fensters zeigt jetzt auch die anderen Listen.',
+          help: 'lists',
+        },
+        {
+          title: 'Tabs in Tab-Umgebungen markiert',
+          text: 'Ein Kästchen in der Zeile eines Tabs zeigt, dass er in einer Tab-Umgebung von Firefox ist, offen oder gespeichert.',
+          help: 'controls',
+          only: 'firefox',
+        },
+        {
+          title: 'Neuigkeiten jederzeit',
+          text: 'Die Seite „Neuigkeiten“ in den Einstellungen listet die Neuigkeiten jeder Version, ebenso „Zeigen, was neu ist“ in der Hilfe.',
+          help: 'controls',
+        },
+      ),
+    },
+  },
+});

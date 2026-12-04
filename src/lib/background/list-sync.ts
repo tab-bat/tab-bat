@@ -57,6 +57,7 @@ import {
   sealOwn,
   snapshotPlaces,
   SNAPSHOT_AFTER_PACKS,
+  withoutPlaceState,
   writeSnapshots,
   type ListRecord,
   type Place,
@@ -75,7 +76,8 @@ import { openText, sealText, SyncError } from '../sync/format';
 import type { SyncStore } from '../sync/store';
 import type { ListInfo } from '../tree/lists';
 import type { Tree } from '../tree/tree';
-import { isListId, MAIN_LIST, newListId, PRIVATE_LIST, type ListId } from '../tree/types';
+import { neverStored } from '../tree/private-list';
+import { isListId, MAIN_LIST, newListId, type ListId } from '../tree/types';
 import {
   isDeviceId,
   isListMeta,
@@ -176,6 +178,11 @@ export interface ListSync {
   removeDevice(id: DeviceId): Promise<void>;
   /** Forgets a list's record (the list left this device), in the database and in memory. */
   forget(id: ListId): Promise<void>;
+  /**
+   * Forgets what is known of storage locations this device forgot (#172): in every list's
+   * record, and the device notes, waiting packs and problems found there. Run between rounds.
+   */
+  forgetPlaces(places: readonly PlaceId[]): Promise<void>;
   /** The lists to listen to, also one this device asked to join. */
   ids(): ListId[];
   /** Joining a private list with an invitation code, and answering such requests. */
@@ -591,6 +598,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
     for (const id of [...notesByPlace.keys()]) {
       if (!configured.includes(id)) notesByPlace.delete(id);
+    }
+    // Packs waiting at a place no longer set up are not waited for any more.
+    for (const id of [...waiting.keys()]) {
+      if (!configured.includes(id as PlaceId)) waiting.delete(id);
     }
     for (const place of places) knownPlaces.set(place.id, place);
     lastPlaces = [...knownPlaces.values()];
@@ -1128,7 +1139,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const open = await deps.inQueue((tree) =>
       openForNote(
         tree.root.children.map((id) => tree.get(id)),
-        (listId) => listId === PRIVATE_LIST || kept.has(listId),
+        (listId) => neverStored(listId) || kept.has(listId),
       ),
     );
     const now = Date.now();
@@ -1332,8 +1343,22 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     deps.log('device-removed', {});
   }
 
+  async function forgetPlaces(forgotten: readonly PlaceId[]): Promise<void> {
+    for (const id of forgotten) {
+      knownPlaces.delete(id);
+      notesByPlace.delete(id);
+      waiting.delete(id);
+      placeErrors.delete(id);
+    }
+    lastPlaces = [...knownPlaces.values()];
+    for (const id of await records.ids()) {
+      await records.edit(id, (now) => now && withoutPlaceState(now, forgotten));
+    }
+  }
+
   return {
     round,
+    forgetPlaces,
     waiting: () => [...allWaiting()],
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,

@@ -36,6 +36,7 @@ import { matchSession } from './session-start';
 import { UNDO_SESSION_KEY } from './undo-session';
 import type { NetworkPlace } from './test-places';
 import { createViewMessages } from './view-messages';
+import { createLinkMenu, type MenuItem } from './link-menu';
 import { deviceId, placeId } from '../tree/test-tree';
 
 type Tab = Browser.tabs.Tab;
@@ -395,10 +396,60 @@ export async function testBackground({
         leftOut: inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id)),
       },
     );
+  /**
+   * "Add link to" in the browser's menu, with the menu as a map of its entries, the targets
+   * used last in memory, and the small windows it opened by their tokens.
+   */
+  const linkMenuItems = new Map<string, MenuItem>();
+  const linkWindows: string[] = [];
+  let linkTargetsUsed: unknown = [];
+  const links = createLinkMenu(bg, actions, {
+    menus: {
+      create: (item) => {
+        if (linkMenuItems.has(item.id)) throw new Error(`menu entry ${item.id} twice`);
+        linkMenuItems.set(item.id, item);
+        return Promise.resolve();
+      },
+      remove: (id) => {
+        const gone = [id];
+        for (let i = 0; i < gone.length; i++) {
+          for (const [other, item] of linkMenuItems) {
+            if (item.parentId === gone[i]) gone.push(other);
+          }
+        }
+        for (const other of gone) linkMenuItems.delete(other);
+        return Promise.resolve();
+      },
+    },
+    ampersands: false,
+    on: () => Promise.resolve(true),
+    recentCount: () => Promise.resolve(3),
+    used: {
+      getValue: () => Promise.resolve(linkTargetsUsed),
+      setValue: (value) => {
+        countWrite();
+        linkTargetsUsed = value;
+        return Promise.resolve();
+      },
+    },
+    windowIncognito: (windowId) => {
+      const window = browserModel.windows.get(windowId);
+      return window
+        ? Promise.resolve(window.incognito === true)
+        : Promise.reject(new Error('gone'));
+    },
+    noWindow: -1,
+    openWindow: (token) => {
+      linkWindows.push(token);
+      return Promise.resolve();
+    },
+    delayMs: 0,
+  });
   const viewMessages = createViewMessages(bg, {
     actions,
     privateWindows,
     diagnosticsFile: diagnostics,
+    links,
   });
   /** What a tree view's port got, as the tracker passes it to the handlers. */
   const port = {
@@ -504,6 +555,11 @@ export async function testBackground({
     privateWindows,
     viewMessages,
     fromView,
+    /** "Add link to": the handler, the menu's entries and the small windows it opened. */
+    links,
+    linkMenuItems,
+    linkWindows,
+    linkTargetsUsed: () => linkTargetsUsed,
     settle,
     round,
     /** The storage location its lists sync with, if any. */
@@ -708,5 +764,9 @@ export async function expectNoSink(
     check(`event of room ${event.room}`, await unpacked(event.data));
   }
   for (const line of outward()) check(line.slice(0, line.indexOf(':')), line);
+  // The browser's own menu on links, as the tree is now, and the targets used last there.
+  await t.links.build();
+  for (const item of t.linkMenuItems.values()) check(`link menu ${item.id}`, item);
+  check('link targets used', t.linkTargetsUsed());
   expect(reached, `the secret reached ${reached.join(', ')}`).toEqual([]);
 }

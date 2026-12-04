@@ -224,6 +224,11 @@ export interface GroupNode extends BaseNode {
   chromeGroupId: number | null;
   title?: string;
   color: SectionColor;
+  /**
+   * When the group was marked as a favourite: a target of "Add link to" in the browser's
+   * menu, and in the quick list. Its window is kept when it is closed, like a favourite one.
+   */
+  favoriteAt?: number;
 }
 
 export type TreeNode = RootNode | WindowNode | TabNode | GroupNode | NoteNode | SeparatorNode;
@@ -255,6 +260,11 @@ export function isKeptWindow(node: WindowNode): boolean {
   return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
 }
 
+/** Whether an entry is a window in the archive. */
+export function isArchivedWindow(node: TreeNode | undefined): node is WindowNode {
+  return node?.type === 'window' && node.archivedAt !== undefined;
+}
+
 /** Whether a node is open in the browser. Notes and separators never are. */
 export function isOpen(node: TreeNode): boolean {
   if (node.type === 'window') return node.chromeWindowId !== null;
@@ -263,11 +273,14 @@ export function isOpen(node: TreeNode): boolean {
   return node.type === 'root';
 }
 
-/** Windows, tabs and sections can be favourites in the quick list. */
-export function canBeFavorite(node: TreeNode): node is WindowNode | TabNode | SeparatorNode {
+/** Windows, tabs, tab groups and sections can be favourites in the quick list. */
+export function canBeFavorite(
+  node: TreeNode,
+): node is WindowNode | TabNode | GroupNode | SeparatorNode {
   return (
     node.type === 'window' ||
     node.type === 'tab' ||
+    node.type === 'group' ||
     (node.type === 'separator' && node.parentId === ROOT_ID)
   );
 }

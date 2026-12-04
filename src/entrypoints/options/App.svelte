@@ -1,21 +1,24 @@
 <script lang="ts">
-  import { showTreeWindow } from '@/lib/tree-window';
-  import { appVersion } from '@/lib/version';
+  import { appVersion, isDevBuild } from '@/lib/version';
   import { storageProblem } from '@/lib/backup-overview';
-  import { setupPendingSetting, syncStatusSetting } from '@/lib/settings';
+  import { devMenuShown, versionClick, type ClickRun } from '@/lib/dev-menu';
+  import { devMenuSetting, syncStatusSetting } from '@/lib/settings';
   import { t } from '@/lib/i18n';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import { showMarks } from './marks/marks';
   import { syncView } from './marks/sync-view.svelte';
   import { pageOf, PAGES, type Page } from './pages';
   import { savedNote } from './parts/save.svelte';
+  import { setupAgain } from './setup-again';
   import SettingsPage from './pages/SettingsPage.svelte';
   import DataPage from './pages/DataPage.svelte';
   import AdvancedPage from './pages/AdvancedPage.svelte';
   import ShortcutsPage from './pages/ShortcutsPage.svelte';
+  import NewsPage from './pages/NewsPage.svelte';
+  import DevPage from './pages/DevPage.svelte';
 
   /**
-   * The settings: four pages with a navigation on the left (above the content on a narrow
+   * The settings: five pages (six with the developer menu) with a navigation on the left (above the content on a narrow
    * page), chosen by the hash, a page's own or one of its sections' (decision 0013). All
    * pages stay mounted and are only hidden, so that what is under way on one (a join
    * waiting for another device, a settings file read in) is not lost by switching.
@@ -26,12 +29,45 @@
   // while a storage location is set up.
   showMarks(syncView());
 
+  // The hidden developer menu (decision 0021): in a test build always, else once opened here.
+  const devBuild = isDevBuild();
+  let devShown = $state(devMenuShown(undefined, devBuild));
+  void devMenuSetting.getValue().then((value) => (devShown = devMenuShown(value, devBuild)));
+  devMenuSetting.watch((value) => (devShown = devMenuShown(value, devBuild)));
+
   let page = $state<Page>(pageOf(location.hash));
   $effect(() => {
-    const follow = () => (page = pageOf(location.hash));
+    const follow = () => (page = pageOf(location.hash, devShown));
+    follow();
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   });
+  const pageName = (id: Page) => (id === 'developer' ? t.devMenu.page : t.options.pages[id]);
+
+  /** Seven clicks on the version in a row (or Enter on it) open the developer menu. */
+  let clicks: ClickRun | undefined;
+  let versionNote = $state('');
+  let noteTimer: ReturnType<typeof setTimeout> | undefined;
+  function clickVersion() {
+    const { run, note } = versionClick(clicks, Date.now(), devShown);
+    clicks = run;
+    if (note.kind === 'opened') {
+      devShown = true;
+      void devMenuSetting.setValue(true);
+      location.hash = 'developer';
+    }
+    versionNote =
+      note.kind === 'left'
+        ? t.devMenu.clicksLeft(note.left)
+        : note.kind === 'opened'
+          ? t.devMenu.opened
+          : note.kind === 'already'
+            ? t.devMenu.already
+            : '';
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => (versionNote = ''), 4000);
+  }
+  $effect(() => () => clearTimeout(noteTimer));
 
   /** A storage location reports a problem: a red dot at "Data and devices". */
   let problem = $state(false);
@@ -42,33 +78,27 @@
 <main class="settings">
   <header>
     <h1>{t.options.title}</h1>
-    <span class="version">{version}</span>
+    <button type="button" class="version" onclick={clickVersion}>{version}</button>
+    <span class="version-note" role="status">{versionNote}</span>
     <span class="saved" class:visible={savedNote.visible} role="status">
       {savedNote.visible ? t.options.saved : ''}
     </span>
     <!-- The setup again: it shows at the top of Tab-Bat, with what is set now. -->
-    <button
-      type="button"
-      class="setup"
-      onclick={() => {
-        void setupPendingSetting.setValue(true);
-        void showTreeWindow();
-      }}
-    >
+    <button type="button" class="setup" onclick={() => void setupAgain()}>
       {t.options.setupAgain}
     </button>
   </header>
 
   <div class="pages">
     <nav aria-label={t.options.pagesLabel}>
-      {#each PAGES as id (id)}
+      {#each PAGES.filter((id) => id !== 'developer' || devShown) as id (id)}
         {#if id === 'shortcuts'}<hr />{/if}
         <a
           href={`#${id}`}
           class:current={page === id}
           aria-current={page === id ? 'page' : undefined}
         >
-          {t.options.pages[id]}
+          {pageName(id)}
           {#if id === 'data' && problem}
             <span class="dot" title={t.options.pageProblem}></span>
             <span class="visually-hidden">{t.options.pageProblem}</span>
@@ -94,6 +124,16 @@
         <h2 class="page-title">{t.options.pages.shortcuts}</h2>
         <ShortcutsPage />
       </div>
+      <div class="page" data-page="news" hidden={page !== 'news'}>
+        <h2 class="page-title">{t.options.pages.news}</h2>
+        <NewsPage />
+      </div>
+      {#if devShown}
+        <div class="page" data-page="developer" hidden={page !== 'developer'}>
+          <h2 class="page-title">{t.devMenu.page}</h2>
+          <DevPage />
+        </div>
+      {/if}
     </div>
   </div>
 </main>
@@ -128,8 +168,25 @@
     cursor: pointer;
   }
 
+  /* The version reads as text; seven clicks on it open the developer menu. */
   .version {
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
     color: var(--text-muted);
+    font: inherit;
+    cursor: default;
+  }
+
+  .version:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .version-note {
+    color: var(--text-muted);
+    font-size: 0.9em;
   }
 
   .saved {

@@ -10,7 +10,13 @@ import { checkPortable } from './portable-values';
 import { isRecord, isStamp, own, setOwn } from './guards';
 import { pageTextAccess, type AccessRequest } from './permissions';
 import { MAX_DEVICE_NAME_LENGTH, MAX_TEXT_LENGTH } from './limits';
-import type { ServerConfig, SyncSettings, SyncTarget } from './settings';
+import { isWebUrl } from './tree/openable';
+import {
+  connectedTargets,
+  type ServerConfig,
+  type SyncSettings,
+  type SyncTarget,
+} from './settings';
 
 /**
  * The settings that may travel, by the section of the settings page they belong to, in the
@@ -18,7 +24,7 @@ import type { ServerConfig, SyncSettings, SyncTarget } from './settings';
  */
 export const PORTABLE_GROUPS = {
   clicking: ['clickMode', 'partialWindow', 'openWarningTabs'],
-  newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved'],
+  newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved', 'linkMenu', 'linkMenuRecent'],
   window: ['autostart', 'quickListPopup', 'quickSort', 'dockMode'],
   appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],
   search: ['searchMode', 'searchWords', 'searchPageText'],
@@ -229,7 +235,7 @@ export type ServerAccess = NonNullable<ServerConfig['server']>;
 export interface SyncAccess {
   sync: Omit<SyncSettings, 'machineName'>;
   /**
-   * The Tab-Bat server, if one is set up (since 1.0.1). Optional, so that files without it
+   * The Tab-Bat server, if one is set up (since 1.1.0). Optional, so that files without it
    * still read; an older version reading a file with it leaves it out (`syncAccessOf` takes
    * only the fields it knows), so the file's version stays 1.
    */
@@ -240,13 +246,33 @@ export interface SyncAccess {
   keyCheck?: string;
 }
 
+/** A sync access encrypted with a password (PBKDF2 and AES-GCM). */
+export interface SealedAccess {
+  salt: string;
+  iv: string;
+  data: string;
+}
+
 export interface SettingsFile {
   format: typeof SETTINGS_FORMAT;
   version: number;
   createdAt: number;
   settings: Record<string, unknown>;
-  /** The sync access, encrypted with a password (PBKDF2 and AES-GCM). */
-  access?: { salt: string; iv: string; data: string };
+  /** The sync access, encrypted with a password. Read from either field of the file. */
+  access?: SealedAccess;
+  /**
+   * The same for an access that names no file location, only a Tab-Bat server (#178).
+   * Written under its own field: 1.0.0 knows only `access` and the server not at all, so
+   * there it would read as an access to no storage location and replace the key and the
+   * WebDAV setup of that device by nothing. 1.0.0 takes the settings of such a file and
+   * leaves its sync as it is.
+   */
+  serverAccess?: SealedAccess;
+}
+
+/** Whether an access names a file location (WebDAV or a folder), not only a server. */
+export function namesFileLocation(access: SyncAccess): boolean {
+  return connectedTargets(access.sync).length > 0;
 }
 
 export async function makeSettingsFile(
@@ -271,7 +297,9 @@ export async function makeSettingsFile(
         new TextEncoder().encode(JSON.stringify(access.value)),
       ),
     );
-    file.access = { salt: toBase64(salt), iv: toBase64(iv), data: toBase64(data) };
+    const sealed = { salt: toBase64(salt), iv: toBase64(iv), data: toBase64(data) };
+    if (namesFileLocation(access.value)) file.access = sealed;
+    else file.serverAccess = sealed;
   }
   return file;
 }
@@ -300,19 +328,25 @@ export function parseSettingsFile(text: string): SettingsFile {
   }
   const version = Number(raw.version);
   if (version > SETTINGS_VERSION) throw new SettingsFileError('newer');
+  // Either field, read as `access`: the server-only one differs for 1.0.0 only (#178).
+  const sealed = sealedOf(raw.access) ?? sealedOf(raw.serverAccess);
   return {
     format: SETTINGS_FORMAT,
     version,
     createdAt: isStamp(raw.createdAt) ? raw.createdAt : 0,
     settings: pickPortable(isRecord(raw.settings) ? raw.settings : {}),
-    // Only the three texts of an encrypted access; anything else is no access.
-    ...(isRecord(raw.access) &&
-    typeof raw.access.salt === 'string' &&
-    typeof raw.access.iv === 'string' &&
-    typeof raw.access.data === 'string'
-      ? { access: { salt: raw.access.salt, iv: raw.access.iv, data: raw.access.data } }
-      : {}),
+    ...(sealed ? { access: sealed } : {}),
   };
+}
+
+/** Only the three texts of an encrypted access; anything else is no access. */
+function sealedOf(value: unknown): SealedAccess | undefined {
+  return isRecord(value) &&
+    typeof value.salt === 'string' &&
+    typeof value.iv === 'string' &&
+    typeof value.data === 'string'
+    ? { salt: value.salt, iv: value.iv, data: value.data }
+    : undefined;
 }
 
 const isTarget = (value: unknown): value is SyncTarget => value === 'webdav' || value === 'local';
@@ -321,17 +355,6 @@ const isTarget = (value: unknown): value is SyncTarget => value === 'webdav' || 
 const isBoundedText = (field: unknown): field is string =>
   typeof field === 'string' && field.length <= MAX_TEXT_LENGTH;
 
-/** An http or https address. */
-function isWebAddress(text: string): boolean {
-  try {
-    const { protocol } = new URL(text);
-    return protocol === 'https:' || protocol === 'http:';
-  } catch {
-    // ignore: no address: refused by the caller.
-    return false;
-  }
-}
-
 /**
  * The Tab-Bat server of an access, as a new object of its known fields: an address, a token
  * that is not empty, and maybe whether it is switched on. Undefined if it does not fit.
@@ -339,7 +362,7 @@ function isWebAddress(text: string): boolean {
 function serverAccessOf(value: unknown): ServerAccess | undefined {
   if (!isRecord(value)) return undefined;
   const { url, token, enabled } = value;
-  if (!isBoundedText(url) || !isWebAddress(url)) return undefined;
+  if (!isBoundedText(url) || !isWebUrl(url)) return undefined;
   if (!isBoundedText(token) || token === '') return undefined;
   if (enabled !== undefined && typeof enabled !== 'boolean') return undefined;
   return { url, token, ...(enabled !== undefined ? { enabled } : {}) };
@@ -430,14 +453,15 @@ export function serverTakeover(
 }
 
 export async function openAccess(file: SettingsFile, password: string): Promise<SyncAccess> {
-  if (!file.access) throw new SettingsFileError('not-settings');
+  const sealed = file.access ?? file.serverAccess;
+  if (!sealed) throw new SettingsFileError('not-settings');
   let plain: ArrayBuffer;
   try {
-    const key = await keyFromPassphrase(password, fromBase64(file.access.salt));
+    const key = await keyFromPassphrase(password, fromBase64(sealed.salt));
     plain = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: fromBase64(file.access.iv) },
+      { name: 'AES-GCM', iv: fromBase64(sealed.iv) },
       key,
-      fromBase64(file.access.data),
+      fromBase64(sealed.data),
     );
   } catch {
     throw new SettingsFileError('wrong-password');
@@ -451,6 +475,27 @@ export async function openAccess(file: SettingsFile, password: string): Promise<
   const access = syncAccessOf(value);
   if (!access) throw new SettingsFileError('not-settings');
   return access;
+}
+
+/**
+ * The sync setting of this device after taking over `access` (`own`: the one here). An access
+ * naming a file location replaces the one here with its own (a local folder has to be chosen
+ * again here); one with only a Tab-Bat server leaves WebDAV and the folder here as they are
+ * and brings only its kind of encryption, with its key (#178).
+ */
+export function syncAfterTakeover(own: SyncSettings, access: SyncAccess): SyncSettings {
+  if (!namesFileLocation(access)) {
+    return access.key ? { ...own, encryption: access.sync.encryption } : own;
+  }
+  const connected = connectedTargets({ ...own, ...access.sync }).filter(
+    (target) => target !== 'local',
+  );
+  return {
+    ...access.sync,
+    machineName: own.machineName,
+    connected,
+    target: connected[0] ?? 'off',
+  };
 }
 
 /** A settings file as one line of text to copy (`TBS1-…`). */

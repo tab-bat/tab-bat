@@ -2,7 +2,7 @@
   import { t } from '@/lib/i18n';
   import { CHROME_SHORTCUTS_PAGE, isFirefox, isMac } from '@/lib/platform';
   import { browserShortcuts, shortcuts, type BrowserShortcut } from '@/lib/shortcuts';
-  import CopyAddress from '@/lib/ui/CopyAddress.svelte';
+  import CopyText from '@/lib/ui/CopyText.svelte';
 
   /** The level of the two headings, one below the place's own heading. */
   let { heading = 'h3' }: { heading?: 'h3' | 'h4' } = $props();
@@ -56,7 +56,7 @@
   {isFirefox ? t.shortcuts.changeFirefox : t.shortcuts.changeChrome}
   {#if !isFirefox}
     <!-- Extensions cannot link to the browser's shortcut page: the address to paste. -->
-    <CopyAddress address={CHROME_SHORTCUTS_PAGE} />
+    <CopyText text={CHROME_SHORTCUTS_PAGE} label={t.options.newTabCopyAddress} />
   {/if}
 </p>
 

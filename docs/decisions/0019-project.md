@@ -14,7 +14,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Planned work and bugs are GitHub issues, versions are milestones; commit messages refer to issues ([0001](0001-foundations.md)).
 - The checklist for changes is part of the pull request template.
 
-### Issues (2026-12-02, #143)
+### Issues (2026-12-02)
 
 - A new feature request gets the label `idea` from its template: not looked at yet. A bug gets `bug`.
 - Looking at it replaces `idea` with the area labels (`enhancement`, `features`, `ux` …) and who is next: `needs-maintainer` (waiting for the maintainer), `needs-author` (waiting for whoever opened it: an answer, details or a test) or `ready` (can be worked on).
@@ -39,6 +39,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - Each commit is checked in full once. CI runs on pushes to `main`, `release/**` and `hotfix/**` and on pull requests, not on tags. Its first job decides the scope (`src/lib/ci-scope.ts`): the release merge on `main`, whose tree is its second parent's and whose second parent CI checked successfully, runs only the publish check; a change of documentation alone after a checked commit runs the publish check and the checks on Ubuntu; everything else runs everything, Windows included. What the job cannot establish counts as not checked, and then everything runs.
 - The release workflow checks nothing again: it waits for the successful CI run of the tagged commit, runs the checks once on macOS (the one system CI leaves out), builds the packages and makes the release. The server image stays on the tag.
 - A newer push to the same branch or pull request cancels the older run, never on `main` and never for tags or releases.
+- Documentation is decided by name (`docs/`, `*.md`), not by what reads a file, and a rename counts as its old and its new name. A test holds that what the documentation scope leaves out (the browser tests, the server image) reads no such file. The macOS checks are run once by hand before the tag, so that the release is not their first run. (2026-12-03, #179, #193)
 
 ### Publishing
 
@@ -64,8 +65,8 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 
 ## Rejected alternatives
 
-- Publishing the ticket archive or moving it to issues: much work for little use.
-- A planning note as a hidden comment in the issue template, filled in by the maintainers: it means editing the author's text, and authors did not know whether to keep it. A private planning repository: other developers could not see or take part.
+- Publishing the ticket archive or moving it to issues: much work for little use. A private planning repository: other developers could not see or take part.
+- A planning note as a hidden comment in the issue template, filled in by the maintainers: it means editing the author's text, and authors did not know whether to keep it.
 - MIT: allows closed copies of Tab-Bat under its name in the stores. GPL without "Affero": a changed server offered over the network would not have to publish its source. A contributor licence agreement: puts off contributors and is needed only for a dual licence. Name and icon only as a request in the README: no effect.
 - Licence texts of other projects kept by hand: out of date with the next update; the build knows what it bundled.
 - Requiring the noreply address of every contributor: a red check and a rewritten history for an address they chose to publish; the rule protects the maintainers.

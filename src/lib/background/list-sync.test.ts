@@ -443,11 +443,28 @@ describe('device id and waiting packs after the 0.41 update', () => {
     await pack(3);
     await a.sync.round([a.place], undefined, device);
     expect(a.sync.waiting()).toEqual([LIST]);
-    // The quick round with the server only: the folder still waits.
-    await a.sync.round([], undefined, device);
+    // The quick round with the server only: the folder, still set up, still waits.
+    await a.sync.round([], undefined, device, [a.place.id]);
     expect(a.sync.waiting()).toEqual([LIST]);
     await a.sync.removeDevice(deviceId('x'));
     await a.sync.round([a.place], undefined, device);
+    expect(a.sync.waiting()).toEqual([]);
+  });
+
+  // Was a bug (#191): a place switched off kept "packs waiting" in every later round.
+  it('a place no longer set up: its waiting packs no longer count', async () => {
+    const a = setup();
+    const pack = (seq: number) =>
+      sealText(undefined, '[]').then((text) =>
+        a.store.files.set(`lists/${LIST}/events/y/${String(seq).padStart(10, '0')}.json`, text),
+      );
+    await pack(1);
+    await a.sync.round([a.place], undefined, device);
+    await pack(3);
+    await a.sync.round([a.place], undefined, device);
+    expect(a.sync.waiting()).toEqual([LIST]);
+    // Switched off: a round with the other places only, this one not set up any more.
+    await a.sync.round([], undefined, device, []);
     expect(a.sync.waiting()).toEqual([]);
   });
 });
@@ -636,5 +653,30 @@ describe("a list's record is stored only when the round changed it", () => {
     expect(tab?.type === 'tab' && tab.title).toBe('From elsewhere');
     expect(writes.count()).toBe(1);
     expect((await recordDb().load(LIST))?.cursors).not.toEqual(before);
+  });
+});
+
+describe('storage locations forgotten on this device (#172)', () => {
+  it('every record forgets how far it read and sent there; the other place and the list stay', async () => {
+    const a = setup();
+    const other = new MemoryStore();
+    const second: ListPlace = { id: placeId('server'), store: other, log: new FileLog(other) };
+    await a.sync.round([a.place, second], undefined, device);
+    const before = (await recordDb().load(LIST))!;
+    expect(Object.keys(before.sent).sort()).toEqual(['folder', 'server']);
+    await a.sync.forgetPlaces([placeId('folder')]);
+    const after = (await recordDb().load(LIST))!;
+    expect(Object.keys(after.sent)).toEqual(['server']);
+    expect(Object.keys(after.cursors)).not.toContain('folder');
+    expect(after.seq).toBe(before.seq);
+    expect([...after.state.keys()].sort()).toEqual([...before.state.keys()].sort());
+    // A round without it goes on with the other place; nothing is sent as deleted.
+    await a.sync.round([second], undefined, device, [placeId('server')]);
+    expect((await a.sent()).some((e) => 'deleted' in e && e.deleted)).toBe(false);
+    // Connected again, it is a place as a new one: it gets what it lacks again.
+    a.store.files.clear();
+    await a.sync.round([a.place, second], undefined, device);
+    expect(Object.keys((await recordDb().load(LIST))!.sent).sort()).toEqual(['folder', 'server']);
+    expect((await a.sent()).length).toBeGreaterThan(0);
   });
 });

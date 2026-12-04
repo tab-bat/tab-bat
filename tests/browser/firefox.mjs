@@ -127,7 +127,7 @@ class FirefoxSession extends Session {
           (u) => location.href === u && document.readyState === 'complete' && 'browser' in window,
           url,
         ),
-      { timeout: 15000, every: 100 },
+      { timeout: 15000, every: 100, soft: true },
     );
     if (!loaded) throw new Error(`${url} did not load`);
     return page;

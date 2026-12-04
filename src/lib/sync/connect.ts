@@ -28,6 +28,7 @@ import {
   fromBase64,
   type KeyCheck,
 } from './format';
+import { placeKeyState, placeKeyText } from './place-key';
 import { copyFolder, type SyncStore } from './store';
 
 export const KEY_CHECK = 'keycheck.json';
@@ -57,6 +58,10 @@ export type Encryption = 'none' | 'key' | 'passphrase';
 export const kindOf = (encryption: Encryption): KeyCheck['kind'] =>
   encryption === 'key' ? 'code' : 'passphrase';
 
+/** The encryption setting for a key made that way: what a storage location in use asks for. */
+export const encryptionOf = (kind: KeyCheck['kind']): 'key' | 'passphrase' =>
+  kind === 'code' ? 'key' : 'passphrase';
+
 /** A salt is 16 bytes; anything far longer is no salt. */
 const MAX_SALT_LENGTH = 1024;
 
@@ -82,6 +87,19 @@ export function parseKeyCheck(text: string | undefined): KeyCheck | undefined {
   return text ? parseAs(text, isKeyCheck) : undefined;
 }
 
+/**
+ * What a place's `keycheck.json` says, as read from its store (`undefined`: no such file):
+ * none, the key check, or there but not readable here. The one rule for every reader: only a
+ * file that is not there counts as none. One that is there and cannot be read (a newer
+ * Tab-Bat, an upload cut off, a sync program's empty placeholder: also an empty file) is
+ * unknown, never none: taken for none, it would be written over, or plain text written next
+ * to what other devices sealed.
+ */
+export function keyCheckThere(text: string | undefined): KeyCheck | 'none' | 'unreadable' {
+  if (text === undefined) return 'none';
+  return parseKeyCheck(text) ?? 'unreadable';
+}
+
 /** What the user typed for a key: a recovery code, or a passphrase (twice for a new one). */
 export interface EnteredKey {
   code: string;
@@ -92,12 +110,16 @@ export interface EnteredKey {
 export type EnteredResult =
   | {
       key: CryptoKey;
-      /** A new recovery code, shown once to be copied. */
+      /** A new key, shown to be copied. */
       newCode?: string;
       /** The salt of a new passphrase, for its key check. */
       salt?: Uint8Array<ArrayBuffer>;
     }
-  | { error: string };
+  | {
+      error: string;
+      /** For a place with a key check: nothing was typed (`missing`), or what was does not fit. */
+      reason?: 'missing' | 'wrong';
+    };
 
 /**
  * The key from what was typed, for a place with or without a key check: a new place
@@ -121,8 +143,11 @@ export async function keyFromEntry(
       const generated = await generateKey();
       return { key: generated.key, newCode: generated.code };
     }
+    if (!entered.code.trim()) return { error: t.options.syncKeyNeeded, reason: 'missing' };
     const key = await keyFromCode(entered.code);
-    if (!key || !(await keyMatches(key, check))) return { error: t.options.syncKeyNeeded };
+    if (!key || !(await keyMatches(key, check))) {
+      return { error: t.options.syncWrongKey, reason: 'wrong' };
+    }
     return { key };
   }
   if (!check) {
@@ -133,13 +158,13 @@ export async function keyFromEntry(
     const salt = crypto.getRandomValues(new Uint8Array(16));
     return { key: await keyFromPassphrase(entered.passphrase, salt), salt };
   }
-  if (!entered.passphrase) return { error: t.options.syncKeyNeeded };
+  if (!entered.passphrase) return { error: t.options.syncKeyNeeded, reason: 'missing' };
   const key = await keyFromPassphrase(
     entered.passphrase,
     fromBase64(check.salt ?? ''),
     check.rounds,
   );
-  if (!(await keyMatches(key, check))) return { error: t.options.syncWrongKey };
+  if (!(await keyMatches(key, check))) return { error: t.options.syncWrongKey, reason: 'wrong' };
   return { key };
 }
 
@@ -184,17 +209,20 @@ export async function onlyOwnFiles(
 /**
  * This device's own files in a place, written with another key, go aside into
  * `_removed/<device>--<time>/`: everything but the key check and the `_` folders (only
- * called where `onlyOwnFiles` holds). What was put aside there more than 30 days ago goes
- * then. Returns where they went, or undefined if there was nothing to move.
+ * called where `onlyOwnFiles` holds); the key check too with `keyCheckToo` (one that cannot
+ * be read here, kept rather than written over). What was put aside there more than 30 days
+ * ago goes then. Returns where they went, or undefined if there was nothing to move.
  */
 export async function moveOwnAside(
   store: SyncStore,
   folder: string,
   machineId: string | null | undefined,
   now: number,
+  keyCheckToo = false,
 ): Promise<string | undefined> {
   const entries = (await store.list(folder)).filter(
-    (entry) => entry.name !== KEY_CHECK && !(entry.folder && entry.name.startsWith('_')),
+    (entry) =>
+      (keyCheckToo || entry.name !== KEY_CHECK) && !(entry.folder && entry.name.startsWith('_')),
   );
   if (entries.length === 0) return undefined;
   const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
@@ -211,6 +239,45 @@ export async function moveOwnAside(
     // ignore: stays aside until the next time a device moves its files there.
     await store.delete(inFolder(folder, `${ASIDE_FOLDER}/${old}`)).catch(() => undefined);
   }
+  return aside;
+}
+
+/**
+ * What connecting with "None" would meet in a place, only read (nothing written): `'plain'`
+ * where `connectTarget` would connect without encryption (no key check, or nothing but this
+ * device's own files, which go aside: the key here would go too), else the key check that
+ * binds the place (its key is asked for) or `'unreadable'`. Lets the page look at the place
+ * before it asks whether to remove the key here.
+ */
+export async function plainConnectMeets(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+): Promise<KeyCheck | 'plain' | 'unreadable'> {
+  const there = keyCheckThere(await store.get(inFolder(folder, KEY_CHECK)));
+  if (there === 'none' || (await onlyOwnFiles(store, folder, machineId))) return 'plain';
+  return there;
+}
+
+/**
+ * "Use this storage location unencrypted again …": the place's key check, and nothing else,
+ * goes aside into `_removed/<device>--<time>/`, for all devices. For a place whose key check
+ * no device here has the key for (left by Tab-Bat 1.0.0, which removed the key when a device
+ * switched to "None" and kept the check). Only after the user's explicit question, never by
+ * itself: a key check binds a device without encryption, so that no plain text goes next to
+ * what others sealed. Returns where it went, or undefined if there was none.
+ */
+export async function setKeyCheckAside(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+  now: number,
+): Promise<string | undefined> {
+  const path = inFolder(folder, KEY_CHECK);
+  if ((await store.get(path)) === undefined) return undefined;
+  const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
+  await store.makeFolders(aside);
+  await moveEntry(store, path, `${aside}/${KEY_CHECK}`, false);
   return aside;
 }
 
@@ -241,6 +308,30 @@ async function moveEntry(
   for (const entry of await store.list(from)) await store.delete(`${from}/${entry.name}`);
 }
 
+/**
+ * The key of a storage location in use by other devices (`placeKeyState` 'in-use' or
+ * 'other-key'), from what was typed for it and checked against its key check; nothing is
+ * read or written there. Another kind of key than chosen, or nothing typed, says what the
+ * storage location is and where its key is found (`join`: whether a device that has it can
+ * confirm this one instead); a wrong generated key says where the right one is.
+ */
+export async function placeKeyFromEntry(
+  check: KeyCheck,
+  state: 'in-use' | 'other-key',
+  encryption: 'key' | 'passphrase',
+  entered: EnteredKey,
+  join: boolean,
+): Promise<{ key: CryptoKey } | { error: string }> {
+  if (check.kind !== kindOf(encryption)) return { error: placeKeyText(state, check.kind, join) };
+  const entry = await keyFromEntry(check, encryption, entered);
+  if (!('error' in entry)) return { key: entry.key };
+  if (entry.reason === 'missing') return { error: placeKeyText(state, check.kind, join) };
+  if (entry.reason === 'wrong' && check.kind === 'code') {
+    return { error: `${entry.error} ${t.options.keyWhere}` };
+  }
+  return { error: entry.error };
+}
+
 export interface ConnectOptions {
   /** The folder in the place (`Tab-Bat` unless set otherwise). */
   folder: string;
@@ -255,8 +346,11 @@ export interface ConnectOptions {
 }
 
 export type ConnectResult =
-  /** Without encryption: no key is used. */
-  | { status: 'plain' }
+  /**
+   * Without encryption: no key is used. Only for a place without a key check, or one with
+   * nothing but this device's own files (`movedAside`: where they went, the check with them).
+   */
+  | { status: 'plain'; movedAside?: string }
   | {
       status: 'ready';
       key: CryptoKey;
@@ -265,22 +359,33 @@ export type ConnectResult =
       /** Whether the key differs from the one on this computer (the other places follow). */
       changed: boolean;
       newCode?: string;
+      /** The place was empty and this device made its key (a new one, or a new passphrase). */
+      made?: true;
       /** Where this computer's old files went, if they were moved aside. */
       movedAside?: string;
     }
   | {
       status: 'needs-key';
-      /** Why the typed key did not do (shown to the user). */
+      /** What is missing, with where the key is found (shown to the user). */
       error?: string;
       /** The place's key check: another computer can confirm this one instead. */
       placeCheck?: string;
-    };
+      /** How the place's key is made: the page asks for that kind. */
+      placeKind?: KeyCheck['kind'];
+    }
+  /**
+   * The place has a key check this version cannot read (a newer Tab-Bat, an upload cut off,
+   * changed by a sync program) and other devices' files: not known which key it needs, so
+   * nothing is written there. `error` says so, with the next step.
+   */
+  | { status: 'unreadable'; error: string };
 
 /**
  * Sets up a place with the one key of this computer (0.28.1): a new place gets it (and its
  * key check); a place with a key check needs the key that fits it. A place that holds only
  * this computer's own files takes this computer's key; those files move aside. Writes only
- * into the place; saving the key here is up to the caller.
+ * into the place, and into one in use by other devices only with its own key, once it is
+ * here (`placeKeyState`); saving the key here is up to the caller.
  */
 export async function connectTarget(
   store: SyncStore,
@@ -288,60 +393,110 @@ export async function connectTarget(
 ): Promise<ConnectResult> {
   const { folder, encryption, stored, storedCheck: storedCheckText } = options;
   await store.makeFolders(folder);
-  if (encryption === 'none') return { status: 'plain' };
   const path = inFolder(folder, KEY_CHECK);
-  const text = await store.get(path);
-  const check = parseKeyCheck(text);
+  let text = await store.get(path);
+  const there = keyCheckThere(text);
+  const check = typeof there === 'object' ? there : undefined;
+  if (there === 'unreadable') {
+    // There but not readable here: unknown, never taken for none (it would be written over).
+    // Only a place with nothing but this device's own files may get a new one; that check
+    // goes aside with them, as they do for another key.
+    if (!(await onlyOwnFiles(store, folder, options.machineId))) {
+      return { status: 'unreadable', error: t.options.placeCheckUnreadable };
+    }
+    await moveOwnAside(store, folder, options.machineId, options.now ?? Date.now(), true);
+    text = undefined;
+  }
+  if (encryption === 'none') {
+    if (text === undefined) return { status: 'plain' };
+    // Encrypted there: no plain text goes next to what other devices sealed. Its key is asked
+    // for, of the kind it uses. A place with only this device's own files (an old key here)
+    // takes no encryption; they and the key check go aside first.
+    if (check && !(await onlyOwnFiles(store, folder, options.machineId))) {
+      return {
+        status: 'needs-key',
+        error: `${t.options.placeEncryptedNone} ${placeKeyText('in-use', check.kind, true)}`,
+        placeCheck: text,
+        placeKind: check.kind,
+      };
+    }
+    const movedAside = await moveOwnAside(
+      store,
+      folder,
+      options.machineId,
+      options.now ?? Date.now(),
+      true,
+    );
+    return { status: 'plain', ...(movedAside ? { movedAside } : {}) };
+  }
   const storedCheck = parseKeyCheck(storedCheckText);
-  const storedFits =
+  const own =
     stored !== undefined &&
+    storedCheckText !== undefined &&
     storedCheck !== undefined &&
     storedCheck.kind === kindOf(encryption) &&
-    (await keyMatches(stored, storedCheck));
-  if (storedFits && (!check || (await keyMatches(stored, check)))) {
-    if (!check) await store.put(path, storedCheckText!);
+    (await keyMatches(stored, storedCheck))
+      ? { key: stored, checkText: storedCheckText }
+      : undefined;
+  const fits = own !== undefined && check !== undefined && (await keyMatches(own.key, check));
+  const state = placeKeyState({
+    check: check !== undefined,
+    keyHere: own !== undefined,
+    fits,
+    onlyOwn:
+      own !== undefined &&
+      check !== undefined &&
+      !fits &&
+      (await onlyOwnFiles(store, folder, options.machineId)),
+  });
+  if (own && state === 'fits') {
+    if (!check) await store.put(path, own.checkText);
     return {
       status: 'ready',
-      key: stored,
-      checkText: check ? text : storedCheckText,
+      key: own.key,
+      checkText: check ? text : own.checkText,
       changed: false,
     };
   }
-  if (storedFits && check && (await onlyOwnFiles(store, folder, options.machineId))) {
+  if (own && state === 'own') {
     const movedAside = await moveOwnAside(
       store,
       folder,
       options.machineId,
       options.now ?? Date.now(),
     );
-    await store.put(path, storedCheckText!);
+    await store.put(path, own.checkText);
     return {
       status: 'ready',
-      key: stored,
-      checkText: storedCheckText,
+      key: own.key,
+      checkText: own.checkText,
       changed: false,
       ...(movedAside ? { movedAside } : {}),
     };
   }
-  const entry = await keyFromEntry(check, encryption, options.entered);
-  if ('error' in entry) {
-    return {
+  if (check && (state === 'in-use' || state === 'other-key')) {
+    const asked = {
       status: 'needs-key',
-      error: entry.error,
-      ...(check && text ? { placeCheck: text } : {}),
-    };
+      placeKind: check.kind,
+      ...(text ? { placeCheck: text } : {}),
+    } as const;
+    const entry = await placeKeyFromEntry(check, state, encryption, options.entered, true);
+    if ('error' in entry) return { ...asked, error: entry.error };
+    // The place's own key, checked against its key check: nothing is written there.
+    return { status: 'ready', key: entry.key, checkText: text, changed: entry.key !== stored };
   }
-  let checkText = text;
-  if (!check) {
-    checkText = JSON.stringify(await makeKeyCheck(entry.key, kindOf(encryption), entry.salt));
-    await store.put(path, checkText);
-  }
+  // Empty: this device makes the key (or takes the one typed), and the place its key check.
+  const entry = await keyFromEntry(undefined, encryption, options.entered);
+  if ('error' in entry) return { status: 'needs-key', error: entry.error };
+  const checkText = JSON.stringify(await makeKeyCheck(entry.key, kindOf(encryption), entry.salt));
+  await store.put(path, checkText);
   return {
     status: 'ready',
     key: entry.key,
     checkText,
     changed: entry.key !== stored,
     ...(entry.newCode ? { newCode: entry.newCode } : {}),
+    ...(entry.newCode || entry.salt ? { made: true as const } : {}),
   };
 }
 
@@ -398,15 +553,16 @@ export async function rekeyTargets<T extends string>(
       if (!store) continue;
       const at = place.folder ?? folder;
       const path = inFolder(at, KEY_CHECK);
-      const text = await store.get(path);
-      const check = parseKeyCheck(text);
-      if (check && (await keyMatches(key, check))) continue;
+      const there = keyCheckThere(await store.get(path));
+      if (typeof there === 'object' && (await keyMatches(key, there))) continue;
       const own = await onlyOwnFiles(store, at, machineId);
-      if (text && !own) {
+      if (there !== 'none' && !own) {
         otherKey.push(place.target);
         continue;
       }
-      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now());
+      // One that cannot be read here is never taken for none: only a place with nothing but
+      // this device's files gets the new one, and that check goes aside with them.
+      if (own) await moveOwnAside(store, at, machineId, now ?? Date.now(), there === 'unreadable');
       await store.put(path, checkText);
     } catch {
       // ignore: not reachable right now; it shows its error in the next round.

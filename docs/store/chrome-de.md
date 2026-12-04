@@ -27,13 +27,14 @@ Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem e
 
 WAS ES KANN
 
-• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trennlinien und Abschnitte, und die Tab-Gruppen des Browsers.
+• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trennlinien und Abschnitte, und die Tabgruppen des Browsers.
 • Schließen und behalten: Geschlossene Fenster werden aufgehoben, benannte und favorisierte dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
 • Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt.
 • Private Fenster stehen im Baum, solange sie offen sind, und werden nie gespeichert, außer du übernimmst eines in eine Liste. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube es im Inkognito-Modus.)
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, auch im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät).
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
+• Link hinzufügen zu: Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe, im Hintergrund geöffnet, wo das Fenster offen ist, sonst für später gespeichert.
 • Der Baum in der Seitenleiste des Browsers, und Andocken: das Tab-Bat-Fenster am Bildschirmrand, die Browserfenster daneben.
 • Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab, auch zwischen Chrome und Firefox. Das kann ein Ordner sein, den das Programm deiner Cloud abgleicht (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst. Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
 • Sicherheitsnetz: automatische Backups, Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung, und auf Wunsch ein Backup in den Download-Ordner.
@@ -47,7 +48,7 @@ Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbu
 
 BERECHTIGUNGEN
 
-Tab-Bat braucht Zugriff auf deine Tabs und Tab-Gruppen, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für den regelmäßigen Abgleich. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner.
+Tab-Bat braucht Zugriff auf deine Tabs und Tabgruppen, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für den regelmäßigen Abgleich. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner.
 
 OPEN SOURCE
 

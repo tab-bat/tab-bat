@@ -4,9 +4,12 @@ import type { DiagnosticsFile } from './diagnostics';
 import type { DeviceId } from './guards';
 import type { LeaveCopyMade } from './lists/leave';
 import type { PrivateWindow } from './private-windows';
-import type { ListStatus } from './settings';
+import type { BigTreeSize } from './dev-menu';
+import type { ListStatus, SyncTarget } from './settings';
 import type { WaitingPick } from './settings-waiting';
 import type { BackupInfo } from './storage/db';
+import type { ForgetPlace } from './sync/forget';
+import type { LocationKind } from './sync/location-backups';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
@@ -23,8 +26,17 @@ export type ToViewMessage =
   /** A message for the user; a `transient` one only confirms something and may close itself. */
   | { type: 'notice'; message: string; transient?: boolean }
   | { type: 'backups'; backups: BackupInfo[] }
-  /** What `undo` would take back next and `redo` would do again; no label if nothing. */
-  | { type: 'undo-state'; label?: string; redoLabel?: string }
+  /**
+   * What `undo` would take back next and `redo` would do again; no label if nothing. With the
+   * private lists each would take entries out of (`privateListsUndoLeaves`): the view asks.
+   */
+  | {
+      type: 'undo-state';
+      label?: string;
+      redoLabel?: string;
+      undoLeaves?: ListId[];
+      redoLeaves?: ListId[];
+    }
   /** The active tab of the browser window used last (not the tree window), if known. */
   /** The other computers' trees, read-only. */
   | { type: 'remotes'; remotes: RemoteTree[] }
@@ -55,7 +67,23 @@ export type ToViewMessage =
   | { type: 'confirm-open'; count: number; request: ConfirmableMessage }
   /** A private window closed, and the settings say to offer keeping it. Tree window only. */
   /** `sourceId`: the saved window it was opened from, to update that instead. */
-  | { type: 'private-closed'; window: PrivateWindow; sourceId?: NodeId; sourceTitle?: string };
+  | { type: 'private-closed'; window: PrivateWindow; sourceId?: NodeId; sourceTitle?: string }
+  /**
+   * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
+   * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
+   * `added`: it went in, the window closes.
+   */
+  | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean };
+
+/** A link from the browser's menu as Tab-Bat's small window shows it. */
+export interface LinkWaiting {
+  url: string;
+  title: string;
+  /** From a page kept private: a private window, or the private list of this name. */
+  fromPrivate?: { list?: string };
+  /** The target to confirm before the link leaves the private page's list. */
+  ask?: { targetId: NodeId; label: string };
+}
 
 /** Messages from a tree view to the background script. */
 export type FromViewMessage =
@@ -65,6 +93,11 @@ export type FromViewMessage =
   | { type: 'activate'; nodeId: NodeId }
   /** Closes an open tab or window in the browser but keeps it in the tree. */
   | { type: 'save-close'; nodeId: NodeId }
+  /**
+   * Keeps the open tabs among the nodes open and closes the other open tabs of their
+   * windows, which stay in the tree (see `othersClosedKept`). One step to undo.
+   */
+  | { type: 'save-close-others'; nodeIds: NodeId[] }
   /** Closes all open windows in the browser but keeps them in the tree. */
   | { type: 'save-close-all' }
   /** All windows closed, saved, then Tab-Bat's own: the browser quits. */
@@ -200,16 +233,29 @@ export type FromViewMessage =
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
     }
+  /** What waits in Tab-Bat's small window under a token: answered with `link`. */
+  | { type: 'link-ask'; token: string }
+  /**
+   * Adds the link waiting under a token to a target. From a page kept private into a normal
+   * list only with `leave`, the user's yes; without it the background asks (`link` with `ask`).
+   */
+  | { type: 'link-add'; token: string; targetId: NodeId; leave?: boolean }
+  /** The small window closed without adding: the link waits no longer. */
+  | { type: 'link-cancel'; token: string }
   /** Saves an automatic backup right now. */
   | { type: 'backup-now' }
   /** Asks for the list of automatic backups. */
   | { type: 'list-backups' }
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
-  /** Takes back the latest step. */
-  | { type: 'undo' }
-  /** Does the latest step taken back again. */
-  | { type: 'redo' }
+  /**
+   * Takes back the latest step. `leave`: the private lists the user agreed to take entries
+   * out of, as the question named them (`undoLeaves`, see `privateListsUndoLeaves`); a step
+   * that would leave any other is not taken back.
+   */
+  | { type: 'undo'; leave?: ListId[] }
+  /** Does the latest step taken back again; `leave` as for `undo` (`redoLeaves`). */
+  | { type: 'redo'; leave?: ListId[] }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
@@ -309,6 +355,19 @@ export type SettingsSyncMessage =
    * storage key on this device, or with the key typed in (`code`).
    */
   | { type: 'import-envelope'; text: string; code?: string }
+  /** The daily backups in the storage locations, per storage location and device. */
+  | { type: 'location-backups' }
+  /**
+   * One of them opened, as a picked file is (`import-envelope`): with the storage key on this
+   * device, or with the key typed in (`code`).
+   */
+  | {
+      type: 'location-backup-open';
+      place: LocationKind;
+      device: DeviceId;
+      file: string;
+      code?: string;
+    }
   /** The devices using the places, and taking an old one out. */
   | { type: 'devices' }
   | { type: 'devices-remove'; id: DeviceId }
@@ -317,7 +376,30 @@ export type SettingsSyncMessage =
    * keeping this device's values. Each pick names the time of the value the user saw.
    */
   | { type: 'settings-take'; picks: WaitingPick[] }
-  | { type: 'settings-keep'; picks: WaitingPick[] };
+  | { type: 'settings-keep'; picks: WaitingPick[] }
+  /**
+   * Storage locations forgotten on this device (#172), with the key too when `key` and none is
+   * left. Nothing in the storage locations themselves changes.
+   */
+  | { type: 'forget-places'; places: ForgetPlace[]; key?: boolean };
+
+/**
+ * What the hidden developer menu on the settings page asks the background (decision 0021),
+ * checked by `isDevMenuMessage` (`src/lib/dev-menu.ts`). Answered like a `SettingsSyncMessage`.
+ * "Sync now" is the settings' own `sync-now`.
+ */
+export type DevMenuMessage =
+  /** Counts per list, the sizes of the database's parts, the length of the diagnostic log. */
+  | { type: 'dev-inside' }
+  /** The diagnostic log as the help saves it (identifiers only, private ones replaced). */
+  | { type: 'dev-diagnostics' }
+  /** The automatic backup now, or the backup before an update (named, pinned) for this version. */
+  | { type: 'dev-backup'; kind: 'automatic' | 'update' }
+  /** One storage location fails in the next round as an unreachable one does; nothing is written. */
+  | { type: 'dev-fail-round'; place: SyncTarget | 'server' }
+  /** A new test list filled with many saved windows and tabs, and taking it away again. */
+  | { type: 'dev-big-tree'; size: BigTreeSize }
+  | { type: 'dev-big-tree-remove' };
 
 /** The answer to a `SettingsSyncMessage`. */
 export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: string };

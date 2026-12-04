@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { editValue, labsSetting, resetPortable } from '@/lib/settings';
+  import { editValue, labsSetting } from '@/lib/settings';
+  import { resetKeysOf } from '@/lib/section-reset';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { t } from '@/lib/i18n';
   import { LAB_IDS } from '@/lib/labs';
-  import { PORTABLE_GROUP_IDS, portableKeys, type PortableGroup } from '@/lib/portable-settings';
+  import { PORTABLE_GROUP_IDS, type PortableGroup } from '@/lib/portable-settings';
   import { groupTitle } from './group-titles';
+  import { resetSettings } from './reset';
   import Section from './Section.svelte';
 
   /**
@@ -35,7 +37,8 @@
       danger: true,
     });
     if (!yes) return;
-    await resetPortable(portableKeys(chosen.filter((part) => part !== 'labs')));
+    // As each section's own reset: its device-only settings too, and access given back.
+    await resetSettings(resetKeysOf(chosen.filter((part) => part !== 'labs')));
     // Every experiment back to its default: no choice stored.
     if (chosen.includes('labs')) await editValue(labsSetting, () => ({}));
     message = t.options.resetDone;
@@ -71,9 +74,8 @@
       {t.options.resetChosen}
     </button>
   </div>
-  {#if message}
-    <p class="hint" role="status">{message}</p>
-  {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="hint" role="status">{message ?? ''}</p>
 </Section>
 
 <style>

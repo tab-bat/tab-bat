@@ -27,6 +27,14 @@ export default defineMessages({
     leavePrivateWindowsText: (copy: boolean) =>
       `${copy ? 'The copies leave' : 'These entries leave'} the private windows, which keep nothing: from then on they are stored and synced with the list they go to.`,
     leaveButton: (copy: boolean): string => (copy ? 'Copy' : 'Move'),
+    leaveVerbTitle: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste'
+        ? 'Paste out of a private list?'
+        : verb === 'undo'
+          ? 'Undo and leave a private list?'
+          : 'Redo and leave a private list?',
+    leaveVerbButton: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste' ? 'Paste' : verb === 'undo' ? 'Undo' : 'Redo',
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
@@ -131,6 +139,25 @@ export default defineMessages({
     restoreBackup: 'Add',
     downloadBackup: 'Download',
     downloadBackupTitle: 'Save this backup as a file',
+    locationBackupsMenu: 'Backup from a storage location …',
+    locationBackups: 'Backups in the storage locations',
+    locationBackupsExplain: (kept: number) =>
+      `Each storage location keeps a backup of every device that uses it, one a day, the last ${kept}. Adding puts the windows of a backup back as saved windows, each into the list it was in; nothing is overwritten. Private lists only go back into themselves.`,
+    locationNoBackups: 'No backups there yet.',
+    locationUnreadable: (reason: string) => `Not everything could be read. ${reason}`,
+    locationDevice: (name: string | undefined, self: boolean, id: string) =>
+      self
+        ? name
+          ? `${name} (this device)`
+          : 'This device'
+        : (name ?? `Device ${id.slice(0, 8)}`),
+    locationBackupAdd: (device: string, date: string) => `Add the backup of ${device} from ${date}`,
+    locationBackupsFound: (count: number) =>
+      count === 0
+        ? 'No backups found.'
+        : count === 1
+          ? '1 backup found.'
+          : `${count} backups found.`,
 
     archive: 'Archive',
     archiveKeepsAll: 'keeps all closed windows',
@@ -185,6 +212,9 @@ export default defineMessages({
     importStorageKeyWrong:
       'That key does not open this backup. Check that it is the key of the storage location the file comes from, and enter it again.',
     importStorageKeyLabel: 'Key of the storage location',
+    importStorageKeyPassphrase:
+      'If the storage location uses a passphrase, enter the passphrase instead.',
+    importStorageKeyOrPassphrase: 'Key or passphrase of the storage location',
     importStillLocked: (count: number) =>
       count === 1
         ? '1 private list could not be opened with what was entered.'
@@ -219,6 +249,14 @@ export default defineMessages({
     leavePrivateWindowsText: (copy: boolean) =>
       `${copy ? 'Die Kopien verlassen' : 'Diese Einträge verlassen'} die privaten Fenster, die nichts behalten: Ab dann werden sie mit der Liste gespeichert und abgeglichen, in die sie kommen.`,
     leaveButton: (copy: boolean): string => (copy ? 'Kopieren' : 'Verschieben'),
+    leaveVerbTitle: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste'
+        ? 'Aus einer privaten Liste einfügen?'
+        : verb === 'undo'
+          ? 'Rückgängig machen und eine private Liste verlassen?'
+          : 'Wiederholen und eine private Liste verlassen?',
+    leaveVerbButton: (verb: 'paste' | 'undo' | 'redo'): string =>
+      verb === 'paste' ? 'Einfügen' : verb === 'undo' ? 'Rückgängig machen' : 'Wiederholen',
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',
@@ -323,6 +361,26 @@ export default defineMessages({
     restoreBackup: 'Hinzufügen',
     downloadBackup: 'Herunterladen',
     downloadBackupTitle: 'Dieses Backup als Datei speichern',
+    locationBackupsMenu: 'Backup aus einem Speicherort …',
+    locationBackups: 'Backups in den Speicherorten',
+    locationBackupsExplain: (kept: number) =>
+      `Jeder Speicherort hält von jedem Gerät, das ihn nutzt, ein Backup am Tag, die letzten ${kept}. Hinzufügen holt die Fenster eines Backups als gespeicherte Fenster zurück, jedes in die Liste, in der es war; es wird nichts überschrieben. Private Listen gehen nur in sich selbst zurück.`,
+    locationNoBackups: 'Dort gibt es noch keine Backups.',
+    locationUnreadable: (reason: string) => `Nicht alles ließ sich lesen. ${reason}`,
+    locationDevice: (name: string | undefined, self: boolean, id: string) =>
+      self
+        ? name
+          ? `${name} (dieses Gerät)`
+          : 'Dieses Gerät'
+        : (name ?? `Gerät ${id.slice(0, 8)}`),
+    locationBackupAdd: (device: string, date: string) =>
+      `Hinzufügen: das Backup von ${device} vom ${date}`,
+    locationBackupsFound: (count: number) =>
+      count === 0
+        ? 'Keine Backups gefunden.'
+        : count === 1
+          ? '1 Backup gefunden.'
+          : `${count} Backups gefunden.`,
 
     archive: 'Archiv',
     archiveKeepsAll: 'behält alle geschlossenen Fenster',
@@ -381,6 +439,9 @@ export default defineMessages({
     importStorageKeyWrong:
       'Dieser Schlüssel öffnet das Backup nicht. Prüfe, ob es der Schlüssel des Speicherorts ist, aus dem die Datei stammt, und gib ihn noch einmal ein.',
     importStorageKeyLabel: 'Schlüssel des Speicherorts',
+    importStorageKeyPassphrase:
+      'Nutzt der Speicherort eine Passphrase, gib stattdessen die Passphrase ein.',
+    importStorageKeyOrPassphrase: 'Schlüssel oder Passphrase des Speicherorts',
     importStillLocked: (count: number) =>
       count === 1
         ? '1 private Liste ließ sich mit dem Eingegebenen nicht öffnen.'

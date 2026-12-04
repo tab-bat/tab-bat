@@ -95,6 +95,8 @@ jobs:
         # release.yml.
         os: ${{ needs.scope.outputs.scope == 'docs' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    # A hang must not run for GitHub's six hours; the checks take far less.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # The whole history: the coverage check compares with where the change started.
@@ -166,6 +168,9 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.scope != 'checked' && needs.scope.outputs.scope != 'docs' }}
     runs-on: ubuntu-latest
+    # They have hung before (a view that never closed): the run takes about ten minutes, and
+    # `node --test` stops no test without its own limit.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

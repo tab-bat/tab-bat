@@ -156,6 +156,11 @@ export class Store {
       .run(path, data, Date.now());
   }
 
+  /** Removes one file, and nothing below a folder of the same name. */
+  deleteFile(path: string): void {
+    this.db.prepare('DELETE FROM blobs WHERE path = ?').run(path);
+  }
+
   /** Removes a file, or a folder with everything in it. */
   delete(path: string): void {
     this.db

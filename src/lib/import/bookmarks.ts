@@ -18,7 +18,14 @@ import type { ListInfo } from '../tree/lists';
 import { windowLabel } from '../tree/labels';
 import { bookmarkableUrl } from '../tree/openable';
 import { keptPrivateIds } from '../tree/private-list';
-import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
+import {
+  isArchivedWindow,
+  MAIN_LIST,
+  ROOT_ID,
+  type NodeId,
+  type TreeNode,
+  type WindowNode,
+} from '../tree/types';
 
 // --- Out -----------------------------------------------------------------------------------
 
@@ -107,9 +114,7 @@ export function toBookmarksHtml(backup: BackupData, labels: BookmarksLabels): st
         folder(depth, node.text, (d) => members.forEach((id) => windowFolder(id, d)));
       } else members.forEach((id) => windowFolder(id, depth));
     }
-    const archived = ids.filter(
-      (id) => (nodes.get(id) as WindowNode | undefined)?.archivedAt !== undefined,
-    );
+    const archived = ids.filter((id) => isArchivedWindow(nodes.get(id)));
     if (archived.length > 0) {
       folder(
         depth,

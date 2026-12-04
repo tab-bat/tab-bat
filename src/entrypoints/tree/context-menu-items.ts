@@ -6,10 +6,12 @@
 import { isMac } from '@/lib/platform';
 import { openOptions } from '@/lib/options-link';
 import { tabsOf, windowLabel } from '@/lib/tree/labels';
-import { listOf } from '@/lib/tree/lists';
+import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
+import { neverStored } from '@/lib/tree/private-list';
 import { closesKept } from '@/lib/tree/tree-actions';
 import {
   canBeFavorite,
+  isArchivedWindow,
   isOpen,
   PRIVATE_LIST,
   ROOT_ID,
@@ -48,7 +50,8 @@ export type MenuGroups = MenuItem[][];
 type Groups = MenuGroups;
 
 /** A list of choices the menu shows instead of its entries (merge into, colours …). */
-export type Choosing = 'merge' | 'color' | 'insert' | 'move' | 'tabByTab' | undefined;
+export type Choosing =
+  'merge' | 'color' | 'insert' | 'move' | 'copyTo' | 'moveAll' | 'copyAll' | 'tabByTab' | undefined;
 
 /** What the menu needs from the tree view. */
 export type MenuClient = Omit<
@@ -61,6 +64,8 @@ export type MenuClient = Omit<
     | 'open'
     | 'openMany'
     | 'saveAndClose'
+    | 'closesOthers'
+    | 'closeOthers'
     | 'delete'
     | 'isOpen'
     | 'selectedFor'
@@ -80,6 +85,7 @@ export type MenuClient = Omit<
     | 'toggleLocked'
     | 'copyTree'
     | 'copyAsCode'
+    | 'copyAddress'
     | 'copyAddresses'
     | 'startRename'
     | 'insertBelow'
@@ -89,6 +95,9 @@ export type MenuClient = Omit<
     | 'openLastOpen'
     | 'flatten'
     | 'toggleList'
+    | 'activeLists'
+    | 'listLabel'
+    | 'moveToList'
   >,
   'nodes'
 > & { nodes: ReadonlyMap<NodeId, TreeNode> };
@@ -115,6 +124,8 @@ function keysText() {
     copy: isMac ? '⌘C' : `${keys.ctrl}+C`,
     del: isMac ? '⌫' : keys.delete,
     delWithChildren: isMac ? '⇧⌫' : `${keys.shift}+${keys.delete}`,
+    // Not on a Mac, whose ⌫ deletes (see lib/shortcuts.ts).
+    closeOthers: isMac ? undefined : `${keys.shift}+${keys.backspace}`,
     note: 'N',
     separator: isMac ? '⇧N' : `${keys.shift}+N`,
     collapse: '←',
@@ -136,7 +147,7 @@ export function menuFor(
   target: { nodeId: NodeId; listId?: ListId },
   options: MenuOptions,
 ): MenuGroups {
-  if (target.listId !== undefined) return listGroups(client, target.listId);
+  if (target.listId !== undefined) return listGroups(client, target.listId, options);
   return nodeGroups(client, target.nodeId, options, keysText());
 }
 
@@ -170,6 +181,32 @@ function moveItems(client: MenuClient, ids: NodeId[], k: Keys): Item[] {
     { label: text.moveToStart, key: k.toStart, run: () => client.moveToEdge(ids, 'start') },
     { label: text.moveToEnd, key: k.toEnd, run: () => client.moveToEdge(ids, 'end') },
   ];
+}
+
+/**
+ * The lists a window, or selected entries with a window among them, can go to. A section
+ * heading or a note alone would go without its windows: for those, none.
+ */
+function windowTargets(client: MenuClient, ids: NodeId[]) {
+  if (!ids.some((id) => client.nodes.get(id)?.type === 'window')) return [];
+  return listTargets(client.nodes, ids, client.activeLists);
+}
+
+/**
+ * Into another list, at its end: the same way as dropping the entries on that list's head
+ * (`moveToList`, which asks first where it has to). Only for entries on the top level.
+ */
+function toListItems(client: MenuClient, ids: NodeId[], copy: boolean): Item[] {
+  return windowTargets(client, ids).map((list) => ({
+    label: copy ? client.listLabel(list) : t.contextMenu.moveToList(client.listLabel(list)),
+    run: () => client.moveToList(ids, list.id, copy),
+  }));
+}
+
+/** The way into the lists to copy into, if there is one. */
+function copyToListEntry(client: MenuClient, ids: NodeId[], o: MenuOptions): Item[] {
+  if (windowTargets(client, ids).length === 0) return [];
+  return [{ label: t.contextMenu.copyToList, stay: true, run: () => o.choose('copyTo') }];
 }
 
 /** The other windows in the main list (not the archive), as merge targets. */
@@ -273,12 +310,20 @@ function selectionGroups(
       { label: text.copyAddresses, run: () => void client.copyAddresses(outerIds) },
     );
   }
+  copy.push(...copyToListEntry(client, outerIds, o));
   // Del closes what is open and deletes the rest; the menu keeps the two apart.
   const anyOpen = each.some((n) => client.isOpen(n));
   // Private windows are never kept: there is only closing.
-  const allPrivate = each.every((n) => listOf(client.nodes, n.id) === PRIVATE_LIST);
+  const allPrivate = each.every((n) => neverStored(listOf(client.nodes, n.id)));
   if (each.some((n) => closesKept(client.nodes, n.id))) {
     close.push({ label: text.closeManyKeepSaved, run: () => client.saveAndClose(ids) });
+  }
+  if (client.closesOthers(ids)) {
+    close.push({
+      label: text.closeOthersKept,
+      key: k.closeOthers,
+      run: () => client.closeOthers(ids),
+    });
   }
   close.push({
     label: allPrivate ? text.close : text.delete,
@@ -308,9 +353,11 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   };
   const selection = menuSelection(client, node.id);
   const outer = selection.length > 0 ? client.targetsFor(node.id) : [];
+  const acted = selection.length > 0 ? outer : [node.id];
   if (o.choosing === 'move') {
-    return [moveItems(client, selection.length > 0 ? outer : [node.id], k), [back]];
+    return [moveItems(client, acted, k), toListItems(client, acted, false), [back]];
   }
+  if (o.choosing === 'copyTo') return [toListItems(client, acted, true), [back]];
   if (selection.length > 0 && o.choosing !== 'merge') {
     return selectionGroups(client, selection, outer, o, k);
   }
@@ -367,7 +414,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     ];
   }
   const isSection = node.type === 'separator' && node.parentId === ROOT_ID;
-  const archived = node.type === 'window' && node.archivedAt !== undefined;
+  const archived = isArchivedWindow(node);
   if (o.choosing === 'insert') {
     const insert: Item[] = [
       { label: text.insertNote, key: k.note, run: () => client.insertBelow('note', nodeId) },
@@ -421,7 +468,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     } else if (open) {
       show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
     }
-    properties.push(rename(text.rename), color);
+    properties.push(rename(text.rename), color, favoriteItem(node.favoriteAt !== undefined));
   } else if (node.type === 'separator') {
     if (isSection) {
       const windows = client
@@ -568,7 +615,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     );
     copy.push({
       label: text.copyAddress,
-      run: () => void navigator.clipboard.writeText(node.url),
+      run: () => void client.copyAddress(nodeId),
     });
   }
   if (
@@ -587,6 +634,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   copy.push(
     { label: text.copy, key: k.copy, run: () => void client.copyTree([nodeId]) },
     { label: text.copyAsCode, run: () => void client.copyAsCode([nodeId]) },
+    ...copyToListEntry(client, [nodeId], o),
   );
   // Private windows are never kept: closing one deletes it.
   const keeps = closesKept(client.nodes, nodeId);
@@ -595,6 +643,13 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       label: text.closeKeepSaved,
       key: k.del,
       run: () => send({ type: 'save-close', nodeId }),
+    });
+  }
+  if (client.closesOthers([nodeId])) {
+    close.push({
+      label: text.closeOthersKept,
+      key: k.closeOthers,
+      run: () => client.closeOthers([nodeId]),
     });
   }
   close.push({
@@ -640,9 +695,33 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
 }
 
 /** The menu of a list's head. */
-export function listGroups(client: MenuClient, listId: ListId): Groups {
+export function listGroups(client: MenuClient, listId: ListId, o: MenuOptions): Groups {
   const text = t.contextMenu;
   const collapsed = client.collapsedLists.includes(listId);
+  // All its windows into another list, as if all were dropped on that list's head. Only
+  // for an active list: a read-only one stays as it is, and the private windows have
+  // "Keep all" (moving them would close and open them again).
+  const all = client.activeLists.some((list) => list.id === listId)
+    ? wholeList(client.nodes, listId)
+    : [];
+  const targetLists = windowTargets(client, all);
+  const canMove = targetLists.length > 0;
+  const back: Item = { label: text.back, stay: true, run: () => o.choose(undefined) };
+  if (canMove && (o.choosing === 'moveAll' || o.choosing === 'copyAll')) {
+    // Only the names: the heading says what happens.
+    const copy = o.choosing === 'copyAll';
+    const targets = targetLists.map((list) => ({
+      label: client.listLabel(list),
+      run: () => client.moveToList(all, list.id, copy),
+    }));
+    return [targets, [back]];
+  }
+  const moveAll: Item[] = canMove
+    ? [{ label: text.moveAllWindows, stay: true, run: () => o.choose('moveAll') }]
+    : [];
+  const copyAll: Item[] = canMove
+    ? [{ label: text.copyAllWindows, stay: true, run: () => o.choose('copyAll') }]
+    : [];
   // The private windows: take them all into a list, or close them all.
   const privateItems =
     listId === PRIVATE_LIST
@@ -679,8 +758,10 @@ export function listGroups(client: MenuClient, listId: ListId): Groups {
         label: collapsed ? text.expand : text.collapse,
         run: () => client.toggleList(listId),
       },
+      ...moveAll,
       { label: text.listSettings, run: () => void openOptions('lists') },
     ],
+    copyAll,
     ...closeAll,
   ];
 }

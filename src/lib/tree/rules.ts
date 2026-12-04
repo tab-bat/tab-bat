@@ -5,9 +5,13 @@ type Nodes = ReadonlyMap<NodeId, TreeNode>;
 /** Where a node goes relative to a target: as its sibling before or after, or into it. */
 export type DropPosition = 'before' | 'after' | 'inside';
 
-/** The window a node belongs to, following parents upwards. */
+/**
+ * The window a node belongs to (the node itself for a window), following parents upwards.
+ * A damaged tree whose parents go round in a circle has none: no more steps than nodes.
+ */
 export function windowOf(nodes: Nodes, id: NodeId): WindowNode | undefined {
-  for (let node = nodes.get(id); node;) {
+  let node = nodes.get(id);
+  for (let steps = 0; node && steps <= nodes.size; steps++) {
     if (node.type === 'window') return node;
     node = node.parentId === null ? undefined : nodes.get(node.parentId);
   }

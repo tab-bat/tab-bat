@@ -1,6 +1,8 @@
 import { autoWindowLabel, tabsOf, type WindowLabelMode } from './labels';
+import { groupsOf, linkTarget } from './link-targets';
 import {
   ROOT_ID,
+  type GroupNode,
   type NodeId,
   type SeparatorNode,
   type TabNode,
@@ -12,10 +14,10 @@ import {
 export const QUICK_ICONS = 5;
 export const QUICK_TITLES = 10;
 
-/** A window in the quick list, or a favourite tab or section. */
+/** A window in the quick list, or a favourite tab, group or section. */
 export interface QuickEntry {
   id: NodeId;
-  kind: 'window' | 'tab' | 'section';
+  kind: 'window' | 'tab' | 'group' | 'section';
   /** The name, or the title of the active (or first) tab. */
   label: string;
   named: boolean;
@@ -25,7 +27,7 @@ export interface QuickEntry {
   open: boolean;
   /** The browser window used last (not the tree window). */
   current: boolean;
-  /** Tabs of a window; windows of a section; nothing for a tab. */
+  /** Tabs of a window or group; windows of a section; nothing for a tab. */
   tabCount: number;
   /** The first tabs, for their favicons. */
   iconTabs: TabNode[];
@@ -37,7 +39,8 @@ export interface QuickEntry {
 }
 
 /** How the quick list is sorted. */
-export type QuickSortBy = 'tree' | 'name' | 'favorite' | 'used' | 'tabs';
+export const QUICK_SORT_BYS = ['tree', 'name', 'favorite', 'used', 'tabs'] as const;
+export type QuickSortBy = (typeof QUICK_SORT_BYS)[number];
 
 export interface QuickSort {
   by: QuickSortBy;
@@ -65,6 +68,10 @@ export interface QuickList {
  * The favourites, the other open windows and the other closed named windows, sorted as
  * chosen. A search keeps the windows where every word of the query is in the label, or in
  * the title or address of one tab; windows that match by their label come first.
+ *
+ * With `targets`, the places a link can go ("Find a target …", `link-targets.ts`): every
+ * window that is neither archived nor closing (saved unnamed ones under "named"), each
+ * followed by its groups, and no tabs or sections.
  */
 export function quickList(
   nodes: ReadonlyMap<NodeId, TreeNode>,
@@ -73,11 +80,16 @@ export function quickList(
     currentWindowId,
     sort = DEFAULT_QUICK_SORT,
     labelMode = 'domains',
+    targets = false,
+    unnamedGroup = '',
   }: {
     query?: string;
     currentWindowId?: number;
     sort?: QuickSort;
     labelMode?: WindowLabelMode;
+    targets?: boolean;
+    /** The name of a group without a title. */
+    unnamedGroup?: string;
   } = {},
 ): QuickList {
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -95,29 +107,13 @@ export function quickList(
   for (const id of nodes.get(ROOT_ID)?.children ?? []) {
     const node = nodes.get(id);
     if (node?.type === 'separator' && node.favoriteAt !== undefined) {
-      addFavorite(sectionEntry(nodes, node, labelMode), node, node.text ?? '');
+      if (!targets) addFavorite(sectionEntry(nodes, node, labelMode), node, node.text ?? '');
       continue;
     }
     if (node?.type !== 'window' || node.archivedAt !== undefined) continue;
-    // Favourite tabs right after their window (in tree order).
-    const favoriteTabs = tabsOf(nodes, id).filter((tab) => tab.favoriteAt !== undefined);
-    const addTabs = () => {
-      for (const tab of favoriteTabs) {
-        addFavorite(
-          tabEntry(tab, currentWindowId, node),
-          tab,
-          `${tab.title} ${tab.url} ${tab.note ?? ''}`,
-        );
-      }
-    };
+    if (targets && !linkTarget(nodes, id)) continue;
     const open = node.chromeWindowId !== null;
     const favorite = node.favoriteAt !== undefined;
-    if (!open && !favorite && !node.name) {
-      addTabs();
-      continue;
-    }
-    const tabs = tabsOf(nodes, id);
-    const entry = toEntry(node, tabs, labelMode, currentWindowId);
     const key: QuickSectionKey = !sort.grouped
       ? 'all'
       : favorite
@@ -125,6 +121,33 @@ export function quickList(
         : open
           ? 'open'
           : 'named';
+    const tabs = tabsOf(nodes, id);
+    const entry = toEntry(node, tabs, labelMode, currentWindowId);
+    // Favourite groups and tabs right after their window (in tree order); as targets, every
+    // group of the window, in the window's section unless it is a favourite.
+    const addTabs = () => {
+      for (const group of groupsOf(nodes, node)) {
+        if (!targets && group.favoriteAt === undefined) continue;
+        const groupEntry = toGroupEntry(nodes, group, entry, unnamedGroup);
+        const text = `${groupEntry.label} ${groupEntry.titles.join(' ')}`;
+        if (group.favoriteAt !== undefined) addFavorite(groupEntry, group, text);
+        else if (terms.length === 0 || matches(text)) {
+          found.push({ key, entry: groupEntry, byLabel: true, node: group });
+        }
+      }
+      if (targets) return;
+      for (const tab of tabs.filter((t) => t.favoriteAt !== undefined)) {
+        addFavorite(
+          tabEntry(tab, currentWindowId, node),
+          tab,
+          `${tab.title} ${tab.url} ${tab.note ?? ''}`,
+        );
+      }
+    };
+    if (!open && !favorite && !node.name && !targets) {
+      addTabs();
+      continue;
+    }
     if (terms.length === 0 || matches(entry.label)) {
       found.push({ key, entry, byLabel: true, node });
     } else {
@@ -158,7 +181,7 @@ export function quickList(
  * focused) come last, in tree order, which is also the tie breaker.
  */
 /** What the quick list can hold. */
-type Marked = WindowNode | TabNode | SeparatorNode;
+type Marked = WindowNode | TabNode | GroupNode | SeparatorNode;
 
 function sortEntries<T extends { entry: QuickEntry; node: Marked }>(
   items: T[],
@@ -194,6 +217,30 @@ function sortEntries<T extends { entry: QuickEntry; node: Marked }>(
     return compared === 0 ? a.index - b.index : compared * direction;
   });
   return withIndex.map(({ item }) => item);
+}
+
+/** A group, named with its window (`window`: the window's entry). */
+function toGroupEntry(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  group: GroupNode,
+  window: QuickEntry,
+  unnamedGroup: string,
+): QuickEntry {
+  const tabs = tabsOf(nodes, group.id);
+  return {
+    id: group.id,
+    kind: 'group',
+    label: `${group.title || unnamedGroup} · ${window.label}`,
+    named: Boolean(group.title),
+    favorite: group.favoriteAt !== undefined,
+    locked: window.locked,
+    open: group.chromeGroupId !== null,
+    current: window.current,
+    tabCount: tabs.length,
+    iconTabs: tabs.slice(0, QUICK_ICONS),
+    titles: tabs.slice(0, QUICK_TITLES).map((t) => t.title || t.url),
+    moreTitles: Math.max(0, tabs.length - QUICK_TITLES),
+  };
 }
 
 function tabEntry(

@@ -6,9 +6,12 @@
 import background from './messages/background';
 import common from './messages/common';
 import contextMenu from './messages/contextMenu';
+import devMenu from './messages/devMenu';
 import dialogs from './messages/dialogs';
 import errors from './messages/errors';
 import help from './messages/help';
+import linkMenu from './messages/linkMenu';
+import news from './messages/news';
 import options from './messages/options';
 import placeholder from './messages/placeholder';
 import privateWindows from './messages/privateWindows';
@@ -26,9 +29,12 @@ const parts = {
   background,
   common,
   contextMenu,
+  devMenu,
   dialogs,
   errors,
   help,
+  linkMenu,
+  news,
   options,
   placeholder,
   privateWindows,

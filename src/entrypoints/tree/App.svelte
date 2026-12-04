@@ -8,7 +8,7 @@
   import { hiddenBySections } from '@/lib/tree/sections';
   import { tabsOf } from '@/lib/tree/labels';
   import { revealTarget } from '@/lib/tree/quick-list';
-  import { ROOT_ID, type WindowNode } from '@/lib/tree/types';
+  import { isArchivedWindow, ROOT_ID, type WindowNode } from '@/lib/tree/types';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import Archive from './Archive.svelte';
   import Cleanup from './Cleanup.svelte';
@@ -19,9 +19,11 @@
   import Icon from './Icon.svelte';
   import Help from './Help.svelte';
   import Menu from './Menu.svelte';
+  import News from './News.svelte';
   import QuickList from './QuickList.svelte';
   import RemoteMachines from './RemoteMachines.svelte';
   import StickyWindow from './StickyWindow.svelte';
+  import ShowActiveButton from './ShowActiveButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, ownsPaste, routeKey } from './keyboard';
@@ -86,16 +88,17 @@
       quickListOpen: client.quickListOpen,
       dialogOpen: dialogOpen(),
       contextMenuOpen: client.contextMenu !== undefined,
+      moving: client.moveIds.length > 0,
     });
     if (route === 'search') {
       event.preventDefault();
       focusSearch();
     } else if (route === 'redo') {
       event.preventDefault();
-      if (client.redoLabel) client.send({ type: 'redo' });
+      client.takeBack('redo');
     } else if (route === 'undo') {
       event.preventDefault();
-      if (client.undoLabel) client.send({ type: 'undo' });
+      client.takeBack('undo');
     } else if (
       route === 'tree' &&
       handleTreeKey(client, event, { openHelp: () => help.open(), focusSearch })
@@ -197,8 +200,7 @@
   }
 
   const allWindowIds = $derived(client.nodes.get(ROOT_ID)?.children ?? []);
-  const isArchived = (id: string) =>
-    (client.nodes.get(id) as WindowNode | undefined)?.archivedAt !== undefined;
+  const isArchived = (id: string) => isArchivedWindow(client.nodes.get(id));
   const isVisible = (id: string) => !client.filter || client.filter.visible.has(id);
   // Collapsed sections hide their windows, except while a search shows what is in them.
   const hiddenIds = $derived(
@@ -341,7 +343,7 @@
       title={client.undoLabel ? t.tree.undoTitle(client.undoLabel) : t.tree.nothingToUndo}
       aria-label={t.tree.undo}
       disabled={!client.undoLabel}
-      onclick={() => client.send({ type: 'undo' })}
+      onclick={() => client.takeBack('undo')}
     >
       <Icon name="undo" />
     </button>
@@ -351,7 +353,7 @@
       title={client.redoLabel ? t.tree.redoTitle(client.redoLabel) : t.tree.nothingToRedo}
       aria-label={t.tree.redo}
       disabled={!client.redoLabel}
-      onclick={() => client.send({ type: 'redo' })}
+      onclick={() => client.takeBack('redo')}
     >
       <Icon name="redo" />
     </button>
@@ -441,16 +443,7 @@
       </button>
     {:else}
       <!-- Moving around the list: the active tab, the open windows, folding. -->
-      <button
-        type="button"
-        class="tool locate"
-        class:following={client.followActive}
-        title={t.tree.showActiveTitle}
-        aria-label={t.tree.showActive}
-        onclick={() => client.showActive()}
-      >
-        <Icon name="locate" />
-      </button>
+      <ShowActiveButton {client} />
       <button
         type="button"
         class="tool"
@@ -509,30 +502,43 @@
   {#if !client.panel}
     <Setup {client} />
   {/if}
+  <!-- What is new after a bigger update: stays in view under the search, however far down
+       the list one is; its height counts in the top, so rows reached by keys or a jump do
+       not end up under it. -->
+  <News
+    onHelp={(part) => help.open(part)}
+    onClosed={() =>
+      (main.querySelector<HTMLElement>('.tree [tabindex="0"]') ?? searchInput).focus()}
+  />
 </div>
 
-<!-- Floats over the list, so that the list never jumps when a notice comes or goes. -->
-{#if client.notice}
-  <div class="notice" role="status">
-    <span>{client.notice}</span>
-    {#if client.noticeAction}
-      {@const action = client.noticeAction}
-      <button
-        type="button"
-        class="notice-action"
-        onclick={() => {
-          client.notice = undefined;
-          action.run();
-        }}
-      >
-        {action.label}
+<!--
+  Floats over the list, so that the list never jumps when a notice comes or goes. The live
+  region around it is always there, so that screen readers hear a notice when it comes.
+-->
+<div role="status">
+  {#if client.notice}
+    <div class="notice">
+      <span>{client.notice}</span>
+      {#if client.noticeAction}
+        {@const action = client.noticeAction}
+        <button
+          type="button"
+          class="notice-action"
+          onclick={() => {
+            client.notice = undefined;
+            action.run();
+          }}
+        >
+          {action.label}
+        </button>
+      {/if}
+      <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
+        ×
       </button>
-    {/if}
-    <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
-      ×
-    </button>
-  </div>
-{/if}
+    </div>
+  {/if}
+</div>
 
 <main
   bind:this={main}
@@ -676,7 +682,8 @@
     flex: 1;
   }
 
-  .tool {
+  /* Global within the search bar: some of its buttons are components of their own. */
+  .search :global(.tool) {
     display: grid;
     flex: none;
     place-items: center;
@@ -688,29 +695,24 @@
     cursor: pointer;
   }
 
-  .tool:hover:not(:disabled) {
+  .search :global(.tool:hover:not(:disabled)) {
     background: var(--row-hover);
   }
 
-  .tool:disabled {
+  .search :global(.tool:disabled) {
     opacity: 0.4;
     cursor: default;
   }
 
-  .tool.mode[aria-pressed='true'] {
+  /* A switched-on button, such as the search mode or following the active tab, says so. */
+  .search :global(.tool[aria-pressed='true']) {
     border-color: var(--accent);
     color: var(--accent);
   }
 
-  .search .tool + .tool,
-  .search .tool + .collapse {
+  .search :global(.tool + .tool),
+  .search :global(.tool + .collapse) {
     margin-left: -0.3rem;
-  }
-
-  /* While the list follows the active tab, the button says so. */
-  .locate.following {
-    border-color: var(--accent);
-    color: var(--accent);
   }
 
   .collapse {

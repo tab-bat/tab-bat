@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ListInfo } from './lists';
 import {
@@ -5,15 +6,57 @@ import {
   keptPrivate,
   keptPrivateIds,
   listPrivacy,
+  movesIntoList,
+  neverStored,
   opensPrivately,
   PrivateFilter,
+  privateCopyOf,
   privateListsLeft,
+  privateListsPasteLeaves,
+  privateListsUndoLeaves,
   putBack,
   stoppedOpeningPrivately,
 } from './private-list';
 import { Tree } from './tree';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TabNode, type WindowNode } from './types';
 import { listId } from './test-tree';
+
+describe('one place decides what is never stored', () => {
+  it('the private windows only; an entry without a list is in the main list', () => {
+    expect(neverStored(PRIVATE_LIST)).toBe(true);
+    expect(neverStored(MAIN_LIST)).toBe(false);
+    expect(neverStored(listId('vault'))).toBe(false);
+    expect(neverStored(undefined)).toBe(false);
+  });
+
+  it('no other place compares a list with the private windows, except to name them', () => {
+    /**
+     * Where the private windows' id is compared on purpose: `neverStored` itself, the ids a
+     * list may not have, and the private windows' own name, hint and menu entries.
+     */
+    const NAMING: Record<string, number> = {
+      'src/lib/tree/private-list.ts': 1,
+      'src/lib/tree/types.ts': 1,
+      'src/lib/tree/lists.ts': 2,
+      'src/entrypoints/tree/tree-client.svelte.ts': 2,
+      'src/entrypoints/tree/context-menu-items.ts': 3,
+    };
+    const found: Record<string, number> = {};
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) walk(path);
+        else if (/\.(ts|svelte)$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+          const text = readFileSync(path, 'utf8');
+          const count = text.match(/[!=]==\s*PRIVATE_LIST\b|includes\(PRIVATE_LIST\)/g)?.length;
+          if (count) found[path] = count;
+        }
+      }
+    };
+    walk('src');
+    expect(found).toEqual(NAMING);
+  });
+});
 
 const tab = (id: string, url = `https://${id}`) => ({
   id,
@@ -241,6 +284,147 @@ describe('privateListsLeft: the private lists a move or copy leaves', () => {
     expect(privateListsLeft(lists, [B], B)).toEqual([]);
     expect(privateListsLeft(lists, [A, MAIN_LIST], B)).toEqual([]);
     expect(privateListsLeft(lists, [B, C], PRIVATE_LIST)).toEqual([]);
+  });
+});
+
+describe('a paste of what was copied out of a private list', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const C = listId('c');
+  const lists: ListInfo[] = [
+    { id: A, name: 'A' },
+    { id: B, name: 'B', private: true },
+    { id: C, name: 'C', private: true, openPrivately: true },
+  ];
+
+  it('remembers a copy only when it came out of a list kept private', () => {
+    expect(privateCopyOf(lists, 'x', [A, MAIN_LIST])).toBeUndefined();
+    expect(privateCopyOf(lists, 'x', [])).toBeUndefined();
+    expect(privateCopyOf(lists, 'x\r\n', [A, B, B, PRIVATE_LIST])).toEqual({
+      text: 'x',
+      from: [B, PRIVATE_LIST],
+    });
+  });
+
+  it('leaves the lists of the copy, as a copy into that list would', () => {
+    const copied = privateCopyOf(lists, '- [a](https://a)\n- [b](https://b)\n', [B, PRIVATE_LIST]);
+    // The clipboard of Windows gives the lines back with CR LF.
+    const pasted = '- [a](https://a)\r\n- [b](https://b)\r\n';
+    expect(privateListsPasteLeaves(lists, copied, pasted, A)).toEqual([B, PRIVATE_LIST]);
+    expect(privateListsPasteLeaves(lists, copied, pasted, C)).toEqual([B, PRIVATE_LIST]);
+    // Within the list, and into the private windows: nothing left, as with a copy.
+    expect(privateListsPasteLeaves(lists, copied, pasted, B)).toEqual([PRIVATE_LIST]);
+    expect(privateListsPasteLeaves(lists, copied, pasted, PRIVATE_LIST)).toEqual([]);
+    // Where it goes is unknown: asked.
+    expect(privateListsPasteLeaves(lists, copied, pasted, undefined)).toEqual([B, PRIVATE_LIST]);
+  });
+
+  it('nothing for text copied elsewhere, or with nothing copied here', () => {
+    const copied = privateCopyOf(lists, 'https://a', [B]);
+    expect(privateListsPasteLeaves(lists, copied, 'https://b', A)).toEqual([]);
+    expect(privateListsPasteLeaves(lists, undefined, 'https://a', A)).toEqual([]);
+    // A list made public since leaves nothing.
+    expect(privateListsPasteLeaves([{ id: B, name: 'B' }], copied, 'https://a', A)).toEqual([]);
+  });
+});
+
+describe('movesIntoList: what a move to the end of a list closes and opens again', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const C = listId('c');
+  const lists: ListInfo[] = [
+    { id: A, name: 'A' },
+    { id: B, name: 'B', private: true, openPrivately: true },
+    { id: C, name: 'C' },
+  ];
+  const privately = (id: ReturnType<typeof listId>) => opensPrivately(lists, id);
+
+  function tree() {
+    const t = Tree.empty();
+    const window = (id: string, list: ReturnType<typeof listId>) =>
+      t.insert({ id, type: 'window', chromeWindowId: 1, createdAt: 0, listId: list }, ROOT_ID);
+    window('a1', A);
+    t.insert(tab('a1t'), 'a1');
+    window('b1', B);
+    window('p1', PRIVATE_LIST);
+    window('c1', C);
+    return t.map;
+  }
+
+  it('only what changes between private and normal windows reopens; the rest just moves', () => {
+    expect(movesIntoList(tree(), ['a1', 'p1', 'b1', 'c1'], C, privately)).toEqual([
+      { id: 'a1', reopen: false },
+      { id: 'p1', reopen: true },
+      { id: 'b1', reopen: true },
+    ]);
+    expect(movesIntoList(tree(), ['a1', 'p1', 'b1'], B, privately)).toEqual([
+      { id: 'a1', reopen: true },
+      { id: 'p1', reopen: false },
+    ]);
+  });
+
+  it('leaves out what is in that list already, gone, below the top level, or named twice', () => {
+    expect(movesIntoList(tree(), ['c1', 'gone', 'a1t', 'a1', 'a1'], C, privately)).toEqual([
+      { id: 'a1', reopen: false },
+    ]);
+  });
+});
+
+describe('privateListsUndoLeaves: what taking back a step takes out of private lists', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const isKept = (id: ReturnType<typeof listId>) => id === B || id === PRIVATE_LIST;
+
+  function tree() {
+    const t = Tree.empty();
+    for (const [id, list] of [
+      ['w', A],
+      ['v', B],
+      ['p', PRIVATE_LIST],
+    ] as const) {
+      t.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId: list }, ROOT_ID);
+    }
+    return t.map;
+  }
+
+  it('back out of a private list or the private windows into a normal list', () => {
+    const step = {
+      lists: new Map([
+        ['v', A],
+        ['p', A],
+        ['w', B],
+      ]),
+      listsAfter: new Map([
+        ['v', B],
+        ['p', PRIVATE_LIST],
+        ['w', A],
+      ]),
+    };
+    expect(privateListsUndoLeaves(isKept, step, tree())).toEqual([B, PRIVATE_LIST]);
+  });
+
+  it('nothing back into a private list, for an entry moved since, gone, or new', () => {
+    const now = tree();
+    expect(
+      privateListsUndoLeaves(
+        isKept,
+        {
+          // w: back into B; v: in B now, but the step left it in another list; gone: not there.
+          lists: new Map([
+            ['w', B],
+            ['v', A],
+            ['gone', A],
+          ]),
+          listsAfter: new Map([
+            ['w', A],
+            ['v', PRIVATE_LIST],
+            ['gone', B],
+            ['new', B],
+          ]),
+        },
+        now,
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   movingIds,
   openManyMessages,
   openMessages,
+  othersClosedKept,
   saveAndCloseMessages,
   savedTabCount,
   worksThrough,
@@ -130,6 +131,84 @@ describe('closing and deleting', () => {
       { type: 'delete', nodeId: 'secret' },
       { type: 'save-close', nodeId: 'open' },
     ]);
+  });
+
+  describe('close the other tabs and keep them', () => {
+    /**
+     * w (window 1): a (open, in front), b (open, pinned), c (saved), d (open) with its child
+     * tab e (open), group g with f (open) and h (saved);
+     * v (window 2): x (open, in front), y (open);
+     * p (private window 3): s (open), z (open).
+     */
+    function windows() {
+      const tree = new TestTree();
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 11, active: true });
+      tree.tab('b', 'w', { chromeTabId: 12, pinned: true });
+      tree.tab('c', 'w');
+      tree.tab('d', 'w', { chromeTabId: 14 });
+      tree.tab('e', 'd', { chromeTabId: 15 });
+      tree.group('g', 'w', { chromeGroupId: 5 });
+      tree.tab('f', 'g', { chromeTabId: 16 });
+      tree.tab('h', 'g');
+      tree.window('v', { chromeWindowId: 2 });
+      tree.tab('x', 'v', { chromeTabId: 21, active: true });
+      tree.tab('y', 'v', { chromeTabId: 22 });
+      tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+      tree.tab('s', 'p', { chromeTabId: 31, active: true });
+      tree.tab('z', 'p', { chromeTabId: 32 });
+      return tree.nodes;
+    }
+
+    it('one tab: every other open tab of its window, pinned, nested or in a group', () => {
+      expect(othersClosedKept(windows(), ['a'])).toEqual({
+        close: ['b', 'd', 'e', 'f'],
+        front: [],
+      });
+    });
+
+    it('several tabs, a child tab without its parent: the parent closes, the child stays', () => {
+      expect(othersClosedKept(windows(), ['e', 'f'])).toEqual({
+        close: ['a', 'b', 'd'],
+        front: ['e'],
+      });
+    });
+
+    it('tabs in two windows: each keeps its own and closes the rest', () => {
+      expect(othersClosedKept(windows(), ['b', 'x'])).toEqual({
+        close: ['a', 'd', 'e', 'f', 'y'],
+        front: ['b'],
+      });
+    });
+
+    it('a pinned tab kept, or closed like any other', () => {
+      expect(othersClosedKept(windows(), ['b']).close).toEqual(['a', 'd', 'e', 'f']);
+      expect(othersClosedKept(windows(), ['a', 'd', 'e', 'f']).close).toEqual(['b']);
+    });
+
+    it('nothing to close: all open tabs kept, or no open tab among the entries', () => {
+      expect(othersClosedKept(windows(), ['a', 'b', 'd', 'e', 'f'])).toEqual({
+        close: [],
+        front: [],
+      });
+      // A window, a group, a saved tab, one not there: they keep nothing open.
+      expect(othersClosedKept(windows(), ['w', 'g', 'c', 'h', 'gone']).close).toEqual([]);
+      expect(othersClosedKept(windows(), []).close).toEqual([]);
+    });
+
+    it('the private windows: nothing is offered, there is nothing to keep', () => {
+      expect(othersClosedKept(windows(), ['s']).close).toEqual([]);
+      // Selected together with a normal tab: only the normal window closes its others.
+      expect(othersClosedKept(windows(), ['s', 'x']).close).toEqual(['y']);
+    });
+
+    it('a window the browser is just closing: nothing', () => {
+      const tree = new TestTree();
+      tree.window('w', { chromeWindowId: 1, closingSince: 1 });
+      tree.tab('a', 'w', { chromeTabId: 11 });
+      tree.tab('b', 'w', { chromeTabId: 12 });
+      expect(othersClosedKept(tree.nodes, ['a']).close).toEqual([]);
+    });
   });
 
   it('deletes with or without children, skipping the next tab only when asked', () => {

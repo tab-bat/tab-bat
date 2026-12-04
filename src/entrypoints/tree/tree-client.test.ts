@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
+import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
@@ -71,6 +72,54 @@ describe('TreeClient', () => {
     expect([...client.nodes.keys()].sort()).toEqual(['a', 'root', 'w']);
     background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
     expect(client.nodes.has('a')).toBe(false);
+  });
+
+  it('an entry deleted elsewhere leaves its renaming, its menu, the current match and the move', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.startRename('a');
+    client.contextMenu = { nodeId: 'a', x: 0, y: 0 };
+    client.currentHit = 'a';
+    client.startMoving(['a', 'b']);
+    client.dropTarget = { id: 'a', position: 'after' };
+    background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
+    expect(client.renamingId).toBeUndefined();
+    expect(client.contextMenu).toBeUndefined();
+    expect(client.currentHit).toBeUndefined();
+    expect(client.moveIds).toEqual(['b']);
+    expect(client.dragIds).toEqual(['b']);
+    expect(client.dropTarget).toBeUndefined();
+    // The blur of the renaming field that goes away sends nothing for the entry gone.
+    const before = background.sent.length;
+    client.finishRename(true);
+    expect(background.sent.length).toBe(before);
+    // The last entry on the move gone: the move is over.
+    background.receive({ type: 'patch', upserts: [], deletes: ['b'] });
+    expect(client.moveIds).toEqual([]);
+    expect(client.dragIds).toEqual([]);
+  });
+
+  it('what points at other entries stays when an entry is deleted', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.startRename('b');
+    client.contextMenu = { nodeId: 'b', x: 0, y: 0 };
+    client.currentHit = 'b';
+    background.receive({ type: 'patch', upserts: [], deletes: ['a'] });
+    expect(client.renamingId).toBe('b');
+    expect(client.contextMenu?.nodeId).toBe('b');
+    expect(client.currentHit).toBe('b');
+  });
+
+  it('keeps what the small window of a link is told', () => {
+    const { client, background } = connectedView();
+    const link = { url: 'https://a.example/', title: 'A', fromPrivate: {} };
+    background.receive({ type: 'link', token: 'k', link });
+    expect(client.linkWaiting).toEqual({ token: 'k', link, added: undefined });
+    background.receive({ type: 'link', token: 'k', added: true });
+    expect(client.linkWaiting).toEqual({ token: 'k', link: undefined, added: true });
   });
 
   it('a snapshot again (the background started anew) takes only what changed', () => {
@@ -215,6 +264,19 @@ describe('TreeClient', () => {
     client.reveal('gone');
     expect(background.sent).toEqual([]);
     expect([...client.selection]).toEqual(['a']);
+  });
+
+  it('closes the other tabs and keeps them only when there are any', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.sent.length = 0;
+    expect(client.closesOthers(['a', 'b'])).toBe(false);
+    client.closeOthers(['a', 'b']);
+    expect(background.sent).toEqual([]);
+    expect(client.closesOthers(['a'])).toBe(true);
+    client.closeOthers(['a']);
+    expect(background.sent).toEqual([{ type: 'save-close-others', nodeIds: ['a'] }]);
   });
 
   it('sends what the view asks for through the port', () => {
@@ -576,5 +638,45 @@ describe('TreeClient', () => {
       removeOther();
       removeOwner();
     }
+  });
+});
+
+describe('saving the diagnostic log', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollTo: () => undefined });
+    vi.stubGlobal('CSS', { escape: (text: string) => text });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('offers the file under its name, as the developer menu does', () => {
+    const link = { href: '', download: '', click: vi.fn() };
+    vi.stubGlobal('document', {
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => link,
+    });
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    const { client, background } = connectedView();
+    const createdAt = Date.UTC(2026, 11, 2, 15, 30);
+    background.receive({
+      type: 'diagnostics',
+      data: {
+        format: 'tab-bat-diagnostics',
+        createdAt,
+        version: '1.1.0',
+        userAgent: 'test',
+        entries: [],
+        tree: [],
+      },
+    });
+    expect(link.download).toBe(diagnosticsFileName(createdAt));
+    expect(link.download).toBe('tab-bat-diagnose-202612021530.json');
+    expect(link.click).toHaveBeenCalled();
+    expect(client.notice).toBe(t.tree.diagnosticsSaved);
   });
 });

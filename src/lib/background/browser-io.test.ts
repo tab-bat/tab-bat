@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
 import { isFirefox } from '../platform';
-import { canOpenPrivately, tabOpening } from './browser-io';
+import {
+  canOpenPrivately,
+  gone,
+  ignoreGone,
+  readGroups,
+  readWindow,
+  tabOpening,
+} from './browser-io';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,6 +30,52 @@ describe('what opens in a private window', () => {
     expect(canOpenPrivately('file:///home/notes.html')).toBe(!isFirefox);
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 Chrome/140.0' });
     expect(canOpenPrivately('file:///home/notes.html')).toBe(!isFirefox);
+  });
+});
+
+describe('a call on something that may be gone', () => {
+  it('gives its value, or undefined when the browser refuses it', async () => {
+    expect(await gone(Promise.resolve(3))).toBe(3);
+    expect(await gone(Promise.reject(new Error('No tab with id: 1')))).toBeUndefined();
+    await expect(ignoreGone(Promise.reject(new Error('No window')))).resolves.toBeUndefined();
+  });
+});
+
+describe("reading the browser's groups and windows", () => {
+  const groupsApi = Object.getOwnPropertyDescriptor(browser, 'tabGroups');
+  afterEach(() => {
+    if (groupsApi) Object.defineProperty(browser, 'tabGroups', groupsApi);
+    else Reflect.deleteProperty(browser, 'tabGroups');
+    vi.restoreAllMocks();
+  });
+  const withGroups = (query: () => Promise<unknown>) =>
+    Object.defineProperty(browser, 'tabGroups', { value: { query }, configurable: true });
+
+  it('groups as the tree takes them; none where the browser has none or refuses', async () => {
+    withGroups(() =>
+      Promise.resolve([{ id: 5, windowId: 1, title: '', color: 'blue', collapsed: true }]),
+    );
+    expect(await readGroups(1)).toEqual([
+      { id: 5, windowId: 1, title: undefined, color: 'blue', collapsed: true },
+    ]);
+    withGroups(() => Promise.reject(new Error('No window with id: 1')));
+    expect(await readGroups(1)).toBeUndefined();
+    Object.defineProperty(browser, 'tabGroups', { value: undefined, configurable: true });
+    expect(await readGroups()).toBeUndefined();
+  });
+
+  it('a window that is gone or not tracked (a devtools window) is none', async () => {
+    withGroups(() => Promise.resolve([]));
+    vi.spyOn(browser.windows, 'get').mockResolvedValueOnce({
+      id: 7,
+      type: 'devtools',
+      focused: false,
+      incognito: false,
+      alwaysOnTop: false,
+    } as never);
+    expect(await readWindow(7)).toBeUndefined();
+    vi.spyOn(browser.windows, 'get').mockRejectedValueOnce(new Error('No window with id: 8'));
+    expect(await readWindow(8)).toBeUndefined();
   });
 });
 

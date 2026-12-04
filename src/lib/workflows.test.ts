@@ -63,6 +63,35 @@ describe('the workflows', () => {
     }
   });
 
+  it('run the macOS checks by hand before the tag, and release only for a pushed tag', () => {
+    // #179: the tag must not be the first run of the macOS job.
+    expect(block(release, 'on')).toContain('  workflow_dispatch:');
+    for (const job of ['  checked', '  build']) {
+      expect(block(release, job), job).toContain("    if: github.event_name == 'push'");
+    }
+    expect(block(release, '  release')).toContain(
+      "    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+    );
+    const macos = block(release, '  macos').find((line) => line.startsWith('    if: '));
+    expect(macos).toContain('!cancelled()');
+    expect(macos).toContain("needs.checked.result == 'success'");
+    expect(macos).toContain("github.event_name == 'workflow_dispatch'");
+  });
+
+  it('give the jobs that can hang a time limit below GitHub’s six hours', () => {
+    const limited = [
+      [ci, '  checks'],
+      [ci, '  browser'],
+      [release, '  checked'],
+      [release, '  macos'],
+    ] as const;
+    for (const [workflow, job] of limited) {
+      const line = block(workflow, job).find((entry) => entry.startsWith('    timeout-minutes: '));
+      expect(line, job).toBeDefined();
+      expect(Number(line!.split(': ')[1]), job).toBeLessThanOrEqual(120);
+    }
+  });
+
   it('run every CI job but the publish check after the scope, also when it failed', () => {
     expect(jobs(ci)).toEqual(['scope', 'publish', 'checks', 'server-image', 'browser']);
     for (const job of ['checks', 'server-image', 'browser']) {

@@ -37,15 +37,16 @@ export type OpenedEnvelope = { data: BackupData } | { needsKey: 'missing' | 'wro
 
 /**
  * Opens a storage location's backup with the key typed in (`code`, a key as shown to write
- * down), else with the storage key on this device; a file written without a key opens
- * without one. Throws an error with a readable message for a file that cannot be read at
- * all (damaged, from a newer or a too old Tab-Bat). The typed key is used for this file
- * only: it is not kept.
+ * down; `typedKey` makes the key of it, by default a generated key's code only), else with
+ * the storage key on this device; a file written without a key opens without one. Throws an
+ * error with a readable message for a file that cannot be read at all (damaged, from a newer
+ * or a too old Tab-Bat). The typed key is used for this file only: it is not kept.
  */
 export async function openBackupEnvelope(
   text: unknown,
   code: unknown,
   loadKey: () => Promise<CryptoKey | undefined>,
+  typedKey: (code: string) => Promise<CryptoKey | undefined> = keyFromCode,
 ): Promise<OpenedEnvelope> {
   // From a view's message: checked like anything from outside.
   if (typeof text !== 'string' || text.length > MAX_FILE_BYTES) {
@@ -53,7 +54,7 @@ export async function openBackupEnvelope(
   }
   const keys: (CryptoKey | undefined)[] = [];
   if (typeof code === 'string' && code.trim() !== '') {
-    const typed = await keyFromCode(code);
+    const typed = await typedKey(code);
     // Not a key at all (a typo): asked again, the file not touched.
     if (!typed) return { needsKey: 'wrong' };
     keys.push(typed);

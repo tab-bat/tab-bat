@@ -6,7 +6,7 @@ import { containerOf } from '../tree/container';
 import type { Browser } from 'wxt/browser';
 import { placeholderTarget } from '../placeholder';
 import type { BrowserGroup, BrowserTab, BrowserWindow } from '../tree/sync';
-import { isTreePageUrl } from '../tree-window';
+import { isQuickListUrl, isTreePageUrl } from '../tree-window';
 
 export function toBrowserWindow(
   window: Browser.windows.Window,
@@ -39,7 +39,8 @@ export function toBrowserTab(tab: Browser.tabs.Tab): BrowserTab | undefined {
   // -1: the browser's TAB_ID_NONE (devtools and the like).
   if (tab.id === undefined || tab.id === -1) return undefined;
   const url = tab.url || tab.pendingUrl || '';
-  if (isTreePageUrl(url)) return undefined;
+  // Tab-Bat's own windows: the tree, and the small window for a link.
+  if (isTreePageUrl(url) || isQuickListUrl(url)) return undefined;
   // A placeholder stands for the tab it replaces, so the tree keeps the original.
   const original = placeholderTarget(url);
   return {

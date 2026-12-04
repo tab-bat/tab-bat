@@ -10,7 +10,7 @@ import { tabsOf } from './labels';
 import { listOf } from './lists';
 import { neverStored } from './private-list';
 import { canMove, windowOf, type DropPosition } from './rules';
-import { canBeFavorite, isOpen, type NodeId, type TreeNode } from './types';
+import { canBeFavorite, isOpen, type NodeId, type TreeNode, type WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -28,6 +28,48 @@ export function countsAsOpen(node: TreeNode): boolean {
 export function closesKept(nodes: Nodes, id: NodeId): boolean {
   const node = nodes.get(id);
   return node !== undefined && countsAsOpen(node) && !neverStored(listOf(nodes, id));
+}
+
+/** What "close the other tabs and keep them" does, worked out from the tree. */
+export interface OthersClosedKept {
+  /** The open tabs that close and stay saved, in tree order per window. */
+  close: NodeId[];
+  /**
+   * A kept tab per window whose tab in front is among those that close: it comes to the
+   * front first, so that the browser does not bring each closing tab forward in turn.
+   */
+  front: NodeId[];
+}
+
+/**
+ * "Close the other tabs and keep them": the given entries that are open tabs stay open; every
+ * other open tab of their windows closes and stays saved in its place, pinned or not, in a
+ * tab group or not. Only open tabs that may be kept count (`closesKept`): nothing is offered
+ * in the private windows, which are never kept. Entries that are no open tab (a window, a
+ * group, a saved tab, a note) keep nothing open and choose no window.
+ */
+export function othersClosedKept(nodes: Nodes, ids: readonly NodeId[]): OthersClosedKept {
+  const kept = new Set(ids.filter((id) => nodes.get(id)?.type === 'tab' && closesKept(nodes, id)));
+  const windows = new Map<NodeId, WindowNode>();
+  for (const id of kept) {
+    const window = windowOf(nodes, id);
+    // A window the browser is just closing is left to that.
+    if (window && countsAsOpen(window)) windows.set(window.id, window);
+  }
+  const close: NodeId[] = [];
+  const front: NodeId[] = [];
+  for (const window of windows.values()) {
+    const open = tabsOf(nodes, window.id).filter((tab) => tab.chromeTabId !== null);
+    const closing = open.filter((tab) => !kept.has(tab.id));
+    close.push(...closing.map((tab) => tab.id));
+    const keptHere = open.filter((tab) => kept.has(tab.id));
+    // A window has one tab in front, so the second test holds whenever the first does; it
+    // stays as a guard, so that a tab kept in front is never put behind another one.
+    if (closing.some((tab) => tab.active) && !keptHere.some((tab) => tab.active)) {
+      front.push(keptHere[0]!.id);
+    }
+  }
+  return { close, front };
 }
 
 /** Saved tabs of an open window, which is then only partly open. */

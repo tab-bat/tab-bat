@@ -54,7 +54,6 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 - The server's version following the extension's releases (the version of the release that last changed it): one series of numbers, but they say nothing about the server. An extension 2.0 that leaves the server alone would make its next small change 2.x, a major step that breaks nothing and that `:1` would never get; a server that breaks would need a major extension version.
 - A tag of its own for server releases (`server-v*`): a second release routine; the version in `server/package.json` already says whether the server changed.
 - Signing with cosign keys: keys to keep and rotate; GitHub's attestations need none.
-
 - Accounts and per-user tokens: more to run and to secure; one person runs the server for their own devices.
 - Only raising the default limits: moves the edge without telling anyone where it is.
 - The database id in the open health answer: the installations need it where they read positions, behind the token.

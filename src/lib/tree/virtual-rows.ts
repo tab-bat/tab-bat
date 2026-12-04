@@ -201,6 +201,17 @@ export class RowHeights<R extends { key: string }> {
   }
 
   /**
+   * Forgets the heights of rows no longer in the list (deleted entries), once there are more
+   * heights than rows: so the heights kept never outnumber the rows, and a list that did not
+   * shrink costs no more than a comparison.
+   */
+  forgetGone(rows: readonly R[]): void {
+    if (this.measured.size <= rows.length) return;
+    const present = new Set(rows.map((row) => row.key));
+    for (const key of this.measured.keys()) if (!present.has(key)) this.measured.delete(key);
+  }
+
+  /**
    * After the list changed its width: a row that wrapped (a long note) may be of another
    * height now, and so may the row a class's estimate was taken from. Forgets the heights of
    * all rows but those given (the rows drawn, which are measured again as they change), and

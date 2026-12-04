@@ -1,8 +1,8 @@
 /**
  * What the archive may delete. The archive keeps the last N closed windows of each list
  * and deletes older ones by itself, so it must never take what the user chose to keep:
- * a window with a name, a star, "open tabs one by one only", a note inside, or a tab
- * with a note or a star. Pure, over a node lookup.
+ * a window with a name, a star, "open tabs one by one only", a note inside, a tab
+ * with a note or a star, or a group with a star. Pure, over a node lookup.
  */
 import {
   isKeptWindow,
@@ -22,7 +22,13 @@ type Lookup = (id: NodeId) => TreeNode | undefined;
  */
 export function isKeptEntry(node: TreeNode): boolean {
   if (node.type === 'note' || node.type === 'separator') return true;
+  if (isFavoriteGroup(node)) return true;
   return node.type === 'tab' && (Boolean(node.note) || node.favoriteAt !== undefined);
+}
+
+/** A tab group marked as a favourite: its window is kept whole when it is closed. */
+export function isFavoriteGroup(node: TreeNode): boolean {
+  return node.type === 'group' && node.favoriteAt !== undefined;
 }
 
 /** Whether a window, or something in it, was chosen to be kept: the archive never deletes it. */

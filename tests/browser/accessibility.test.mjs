@@ -2,8 +2,10 @@
 // The interface without a mouse or eyes: Tab from the toolbar reaches a row of the tree
 // (roving tabindex, exactly one row with tabindex 0) and the arrow keys go on from there;
 // the clean-up dialog names each copy of a duplicate and says in visible text what "Keep"
-// does; a scroll event that comes late does not close the context menu; small windows keep
-// the setup's buttons in view.
+// does; a scroll event that comes late does not close the context menu; in the side panel
+// the context menu and its lists of choices stay inside the window; the help searches
+// itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
+// is new" has a heading per version and its links are reached by keys.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -141,48 +143,251 @@ test(
   async () => {
     const sideways = (page, selector) =>
       page.$eval(selector, (element) => element.scrollWidth - element.clientWidth);
-    for (const language of ['de', 'en']) {
-      await s.setStorage({ language });
-      for (const width of [320, 500]) {
-        const page = await s.browser.newPage();
-        await page.setViewport({ width, height: 700 });
-        await page.goto(`${s.base}/tree.html`);
-        await page.waitForSelector('.tree .row');
-        await page.click('.help-button');
-        await page.waitForSelector('dialog[open] [data-testid="tree-shortcuts"]');
-        const over = await sideways(page, 'dialog[open]');
-        assert.ok(over <= 0, `help at ${width} px (${language}): ${over} px out of view`);
-        // What the keys do is as wide as a few words at least, not a sliver.
-        const narrowest = await page.$$eval(
-          'dialog[open] [data-testid="tree-shortcuts"] td:last-child',
-          (cells) => Math.min(...cells.map((cell) => cell.getBoundingClientRect().width)),
-        );
-        assert.ok(narrowest >= 180, `help at ${width} px (${language}): ${narrowest} px for texts`);
-        // The states and their explanations: all in one column, wide enough to read, also the
-        // clean-up's second and third, which once took the term's column and left a sliver.
-        const texts = await page.$$eval('dialog[open] dl dd', (all) =>
-          all.map((dd) => {
-            const rect = dd.getBoundingClientRect();
-            return { left: Math.round(rect.left), width: rect.width };
-          }),
-        );
-        for (const [i, text] of texts.entries()) {
-          assert.ok(
-            text.left === texts[0].left && text.width >= 180,
-            `help at ${width} px (${language}): explanation ${i} at ${text.left} px, ${text.width} px wide`,
+    // A failure must not leave German or open pages behind for the tests after it.
+    try {
+      for (const language of ['de', 'en']) {
+        await s.setStorage({ language });
+        for (const width of [320, 500]) {
+          const page = await s.browser.newPage();
+          await page.setViewport({ width, height: 700 });
+          await page.goto(`${s.base}/tree.html`);
+          await page.waitForSelector('.tree .row');
+          await page.click('.help-button');
+          await page.waitForSelector('dialog[open] [data-testid="tree-shortcuts"]');
+          const over = await sideways(page, 'dialog[open]');
+          assert.ok(over <= 0, `help at ${width} px (${language}): ${over} px out of view`);
+          // What the keys do is as wide as a few words at least, not a sliver.
+          const narrowest = await page.$$eval(
+            'dialog[open] [data-testid="tree-shortcuts"] td:last-child',
+            (cells) => Math.min(...cells.map((cell) => cell.getBoundingClientRect().width)),
           );
+          assert.ok(
+            narrowest >= 180,
+            `help at ${width} px (${language}): ${narrowest} px for texts`,
+          );
+          // The states and their explanations: all in one column, wide enough to read, also the
+          // clean-up's second and third, which once took the term's column and left a sliver.
+          const texts = await page.$$eval('dialog[open] dl dd', (all) =>
+            all.map((dd) => {
+              const rect = dd.getBoundingClientRect();
+              return { left: Math.round(rect.left), width: rect.width };
+            }),
+          );
+          for (const [i, text] of texts.entries()) {
+            assert.ok(
+              text.left === texts[0].left && text.width >= 180,
+              `help at ${width} px (${language}): explanation ${i} at ${text.left} px, ${text.width} px wide`,
+            );
+          }
+          // Wider letters and a wider search field, as with the fonts on Linux (CI): the field
+          // once pushed the help 14 px sideways there and not here.
+          if (width === 320) {
+            await page.addStyleTag({
+              content:
+                '* { letter-spacing: 0.06em !important; } input { font-size: 1.2em !important; }',
+            });
+            const wider = await sideways(page, 'dialog[open]');
+            assert.ok(wider <= 0, `help at ${width} px (${language}), wider letters: ${wider} px`);
+          }
+          await page.close();
         }
-        await page.close();
+        const options = await s.browser.newPage();
+        await options.setViewport({ width: 400, height: 700 });
+        await options.goto(`${s.base}/options.html#shortcuts`);
+        await options.waitForSelector('[data-page="shortcuts"] [data-testid="tree-shortcuts"]');
+        const over = await sideways(options, 'html');
+        assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
+        await options.close();
       }
-      const options = await s.browser.newPage();
-      await options.setViewport({ width: 400, height: 700 });
-      await options.goto(`${s.base}/options.html#shortcuts`);
-      await options.waitForSelector('[data-page="shortcuts"] [data-testid="tree-shortcuts"]');
-      const over = await sideways(options, 'html');
-      assert.ok(over <= 0, `settings at 400 px (${language}): ${over} px to scroll sideways`);
-      await options.close();
+    } finally {
+      for (const page of await s.browser.pages()) {
+        if (/tree\.html$|options\.html#shortcuts$/.test(page.url()) && page !== tree) {
+          await page.close().catch(() => undefined);
+        }
+      }
+      await s.setStorage({ language: 'en' });
     }
-    await s.setStorage({ language: 'en' });
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+// The settings page "What is new": a heading per version, its links reached by keys and
+// opening the help in the Tab-Bat window, nothing sideways at 400 px in German and English,
+// and the line after an update left as it is.
+test(
+  'settings, What is new: headings per version, links by keys, fits at 400 px',
+  { timeout: 60000 },
+  async () => {
+    const before = (await s.storage('newsPendingSince')).newsPendingSince;
+    try {
+      for (const language of ['de', 'en']) {
+        await s.setStorage({ language });
+        const options = await s.browser.newPage();
+        options.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
+        await options.setViewport({ width: 400, height: 700 });
+        await options.goto(`${s.base}/options.html#news`);
+        await options.waitForSelector('[data-page="news"]:not([hidden]) li');
+        const over = await options.$eval(
+          'html',
+          (element) => element.scrollWidth - element.clientWidth,
+        );
+        assert.ok(over <= 0, `What is new at 400 px (${language}): ${over} px to scroll sideways`);
+        const headings = await options.$$eval('[data-page="news"] h3', (hs) =>
+          hs.map((h) => h.textContent.trim()),
+        );
+        assert.ok(headings.length > 0 && headings.every((h) => /^Version \d+\.\d+$/.test(h)));
+        // Chrome: the news only Firefox has are not listed.
+        const titles = await options.$$eval('[data-page="news"] li b', (bs) =>
+          bs.map((b) => b.textContent),
+        );
+        assert.ok(
+          !titles.some((title) => /Firefox container|Tab-Umgebung|Container/.test(title)),
+          titles.join(', '),
+        );
+        if (language === 'en') {
+          // Tab reaches the links, each named with its news; Enter opens the help there.
+          let named = '';
+          for (let i = 0; i < 40 && !named; i++) {
+            await options.keyboard.press('Tab');
+            named = await options.evaluate(() =>
+              document.activeElement?.classList.contains('help-link')
+                ? document.activeElement.getAttribute('aria-label')
+                : '',
+            );
+          }
+          assert.match(named, /^In the help: /);
+          await options.keyboard.press('Enter');
+          // Every tree view takes the request (here also the one this file keeps open).
+          const helpOpen = async () => {
+            for (const page of await s.browser.pages()) {
+              if (!page.url().includes('/tree.html')) continue;
+              if (await page.$('dialog[open]').catch(() => null)) return true;
+            }
+            return false;
+          };
+          assert.ok(await waitFor(helpOpen), 'the help opens in Tab-Bat');
+          // Taken by the help: forgotten.
+          assert.equal((await s.storage('helpRequest')).helpRequest ?? null, null);
+          await tree.evaluate(() => document.querySelector('dialog[open]')?.close());
+        }
+        await options.close();
+      }
+    } finally {
+      for (const page of await s.browser.pages()) {
+        const opened = page !== tree && page.url().includes('/tree.html');
+        if (opened || /options\.html#news$/.test(page.url())) {
+          await page.close().catch(() => undefined);
+        }
+      }
+      await s.setStorage({ language: 'en' });
+    }
+    // Only read: what the line after an update has not shown yet is as it was.
+    assert.equal((await s.storage('newsPendingSince')).newsPendingSince, before);
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+// The help over the tree: Ctrl+F searched the tree behind it. Its own search, in the
+// Tab-Bat window and in the side panel (the same page with ?panel=1).
+test('Ctrl+F in the open help searches the help, Enter goes on, Esc clears, then closes', async () => {
+  for (const address of ['tree.html', 'tree.html?panel=1']) {
+    const page = await s.browser.newPage();
+    await page.setViewport({ width: 400, height: 700 });
+    await page.goto(`${s.base}/${address}`);
+    await page.waitForSelector('.tree .row');
+    await page.click('.help-button');
+    await page.waitForSelector('dialog[open] #help-copy');
+    const state = () =>
+      page.evaluate(() => ({
+        focus: document.activeElement?.getAttribute('aria-label') ?? null,
+        value: document.querySelector('dialog .find input')?.value,
+        status: document.querySelector('dialog .found')?.textContent.trim(),
+        open: document.querySelector('dialog[open]') !== null,
+        parts: [...document.querySelectorAll('dialog section[data-part]')]
+          .filter((section) => !section.hidden)
+          .map((section) => section.dataset.part),
+        current: document.querySelector('[data-help-current]')?.textContent ?? '',
+        marked: CSS.highlights.get('help-match')?.size ?? 0,
+      }));
+    await page.keyboard.down('Control');
+    await page.keyboard.press('f');
+    await page.keyboard.up('Control');
+    let now = await state();
+    assert.equal(now.focus, 'Search the help', `${address}: Ctrl+F goes to the help's field`);
+    await page.keyboard.type('archive');
+    now = await waitFor(async () => {
+      const seen = await state();
+      return seen.status?.startsWith('Match 1 of') ? seen : undefined;
+    });
+    assert.ok(now, `${address}: the first match is counted`);
+    assert.ok(!now.parts.includes('bugs'), `${address}: parts without a match are hidden`);
+    assert.ok(now.marked > 0, `${address}: the words are marked`);
+    const first = now.current;
+    await page.keyboard.press('Enter');
+    now = await state();
+    assert.match(now.status, /^Match 2 of/);
+    assert.notEqual(now.current, first);
+    await page.keyboard.press('Escape');
+    now = await state();
+    assert.equal(now.value, '', `${address}: Esc clears the field`);
+    assert.equal(now.open, true, `${address}: the first Esc leaves the help open`);
+    assert.equal(now.marked, 0);
+    await page.keyboard.press('Escape');
+    const closed = await waitFor(async () => !(await state()).open);
+    assert.ok(closed, `${address}: Esc on the empty field closes the help`);
+    // The tree's search was never touched.
+    assert.equal(await page.$eval('.search input', (input) => input.value), '');
+    await page.close();
+  }
+  assert.deepEqual(s.errors, []);
+});
+
+// The side panel in German: "Tab für Tab ›" replaced the menu's entries with longer ones,
+// which went past the window's right edge and were cut off with "…".
+test(
+  'side panel: the tab by tab choices open inside the window, no entry cut off',
+  { timeout: 60000 },
+  async () => {
+    await s.setStorage({ language: 'de' });
+    const panel = await s.browser.newPage();
+    // A failure must not leave German or the panel behind for the tests after this one.
+    try {
+      panel.on('pageerror', (error) => s.errors.push(`panel: ${error.message}`));
+      await panel.setViewport({ width: 320, height: 600 });
+      await panel.goto(`${s.base}/tree.html?panel=1`);
+      await panel.bringToFront();
+      const row = await panel.waitForSelector('.tree .row.window');
+      // At the right edge of the row: the menu has no room to its right.
+      const box = await row.boundingBox();
+      await panel.mouse.click(box.x + box.width - 4, box.y + box.height / 2, { button: 'right' });
+      const item = await panel.waitForSelector('.context-menu ::-p-text(Tab für Tab ›)');
+      await item.click();
+      await panel.waitForSelector('.context-menu ::-p-text(Nach dem Schließen eines Tabs)');
+      const fits = () =>
+        panel.$eval('.context-menu', (menu) => {
+          const box = menu.getBoundingClientRect();
+          return {
+            inside:
+              box.left >= 0 &&
+              box.top >= 0 &&
+              box.right <= window.innerWidth &&
+              box.bottom <= window.innerHeight,
+            cut: [...menu.querySelectorAll('button, button *')]
+              .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth)
+              .map((e) => e.textContent.trim()),
+            entries: menu.querySelectorAll('button').length,
+          };
+        });
+      // The menu is placed again once its new size is measured.
+      await waitFor(async () => (await fits()).inside, { timeout: 3000 });
+      const result = await fits();
+      assert.ok(result.inside, 'the menu is inside the window');
+      assert.deepEqual(result.cut, [], 'no entry is cut off');
+      assert.equal(result.entries, 4, 'the three choices and back');
+    } finally {
+      await panel.close();
+      await s.setStorage({ language: 'en' });
+    }
     assert.deepEqual(s.errors, []);
   },
 );

@@ -13,14 +13,23 @@ import { t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { holdsJust } from '../tree/cleanup';
 import { windowOf } from '../tree/rules';
-import { listAt, listOf, topLevelIn } from '../tree/lists';
-import { neverStored } from '../tree/private-list';
-import { PRIVATE_LIST, type ListId, ROOT_ID, type TabNode, type WindowNode } from '../tree/types';
+import { listAt, listOf } from '../tree/lists';
+import { movesIntoList, neverStored } from '../tree/private-list';
+import {
+  isListId,
+  type ListId,
+  type NodeId,
+  ROOT_ID,
+  type TabNode,
+  type WindowNode,
+} from '../tree/types';
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
+import type { AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
+import type { LinkMenu } from './link-menu';
 
 type ViewHandler<M extends FromViewMessage> = (
   message: M,
@@ -37,11 +46,25 @@ export interface ViewMessageDeps {
   privateWindows: ReturnType<typeof createPrivateWindowsController>;
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
+  /** "Add link to" in the browser's menu, and its small window. */
+  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel'>;
+}
+
+/** What undo closes and opens again after moves between private and normal windows. */
+function acrossUndo(parts: readonly AcrossUndo[]): Pick<Undoable, 'close' | 'reopen'> {
+  const close = parts.flatMap((part) => part.close);
+  const reopen = parts.flatMap((part) => part.reopen);
+  return { ...(close.length > 0 ? { close } : {}), ...(reopen.length > 0 ? { reopen } : {}) };
+}
+
+/** The private lists a view says the user agreed to leave: only ids, anything else is none. */
+function agreedLists(leave: unknown): ListId[] {
+  return Array.isArray(leave) ? leave.filter(isListId) : [];
 }
 
 export function createViewMessages(
   bg: Background,
-  { actions, privateWindows, diagnosticsFile }: ViewMessageDeps,
+  { actions, privateWindows, diagnosticsFile, links }: ViewMessageDeps,
 ) {
   const { state, commit, log, notify, toTreeWindow } = bg;
   const {
@@ -63,6 +86,7 @@ export function createViewMessages(
     openTabIdsOf,
     openNextFirst,
     saveAndClose,
+    saveCloseOthers,
     saveCloseQuit,
     saveAndCloseAll,
     openAllTabs,
@@ -128,6 +152,7 @@ export function createViewMessages(
       await saveAndClose(message.nodeId);
       return { label: t.background.closed(title), reopen: [message.nodeId] };
     },
+    'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
       label: t.background.allWindowsClosed,
       reopen: await saveAndCloseAll(),
@@ -268,6 +293,14 @@ export function createViewMessages(
       notify(t.background.itemsPasted(added), { transient: true });
       return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
     },
+    'link-ask': (message, port) => {
+      port.postMessage(links.view(message.token));
+    },
+    'link-add': async (message, port) =>
+      links.answer(message.token, message.targetId, message.leave === true, port),
+    'link-cancel': (message) => {
+      links.cancel(message.token);
+    },
     'backup-now': async () => {
       // An empty tree is not stored: not "saved".
       if (!(await backup())) return notify(t.background.backupNothing, { transient: true });
@@ -392,23 +425,24 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async () => takeBack('undo'),
-    redo: async () => takeBack('redo'),
+    undo: async (message) => takeBack('undo', { leave: agreedLists(message.leave) }),
+    redo: async (message) => takeBack('redo', { leave: agreedLists(message.leave) }),
     move: async (message) => {
       const to = listAt(state.sync.tree.map, message.targetId);
       if (!message.leave && leavesPrivate([message.nodeId], to)) return;
       if (crossesPrivate([message.nodeId], to)) {
         if (!message.reopen) return;
-        return moveAcross(message.nodeId, () =>
+        const across = await moveAcross(message.nodeId, () =>
           move(message.nodeId, message.targetId, message.position, message.alone),
         );
+        return { label: t.background.move, ...acrossUndo([across]) };
       }
       allowUserMove([message.nodeId], to);
       return move(message.nodeId, message.targetId, message.position, message.alone);
     },
     'new-window-in-list': async (message) => {
       // A private window goes into the private list by itself.
-      if (message.listId === PRIVATE_LIST) {
+      if (neverStored(message.listId)) {
         await createWindowAt(undefined, { incognito: true }).catch(() =>
           notify(t.background.privateNotAllowed),
         );
@@ -436,43 +470,33 @@ export function createViewMessages(
         // windows into a normal list.
         let copied = 0;
         for (const id of message.nodeIds) {
-          if (state.sync.tree.get(id)?.parentId !== ROOT_ID) continue;
-          // After the list's last entry; for an empty list, next to any other entry first.
-          const anchor =
-            topLevelIn(state.sync.tree.map, message.listId).at(-1) ??
-            state.sync.tree.root.children.find((other) => other !== id);
-          const copyId = anchor === undefined ? undefined : state.sync.copy(id, anchor, 'after');
-          if (copyId === undefined) continue;
-          state.sync.tree.move(copyId, ROOT_ID);
-          state.sync.tree.update(copyId, { listId: message.listId });
-          copied++;
+          // Only entries of the top level; the list may be empty, the entry the only one.
+          if (state.sync.copyToList(id, message.listId) !== undefined) copied++;
         }
         if (copied === 0) return;
         return { label: t.background.copied };
       }
-      if (crossesPrivate(message.nodeIds, message.listId)) {
-        if (!message.reopen) return;
-        for (const id of message.nodeIds) {
-          if (state.sync.tree.get(id)?.parentId !== ROOT_ID) continue;
-          await moveAcross(id, () => {
-            state.sync.tree.move(id, ROOT_ID);
-            state.sync.tree.update(id, { listId: message.listId });
-          });
-        }
-        return;
-      }
-      allowUserMove(message.nodeIds, message.listId);
-      let moved = 0;
-      for (const id of message.nodeIds) {
-        const node = state.sync.tree.get(id);
-        if (node?.parentId !== ROOT_ID || node.listId === message.listId) continue;
-        // At the end of that list: last on the top level, then grouped in.
+      // Only what changes between private and normal windows closes and opens again; the
+      // rest moves as it is, open windows stay open, and what is in that list already stays.
+      const moves = movesIntoList(state.sync.tree.map, message.nodeIds, message.listId, privately);
+      if (moves.some((entry) => entry.reopen) && !message.reopen) return;
+      allowUserMove(
+        moves.filter((entry) => !entry.reopen).map((entry) => entry.id),
+        message.listId,
+      );
+      // At the end of that list: last on the top level, then grouped in.
+      const toEnd = (id: NodeId) => {
+        if (state.sync.tree.get(id)?.parentId !== ROOT_ID) return;
         state.sync.tree.move(id, ROOT_ID);
         state.sync.tree.update(id, { listId: message.listId });
-        moved++;
+      };
+      const across: AcrossUndo[] = [];
+      for (const entry of moves) {
+        if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));
+        else toEnd(entry.id);
       }
-      if (moved === 0) return;
-      return { label: t.background.move };
+      // Nothing moved: no step either, `Commit.flush` adds none without changes.
+      return { label: t.background.move, ...acrossUndo(across) };
     },
     copy: async (message) => {
       const to = listAt(state.sync.tree.map, message.targetId);

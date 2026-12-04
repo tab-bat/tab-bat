@@ -17,11 +17,13 @@
   import ExportLists from '../parts/ExportLists.svelte';
   import SettingsOut from '../parts/SettingsOut.svelte';
   import SettingsIn from '../parts/SettingsIn.svelte';
+  import ForgetPlaces from '../parts/ForgetPlaces.svelte';
 
   /**
    * The page "Data and devices": where the backups are, this device's name before the
    * storage locations (it goes along when one is connected), the other devices, which
-   * settings sync, the backups, and taking things along as a file.
+   * settings sync, the backups, taking things along as a file, and last forgetting the
+   * storage locations.
    */
 </script>
 
@@ -50,7 +52,7 @@
   <WaitingSettings />
 </Section>
 
-<Section id="backups-local" title={t.options.backupHeading}>
+<Section id="backups-local" title={t.options.backupHeading} resets="backups">
   {#snippet markEnd()}<SectionSync groups={['backups']} />{/snippet}
   <p class="intro">{t.options.backupIntro}</p>
   <BackupInterval />
@@ -71,6 +73,11 @@
 <Section id="export" title={t.options.exportHeading}>
   <p class="intro">{t.options.exportIntro}</p>
   <ExportLists />
+</Section>
+
+<!-- Last: it destroys (the settings of the storage locations here, nothing in them). -->
+<Section id="forget-places" title={t.options.forgetAllHeading} danger>
+  <ForgetPlaces />
 </Section>
 
 <style>

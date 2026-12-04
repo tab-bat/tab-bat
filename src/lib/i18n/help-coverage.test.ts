@@ -48,6 +48,14 @@ const NO_HELP_NEEDED: Record<string, string> = {
   'also-sync': 'the choice of what syncs; its introduction says what it does',
   'take-along': 'for moving settings by hand; its introduction and each part explain the steps',
   export: 'one button whose introduction says what it does',
+  // The hidden developer menu (decision 0021): for contributors, described in FEATURES.md.
+  'dev-news': 'the hidden developer menu, not in the help',
+  'dev-setup': 'the hidden developer menu, not in the help',
+  'dev-sync': 'the hidden developer menu, not in the help',
+  'dev-backups': 'the hidden developer menu, not in the help',
+  'dev-inside': 'the hidden developer menu, not in the help',
+  'dev-big-tree': 'the hidden developer menu, not in the help',
+  'dev-labs': 'the hidden developer menu, not in the help',
 };
 
 /** Sections that still lack the link; a ratchet like the gaps below. */
@@ -143,10 +151,16 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Context menu': { part: 'controls', mentioned: /context menu with all actions/ },
   'Drag and drop': { part: 'controls', mentioned: /reorder tabs and windows/ },
   'Moving without dragging': { part: 'controls', mentioned: /Move without dragging/ },
+  'Moving windows to another list': { part: 'lists', mentioned: /Move all windows to ›/ },
   'Copy and paste': { part: 'copy', mentioned: /copies the selected entries as Markdown/ },
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
+  "Add link to (the browser's right-click menu)": { part: 'controls', mentioned: /Add link to/ },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
   'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },
+  'Containers (Firefox only)': {
+    part: 'controls',
+    mentioned: /marks a tab that is in a Firefox container/,
+  },
   'Undo and redo': { part: 'safety', mentioned: /takes back almost every change/ },
   'Collapse and expand': { part: 'controls', mentioned: /folds or unfolds all/ },
   Keyboard: { part: 'shortcuts', mentioned: /Toggle selection/ },
@@ -213,8 +227,14 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Docking (Chrome only)': { part: 'controls', mentioned: /Docking/ },
   'The settings page': { none: 'the page itself; the help links to it with its "Settings" button' },
   Help: { none: 'the help itself' },
+  'What is new': { part: 'controls', mentioned: /says once what is new/ },
   Labs: { part: 'labs', mentioned: /experiments/ },
+  'Developer menu (for contributors)': {
+    none: 'hidden on purpose (decision 0021): for testing, described here for contributors',
+  },
   // 12. Privacy and permissions
+  'What is stored where': { part: 'safety', mentioned: /Stored in this browser/ },
+  Permissions: { part: 'safety', mentioned: /asked for only in the click that needs it/ },
   'Diagnostic log': { part: 'bugs', mentioned: /Save diagnostic log/ },
 };
 
@@ -223,14 +243,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
  * that would show it there. A ratchet: once the help has them, the test says to move the entry
  * to `SECTIONS`.
  */
-const FEATURE_GAPS: Record<string, Covered> = {
-  // The lists part says that lists go only to the storage location, never to the developer;
-  // what stays in the browser (the database, backups, page texts) is not said anywhere.
-  'What is stored where': { part: 'safety', mentioned: /stored in (?:this )?browser/i },
-  // The lists part names the Firefox consent to share browsing activity; which permission
-  // each feature asks for, and when, is not said anywhere.
-  Permissions: { part: 'safety', mentioned: /permission/i },
-};
+const FEATURE_GAPS: Record<string, Covered> = {};
 
 /** The text of a message: strings, pieces and lists as they are, functions with each choice. */
 function textOf(value: unknown): string {

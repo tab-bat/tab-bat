@@ -1,5 +1,6 @@
-import { canMove } from '@/lib/tree/rules';
+import { canMove, windowOf } from '@/lib/tree/rules';
 import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection';
+import { nextSelectAll, selectAllSteps, type SelectAllStart } from '@/lib/tree/select-all';
 import { isMac } from '@/lib/platform';
 import { composing } from '@/lib/ui/composing';
 import { ROOT_ID, type NodeId } from '@/lib/tree/types';
@@ -21,6 +22,8 @@ export interface KeyOwners {
   /** A dialog (`dialog[open]`). */
   dialogOpen: boolean;
   contextMenuOpen: boolean;
+  /** Entries are on the move (Ctrl+X): Esc ends that, also from a button. */
+  moving: boolean;
 }
 
 /** Where typing goes: these keep every key, Ctrl+V included. */
@@ -30,6 +33,8 @@ const TEXT_FIELDS = 'input, textarea';
  * "⋯" opens the menu, not the row that had the focus before; Tab leaves the tree.
  */
 const CONTROLS = 'button, select, a, summary, [role="menu"]';
+/** The head of a list or of the archive: Ctrl+A there selects what is under it. */
+const HEADS = '[data-list-head], [data-archive-head]';
 
 /**
  * Whether a key belongs to its target or to what is open over the tree, not to the tree:
@@ -40,9 +45,10 @@ export function ownsKey(target: KeyTarget, owners: KeyOwners): boolean {
 }
 
 /**
- * Where a key press goes: nowhere while the quick list is open (it handles its own keys)
- * or while an input method composes a word (the key is the input method's);
- * Ctrl+F to the search from anywhere; undo and redo unless the target owns the key
+ * Where a key press goes: nowhere while the quick list or a dialog is open (each handles
+ * its own keys: the help searches itself on Ctrl+F; nothing acts on the tree behind a
+ * dialog) or while an input method composes a word (the key is the input method's);
+ * Ctrl+F to the search from anywhere else; undo and redo unless the target owns the key
  * (`ownsKey`); the tree's own shortcuts only when no control has the focus either.
  */
 export function routeKey(
@@ -53,13 +59,16 @@ export function routeKey(
   target: KeyTarget,
   owners: KeyOwners,
 ): 'none' | 'search' | 'undo' | 'redo' | 'tree' {
-  if (owners.quickListOpen || composing(event)) return 'none';
+  if (owners.quickListOpen || owners.dialogOpen || composing(event)) return 'none';
   const ctrl = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (ctrl && key === 'f') return 'search';
   if (ownsKey(target, owners)) return 'none';
   if (ctrl && (key === 'y' || (event.shiftKey && key === 'z'))) return 'redo';
   if (ctrl && key === 'z') return 'undo';
+  if (ctrl && key === 'a' && target?.closest(HEADS)) return 'tree';
+  // A button does nothing with Esc; Enter stays its own (it presses the button).
+  if (owners.moving && event.key === 'Escape') return 'tree';
   if (target?.closest(CONTROLS)) return 'none';
   return 'tree';
 }
@@ -104,13 +113,16 @@ export function handleTreeKey(
     return eachSelected(client.nodes, inOrder(order, client.selection));
   };
 
-  /** Moves the focus; with Shift the selection grows, with Ctrl it stays as it is. */
-  const goTo = (id: NodeId | undefined) => {
+  /**
+   * Moves the focus; with Shift the selection grows, with Ctrl it stays as it is (`keep`:
+   * ⌘↑/⌘↓ on a Mac hold ⌘ and still take the selection along).
+   */
+  const goTo = (id: NodeId | undefined, keep = ctrl) => {
     if (id === undefined) return;
     if (shift) {
       if (client.anchorId === undefined) client.anchorId = focus ?? id;
       client.select(id, { range: true });
-    } else if (!ctrl) {
+    } else if (!keep) {
       client.select(id);
     }
     client.focusRow(id);
@@ -164,16 +176,7 @@ export function handleTreeKey(
     !event.altKey &&
     (event.key === 'ArrowUp' || event.key === 'ArrowDown')
   ) {
-    const id = event.key === 'ArrowUp' ? order[0] : order.at(-1);
-    if (id !== undefined) {
-      if (shift) {
-        if (client.anchorId === undefined) client.anchorId = focus ?? id;
-        client.select(id, { range: true });
-      } else {
-        client.select(id);
-      }
-      client.focusRow(id);
-    }
+    goTo(event.key === 'ArrowUp' ? order[0] : order.at(-1), false);
     return true;
   }
   // Within the window of the row: Alt+Home to the window row, Alt+End to its last
@@ -267,7 +270,7 @@ export function handleTreeKey(
     case 'Enter': {
       if (event.altKey) {
         // Only the tabs that were open when the window was closed last.
-        const windowId = focus === undefined ? undefined : topLevelWindow(client, focus);
+        const windowId = focus === undefined ? undefined : windowOf(client.nodes, focus)?.id;
         if (windowId === undefined) return false;
         client.openLastOpen(windowId);
         return true;
@@ -284,6 +287,12 @@ export function handleTreeKey(
       return true;
     case 'Backspace':
     case 'Delete': {
+      if (event.key === 'Backspace' && !isMac && shift) {
+        // The other tabs of the window close and stay saved; never in the private windows.
+        if (!client.closesOthers(each())) return false;
+        client.closeOthers(each());
+        return true;
+      }
       if (event.key === 'Backspace' && !isMac) {
         // As in TO: close and keep saved, never delete. The Mac's ⌫ deletes, below.
         // Private windows are never kept, so the key leaves them alone.
@@ -394,19 +403,15 @@ export function handleTreeKey(
     return true;
   }
   if (ctrl && event.key.toLowerCase() === 'a') {
-    // First the window (the top-level entry) of the focus, a second time everything.
-    const topOf = (id: NodeId | undefined) => {
-      let current = id;
-      for (let n = client.nodes.get(current ?? ''); n && n.parentId !== ROOT_ID;) {
-        current = n.parentId ?? undefined;
-        n = current === undefined ? undefined : client.nodes.get(current);
-      }
-      return current;
-    };
-    const windowId = topOf(focus);
-    const inWindow = order.filter((id) => topOf(id) === windowId);
-    const all = windowId !== undefined && !inWindow.every((id) => client.selection.has(id));
-    client.selectAll(all ? inWindow : order);
+    // Wider with each press: the window, its list, the normal lists, the private lists, the
+    // private windows, everything (see select-all.ts).
+    const steps = selectAllSteps(
+      client.nodes,
+      order,
+      selectAllStart(event.target, focus),
+      client.lists,
+    );
+    client.selectAll(nextSelectAll(steps, client.selection));
     return true;
   }
   if (ctrl && event.key.toLowerCase() === 'c') {
@@ -419,10 +424,11 @@ export function handleTreeKey(
   return false;
 }
 
-/** The window a row is in (the row itself for a window), if any. */
-function topLevelWindow(client: TreeClient, id: NodeId): NodeId | undefined {
-  for (let node = client.nodes.get(id); node; node = client.nodes.get(node.parentId ?? '')) {
-    if (node.type === 'window') return node.id;
-  }
-  return undefined;
+/** Where Ctrl+A starts: on the head that has the focus, else on the keyboard's row. */
+function selectAllStart(target: EventTarget | null, focus: NodeId | undefined): SelectAllStart {
+  const head = target instanceof Element ? target.closest<HTMLElement>(HEADS) : null;
+  if (head?.dataset.archiveHead !== undefined) return { kind: 'archive' };
+  const listId = head?.dataset.listHead;
+  if (listId !== undefined) return { kind: 'list', listId };
+  return focus === undefined ? { kind: 'none' } : { kind: 'row', id: focus };
 }

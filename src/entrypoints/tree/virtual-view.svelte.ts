@@ -71,6 +71,7 @@ export class VirtualView<R extends { key: string }> {
   /** What goes into the page: the rows near the view, those `kept`, gaps for the others. */
   items(kept: Iterable<number>): VirtualItem[] {
     const rows = this.#rows();
+    this.#heights.forgetGone(rows);
     return virtualItems(this.starts, this.range, kept, (index) => rows[index]!.key, this.#held);
   }
 

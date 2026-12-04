@@ -1,0 +1,479 @@
+/**
+ * "Tab-Bat: Add link to ›" in the browser's menu on links (out of the tracker, so that it can
+ * be tested): the menu kept as the tree is, what a click on it does, and the links that wait in
+ * Tab-Bat's small window, to find a target for or to ask about first. Which targets and what
+ * becomes of a link is decided in `tree/link-targets.ts`.
+ *
+ * Never silently from private into normal: a link on a page kept private (a private window, a
+ * tab of a private list) goes into a list it would leave only after the user's yes in the small
+ * window (the menu cannot ask). The browser's menu offers no target of a list kept private.
+ */
+import { t } from '../i18n';
+import { errorForLog } from '../diagnostics';
+import type { LinkWaiting, ToViewMessage } from '../messages';
+import { editValue, type StoredValue } from '../settings';
+import {
+  LINK_MENU_ROOT,
+  marksForFront,
+  linkContainer,
+  linkLanding,
+  linkMenu,
+  linkTarget,
+  menuLink,
+  parseMenuId,
+  rememberTarget,
+  targetLabel,
+  usedTargetsOf,
+  type FrontWindow,
+  type MenuEntry,
+  type LinkTarget,
+  type MenuLink,
+} from '../tree/link-targets';
+import { listOf } from '../tree/lists';
+import { neverStored, privateListsLeft } from '../tree/private-list';
+import type { TreeSync } from '../tree/sync';
+import { PRIVATE_LIST, type ListId, type NodeId } from '../tree/types';
+import type { OpeningActions } from './browser-actions/opening';
+import type { Undoable } from './commit';
+import type { Background } from './context';
+
+/** An entry of the browser's menu, as `contextMenus.create` (Chrome) and `menus.create` take it. */
+export interface MenuItem {
+  id: string;
+  parentId?: string;
+  title?: string;
+  type?: 'normal' | 'separator';
+  contexts: ['link'];
+}
+
+/** The browser's menus as the link menu uses them. */
+export interface LinkMenus {
+  create(item: MenuItem): Promise<void>;
+  /** Removes an entry with everything below it; one that is not there is no error. */
+  remove(id: string): Promise<void>;
+  /** Firefox: shows what changed while the menu is open. */
+  refresh?(): void;
+}
+
+/** The browser's `contextMenus` (Chrome) or `menus` (Firefox), as far as `linkMenusOf` uses it. */
+export interface BrowserMenusApi {
+  create(item: MenuItem, done: () => void): unknown;
+  /** Chrome calls `done`; Firefox gives a promise. */
+  remove(id: string, done?: () => void): unknown;
+  refresh?(): void;
+}
+
+/**
+ * The browser's menus for the link menu. A `create` the browser refuses (a duplicate id, an
+ * entry under a parent that is not there) fails, so that the build is logged and done again;
+ * only a `remove` of an entry that is not there is expected and no error.
+ */
+export function linkMenusOf(
+  api: BrowserMenusApi,
+  { firefox, lastError }: { firefox: boolean; lastError: () => { message?: string } | undefined },
+): LinkMenus {
+  return {
+    create: (item) =>
+      new Promise((resolve, reject) => {
+        api.create(item, () => {
+          const error = lastError();
+          if (error) reject(new Error(error.message ?? 'the browser refused a menu entry'));
+          else resolve();
+        });
+      }),
+    remove: (id) =>
+      firefox
+        ? // ignore: not there yet.
+          Promise.resolve(api.remove(id)).then(
+            () => undefined,
+            () => undefined,
+          )
+        : new Promise(
+            (resolve) =>
+              void api.remove(id, () => {
+                // ignore: an entry not there to remove; it is built anew in any case.
+                void lastError();
+                resolve();
+              }),
+          ),
+    ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
+  };
+}
+
+export interface LinkMenuDeps {
+  /** Undefined where the browser has no menus for extensions. */
+  menus: LinkMenus | undefined;
+  /** Firefox takes "&" as the mark of a menu key. */
+  ampersands: boolean;
+  /** Whether the menu is offered, and how many targets used last it shows (the settings). */
+  on(): Promise<boolean>;
+  recentCount(): Promise<number>;
+  /** The targets used last on this device (`usedTargetsOf` reads it). */
+  used: StoredValue<unknown>;
+  /** Opens Tab-Bat's small window for a link waiting under this token. */
+  openWindow(token: string): Promise<void>;
+  /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
+  windowIncognito(windowId: number): Promise<boolean>;
+  /** The browser's "no window" in `windows.onFocusChanged`. */
+  noWindow: number;
+  /** How long the menu waits after a change before it is built again. */
+  delayMs?: number;
+}
+
+/** A click on the menu, as the browser gives it (Firefox names the link's text too). */
+export interface LinkClick {
+  menuItemId: string | number;
+  linkUrl?: string;
+  linkText?: string;
+}
+
+/** The tab the menu was used in, as far as the browser says. */
+export interface LinkSourceTab {
+  id?: number;
+  incognito: boolean;
+}
+
+/** A link in the small window: from which list, and the target to ask about. */
+interface Waiting {
+  link: MenuLink;
+  /** The list of the page it is on; undefined: a normal page Tab-Bat does not know. */
+  source: ListId | undefined;
+  targetId?: NodeId;
+}
+
+/** Links waiting at once at most; the oldest goes first (its window says it is gone). */
+const MAX_WAITING = 20;
+
+export function createLinkMenu(
+  bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
+  actions: Pick<OpeningActions, 'openAddedTabs'>,
+  deps: LinkMenuDeps,
+) {
+  const { state, commit, log, notify } = bg;
+  /** The tree, once the start loaded it. */
+  const loaded = () => state.sync as TreeSync | undefined;
+  const waiting = new Map<string, Waiting>();
+
+  /**
+   * The list of the page the menu was used on, as the tree has it: a tab of a private list is
+   * in that list, also in a private window (decision 0002). A tab of a private window the tree
+   * does not have in a list kept private is in the private windows; one the browser does not
+   * name counts as private too, so that it asks rather than lets a link through.
+   */
+  function sourceOf(tab: LinkSourceTab | undefined): ListId | undefined {
+    if (!tab) return PRIVATE_LIST;
+    const sync = loaded();
+    const node = tab.id === undefined ? undefined : sync?.nodeOfTab(tab.id);
+    const list = node && sync ? listOf(sync.tree.map, node.id) : undefined;
+    if (!tab.incognito) return list;
+    // A private tab whose entry is in a normal list (which must not be) still counts as private.
+    return list !== undefined && keptPrivate(list) ? list : PRIVATE_LIST;
+  }
+
+  const keptPrivate = (source: ListId | undefined) =>
+    source !== undefined && bg.lists.keptPrivate(source);
+
+  /** Whether a link from a source would leave a private list by going to a target. */
+  function leaves(source: ListId | undefined, targetId: NodeId): boolean {
+    const sync = loaded();
+    if (source === undefined || !sync) return false;
+    return privateListsLeft(bg.lists.lists, [source], listOf(sync.tree.map, targetId)).length > 0;
+  }
+
+  // --- The menu --------------------------------------------------------------------------
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The menu as built last, to leave the browser's alone when nothing changed. */
+  let built = '';
+  /** Whether the menu built last marks its targets (undefined: none built yet). */
+  let builtMarks: boolean | undefined;
+  /** One build after another: the browser's menus are changed in several calls. */
+  let building: Promise<boolean> = Promise.resolve(false);
+  /** A build waits in `building` and has not started: later calls take that one. */
+  let queued = false;
+  /** The window in front, as the last focus said (Chrome builds the menu for it). */
+  let front: FrontWindow | undefined;
+  /** Firefox: the marks for the page the menu was shown on, until the focus moves. */
+  let shownMarks: boolean | undefined;
+  /** Counts the focus changes, so that only the latest one's answer is taken. */
+  let focusCount = 0;
+
+  /** The tree or a setting changed: the menu is built again a moment later. */
+  function changed(): void {
+    if (!deps.menus) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => void build(), deps.delayMs ?? 1000);
+  }
+
+  /**
+   * Builds the menu as the tree is now, if that differs from the last one; one build for any
+   * number of calls before it starts. Gives whether it changed the browser's menu.
+   */
+  function build(): Promise<boolean> {
+    if (!queued) {
+      queued = true;
+      building = building.then(() => {
+        queued = false;
+        return buildNow();
+      });
+    }
+    return building;
+  }
+
+  /** Whether the menu marks its targets now: for the page shown on, else the window in front. */
+  function marks(sync: TreeSync): boolean {
+    return shownMarks ?? marksForFront(sync.tree.map, front, (id) => bg.lists.keptPrivate(id));
+  }
+
+  async function buildNow(): Promise<boolean> {
+    const menus = deps.menus;
+    const sync = loaded();
+    if (!menus) return false;
+    // A build now covers a change waiting for its own.
+    clearTimeout(timer);
+    let model: MenuEntry | undefined;
+    let marked = false;
+    try {
+      const on = await deps.on();
+      // Not loaded yet: the start builds it once it is.
+      if (on && !sync) return false;
+      if (sync) marked = marks(sync);
+      model =
+        on && sync
+          ? linkMenu(sync.tree.map, {
+              keptPrivate: (id) => bg.lists.keptPrivate(id),
+              used: usedTargetsOf(await deps.used.getValue()),
+              recentCount: await deps.recentCount(),
+              fromPrivate: marked,
+              texts: {
+                root: t.linkMenu.root,
+                openWindows: t.linkMenu.openWindows,
+                wholeWindow: t.linkMenu.wholeWindow,
+                find: t.linkMenu.find,
+                unnamedGroup: t.treeItem.unnamedGroup,
+                tabCount: t.linkMenu.tabCount,
+              },
+              ampersands: deps.ampersands,
+            })
+          : undefined;
+    } catch (error) {
+      // A setting that could not be read: the menu stays as it is, and is built at the next change.
+      log('link-menu-error', { message: errorForLog(error) });
+      return false;
+    }
+    const shape = JSON.stringify(model ?? null);
+    if (shape === built) {
+      builtMarks = marked;
+      return false;
+    }
+    built = shape;
+    try {
+      await menus.remove(LINK_MENU_ROOT);
+      if (model) await create(menus, model);
+      builtMarks = marked;
+      return true;
+    } catch (error) {
+      // Built again at the next change, whatever is there now.
+      built = '';
+      builtMarks = undefined;
+      log('link-menu-error', { message: errorForLog(error) });
+      return false;
+    }
+  }
+
+  async function create(menus: LinkMenus, entry: MenuEntry, parentId?: string): Promise<void> {
+    await menus.create({
+      id: entry.id,
+      ...(parentId !== undefined ? { parentId } : {}),
+      ...(entry.kind === 'separator' ? { type: 'separator' } : { title: entry.title }),
+      contexts: ['link'],
+    });
+    if (entry.kind === 'submenu') {
+      for (const child of entry.children) await create(menus, child, entry.id);
+    }
+  }
+
+  /**
+   * Firefox: the menu is about to show on a link of this tab. A page kept private marks every
+   * target (all of normal lists) with ⚠; the menu shows the change at once.
+   */
+  function shown(tab: LinkSourceTab | undefined): void {
+    shownMarks = keptPrivate(sourceOf(tab));
+    void build().then((rebuilt) => {
+      if (rebuilt) deps.menus?.refresh?.();
+    });
+  }
+
+  /**
+   * A window came to the front (a right-click brings its window there first). Chrome builds its
+   * menu ahead, the same in every window: when the window's marks differ from the menu's, it
+   * is built again at once in the other variant, ⚠ on every target in a private window. Focus
+   * leaving the browser changes nothing. A right-click straight after the focus may still find
+   * the menu as it was; the question after the click covers that. `atStart`: the window in
+   * front when the background starts, taken only if no focus came first.
+   */
+  function focused(windowId: number, atStart = false): void {
+    if (!deps.menus || windowId === deps.noWindow || (atStart && focusCount > 0)) return;
+    const count = ++focusCount;
+    void deps.windowIncognito(windowId).then(
+      (incognito) => {
+        // A later focus came meanwhile: its answer decides.
+        if (count !== focusCount) return;
+        front = { windowId, incognito };
+        shownMarks = undefined;
+        const sync = loaded();
+        // Not loaded yet: the start builds it for this window. Same marks: nothing to do.
+        if (!sync || builtMarks === undefined || marks(sync) === builtMarks) return;
+        void build();
+      },
+      // ignore: the window is gone; the next focus says which one is in front.
+      () => undefined,
+    );
+  }
+
+  // --- A click ---------------------------------------------------------------------------
+
+  /** A click on one of the menu's entries; others are not this menu's. */
+  function clicked(click: LinkClick, tab: LinkSourceTab | undefined): void {
+    const asked = parseMenuId(click.menuItemId);
+    if (!asked) return;
+    // In the queue: after the start (the click may wake the background), and on the tree as
+    // it is then.
+    commit.enqueue(async () => {
+      const sync = loaded();
+      if (!sync) return;
+      const link = menuLink(click.linkUrl, click.linkText);
+      if (!link) return notify(t.linkMenu.notWeb);
+      const source = sourceOf(tab);
+      if ('find' in asked) return wait({ link, source });
+      const target = linkTarget(sync.tree.map, asked.targetId);
+      if (!target) {
+        // The menu was older than the tree: another target, in the small window.
+        changed();
+        return wait({ link, source });
+      }
+      if (leaves(source, target.id)) return wait({ link, source, targetId: target.id });
+      return add(link, target);
+    });
+  }
+
+  /** Keeps a link for the small window and opens that. */
+  async function wait(entry: Waiting): Promise<void> {
+    const token = crypto.randomUUID();
+    waiting.set(token, entry);
+    for (const old of waiting.keys()) {
+      if (waiting.size <= MAX_WAITING) break;
+      waiting.delete(old);
+    }
+    try {
+      await deps.openWindow(token);
+    } catch (error) {
+      waiting.delete(token);
+      log('link-window-error', { message: errorForLog(error) });
+      notify(t.linkMenu.noWindow);
+    }
+  }
+
+  /**
+   * Adds the link at the end of a target: opened in the background where `linkLanding` says,
+   * else saved (the caller found the target on the tree as it is now, in the same task). One
+   * step to undo. The target's name is said only if it is not kept private.
+   */
+  async function add(link: MenuLink, target: LinkTarget): Promise<Undoable | void> {
+    const sync = state.sync;
+    const id = sync.addLink(target.id, {
+      ...link,
+      container: linkContainer(sync.tree.map, target),
+    });
+    if (id === undefined) return;
+    const named = !bg.lists.keptPrivate(listOf(sync.tree.map, target.id));
+    const label = named ? targetLabel(sync.tree.map, target, t.treeItem.unnamedGroup) : undefined;
+    const opened =
+      linkLanding(sync.tree.map, target) === 'open' ? await actions.openAddedTabs([id]) : [];
+    if (named) {
+      // Kept only once the link is in; a failure only leaves the menu's order as it was.
+      void editValue(deps.used, (now) => rememberTarget(usedTargetsOf(now), target.id))
+        .then(changed)
+        .catch((error: unknown) => log('link-used-error', { message: errorForLog(error) }));
+    }
+    const text = t.linkMenu;
+    notify(
+      opened.length > 0
+        ? label === undefined
+          ? text.openedHere
+          : text.opened(label)
+        : label === undefined
+          ? text.savedHere
+          : text.saved(label),
+      { transient: true },
+    );
+    return { label: text.step, ...(opened.length > 0 ? { close: opened } : {}) };
+  }
+
+  // --- The small window ------------------------------------------------------------------
+
+  /** What waits under a token, as the small window shows it. */
+  function view(token: string): ToViewMessage {
+    const entry = waiting.get(token);
+    const sync = loaded();
+    if (!entry || !sync) return { type: 'link', token };
+    const list = bg.lists.lists.find((l) => l.id === entry.source);
+    const target =
+      entry.targetId === undefined ? undefined : linkTarget(sync.tree.map, entry.targetId);
+    const link: LinkWaiting = {
+      url: entry.link.url,
+      title: entry.link.title,
+      ...(keptPrivate(entry.source)
+        ? { fromPrivate: neverStored(entry.source) || !list ? {} : { list: list.name } }
+        : {}),
+      ...(target
+        ? {
+            ask: {
+              targetId: target.id,
+              label: targetLabel(sync.tree.map, target, t.treeItem.unnamedGroup),
+            },
+          }
+        : {}),
+    };
+    return { type: 'link', token, link };
+  }
+
+  /**
+   * The small window picked a target, or confirmed one (`leave`). A link that would leave a
+   * private list without that yes is asked about instead: the background, not the window,
+   * decides that. In the queue, on the tree as it is then.
+   */
+  async function answer(
+    token: string,
+    targetId: NodeId,
+    leave: boolean,
+    port: { postMessage(message: ToViewMessage): void },
+  ): Promise<Undoable | void> {
+    const entry = waiting.get(token);
+    const sync = loaded();
+    if (!entry || !sync) return port.postMessage({ type: 'link', token });
+    const target = linkTarget(sync.tree.map, targetId);
+    if (!target) {
+      notify(t.linkMenu.targetGone);
+      waiting.set(token, { link: entry.link, source: entry.source });
+      return port.postMessage(view(token));
+    }
+    if (!leave && leaves(entry.source, target.id)) {
+      waiting.set(token, { ...entry, targetId: target.id });
+      return port.postMessage(view(token));
+    }
+    waiting.delete(token);
+    const step = await add(entry.link, target);
+    port.postMessage({ type: 'link', token, added: true });
+    return step;
+  }
+
+  /** The small window closed without a target: the link waits no longer. */
+  function cancel(token: string): void {
+    waiting.delete(token);
+  }
+
+  return { changed, build, shown, focused, clicked, view, answer, cancel };
+}
+
+export type LinkMenu = ReturnType<typeof createLinkMenu>;

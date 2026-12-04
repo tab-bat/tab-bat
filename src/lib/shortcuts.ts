@@ -76,7 +76,13 @@ export function shortcuts(mac = isMac): Shortcut[] {
     },
     { keys: [[ctrl, 'A']], action: s.selectAll },
     { keys: [[del]], action: s.closeOrDelete },
-    ...(mac ? [] : [{ keys: [[s.keys.backspace]], action: s.closeKeepSaved }]),
+    // A Mac's ⌫ deletes (above), so these two are not there.
+    ...(mac
+      ? []
+      : [
+          { keys: [[s.keys.backspace]], action: s.closeKeepSaved },
+          { keys: [[shift, s.keys.backspace]], action: s.closeOthersKept },
+        ]),
     { keys: [[shift, del]], action: s.deleteWithChildren },
     { keys: [['F2']], action: s.rename },
     { keys: [['F']], action: s.favorite },

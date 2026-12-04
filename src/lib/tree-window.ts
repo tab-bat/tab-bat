@@ -15,6 +15,7 @@ export const COMMANDS = {
   saveCloseQuit: 'save-close-quit',
   saveCloseWindow: 'save-close-window',
   saveCloseTab: 'save-close-tab',
+  saveCloseOthers: 'save-close-others',
   closePrivate: 'close-private',
   adoptPrivate: 'adopt-private',
   sidePanel: 'side-panel',
@@ -33,6 +34,14 @@ const treeWindowBounds = storage.defineItem<WindowBounds | null>('local:treeWind
 
 export function isTreePageUrl(url: string | undefined): boolean {
   return !!url && url.startsWith(browser.runtime.getURL(TREE_PAGE_PATH));
+}
+
+/**
+ * Whether an address is the quick list's page: in a tab only as Tab-Bat's small window for a
+ * link from the browser's menu, which is no window of the tree.
+ */
+export function isQuickListUrl(url: string | undefined): boolean {
+  return !!url && url.startsWith(browser.runtime.getURL(QUICK_LIST_PAGE));
 }
 
 /** Calls back with the id of the tree window whenever it changes. */

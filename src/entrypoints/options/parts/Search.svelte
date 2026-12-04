@@ -2,14 +2,14 @@
   import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
   import { pageTextSize } from '@/lib/page-text';
-  import { neededOrigins, pageTextAccess, requestQuietly } from '@/lib/permissions';
+  import { pageTextAccess } from '@/lib/permissions';
   import {
     searchPageTextSetting,
     searchWordsSetting,
     serverSetting,
     syncSetting,
-    syncTargets,
   } from '@/lib/settings';
+  import { givePageTextBack, syncOrigins as readSyncOrigins } from '../reset';
   import { save } from './save.svelte';
 
   // Search in one's own words and in page texts.
@@ -50,16 +50,7 @@
    * (it throws at once, before any promise).
    */
   let syncOrigins = $state.raw<string[]>([]);
-  const readOrigins = () =>
-    Promise.all([syncSetting.getValue(), serverSetting.getValue()]).then(([sync, rooms]) => {
-      const targets = syncTargets(sync);
-      const server = Boolean(rooms.server && rooms.server.enabled !== false);
-      syncOrigins = neededOrigins(
-        targets.includes('webdav') ? sync.url : undefined,
-        server ? rooms.server!.url : undefined,
-        false,
-      );
-    });
+  const readOrigins = () => readSyncOrigins().then((origins) => (syncOrigins = origins));
   void readOrigins();
   syncSetting.watch(() => void readOrigins());
   serverSetting.watch(() => void readOrigins());
@@ -82,13 +73,8 @@
       // Saved first: switching off never waits on the browser's answers below (a question
       // that stays open, a call it refuses).
       void save(searchPageTextSetting.setValue((searchPageText = false)));
-      // The storage and the server keep their own access: asked for in this click
-      // (granted at once), so that taking back all pages does not take theirs along.
-      await requestQuietly((access) => browser.permissions.request(access), {
-        origins: syncOrigins,
-      });
-      // ignore: not removed: the access stays until it is switched off again.
-      await browser.permissions.remove(pageTextAccess()).catch(() => false);
+      // Read before the click: Firefox allows the request only right in it.
+      await givePageTextBack(syncOrigins);
       setTimeout(refreshPageTextUse, 500);
     }
   }

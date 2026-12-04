@@ -1,16 +1,18 @@
-import { archiveSurplus, isKeptEntry } from './archive';
+import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
 import type { PastedItem } from './markdown';
-import { isNewTabPage } from './new-tab';
+import { isBlankPage, isNewTabPage } from './new-tab';
 import { fitToOrder } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
-import { canContain, canMove, placeAt, placeBelow, type DropPosition } from './rules';
+import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
-import { groupLists, listOf, listTop, settleLists } from './lists';
+import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
+import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import {
   canBeFavorite,
+  isArchivedWindow,
   isKeptWindow,
   isOpen,
   MAIN_LIST,
@@ -329,7 +331,7 @@ export class TreeSync {
    */
   private dropEmptyArchived(): void {
     for (const node of this.tree.childrenOf(ROOT_ID)) {
-      if (node.type === 'window' && node.archivedAt !== undefined && node.children.length === 0) {
+      if (isArchivedWindow(node) && node.children.length === 0) {
         this.tree.remove(node.id);
       }
     }
@@ -872,6 +874,33 @@ export class TreeSync {
     return added;
   }
 
+  /**
+   * Adds a link as a saved tab at the end of a target (a window, or a tab group in one; see
+   * `linkTarget`), in a container if given. Returns the new tab's id, or undefined if the
+   * target is none (gone, archived, closing). The caller opens it where it should open.
+   */
+  addLink(
+    targetId: NodeId,
+    link: { url: string; title: string; container?: string },
+  ): NodeId | undefined {
+    if (!linkTarget(this.tree.map, targetId)) return undefined;
+    const id = this.newId();
+    this.tree.insert(
+      {
+        id,
+        type: 'tab',
+        chromeTabId: null,
+        url: link.url,
+        title: link.title,
+        pinned: false,
+        active: false,
+        ...(link.container ? { container: link.container } : {}),
+      },
+      targetId,
+    );
+    return id;
+  }
+
   /** `position`: at a drop mark on the row, instead of below it. */
   private pasteInto(
     items: PastedItem[],
@@ -879,15 +908,8 @@ export class TreeSync {
     position?: DropPosition,
   ): number {
     let added = 0;
-    const topOf = (id: NodeId | undefined) => {
-      let current = id === undefined ? undefined : this.tree.get(id);
-      while (current && current.parentId !== ROOT_ID && current.parentId !== null) {
-        current = this.tree.get(current.parentId);
-      }
-      return current?.parentId === ROOT_ID ? current.id : undefined;
-    };
     const topIndexAfter = (id: NodeId | undefined) => {
-      const topId = topOf(id);
+      const topId = id === undefined ? undefined : topLevelOf(this.tree.map, id)?.id;
       if (topId === undefined) {
         return newWindowIndex(this.tree.map, this.listForNewWindow(), this.listOrder());
       }
@@ -1614,11 +1636,12 @@ export class TreeSync {
     }
     const node = this.tree.require(nodeId) as WindowNode;
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
-    if (isKeptWindow(node)) {
+    const descendants = this.tree.descendantsOf(nodeId);
+    // A favourite group keeps its window whole, as the target it was marked to be.
+    if (isKeptWindow(node) || descendants.some(isFavoriteGroup)) {
       this.unlinkWindow(nodeId);
       return;
     }
-    const descendants = this.tree.descendantsOf(nodeId);
     // Tabs with a note or a star count as saved entries: they stay.
     const kept = (n: TreeNode) => !isOpen(n) || isKeptEntry(n);
     if (!descendants.some(kept)) {
@@ -1703,7 +1726,7 @@ export class TreeSync {
     const lists = new Set<ListId>();
     for (const id of ids) {
       const node = this.tree.get(id);
-      if (node?.type === 'window' && node.archivedAt !== undefined) {
+      if (isArchivedWindow(node)) {
         lists.add(node.listId ?? MAIN_LIST);
       }
     }
@@ -1955,10 +1978,15 @@ export class TreeSync {
     for (const id of nodeIds) {
       const node = this.tree.get(id);
       if (!node || !canBeFavorite(node) || (node.favoriteAt !== undefined) === favorite) continue;
-      this.tree.update<WindowNode | TabNode | SeparatorNode>(id, {
+      this.tree.update<WindowNode | TabNode | GroupNode | SeparatorNode>(id, {
         favoriteAt: favorite ? this.now() : undefined,
         ...(node.type === 'window' ? this.leavesArchive(node, favorite) : {}),
       });
+      // A favourite group keeps its window: out of the archive with it.
+      const window = node.type === 'group' ? this.tree.get(this.windowOf(id) ?? '') : undefined;
+      if (favorite && window?.type === 'window') {
+        this.tree.update<WindowNode>(window.id, this.leavesArchive(window, true));
+      }
       changed++;
     }
     return changed;
@@ -2450,6 +2478,29 @@ export class TreeSync {
     // A section heading is copied without the windows below it.
     const alone = node.type === 'separator' && node.parentId === ROOT_ID;
     if (!canMove(this.tree.map, nodeId, targetId, position, { alone })) return undefined;
+    const copyId = this.cloneBeside(nodeId, node.parentId);
+    if (!this.move(copyId, targetId, position, { alone })) {
+      this.tree.remove(copyId);
+      return undefined;
+    }
+    return copyId;
+  }
+
+  /**
+   * Copies an entry of the top level with everything below it to the end of a list, as
+   * saved entries ("Copy into list"). Needs no neighbour there: the list may be empty, and
+   * the entry may be the only one of the tree. Gives the copy's id.
+   */
+  copyToList(nodeId: NodeId, listId: ListId): NodeId | undefined {
+    if (this.tree.get(nodeId)?.parentId !== ROOT_ID) return undefined;
+    const copyId = this.cloneBeside(nodeId, ROOT_ID);
+    this.tree.move(copyId, ROOT_ID);
+    this.tree.update(copyId, { listId });
+    return copyId;
+  }
+
+  /** A copy of a node with everything below it, as saved entries, right after it. */
+  private cloneBeside(nodeId: NodeId, parentOf: NodeId): NodeId {
     const clone = (id: NodeId, parentId: NodeId, index?: number): NodeId => {
       const original = this.tree.require(id);
       const fields: Record<string, unknown> = { ...original, id: this.newId() };
@@ -2476,13 +2527,8 @@ export class TreeSync {
       for (const child of original.children) clone(child, created.id);
       return created.id;
     };
-    const siblings = this.tree.require(node.parentId).children;
-    const copyId = clone(nodeId, node.parentId, siblings.indexOf(nodeId) + 1);
-    if (!this.move(copyId, targetId, position, { alone })) {
-      this.tree.remove(copyId);
-      return undefined;
-    }
-    return copyId;
+    const siblings = this.tree.require(parentOf).children;
+    return clone(nodeId, parentOf, siblings.indexOf(nodeId) + 1);
   }
 
   /** Tabs the browser reported as moved, for the next fitting. */
@@ -2567,11 +2613,7 @@ export class TreeSync {
 
   /** The window node that contains a node, following parents upwards. */
   private windowOf(nodeId: NodeId): NodeId | undefined {
-    let node: TreeNode | undefined = this.tree.get(nodeId);
-    while (node && node.type !== 'window') {
-      node = node.parentId === null ? undefined : this.tree.get(node.parentId);
-    }
-    return node?.id;
+    return windowOf(this.tree.map, nodeId)?.id;
   }
 
   private unlinkTab(nodeId: NodeId): void {
@@ -2629,16 +2671,6 @@ export class TreeSync {
 /** The first colour no other group of the window uses, as Chrome picks them. */
 function nextColor(used: Set<SectionColor>): SectionColor {
   return SECTION_COLORS.find((color) => !used.has(color)) ?? 'grey';
-}
-
-/** Pages that every window may have and that say nothing about it. */
-function isBlankPage(url: string): boolean {
-  return (
-    url === '' ||
-    url === 'about:blank' ||
-    /^(chrome|edge|brave|vivaldi|about):\/*(newtab|new-tab-page|home)\/?$/.test(url) ||
-    url.startsWith('chrome-search://')
-  );
 }
 
 /** How many URLs both lists have in common, counting duplicates. */

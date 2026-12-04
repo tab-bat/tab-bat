@@ -4,9 +4,10 @@
  * pure functions next to it.
  */
 import { SvelteSet } from 'svelte/reactivity';
+import { topLevelOf } from '@/lib/tree/lists';
 import { canMove, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { eachSelected, inOrder, outermost, rangeBetween, tabStopRow } from '@/lib/tree/selection';
-import { ROOT_ID, type NodeId, type TreeNode } from '@/lib/tree/types';
+import type { NodeId, TreeNode } from '@/lib/tree/types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -27,14 +28,6 @@ export function splitPartners(nodes: Nodes, id: NodeId): NodeId[] {
   );
 }
 
-/** The entry on the top level that holds an entry (itself if it is on the top level). */
-export function topLevelOf(nodes: Nodes, id: NodeId): NodeId | undefined {
-  for (let node = nodes.get(id); node; node = nodes.get(node.parentId ?? '')) {
-    if (node.parentId === ROOT_ID) return node.id;
-  }
-  return undefined;
-}
-
 /**
  * Where entries on the move go from the keyboard (Enter, Ctrl+V): after the focused row,
  * else into it, else after its top-level entry; nothing when the focus is one of them.
@@ -49,7 +42,7 @@ export function moveTargetAtFocus(
   for (const [id, position] of [
     [focus, 'after'],
     [focus, 'inside'],
-    [topLevelOf(nodes, focus), 'after'],
+    [topLevelOf(nodes, focus)?.id, 'after'],
   ] as const) {
     if (id !== undefined && canMove(nodes, first, id, position)) return { id, position };
   }
@@ -161,10 +154,23 @@ export class TreeSelection {
       : moveTargetAtFocus(this.view.nodes, this.moveIds, this.focusId);
   }
 
-  /** A node was deleted: it leaves the selection, the anchor and the focus. */
+  /**
+   * A node was deleted (also on another device): it leaves the selection, the anchor, the
+   * focus, the entries dragged or on the move and the drop mark. When nothing is left on the
+   * move, the move is over.
+   */
   forget(id: NodeId): void {
     this.selected.delete(id);
     if (this.anchorId === id) this.anchorId = undefined;
     if (this.focusId === id) this.focusId = undefined;
+    if (this.dragIds.includes(id)) this.dragIds = this.dragIds.filter((other) => other !== id);
+    if (this.moveIds.includes(id)) {
+      this.moveIds = this.moveIds.filter((other) => other !== id);
+      if (this.moveIds.length === 0) {
+        this.dragIds = [];
+        this.dropTarget = undefined;
+      }
+    }
+    if (this.dropTarget?.id === id) this.dropTarget = undefined;
   }
 }

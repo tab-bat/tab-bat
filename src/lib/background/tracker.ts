@@ -11,6 +11,7 @@ import {
 import { t } from '../i18n';
 import {
   TREE_VIEW_PORT,
+  type DevMenuMessage,
   type FromViewMessage,
   type SettingsSyncMessage,
   type ToViewMessage,
@@ -31,11 +32,16 @@ import {
   backupsKeptSetting,
   defaultListSetting,
   defaultPrivateListSetting,
+  devTestListSetting,
   downloadBackupErrorSetting,
   downloadBackupKeepSetting,
   downloadBackupLastSetting,
   downloadBackupSetting,
   followActiveTabSetting,
+  languageSetting,
+  linkMenuRecentSetting,
+  linkMenuSetting,
+  linkTargetsUsedSetting,
   listsSetting,
   listStatusSetting,
   machineIdSetting,
@@ -78,6 +84,8 @@ import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context'
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
+import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
+import { DEFAULT_LINK_RECENT, parseLinkRecent } from '../tree/link-targets';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
@@ -88,11 +96,13 @@ import { answer, isListsMessage, ListsController } from './lists-controller';
 import { keepOwnSettings, takeWaitingSettings } from './settings-sync';
 import { picksOf } from '../settings-waiting';
 import { openBackupEnvelope } from '../sync/backup-envelope';
-import { loadSyncKey } from '../sync/keystore';
+import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
+import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
-import { startSyncEngine, type RemoteTree } from './sync-engine';
+import { openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
   backupBeforeUpdate,
@@ -101,7 +111,9 @@ import {
   upgradeCopiesOf,
 } from './update-backup';
 import { createViewMessages } from './view-messages';
-import { newDeviceId, type DeviceId } from '../guards';
+import { createDevMenu } from './dev-menu';
+import { isDevMenuMessage } from '../dev-menu';
+import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
 import { appVersion } from '../version';
 
 const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSeen', {
@@ -219,7 +231,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     afterBackup,
     backupsKept: () => backupsKept,
     backupIntervalMs: () => backupIntervalMs,
-    saved: () => state.syncEngine?.changed(),
+    saved: () => {
+      state.syncEngine?.changed();
+      // The browser's menu on links follows the tree.
+      linkMenu.changed();
+    },
     keptPrivate: () => listsCtl.keptPrivateIds(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
     saveFailing: (reason) => saveMarker.failing(reason),
@@ -369,7 +385,61 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
   privateWindowsRef.current = privateWindows;
-  const viewMessages = createViewMessages(bg, { actions, privateWindows, diagnosticsFile });
+  // --- "Tab-Bat: Add link to ›" in the browser's menu on links ------------------------------
+
+  const menus = browserMenus();
+  const linkMenu = createLinkMenu(bg, actions, {
+    menus:
+      menus &&
+      linkMenusOf(menus as unknown as BrowserMenusApi, {
+        firefox: isFirefox,
+        lastError: () => browser.runtime.lastError,
+      }),
+    ampersands: isFirefox,
+    on: () => linkMenuSetting.getValue(),
+    recentCount: async () =>
+      parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
+    used: linkTargetsUsedSetting,
+    windowIncognito: async (windowId) => (await browser.windows.get(windowId)).incognito,
+    noWindow: browser.windows.WINDOW_ID_NONE,
+    // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
+    openWindow: async (token) => {
+      await browser.windows.create({
+        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}`),
+        type: 'popup',
+        width: 420,
+        height: 560,
+        focused: true,
+      });
+    },
+  });
+  // At once, also in a woken background: a click may be what woke it.
+  menus?.onClicked.addListener((info, tab) =>
+    linkMenu.clicked(info, tab as LinkSourceTab | undefined),
+  );
+  // Firefox says on which tab the menu opens: a private page marks the targets (Chrome cannot).
+  menus?.onShown?.addListener((info, tab) => {
+    if (info.contexts.includes('link')) linkMenu.shown(tab as LinkSourceTab | undefined);
+  });
+  // The window in front: a right-click brings its window there, so Chrome's menu, built ahead,
+  // gets its ⚠ marks for a private window then.
+  browser.windows.onFocusChanged.addListener((windowId) => linkMenu.focused(windowId));
+  // The menu outlasts the background in Chrome; a new one builds it for the window in front.
+  void browser.windows
+    .getLastFocused()
+    .then((window) => window.id !== undefined && linkMenu.focused(window.id, true))
+    // ignore: no window: the next focus says which one is in front.
+    .catch(() => undefined);
+  for (const setting of [linkMenuSetting, linkMenuRecentSetting, languageSetting, listsSetting]) {
+    (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
+  }
+
+  const viewMessages = createViewMessages(bg, {
+    actions,
+    privateWindows,
+    diagnosticsFile,
+    links: linkMenu,
+  });
   // The search from the address bar.
   startOmnibox(bg, actions);
   const events = createBrowserEvents(bg, {
@@ -433,6 +503,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     else if (command === COMMANDS.saveCloseWindow) {
       enqueue(() => actions.saveCloseCurrent('window'));
     } else if (command === COMMANDS.saveCloseTab) enqueue(() => actions.saveCloseCurrent('tab'));
+    else if (command === COMMANDS.saveCloseOthers) enqueue(() => actions.saveCloseOthersCurrent());
     else if (command === COMMANDS.closePrivate) void privateWindows.closePrivate();
     else if (command === COMMANDS.adoptPrivate) {
       enqueue(() => privateWindows.adoptPrivate(privateWindows.privateWindowsNow()));
@@ -464,6 +535,24 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   });
 
   firefoxTabMenu();
+  /** The browser's menus for extensions: Firefox's `menus`, Chrome's `contextMenus`. */
+  function browserMenus() {
+    const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
+    return (menus ?? browser.contextMenus) as
+      | (typeof browser.contextMenus & {
+          onShown?: {
+            addListener(
+              callback: (info: { contexts: string[] }, tab?: Browser.tabs.Tab) => void,
+            ): void;
+          };
+          refresh?: () => void;
+        })
+      | undefined;
+  }
+  /**
+   * The menus as the link menu uses them: Chrome reports failures in `lastError` to a
+   * callback (a promise only in newer versions), Firefox with promises.
+   */
   /** Firefox lets extensions into the menu of the tab strip; Chrome does not. */
   function firefoxTabMenu() {
     const menus = (browser as unknown as { menus?: typeof browser.contextMenus }).menus;
@@ -751,6 +840,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     state.syncEngine = syncEngine;
     for (const name of earlyAlarms) syncEngine.alarm(name);
     earlyAlarms.clear();
+    // The menu on links as the tree is now (Firefox keeps none across starts).
+    linkMenu.changed();
   }
 
   // --- The browser's events ---------------------------------------------------------------
@@ -793,9 +884,31 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }),
   );
 
+  // The hidden developer menu on the settings page (decision 0021).
+  const devMenu = createDevMenu({
+    inQueue: (step) => commit.inQueueAsync(step),
+    savedSoFar: async () => (await commit.inQueueSaved(() => undefined)).saved,
+    backup: () => commit.inQueueAsync(() => commit.backup()),
+    updateBackup: backupBeforeUpdate(commit),
+    backupCount: async () => (await state.store.listBackups()).length,
+    version: browser.runtime.getManifest().version,
+    nodes: () => listsCtl.nodesWithParked(),
+    lists: () => listsCtl.lists,
+    partSizes: () => state.store.partSizes(),
+    diagnosticsFile: () => diagnosticsFile(),
+    failOnce: (place) => state.syncEngine?.failOnce(place),
+    createList: (id, name) =>
+      listsCtl.applyEdit({ kind: 'create', id, name, archiveSize: DEFAULT_ARCHIVE_SIZE }),
+    addInto: (data, id) => actions.addFromBackup(() => data, id),
+    deleteList: (id) => listsCtl.deleteList(id),
+    testList: devTestListSetting,
+    log,
+    now: Date.now,
+  });
+
   // The settings page asks for a sync round right now, and manages the other
   // computers in the target: it gets an answer to each request.
-  const settingsRequest = (message: SettingsSyncMessage) => {
+  const settingsRequest = (message: SettingsSyncMessage | DevMenuMessage) => {
     // Needs the tree only, not the sync: after the start, in the queue.
     if (message?.type === 'export-all') {
       return answer(() => commit.inQueueAsync(() => sealedBackup()));
@@ -809,6 +922,23 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     if (message?.type === 'import-envelope') {
       return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
     }
+    // The daily backups in the storage locations: read there, the names of the devices
+    // as their notes say; one opened like a picked file. Nothing of them is kept here.
+    if (message?.type === 'location-backups') {
+      return answer(async () => {
+        const self = await machineIdSetting.getValue();
+        const names = new Map(devicesOf().map((device) => [device.member, device.name]));
+        return listLocationBackups(await openLocations(), {
+          self: isDeviceId(self) ? self : undefined,
+          names,
+        });
+      });
+    }
+    if (message?.type === 'location-backup-open') {
+      return answer(async () =>
+        openLocationBackup(await openLocations(), message, message.code, loadSyncKey),
+      );
+    }
     // Settings from another device that wait: neither the tree nor the sync.
     if (message?.type === 'settings-take') {
       return answer(() => takeWaitingSettings(picksOf(message.picks)));
@@ -816,8 +946,33 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     if (message?.type === 'settings-keep') {
       return answer(() => keepOwnSettings(picksOf(message.picks)));
     }
+    // Also before the sync has started: the settings go at once, the rest follows with it.
+    if (message?.type === 'forget-places') {
+      return answer(() =>
+        forgetPlaces(forgetRequestOf(message), {
+          engine: state.syncEngine,
+          folderKept: async () => (await loadSyncFolder()) !== undefined,
+          clearFolder: clearSyncFolder,
+          clearKey: clearSyncKey,
+          pageText: () => searchPageTextSetting.getValue(),
+          granted: async () =>
+            grantedAccess(
+              await browser.permissions
+                .getAll()
+                // ignore: unknown counts as nothing granted; the next session's sweep gives it back.
+                .catch(() => ({ origins: [] })),
+            ),
+          remove: (entry) => browser.permissions.remove(removalOf(entry)),
+          fixed: browser.runtime.getManifest().host_permissions ?? [],
+          firefox: isFirefox,
+          log,
+        }),
+      );
+    }
     if (!state.syncEngine) return;
     const engine = state.syncEngine;
+    // Checked: the settings page is outside the background.
+    if (isDevMenuMessage(message)) return devMenu(message);
     if (isListsMessage(message)) return listsCtl.handleMessage(message);
     switch (message?.type) {
       case 'devices':

@@ -21,6 +21,7 @@ import {
   snapshotDue,
   snapshotPlaces,
   WAIT_AT_MOST_MS,
+  withoutPlaceState,
   writeSnapshots,
   type ListRecord,
   type Place,
@@ -1812,5 +1813,53 @@ describe('the first exchange and a list loaded again', () => {
     const { tree, record, clock } = emptiedTree();
     const { events } = exchange(record, tree, clock, false, false);
     expect(events.some((event) => event.node === 'w' && event.deleted)).toBe(true);
+  });
+});
+
+describe('a storage location forgotten on this device (#172)', () => {
+  it('the record forgets how far it read and sent there, what waits and the snapshot it owes it', () => {
+    const record: ListRecord = {
+      ...newListRecord(listId('s'), deviceId('a')),
+      seq: 7,
+      cursors: { [placeId('webdav')]: { '@pos': 3 }, [placeId('server')]: { '@pos': 5 } },
+      sent: { [placeId('webdav')]: 6, [placeId('server')]: 7 },
+      packs: [{ seq: 7, data: 'sealed' }],
+      waitingSince: { [placeId('webdav')]: { [deviceId('b')]: 1 } },
+      snapshotOwed: [placeId('webdav'), placeId('server')],
+      clearPending: [placeId('webdav')],
+    };
+    const next = withoutPlaceState(record, [placeId('webdav')]);
+    expect(next).toEqual({
+      ...record,
+      cursors: { [placeId('server')]: { '@pos': 5 } },
+      sent: { [placeId('server')]: 7 },
+      waitingSince: {},
+      snapshotOwed: [placeId('server')],
+      // The clearing it is owed after a key change stays: connected again, it is emptied
+      // before anything is read there (#180).
+      clearPending: [placeId('webdav')],
+    });
+    // The numbers, the packs and the state stay; the record given in is not changed.
+    expect(next.seq).toBe(7);
+    expect(next.packs).toBe(record.packs);
+    expect(next.state).toBe(record.state);
+    expect(record.sent[placeId('webdav')]).toBe(6);
+  });
+
+  it('knows nothing of it: the record itself', () => {
+    const record: ListRecord = {
+      ...newListRecord(listId('s'), deviceId('a')),
+      cursors: { [placeId('server')]: {} },
+      sent: { [placeId('server')]: 1 },
+      snapshotOwed: [placeId('server')],
+      clearPending: [placeId('server')],
+      waitingSince: { [placeId('server')]: {} },
+    };
+    expect(withoutPlaceState(record, [placeId('webdav')])).toBe(record);
+    const bare = newListRecord(listId('s'), deviceId('a'));
+    expect(withoutPlaceState(bare, [placeId('webdav')])).toBe(bare);
+    // Only a clearing owed to it: nothing to forget.
+    const owed: ListRecord = { ...bare, clearPending: [placeId('webdav')] };
+    expect(withoutPlaceState(owed, [placeId('webdav')])).toBe(owed);
   });
 });

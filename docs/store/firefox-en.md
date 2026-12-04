@@ -40,6 +40,7 @@ WHAT IT DOES
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).
 • Built for large trees: hundreds of windows and thousands of tabs stay smooth.
 • Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
+• Add link to: right-click a link in a page to put it into a window or tab group, opened in the background where that window is open, else saved for later.
 • The tree in Firefox's sidebar, "New tab below" in the menu of the tab strip, and saved tabs that open in their container again if you switch it on.
 • Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices, also between Firefox and Chrome. In Firefox it can be a WebDAV server or a Tab-Bat server you run yourself (a local folder works only in Chrome). By default everything is encrypted on your device, with a key only your devices have.
 • Safety net: automatic backups, export and import, also of bookmark files and of the export files of the extension named at the end, and a backup into the download folder if you want one.
@@ -99,7 +100,7 @@ Read by AMO from the package (`browser_specific_settings.gecko.data_collection_p
 `{"required":["none"],"optional":["browsingActivity"]}`
 
 - **Required: none.** Nothing is needed to use Tab-Bat; without a storage location nothing leaves the browser.
-- **Optional: browsing activity.** Asked for in the click that connects a WebDAV or Tab-Bat server, together with access to its address: the lists (tabs' addresses and titles) then go to that storage location, end-to-end encrypted by default. Declined: the storage location is not connected. Taken back later in about:addons: the sync to it pauses with a message, nothing is deleted.
+- **Optional: browsing activity.** Asked for in the click that connects a WebDAV or Tab-Bat server (or takes over its access from a settings file or setup code), together with access to its address: the lists (tabs' addresses and titles) then go to that storage location, end-to-end encrypted by default. Declined: the storage location is not connected. Taken back later in about:addons: the sync to it pauses with a message, nothing is deleted. Given back when the last such storage location is removed, switched off or forgotten.
 - Not declared, on purpose ([decision 0015](../decisions/0015-permissions-privacy.md)): website content (the page text for the search never leaves the device), authentication information (the WebDAV password or server token goes only to its own server, as its login), personal communications (notes are the user's own notes on their tabs).
 
 ## Privacy policy
@@ -132,12 +133,12 @@ WHAT IT DOES
 Tab-Bat shows the windows and tabs as a tree in an extension page (tree.html) and keeps closed windows. It opens at browser start, with Alt+Shift+Q, and from the quick list that the toolbar button shows ("In the Tab-Bat window", or "In the sidebar" for the sidebar); with that quick list switched off, the button opens it directly.
 
 PERMISSIONS
-tabs, tabGroups: read and show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, and the lists with their backups (they can be large). alarms: a sync round every few minutes (it does nothing while no storage location is set up). menus: "New tab below" in the tab strip menu.
-Optional, asked for in the click that needs them and given back when the feature is switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; reads a short part of each loaded page and keeps it locally, never in private windows); a single origin for a WebDAV or Tab-Bat server the user connects, in the same request as the data consent browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (switched on in the settings, or with one click on a notice the tree shows once when it sees tabs in containers; no cookies are read).
+tabs, tabGroups: read and show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, and the lists with their backups (they can be large). alarms: a sync round every few minutes (it does nothing while no storage location is set up). menus: "New tab below" in the tab strip menu, and "Tab-Bat: Add link to" in the menu on links (only the link the user right-clicked is read, when they pick an entry).
+Optional, asked for in the click that needs them and given back when the feature is switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; reads a short part of each loaded page and keeps it locally, never in private windows); a single origin for a WebDAV or Tab-Bat server the user connects (or takes over from a settings file or setup code), in the same request as the data consent browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (switched on in the settings, or with one click on a notice the tree shows once when it sees tabs in containers; no cookies are read).
 incognito: spanning, so that private windows can be shown while open and kept out of everything stored.
 
 TESTING SYNC
-Sync is optional; everything else works without it. A local folder as storage location works only in Chrome. In Firefox, use a WebDAV server: Settings -> Data and devices -> Storage location -> WebDAV, with the address, user name and an app password of any WebDAV account (for example a Nextcloud). Firefox then asks for the address and "browsing activity" in one prompt. Tab-Bat writes into a folder "Tab-Bat" there; a key is shown once at setup.
+Sync is optional; everything else works without it. A local folder as storage location works only in Chrome. In Firefox, use a WebDAV server: Settings -> Data and devices -> Storage location -> WebDAV, with the address, user name and an app password of any WebDAV account (for example a Nextcloud). Firefox then asks for the address and "browsing activity" in one prompt. Tab-Bat writes into a folder "Tab-Bat" there; the key is shown at setup, and again with "Show key" under "Key that encrypts the storage location".
 
 PRIVACY POLICY
 https://tab-bat.com/en/privacy/

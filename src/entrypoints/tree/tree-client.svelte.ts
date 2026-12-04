@@ -5,8 +5,10 @@ import { browserFeatures } from '@/lib/platform';
 import { edgeTarget, flattenMoves } from '@/lib/tree/arrange';
 import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { withChanges } from './node-map';
 import { browser, type Browser } from 'wxt/browser';
 import { downloadJson } from '@/lib/download';
+import { diagnosticsFileName } from '@/lib/diagnostics';
 import { iconFromSite } from '@/lib/favicon';
 import { t } from '@/lib/i18n';
 import {
@@ -14,6 +16,7 @@ import {
   type ConfirmableMessage,
   type FromViewMessage,
   type ToViewMessage,
+  type LinkWaiting,
 } from '@/lib/messages';
 import {
   clickModeSetting,
@@ -52,8 +55,16 @@ import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
-import { listAt, listOf, type ListInfo } from '@/lib/tree/lists';
-import { keptPrivate, opensPrivately, privateListsLeft } from '@/lib/tree/private-list';
+import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
+import {
+  keptPrivate,
+  neverStored,
+  opensPrivately,
+  privateCopyOf,
+  privateListsLeft,
+  privateListsPasteLeaves,
+  type PrivateCopy,
+} from '@/lib/tree/private-list';
 import {
   collapsedListsSetting,
   privateMoveNoAskSetting,
@@ -80,6 +91,7 @@ import {
   movingIds,
   openManyMessages,
   openMessages,
+  othersClosedKept,
   saveAndCloseMessages,
   savedTabCount,
   worksThrough,
@@ -94,7 +106,7 @@ import {
   type TreeNode,
 } from '@/lib/tree/types';
 import { TreeSearch, nextHit } from './tree-search.svelte';
-import { splitPartners, topLevelOf, TreeSelection } from './tree-selection.svelte';
+import { splitPartners, TreeSelection } from './tree-selection.svelte';
 import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
 
 const RECONNECT_DELAY_MS = 500;
@@ -134,8 +146,13 @@ export interface MoveQuestion {
   /** Whether they leave the private windows for a list that stores them. */
   leavingPrivateWindows: boolean;
   copy: boolean;
+  /** Not a move or copy, but a paste, an undo or a redo that takes entries out. */
+  verb?: LeaveVerb;
   run: () => void;
 }
+
+/** What else than a move or copy can take entries out of a private list. */
+export type LeaveVerb = 'paste' | 'undo' | 'redo';
 
 /**
  * The tree view's copy of the tree. It is filled and kept current by the background
@@ -143,7 +160,15 @@ export interface MoveQuestion {
  * state: selection, keyboard focus, search, drag and drop.
  */
 export class TreeClient {
-  readonly nodes = new SvelteMap<NodeId, TreeNode>();
+  #nodes: SvelteMap<NodeId, TreeNode> = $state.raw(new SvelteMap());
+  /**
+   * The tree as the view has it. A patch that changes many entries replaces the map instead
+   * of changing it entry by entry (see `withChanges`): read it from here each time, do not
+   * keep it.
+   */
+  get nodes(): SvelteMap<NodeId, TreeNode> {
+    return this.#nodes;
+  }
   /**
    * What each row reads of the selection, the focus and their like, instead of the values
    * below themselves: a change is told to the rows it concerns, not to every row.
@@ -186,6 +211,14 @@ export class TreeClient {
   /** What undo would take back next, and redo would do again; undefined if nothing. */
   undoLabel = $state<string | undefined>();
   redoLabel = $state<string | undefined>();
+  /** The private lists that undo, or redo, would take entries out of: asked first. */
+  private undoLeaves: ListId[] = [];
+  private redoLeaves: ListId[] = [];
+  /**
+   * The last copy out of a list kept private (see `PrivateCopy`): in this view's memory only,
+   * never stored, sent or logged. A paste of the same text out of that list asks first.
+   */
+  private privateCopy: PrivateCopy | undefined;
   /** Settings that the view depends on, kept current while the view is open. */
   clickMode = $state<ClickMode>(clickModeSetting.fallback);
   /** How unnamed windows are labelled. */
@@ -199,9 +232,7 @@ export class TreeClient {
   );
   /** Whether private windows are open: their list is in the tree then. */
   readonly hasPrivate = $derived(
-    (this.nodes.get(ROOT_ID)?.children ?? []).some(
-      (id) => this.nodes.get(id)?.listId === PRIVATE_LIST,
-    ),
+    (this.nodes.get(ROOT_ID)?.children ?? []).some((id) => neverStored(this.nodes.get(id)?.listId)),
   );
   /** The lists shown in the tree: the active ones, and the private windows if any are open. */
   readonly shownLists = $derived([
@@ -449,6 +480,8 @@ export class TreeClient {
   confirmOpen = $state<{ count: number; request: ConfirmableMessage } | undefined>();
   /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
   confirmAcross = $state<MoveQuestion | undefined>();
+  /** Tab-Bat's small window for a link from the browser's menu: what waits there, last said. */
+  linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -497,7 +530,7 @@ export class TreeClient {
     // From a saved list that opens privately into the private windows: nothing to reopen,
     // but saved entries become ones kept nowhere. Asked all the same.
     const keptNowhere =
-      !copy && !across && to === PRIVATE_LIST && from.some((list) => list !== PRIVATE_LIST);
+      !copy && !across && neverStored(to) && from.some((list) => !neverStored(list));
     const left = privateListsLeft(this.lists, from, to);
     const answer: MoveAnswer = { reopen: across, leave: left.length > 0 };
     const askMove = (across || keptNowhere) && !this.acrossNoAsk;
@@ -505,16 +538,63 @@ export class TreeClient {
     if (!askMove && !askLeave) return run(answer);
     this.confirmAcross = {
       toPrivate,
-      ephemeral: keptNowhere || (across && (to === PRIVATE_LIST || from.includes(PRIVATE_LIST))),
+      ephemeral: keptNowhere || (across && (neverStored(to) || from.some(neverStored))),
       reload: across,
       keptNowhere,
-      leaving: left
-        .filter((id) => id !== PRIVATE_LIST)
-        .map((id) => this.listLabel(this.lists.find((l) => l.id === id) ?? { id, name: '' })),
-      leavingPrivateWindows: left.includes(PRIVATE_LIST),
+      ...this.leaving(left),
       copy,
       run: () => run(answer),
     };
+  }
+
+  /** The private lists entries leave, as the question names them. */
+  private leaving(
+    left: readonly ListId[],
+  ): Pick<MoveQuestion, 'leaving' | 'leavingPrivateWindows'> {
+    return {
+      leaving: left
+        .filter((id) => !neverStored(id))
+        .map((id) => this.listLabel(this.lists.find((l) => l.id === id) ?? { id, name: '' })),
+      leavingPrivateWindows: left.some(neverStored),
+    };
+  }
+
+  /**
+   * Runs what takes entries out of the private lists `left` other than a move or copy (a
+   * paste, an undo, a redo), or first asks, as a move out of them does: `run` gets whether
+   * they leave (`leave`), as the background wants it said.
+   */
+  private leaveOrNot(
+    left: readonly ListId[],
+    verb: LeaveVerb,
+    run: (leave: boolean) => void,
+  ): void {
+    if (left.length === 0) return run(false);
+    if (this.leaveNoAsk) return run(true);
+    this.confirmAcross = {
+      toPrivate: false,
+      ephemeral: false,
+      reload: false,
+      keptNowhere: false,
+      ...this.leaving(left),
+      copy: verb === 'paste',
+      verb,
+      run: () => run(true),
+    };
+  }
+
+  /**
+   * Takes back the latest step, or does the one taken back again; first asks when that takes
+   * entries out of a private list, as any move out of it (the background refuses it otherwise).
+   */
+  takeBack(kind: 'undo' | 'redo'): void {
+    if (!(kind === 'undo' ? this.undoLabel : this.redoLabel)) return;
+    // The yes counts for the lists the question named: the background goes on only if the
+    // step leaves no other (another step may be the latest by the time it gets there).
+    const left = kind === 'undo' ? this.undoLeaves : this.redoLeaves;
+    this.leaveOrNot(left, kind, (leave) =>
+      this.send({ type: kind, ...(leave ? { leave: [...left] } : {}) }),
+    );
   }
   /** The browser window used last (not the tree window), from its active tab. */
   readonly currentWindowId = $derived.by(() => {
@@ -891,6 +971,19 @@ export class TreeClient {
     this.sendBatch(t.tree.undoClosed(messages.length), messages);
   }
 
+  /** Whether "close the other tabs and keep them" would close anything for these nodes. */
+  closesOthers(ids: readonly NodeId[]): boolean {
+    return othersClosedKept(this.nodes, ids).close.length > 0;
+  }
+
+  /**
+   * Keeps the open tabs among the nodes open and closes the other tabs of their windows,
+   * which stay saved; the background decides which on the tree as it is then.
+   */
+  closeOthers(ids: NodeId[]): void {
+    if (this.closesOthers(ids)) this.send({ type: 'save-close-others', nodeIds: ids });
+  }
+
   delete(ids: NodeId[], { withChildren = false, skipNext = false } = {}): void {
     this.sendBatch(t.tree.undoDeleted(ids.length), deleteMessages(ids, { withChildren, skipNext }));
   }
@@ -1044,7 +1137,8 @@ export class TreeClient {
       this.showNotice(t.tree.noOpenWindows, { transient: true });
       return;
     }
-    const current = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
+    const current =
+      this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId)?.id;
     // Without a current window: the open windows whose target (the active tab, else the
     // window) lies above the middle of the list. A window whose title is above but whose
     // active tab is far below still counts as ahead.
@@ -1311,9 +1405,18 @@ export class TreeClient {
     const tabs = this.tabsIn(ids);
     const text = tabs.map((tab) => tab.url).join('\n');
     await navigator.clipboard.writeText(text);
+    this.copied(text, ids);
     this.showNotice(t.tree.addressesCopied(tabs.length), {
       transient: true,
     });
+  }
+
+  /** Copies the address of one tab ("Copy address"), remembered as the other copies are. */
+  async copyAddress(id: NodeId): Promise<void> {
+    const node = this.nodes.get(id);
+    if (node?.type !== 'tab') return;
+    await navigator.clipboard.writeText(node.url);
+    this.copied(node.url, [id]);
   }
 
   /**
@@ -1322,7 +1425,9 @@ export class TreeClient {
    */
   async copyTree(ids: NodeId[]): Promise<void> {
     if (ids.length === 0) return;
-    await navigator.clipboard.writeText(toMarkdown(this.nodes, ids));
+    const text = toMarkdown(this.nodes, ids);
+    await navigator.clipboard.writeText(text);
+    this.copied(text, ids);
     this.showNotice(t.tree.entriesCopied(ids.length), {
       transient: true,
     });
@@ -1331,42 +1436,61 @@ export class TreeClient {
   /** The nodes with everything below them as a code to pass on. */
   async copyAsCode(ids: NodeId[]): Promise<void> {
     if (ids.length === 0) return;
-    await navigator.clipboard.writeText(await encodeShareCode(toItems(this.nodes, ids)));
+    const text = await encodeShareCode(toItems(this.nodes, ids));
+    await navigator.clipboard.writeText(text);
+    this.copied(text, ids);
     this.showNotice(t.tree.codeCopied(ids.length), { transient: true });
   }
 
-  /** Pastes a code, Markdown or a list of addresses below the current row. */
+  /**
+   * A copy is on the clipboard: remembered, in memory only, if it came out of a list kept
+   * private (see `PrivateCopy`); any other copy forgets the last one.
+   */
+  private copied(text: string, ids: readonly NodeId[]): void {
+    this.privateCopy = privateCopyOf(
+      this.lists,
+      text,
+      ids.filter((id) => this.nodes.has(id)).map((id) => listOf(this.nodes, id)),
+    );
+  }
+
+  /**
+   * Pastes a code, Markdown or a list of addresses below the current row. Text copied here
+   * out of a private list asks first when it would leave it, as a copy does.
+   */
   paste(text: string): boolean {
+    const rowId = this.focusId ?? this.anchorId;
+    const to = rowId !== undefined && this.nodes.has(rowId) ? listOf(this.nodes, rowId) : undefined;
+    const left = privateListsPasteLeaves(this.lists, this.privateCopy, text, to);
     if (isShareCode(text)) {
-      const rowId = this.focusId ?? this.anchorId;
-      void decodeShareCode(text).then((items) => {
-        if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
-        else this.send({ type: 'paste', items, rowId });
+      this.leaveOrNot(left, 'paste', () => {
+        void decodeShareCode(text).then((items) => {
+          if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
+          else this.send({ type: 'paste', items, rowId });
+        });
       });
       return true;
     }
     const items = parseMarkdown(text);
     if (items.length === 0) return false;
-    this.send({ type: 'paste', items, rowId: this.focusId ?? this.anchorId });
+    this.leaveOrNot(left, 'paste', () => this.send({ type: 'paste', items, rowId }));
     return true;
   }
 
   private receive(message: ToViewMessage): void {
     switch (message.type) {
       case 'snapshot': {
-        // Replace the tree in place, so that a reconnect does not empty the view; only what
-        // differs, so that thousands of unchanged rows are not drawn again.
+        // Take in only what differs, so that a reconnect does not empty the view and
+        // thousands of unchanged rows are not drawn again (unchanged entries stay the same).
         const { changed, gone } = snapshotChanges(this.nodes, message.nodes);
-        for (const id of gone) this.forget(id);
-        for (const node of changed) this.nodes.set(node.id, node);
+        this.take(changed, gone);
         this.loaded = true;
         this.revealWaitingActive();
         this.showPanelStart();
         break;
       }
       case 'patch':
-        for (const node of message.upserts) this.nodes.set(node.id, node);
-        for (const id of message.deletes) this.forget(id);
+        this.take(message.upserts, message.deletes);
         this.revealWaitingActive();
         break;
       case 'notice':
@@ -1378,6 +1502,8 @@ export class TreeClient {
       case 'undo-state':
         this.undoLabel = message.label;
         this.redoLabel = message.redoLabel;
+        this.undoLeaves = message.undoLeaves ?? [];
+        this.redoLeaves = message.redoLeaves ?? [];
         break;
       case 'reveal':
         this.quickListOpen = false;
@@ -1414,6 +1540,10 @@ export class TreeClient {
         // Only the popup gets this.
         window.close();
         break;
+      case 'link':
+        // Only the small window of a link gets this.
+        this.linkWaiting = { token: message.token, link: message.link, added: message.added };
+        break;
       case 'remotes':
         this.remotes = message.remotes;
         break;
@@ -1438,23 +1568,28 @@ export class TreeClient {
         break;
       }
       case 'diagnostics': {
-        // A one-off value for the file name, not state.
-        // eslint-disable-next-line svelte/prefer-svelte-reactivity
-        const stamp = new Date(message.data.createdAt)
-          .toISOString()
-          .slice(0, 16)
-          .replace(/[-:T]/g, '');
-        downloadJson(message.data, `tab-bat-diagnose-${stamp}.json`);
+        downloadJson(message.data, diagnosticsFileName(message.data.createdAt));
         this.showNotice(t.tree.diagnosticsSaved, { transient: true });
         break;
       }
     }
   }
 
-  /** Drops a deleted node, also from the selection. */
-  private forget(id: NodeId): void {
-    this.nodes.delete(id);
-    this.picked.forget(id);
+  /**
+   * Takes in new and changed nodes and drops deleted ones; many at once in one step (see
+   * `withChanges`). A deleted entry (also one deleted on another device) leaves everything
+   * that pointed at it: the selection and the moves (`TreeSelection.forget`), its renaming
+   * (no rename is sent for it, and the focus does not go back to it), its context menu and
+   * the search's current match.
+   */
+  private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
+    this.#nodes = withChanges(this.#nodes, upserts, deletes);
+    if (deletes.length === 0) return;
+    for (const id of deletes) this.picked.forget(id);
+    const gone = (id: NodeId | undefined) => id !== undefined && deletes.includes(id);
+    if (gone(this.renamingId)) this.renamingId = undefined;
+    if (gone(this.contextMenu?.nodeId)) this.contextMenu = undefined;
+    if (gone(this.currentHit)) this.currentHit = undefined;
   }
 }
 
@@ -1538,12 +1673,20 @@ function whenShown(id: NodeId, then: () => void, tries = 20): void {
   else if (tries > 0) setTimeout(() => whenShown(id, then, tries - 1), 50);
 }
 
-/** Scrolls a row into view, if it is not in view already. */
+/**
+ * Where the list's view begins: below the part that stays at the top (toolbar, search, the
+ * line of what is new). A row above it is covered.
+ */
+function viewTop(): number {
+  return document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0;
+}
+
+/** Scrolls a row into view, if it is not in view already (not covered by the top). */
 function scrollToRow(id: NodeId): void {
   const row = rowElement(id);
   if (!row) return;
   const rect = row.getBoundingClientRect();
-  if (rect.top >= 0 && rect.bottom <= window.innerHeight) return;
+  if (rect.top >= viewTop() && rect.bottom <= window.innerHeight) return;
   placeRow(id);
 }
 
@@ -1566,7 +1709,7 @@ function placeRow(id: NodeId): void {
   }
   const box = row.getBoundingClientRect();
   const delta = scrollDelta({
-    viewTop: document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0,
+    viewTop: viewTop(),
     viewBottom: window.innerHeight,
     row: { top: box.top, bottom: box.bottom },
     windowRow: windowTop === undefined ? undefined : { top: windowTop },
@@ -1575,10 +1718,9 @@ function placeRow(id: NodeId): void {
   window.scrollBy(0, delta);
 }
 
-/** The first row of the list that is fully in view, below the toolbar, and where it is. */
+/** The first row of the list that is fully in view, below the top, and where it is. */
 function topVisibleRow(): { id: NodeId; top: number } | undefined {
-  const toolbar =
-    document.querySelector('.toolbar-area, .search')?.getBoundingClientRect().bottom ?? 0;
+  const toolbar = viewTop();
   for (const row of document.querySelectorAll<HTMLElement>('main .row[data-id]')) {
     const rect = row.getBoundingClientRect();
     if (rect.height > 0 && rect.top >= toolbar) return { id: row.dataset.id!, top: rect.top };

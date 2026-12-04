@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { isWebUrl } from './openable';
 import type { NodeId, TabNode, TreeNode, WindowNode } from './types';
 
 /** All tabs below a node, including nested ones and those in groups or below notes, in tree order. */
@@ -21,7 +22,8 @@ export function tabsOf(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId): TabNod
  * How unnamed windows are labelled: after the sites in them (the default), with their
  * icons (in the list; elsewhere as sites), or after the active tab as before.
  */
-export type WindowLabelMode = 'domains' | 'favicons' | 'active-tab';
+export const WINDOW_LABEL_MODES = ['domains', 'favicons', 'active-tab'] as const;
+export type WindowLabelMode = (typeof WINDOW_LABEL_MODES)[number];
 
 /** What a label needs of a tab: saved and open ones, private ones, other computers' ones. */
 export interface LabelTab {
@@ -32,14 +34,8 @@ export interface LabelTab {
 
 /** The host of a web address without a leading www., or undefined for other addresses. */
 export function hostOf(url: string): string | undefined {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
-    return parsed.hostname.replace(/^www\./, '') || undefined;
-  } catch {
-    // ignore: not an address: no host.
-    return undefined;
-  }
+  if (!isWebUrl(url)) return undefined;
+  return new URL(url).hostname.replace(/^www\./, '') || undefined;
 }
 
 /**
