@@ -16,24 +16,39 @@ interface Props {
 const { lang } = Astro.props;
 const text = features[lang];
 
+const shotsOf = (p: Pictures) => ('shots' in p ? p.shots : []);
+const wideOf = (p: Pictures) => ('wide' in p ? p.wide : undefined);
+
 /** The sections and their pictures by name, the same in every language. */
 const outline = (l: Language) => {
   const t = features[l];
   const names = (p: Pictures) =>
-    'none' in p ? 'none' : [...p.shots, ...(p.wide ? [p.wide] : [])].map((s) => s.name).join('+');
+    'none' in p
+      ? 'none'
+      : [...shotsOf(p), ...(wideOf(p) ? [wideOf(p)!] : [])].map((s) => s.name).join('+');
   return [...t.sections, t.browsers, t.tabsOutliner]
     .map((s) => `${s.id}:${names(s.pictures)}`)
     .join(' ');
 };
+// Every section has a picture or says why not, also where the type cannot see it.
+for (const l of languages) {
+  const t = features[l];
+  for (const s of [...t.sections, t.browsers, t.tabsOutliner]) {
+    const p = s.pictures as Partial<{ shots: unknown[]; wide: unknown; none: string }>;
+    const reason = typeof p.none === 'string' && p.none.trim() !== '';
+    const pictures = (p.shots?.length ?? 0) + (p.wide ? 1 : 0);
+    if (reason === pictures > 0)
+      throw new Error(
+        `features.ts, "${l}", section "${s.id}": name at least one picture or, with "none", why it has none (not both).`,
+      );
+  }
+}
 for (const other of languages) {
   if (outline(other) !== outline(lang))
     throw new Error(
       `features.ts: the sections or pictures of "${lang}" and "${other}" differ:\n${outline(lang)}\n${outline(other)}`,
     );
 }
-
-const shotsOf = (p: Pictures) => ('none' in p ? [] : p.shots);
-const wideOf = (p: Pictures) => ('none' in p ? undefined : p.wide);
 
 const toc = [
   ...text.sections.map((s) => ({ id: s.id, title: s.title })),

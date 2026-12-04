@@ -15,10 +15,12 @@ export interface Shot {
 
 /**
  * The pictures of a section: required, so that no section ends up without a picture by
- * oversight. `shots` stand beside the text, `wide` below it at full width; `none` says why
- * the section has no picture (for the people who write the page, not shown).
+ * oversight. `shots` (at least one) stand beside the text, `wide` below it at full width;
+ * `none` says why the section has no picture (for the people who write the page, not shown).
+ * FeaturesPage.astro also checks this when the site is built.
  */
-export type Pictures = { shots: Shot[]; wide?: Shot } | { none: string };
+export type Pictures =
+  { shots: [Shot, ...Shot[]]; wide?: Shot } | { wide: Shot } | { none: string };
 
 export interface FeatureSection {
   id: string;
@@ -242,7 +244,6 @@ export const features: Record<Language, FeaturesText> = {
           'Never synced: private windows, private lists to devices without their key, which lists a device shows, window positions, and the text of pages for the search',
         ],
         pictures: {
-          shots: [],
           wide: {
             name: 'storage-location',
             alt: 'The settings page “Data and devices” at the section “Storage location”: WebDAV with its address, user name and password, a local folder, a Tab-Bat server, and the key that encrypts the storage location.',
@@ -580,7 +581,6 @@ export const features: Record<Language, FeaturesText> = {
           'Nie abgeglichen: private Fenster, private Listen an Geräte ohne ihren Schlüssel, welche Listen ein Gerät zeigt, Fensterpositionen und der Text der Seiten für die Suche',
         ],
         pictures: {
-          shots: [],
           wide: {
             name: 'storage-location',
             alt: 'Die Einstellungsseite „Daten und Geräte“ beim Abschnitt „Speicherort“: WebDAV mit Adresse, Benutzername und Passwort, ein lokaler Ordner, ein Tab-Bat-Server und der Schlüssel, der den Speicherort verschlüsselt.',
