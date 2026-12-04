@@ -7,6 +7,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
+import type { FromViewMessage } from '../messages';
 import { ghostPrint } from '../tree/ghost';
 import { listOf, type ListInfo } from '../tree/lists';
 import { listId } from '../tree/test-tree';
@@ -330,15 +331,15 @@ describe('undo out of a list made private after the step', () => {
   });
 });
 
-describe('a window opened from the archive, moved between private and normal windows', () => {
-  it('becomes a normal window: not archived on the way, nothing pruned, no mark after', async () => {
-    const lists: ListInfo[] = [
-      { id: MAIN_LIST, name: 'Main', archiveSize: 1 },
-      { id: VAULT, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
-    ];
-    const t = await testBackground({ lists });
+describe('a window opened from the archive', () => {
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 1 },
+    { id: VAULT, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
+  ];
+
+  /** An open window from the archive, and an older window in its list's archive of one. */
+  async function fromArchive(t: Background): Promise<NodeId> {
     const a = await openWindow(t, 1);
-    // An older window in the archive of its list, which holds one only.
     await savedWindow(t, 'old', MAIN_LIST);
     t.commit.enqueue(() => {
       const tree = t.state.sync.tree;
@@ -347,6 +348,12 @@ describe('a window opened from the archive, moved between private and normal win
     });
     await t.settle();
     expect(t.state.sync.isGhost(a)).toBe(true);
+    return a;
+  }
+
+  it('moved between private and normal windows: a normal window, nothing pruned, no mark', async () => {
+    const t = await testBackground({ lists });
+    const a = await fromArchive(t);
     fakeChrome(t);
 
     await t.fromView({ type: 'move-to-list', nodeIds: [a], listId: VAULT, reopen: true });
@@ -356,4 +363,35 @@ describe('a window opened from the archive, moved between private and normal win
     expect(incognitoOf(t, a)).toBe(true);
     expect(t.state.sync.tree.get('old')).toMatchObject({ archivedAt: 1 });
   });
+
+  it.each([
+    [
+      'moved between private and normal windows',
+      (a: NodeId): FromViewMessage => ({
+        type: 'move-to-list',
+        nodeIds: [a],
+        listId: VAULT,
+        reopen: true,
+      }),
+    ],
+    ['closed and kept', (a: NodeId): FromViewMessage => ({ type: 'save-close', nodeId: a })],
+    ['deleted while open', (a: NodeId): FromViewMessage => ({ type: 'delete', nodeId: a })],
+  ])(
+    '%s, then undone: comes back as a normal window, the archive loses nothing',
+    async (_, step) => {
+      const t = await testBackground({ lists });
+      const a = await fromArchive(t);
+      fakeChrome(t);
+
+      await t.fromView(step(a));
+      // Out of the private list again: the yes the view asks for (decision 0004); other
+      // steps leave no private list, and the yes changes nothing for them.
+      await t.fromView({ type: 'undo', leave: [VAULT] });
+      await t.settle();
+
+      expect(t.state.sync.tree.get('old')).toMatchObject({ archivedAt: 1 });
+      expect(windowNow(t, a)).toMatchObject({ listId: MAIN_LIST, archivedAt: undefined });
+      expect(windowNow(t, a).fromArchive).toBeUndefined();
+    },
+  );
 });

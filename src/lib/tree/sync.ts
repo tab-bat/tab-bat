@@ -441,6 +441,17 @@ export class TreeSync {
         adjusted.set(id, withBrowserPart(node, this.tree.get(id)));
       }
     }
+    // A window that comes back closed never comes back as one from the archive: the
+    // `reconcile` after an undo would send it back there (`settleGhosts`) and prune the
+    // archive for it, deleting an older window only because an undo ran. Undo opens it
+    // again, if at all, as a normal window.
+    for (const [id, node] of adjusted) {
+      if (node?.type === 'window' && node.chromeWindowId === null && node.fromArchive) {
+        const rest: WindowNode = { ...node };
+        delete rest.fromArchive;
+        adjusted.set(id, rest);
+      }
+    }
     // The list each entry has to be in after the undo, and where those there now are.
     const wanted = new Map<NodeId, ListId>();
     const before = new Map<NodeId, TreeNode | null>();
@@ -2157,7 +2168,7 @@ export class TreeSync {
    */
   saveTab(nodeId: NodeId): void {
     const windowId = this.windowOf(nodeId);
-    if (windowId !== undefined) this.keepFromArchive([windowId]);
+    if (windowId !== undefined && this.isGhost(windowId)) this.keepFromArchive([windowId]);
     this.unlinkTab(nodeId);
   }
 

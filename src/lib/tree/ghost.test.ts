@@ -123,6 +123,17 @@ describe('the ghost window', () => {
     expect(tabsOf(sync, windowId)).toHaveLength(3);
   });
 
+  it('“Close and keep” on a tab of a window that is no longer one from the archive marks nothing', () => {
+    const { sync, windowId } = ghost();
+    sync.syncWindow({
+      id: 5,
+      tabs: [tab(50, 5, 'https://example.com/11'), tab(52, 5, 'https://example.com/new')],
+    });
+    const print = windowNode(sync, windowId).fromArchive;
+    sync.saveTab(tabsOf(sync, windowId)[1]!.id);
+    expect(windowNode(sync, windowId).fromArchive).toBe(print);
+  });
+
   it('“Keep in the list” keeps it whole when closed, like a named window, also after a move', () => {
     const { sync, windowId } = ghost();
     sync.keepFromArchive([windowId]);
@@ -383,6 +394,56 @@ describe('the ghost window', () => {
     sync.linkWindow(id, 2, { fromArchive: true });
     expect(windowNode(sync, id).fromArchive).toBeUndefined();
     expect(sync.isGhost(id)).toBe(false);
+  });
+});
+
+describe('undo of a step that closed a window from the archive', () => {
+  /** A ghost, and two older windows in an archive that holds two. */
+  function full() {
+    const g = ghost({ archiveSize: 2 });
+    for (const [w, t, at] of [
+      [2, 20, 2100],
+      [3, 30, 2200],
+    ] as const) {
+      g.sync.syncWindow(win(w, [t]));
+      g.clock.now = at;
+      g.sync.windowRemoved(w);
+      g.sync.finishPendingClosings();
+    }
+    g.clock.now = 3000;
+    const older = (g.sync.tree.childrenOf(ROOT_ID) as WindowNode[])
+      .filter((n) => n.archivedAt !== undefined)
+      .map((n) => n.id);
+    expect(older).toHaveLength(2);
+    g.sync.tree.takeChanges();
+    return { ...g, older };
+  }
+
+  it.each([
+    ['“Close and keep”', (sync: TreeSync, id: NodeId) => sync.saveWindow(id)],
+    [
+      'the close of a move between private and normal windows',
+      (sync: TreeSync, id: NodeId) => {
+        sync.saveWindow(id);
+        sync.tree.update<WindowNode>(id, { listId: listId('vault') });
+      },
+    ],
+    ['deleting it while open', (sync: TreeSync, id: NodeId) => sync.deleteNode(id)],
+  ])('%s: the window comes back saved, nothing in the archive is deleted', (_, step) => {
+    const { sync, windowId, older } = full();
+    step(sync, windowId);
+    const { previous, lists } = sync.tree.takeChanges();
+    // The browser window is gone by now; undo and the reconcile after it, as `takeBack` does
+    // (with the lists, so that the move goes back to its list).
+    sync.undo(previous, lists);
+    sync.reconcile([]);
+
+    for (const id of older)
+      expect(sync.tree.get(id)).toMatchObject({ archivedAt: expect.any(Number) });
+    const node = windowNode(sync, windowId);
+    expect(node.archivedAt).toBeUndefined();
+    expect(node.fromArchive).toBeUndefined();
+    expect(tabsOf(sync, windowId)).toHaveLength(3);
   });
 });
 
