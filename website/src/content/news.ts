@@ -76,6 +76,8 @@ export interface NewsText {
   patches: string;
   changelog: string;
   only: Record<'chrome' | 'firefox', string>;
+  /** The same after a title in the home page's line. */
+  onlyIn: Record<'chrome' | 'firefox', string>;
   /** The link to a section of the features page. */
   more: (section: string) => string;
   /** The home page's line: "New in 1.1:". */
@@ -94,6 +96,7 @@ export const newsText: Record<Language, NewsText> = {
     patches: 'Versions that only fix something have no news of their own.',
     changelog: 'Every change is in the changelog.',
     only: { chrome: 'Only in Chrome', firefox: 'Only in Firefox' },
+    onlyIn: { chrome: 'only in Chrome', firefox: 'only in Firefox' },
     more: (section) => `Features: ${section}`,
     newIn: (milestone) => `New in ${milestone}:`,
     andMore: (more) => `and ${more} more.`,
@@ -106,6 +109,7 @@ export const newsText: Record<Language, NewsText> = {
     patches: 'Versionen, die nur etwas beheben, haben keine eigenen Neuigkeiten.',
     changelog: 'Jede Änderung steht im Changelog.',
     only: { chrome: 'Nur in Chrome', firefox: 'Nur in Firefox' },
+    onlyIn: { chrome: 'nur in Chrome', firefox: 'nur in Firefox' },
     more: (section) => `Funktionen: ${section}`,
     newIn: (milestone) => `Neu in ${milestone}:`,
     andMore: (more) => `und ${more} weitere.`,
