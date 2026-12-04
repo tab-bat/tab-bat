@@ -348,9 +348,9 @@ describe('TreeSync', () => {
       tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', discarded: true }),
     ).toEqual({ title: 'https://b.example/' });
     // An entry without a title takes the browser's.
-    expect(tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url }))).toMatchObject(
-      { title: node.url },
-    );
+    expect(
+      tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url })),
+    ).toMatchObject({ title: node.url });
   });
 
   it('removes closed tabs and windows', () => {

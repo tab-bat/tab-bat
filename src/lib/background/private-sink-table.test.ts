@@ -169,6 +169,10 @@ function fakeChrome(t: TestBackground): void {
         .filter((tab) => query.active === undefined || tab.active === query.active),
     ),
   );
+  stub(browser.tabs, 'discard', (id: number) => {
+    const tab = model.tab(id);
+    return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
+  });
   stub(browser.tabs, 'move', () => Promise.resolve([]));
   stub(browser.tabs, 'group', () => Promise.resolve(7));
   stub(browser.tabs, 'ungroup', () => Promise.resolve());
@@ -414,6 +418,10 @@ const messages: Record<FromViewMessage['type'], Row> = {
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),
   'set-muted': (w) => send(w, { type: 'set-muted', nodeId: w.one, muted: true }),
+  unload: async (w) => {
+    await send(w, { type: 'unload', nodeIds: [w.one] });
+    await send(w, { type: 'unload', nodeIds: [w.one], others: true });
+  },
   'set-pinned': async (w) => {
     await send(w, { type: 'set-pinned', nodeId: w.saved, pinned: true });
     await send(w, { type: 'set-pinned', nodeId: w.one, pinned: true });

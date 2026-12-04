@@ -184,6 +184,11 @@ export type FromViewMessage =
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }
+  /**
+   * Unloads open tabs (see `tabsToUnload`): the entries' tabs, or with `others` the other tabs
+   * of their windows.
+   */
+  | { type: 'unload'; nodeIds: NodeId[]; others?: boolean }
   /** Mutes an open tab, or lets it sound again. */
   | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
   /** Pins a tab or lets it go: in the browser if open, else for when it opens. */
