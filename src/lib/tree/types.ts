@@ -176,6 +176,11 @@ export interface TabNode extends BaseNode {
    */
   audible?: boolean;
   muted?: boolean;
+  /**
+   * Whether the open tab is unloaded (discarded): it stays in the tab strip and loads again
+   * when it comes to the front. Of this device only, like sound.
+   */
+  discarded?: boolean;
 }
 
 /**
@@ -248,9 +253,20 @@ export const DEVICE_FIELDS = [
   'splitViewId',
   'audible',
   'muted',
+  'discarded',
 ] as const;
 
 export type DeviceField = (typeof DEVICE_FIELDS)[number];
+
+/**
+ * What a tab has only while it is open, cleared when it becomes saved (closed, or a copy).
+ * The active mark is not among them: a saved window remembers its front tab.
+ */
+export const OPEN_TAB_STATES = {
+  audible: undefined,
+  muted: undefined,
+  discarded: undefined,
+} as const satisfies Partial<TabNode>;
 
 /**
  * Whether a window stays in the tree with all its tabs when it is closed: named, a

@@ -817,6 +817,17 @@
               <span class="inline-note">{node.note}</span>
             {/if}
             <span class="title" class:active={open && node.active}>{node.title}</span>
+            {#if open && node.discarded}
+              <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.unloadedTitle}
+                title={t.treeItem.unloadedTitle}
+              >
+                <Icon name="unloaded" />
+              </span>
+            {/if}
             {#if showsContainerMark(node, isFirefox)}
               <!-- Firefox: in a container. Neutral, without its name or color. -->
               <span

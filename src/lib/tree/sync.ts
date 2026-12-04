@@ -16,6 +16,7 @@ import {
   isKeptWindow,
   isOpen,
   MAIN_LIST,
+  OPEN_TAB_STATES,
   PRIVATE_LIST,
   ROOT_ID,
   SECTION_COLORS,
@@ -54,6 +55,8 @@ export interface BrowserTab {
   /** Plays sound, and is muted. */
   audible?: boolean;
   muted?: boolean;
+  /** Unloaded: in the tab strip, but its page is not in memory until it comes to the front. */
+  discarded?: boolean;
   /** Firefox: the container it lives in (see `container.ts`). */
   container?: string;
 }
@@ -228,7 +231,27 @@ const BROWSER_TAB_FIELDS = [
   'splitViewId',
   'audible',
   'muted',
+  'discarded',
 ] as const satisfies readonly (keyof TabNode)[];
+
+/**
+ * The title and icon an open tab shows in the tree. A tab that is unloaded tells nothing new
+ * about them when the browser has none (a tab opened without loading never loaded its page:
+ * the browser reports an empty title, turned into the address, and no icon), so the entry
+ * keeps what it had.
+ */
+export function tabLook(
+  node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
+  tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
+): { title: string; favIconUrl?: string } {
+  if (!tab.discarded || node.url !== tab.url) {
+    return { title: tab.title, favIconUrl: tab.favIconUrl };
+  }
+  return {
+    title: tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title,
+    favIconUrl: tab.favIconUrl ?? node.favIconUrl,
+  };
+}
 
 /**
  * Keeps the tree in line with the windows and tabs that are open in the browser.
@@ -421,8 +444,7 @@ export class TreeSync {
             ...node,
             chromeTabId: null,
             active: false,
-            audible: undefined,
-            muted: undefined,
+            ...OPEN_TAB_STATES,
           });
         } else if (node?.type === 'window') {
           adjusted.set(id, { ...node, chromeWindowId: null, closingSince: undefined });
@@ -2407,8 +2429,7 @@ export class TreeSync {
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
     this.tree.update<TabNode>(nodeId, {
       url: tab.url,
-      title: tab.title,
-      favIconUrl: tab.favIconUrl,
+      ...tabLook(this.tree.require(nodeId) as TabNode, tab),
       pinned: tab.pinned,
       active: tab.active,
       ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
@@ -2418,6 +2439,7 @@ export class TreeSync {
       splitViewId: splitOf(tab).splitViewId,
       audible: tab.audible || undefined,
       muted: tab.muted || undefined,
+      discarded: tab.discarded || undefined,
     });
     this.pairWithSplitPartner(nodeId);
   }
@@ -2518,8 +2540,7 @@ export class TreeSync {
         Object.assign(fields, {
           chromeTabId: null,
           active: false,
-          audible: undefined,
-          muted: undefined,
+          ...OPEN_TAB_STATES,
         });
       }
       if (original.type === 'group') fields.chromeGroupId = null;
@@ -2620,12 +2641,11 @@ export class TreeSync {
     const node = this.tree.require(nodeId) as TabNode;
     if (node.chromeTabId !== null) this.tabNodes.delete(node.chromeTabId);
     // The active mark stays: a saved window remembers its front tab. A split view does not.
-    // Neither does sound.
+    // Neither does sound, nor being unloaded.
     this.tree.update<TabNode>(nodeId, {
       chromeTabId: null,
       splitViewId: undefined,
-      audible: undefined,
-      muted: undefined,
+      ...OPEN_TAB_STATES,
     });
   }
 

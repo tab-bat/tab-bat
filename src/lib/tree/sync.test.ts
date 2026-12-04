@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   fieldsUndone,
+  tabLook,
   TreeSync,
   UNLIMITED_ARCHIVE,
   type BrowserTab,
@@ -300,6 +301,56 @@ describe('TreeSync', () => {
     const saved = sync.tree.require(node.id) as TabNode;
     expect(saved.chromeTabId).toBeNull();
     expect(saved.muted).toBeUndefined();
+  });
+
+  it('follows an unloaded tab, keeps its title and icon while it has none, and forgets it when saved', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.tabUpdated(tab(10, 1, { favIconUrl: 'https://example.com/icon.png' }));
+    // Unloaded right after it opened: the browser has no title (the address) and no icon.
+    sync.tabUpdated(tab(10, 1, { title: 'https://example.com/10', discarded: true }));
+    expect(sync.nodeOfTab(10)).toMatchObject({
+      discarded: true,
+      title: 'Tab 10',
+      favIconUrl: 'https://example.com/icon.png',
+    });
+    // Loaded again: what the browser says counts.
+    sync.tabUpdated(tab(10, 1, { title: 'Loaded' }));
+    const node = sync.nodeOfTab(10)!;
+    expect(node.discarded).toBeUndefined();
+    expect(node.title).toBe('Loaded');
+    expect(node.favIconUrl).toBeUndefined();
+
+    sync.tabUpdated(tab(10, 1, { discarded: true }));
+    sync.tree.update<WindowNode>(node.parentId!, { name: 'Kept' });
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    expect((sync.tree.require(node.id) as TabNode).discarded).toBeUndefined();
+  });
+
+  it("tabLook: the browser's title and icon, unless an unloaded tab of the same address has none", () => {
+    const node = { url: 'https://a.example/', title: 'A', favIconUrl: 'https://a.example/i' };
+    const tabOf = (extra: Partial<BrowserTab>) => ({ ...node, title: 'B', ...extra });
+    expect(tabLook(node, tabOf({ favIconUrl: undefined }))).toEqual({ title: 'B' });
+    expect(tabLook(node, tabOf({ discarded: true, favIconUrl: 'x' }))).toEqual({
+      title: 'B',
+      favIconUrl: 'x',
+    });
+    expect(tabLook(node, tabOf({ discarded: true, title: '', favIconUrl: undefined }))).toEqual({
+      title: 'A',
+      favIconUrl: 'https://a.example/i',
+    });
+    expect(tabLook(node, tabOf({ discarded: true, title: node.url }))).toMatchObject({
+      title: 'A',
+    });
+    // Another address: nothing of the old page is kept.
+    expect(
+      tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', discarded: true }),
+    ).toEqual({ title: 'https://b.example/' });
+    // An entry without a title takes the browser's.
+    expect(tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url }))).toMatchObject(
+      { title: node.url },
+    );
   });
 
   it('removes closed tabs and windows', () => {

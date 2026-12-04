@@ -188,6 +188,26 @@ describe('the container mark of a tab', () => {
   });
 });
 
+describe('the mark of an unloaded tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('an open unloaded tab has it, read out and as a tooltip; a loaded or saved one not', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Asleep', discarded: true });
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'Awake' });
+    // A saved tab with the field left over: only an open tab is unloaded.
+    tree.tab('c', 'w', { title: 'Saved', discarded: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w');
+    const name = 'Not loaded: the page loads when you go to the tab';
+    const marks = screen.getAllByRole('img', { name });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('.row')?.getAttribute('data-id')).toBe('a');
+    expect(marks[0]!.getAttribute('title')).toBe(name);
+  });
+});
+
 describe('the hover buttons of an open entry', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => vi.restoreAllMocks());

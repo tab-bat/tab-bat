@@ -383,14 +383,15 @@ describe('every field comes through export and import', () => {
     }
   });
 
-  it('sound and muting of an open tab stay on this device', () => {
+  it('sound, muting and being unloaded stay on this device', () => {
     const source = fullTree();
-    source.update<TabNode>('t', { audible: true, muted: true });
+    source.update<TabNode>('t', { audible: true, muted: true, discarded: true });
     const target = Tree.empty();
     importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
     const tab = [...target.all()].find((n) => n.type === 'tab' && n.title === 'T') as TabNode;
     expect(tab.audible).toBeUndefined();
     expect(tab.muted).toBeUndefined();
+    expect(tab.discarded).toBeUndefined();
   });
 
   it('archived windows stay archived', () => {
