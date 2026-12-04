@@ -73,9 +73,11 @@ function pageTexts(html) {
   for (const m of html.matchAll(/\b(?:alt|content|aria-label|title)="([^"]*)"/g)) {
     pieces.push(m[1]);
   }
+  // Our own built pages, not a filter against hostile HTML; still case-insensitive and
+  // tolerant of `</script >`, so that nothing of a script or style is read as text.
   const body = html
-    .replace(/<script[\s\S]*?<\/script>/g, ' ')
-    .replace(/<style[\s\S]*?<\/style>/g, ' ')
+    .replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style[^>]*>/gi, ' ')
     .replace(/<[^>]+>/g, '\n');
   pieces.push(...body.split('\n'));
   return pieces.map((p) => decode(p).trim()).filter((p) => /\p{L}/u.test(p));
