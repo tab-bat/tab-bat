@@ -1,10 +1,13 @@
 ---
 // The features page: what Tab-Bat can do, grouped as in docs/FEATURES.md. The texts are in
-// src/content/features.ts.
+// src/content/features.ts. Every section has its pictures or says why it has none
+// (`pictures`, required there); the build stops when the languages differ in their sections
+// or pictures, so that a section added in one language does not go without its picture in
+// the other.
 import Base from '../layouts/Base.astro';
 import Screenshot from './Screenshot.astro';
-import { pathFor, type Language } from '../i18n/routes';
-import { features } from '../content/features';
+import { languages, pathFor, type Language } from '../i18n/routes';
+import { features, type Pictures } from '../content/features';
 
 interface Props {
   lang: Language;
@@ -12,18 +15,41 @@ interface Props {
 
 const { lang } = Astro.props;
 const text = features[lang];
+
+/** The sections and their pictures by name, the same in every language. */
+const outline = (l: Language) => {
+  const t = features[l];
+  const names = (p: Pictures) =>
+    'none' in p ? 'none' : [...p.shots, ...(p.wide ? [p.wide] : [])].map((s) => s.name).join('+');
+  return [...t.sections, t.browsers, t.tabsOutliner]
+    .map((s) => `${s.id}:${names(s.pictures)}`)
+    .join(' ');
+};
+for (const other of languages) {
+  if (outline(other) !== outline(lang))
+    throw new Error(
+      `features.ts: the sections or pictures of "${lang}" and "${other}" differ:\n${outline(lang)}\n${outline(other)}`,
+    );
+}
+
+const shotsOf = (p: Pictures) => ('none' in p ? [] : p.shots);
+const wideOf = (p: Pictures) => ('none' in p ? undefined : p.wide);
+
 const toc = [
   ...text.sections.map((s) => ({ id: s.id, title: s.title })),
   { id: text.browsers.id, title: text.browsers.title },
   { id: text.tabsOutliner.id, title: text.tabsOutliner.title },
 ];
+const groupSections = [text.browsers, text.tabsOutliner];
 ---
 
 <Base lang={lang} route="features" title={text.title} description={text.description}>
-  <div class="page-head">
-    <h1>{text.heading}</h1>
-    <p class="lead">{text.lead}</p>
-    <p class="muted">{text.keysNote}</p>
+  <div class="features features--side">
+    <div class="page-head">
+      <h1>{text.heading}</h1>
+      <p class="lead">{text.lead}</p>
+      <p class="muted">{text.keysNote}</p>
+    </div>
     <nav class="toc" aria-label={text.tocLabel}>
       <ul>
         {toc.map((entry) => (
@@ -33,83 +59,86 @@ const toc = [
         ))}
       </ul>
     </nav>
-  </div>
 
-  {text.sections.map((section) => (
-    <section id={section.id} class="section" aria-labelledby={`${section.id}-heading`}>
-      <div class={section.shots ? 'split' : undefined}>
-        <div>
-          <h2 id={`${section.id}-heading`}>{section.title}</h2>
-          <p class="lead">{section.intro}</p>
-          <ul class="tree feature-points">
-            {section.points.map((point) => (
-              <li>{point}</li>
-            ))}
-          </ul>
-          {section.link && (
-            <p class="feature-link">
-              <a
-                href={`${pathFor(section.link.route, lang)}${section.link.hash ? `#${section.link.hash}` : ''}`}
-              >
-                {section.link.label}
-              </a>
-            </p>
-          )}
-        </div>
-        {section.shots && (
-          <div class="shots">
-            {section.shots.map((shot) => (
-              <figure class="shot shot--flat">
-                <Screenshot lang={lang} name={shot.name} alt={shot.alt} />
+    <div class="features__body">
+      {text.sections.map((section) => {
+        const shots = shotsOf(section.pictures);
+        const wide = wideOf(section.pictures);
+        return (
+          <section id={section.id} class="section" aria-labelledby={`${section.id}-heading`}>
+            <div class={shots.length > 0 ? 'split' : undefined}>
+              <div>
+                <h2 id={`${section.id}-heading`}>{section.title}</h2>
+                <p class="lead">{section.intro}</p>
+                <ul class="tree feature-points">
+                  {section.points.map((point) => (
+                    <li>{point}</li>
+                  ))}
+                </ul>
+                {section.link && (
+                  <p class="feature-link">
+                    <a
+                      href={`${pathFor(section.link.route, lang)}${section.link.hash ? `#${section.link.hash}` : ''}`}
+                    >
+                      {section.link.label}
+                    </a>
+                  </p>
+                )}
+              </div>
+              {shots.length > 0 && (
+                <div class="shots">
+                  {shots.map((shot) => (
+                    <figure class="shot shot--flat">
+                      <Screenshot lang={lang} name={shot.name} alt={shot.alt} />
+                    </figure>
+                  ))}
+                </div>
+              )}
+            </div>
+            {wide && (
+              <figure class="shot shot--flat shot--wide">
+                <Screenshot lang={lang} name={wide.name} alt={wide.alt} />
               </figure>
-            ))}
-          </div>
-        )}
-      </div>
-      {section.wideShot && (
-        <figure class="shot shot--flat shot--wide">
-          <Screenshot lang={lang} name={section.wideShot.name} alt={section.wideShot.alt} />
-        </figure>
-      )}
-    </section>
-  ))}
+            )}
+          </section>
+        );
+      })}
 
-  <section id={text.browsers.id} class="section" aria-labelledby={`${text.browsers.id}-heading`}>
-    <h2 id={`${text.browsers.id}-heading`}>{text.browsers.title}</h2>
-    <p class="lead">{text.browsers.intro}</p>
-    <div class="groups">
-      {text.browsers.groups.map((group) => (
-        <div class="group">
-          <h3 class="pill">{group.title}</h3>
-          <ul class="tree">
-            {group.points.map((point) => (
-              <li>{point}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      {groupSections.map((section) => {
+        const shots = shotsOf(section.pictures);
+        return (
+          <section id={section.id} class="section" aria-labelledby={`${section.id}-heading`}>
+            <div class={shots.length > 0 ? 'split' : undefined}>
+              <div>
+                <h2 id={`${section.id}-heading`}>{section.title}</h2>
+                <p class="lead">{section.intro}</p>
+                <div class={shots.length > 0 ? 'groups groups--narrow' : 'groups'}>
+                  {section.groups.map((group) => (
+                    <div class="group">
+                      <h3 class="pill">{group.title}</h3>
+                      <ul class="tree">
+                        {group.points.map((point) => (
+                          <li>{point}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+                {section.note && <p class="muted feature-note">{section.note}</p>}
+              </div>
+              {shots.length > 0 && (
+                <div class="shots">
+                  {shots.map((shot) => (
+                    <figure class="shot shot--flat">
+                      <Screenshot lang={lang} name={shot.name} alt={shot.alt} />
+                    </figure>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
     </div>
-    <p class="muted feature-note">{text.browsers.note}</p>
-  </section>
-
-  <section
-    id={text.tabsOutliner.id}
-    class="section"
-    aria-labelledby={`${text.tabsOutliner.id}-heading`}
-  >
-    <h2 id={`${text.tabsOutliner.id}-heading`}>{text.tabsOutliner.title}</h2>
-    <p>{text.tabsOutliner.intro}</p>
-    <div class="groups">
-      {text.tabsOutliner.groups.map((group) => (
-        <div class="group">
-          <h3 class="pill">{group.title}</h3>
-          <ul class="tree">
-            {group.points.map((point) => (
-              <li>{point}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  </section>
+  </div>
 </Base>
