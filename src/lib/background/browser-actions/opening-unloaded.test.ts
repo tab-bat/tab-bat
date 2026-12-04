@@ -248,40 +248,106 @@ describe('saved tabs opened without loading', () => {
     }
   });
 
-  it('Chrome: unloaded only once it knows the address; without one in time the tab loads', async () => {
-    for (const comes of [true, false]) {
-      const t = await background();
-      const strip = fakeStrip({ 1: [1], 9: [99] });
-      const { create, discard } = browserOpens(strip);
-      discard.mockClear();
-      const plain = create.getMockImplementation()!;
-      // As Chrome does it: no address at first, only a pending one; it comes on the third look.
-      let looks = 0;
-      create.mockImplementation(async (properties) => {
-        const tab = await (
-          plain as (p: Browser.tabs.CreateProperties) => Promise<Browser.tabs.Tab>
-        )(properties);
+  /**
+   * Chrome as it is: a new tab has no address at first, only a pending one; the addresses come
+   * on the given look at the tabs (never without one). Logs what happens, in order.
+   */
+  function addressesLate(
+    strip: FakeStrip,
+    create: ReturnType<typeof browserOpens>['create'],
+    comesAt?: number,
+  ) {
+    const events: string[] = [];
+    const plain = create.getMockImplementation() as (
+      p: Browser.tabs.CreateProperties,
+    ) => Promise<Browser.tabs.Tab>;
+    const pending = new Map<number, string>();
+    create.mockImplementation(async (properties) => {
+      const tab = await plain(properties);
+      events.push(`create ${tab.id}`);
+      if (/^https?:/.test(properties.url ?? '')) {
+        pending.set(tab.id!, properties.url!);
         strip.details(tab.id!, { url: '', pendingUrl: properties.url });
         return { ...tab, url: '', pendingUrl: properties.url };
-      });
-      const get = vi.mocked(browser.tabs.get).getMockImplementation() as (
-        id: number,
-      ) => Promise<Browser.tabs.Tab>;
-      vi.spyOn(browser.tabs, 'get').mockImplementation(async (id: number) => {
-        if (id === 100 && ++looks === 3 && comes)
-          strip.details(100, { url: 'https://example.com/x' });
-        return get(id);
-      });
-      // Time runs fast: a second for each look at the clock.
-      const start = Date.now();
-      let clock = 0;
-      const now = vi.spyOn(Date, 'now').mockImplementation(() => start + (clock += 1000));
-      await t.actions.restore('x', { unloaded: true });
-      now.mockRestore();
-      expect(discard.mock.calls).toEqual(comes ? [[100]] : []);
-      expect(looks).toBeGreaterThanOrEqual(3);
-      expect(t.state.sync.tree.require('x')).toMatchObject({ chromeTabId: 100 });
+      }
+      return tab;
+    });
+    const query = vi.mocked(browser.tabs.query).getMockImplementation() as (
+      q: Browser.tabs.QueryInfo,
+    ) => Promise<Browser.tabs.Tab[]>;
+    let looks = 0;
+    vi.spyOn(browser.tabs, 'query').mockImplementation((q: Browser.tabs.QueryInfo) => {
+      if (Object.keys(q).length === 0 && ++looks === comesAt) {
+        for (const [id, url] of pending) strip.details(id, { url });
+      }
+      return query(q);
+    });
+    const discard = vi.mocked(browser.tabs.discard);
+    const unload = discard.getMockImplementation() as (id: number) => Promise<Browser.tabs.Tab>;
+    discard.mockImplementation(((id: number) => {
+      events.push(`discard ${id}`);
+      return unload(id);
+    }) as never);
+    return { events, looks: () => looks };
+  }
+
+  it('Chrome: all tabs open first, then they wait together and each unloads once its address is known', async () => {
+    const t = await background();
+    for (const id of ['c', 'd']) {
+      t.state.sync.tree.insert(
+        {
+          id,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${id}`,
+          title: `Title ${id}`,
+        } as never,
+        's',
+      );
     }
+    const strip = fakeStrip({ 9: [99] });
+    const { create, discard } = browserOpens(strip);
+    discard.mockClear();
+    const late = addressesLate(strip, create, 3);
+    await t.actions.restore('s', { unloaded: true });
+    // a, b (in front), p (pinned), n (new tab page), c, d: a, c and d unload, after all opened.
+    expect(late.events).toEqual([
+      'create 100',
+      'create 101',
+      'create 102',
+      'create 103',
+      'create 104',
+      'create 105',
+      'discard 100',
+      'discard 104',
+      'discard 105',
+    ]);
+    // One wait for all of them: three looks, not three for each tab.
+    expect(late.looks()).toBe(3);
+    for (const id of ['a', 'c', 'd']) {
+      expect(t.state.sync.tree.require(id)).toMatchObject({
+        discarded: true,
+        title: `Title ${id}`,
+      });
+    }
+  });
+
+  it('Chrome: a tab whose address does not come in time loads, and loses the mark', async () => {
+    const t = await background();
+    const strip = fakeStrip({ 1: [1], 9: [99] });
+    const { create, discard } = browserOpens(strip);
+    discard.mockClear();
+    addressesLate(strip, create);
+    // Time runs fast: a second for each look at the clock.
+    const start = Date.now();
+    let clock = 0;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => start + (clock += 1000));
+    await t.actions.restore('x', { unloaded: true });
+    now.mockRestore();
+    expect(discard).not.toHaveBeenCalled();
+    const x = t.state.sync.tree.require('x') as TabNode;
+    expect(x).toMatchObject({ chromeTabId: 100, url: 'https://example.com/x' });
+    expect(x.discarded).toBeUndefined();
   });
 
   it('Chrome refuses to unload it: it loads, as if opened normally', async () => {

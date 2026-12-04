@@ -2,10 +2,13 @@
 // Unloaded tabs in Chrome: the tree marks a tab the browser unloaded and forgets the mark when
 // it loads again; "Unload tabs" unloads a window's tabs but its active one; a saved window
 // opened without loading (asked, or by the setting) has only its active tab loaded, and the
-// unloaded ones keep the titles of their entries in the tree.
+// unloaded ones keep the titles of their entries in the tree. The tabs of a larger window wait
+// together for their addresses: opening it takes about as long as one slow page, not one each.
+import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  backupOf,
   descendants,
   extensionCopy,
   launch,
@@ -18,14 +21,28 @@ import {
 
 let pages;
 let s;
+/** Pages that answer only after this long, as a slow server does. */
+const SLOW_MS = 1500;
+let slow;
+let slowBase;
 
 before(async () => {
   pages = await pageServer();
+  slow = createServer((request, response) => {
+    setTimeout(() => {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      response.end(`<!doctype html><title>${request.url.slice(1)}</title>`);
+    }, SLOW_MS);
+  });
+  await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve));
+  slowBase = `http://127.0.0.1:${slow.address().port}`;
   s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
 });
 after(async () => {
   await s?.close();
   await pages?.close();
+  slow?.closeAllConnections();
+  await new Promise((resolve) => (slow ? slow.close(resolve) : resolve()));
   removeTempDirs();
 });
 
@@ -207,6 +224,55 @@ test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
         `the entry: ${JSON.stringify((await s.viewNodes()).find((n) => n.id === a.id))}`,
       );
       assert.deepEqual(await settled(s), []);
+    },
+  );
+
+  await t.test(
+    'a larger window of slow pages: its tabs wait together for their addresses',
+    async () => {
+      const count = 12;
+      await s.send({
+        type: 'import',
+        data: backupOf([
+          {
+            id: 'big',
+            name: 'Big',
+            tabs: Array.from({ length: count }, (_, i) => ({
+              id: `big${i}`,
+              url: `${slowBase}/big-${i}`,
+              title: `Big ${i}`,
+            })),
+          },
+        ]),
+      });
+      const w = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Big'),
+      );
+      const started = Date.now();
+      await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
+      const windowId = await waitFor(
+        async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId ?? undefined,
+      );
+      const unloaded = `*${',~'.repeat(count - 1)}`;
+      assert.ok(
+        await waitFor(async () => (await strip(windowId)).join() === unloaded, {
+          soft: true,
+          timeout: 30000,
+        }),
+        `all but the first unloaded: ${(await strip(windowId)).join()}`,
+      );
+      const took = Date.now() - started;
+      // One after the other it would take at least count - 1 slow answers.
+      assert.ok(took < (count - 1) * SLOW_MS * 0.5, `took ${took} ms`);
+      assert.deepEqual(await settled(s), []);
+      // The entries keep their addresses, and their titles unless the page brought its own
+      // before it was unloaded.
+      const entries = descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
+      assert.equal(entries.length, count);
+      entries.forEach((n, i) => {
+        assert.equal(n.url, `${slowBase}/big-${i}`);
+        assert.ok([`Big ${i}`, `big-${i}`].includes(n.title), `title of ${i}: ${n.title}`);
+      });
     },
   );
 

@@ -47,6 +47,12 @@ const ADDRESS_WAIT_MS = 5000;
 
 export type OpeningActions = ReturnType<typeof createOpeningActions>;
 
+/** Chrome's tabs that unload once their addresses are known (see `unloadLater`). */
+interface UnloadLater {
+  add(tabId: number): void;
+  finish(): Promise<void>;
+}
+
 export function createOpeningActions(
   bg: Background,
   { applyGroups, titleOf }: Pick<GroupActions, 'applyGroups'> & Pick<TabActions, 'titleOf'>,
@@ -114,6 +120,7 @@ export function createOpeningActions(
     if (node?.type !== 'window' || node.chromeWindowId === null) return;
     const opened: string[] = [];
     const staySaved: string[] = [];
+    const later = unloadLater();
     // In tree order, so that each tab finds the ones before it already open.
     for (const tab of state.sync.tree.descendantsOf(nodeId)) {
       if (tab.type !== 'tab' || tab.chromeTabId !== null) continue;
@@ -121,11 +128,12 @@ export function createOpeningActions(
       if (plan?.kind !== 'tab') continue;
       const index = await tabIndexFor(plan);
       // None of them comes to the front: each may stay unloaded.
-      const how = { unloaded: unload && opensUnloaded(plan.tab, false) };
+      const how = { unloaded: unload && opensUnloaded(plan.tab, false), later };
       if (await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how)) {
         opened.push(tab.id);
       }
     }
+    await later.finish();
     tellStaySaved(staySaved);
     await applyGroups(nodeId);
     await browser.windows.update(node.chromeWindowId, { focused: true });
@@ -228,13 +236,15 @@ export function createOpeningActions(
     if (plan.kind === 'tab') {
       const staySaved: string[] = [];
       const unload = unloaded === true && opensUnloaded(plan.tab, false);
+      const later = unloadLater();
       const opened = await openTab(
         plan.tab,
         plan.chromeWindowId,
         await tabIndexFor(plan),
         staySaved,
-        { unloaded: unload },
+        { unloaded: unload, later },
       );
+      await later.finish();
       if (!opened) {
         if (staySaved.length > 0) return tellStaySaved(staySaved);
         return notify(t.background.tabNotOpened(plan.tab.title));
@@ -342,17 +352,19 @@ export function createOpeningActions(
     // The tab that was in front when the window was closed comes to the front again.
     const front = tabs.find((tab) => tab.active) ?? tabs[0];
     let frontTab: BrowserTab | undefined;
+    const later = unloadLater();
     for (const tabNode of tabs) {
       // At its place among the tabs already open (after a stop on the way).
       const plan = atPlace ? state.sync.restorePlan(tabNode.id) : undefined;
       const index = plan?.kind === 'tab' ? await tabIndexFor(plan) : undefined;
-      const how = { unloaded: unloaded && opensUnloaded(tabNode, tabNode === front) };
+      const how = { unloaded: unloaded && opensUnloaded(tabNode, tabNode === front), later };
       const result = await openTab(tabNode, windowId, index, staySaved, how);
       if (!result) continue;
       opened.push(result.tab);
       if (tabNode === front) frontTab = result.tab;
       if (result.placeholder) placeholders.push(tabNode.title);
     }
+    await later.finish();
 
     if (opened.length > 0) await browser.tabs.update((frontTab ?? opened[0]!).id, { active: true });
     // Only with other tabs: the last tab would take the window along.
@@ -380,14 +392,17 @@ export function createOpeningActions(
     { unloaded }: { unloaded: boolean },
   ): Promise<void> {
     const staySaved: string[] = [];
+    const later = unloadLater();
     for (const tab of state.sync.tree.descendantsOf(group.id)) {
       if (tab.type !== 'tab' || tab.chromeTabId !== null) continue;
       const plan = state.sync.restorePlan(tab.id);
       if (plan?.kind !== 'tab') continue;
       await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved, {
         unloaded: unloaded && opensUnloaded(plan.tab, false),
+        later,
       });
     }
+    await later.finish();
     tellStaySaved(staySaved);
     await applyGroups(group.parentId!);
     await browser.windows.update(chromeWindowId, { focused: true });
@@ -470,12 +485,13 @@ export function createOpeningActions(
 
   /**
    * Creates a tab, unloaded if asked: Firefox opens it so at once, with the entry's title;
-   * Chrome opens it and unloads it before it loaded much. Where that fails, it loads. The
-   * entry keeps its title and icon while the browser has none (see `tabLook`).
+   * Chrome opens it, and `later` unloads it once its address is known (see `unloadLater`).
+   * Where that fails, it loads. The entry keeps its title and icon while the browser has none
+   * (see `tabLook`).
    */
   async function createTab(
     properties: Browser.tabs.CreateProperties,
-    unloaded: { title: string } | undefined,
+    unloaded: { title: string; later: UnloadLater } | undefined,
   ): Promise<Browser.tabs.Tab> {
     if (!unloaded) return browser.tabs.create(properties);
     if (isFirefox) {
@@ -491,27 +507,60 @@ export function createOpeningActions(
     }
     const tab = await browser.tabs.create(properties);
     if (tab.id === undefined) return tab;
-    // Unloaded before its address is known, the tab would stay blank when it comes to the front.
-    const known = await withAddress(tab);
-    if (!known?.id) return known ?? tab;
-    // ignore: refused: the tab loads, as if opened normally.
-    return (await browser.tabs.discard(known.id).catch(() => undefined)) ?? known;
+    unloaded.later.add(tab.id);
+    // Linked as the unloaded tab it is about to be: the entry keeps its title and icon meanwhile.
+    return { ...tab, title: '', discarded: true };
   }
 
   /**
-   * The new tab once the browser knows its address, which Chrome does when the page starts to
-   * come in; undefined if that takes too long or the tab closed: it then loads.
+   * Chrome's tabs opened to stay unloaded. Chrome must know a tab's address before it unloads
+   * it, or the tab stays blank when it comes to the front; the address comes when the page
+   * starts to come in. So the tabs open first, then `finish` waits for all of them together
+   * and unloads each as soon as its address is there, within one time limit; a tab still
+   * without one then loads, as if opened normally.
    */
-  async function withAddress(tab: Browser.tabs.Tab): Promise<Browser.tabs.Tab | undefined> {
-    const until = Date.now() + ADDRESS_WAIT_MS;
-    let current: Browser.tabs.Tab | undefined = tab;
-    while (current && !hasAddress(current)) {
-      if (Date.now() > until) return undefined;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      // ignore: closed meanwhile: nothing to unload.
-      current = await browser.tabs.get(tab.id!).catch(() => undefined);
-    }
-    return current;
+  function unloadLater(): UnloadLater {
+    const waiting = new Set<number>();
+    return {
+      add: (tabId) => void waiting.add(tabId),
+      async finish() {
+        const until = Date.now() + ADDRESS_WAIT_MS;
+        // As the browser has it: a tab that loads after all loses the mark it was linked with.
+        const show = (tab: Browser.tabs.Tab | undefined) => {
+          const known = tab && toBrowserTab(tab);
+          if (known) state.sync.tabUpdated(known);
+        };
+        while (waiting.size > 0) {
+          let open: Map<number | undefined, Browser.tabs.Tab> | undefined;
+          try {
+            open = new Map((await browser.tabs.query({})).map((tab) => [tab.id, tab]));
+          } catch {
+            // ignore: tabs unknown this time: looked at again on the next round.
+          }
+          if (open) {
+            const ready = [...waiting].filter((id) => {
+              const tab = open.get(id);
+              // Closed meanwhile: nothing to unload.
+              if (!tab) waiting.delete(id);
+              return tab !== undefined && hasAddress(tab);
+            });
+            await Promise.all(
+              ready.map(async (id) => {
+                waiting.delete(id);
+                // ignore: refused: the tab loads, as if opened normally.
+                const unloaded = await browser.tabs.discard(id).catch(() => undefined);
+                show(unloaded ?? open.get(id));
+              }),
+            );
+          }
+          if (waiting.size > 0 && Date.now() > until) {
+            for (const id of waiting) show(open?.get(id));
+            return;
+          }
+          if (waiting.size > 0) await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      },
+    };
   }
 
   /**
@@ -526,14 +575,14 @@ export function createOpeningActions(
     windowId: number,
     index?: number,
     staySaved: string[] = [],
-    { unloaded = false }: { unloaded?: boolean } = {},
+    { unloaded = false, later = unloadLater() }: { unloaded?: boolean; later?: UnloadLater } = {},
   ): Promise<{ tab: BrowserTab; placeholder: boolean } | undefined> {
     const privateWindow = await intoPrivateWindow(tabNode, windowId);
     // Firefox: into its container again, if the user allowed it (see `containerToOpen`).
     const container = await containerToOpen(tabNode, privateWindow);
     // A blank new tab opens as this browser's own (Firefox refuses chrome://newtab).
     const create = async (url: string, cookieStoreId?: string, asleep = false) => {
-      const how = asleep ? { title: tabNode.title } : undefined;
+      const how = asleep ? { title: tabNode.title, later } : undefined;
       state.openingSaved++;
       // The browser may report the tab before it is linked below, or its address late.
       state.sync.expectTab(tabNode.id);
