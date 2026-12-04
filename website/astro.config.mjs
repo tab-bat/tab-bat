@@ -1,5 +1,6 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
+import { fileURLToPath } from 'node:url';
 
 const site = 'https://tab-bat.com';
 
@@ -38,6 +39,11 @@ export default defineConfig({
     inlineStylesheets: 'never',
   },
   vite: {
+    // The website's own tsconfig. Without it, the bundler also looks at the repository's
+    // tsconfig.json one folder up, which extends .wxt/tsconfig.json: that file only exists
+    // after an install in the repository's root, so a build of website/ alone (CI, a fresh
+    // clone) failed with "Tsconfig not found".
+    tsconfig: fileURLToPath(new URL('./tsconfig.json', import.meta.url)),
     build: {
       assetsInlineLimit: 0,
     },
