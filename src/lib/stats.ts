@@ -1,0 +1,574 @@
+/**
+ * The project's statistics: tests per kind, coverage, guards, code per area and project
+ * numbers, for one commit (`scripts/stats.mjs`, a CI artifact on `main`) and once per release
+ * in `docs/stats/history.json`, which the README's line and the website's page "Statistics"
+ * show. Pure rules on what the script reads from the repository and the reports of the checks
+ * that already run. A number that cannot be found, or only in part, is `null`: missing, never
+ * a guess. Only counts, nothing about people.
+ */
+import { inScope, meetsMark, percent, type FileCoverage } from './coverage-check.ts';
+import { parseGuards } from './mutate-check.ts';
+
+/** The version of the snapshot's shape; a change that readers must know about raises it. */
+export const STATS_FORMAT = 1;
+
+/** The tests of one kind as a run reported them. */
+export interface TestCount {
+  /** Every test the run knows, skipped and to-do ones included. */
+  total: number;
+  failed: number;
+  /** Skipped and to-do tests. */
+  skipped: number;
+}
+
+export interface Tests {
+  /** Vitest's project "unit": `src/**\/*.test.ts` and the lint rules' tests. */
+  unit: TestCount | null;
+  /** Vitest's project "components": `*.component.test.ts`. */
+  component: TestCount | null;
+  /** `tests/browser/*.test.mjs` in the test Chrome. */
+  browserChrome: TestCount | null;
+  /** `tests/browser/firefox.test.mjs` in the test Firefox. */
+  browserFirefox: TestCount | null;
+  /** `server/test/*.test.ts`. */
+  server: TestCount | null;
+}
+
+/** Covered shares in percent. */
+export interface Percentages {
+  lines: number;
+  branches: number;
+}
+
+export interface Coverage {
+  extension: Percentages | null;
+  server: Percentages | null;
+  /** Logic files below the mark for new and changed files (90 % lines, 80 % branches). */
+  filesBelowMark: number | null;
+}
+
+export interface Guards {
+  /** Entries of `scripts/guards.json`. */
+  total: number | null;
+  /** Of those, how many the mutation spot check found caught by a test (`npm run mutate`). */
+  caught: number | null;
+}
+
+/** What a file of code is for. */
+export type CodeKind = 'production' | 'test' | 'tooling' | 'website';
+
+export const CODE_KINDS: readonly CodeKind[] = ['production', 'test', 'tooling', 'website'];
+
+export interface CodeArea {
+  area: string;
+  kind: CodeKind;
+  files: number;
+  /** Lines that are not blank. */
+  lines: number;
+}
+
+export interface Code {
+  areas: CodeArea[];
+  totals: Record<CodeKind, { files: number; lines: number }>;
+  /** Lines of test code per line of production code. */
+  testRatio: number | null;
+}
+
+export interface MilestoneCount {
+  title: string;
+  closedIssues: number;
+}
+
+export interface Project {
+  /** Topic files in `docs/decisions/`. */
+  decisions: number | null;
+  /** Entries of `docs/PITFALLS.md`. */
+  pitfalls: number | null;
+  /** Released versions up to this one (tags `v1.2.3`, and this version). */
+  releases: number | null;
+  /** Issues (not pull requests) closed per version milestone, up to the snapshot's time. */
+  milestones: MilestoneCount[] | null;
+  /** Bytes of the unpacked build. */
+  build: { chrome: number | null; firefox: number | null };
+}
+
+/** The numbers of one commit. */
+export interface Snapshot {
+  format: number;
+  version: string;
+  /** The day, `YYYY-MM-DD`. */
+  date: string;
+  commit: string | null;
+  tests: Tests;
+  coverage: Coverage;
+  guards: Guards;
+  code: Code;
+  project: Project;
+}
+
+/** `docs/stats/history.json`: one snapshot per release, oldest first. */
+export interface History {
+  format: number;
+  releases: Snapshot[];
+}
+
+// ---------------------------------------------------------------------------------------
+// Code
+
+/** The extensions of files that count as code. */
+const CODE_FILE = /\.(ts|js|mjs|cjs|svelte|astro|css)$/;
+
+/** Whether a tracked file counts as code. */
+export function isCode(path: string): boolean {
+  return CODE_FILE.test(path);
+}
+
+/** Test files and test helpers: by name, or by the folder they are in. */
+const TEST_FILE = [
+  /\.test\.(ts|js|mjs)$/,
+  /(^|\/)test-[^/]*\.ts$/,
+  /^src\/(lib\/)?test\//,
+  /^server\/test\//,
+  /^tests\//,
+];
+
+/** What a file of code is for, by its path. */
+export function codeKind(path: string): CodeKind {
+  if (path.startsWith('website/')) return 'website';
+  if (TEST_FILE.some((re) => re.test(path))) return 'test';
+  if (path.startsWith('src/') || path.startsWith('server/src/')) return 'production';
+  return 'tooling';
+}
+
+/** The areas, first match wins; a path that matches none is in "tooling". */
+const AREAS: readonly (readonly [RegExp, string])[] = [
+  [/^src\/lib\/tree\//, 'tree'],
+  [/^src\/lib\/lists\//, 'lists'],
+  [/^src\/lib\/(sync|shared)\//, 'sync'],
+  [/^src\/lib\/storage\//, 'storage'],
+  [/^src\/lib\/import\//, 'import'],
+  [/^src\/lib\/background\//, 'background'],
+  [/^src\/lib\/i18n\//, 'texts'],
+  [/^src\/lib\/(settings|setting-|portable-)[^/]*$|^src\/entrypoints\/options\//, 'settings'],
+  [/^src\/(lib\/ui|entrypoints)\//, 'views'],
+  [/^src\/(lib\/)?test\//, 'test helpers'],
+  [/^src\//, 'other'],
+  [/^server\//, 'server'],
+  [/^tests\/browser\//, 'browser'],
+  [/^website\//, 'website'],
+];
+
+/** The area of a file of code, by its path. */
+export function codeArea(path: string): string {
+  return AREAS.find(([re]) => re.test(path))?.[1] ?? 'tooling';
+}
+
+/** The lines of a text that are not blank. */
+export function countLines(text: string): number {
+  return text.split(/\r?\n/).filter((line) => line.trim() !== '').length;
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Files and lines per area and kind, the totals per kind, and test lines per production line. */
+export function codeStats(files: readonly { path: string; lines: number }[]): Code {
+  const byKey = new Map<string, CodeArea>();
+  const totals = Object.fromEntries(
+    CODE_KINDS.map((kind) => [kind, { files: 0, lines: 0 }]),
+  ) as Record<CodeKind, { files: number; lines: number }>;
+  for (const { path, lines } of files) {
+    if (!isCode(path)) continue;
+    const kind = codeKind(path);
+    const area = codeArea(path);
+    const key = `${kind}\n${area}`;
+    const entry = byKey.get(key) ?? { area, kind, files: 0, lines: 0 };
+    entry.files++;
+    entry.lines += lines;
+    byKey.set(key, entry);
+    totals[kind].files++;
+    totals[kind].lines += lines;
+  }
+  const areas = [...byKey.values()].sort(
+    (a, b) =>
+      CODE_KINDS.indexOf(a.kind) - CODE_KINDS.indexOf(b.kind) ||
+      b.lines - a.lines ||
+      (a.area < b.area ? -1 : 1),
+  );
+  const production = totals.production.lines;
+  return {
+    areas,
+    totals,
+    testRatio: production === 0 ? null : round2(totals.test.lines / production),
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// Tests
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const normalize = (path: string) => path.replace(/\\/g, '/');
+
+/** Whether a reported path (absolute, any slashes) is the file of the repository `file`. */
+const samePath = (reported: string, file: string) => {
+  const path = normalize(reported);
+  return path === file || path.endsWith(`/${file}`);
+};
+
+const emptyCount = (): TestCount => ({ total: 0, failed: 0, skipped: 0 });
+
+function add(count: TestCount, status: 'passed' | 'failed' | 'skipped'): void {
+  count.total++;
+  if (status === 'failed') count.failed++;
+  if (status === 'skipped') count.skipped++;
+}
+
+/** Whether a test file is one of Vitest's project "components" (as `vitest.config.ts` says). */
+export const isComponentTest = (path: string) => path.endsWith('.component.test.ts');
+
+/**
+ * The tests of a Vitest JSON report (`--reporter=json`), split into its two projects. Each
+ * of `testFiles` (the test files of the repository) must be in the report, or the run was
+ * only a part and the counts are missing.
+ */
+export function vitestCounts(
+  report: unknown,
+  testFiles: readonly string[],
+): { unit: TestCount | null; component: TestCount | null } {
+  const missing = { unit: null, component: null };
+  if (!isRecord(report) || !Array.isArray(report.testResults)) return missing;
+  const unit = emptyCount();
+  const component = emptyCount();
+  const seen: string[] = [];
+  for (const file of report.testResults as unknown[]) {
+    if (!isRecord(file) || typeof file.name !== 'string') continue;
+    const name = file.name;
+    seen.push(name);
+    const count = isComponentTest(normalize(name)) ? component : unit;
+    const tests = Array.isArray(file.assertionResults) ? file.assertionResults : [];
+    for (const test of tests as unknown[]) {
+      const status = isRecord(test) ? test.status : undefined;
+      add(count, status === 'passed' ? 'passed' : status === 'failed' ? 'failed' : 'skipped');
+    }
+  }
+  const complete = testFiles.every((file) => seen.some((name) => samePath(name, file)));
+  return complete ? { unit, component } : missing;
+}
+
+const XML_ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&apos;': "'",
+};
+
+/**
+ * The tests of a JUnit report of Node's test runner (`--test-reporter=junit`), per file as
+ * the report names it. Each `<testcase>` is one test that has no subtests (a test with
+ * subtests becomes a `<testsuite>`); a `<failure>` in it failed it, a `<skipped>` skipped it
+ * or marked it as to do.
+ */
+export function junitCounts(xml: string): Map<string, TestCount> {
+  const files = new Map<string, TestCount>();
+  for (const match of xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+    const attributes = match[1] ?? '';
+    const body = match[2] ?? '';
+    const file = /\bfile="([^"]*)"/
+      .exec(attributes)?.[1]
+      ?.replace(/&(amp|lt|gt|quot|apos);/g, (entity) => XML_ENTITIES[entity] ?? entity);
+    const key = normalize(file ?? '');
+    const count = files.get(key) ?? emptyCount();
+    add(count, /<failure\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed');
+    files.set(key, count);
+  }
+  return files;
+}
+
+/**
+ * The sum of the counts of `files` in a JUnit report; missing when one of them has no test
+ * in it (a run of only some files, or one that stopped).
+ */
+export function junitTotal(
+  counts: ReadonlyMap<string, TestCount>,
+  files: readonly string[],
+): TestCount | null {
+  if (files.length === 0) return null;
+  const total = emptyCount();
+  for (const file of files) {
+    const found = [...counts].filter(([reported]) => samePath(reported, file));
+    if (found.length === 0) return null;
+    for (const [, count] of found) {
+      total.total += count.total;
+      total.failed += count.failed;
+      total.skipped += count.skipped;
+    }
+  }
+  return total;
+}
+
+/** The browser test that runs in Firefox; the others run in Chrome. */
+const FIREFOX_TEST = 'tests/browser/firefox.test.mjs';
+
+/** The browser test files, split by the browser they run in. */
+export function browserTestFiles(files: readonly string[]): {
+  chrome: string[];
+  firefox: string[];
+} {
+  const tests = files.filter((file) => /^tests\/browser\/[^/]+\.test\.mjs$/.test(file));
+  return {
+    chrome: tests.filter((file) => file !== FIREFOX_TEST),
+    firefox: tests.filter((file) => file === FIREFOX_TEST),
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// Coverage
+
+/** Lines and branches covered over all files of a report. */
+export function coverageTotals(files: ReadonlyMap<string, FileCoverage>): Percentages | null {
+  if (files.size === 0) return null;
+  let lines = 0;
+  let linesCovered = 0;
+  let arms = 0;
+  let armsCovered = 0;
+  for (const file of files.values()) {
+    lines += file.lineHits.size;
+    linesCovered += [...file.lineHits.values()].filter((hits) => hits > 0).length;
+    arms += file.arms?.total ?? 0;
+    armsCovered += file.arms?.covered ?? 0;
+  }
+  return { lines: percent(linesCovered, lines), branches: percent(armsCovered, arms) };
+}
+
+/** The logic files the coverage rule holds for that are below its mark. */
+export function filesBelowMark(files: ReadonlyMap<string, FileCoverage>): number {
+  return [...files].filter(([path, file]) => inScope(path) && !meetsMark(file)).length;
+}
+
+// ---------------------------------------------------------------------------------------
+// Guards
+
+/** The number of guards in `scripts/guards.json`, missing when it cannot be read. */
+export function guardTotal(text: string | undefined): number | null {
+  if (text === undefined) return null;
+  try {
+    return parseGuards(text).length;
+  } catch {
+    // ignore: a list that does not parse has no number; the snapshot says missing.
+    return null;
+  }
+}
+
+/**
+ * How many guards the report of `npm run mutate -- --report <file>` found caught: missing
+ * when the report is not one, or does not cover every guard (a run with `--only`).
+ */
+export function caughtGuards(report: unknown, guardIds: readonly string[]): number | null {
+  if (!Array.isArray(report)) return null;
+  const outcomes = new Map<string, unknown>();
+  for (const entry of report as unknown[]) {
+    if (isRecord(entry) && typeof entry.id === 'string') outcomes.set(entry.id, entry.outcome);
+  }
+  if (guardIds.length === 0 || !guardIds.every((id) => outcomes.has(id))) return null;
+  return guardIds.filter((id) => outcomes.get(id) === 'caught').length;
+}
+
+// ---------------------------------------------------------------------------------------
+// Project
+
+/** The topic files among the names in `docs/decisions/` (`0001-foundations.md`). */
+export function decisionCount(names: readonly string[]): number {
+  return names.filter((name) => /^\d{4}-[^/]+\.md$/.test(name)).length;
+}
+
+/** The entries of `docs/PITFALLS.md`: each starts a line with `- **`. */
+export function pitfallCount(markdown: string): number {
+  return markdown.split(/\r?\n/).filter((line) => line.startsWith('- **')).length;
+}
+
+const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
+
+/** Whether a text is a version `1.2.3`. */
+export const isVersion = (text: string) => VERSION.test(text);
+
+/** Compares two versions `1.2.3` part by part as numbers. */
+export function compareVersions(a: string, b: string): number {
+  const pa = VERSION.exec(a)?.slice(1).map(Number) ?? [];
+  const pb = VERSION.exec(b)?.slice(1).map(Number) ?? [];
+  for (let i = 0; i < 3; i++) {
+    const difference = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+/** The released versions up to `version`: the release tags `v1.2.3` and the version itself. */
+export function releaseCount(tags: readonly string[], version: string): number | null {
+  if (!isVersion(version)) return null;
+  const versions = new Set([version]);
+  for (const tag of tags) {
+    const name = tag.trim().replace(/^v/, '');
+    if (tag.trim().startsWith('v') && isVersion(name) && compareVersions(name, version) <= 0)
+      versions.add(name);
+  }
+  return versions.size;
+}
+
+/** A closed issue as the snapshot needs it: its milestone and when it was closed. */
+export interface ClosedIssue {
+  milestone: string | null;
+  closedAt: string;
+}
+
+/**
+ * Closed issues from GitHub's list of issues (`/repos/…/issues?state=closed`): pull requests
+ * and malformed entries are left out. Only the milestone's title and the time are kept.
+ */
+export function closedIssues(pages: readonly unknown[]): ClosedIssue[] {
+  const issues: ClosedIssue[] = [];
+  for (const page of pages) {
+    if (!Array.isArray(page)) continue;
+    for (const entry of page as unknown[]) {
+      if (!isRecord(entry) || entry.pull_request !== undefined) continue;
+      if (typeof entry.closed_at !== 'string') continue;
+      const milestone = isRecord(entry.milestone) ? entry.milestone.title : null;
+      issues.push({
+        milestone: typeof milestone === 'string' ? milestone : null,
+        closedAt: entry.closed_at,
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * Issues closed per version milestone (titled `1.2.0`) until `until` (an ISO time), oldest
+ * milestone first. Other milestones, and issues closed later, are left out.
+ */
+export function milestoneCounts(issues: readonly ClosedIssue[], until: string): MilestoneCount[] {
+  const end = Date.parse(until);
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    if (issue.milestone === null || !isVersion(issue.milestone)) continue;
+    if (!(Date.parse(issue.closedAt) <= end)) continue;
+    counts.set(issue.milestone, (counts.get(issue.milestone) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort(([a], [b]) => compareVersions(a, b))
+    .map(([title, closedIssues]) => ({ title, closedIssues }));
+}
+
+// ---------------------------------------------------------------------------------------
+// History
+
+const isNumberOrNull = (value: unknown) =>
+  value === null || (typeof value === 'number' && Number.isFinite(value));
+
+/**
+ * A snapshot read back from JSON: the fields every reader relies on are checked; a wrong
+ * one refuses the whole file, so that a broken history is fixed rather than shown.
+ */
+export function isSnapshot(value: unknown): value is Snapshot {
+  if (!isRecord(value)) return false;
+  if (value.format !== STATS_FORMAT) return false;
+  if (typeof value.version !== 'string' || !isVersion(value.version)) return false;
+  if (typeof value.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.date)) return false;
+  const { tests, coverage, guards, code, project } = value;
+  if (!isRecord(tests) || !isRecord(coverage) || !isRecord(guards)) return false;
+  if (!isRecord(code) || !isRecord(project)) return false;
+  const countOk = (count: unknown) =>
+    count === null ||
+    (isRecord(count) && ['total', 'failed', 'skipped'].every((k) => typeof count[k] === 'number'));
+  const percentagesOk = (p: unknown) =>
+    p === null || (isRecord(p) && typeof p.lines === 'number' && typeof p.branches === 'number');
+  return (
+    ['unit', 'component', 'browserChrome', 'browserFirefox', 'server'].every((k) =>
+      countOk(tests[k]),
+    ) &&
+    percentagesOk(coverage.extension) &&
+    percentagesOk(coverage.server) &&
+    isNumberOrNull(coverage.filesBelowMark) &&
+    isNumberOrNull(guards.total) &&
+    isNumberOrNull(guards.caught) &&
+    Array.isArray(code.areas) &&
+    isRecord(code.totals) &&
+    isNumberOrNull(code.testRatio) &&
+    isNumberOrNull(project.decisions) &&
+    isNumberOrNull(project.pitfalls) &&
+    isNumberOrNull(project.releases) &&
+    (project.milestones === null || Array.isArray(project.milestones)) &&
+    isRecord(project.build)
+  );
+}
+
+/** Reads `docs/stats/history.json`; throws when it is not a history. */
+export function parseHistory(text: string): History {
+  const raw: unknown = JSON.parse(text);
+  if (!isRecord(raw) || raw.format !== STATS_FORMAT || !Array.isArray(raw.releases))
+    throw new Error(`not a statistics history of format ${STATS_FORMAT}`);
+  raw.releases.forEach((entry: unknown, index) => {
+    if (!isSnapshot(entry)) throw new Error(`release entry ${index + 1} is not a snapshot`);
+  });
+  return { format: STATS_FORMAT, releases: raw.releases as Snapshot[] };
+}
+
+/** The history with the snapshot as its version's one entry, oldest version first. */
+export function withRelease(history: History, snapshot: Snapshot): History {
+  const releases = history.releases.filter((entry) => entry.version !== snapshot.version);
+  releases.push(snapshot);
+  releases.sort((a, b) => compareVersions(a.version, b.version));
+  return { format: STATS_FORMAT, releases };
+}
+
+// ---------------------------------------------------------------------------------------
+// README
+
+const START = '<!-- stats:start -->';
+const END = '<!-- stats:end -->';
+
+/** Where the statistics page is. */
+export const STATS_PAGE = 'https://tab-bat.com/en/stats/';
+
+const number = (value: number) => value.toLocaleString('en-US');
+
+/** The README's line of key numbers for a release. */
+export function readmeLine(snapshot: Snapshot): string {
+  const { tests, coverage, guards, code } = snapshot;
+  const browser =
+    tests.browserChrome === null || tests.browserFirefox === null
+      ? null
+      : tests.browserChrome.total + tests.browserFirefox.total;
+  const kinds: [number | null, string][] = [
+    [tests.unit?.total ?? null, 'unit'],
+    [tests.component?.total ?? null, 'component'],
+    [browser, 'browser'],
+    [tests.server?.total ?? null, 'server'],
+  ];
+  const known = kinds.filter((kind): kind is [number, string] => kind[0] !== null);
+  const parts: string[] = [];
+  if (known.length > 0) {
+    const sum = known.reduce((total, [count]) => total + count, 0);
+    const list = known.map(([count, name]) => `${number(count)} ${name}`).join(', ');
+    parts.push(`${number(sum)} tests (${list})`);
+  }
+  if (coverage.extension !== null)
+    parts.push(
+      `${Math.floor(coverage.extension.lines)} % of lines and ${Math.floor(coverage.extension.branches)} % of branches covered`,
+    );
+  if (guards.total !== null && guards.caught !== null)
+    parts.push(`${guards.caught} of ${guards.total} guards caught`);
+  if (code.testRatio !== null)
+    parts.push(`${code.testRatio.toFixed(2)} lines of tests per line of code`);
+  const numbers = parts.length > 0 ? `${parts.join(' · ')}. ` : '';
+  return `**${snapshot.version} in numbers:** ${numbers}[More statistics](${STATS_PAGE})`;
+}
+
+/** The README with the text between its statistics markers replaced by `line`. */
+export function withReadmeLine(readme: string, line: string): string {
+  const start = readme.indexOf(START);
+  const end = readme.indexOf(END);
+  if (start < 0 || end < start) throw new Error(`the README has no ${START} … ${END}`);
+  return `${readme.slice(0, start + START.length)}\n${line}\n${readme.slice(end)}`;
+}
