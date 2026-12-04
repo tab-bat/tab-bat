@@ -29,6 +29,7 @@ import type { BackupInfo } from '@/lib/storage/db';
 import type { FilterResult } from '@/lib/tree/filter';
 import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
+import { isOneTabText, oneTabItems } from '@/lib/import/onetab';
 import { decodeShareCode, encodeShareCode, isShareCode, toItems } from '@/lib/tree/share-code';
 import { cleanupCandidates, cleanupDue, tabCount } from '@/lib/tree/cleanup';
 import {
@@ -1455,7 +1456,7 @@ export class TreeClient {
   }
 
   /**
-   * Pastes a code, Markdown or a list of addresses below the current row. Text copied here
+   * Pastes a code, Markdown, OneTab's export or a list of addresses below the current row. Text copied here
    * out of a private list asks first when it would leave it, as a copy does.
    */
   paste(text: string): boolean {
@@ -1471,9 +1472,14 @@ export class TreeClient {
       });
       return true;
     }
-    const items = parseMarkdown(text);
+    // OneTab's export keeps its titles and groups; anything else is read as Markdown.
+    const { items, skipped } = isOneTabText(text, { titles: true })
+      ? oneTabItems(text)
+      : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
-    this.leaveOrNot(left, 'paste', () => this.send({ type: 'paste', items, rowId }));
+    this.leaveOrNot(left, 'paste', () =>
+      this.send({ type: 'paste', items, rowId, ...(skipped > 0 ? { skipped } : {}) }),
+    );
     return true;
   }
 

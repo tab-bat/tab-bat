@@ -290,7 +290,14 @@ export function createViewMessages(
             ),
           )
         : [];
-      notify(t.background.itemsPasted(added), { transient: true });
+      // Lines left out of OneTab's list are said with it, and the notice stays until closed.
+      const skipped =
+        typeof message.skipped === 'number' && message.skipped > 0
+          ? Math.floor(message.skipped)
+          : 0;
+      if (skipped > 0) {
+        notify(`${t.background.itemsPasted(added)} ${t.dialogs.importSkippedLines(skipped)}`);
+      } else notify(t.background.itemsPasted(added), { transient: true });
       return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
     },
     'link-ask': (message, port) => {

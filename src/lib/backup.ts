@@ -9,6 +9,8 @@ import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
 import { convertBookmarks, isBookmarksHtml } from './import/bookmarks';
+import { convertOneTab, isOneTabText } from './import/onetab';
+import { convertSessionBuddy, isSessionBuddyExport } from './import/session-buddy';
 import { fileListId } from './lists/import-lists';
 import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
@@ -151,7 +153,7 @@ export function summarize(nodes: TreeNode[]): BackupSummary {
 
 export interface ImportFile {
   backup: BackupData;
-  source: 'tab-bat' | 'tabs-outliner' | 'bookmarks';
+  source: 'tab-bat' | 'tabs-outliner' | 'bookmarks' | 'onetab' | 'session-buddy';
   /** Nodes that could not be imported, for example groups from Tabs Outliner. */
   skipped: number;
 }
@@ -182,7 +184,8 @@ export function readPickedFile(file: Pick<Blob, 'size' | 'text'>): Promise<strin
 }
 
 /**
- * Reads a file to import: a Tab-Bat export, a Tabs Outliner export or a bookmark file.
+ * Reads a file to import: a Tab-Bat export, a Tabs Outliner export, a bookmark file, OneTab's
+ * text export (or a plain list of addresses) or Session Buddy's JSON export.
  * Throws an error with a readable message if it is none of them.
  */
 export function readImportFile(text: string): ImportFile {
@@ -192,10 +195,18 @@ export function readImportFile(text: string): ImportFile {
     const { backup, skipped } = convertBookmarks(text);
     return { backup, source: 'bookmarks', skipped };
   }
+  if (!looksLikeJson(text) && isOneTabText(text)) {
+    const { backup, skipped } = convertOneTab(text);
+    return { backup, source: 'onetab', skipped };
+  }
   const data = parseJson(text);
   if (isTabsOutlinerExport(data)) {
     const { backup, skipped } = convertTabsOutliner(data as unknown[]);
     return { backup, source: 'tabs-outliner', skipped };
+  }
+  if (isSessionBuddyExport(data)) {
+    const { backup, skipped } = convertSessionBuddy(data);
+    return { backup, source: 'session-buddy', skipped };
   }
   return { backup: parseBackupData(data), source: 'tab-bat', skipped: 0 };
 }

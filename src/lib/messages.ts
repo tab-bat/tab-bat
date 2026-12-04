@@ -232,6 +232,8 @@ export type FromViewMessage =
       position?: DropPosition;
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
+      /** Lines of OneTab's list left out, to say so with what was pasted. */
+      skipped?: number;
     }
   /** What waits in Tab-Bat's small window under a token: answered with `link`. */
   | { type: 'link-ask'; token: string }
