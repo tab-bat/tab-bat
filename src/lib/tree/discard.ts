@@ -69,3 +69,12 @@ export function tabsToUnload(
 export function opensUnloaded(tab: Pick<TabNode, 'url' | 'pinned'>, front: boolean): boolean {
   return !front && !tab.pinned && !isNewTabPage(tab.url) && /^https?:/i.test(tab.url);
 }
+
+/**
+ * Whether the browser knows a new tab's address, so that it can load the page after it was
+ * unloaded: Chrome reports none (or `about:blank`) until the page starts to come in, only a
+ * pending one.
+ */
+export function hasAddress(tab: { url?: string }): boolean {
+  return !!tab.url && tab.url !== 'about:blank';
+}

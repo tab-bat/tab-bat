@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { opensUnloaded, tabsToUnload } from './discard';
+import { hasAddress, opensUnloaded, tabsToUnload } from './discard';
 import { TestTree } from './test-tree';
 
 /**
@@ -91,5 +91,14 @@ describe('opensUnloaded', () => {
     expect(opensUnloaded(tab('about:blank'), false)).toBe(false);
     expect(opensUnloaded(tab('file:///C:/notes.txt'), false)).toBe(false);
     expect(opensUnloaded(tab('javascript:alert(1)'), false)).toBe(false);
+  });
+});
+
+describe('hasAddress', () => {
+  it('an address, not none or a blank page', () => {
+    expect(hasAddress({ url: 'https://a.example/' })).toBe(true);
+    expect(hasAddress({ url: '' })).toBe(false);
+    expect(hasAddress({})).toBe(false);
+    expect(hasAddress({ url: 'about:blank' })).toBe(false);
   });
 });

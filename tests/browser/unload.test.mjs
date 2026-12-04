@@ -153,6 +153,63 @@ test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
     );
   });
 
+  await t.test(
+    'opened without loading, then an undo of something else: no duplicates; going to one loads its page',
+    async () => {
+      const w = await makeWindow('undo');
+      await closeKept(w);
+      await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
+      const windowId = await opened(w, 3);
+      await waitFor(async () => (await strip(windowId)).join() === '~,*,~');
+      await waitFor(
+        async () => (await tree(w.id)).map((tab) => tab.name).join() === 'undo-a~,undo-b,undo-c~',
+      );
+      // Undo of a rename reconciles the tree with the browser: the unloaded tabs, which Chrome
+      // may report without an address, stay the entries they were.
+      await s.send({ type: 'rename', nodeId: w.id, name: 'undo renamed' });
+      await waitFor(async () => (await s.viewNodes()).some((n) => n.name === 'undo renamed'));
+      await s.send({ type: 'undo' });
+      await waitFor(async () => (await s.viewNodes()).some((n) => n.name === 'undo'));
+      assert.deepEqual(await settled(s), []);
+      const mine = (nodes) =>
+        nodes.filter((n) => n.type === 'tab' && (n.url === '' || n.url.includes('/undo-')));
+      assert.equal(
+        mine(await s.viewNodes()).length,
+        3,
+        `no duplicates: ${JSON.stringify(mine(await s.viewNodes()))}`,
+      );
+      assert.deepEqual(
+        (await tree(w.id)).map((tab) => tab.name),
+        ['undo-a~', 'undo-b', 'undo-c~'],
+      );
+
+      // A tab never loaded comes to the front: its page loads, and its entry keeps the address.
+      const a = (await s.viewNodes()).find((n) => n.url === pages.url('undo-a'));
+      await s.send({ type: 'activate', nodeId: a.id });
+      assert.ok(
+        await waitFor(
+          async () => {
+            const tab = await s.run((id) => chrome.tabs.get(id), a.chromeTabId);
+            return tab.status === 'complete' && tab.url === pages.url('undo-a') && !tab.discarded;
+          },
+          { soft: true },
+        ),
+        `the page loaded: ${JSON.stringify(await s.run((id) => chrome.tabs.get(id), a.chromeTabId))}`,
+      );
+      assert.ok(
+        await waitFor(
+          async () => {
+            const node = (await s.viewNodes()).find((n) => n.id === a.id);
+            return !node.discarded && node.url === pages.url('undo-a') && node.title === 'undo-a';
+          },
+          { soft: true },
+        ),
+        `the entry: ${JSON.stringify((await s.viewNodes()).find((n) => n.id === a.id))}`,
+      );
+      assert.deepEqual(await settled(s), []);
+    },
+  );
+
   await t.test('the setting makes it the default; asked to load, all load', async () => {
     const w = await makeWindow('setting');
     await closeKept(w);

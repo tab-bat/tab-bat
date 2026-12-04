@@ -9,7 +9,7 @@ import { t } from '../../i18n';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { isFirefox } from '../../platform';
 import { openLoadSetting } from '../../settings';
-import { opensUnloaded } from '../../tree/discard';
+import { hasAddress, opensUnloaded } from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
@@ -42,6 +42,8 @@ interface OpeningWindow {
 }
 
 const OPENING_SESSION_KEY = 'openingWindow';
+/** How long Chrome may take to know a new tab's address before it is unloaded; then it loads. */
+const ADDRESS_WAIT_MS = 5000;
 
 export type OpeningActions = ReturnType<typeof createOpeningActions>;
 
@@ -489,8 +491,27 @@ export function createOpeningActions(
     }
     const tab = await browser.tabs.create(properties);
     if (tab.id === undefined) return tab;
+    // Unloaded before its address is known, the tab would stay blank when it comes to the front.
+    const known = await withAddress(tab);
+    if (!known?.id) return known ?? tab;
     // ignore: refused: the tab loads, as if opened normally.
-    return (await browser.tabs.discard(tab.id).catch(() => undefined)) ?? tab;
+    return (await browser.tabs.discard(known.id).catch(() => undefined)) ?? known;
+  }
+
+  /**
+   * The new tab once the browser knows its address, which Chrome does when the page starts to
+   * come in; undefined if that takes too long or the tab closed: it then loads.
+   */
+  async function withAddress(tab: Browser.tabs.Tab): Promise<Browser.tabs.Tab | undefined> {
+    const until = Date.now() + ADDRESS_WAIT_MS;
+    let current: Browser.tabs.Tab | undefined = tab;
+    while (current && !hasAddress(current)) {
+      if (Date.now() > until) return undefined;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      // ignore: closed meanwhile: nothing to unload.
+      current = await browser.tabs.get(tab.id!).catch(() => undefined);
+    }
+    return current;
   }
 
   /**
