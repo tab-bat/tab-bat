@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- A window opened from the archive (one tab or all) shows "From archive" and a dashed frame, and goes back to the top of the archive with all its tabs when it is closed, instead of staying in the list as a saved window. A name, a favorite mark, a note, another tab, moving it or "Keep in the list" (context menu, or a click on the mark) keep it in the list.
+- A window opened from the archive (one tab or all) shows "From archive" and a dashed frame, and goes back to the top of the archive with all its tabs when it is closed, instead of staying in the list as a saved window. A name, a favorite mark, a note, another tab or moving it make it a normal window; "Keep in the list" (context menu, or a click on the mark) and "Close and keep" keep it whole in the list, like a named window.
 
 ## 1.1.0 – 2026-12-04
 
