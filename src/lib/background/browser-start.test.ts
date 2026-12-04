@@ -5,9 +5,10 @@ import type { WindowAtStart } from '../tree/start-windows';
 import type { NodeId, WindowNode } from '../tree/types';
 import {
   atBrowserStart,
-  noteUpdate,
+  settledWindows,
+  SETTLE_MAX_MS,
+  updatedSinceLastStart,
   waitUntil,
-  wasUpdated,
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
@@ -30,17 +31,28 @@ function world(
   const done: string[] = [];
   let nextId = 50;
   const browserWindows = [...windows];
-  const deps: BrowserStartDeps & { tree: TestTree; done: string[]; viewOpen: boolean } = {
+  const deps: BrowserStartDeps & {
+    tree: TestTree;
+    done: string[];
+    browserWindows: WindowAtStart[];
+  } = {
     tree: t,
     done,
-    viewOpen: true,
+    browserWindows,
     settings: async () => settings,
-    updated: async () => false,
+    updated: false,
     inQueue: async (step) => {
       done.push('queue');
       return step();
     },
     nodes: () => t.nodes,
+    adopt: (ids) => done.push(`adopt ${ids.join(' ')}`),
+    detach: async (windowId) => {
+      for (const node of t.nodes.values())
+        if (node.type === 'window' && node.chromeWindowId === windowId)
+          t.nodes.set(node.id, { ...node, chromeWindowId: null });
+      done.push(`detach ${windowId}`);
+    },
     open: async (id: NodeId) => {
       const node = t.nodes.get(id) as WindowNode;
       if (node.name === 'fails') throw new Error('refused');
@@ -55,19 +67,15 @@ function world(
       done.push(`close ${id}`);
     },
     forgetWindow: (id) => done.push(`forget ${id}`),
-    tellClosed: () => {
-      done.push('tell');
-      return deps.viewOpen;
-    },
-    hintShown: async () => {
-      done.push('hint shown');
-    },
+    tellClosed: () => done.push('tell'),
+    sleep: async () => undefined,
     log: (kind) => done.push(`log ${kind}`),
   };
   return deps;
 }
 
-const actions = (done: string[]) => done.filter((d) => !d.startsWith('log') && d !== 'queue');
+const actions = (done: string[]) =>
+  done.filter((d) => !d.startsWith('log') && d !== 'queue' && !d.startsWith('adopt'));
 
 describe('the browser start', () => {
   it('opens the marked windows, then closes the start window and says so once', async () => {
@@ -75,12 +83,12 @@ describe('the browser start', () => {
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
     await atBrowserStart(w);
-    expect(actions(w.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell', 'hint shown']);
+    expect(actions(w.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell']);
   });
 
   it('does nothing after an update of Tab-Bat', async () => {
     const w = world();
-    w.updated = async () => true;
+    w.updated = true;
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
     await atBrowserStart(w);
@@ -114,7 +122,7 @@ describe('the browser start', () => {
     opened.tree.window('m', { openAtStart: true });
     opened.tree.tab('mt', 'm');
     await atBrowserStart(opened);
-    expect(actions(opened.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell', 'hint shown']);
+    expect(actions(opened.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell']);
   });
 
   it('a window that fails to open does not stop the next, and is not counted', async () => {
@@ -128,15 +136,45 @@ describe('the browser start', () => {
     expect(w.done).toContain('log start-open-error');
   });
 
-  it('says the hint only once, and notes it only when a tree view heard it', async () => {
+  it('tells the tree only while the hint was not shown: the tree notes it once shown', async () => {
     const shown = world({ openMarked: false, closeEmpty: true, hintShown: true });
     await atBrowserStart(shown);
     expect(actions(shown.done)).toEqual(['close 1', 'forget 1']);
+  });
 
-    const unheard = world({ openMarked: false, closeEmpty: true, hintShown: false });
-    unheard.viewOpen = false;
-    await atBrowserStart(unheard);
-    expect(actions(unheard.done)).toEqual(['close 1', 'forget 1', 'tell']);
+  it('a marked window the start linked to the empty start window opens as its own; that one closes', async () => {
+    const w = world();
+    // Its saved new tab matched the start window's lone new tab: no proof of a restore.
+    w.tree.window('m', { openAtStart: true, chromeWindowId: 1 });
+    w.tree.tab('mt', 'm', { chromeTabId: 11, url: 'chrome://newtab/' });
+    w.tree.tab('page', 'm');
+    await atBrowserStart(w);
+    expect(actions(w.done)).toEqual(['detach 1', 'open m', 'close 1', 'forget 1', 'tell']);
+  });
+
+  it('a marked window the browser brought back with its pages stays as it is', async () => {
+    const restored: WindowAtStart = {
+      id: 7,
+      type: 'normal',
+      incognito: false,
+      tabs: ['https://a/'],
+    };
+    const w = world(undefined, [treeWindow, restored]);
+    w.tree.window('m', { openAtStart: true, chromeWindowId: 7 });
+    w.tree.tab('mt', 'm', { chromeTabId: 71, url: 'https://a/' });
+    await atBrowserStart(w);
+    expect(actions(w.done)).toEqual([]);
+  });
+
+  it('lets saved marked windows take over windows the browser brought back late', async () => {
+    const w = world();
+    w.tree.window('m', { openAtStart: true });
+    w.tree.tab('mt', 'm');
+    w.tree.window('n');
+    w.tree.tab('nt', 'n');
+    await atBrowserStart(w);
+    expect(w.done).toContain('adopt m');
+    expect(w.done.filter((d) => d.startsWith('adopt'))).toEqual(['adopt m']);
   });
 
   it('a window that does not close is left as it is: no forgetting, no hint', async () => {
@@ -153,10 +191,46 @@ describe('the browser start', () => {
 describe('the parts the tracker wires', () => {
   beforeEach(() => fakeBrowser.reset());
 
-  it('notes an update for the session', async () => {
-    expect(await wasUpdated()).toBe(false);
-    await noteUpdate();
-    expect(await wasUpdated()).toBe(true);
+  it('tells an update by the version of the last start, read before it is noted', async () => {
+    // The first start of all: no update, the settings are new.
+    expect(await updatedSinceLastStart('1.2.0')).toBe(false);
+    expect(await updatedSinceLastStart('1.2.0')).toBe(false);
+    expect(await updatedSinceLastStart('1.2.1')).toBe(true);
+    // Once: the next start of the same version is a browser start again.
+    expect(await updatedSinceLastStart('1.2.1')).toBe(false);
+  });
+
+  it('takes a version it cannot read as an update', async () => {
+    const get = fakeBrowser.storage.local.get;
+    fakeBrowser.storage.local.get = (() => Promise.reject(new Error('broken'))) as never;
+    try {
+      expect(await updatedSinceLastStart('1.2.0')).toBe(true);
+    } finally {
+      fakeBrowser.storage.local.get = get;
+    }
+  });
+
+  it('waits until the windows stop changing, or gives up after the time', async () => {
+    const one: WindowAtStart = { id: 1, type: 'normal', incognito: false, tabs: ['a'] };
+    const grown: WindowAtStart = { ...one, tabs: ['a', 'b'] };
+    const two: WindowAtStart = { ...one, id: 2 };
+    const readings = [[one], [one, two], [grown, two], [two, grown]];
+    let reads = 0;
+    const settled = await settledWindows(
+      async () => readings[Math.min(reads++, readings.length - 1)]!,
+      async () => undefined,
+    );
+    expect(settled).toEqual([two, grown]);
+    expect(reads).toBe(4);
+
+    let n = 0;
+    const slept: number[] = [];
+    const restless = await settledWindows(
+      async () => [{ ...one, id: ++n }],
+      async (ms) => void slept.push(ms),
+    );
+    expect(restless).toEqual([{ ...one, id: n }]);
+    expect(slept.reduce((a, b) => a + b, 0)).toBe(SETTLE_MAX_MS);
   });
 
   it('reads a browser window with its tabs, the loading address where there is no other', () => {

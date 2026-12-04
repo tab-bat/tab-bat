@@ -108,8 +108,8 @@ import { matchSession } from './session-start';
 import {
   atBrowserStart,
   BROWSER_START_DELAY_MS,
+  updatedSinceLastStart,
   waitUntil,
-  wasUpdated,
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
@@ -767,11 +767,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
+    // At every start, matched or not, so that the next one compares with this version.
+    const updated = await updatedSinceLastStart(browser.runtime.getManifest().version);
     // The browser's windows at its start, after this task: marked ones open, the empty start
     // window closes, where their settings say so. Not matched: what the browser restored is unknown.
     if (matched && newSession) {
       setTimeout(() => {
-        atBrowserStart(browserStartDeps()).catch((error: unknown) =>
+        atBrowserStart(browserStartDeps(updated)).catch((error: unknown) =>
           log('browser-start-error', { message: errorForLog(error) }),
         );
       }, BROWSER_START_DELAY_MS);
@@ -866,7 +868,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   }
 
   /** What the browser start (`browser-start.ts`) works with. */
-  function browserStartDeps(): BrowserStartDeps {
+  function browserStartDeps(updated: boolean): BrowserStartDeps {
     const treeViewOpen = () => [...views].some(isTreeView);
     return {
       settings: async () => ({
@@ -874,9 +876,19 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         closeEmpty: await closeStartWindowSetting.getValue(),
         hintShown: await startWindowHintShownSetting.getValue(),
       }),
-      updated: wasUpdated,
+      updated,
       inQueue: (step) => commit.inQueueAsync(step),
       nodes: () => state.sync.tree.map,
+      adopt: (ids) => {
+        // Silent, as the start's own matching: the windows came back as they were.
+        if (state.sync.adoptOpenWindows(ids) > 0) log('start-adopted', { nodes: ids });
+        state.sync.takeAdopted();
+      },
+      detach: async (windowId) => {
+        state.sync.forgetWindow(windowId);
+        const window = await browserWindows.window(windowId);
+        if (window) state.sync.syncWindow(window);
+      },
       open: (id) => actions.restore(id),
       treeWindow: async () => {
         // Without autostart no tree window is coming; with it, its page connects soon.
@@ -895,12 +907,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       closeWindow: (id) => browser.windows.remove(id),
       forgetWindow: (id) => state.sync.forgetWindow(id),
       tellClosed: () => {
-        const ports = [...views].filter(isTreeView);
-        for (const port of ports)
+        for (const port of [...views].filter(isTreeView))
           port.postMessage({ type: 'start-window-closed' } satisfies ToViewMessage);
-        return ports.length > 0;
       },
-      hintShown: () => startWindowHintShownSetting.setValue(true),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       log,
     };
   }

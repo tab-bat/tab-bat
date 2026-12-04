@@ -6,31 +6,41 @@
  * injected so that the order can be tested.
  */
 import { errorForLog } from '../diagnostics';
-import { emptyStartWindow, windowsToOpenAtStart, type WindowAtStart } from '../tree/start-windows';
+import {
+  emptyStartWindow,
+  linkedToEmptyWindow,
+  markedAtStart,
+  windowsToOpenAtStart,
+  type WindowAtStart,
+} from '../tree/start-windows';
 import type { NodeId, TreeNode } from '../tree/types';
 
-/**
- * Set when Tab-Bat itself was updated (or reloaded for an update) in this browser session:
- * its start then finds a new session, but the browser did not start, and the windows open
- * are the user's. Session storage, so a real browser start finds it empty.
- */
-const updatedThisSession = storage.defineItem<boolean>('session:updatedThisSession', {
-  fallback: false,
+/** The version of Tab-Bat at its last start in this browser profile. */
+const lastStartVersion = storage.defineItem<string | null>('local:lastStartVersion', {
+  fallback: null,
 });
 
 /**
- * Notes an update of Tab-Bat (`runtime.onInstalled` with "update"). An install needs no
- * note: the settings are new then, and both are off. A browser update ("chrome_update")
- * comes with a real browser start.
+ * Whether Tab-Bat was updated since its last start (`version` differs from the one noted
+ * then), and notes `version` for the next start. Read before written, in one call, so the
+ * answer does not depend on which of the browser's events comes first. After an update the
+ * start finds a new session, but the browser did not start, and the windows open are the
+ * user's. Not readable counts as updated, so that no window of the user's is closed;
+ * nothing noted (the first start, or a version before this rule) as none: the settings
+ * are new then, and off.
  */
-export function noteUpdate(): Promise<void> {
-  return updatedThisSession.setValue(true);
-}
-
-/** Whether Tab-Bat was updated in this browser session; unknown counts as updated. */
-export function wasUpdated(): Promise<boolean> {
-  // ignore: not readable: taken as an update, so that no window of the user's is closed.
-  return updatedThisSession.getValue().catch(() => true);
+export async function updatedSinceLastStart(version: string): Promise<boolean> {
+  let before: string | null;
+  try {
+    before = await lastStartVersion.getValue();
+  } catch {
+    // ignore: not readable: taken as an update; nothing noted, the next start asks again.
+    return true;
+  }
+  if (before === version) return false;
+  // ignore: not noted: the next start takes itself for one after an update, once.
+  await lastStartVersion.setValue(version).catch(() => undefined);
+  return before !== null;
 }
 
 /** How long after the start's matching Tab-Bat turns to the start's windows. */
@@ -68,15 +78,54 @@ export async function waitUntil<T>(
   }
 }
 
+/** How often, and how long at most, the start waits for the browser's windows to settle. */
+export const SETTLE_EVERY_MS = 1000;
+export const SETTLE_MAX_MS = 10_000;
+
+/**
+ * Waits until the browser's windows stop changing: two readings in a row with the same
+ * windows and the same number of tabs in each, at most `SETTLE_MAX_MS`. The browser brings
+ * back the last session window by window; a window that comes late would otherwise be
+ * opened a second time. Gives the last reading.
+ */
+export async function settledWindows(
+  read: () => Promise<WindowAtStart[]>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<WindowAtStart[]> {
+  const shape = (all: WindowAtStart[]) =>
+    all
+      .map((w) => `${w.id}:${w.tabs.length}`)
+      .sort()
+      .join(',');
+  let last = await read();
+  for (let waited = 0; waited < SETTLE_MAX_MS; waited += SETTLE_EVERY_MS) {
+    await sleep(SETTLE_EVERY_MS);
+    const next = await read();
+    if (shape(next) === shape(last)) return next;
+    last = next;
+  }
+  return last;
+}
+
 export interface BrowserStartDeps {
   /** The two settings and whether the hint was shown, as stored now. */
   settings(): Promise<{ openMarked: boolean; closeEmpty: boolean; hintShown: boolean }>;
-  /** Whether Tab-Bat was updated in this browser session (see `noteUpdate`). */
-  updated(): Promise<boolean>;
+  /** Whether Tab-Bat was updated since its last start (`updatedSinceLastStart`). */
+  updated: boolean;
   /** Runs a step in the queue, on the tree as it is then. */
   inQueue<T>(step: () => Promise<T>): Promise<T>;
   /** The tree as it is at the moment of asking. */
   nodes(): ReadonlyMap<NodeId, TreeNode>;
+  /**
+   * Lets the given saved windows take over plain open windows with (mostly) the same pages,
+   * as the start's matching does, for windows the browser brought back late.
+   */
+  adopt(nodeIds: NodeId[]): void;
+  /**
+   * Unlinks a browser window from its entry (which stays saved) and gives it an entry of its
+   * own.
+   */
+  detach(windowId: number): Promise<void>;
   /** Opens a saved window as the menu's "Open" does. */
   open(nodeId: NodeId): Promise<void>;
   /** The tree window, once it is open (waited for a while); null if it does not open. */
@@ -87,10 +136,9 @@ export interface BrowserStartDeps {
   closeWindow(windowId: number): Promise<void>;
   /** Forgets the entry of a window Tab-Bat closed at start: it held only the new tab. */
   forgetWindow(windowId: number): void;
-  /** Tells the tree window that the start window was closed; false if no tree view listens. */
-  tellClosed(): boolean;
-  /** Notes that the hint was shown. */
-  hintShown(): Promise<void>;
+  /** Tells the tree window that the start window was closed; it notes the hint as shown. */
+  tellClosed(): void;
+  sleep(ms: number): Promise<void>;
   log(kind: string, data?: Record<string, unknown>): void;
 }
 
@@ -101,16 +149,31 @@ export interface BrowserStartDeps {
  */
 export async function atBrowserStart(deps: BrowserStartDeps): Promise<void> {
   // An update is no browser start: the windows open now are the user's.
-  if (await deps.updated()) return;
+  if (deps.updated) return;
   const { openMarked, closeEmpty, hintShown } = await deps.settings();
+  if (!openMarked && !closeEmpty) return;
+  // What the browser brings back is in the tree by then (the tracker follows its windows).
+  const windows = await settledWindows(() => deps.windows(), deps.sleep);
   const opened = new Set<number>();
-  if (openMarked) await openMarkedWindows(deps, opened);
+  if (openMarked) await openMarkedWindows(deps, windows, opened);
   if (closeEmpty) await closeStartWindow(deps, opened, hintShown);
 }
 
 /** Opens the marked windows, one after the other; one that fails does not stop the rest. */
-async function openMarkedWindows(deps: BrowserStartDeps, opened: Set<number>): Promise<void> {
+async function openMarkedWindows(
+  deps: BrowserStartDeps,
+  windows: WindowAtStart[],
+  opened: Set<number>,
+): Promise<void> {
   await deps.inQueue(async () => {
+    // A window the browser brought back after the start's matching takes its saved entry.
+    const saved = markedAtStart(deps.nodes()).filter((n) => n.chromeWindowId === null);
+    if (saved.length > 0) deps.adopt(saved.map((n) => n.id));
+    // A marked entry linked to a window with only a new tab was not brought back.
+    for (const windowId of linkedToEmptyWindow(deps.nodes(), windows)) {
+      deps.log('start-unlinked', {});
+      await deps.detach(windowId);
+    }
     // Decided on the tree as it is in this step: what the start matched is open by now.
     const chosen = windowsToOpenAtStart(deps.nodes());
     if (chosen.length > 0) deps.log('start-open-marked', { windows: chosen.length });
@@ -148,6 +211,6 @@ async function closeStartWindow(
   deps.log('start-window-closed', {});
   // Its entry held only the new tab: it goes instead of into the archive.
   await deps.inQueue(async () => deps.forgetWindow(candidate));
-  // The mark after the hint reached the tree; without a listening view it is said next time.
-  if (!hintShown && deps.tellClosed()) await deps.hintShown();
+  // The tree notes the hint once it showed it; without a tree view it is said next time.
+  if (!hintShown) deps.tellClosed();
 }

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   canOpenAtStart,
   emptyStartWindow,
+  linkedToEmptyWindow,
+  markedAtStart,
   windowsToOpenAtStart,
   type WindowAtStart,
 } from './start-windows';
@@ -97,6 +99,39 @@ describe('which marked windows open at start', () => {
   it('is empty for an empty tree', () => {
     expect(windowsToOpenAtStart(new TestTree().nodes)).toEqual([]);
     expect(windowsToOpenAtStart(new Map())).toEqual([]);
+  });
+});
+
+describe('marked windows linked to an empty window', () => {
+  const win = (id: number, tabs: string[], extra: Partial<WindowAtStart> = {}) => ({
+    id,
+    type: 'normal',
+    incognito: false,
+    tabs,
+    ...extra,
+  });
+
+  it('counts every marked window, open or saved, directly or by its section', () => {
+    const t = new TestTree();
+    saved(t, 'open', { openAtStart: true, chromeWindowId: 7 });
+    t.separator('s', ROOT_ID, { openAtStart: true });
+    saved(t, 'inSection');
+    expect(markedAtStart(t.nodes).map((n) => n.id)).toEqual(['open', 'inSection']);
+  });
+
+  it('finds the browser windows with only a new tab that the start linked to a marked one', () => {
+    const t = new TestTree();
+    saved(t, 'empty', { openAtStart: true, chromeWindowId: 1 });
+    saved(t, 'page', { openAtStart: true, chromeWindowId: 2 });
+    saved(t, 'unmarked', { chromeWindowId: 3 });
+    saved(t, 'private', { openAtStart: true, chromeWindowId: 4 });
+    const windows = [
+      win(1, ['chrome://newtab/']),
+      win(2, ['https://a/']),
+      win(3, ['chrome://newtab/']),
+      win(4, ['chrome://newtab/'], { incognito: true }),
+    ];
+    expect(linkedToEmptyWindow(t.nodes, windows)).toEqual([1]);
   });
 });
 

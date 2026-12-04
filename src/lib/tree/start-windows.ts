@@ -23,15 +23,13 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
 }
 
 /**
- * The saved windows to open when the browser starts, in the order of the tree: each window
- * marked "Open at start", and each window of a section marked so (up to the next section
- * heading of its list, as sections go). A window that is open counts as brought back by the
- * browser (the start matched it with the window the browser restored) and is left as it
- * is, so that nothing opens twice. Not opened: windows in the archive or of the private
- * windows, windows that open tab by tab only, and windows without a tab to open.
+ * The windows marked "Open at start", in the order of the tree: each window marked so, and
+ * each window of a section marked so (up to the next section heading of its list, as
+ * sections go), open or saved. Left out: windows in the archive or of the private windows,
+ * windows that open tab by tab only, and windows without a tab to open.
  */
-export function windowsToOpenAtStart(nodes: Nodes): NodeId[] {
-  const chosen: NodeId[] = [];
+export function markedAtStart(nodes: Nodes): WindowNode[] {
+  const marked: WindowNode[] = [];
   const top = nodes.get(ROOT_ID)?.children ?? [];
   let list: string | undefined;
   let sectionMarked = false;
@@ -48,17 +46,33 @@ export function windowsToOpenAtStart(nodes: Nodes): NodeId[] {
     }
     if (node.type !== 'window') continue;
     if (!node.openAtStart && !sectionMarked) continue;
-    if (opensAtStart(nodes, node)) chosen.push(id);
+    if (canOpenAtStart(nodes, id) && hasTab(nodes, id)) marked.push(node);
   }
-  return chosen;
+  return marked;
 }
 
-function opensAtStart(nodes: Nodes, node: WindowNode): boolean {
-  return (
-    node.chromeWindowId === null &&
-    node.closingSince === undefined &&
-    canOpenAtStart(nodes, node.id) &&
-    hasTab(nodes, node.id)
+/**
+ * The saved windows to open when the browser starts: the marked ones (`markedAtStart`) that
+ * are not open. A window that is open counts as brought back by the browser (the start
+ * matched it with the window the browser restored) and is left as it is, so that nothing
+ * opens twice; one linked to a window with only a new tab is not (`linkedToEmptyWindow`).
+ */
+export function windowsToOpenAtStart(nodes: Nodes): NodeId[] {
+  return markedAtStart(nodes)
+    .filter((node) => node.chromeWindowId === null && node.closingSince === undefined)
+    .map((node) => node.id);
+}
+
+/**
+ * The browser windows that the start linked to a marked window although they hold only a
+ * new tab, as the browser's empty start window does: a lone new tab matches any window
+ * that had one, so such a link proves no restore. Their marked window is to open as a
+ * window of its own, and the empty window to stay a window of its own (that may close).
+ */
+export function linkedToEmptyWindow(nodes: Nodes, windows: readonly WindowAtStart[]): number[] {
+  const empty = new Set(windows.filter(looksEmpty).map((w) => w.id));
+  return markedAtStart(nodes).flatMap((node) =>
+    node.chromeWindowId !== null && empty.has(node.chromeWindowId) ? [node.chromeWindowId] : [],
   );
 }
 
@@ -108,7 +122,15 @@ export function emptyStartWindow(
   const others = windows.filter((w) => !opened.has(w.id));
   if (others.length !== 1) return undefined;
   const [candidate] = others as [WindowAtStart];
-  if (candidate.type !== 'normal' || candidate.incognito) return undefined;
-  if (candidate.tabs.length !== 1 || !isNewTabPage(candidate.tabs[0])) return undefined;
-  return candidate.id;
+  return looksEmpty(candidate) ? candidate.id : undefined;
+}
+
+/** A normal, non-private window with only the browser's new tab in it. */
+function looksEmpty(window: WindowAtStart): boolean {
+  return (
+    window.type === 'normal' &&
+    !window.incognito &&
+    window.tabs.length === 1 &&
+    isNewTabPage(window.tabs[0])
+  );
 }
