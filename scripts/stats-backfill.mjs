@@ -96,10 +96,7 @@ for (const [index, tag] of tags.entries()) {
       );
     }
     if (mutate) {
-      run(
-        `node "${path.join(here, 'scripts/mutate.mjs')}" --report .stats/mutate.json`,
-        tree,
-      );
+      run(`node "${path.join(here, 'scripts/mutate.mjs')}" --report .stats/mutate.json`, tree);
     }
     const last = index === tags.length - 1;
     execSync(
