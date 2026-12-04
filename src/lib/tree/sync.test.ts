@@ -851,6 +851,37 @@ describe('TreeSync', () => {
       expect(second.nodeOfTab(51)).toMatchObject({ id: asleep.id, url: asleep.url });
     });
 
+    it('after a restart, tabs without an address take the entries left over only when as many', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12, 13])]);
+      const left = [12, 13].map((id) => sync.nodeOfTab(id)!.id);
+      sync.tree.update<WindowNode>(windowNodeOf(sync, 1).id, { name: 'kept' });
+      sync.windowRemoved(1);
+      const second = newSync(sync.tree);
+      const none = (id: number) => tab(id, 5, { url: '', title: '', discarded: true });
+      second.reconcile(
+        [
+          {
+            id: 5,
+            tabs: [
+              tab(50, 5, { url: 'https://example.com/10' }),
+              tab(51, 5, { url: 'https://example.com/11' }),
+              none(52),
+              none(53),
+              none(54),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      // Three without an address, two entries left: none of them is taken.
+      expect(second.nodeOfTab(50)).toBeDefined();
+      for (const id of left) {
+        expect((second.tree.require(id) as TabNode).chromeTabId).toBeNull();
+      }
+      for (const tabId of [52, 53, 54]) expect(left).not.toContain(second.nodeOfTab(tabId)?.id);
+    });
+
     it('showsEntry: the same address, or none known of an unloaded tab', () => {
       expect(showsEntry('https://a/', { url: 'https://a/' })).toBe(true);
       expect(showsEntry('https://a/', { url: '', discarded: true })).toBe(true);

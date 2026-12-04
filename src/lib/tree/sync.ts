@@ -1236,10 +1236,10 @@ export class TreeSync {
         unusedTabs.splice(index, 1);
       }
       // Unloaded tabs without an address take the entries left over, in order, rather than
-      // becoming new entries without one.
-      for (const tab of unknown) {
-        const node = unusedTabs.shift();
-        if (node) this.linkTab(node.id, tab);
+      // becoming new entries without one; only when there are as many of each, so that no
+      // entry takes a tab that may turn out to show another page.
+      if (unknown.length === unusedTabs.length) {
+        unknown.forEach((tab, i) => this.linkTab(unusedTabs[i]!.id, tab));
       }
     }
   }
