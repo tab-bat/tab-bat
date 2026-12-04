@@ -1,5 +1,5 @@
 // The browser start in the test Firefox: a window marked "Open at start" opens after a
-// restart, once. Firefox installs the temporary add-on anew after each start (firefox.mjs),
+// restart, once, and the empty start window (Firefox's home page) closes. Firefox installs the temporary add-on anew after each start (firefox.mjs),
 // which the start's rules take like a browser start, as they do in the test Chrome. Skipped
 // without a test Firefox on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
@@ -30,7 +30,7 @@ const windows = () =>
   );
 
 test(
-  'Firefox: a window marked "Open at start" opens after a restart, once',
+  'Firefox: a window marked "Open at start" opens after a restart, once; the start window closes',
   { timeout: 180000, skip: firefoxSkip() },
   async () => {
     requireFirefox();
@@ -54,15 +54,24 @@ test(
     await s.setStorage({ openAtStart: true, closeStartWindow: true });
     await s.close();
 
-    s = await launchFirefox({ profile, extension });
-    const opened = await waitFor(
-      async () => (await windows()).filter((w) => w.tabs.includes(daily)).length === 1,
-      { timeout: 20000 },
+    s = await launchFirefox({ profile, extension, startPage: 'about:home' });
+    // Waits on purpose, without a page of the test's: reading opens an extension page as a
+    // tab, and a start window with a second tab is no longer empty and stays.
+    await sleep(12000);
+    const all = await windows();
+    assert.equal(all.filter((w) => w.tabs.includes(daily)).length, 1, 'opened once');
+    assert.deepEqual(
+      all.filter((w) => w.tabs.includes('about:home')),
+      [],
+      'the start window with the home page closed',
     );
-    assert.ok(opened, 'the marked window opened');
-    // Waits on purpose: the window must not open a second time.
-    await sleep(3000);
-    assert.equal((await windows()).filter((w) => w.tabs.includes(daily)).length, 1, 'once');
+    // Firefox starts with one window: with it closed, the marked one is the only normal one
+    // (the test's page opens as a tab in it).
+    assert.deepEqual(
+      all.filter((w) => w.type === 'normal' && !w.tabs.includes(daily)),
+      [],
+      'no other window left',
+    );
     assert.notEqual((await windowOf()).chromeWindowId, null, 'linked to its entry');
   },
 );
