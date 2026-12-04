@@ -497,6 +497,21 @@ export async function addExtension(session, extension, { incognito = true } = {}
   return other;
 }
 
+/** Sets up a port like the tree view's in a settings page, collecting what the background sends. */
+async function connectControl(page) {
+  await page.evaluate((name) => {
+    window.__messages = [];
+    const connect = () => {
+      const port = chrome.runtime.connect({ name });
+      port.onMessage.addListener((m) => window.__messages.push(m));
+      port.onDisconnect.addListener(() => (window.__port = undefined));
+      window.__port = port;
+      return port;
+    };
+    window.__send = (m) => (window.__port ?? connect()).postMessage(m);
+  }, 'tree-view');
+}
+
 export class Session {
   constructor(browser, cdp, id) {
     this.browser = browser;
@@ -794,17 +809,7 @@ export class Session {
     if (this.page && !this.page.isClosed()) return this.page;
     const page = await this.extensionPage('options.html');
     page.on('pageerror', (error) => this.errors.push(`options: ${error.message}`));
-    await page.evaluate((name) => {
-      window.__messages = [];
-      const connect = () => {
-        const port = chrome.runtime.connect({ name });
-        port.onMessage.addListener((m) => window.__messages.push(m));
-        port.onDisconnect.addListener(() => (window.__port = undefined));
-        window.__port = port;
-        return port;
-      };
-      window.__send = (m) => (window.__port ?? connect()).postMessage(m);
-    }, 'tree-view');
+    await connectControl(page);
     this.page = page;
     return page;
   }
@@ -836,7 +841,22 @@ export class Session {
 
   async setStorage(values) {
     const page = await this.control();
-    await page.evaluate((v) => chrome.storage.local.set(v), values);
+    if (!('language' in values)) {
+      await page.evaluate((v) => chrome.storage.local.set(v), values);
+      return;
+    }
+    // The settings page loads itself again when the language changes (followLanguageSetting),
+    // which may cut off the answer and always drops what `control()` set up in it.
+    const reloaded = page
+      .waitForNavigation({ timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+    try {
+      await page.evaluate((v) => chrome.storage.local.set(v), values);
+    } catch (error) {
+      if (!/Execution context was destroyed/.test(String(error))) throw error;
+    }
+    if (await reloaded) await connectControl(page);
   }
 
   /** The tree as stored: all nodes in IndexedDB `tab-bat`, store `nodes`. */
