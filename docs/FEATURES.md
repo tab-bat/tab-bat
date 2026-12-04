@@ -70,6 +70,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 
 - **Named**: "Rename …" or F2 names a window (also in the quick list popup). Named windows stay in the list when closed and always show their name.
 - **Favorite**: "Mark as favorite" or F marks a window, tab, tab group or section with a favorite mark (★). A favorite window, or one with a favorite tab group, stays in the list when closed, like a named one. All favorites show in the quick list and among the targets of "Add link to".
+- **Open at start**: see [At browser start](#at-browser-start).
 - **One by one**: context menu → "Open tabs one by one only". Such a window never opens as a whole, only tab by tab or as a selection: for windows with very many tabs. A mark (a tab coming out of a window) shows in the row. When you set a window to one by one, Tab-Bat offers to switch on "Tab by tab" for it.
 
 ### Several lists in the tree
@@ -98,7 +99,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 - Shift+right-click shows the browser's own menu instead (for example to inspect).
 - Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving or copying of all).
 - Main entries by kind:
-  - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
+  - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Open at start (with its setting on), Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
   - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
   - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Copy into list › (windows), Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
 
@@ -255,6 +256,15 @@ For windows full of tabs to work through, "Tab by tab ›" in a window's context
 ### Many tabs at once
 
 Before more tabs than a limit open at once (default 50; Settings → Clicking and opening → "Ask before opening many tabs at once"; 0 never asks), Tab-Bat asks for confirmation. Very large windows can be set to "Open tabs one by one only" instead.
+
+### At browser start
+
+Both off by default, in Settings → The Tab-Bat window; they travel with that section's settings, like "Open Tab-Bat when the browser starts".
+
+- **Open windows marked "Open at start"**: while this is on, the context menu of a window or a section heading (also of several selected) offers "Open at start" ("Don't open at start" to take it off); a power-button mark shows in the row. With the setting off, a mark stays visible (its tooltip says it waits for the setting; a marked window is still kept when closed) and the menu offers only "Don't open at start". When the browser starts, Tab-Bat opens each marked saved window, and the saved windows of a marked section, in the order of the list. A window the browser brought back itself ("Continue where you left off") is recognized first and not opened again: Tab-Bat waits until the browser's windows stop changing (up to 10 seconds), so a window the browser brings back late is recognized too. A marked window that was matched only with a window holding nothing but a new tab counts as not brought back and opens. Not opened: windows in the archive, windows set to one by one only, the private windows. A marked window stays in the list when closed, like a named one. The mark belongs to this device: it does not go to other devices through sync, an import or a restore from a backup leaves it out, and a copy of a marked window or section is not marked.
+- **Close the browser's empty start window**: when the browser starts with exactly one window that shows only a new tab (`chrome://newtab/`, Firefox's `about:newtab` or `about:home`), Tab-Bat closes it once its own window (or a window it opened at start) is open, so that the browser keeps running. Nothing closes while another window is open (as when the browser brings back the last session), nor a private window, a window with more than the new tab, or a window opened later. The closed window does not go into the archive. The first time, the tree says so, with a button to the setting.
+- Only at a real browser start: re-enabling Tab-Bat, or an update that Tab-Bat takes in while the browser runs, does neither; the windows open then are the user's.
+- On a Mac the browser may keep running without windows; when it then opens a window, that is no browser start, and nothing closes.
 
 ### Closing everything
 

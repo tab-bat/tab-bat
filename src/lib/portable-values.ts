@@ -85,6 +85,8 @@ const CHECKS: Record<string, Check> = {
   motion: oneOf(...MOTION_CHOICES),
   windowLabel: oneOf(...WINDOW_LABEL_MODES),
   autostart: bool,
+  closeStartWindow: bool,
+  openAtStart: bool,
   searchMode: oneOf(...SEARCH_MODES),
   searchWords: bool,
   searchPageText: bool,

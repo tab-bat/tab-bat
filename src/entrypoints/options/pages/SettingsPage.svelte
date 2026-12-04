@@ -13,6 +13,7 @@
   import MoveIntoSaved from '../parts/MoveIntoSaved.svelte';
   import LinkMenu from '../parts/LinkMenu.svelte';
   import Autostart from '../parts/Autostart.svelte';
+  import BrowserStart from '../parts/BrowserStart.svelte';
   import Dock, { canDock } from '../parts/Dock.svelte';
   import QuickListPopup from '../parts/QuickListPopup.svelte';
   import Colors from '../parts/Colors.svelte';
@@ -53,6 +54,7 @@
 <Section id="window" title={t.options.tabBatWindow} resets="window">
   {#snippet markEnd()}<SectionSync groups={['window']} />{/snippet}
   <Autostart />
+  <BrowserStart />
   <QuickListPopup />
   {#if canDock()}
     <Section id="dock" level={3} title={t.options.dockHeading}>

@@ -26,6 +26,7 @@
       | 'quick-list'
       | 'one-by-one'
       | 'next'
+      | 'start'
       | 'split'
       | 'pin'
       | 'container'
@@ -117,6 +118,9 @@
     <circle cx="5" cy="11" r="2" />
     <circle cx="11" cy="11" r="2" />
     <path d="M7 11h2" />
+  {:else if name === 'start'}
+    <!-- A power button: opens when the browser starts. -->
+    <path d="M8 1.5v6M4.8 3.8a5.5 5.5 0 106.4 0" />
   {:else if name === 'next'}
     <!-- A tab, then an arrow to the next one: working through a window tab by tab. -->
     <rect x="1.5" y="4.5" width="6" height="7" rx="1" />

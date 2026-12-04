@@ -44,6 +44,7 @@
           choose: (next) => (choosing = next),
           privateAllowed,
           canSplit,
+          openAtStart: client.openAtStart,
         })
       : [],
   );

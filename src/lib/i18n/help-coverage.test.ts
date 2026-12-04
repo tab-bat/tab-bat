@@ -170,6 +170,10 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Opening the tabs open last': { part: 'controls', mentioned: /Open the tabs open last/ },
   'Tab by tab': { part: 'tab-by-tab', mentioned: /Tab by tab ›/ },
   'Many tabs at once': { part: 'controls', mentioned: /more tabs than set in the settings/ },
+  'At browser start': {
+    part: 'controls',
+    mentioned: /marked “Open at start”[\s\S]*empty start window/,
+  },
   'Closing everything': { part: 'controls', mentioned: /Close all windows and keep them/ },
   'Placeholder page': { part: 'controls', mentioned: /a placeholder page says why/ },
   // 5. Finding things

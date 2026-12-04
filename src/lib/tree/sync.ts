@@ -1585,13 +1585,18 @@ export class TreeSync {
   /**
    * A browser window turned out to be one Tab-Bat does not track (its own tree window:
    * Firefox shows its page as a blank tab first). Its node goes away, unless it holds
-   * something saved, which then stays as a saved window.
+   * something saved, which then stays as a saved window: what closing keeps (`finishClosing`),
+   * saved entries, an open tab with a note or a star, a favourite group.
    */
   forgetWindow(windowId: number): void {
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined) return;
     const node = this.tree.require(nodeId) as WindowNode;
-    const keep = isKeptWindow(node) || this.tree.descendantsOf(nodeId).some((n) => !isOpen(n));
+    const keep =
+      isKeptWindow(node) ||
+      this.tree
+        .descendantsOf(nodeId)
+        .some((n) => !isOpen(n) || isKeptEntry(n) || isFavoriteGroup(n));
     if (keep) this.unlinkWindow(nodeId);
     else this.removeNode(nodeId);
   }
@@ -2510,6 +2515,8 @@ export class TreeSync {
         'favoriteAt',
         'archivedAt',
         'lastFocusedAt',
+        // A copy would open a second time at the browser start.
+        'openAtStart',
       ] as const) {
         delete fields[key];
       }

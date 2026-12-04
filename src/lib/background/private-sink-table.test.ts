@@ -410,6 +410,8 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'set-locked': (w) => send(w, { type: 'set-locked', nodeIds: [w.window], locked: true }),
   'set-next-on-close': (w) =>
     send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' }),
+  // The private windows cannot carry the mark: nothing changes.
+  'set-open-at-start': (w) => send(w, { type: 'set-open-at-start', nodeIds: [w.window], on: true }),
   'open-random-tab': (w) => send(w, { type: 'open-random-tab', nodeId: w.window }),
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),

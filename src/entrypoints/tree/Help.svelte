@@ -332,6 +332,10 @@
       <li>
         <span class="icon" title={t.help.lock}><Icon name="one-by-one" /></span>{t.help.lockText}
       </li>
+      <li>
+        <span class="icon" title={t.help.openAtStart}><Icon name="start" /></span>{t.help
+          .openAtStartText}
+      </li>
       <li>{@render rich(t.help.lastOpenItem)}</li>
       <li>{@render rich(t.help.splitItem)}</li>
       <li>{@render rich(t.help.soundItem)}</li>

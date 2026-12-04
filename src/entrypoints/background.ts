@@ -1,3 +1,4 @@
+import { noteStartEvent } from '@/lib/background/browser-start';
 import { startAttach } from '@/lib/background/attach';
 import { startSettingsSync } from '@/lib/background/settings-sync';
 import { startTracker } from '@/lib/background/tracker';
@@ -18,6 +19,9 @@ const browserStartHandled = storage.defineItem<boolean>('session:browserStartHan
 });
 
 export default defineBackground(() => {
+  // How this run began, for the start's windows (browser-start.ts): first, before anything
+  // that waits, so that the events are heard.
+  browser.runtime.onStartup.addListener(() => noteStartEvent('startup'));
   // Notices and labels read the language when they are made, so applying it is enough.
   void loadLanguageSetting();
   followLanguageSetting({ reload: false });
@@ -29,7 +33,10 @@ export default defineBackground(() => {
   // the update reaches a new milestone (decision 0020); the browser names the version
   // updated from only in this event, so it is registered at once, also in a woken worker.
   browser.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
-    if (reason === 'install') void setupPendingSetting.setValue(true);
+    if (reason === 'install') {
+      noteStartEvent('install');
+      void setupPendingSetting.setValue(true);
+    }
     if (reason === 'update') {
       const current = browser.runtime.getManifest().version;
       // ignore: not stored: this update shows no news; nothing else depends on it.

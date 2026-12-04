@@ -99,12 +99,16 @@ export function firefoxProfile({ permissions = [], origins = [] } = {}) {
   return profile;
 }
 
-/** Starts the test Firefox with a profile and installs the extension. */
-export async function launchFirefox({ profile, extension, prefs = {} }) {
+/**
+ * Starts the test Firefox with a profile and installs the extension. `startPage` is the page
+ * of the window Firefox starts with (puppeteer's default: `about:blank`).
+ */
+export async function launchFirefox({ profile, extension, prefs = {}, startPage }) {
   const browser = await puppeteer.launch({
     browser: 'firefox',
     executablePath: firefoxPath(),
     headless: true,
+    args: startPage ? [startPage] : [],
     userDataDir: profile,
     protocolTimeout: 60000,
     env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },

@@ -1,0 +1,136 @@
+/**
+ * What Tab-Bat does with the browser's windows when the browser starts: which saved windows
+ * it opens (those marked "Open at start" that the browser did not bring back itself), and
+ * which window is the browser's empty start window that it may close. Pure, so that the
+ * rules can be tested without a browser; `background/browser-start.ts` applies them.
+ */
+import { isNewTabPage } from './new-tab';
+import { neverStored } from './private-list';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
+
+type Nodes = ReadonlyMap<NodeId, TreeNode>;
+
+/**
+ * Whether an entry can carry the mark "Open at start": a window or a section heading on
+ * the top level, outside the archive and outside the private windows (which end with their
+ * session), and not a window that opens tab by tab only (it never opens as a whole).
+ */
+export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
+  const node = nodes.get(id);
+  if (!node || node.parentId !== ROOT_ID || neverStored(node.listId)) return false;
+  if (node.type === 'separator') return true;
+  return node.type === 'window' && node.archivedAt === undefined && !node.locked;
+}
+
+/**
+ * The windows marked "Open at start", in the order of the tree: each window marked so, and
+ * each window of a section marked so (up to the next section heading of its list, as
+ * sections go), open or saved. Left out: windows in the archive or of the private windows,
+ * windows that open tab by tab only, and windows without a tab to open.
+ */
+export function markedAtStart(nodes: Nodes): WindowNode[] {
+  const marked: WindowNode[] = [];
+  const top = nodes.get(ROOT_ID)?.children ?? [];
+  let list: string | undefined;
+  let sectionMarked = false;
+  for (const id of top) {
+    const node = nodes.get(id);
+    if (!node) continue;
+    // A section never reaches into the next list.
+    const nodeList = node.listId ?? MAIN_LIST;
+    if (nodeList !== list) sectionMarked = false;
+    list = nodeList;
+    if (node.type === 'separator') {
+      sectionMarked = Boolean(node.openAtStart) && canOpenAtStart(nodes, id);
+      continue;
+    }
+    if (node.type !== 'window') continue;
+    if (!node.openAtStart && !sectionMarked) continue;
+    if (canOpenAtStart(nodes, id) && hasTab(nodes, id)) marked.push(node);
+  }
+  return marked;
+}
+
+/**
+ * The saved windows to open when the browser starts: the marked ones (`markedAtStart`) that
+ * are not open. A window that is open counts as brought back by the browser (the start
+ * matched it with the window the browser restored) and is left as it is, so that nothing
+ * opens twice; one linked to a window with only a new tab is not (`linkedToEmptyWindow`).
+ */
+export function windowsToOpenAtStart(nodes: Nodes): NodeId[] {
+  return markedAtStart(nodes)
+    .filter((node) => node.chromeWindowId === null && node.closingSince === undefined)
+    .map((node) => node.id);
+}
+
+/**
+ * The browser windows that the start linked to a marked window although they hold only a
+ * new tab, as the browser's empty start window does: a lone new tab matches any window
+ * that had one, so such a link proves no restore. Their marked window is to open as a
+ * window of its own, and the empty window to stay a window of its own (that may close).
+ */
+export function linkedToEmptyWindow(nodes: Nodes, windows: readonly WindowAtStart[]): number[] {
+  const empty = new Set(windows.filter(looksEmpty).map((w) => w.id));
+  return markedAtStart(nodes).flatMap((node) =>
+    node.chromeWindowId !== null && empty.has(node.chromeWindowId) ? [node.chromeWindowId] : [],
+  );
+}
+
+/** Whether a window holds a tab anywhere below it (tabs may sit under notes and tabs). */
+function hasTab(nodes: Nodes, id: NodeId): boolean {
+  const stack = [...(nodes.get(id)?.children ?? [])];
+  while (stack.length > 0) {
+    const node = nodes.get(stack.pop()!);
+    if (!node) continue;
+    if (node.type === 'tab') return true;
+    stack.push(...node.children);
+  }
+  return false;
+}
+
+/** A browser window as the start sees it: its kind and the addresses of its tabs. */
+export interface WindowAtStart {
+  id: number;
+  /** `normal`, `popup` and the like, as the browser names it. */
+  type: string | undefined;
+  incognito: boolean;
+  /** The address of each tab (or the one it is loading). */
+  tabs: readonly string[];
+}
+
+/**
+ * The browser's empty start window, if there is exactly one: at a browser start, one
+ * normal window with only the browser's new tab in it, and no other window besides those
+ * that Tab-Bat opened itself at this start (`opened`: the tree window, windows marked "Open
+ * at start"). At least one of those must be open, so that closing the start window never
+ * closes the last window (which would quit the browser on Windows and Linux).
+ *
+ * Never a private window, a window with more than the new tab, or any window while another
+ * one is open: then the user has more than the empty start window in front of them, or
+ * Tab-Bat cannot tell which one it is. With the last session restored ("continue where you
+ * left off") the browser brings back windows with their pages, so this closes nothing,
+ * unless all it brought back is one window with only a new tab: that holds nothing either.
+ * Whether such a window was restored or new cannot be told (the start matches a lone new
+ * tab with any window that had one); the entry of a closed window keeps what was saved in
+ * it (`forgetWindow`).
+ */
+export function emptyStartWindow(
+  windows: readonly WindowAtStart[],
+  opened: ReadonlySet<number>,
+): number | undefined {
+  if (!windows.some((w) => opened.has(w.id))) return undefined;
+  const others = windows.filter((w) => !opened.has(w.id));
+  if (others.length !== 1) return undefined;
+  const [candidate] = others as [WindowAtStart];
+  return looksEmpty(candidate) ? candidate.id : undefined;
+}
+
+/** A normal, non-private window with only the browser's new tab in it. */
+function looksEmpty(window: WindowAtStart): boolean {
+  return (
+    window.type === 'normal' &&
+    !window.incognito &&
+    window.tabs.length === 1 &&
+    isNewTabPage(window.tabs[0])
+  );
+}

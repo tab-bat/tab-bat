@@ -18,6 +18,7 @@ import { Tree } from './tree/tree';
 import {
   DEVICE_FIELDS,
   ROOT_ID,
+  type SeparatorNode,
   type TabNode,
   type TreeNode,
   type WindowNode,
@@ -315,7 +316,13 @@ describe('every field comes through export and import', () => {
     );
     tree.insert({ id: 'n', type: 'note', text: 'Note', collapsed: true }, 'w');
     tree.insert(
-      { id: 's', type: 'separator', text: 'Section', color: 'red', favoriteAt: 11 },
+      {
+        id: 's',
+        type: 'separator',
+        text: 'Section',
+        color: 'red',
+        favoriteAt: 11,
+      },
       ROOT_ID,
     );
     tree.insert(
@@ -391,6 +398,16 @@ describe('every field comes through export and import', () => {
     const tab = [...target.all()].find((n) => n.type === 'tab' && n.title === 'T') as TabNode;
     expect(tab.audible).toBeUndefined();
     expect(tab.muted).toBeUndefined();
+  });
+
+  it('the mark "Open at start" stays on this device: an import would open the windows twice', () => {
+    const source = fullTree();
+    source.update<WindowNode>('w', { openAtStart: true });
+    source.update<SeparatorNode>('s', { openAtStart: true });
+    const target = Tree.empty();
+    importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
+    const marked = [...target.all()].filter((n) => 'openAtStart' in n);
+    expect(marked).toEqual([]);
   });
 
   it('archived windows stay archived', () => {

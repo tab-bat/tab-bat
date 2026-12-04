@@ -57,6 +57,12 @@ export default defineMessages({
     nameGroup: 'Name group',
     nameWindow: 'Name window',
     lockedTitle: 'One by one: opens one tab at a time, never as a whole',
+    openAtStartTitle: 'Opens when the browser starts',
+    openAtStartSectionTitle: 'Its windows open when the browser starts',
+    openAtStartOffTitle:
+      'Marked “Open at start”: stays in the list when closed; opens at browser start once that is on in the settings',
+    openAtStartSectionOffTitle:
+      'Marked “Open at start”: its windows open at browser start once that is on in the settings',
     pinnedTitle: 'Pinned in the browser',
     containerTitle: 'In a Firefox container',
     soundTitle: 'Plays sound; click to mute',
@@ -115,6 +121,12 @@ export default defineMessages({
     nameGroup: 'Gruppe benennen',
     nameWindow: 'Fenster benennen',
     lockedTitle: 'Einzeln öffnen: Tabs öffnen sich nur einzeln, nie das ganze Fenster',
+    openAtStartTitle: 'Öffnet sich beim Start des Browsers',
+    openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
+    openAtStartOffTitle:
+      'Markiert mit „Beim Start öffnen“: bleibt beim Schließen in der Liste; öffnet sich beim Start des Browsers, sobald das in den Einstellungen an ist',
+    openAtStartSectionOffTitle:
+      'Markiert mit „Beim Start öffnen“: seine Fenster öffnen sich beim Start des Browsers, sobald das in den Einstellungen an ist',
     pinnedTitle: 'Im Browser angeheftet',
     containerTitle: 'In einer Tab-Umgebung von Firefox',
     soundTitle: 'Spielt Ton ab; Klick schaltet stumm',

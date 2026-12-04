@@ -87,6 +87,28 @@ export const autostartSetting = storage.defineItem<boolean>('local:autostart', {
 });
 
 /**
+ * Whether Tab-Bat closes the browser's empty start window (only the new tab) at a browser
+ * start, once its own window is open (`emptyStartWindow` in `tree/start-windows.ts`).
+ */
+export const closeStartWindowSetting = storage.defineItem<boolean>('local:closeStartWindow', {
+  fallback: false,
+});
+
+/** Whether Tab-Bat opens the windows and sections marked "Open at start" at a browser start. */
+export const openAtStartSetting = storage.defineItem<boolean>('local:openAtStart', {
+  fallback: false,
+});
+
+/**
+ * Whether the tree has said once that Tab-Bat closed the empty start window. Of this device;
+ * set only after the hint reached the tree window.
+ */
+export const startWindowHintShownSetting = storage.defineItem<boolean>(
+  'local:startWindowHintShown',
+  { fallback: false },
+);
+
+/**
  * How long movements in the interface take: as the system asks (no movement with
  * "reduce motion"), none, short or normal.
  */
@@ -483,6 +505,8 @@ const PORTABLE_ITEMS = {
   motion: motionSetting,
   windowLabel: windowLabelSetting,
   autostart: autostartSetting,
+  closeStartWindow: closeStartWindowSetting,
+  openAtStart: openAtStartSetting,
   searchMode: searchModeSetting,
   searchWords: searchWordsSetting,
   searchPageText: searchPageTextSetting,
