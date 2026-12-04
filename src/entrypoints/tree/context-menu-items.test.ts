@@ -236,6 +236,70 @@ describe('menuFor', () => {
     });
   });
 
+  describe('opening without loading', () => {
+    function openTree() {
+      const tree = new TestTree();
+      tree.window('s');
+      tree.tab('st', 's');
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 1, active: true });
+      tree.tab('b', 'w');
+      return tree.nodes;
+    }
+    /** The menu's entry with this label, through a client with that setting. */
+    function entry(id: NodeId, label: string, openLoad: 'load' | 'unloaded', selected?: NodeId[]) {
+      const sent: unknown[] = [];
+      const many: unknown[] = [];
+      const client = stubClient(openTree(), selected);
+      const recorder = new Proxy(client, {
+        get: (target, key: string) =>
+          key === 'send'
+            ? (m: unknown) => sent.push(m)
+            : key === 'openMany'
+              ? (...args: unknown[]) => many.push(args)
+              : key === 'openLoad'
+                ? openLoad
+                : target[key as never],
+      });
+      const item = menuFor(recorder, { nodeId: id }, options())
+        .flat()
+        .find((i) => i.label === label);
+      item?.run();
+      return { item, sent, many };
+    }
+
+    it('a saved window: the other way than the setting', () => {
+      expect(entry('s', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'restore', nodeId: 's', unloaded: true },
+      ]);
+      expect(entry('s', text.openLoaded, 'load').item).toBeUndefined();
+      expect(entry('s', text.openLoaded, 'unloaded').sent).toEqual([
+        { type: 'restore', nodeId: 's', unloaded: false },
+      ]);
+      // "Open" leaves it to the setting.
+      expect(entry('s', text.open, 'unloaded').sent).toEqual([{ type: 'restore', nodeId: 's' }]);
+    });
+
+    it('a partly open window: its saved tabs the other way', () => {
+      expect(entry('w', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'open-all-tabs', nodeId: 'w', unloaded: true },
+      ]);
+    });
+
+    it('a saved tab of an open window, not one of a saved window', () => {
+      expect(entry('b', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'restore', nodeId: 'b', unloaded: true },
+      ]);
+      expect(entry('st', text.openUnloaded, 'load').item).toBeUndefined();
+    });
+
+    it('a selection with saved entries', () => {
+      expect(entry('s', text.openUnloaded, 'load', ['s', 'b']).many).toEqual([
+        [['s', 'b'], { unloaded: true }],
+      ]);
+    });
+  });
+
   it('a section offers opening and closing all its windows', () => {
     const tree = new TestTree();
     tree.separator('s');

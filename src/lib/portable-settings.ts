@@ -23,7 +23,7 @@ import {
  * order of the page (the lists to pick from show them so).
  */
 export const PORTABLE_GROUPS = {
-  clicking: ['clickMode', 'partialWindow', 'openWarningTabs'],
+  clicking: ['clickMode', 'partialWindow', 'openLoad', 'openWarningTabs'],
   newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved', 'linkMenu', 'linkMenuRecent'],
   window: ['autostart', 'quickListPopup', 'quickSort', 'dockMode'],
   appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],

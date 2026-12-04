@@ -216,6 +216,17 @@ export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local
 });
 
 /**
+ * How a saved window opens: every tab loads (`load`), or only the active one, the others
+ * unloaded until they come to the front (`unloaded`; see `opensUnloaded`).
+ */
+export const OPEN_LOAD_MODES = ['load', 'unloaded'] as const;
+export type OpenLoadMode = (typeof OPEN_LOAD_MODES)[number];
+
+export const openLoadSetting = storage.defineItem<OpenLoadMode>('local:openLoad', {
+  fallback: 'load',
+});
+
+/**
  * Open tabs moved into a saved window: the window opens with them (and, with `open-all`,
  * its other tabs too), or they close and stay saved there (`close`).
  */
@@ -476,6 +487,7 @@ const PORTABLE_ITEMS = {
   linkMenuRecent: linkMenuRecentSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
+  openLoad: openLoadSetting,
   quickSort: quickSortSetting,
   theme: themeSetting,
   themeColors: customColorsSetting,

@@ -7,6 +7,9 @@ import { browser, type Browser } from 'wxt/browser';
 import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
+import { isFirefox } from '../../platform';
+import { openLoadSetting } from '../../settings';
+import { opensUnloaded } from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
@@ -34,6 +37,8 @@ interface OpeningWindow {
   /** The browser window, once created, and the empty tab it came with. */
   windowId?: number;
   emptyTabId?: number;
+  /** Whether its tabs open without loading (see `fillWindow`). */
+  unloaded?: boolean;
 }
 
 const OPENING_SESSION_KEY = 'openingWindow';
@@ -46,6 +51,17 @@ export function createOpeningActions(
 ) {
   const { state, commit, lists: listsCtl, log, notify, broadcast, toTreeWindow } = bg;
   const privately = (id: ListId) => listsCtl.privately(id);
+
+  /**
+   * Whether a window's tabs open without loading: as the request says, else as the settings
+   * say. Read before the tree, which may change while it waits.
+   */
+  async function windowsUnloaded(unloaded: boolean | undefined): Promise<boolean> {
+    if (unloaded !== undefined) return unloaded;
+    // ignore: unknown: the tabs load, as they did before the setting.
+    const mode = await openLoadSetting.getValue().catch(() => openLoadSetting.fallback);
+    return mode === 'unloaded';
+  }
 
   /**
    * A locked window does not open as a whole. It shows in the tree instead, with a
@@ -86,7 +102,11 @@ export function createOpeningActions(
    * Opens the saved tabs of an open window at their places, so that the window in the
    * browser matches the tree again, and brings it to the front.
    */
-  async function openAllTabs(nodeId: string): Promise<Undoable | void> {
+  async function openAllTabs(
+    nodeId: string,
+    { unloaded }: { unloaded?: boolean } = {},
+  ): Promise<Undoable | void> {
+    const unload = await windowsUnloaded(unloaded);
     if (state.sync.blockedByLock(nodeId, { all: true })) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
     if (node?.type !== 'window' || node.chromeWindowId === null) return;
@@ -97,7 +117,10 @@ export function createOpeningActions(
       if (tab.type !== 'tab' || tab.chromeTabId !== null) continue;
       const plan = state.sync.restorePlan(tab.id);
       if (plan?.kind !== 'tab') continue;
-      if (await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved)) {
+      const index = await tabIndexFor(plan);
+      // None of them comes to the front: each may stay unloaded.
+      const how = { unloaded: unload && opensUnloaded(plan.tab, false) };
+      if (await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how)) {
         opened.push(tab.id);
       }
     }
@@ -176,13 +199,16 @@ export function createOpeningActions(
         .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
       await fillWindow(kept.windowNodeId, resumed.windowId, tabs, resumed.emptyTabId, {
         atPlace: true,
+        unloaded: kept.unloaded === true,
       });
     } finally {
       forgetOpeningLater(kept.windowNodeId);
     }
   }
 
-  async function restore(nodeId: string): Promise<void> {
+  async function restore(nodeId: string, { unloaded }: { unloaded?: boolean } = {}): Promise<void> {
+    // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
+    const unloadWindow = await windowsUnloaded(unloaded);
     if (state.sync.blockedByLock(nodeId)) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
@@ -197,11 +223,13 @@ export function createOpeningActions(
 
     if (plan.kind === 'tab') {
       const staySaved: string[] = [];
+      const unload = unloaded === true && opensUnloaded(plan.tab, false);
       const opened = await openTab(
         plan.tab,
         plan.chromeWindowId,
         await tabIndexFor(plan),
         staySaved,
+        { unloaded: unload },
       );
       if (!opened) {
         if (staySaved.length > 0) return tellStaySaved(staySaved);
@@ -209,6 +237,8 @@ export function createOpeningActions(
       }
       // Into its group: the browser opens it outside, and the tree would follow that.
       if (plan.groupNodeId !== undefined) await applyGroups(plan.windowNodeId);
+      // Unloaded, it stays where it is, behind the active tab.
+      if (unload) return;
       await browser.tabs.update(opened.tab.id, { active: true });
       await browser.windows.update(plan.chromeWindowId, { focused: true });
       return;
@@ -218,6 +248,7 @@ export function createOpeningActions(
     const opening: OpeningWindow = {
       windowNodeId: plan.windowNodeId,
       tabs: plan.tabs.map((tab) => tab.id),
+      ...(unloadWindow ? { unloaded: true } : {}),
     };
     // Not opened at all when it cannot be remembered: the window stays saved.
     if (!(await rememberOpening(opening))) return notify(t.background.windowNotRemembered);
@@ -282,19 +313,22 @@ export function createOpeningActions(
         height: result.height,
       },
     });
-    await fillWindow(plan.windowNodeId, created.id, plan.tabs, created.tabs?.[0]?.id);
+    await fillWindow(plan.windowNodeId, created.id, plan.tabs, created.tabs?.[0]?.id, {
+      unloaded: opening.unloaded === true,
+    });
   }
 
   /**
    * Opens saved tabs in a window that is being opened, then takes away the browser's empty
-   * tab (once there are others) and brings the groups back.
+   * tab (once there are others) and brings the groups back. `unloaded`: the tabs but the
+   * active one open without loading where they can (see `opensUnloaded`).
    */
   async function fillWindow(
     windowNodeId: NodeId,
     windowId: number,
     tabs: readonly TabNode[],
     emptyTabId: number | undefined,
-    { atPlace = false }: { atPlace?: boolean } = {},
+    { atPlace = false, unloaded = false }: { atPlace?: boolean; unloaded?: boolean } = {},
   ): Promise<void> {
     // Tabs are opened one by one, so that one tab the browser refuses does not stop the
     // whole window. Such a tab opens as a placeholder page instead (in a normal window).
@@ -308,7 +342,8 @@ export function createOpeningActions(
       // At its place among the tabs already open (after a stop on the way).
       const plan = atPlace ? state.sync.restorePlan(tabNode.id) : undefined;
       const index = plan?.kind === 'tab' ? await tabIndexFor(plan) : undefined;
-      const result = await openTab(tabNode, windowId, index, staySaved);
+      const how = { unloaded: unloaded && opensUnloaded(tabNode, tabNode === front) };
+      const result = await openTab(tabNode, windowId, index, staySaved, how);
       if (!result) continue;
       opened.push(result.tab);
       if (tabNode === front) frontTab = result.tab;
@@ -424,22 +459,52 @@ export function createOpeningActions(
   }
 
   /**
+   * Creates a tab, unloaded if asked: Firefox opens it so at once, with the entry's title;
+   * Chrome opens it and unloads it before it loaded much. Where that fails, it loads. The
+   * entry keeps its title and icon while the browser has none (see `tabLook`).
+   */
+  async function createTab(
+    properties: Browser.tabs.CreateProperties,
+    unloaded: { title: string } | undefined,
+  ): Promise<Browser.tabs.Tab> {
+    if (!unloaded) return browser.tabs.create(properties);
+    if (isFirefox) {
+      const title = unloaded.title ? { title: unloaded.title } : {};
+      try {
+        // Firefox's own properties, which Chrome's typings do not know.
+        const asleep = { ...properties, discarded: true, ...title };
+        return await browser.tabs.create(asleep as Browser.tabs.CreateProperties);
+      } catch (error) {
+        console.warn('Tab-Bat: could not open a tab unloaded', errorForLog(error));
+        return browser.tabs.create(properties);
+      }
+    }
+    const tab = await browser.tabs.create(properties);
+    if (tab.id === undefined) return tab;
+    // ignore: refused: the tab loads, as if opened normally.
+    return (await browser.tabs.discard(tab.id).catch(() => undefined)) ?? tab;
+  }
+
+  /**
    * Opens a saved tab node and links it. If the browser refuses the URL, a placeholder
    * page opens in its place, which keeps the window complete and explains the problem; not
    * in a private window (see `tabOpening`): there such a tab stays saved, and its title goes
-   * into `staySaved` for the caller to tell.
+   * into `staySaved` for the caller to tell. `unloaded`: it opens without loading, if it is
+   * not a placeholder (the caller asks `opensUnloaded`).
    */
   async function openTab(
     tabNode: TabNode,
     windowId: number,
     index?: number,
     staySaved: string[] = [],
+    { unloaded = false }: { unloaded?: boolean } = {},
   ): Promise<{ tab: BrowserTab; placeholder: boolean } | undefined> {
     const privateWindow = await intoPrivateWindow(tabNode, windowId);
     // Firefox: into its container again, if the user allowed it (see `containerToOpen`).
     const container = await containerToOpen(tabNode, privateWindow);
     // A blank new tab opens as this browser's own (Firefox refuses chrome://newtab).
-    const create = async (url: string, cookieStoreId?: string) => {
+    const create = async (url: string, cookieStoreId?: string, asleep = false) => {
+      const how = asleep ? { title: tabNode.title } : undefined;
       state.openingSaved++;
       // The browser may report the tab before it is linked below, or its address late.
       state.sync.expectTab(tabNode.id);
@@ -451,16 +516,16 @@ export function createOpeningActions(
           pinned: tabNode.pinned,
           active: false,
         };
-        if (cookieStoreId === undefined) return toBrowserTab(await browser.tabs.create(properties));
+        if (cookieStoreId === undefined) return toBrowserTab(await createTab(properties, how));
         try {
           // Firefox's own property, which Chrome's typings do not know.
           const inContainer = { ...properties, cookieStoreId } as Browser.tabs.CreateProperties;
-          return toBrowserTab(await browser.tabs.create(inContainer));
+          return toBrowserTab(await createTab(inContainer, how));
         } catch (error) {
           // The container was removed meanwhile: the tab opens without it, and its entry
           // keeps the container it had.
           console.warn('Tab-Bat: container refused', errorForLog(error));
-          return toBrowserTab(await browser.tabs.create(properties));
+          return toBrowserTab(await createTab(properties, how));
         }
       } finally {
         state.openingSaved--;
@@ -487,7 +552,7 @@ export function createOpeningActions(
       }
     } else {
       try {
-        tab = await create(tabNode.url, container);
+        tab = await create(tabNode.url, container, unloaded);
       } catch (error) {
         console.warn('Tab-Bat: could not open a tab', errorForLog(error));
         if (privateWindow) {

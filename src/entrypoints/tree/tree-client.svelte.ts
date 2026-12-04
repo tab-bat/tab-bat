@@ -22,7 +22,9 @@ import {
   clickModeSetting,
   windowLabelSetting,
   partialWindowSetting,
+  openLoadSetting,
   type ClickMode,
+  type OpenLoadMode,
   type PartialWindowMode,
 } from '@/lib/settings';
 import type { BackupInfo } from '@/lib/storage/db';
@@ -271,6 +273,8 @@ export class TreeClient {
     );
   }
   partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
+  /** How saved windows open by default: the menu offers the other way. */
+  openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
 
   // --- Search (the state and its rules are in `TreeSearch`) --------------------------------
 
@@ -656,6 +660,8 @@ export class TreeClient {
     windowLabelSetting.watch((mode) => (this.windowLabel = mode));
     void partialWindowSetting.getValue().then((mode) => (this.partialWindow = mode));
     partialWindowSetting.watch((mode) => (this.partialWindow = mode));
+    void openLoadSetting.getValue().then((mode) => (this.openLoad = mode));
+    openLoadSetting.watch((mode) => (this.openLoad = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
     for (const [setting, option] of [
@@ -959,10 +965,13 @@ export class TreeClient {
     }
   }
 
-  /** Opens the saved ones among several nodes; a single node is opened like with `open`. */
-  openMany(ids: NodeId[]): void {
-    if (ids.length === 1) return this.open(ids[0]!);
-    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids));
+  /**
+   * Opens the saved ones among several nodes, with `unloaded` without loading their tabs; a
+   * single node is otherwise opened like with `open`.
+   */
+  openMany(ids: NodeId[], { unloaded = false }: { unloaded?: boolean } = {}): void {
+    if (ids.length === 1 && !unloaded) return this.open(ids[0]!);
+    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }));
   }
 
   /** Closes the open ones among the nodes; they stay saved. */

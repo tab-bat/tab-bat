@@ -6,6 +6,7 @@
   import SectionSync from '../marks/SectionSync.svelte';
   import ClickMode from '../parts/ClickMode.svelte';
   import PartialWindow from '../parts/PartialWindow.svelte';
+  import OpenLoad from '../parts/OpenLoad.svelte';
   import OpenWarning from '../parts/OpenWarning.svelte';
   import Containers from '../parts/Containers.svelte';
   import NewTab from '../parts/NewTab.svelte';
@@ -36,6 +37,7 @@
   {#snippet markEnd()}<SectionSync groups={['clicking']} />{/snippet}
   <ClickMode />
   <PartialWindow />
+  <OpenLoad />
   <OpenWarning />
   {#if isFirefox}
     <Containers />
