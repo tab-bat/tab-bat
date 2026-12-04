@@ -22,6 +22,7 @@ import {
   clickModeSetting,
   windowLabelSetting,
   partialWindowSetting,
+  startWindowHintShownSetting,
   type ClickMode,
   type PartialWindowMode,
 } from '@/lib/settings';
@@ -1508,6 +1509,9 @@ export class TreeClient {
             run: () => void openOptions('window'),
           },
         });
+        // Noted once shown, so that a start without a tree view says it the next time.
+        // ignore: not noted: the next closed start window says it once more.
+        void startWindowHintShownSetting.setValue(true).catch(() => undefined);
         break;
       case 'backups':
         this.backups = message.backups;

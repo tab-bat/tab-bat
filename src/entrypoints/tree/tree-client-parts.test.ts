@@ -12,6 +12,7 @@ import {
   searchPageTextSetting,
   searchWordsSetting,
   settingsWaiting,
+  startWindowHintShownSetting,
 } from '@/lib/settings';
 import { t } from '@/lib/i18n';
 import { TestTree } from '@/lib/tree/test-tree';
@@ -222,7 +223,7 @@ describe('the browser start', () => {
     await vi.waitFor(() => expect(client.openAtStart).toBe(false));
   });
 
-  it('says that the start window was closed, with the way to the setting', () => {
+  it('says that the start window was closed, with the way to the setting, and notes it', async () => {
     const { client, receive } = connectedView();
     const query = vi.spyOn(browser.tabs, 'query').mockImplementation(async () => []);
     receive({ type: 'start-window-closed' });
@@ -230,6 +231,7 @@ describe('the browser start', () => {
     expect(client.noticeAction?.label).toBe(t.tree.startWindowClosedSetting);
     client.noticeAction?.run();
     expect(query).toHaveBeenCalled();
+    await vi.waitFor(async () => expect(await startWindowHintShownSetting.getValue()).toBe(true));
   });
 });
 
