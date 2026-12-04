@@ -122,17 +122,19 @@ export interface MenuOptions {
  * carry it already; nothing while the setting is off or none of them can.
  */
 function openAtStartItems(client: MenuClient, ids: NodeId[], o: MenuOptions): Item[] {
-  if (!o.openAtStart) return [];
   const markable = ids.filter((id) => canOpenAtStart(client.nodes, id));
-  if (markable.length === 0) return [];
-  const on = !markable.every((id) => {
+  const marked = markable.filter((id) => {
     const node = client.nodes.get(id);
     return (node?.type === 'window' || node?.type === 'separator') && node.openAtStart;
   });
+  // With the setting off only a mark there is can go: it still keeps a window when closed.
+  const nodeIds = o.openAtStart ? markable : marked;
+  if (nodeIds.length === 0) return [];
+  const on = o.openAtStart === true && marked.length < markable.length;
   return [
     {
       label: on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart,
-      run: () => client.send({ type: 'set-open-at-start', nodeIds: markable, on }),
+      run: () => client.send({ type: 'set-open-at-start', nodeIds, on }),
     },
   ];
 }

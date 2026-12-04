@@ -93,6 +93,23 @@ describe('the mark "Open at start" in the menu', () => {
       .run();
     expect(sent).toEqual([{ type: 'set-open-at-start', nodeIds: ['w', 'v'], on: true }]);
   });
+
+  it('with its setting off still takes a mark off, which keeps a window when closed', () => {
+    const tree = new TestTree();
+    tree.window('w', { openAtStart: true });
+    tree.window('v');
+    const sent: unknown[] = [];
+    const client = stubClient(tree.nodes, ['w', 'v']);
+    (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+    const off = options();
+    expect(items(stubClient(tree.nodes), 'v', off).map((i) => i.label)).not.toContain(
+      text.notOpenAtStart,
+    );
+    items(client, 'w', off)
+      .find((i) => i.label === text.notOpenAtStart)!
+      .run();
+    expect(sent).toEqual([{ type: 'set-open-at-start', nodeIds: ['w'], on: false }]);
+  });
 });
 
 describe('menuFor', () => {
