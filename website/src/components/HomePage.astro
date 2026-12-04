@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Screenshot from './Screenshot.astro';
 import StoreButtons from './StoreButtons.astro';
 import { pathFor, type Language } from '../i18n/routes';
-import { home } from '../content/home';
+import { home, homeSections } from '../content/home';
 import { ui } from '../i18n/ui';
 import { links } from '../lib/links';
 
@@ -62,84 +62,125 @@ const structuredData = {
     </figure>
   </div>
 
-  <section id="features" class="section" aria-labelledby="features-heading">
-    <h2 id="features-heading">{text.features.heading}</h2>
-    <p class="lead">{text.features.intro}</p>
-    <div class="groups">
-      {text.features.groups.map((group) => (
-        <div class="group">
-          <h3 class="pill">{group.title}</h3>
-          <ul class="tree">
-            {group.points.map((point) => (
-              <li>{point}</li>
+  {homeSections.map((key) => (
+    <>
+      {key === 'states' && (
+        <section id="states" class="section split" aria-labelledby="states-heading">
+          <div>
+            <h2 id="states-heading">{text.states.heading}</h2>
+            <p>{text.states.intro}</p>
+            <dl class="states">
+              {text.states.items.map((item) => (
+                <div>
+                  <dt class="pill">{item.term}</dt>
+                  <dd>{item.text}</dd>
+                </div>
+              ))}
+            </dl>
+            <p class="muted">{text.states.note}</p>
+          </div>
+          <figure class="shot shot--flat">
+            <Screenshot lang={lang} name="setup" alt={text.states.shotAlt} />
+          </figure>
+        </section>
+      )}
+
+      {key === 'features' && (
+        <section id="features" class="section" aria-labelledby="features-heading">
+          <h2 id="features-heading">{text.features.heading}</h2>
+          <p class="lead">{text.features.intro}</p>
+          <div class="groups">
+            {text.features.groups.map((group) => (
+              <div class="group">
+                <h3 class="pill">{group.title}</h3>
+                <ul class="tree">
+                  {group.points.map((point) => (
+                    <li>{point}</li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-    <p class="section-more">
-      <a href={pathFor('features', lang)}>{text.features.more}</a>
-    </p>
-  </section>
+          </div>
+          <p class="section-more">
+            <a href={pathFor('features', lang)}>{text.features.more}</a>
+          </p>
+        </section>
+      )}
 
-  <section id="privacy" class="section" aria-labelledby="privacy-heading">
-    <h2 id="privacy-heading">{text.privacy.heading}</h2>
-    <blockquote class="statement">
-      <p>{text.privacy.statement}</p>
-    </blockquote>
-    <p>{text.privacy.more}</p>
-    <p>
-      <a href={pathFor('privacy', lang)}>{text.privacy.policyLink}</a>
-    </p>
-  </section>
+      {key === 'privacy' && (
+        <section id="privacy" class="section" aria-labelledby="privacy-heading">
+          <h2 id="privacy-heading">{text.privacy.heading}</h2>
+          <blockquote class="statement">
+            <p>{text.privacy.statement}</p>
+          </blockquote>
+          <p>{text.privacy.more}</p>
+          <p>
+            <a href={pathFor('privacy', lang)}>{text.privacy.policyLink}</a>
+          </p>
+        </section>
+      )}
 
-  <section id="sync" class="section split" aria-labelledby="sync-heading">
-    <div>
-      <h2 id="sync-heading">{text.sync.heading}</h2>
-      <p>{text.sync.intro}</p>
-      <div class="group">
-        <strong class="pill">{text.sync.kindsLabel}</strong>
-        <ul class="tree">
-          {text.sync.kinds.map((kind) => (
-            <li>{kind}</li>
+      {key === 'sync' && (
+        <section id="sync" class="section split" aria-labelledby="sync-heading">
+          <div>
+            <h2 id="sync-heading">{text.sync.heading}</h2>
+            <p>{text.sync.intro}</p>
+            <div class="group">
+              <strong class="pill">{text.sync.kindsLabel}</strong>
+              <ul class="tree">
+                {text.sync.kinds.map((kind) => (
+                  <li>{kind}</li>
+                ))}
+              </ul>
+            </div>
+            <p class="muted">{text.sync.key}</p>
+            <p class="section-more">
+              <a href={`${pathFor('features', lang)}#sync`}>{text.sync.more}</a>
+            </p>
+          </div>
+          <figure class="shot shot--flat">
+            <Screenshot lang={lang} name="lists" alt={text.sync.shotAlt} />
+          </figure>
+        </section>
+      )}
+
+      {key === 'download' && (
+        <section id="download" class="section" aria-labelledby="download-heading">
+          <h2 id="download-heading">{text.download.heading}</h2>
+          <StoreButtons lang={lang} />
+          <p>
+            {text.download.versions} {text.download.others}
+          </p>
+          <p class="muted">{text.download.only}</p>
+        </section>
+      )}
+
+      {key === 'tabsOutliner' && (
+        <section id="tabs-outliner" class="section" aria-labelledby="tabs-outliner-heading">
+          <h2 id="tabs-outliner-heading">{text.tabsOutliner.heading}</h2>
+          {text.tabsOutliner.paragraphs.map((paragraph) => (
+            <p>{paragraph}</p>
           ))}
-        </ul>
-      </div>
-      <p class="muted">{text.sync.key}</p>
-    </div>
-    <figure class="shot shot--flat">
-      <Screenshot lang={lang} name="lists" alt={text.sync.shotAlt} />
-    </figure>
-  </section>
+          <p class="section-more">
+            <a href={`${pathFor('features', lang)}#tabs-outliner`}>{text.tabsOutliner.more}</a>
+          </p>
+        </section>
+      )}
 
-  <section id="download" class="section" aria-labelledby="download-heading">
-    <h2 id="download-heading">{text.download.heading}</h2>
-    <StoreButtons lang={lang} />
-    <p>
-      {text.download.versions} {text.download.others}
-    </p>
-    <p class="muted">{text.download.only}</p>
-  </section>
-
-  <section id="tabs-outliner" class="section" aria-labelledby="tabs-outliner-heading">
-    <h2 id="tabs-outliner-heading">{text.tabsOutliner.heading}</h2>
-    {text.tabsOutliner.paragraphs.map((paragraph) => (
-      <p>{paragraph}</p>
-    ))}
-    <p class="section-more">
-      <a href={`${pathFor('features', lang)}#tabs-outliner`}>{text.tabsOutliner.more}</a>
-    </p>
-  </section>
-
-  <section id="open-source" class="section" aria-labelledby="open-source-heading">
-    <h2 id="open-source-heading">{text.openSource.heading}</h2>
-    <p>{text.openSource.licence}</p>
-    <p>
-      {text.openSource.repo}{' '}
-      <a href={links.source} rel="noopener">
-        {text.openSource.repoLink}
-      </a>
-    </p>
-    <p class="muted">{text.openSource.made}</p>
-  </section>
+      {key === 'openSource' && (
+        <section id="open-source" class="section" aria-labelledby="open-source-heading">
+          <h2 id="open-source-heading">{text.openSource.heading}</h2>
+          <p>{text.openSource.licence}</p>
+          <p>
+            {text.openSource.repo}{' '}
+            <a href={links.source} rel="noopener">
+              {text.openSource.repoLink}
+            </a>
+          </p>
+          <p class="muted">{text.openSource.name}</p>
+          <p class="muted">{text.openSource.made}</p>
+        </section>
+      )}
+    </>
+  ))}
 </Base>

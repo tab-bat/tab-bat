@@ -707,12 +707,90 @@ a.btn--ghost:hover {
   justify-self: stretch;
 }
 
+/* Up to the picture's own size (half its pixels), never stretched beyond it. */
 .shot--wide img {
-  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
 }
 
 .feature-points,
 .page-head .lead,
 .section .lead {
   max-width: 44rem;
+}
+
+/* Home page: the three states, as the setup's first step names them */
+
+.states {
+  display: grid;
+  gap: 1rem;
+  margin: 1.25rem 0;
+  padding-left: 1.25rem;
+  border-left: 1px dotted var(--tree-line);
+}
+
+.states > div {
+  display: grid;
+  gap: 0.25rem 1rem;
+}
+
+.states dt {
+  justify-self: start;
+}
+
+.states dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+@media (min-width: 40rem) {
+  .states > div {
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+/* Features page: groups beside a picture take two columns at most. */
+@media (min-width: 72rem) {
+  .groups--narrow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Features page on wide screens: the contents in a column of their own on the left that
+   stays in view while the sections scroll (proposal of #208; without the class
+   "features--side" on the page, the contents stay above the sections). */
+@media (min-width: 88rem) {
+  .container:has(> .features--side) {
+    max-width: 88rem;
+  }
+
+  .features--side {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    column-gap: 4rem;
+  }
+
+  .features--side .page-head {
+    grid-column: 1 / -1;
+  }
+
+  .features--side .toc {
+    grid-column: 1;
+    align-self: start;
+    position: sticky;
+    top: 1.5rem;
+    padding-top: 3rem;
+  }
+
+  .features--side .toc ul {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 0;
+  }
+
+  .features--side .features__body {
+    grid-column: 2;
+  }
 }
