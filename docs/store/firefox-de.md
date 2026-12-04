@@ -1,6 +1,6 @@
 # Firefox Add-ons, German
 
-The listing on addons.mozilla.org (AMO) in German, and the German privacy policy. The data collection declaration, the license and the notes for reviewers are not per language: [firefox-en.md](firefox-en.md). Which form field each block goes into: [README](README.md).
+The listing on addons.mozilla.org (AMO) in German, the German version notes, and the German privacy policy. The data collection declaration, the license and the notes for reviewers are not per language: [firefox-en.md](firefox-en.md). Which form field each block goes into: [README](README.md).
 
 ## Listing
 
@@ -68,6 +68,21 @@ AMO keeps one set of screenshots for all languages; only their captions are per 
 04 Deine Listen, auf allen Geräten
 05 Auch für sehr viele Tabs
 06 Hell, dunkel oder bunt
+```
+
+## Version notes
+
+The German release notes of the version, added after the upload (see [README](README.md)); same source and rules as in [firefox-en.md](firefox-en.md#version-notes).
+
+```text
+Neu in 1.1:
+• Link hinzufügen zu: Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe in Tab-Bat.
+• Tabgruppen als Favoriten und „Andere Tabs schließen und behalten“.
+• Strg+A wählt Schritt für Schritt aus: das Fenster, die Liste, alle Listen, dann alles. „Alle Fenster verschieben nach ›“ und „Alle Fenster kopieren nach ›“ bringen eine ganze Liste auf einmal woandershin.
+• Tabs in Tab-Umgebungen sind im Baum markiert.
+• Abgleich: Der Schlüssel wird gleich beim Verbinden erfragt, „Schlüssel zeigen“, Backups aus jedem Speicherort, „Diesen Speicherort vergessen“, Einrichtungscodes mit dem Tab-Bat-Server, und wann zuletzt abgeglichen wurde.
+• Einstellungen: einen einzelnen Abschnitt zurücksetzen, Suche in der Hilfe, was wo gespeichert wird, und „Neuigkeiten“ jederzeit.
+• Große Bäume reagieren deutlich schneller, dazu viele Fehlerbehebungen, vor allem bei Abgleich und Verschlüsselung.
 ```
 
 ## Privacy policy

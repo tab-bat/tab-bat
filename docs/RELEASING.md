@@ -148,7 +148,7 @@ A tag pushed by mistake: delete the release on GitHub and the tag (`git push ori
 
 ## 8. Stores
 
-The packages for the Chrome Web Store and Firefox Add-ons are attached to the GitHub release of the version (and in `.output/` after a local `npm run zip`): `tab-bat-<version>-chrome.zip`, `-firefox.zip`, and `-sources.zip` for Firefox. The maintainer decides when a version goes to the stores and uploads it by hand. The texts for the listings, the permission justifications, the data declarations and the notes for reviewers are in [docs/store/](store/README.md).
+The packages for the Chrome Web Store and Firefox Add-ons are attached to the GitHub release of the version (and in `.output/` after a local `npm run zip`): `tab-bat-<version>-chrome.zip`, `-firefox.zip`, and `-sources.zip` for Firefox. The maintainer decides when a version goes to the stores and uploads it by hand. The texts for the listings, the permission justifications, the data declarations, the notes for reviewers and the version notes are in [docs/store/](store/README.md). Before the tag, rewrite the version notes in `docs/store/firefox-en.md` and `firefox-de.md` ("Version notes") for this version, from its news and its changelog section: a few lines for a milestone, one line for a patch version.
 
 Uploading stays manual for now. It can later be automated with a workflow started by hand (`workflow_dispatch`) that takes the zips of a release: the Chrome Web Store API for Chrome, `web-ext sign` (with the API keys of addons.mozilla.org as secrets) for Firefox.
 

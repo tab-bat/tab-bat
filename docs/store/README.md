@@ -30,15 +30,20 @@ Each file's headings name the form field; the text to paste is inside the `text`
 
 ### Firefox Add-ons (developer hub)
 
-| Block                                  | Developer hub                                                                             |
-| -------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Name, Add-on URL, Summary, Description | Edit product page → Describe add-on, per language (the language menu at the top)          |
-| Categories, Tags                       | Edit product page → Categories; Tags                                                      |
-| Graphics                               | Edit product page → Images (screenshots)                                                  |
-| Additional details                     | Edit product page → Additional details (homepage, support email and website), and License |
-| Data collection                        | Nothing to fill in: AMO reads it from the manifest and shows it on the listing            |
-| Privacy policy                         | Edit product page → Privacy policy                                                        |
-| Notes for reviewers                    | Upload new version → "Notes to Reviewers", with the sources zip as "source code"          |
+| Block                                  | Developer hub                                                                                                                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name, Add-on URL, Summary, Description | Edit product page → Describe add-on, per language (the language menu at the top)                                                                                                 |
+| Categories, Tags                       | Edit product page → Categories; Tags                                                                                                                                             |
+| Graphics                               | Edit product page → Images (screenshots)                                                                                                                                         |
+| Additional details                     | Edit product page → Additional details (homepage, support email and website), and License                                                                                        |
+| Data collection                        | Nothing to fill in: AMO reads it from the manifest and shows it on the listing                                                                                                   |
+| Privacy policy                         | Edit product page → Privacy policy                                                                                                                                               |
+| Notes for reviewers                    | Upload new version → "Notes to Reviewers", with the sources zip as "source code"                                                                                                 |
+| Version notes                          | Upload new version → "Release notes" (English, the add-on's default language); the German text afterwards: Manage status & versions → the version → the language menu at the top |
+
+The developer hub shows its own labels in the browser's language; what is typed into a field belongs to the language the page edits (on upload, the default language, English).
+
+On the Chrome Web Store, a permission new in a version gets its justification field only once that version's package is uploaded: upload the package first (it stays a draft), fill in the new field and the changed texts, then submit them together.
 
 ## Screenshots
 
