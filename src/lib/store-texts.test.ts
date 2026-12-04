@@ -103,6 +103,11 @@ describe('store texts and the manifest', () => {
     }
   });
 
+  it('keeps the notes for reviewers within the 3000 characters AMO takes', () => {
+    const notes = textBlock(section(read('docs/store/firefox-en.md'), '## Notes for reviewers'));
+    expect(notes?.length).toBeLessThanOrEqual(3000);
+  });
+
   it('declares the Firefox data collection as the manifest does', () => {
     const declared =
       manifest('firefox').browser_specific_settings?.gecko?.data_collection_permissions;

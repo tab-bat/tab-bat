@@ -138,22 +138,22 @@ New in 1.1:
 
 ## Notes for reviewers
 
-Pasted into "Notes to Reviewers" with each version, together with the sources zip (`tab-bat-<version>-sources.zip`).
+Pasted into "Notes to Reviewers" with each version, together with the sources zip (`tab-bat-<version>-sources.zip`). AMO takes at most 3000 characters; `src/lib/store-texts.test.ts` checks it.
 
 ```text
 BUILD
-Build on Windows, macOS or Linux with Node 26 or newer and the npm that comes with it (https://nodejs.org): npm ci, then npm run build:firefox. The extension is in .output/firefox-mv3 and is the same, file for file, as the uploaded package. The sources zip holds the files of the git repository that the build needs (dotfiles and the optional sync server are left out). The code is TypeScript and Svelte (in src/), bundled and minified by WXT (Vite); the readable sources are in the zip. No code is fetched, generated or evaluated at run time. The innerHTML assignment the validator reports is in the Svelte runtime (it creates the compiled, static component templates from strings and clones them); Tab-Bat's own code never uses innerHTML or Svelte's {@html}, and page titles, addresses and notes are always set as text.
+Node 26 or newer with its npm (Windows, macOS or Linux): npm ci, then npm run build:firefox. The result in .output/firefox-mv3 equals the uploaded package file for file. The sources zip holds the repository files the build needs (no dotfiles, no optional sync server). TypeScript and Svelte in src/, bundled by WXT (Vite). No code is fetched, generated or evaluated at run time. The reported innerHTML assignment is in the Svelte runtime (it creates the compiled static templates); Tab-Bat's own code never uses innerHTML or {@html}, titles, addresses and notes are always set as text.
 
 WHAT IT DOES
-Tab-Bat shows the windows and tabs as a tree in an extension page (tree.html) and keeps closed windows. It opens at browser start, with Alt+Shift+Q, and from the quick list that the toolbar button shows ("In the Tab-Bat window", or "In the sidebar" for the sidebar); with that quick list switched off, the button opens it directly.
+Shows the windows and tabs as a tree in an extension page (tree.html) and keeps closed windows. Opens at browser start, with Alt+Shift+Q, and from the toolbar button (its quick list offers the Tab-Bat window or the sidebar).
 
 PERMISSIONS
-tabs, tabGroups: read and show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, and the lists with their backups (they can be large). alarms: a sync round every few minutes (it does nothing while no storage location is set up). menus: "New tab below" in the tab strip menu, and "Tab-Bat: Add link to" in the menu on links (only the link the user right-clicked is read, when they pick an entry).
-Optional, asked for in the click that needs them and given back when the feature is switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; reads a short part of each loaded page and keeps it locally, never in private windows); a single origin for a WebDAV or Tab-Bat server the user connects (or takes over from a settings file or setup code), in the same request as the data consent browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (switched on in the settings, or with one click on a notice the tree shows once when it sees tabs in containers; no cookies are read).
-incognito: spanning, so that private windows can be shown while open and kept out of everything stored.
+tabs, tabGroups: show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, lists and their backups. alarms: a sync round every few minutes (idle without a storage location). menus: "New tab below" in the tab strip menu, and "Tab-Bat: Add link to" on links (only the clicked link is read, when an entry is picked).
+Optional, asked for in the click that needs them and given back when switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; keeps a short part of each loaded page locally, never from private windows); one origin for a WebDAV or Tab-Bat server the user connects or takes over from a setup code, together with browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (no cookies are read).
+incognito: spanning, so private windows can be shown while open and kept out of everything stored.
 
 TESTING SYNC
-Sync is optional; everything else works without it. A local folder as storage location works only in Chrome. In Firefox, use a WebDAV server: Settings -> Data and devices -> Storage location -> WebDAV, with the address, user name and an app password of any WebDAV account (for example a Nextcloud). Firefox then asks for the address and "browsing activity" in one prompt. Tab-Bat writes into a folder "Tab-Bat" there; the key is shown at setup, and again with "Show key" under "Key that encrypts the storage location".
+Optional; everything else works without it. In Firefox use WebDAV (a local folder works only in Chrome): Settings -> Data and devices -> Storage location -> WebDAV, with address, user name and app password of any WebDAV account (e.g. Nextcloud). Firefox asks for the address and "browsing activity" in one prompt. Tab-Bat writes into a folder "Tab-Bat"; the key is shown at setup and with "Show key".
 
 PRIVACY POLICY
 https://tab-bat.com/en/privacy/
