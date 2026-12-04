@@ -117,6 +117,8 @@ describe('the workflows', () => {
   it('count the statistics on main from the reports of the checks, with nothing from npm', () => {
     const stats = block(ci, '  stats');
     expect(stats).toContain('    needs: [checks, browser]');
+    // release.yml waits for a successful CI run: the statistics never fail it.
+    expect(stats).toContain('    continue-on-error: true');
     expect(stats).toContain(
       "    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
     );
@@ -130,6 +132,8 @@ describe('the workflows', () => {
     for (const job of ['  checks', '  browser']) {
       const upload = block(ci, job).join('\n');
       expect(upload, job).toContain('name: stats-reports-');
+      // Staged with their paths in the repository, so that the download puts them in place.
+      expect(upload, job).toContain('cp --parents');
       expect(upload, job).toContain("github.ref == 'refs/heads/main'");
     }
   });

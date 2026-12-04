@@ -12,6 +12,7 @@
 //   --history <file>   put the snapshot into this history, as its version's one entry
 //   --readme <file>    write the line of key numbers into this README
 //   --allow-missing    with --release: write even with a report missing
+//   --build-sizes <file>  only the sizes of the builds in .output/, into <file> (for CI)
 //   --no-issues        do not ask GitHub for the issues per milestone
 //
 // The reports it reads, relative to the checkout, and what writes them:
@@ -21,6 +22,7 @@
 //   .stats/browser-tests.xml                              npm run test:browser
 //   .stats/mutate.json                                    npm run mutate -- --report .stats/mutate.json
 //   .output/chrome-mv3, .output/firefox-mv3               npm run build
+//   .stats/build.json (when there is no build)            node scripts/stats.mjs --build-sizes .stats/build.json
 //
 // A report that is not there, or covers only some of the test files, gives a missing number
 // (null), never a guess. Each report's age is printed: a report older than the code it counts
@@ -46,6 +48,7 @@ import {
   junitTotal,
   milestoneCounts,
   milestoneIssues,
+  parseBuildSizes,
   parseHistory,
   pitfallCount,
   readmeLine,
@@ -112,7 +115,6 @@ function json(file) {
 function folderBytes(folder) {
   if (!existsSync(at(folder))) {
     console.log(`  ${folder}: not there`);
-    missing.push(folder);
     return null;
   }
   let bytes = 0;
@@ -151,6 +153,30 @@ async function fetchMilestoneIssues() {
     console.log(`  issues: no answer from GitHub (${error.message})`);
     return undefined;
   }
+}
+
+/** The sizes of the builds in .output/ (`npm run build`), null for one that is not there. */
+function buildSizes() {
+  const firefox = ['.output/firefox-mv3', '.output/firefox-mv2'].find((folder) =>
+    existsSync(at(folder)),
+  );
+  return {
+    chrome: folderBytes('.output/chrome-mv3'),
+    firefox: folderBytes(firefox ?? '.output/firefox-mv3'),
+  };
+}
+
+// Only the sizes of the builds, into a small file, for CI: the job that counts has no build.
+const buildSizesFile = option('--build-sizes');
+if (buildSizesFile !== undefined) {
+  const target = path.resolve(root, buildSizesFile);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(
+    target,
+    `${JSON.stringify(buildSizes())}
+`,
+  );
+  process.exit(0);
 }
 
 console.log(`Statistics of ${root}`);
@@ -218,18 +244,19 @@ const decisions = existsSync(at('docs/decisions'))
   : null;
 const pitfallsText = report('docs/PITFALLS.md');
 const issues = flag('--no-issues') ? undefined : await fetchMilestoneIssues();
-const firefoxBuild = ['.output/firefox-mv3', '.output/firefox-mv2'].find((folder) =>
-  existsSync(at(folder)),
-);
+// The builds here, or else the sizes CI measured where they were built (--build-sizes).
+let build = buildSizes();
+if (build.chrome === null && build.firefox === null) {
+  build = parseBuildSizes(json('.stats/build.json') ?? null);
+}
+if (build.chrome === null) missing.push('the Chrome build');
+if (build.firefox === null) missing.push('the Firefox build');
 const project = {
   decisions,
   pitfalls: pitfallsText === undefined ? null : pitfallCount(pitfallsText),
   releases: releaseCount(git('tag', '--list', 'v*').split('\n'), version),
   milestones: issues === undefined ? null : milestoneCounts(issues, version),
-  build: {
-    chrome: folderBytes('.output/chrome-mv3'),
-    firefox: folderBytes(firefoxBuild ?? '.output/firefox-mv3'),
-  },
+  build,
 };
 if (issues === undefined) missing.push('issues per milestone');
 

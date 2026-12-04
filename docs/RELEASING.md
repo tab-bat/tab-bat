@@ -30,9 +30,9 @@ Besides that, the job "Website" (format, `astro check`, build, glossary check an
 
 Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
 
-On each push to `main`, the job "Statistics" counts the project's numbers (`scripts/stats.mjs`, see [step 3](#3-version-and-lockfile)) from the reports the checks and the browser tests left, and keeps them as the run's artifact `stats` (90 days). Numbers of a job the scope left out are missing there (for the release merge: all tests and coverage); the release's own numbers come from step 3.
+On each push to `main`, the job "Statistics" counts the project's numbers (`scripts/stats.mjs`, see [step 3](#3-version-and-lockfile)) from the reports the checks and the browser tests left, and keeps them as the run's artifact `stats` (90 days); it never fails the run, so it cannot hold up a release. Numbers of a job the scope left out are missing there (for the release merge: all tests and coverage); the release's own numbers come from step 3.
 
-To see that a release ran once: in the Actions list, the release branch's last push has the full CI run; the release merge on `main` has a CI run with only "Scope" and "Nothing private published" (its notice names the run that checked the same files); the tag has only "Release" and "Server image", no CI run.
+To see that a release ran once: in the Actions list, the release branch's last push has the full CI run; the release merge on `main` has a CI run with only "Scope", "Nothing private published" and "Statistics" (the notice of "Scope" names the run that checked the same files); the tag has only "Release" and "Server image", no CI run.
 
 ## 1. Checks
 
