@@ -3,12 +3,13 @@
  * `links` (its tabs). Session Buddy also reads `sessions`, `windows` and `tabs` for the same,
  * as older versions wrote them; so does Tab-Bat.
  *
- * A collection becomes a section named by its title (no section if it has none), its folders
+ * A collection becomes a section named by its title, its folders
  * saved windows with their titles as names, its links tabs with title, pinned and active.
  * Links next to each other with the same tab group (`groupId`) become a tab group; the export
- * has no group names or colours.
+ * has no group names or colours. The windows of collections without a title come first,
+ * outside any section (a section holds everything up to the next one).
  *
- * Folders of private windows (`incognito`) stay out: what comes from private windows does
+ * Folders of private windows (`incognito`), and links marked so themselves, stay out: what comes from private windows does
  * not go into the tree unless the user asks for it. So do addresses that run code (as in the
  * bookmark import) and what is beyond a backup's limit. Session Buddy's other exports (text,
  * CSV) are not read: the JSON holds all they hold, and they cannot be told apart from other
@@ -43,7 +44,7 @@ export function isSessionBuddyExport(data: unknown): boolean {
   return (
     collections !== undefined &&
     collections.length > 0 &&
-    collections.every((c) => isRecord(c) && foldersOf(c) !== undefined)
+    collections.some((c) => isRecord(c) && foldersOf(c) !== undefined)
   );
 }
 
@@ -68,11 +69,18 @@ export function convertSessionBuddy(data: unknown, now = Date.now()): SessionBud
   /** Whether `extra` more nodes still fit. */
   const fits = (extra: number) => nodes.length + extra <= MAX_BACKUP_NODES;
 
-  const collections = isRecord(data) ? (collectionsOf(data) ?? []) : [];
-  for (const collection of collections) {
-    if (!isRecord(collection)) continue;
+  const collections = (isRecord(data) ? (collectionsOf(data) ?? []) : []).filter(isRecord);
+  const titleOf = (collection: Record<string, unknown>) =>
+    textOf(collection.title ?? collection.name);
+  // A section holds everything up to the next one: the windows of collections without a
+  // title come first, before any section, so that none of them ends up in another's.
+  const ordered = [
+    ...collections.filter((collection) => !titleOf(collection)),
+    ...collections.filter((collection) => titleOf(collection)),
+  ];
+  for (const collection of ordered) {
     const folders = (foldersOf(collection) ?? []).filter(isRecord);
-    const title = textOf(collection.title ?? collection.name);
+    const title = titleOf(collection);
     let section: NodeId | undefined;
     for (const folder of folders) {
       const links = linksOf(folder);
@@ -82,7 +90,7 @@ export function convertSessionBuddy(data: unknown, now = Date.now()): SessionBud
       }
       const pages = links.filter(
         (link): link is Record<string, unknown> =>
-          isRecord(link) && bookmarkableUrl(textOf(link.url)),
+          isRecord(link) && link.incognito !== true && bookmarkableUrl(textOf(link.url)),
       );
       skipped += links.length - pages.length;
       if (pages.length === 0) continue;

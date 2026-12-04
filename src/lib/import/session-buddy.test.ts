@@ -47,6 +47,7 @@ const EXPORT = {
             { title: 'Other', url: 'https://other.example/', groupId: 9 },
             { title: 'Run', url: 'javascript:alert(1)' },
             { url: 'https://untitled.example/', groupId: -1 },
+            { title: 'Marked', url: 'https://marked.example/', incognito: true },
           ],
         },
         {
@@ -69,6 +70,8 @@ describe('Session Buddy', () => {
     expect(isSessionBuddyExport({ sessions: [{ windows: [] }] })).toBe(true);
     expect(isSessionBuddyExport({ collections: [] })).toBe(false);
     expect(isSessionBuddyExport({ collections: [{ title: 'x' }] })).toBe(false);
+    // One collection of the right shape is enough; the converter passes over the rest.
+    expect(isSessionBuddyExport({ collections: ['x', { folders: [] }] })).toBe(true);
     expect(isSessionBuddyExport([{ type: 2000 }])).toBe(false);
     expect(isSessionBuddyExport(null)).toBe(false);
     const own = createBackup(new TestTree().nodes.values(), 1);
@@ -77,7 +80,10 @@ describe('Session Buddy', () => {
 
   it('collections become sections, folders windows, groups grey groups; private ones stay out', () => {
     const { backup, skipped } = convertSessionBuddy(EXPORT, 1000);
+    // The collection without a title comes first: after a section it would be in it.
     expect(outline(backup.nodes)).toEqual([
+      'window Loose',
+      '  tab L https://loose.example/',
       'section Furry friends',
       'window Dogs',
       '  tab Shepherd https://en.wikipedia.org/wiki/German_Shepherd pinned',
@@ -89,12 +95,11 @@ describe('Session Buddy', () => {
       '  tab https://untitled.example/ https://untitled.example/',
       'window',
       '  tab Cat https://cat.example/',
-      'window Loose',
-      '  tab L https://loose.example/',
     ]);
     expect(JSON.stringify(backup.nodes)).not.toContain('private.example');
-    // The bookmarklet and the private window's tab.
-    expect(skipped).toBe(2);
+    expect(JSON.stringify(backup.nodes)).not.toContain('marked.example');
+    // The bookmarklet, the private window's tab and the tab marked private.
+    expect(skipped).toBe(3);
   });
 
   it('reads the older names: sessions, windows, tabs', () => {
