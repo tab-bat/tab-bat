@@ -70,6 +70,7 @@ import {
   privateMoveNoAskSetting,
   privateLeaveNoAskSetting,
   nextOnCloseKnownSetting,
+  openAtStartSetting,
   listsSetting,
   listStatusSetting,
   settingsWaiting,
@@ -223,6 +224,8 @@ export class TreeClient {
   clickMode = $state<ClickMode>(clickModeSetting.fallback);
   /** How unnamed windows are labelled. */
   windowLabel = $state<WindowLabelMode>(windowLabelSetting.fallback);
+  /** "Open windows marked 'Open at start'" is on: the mark is offered and shown. */
+  openAtStart = $state(openAtStartSetting.fallback);
   /** The lists, how they are loaded here, and which heads are collapsed here. */
   lists = $state<ListInfo[]>(listsSetting.fallback);
   listStatus = $state<Record<string, ListStatus>>({});
@@ -648,6 +651,8 @@ export class TreeClient {
     void collapsedListsSetting.getValue().then((value) => (this.collapsedLists = value));
     void nextOnCloseKnownSetting.getValue().then((value) => (this.nextOnCloseKnown = value));
     nextOnCloseKnownSetting.watch((value) => (this.nextOnCloseKnown = value));
+    void openAtStartSetting.getValue().then((on) => (this.openAtStart = on));
+    openAtStartSetting.watch((on) => (this.openAtStart = on));
     listStatusSetting.watch((value) => (this.listStatus = value));
     collapsedListsSetting.watch((value) => (this.collapsedLists = value));
     void clickModeSetting.getValue().then((mode) => (this.clickMode = mode));
@@ -1495,6 +1500,14 @@ export class TreeClient {
         break;
       case 'notice':
         this.showNotice(message.message, { transient: message.transient });
+        break;
+      case 'start-window-closed':
+        this.showNotice(t.tree.startWindowClosed, {
+          action: {
+            label: t.tree.startWindowClosedSetting,
+            run: () => void openOptions('window'),
+          },
+        });
         break;
       case 'backups':
         this.backups = message.backups;

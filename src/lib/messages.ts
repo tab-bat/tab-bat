@@ -60,6 +60,8 @@ export type ToViewMessage =
   | { type: 'quick-list'; toggle?: boolean }
   /** Closes the quick list popup (the keyboard shortcut while it is open). */
   | { type: 'close-quick-list' }
+  /** Tab-Bat closed the browser's empty start window: said once, with the way to the setting. */
+  | { type: 'start-window-closed' }
   /**
    * Opening would open many tabs at once: the view asks, and sends the request again
    * with `confirmed` if the user agrees.
@@ -180,6 +182,8 @@ export type FromViewMessage =
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
+  /** Marks windows and sections to open at a browser start, or takes the mark away. */
+  | { type: 'set-open-at-start'; nodeIds: NodeId[]; on: boolean }
   | { type: 'open-random-tab'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }

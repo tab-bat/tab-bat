@@ -6,14 +6,7 @@
  */
 import { isNewTabPage } from './new-tab';
 import { neverStored } from './private-list';
-import {
-  isArchivedWindow,
-  MAIN_LIST,
-  ROOT_ID,
-  type NodeId,
-  type TreeNode,
-  type WindowNode,
-} from './types';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -26,7 +19,7 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
   const node = nodes.get(id);
   if (!node || node.parentId !== ROOT_ID || neverStored(node.listId)) return false;
   if (node.type === 'separator') return true;
-  return node.type === 'window' && !isArchivedWindow(node) && !node.locked;
+  return node.type === 'window' && node.archivedAt === undefined && !node.locked;
 }
 
 /**

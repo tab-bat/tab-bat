@@ -25,7 +25,14 @@ import {
 export const PORTABLE_GROUPS = {
   clicking: ['clickMode', 'partialWindow', 'openWarningTabs'],
   newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved', 'linkMenu', 'linkMenuRecent'],
-  window: ['autostart', 'quickListPopup', 'quickSort', 'dockMode'],
+  window: [
+    'autostart',
+    'closeStartWindow',
+    'openAtStart',
+    'quickListPopup',
+    'quickSort',
+    'dockMode',
+  ],
   appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],
   search: ['searchMode', 'searchWords', 'searchPageText'],
   cleanup: ['cleanupInterval', 'cleanupAge'],

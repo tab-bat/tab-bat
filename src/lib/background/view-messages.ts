@@ -20,9 +20,11 @@ import {
   type ListId,
   type NodeId,
   ROOT_ID,
+  type SeparatorNode,
   type TabNode,
   type WindowNode,
 } from '../tree/types';
+import { canOpenAtStart } from '../tree/start-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
@@ -343,6 +345,17 @@ export function createViewMessages(
       // Known now: the hint when locking is not needed any more.
       if (message.mode) void nextOnCloseKnownSetting.setValue(true);
       return { label: t.background.nextOnCloseStep };
+    },
+    'set-open-at-start': async (message) => {
+      // What may carry the mark is decided on the tree as it is now.
+      const ids = message.nodeIds.filter((id) => canOpenAtStart(state.sync.tree.map, id));
+      for (const id of ids) {
+        state.sync.tree.update<WindowNode | SeparatorNode>(id, {
+          openAtStart: message.on || undefined,
+        });
+      }
+      if (ids.length === 0) return;
+      return { label: message.on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart };
     },
     split: async (message) => splitTabs(message.nodeIds),
     unsplit: async (message) => {

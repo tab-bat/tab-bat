@@ -7,6 +7,8 @@ import { settingsSyncConfig } from './background/settings-sync';
 import {
   arrangeTabStripSetting,
   autostartSetting,
+  closeStartWindowSetting,
+  openAtStartSetting,
   backupIntervalSetting,
   backupsKeptSetting,
   cleanupAgeSetting,
@@ -71,6 +73,8 @@ export const SETTING_DEFAULTS = {
   language: choice(languageSetting),
   theme: choice(themeSetting),
   autostart: toggle(autostartSetting),
+  closeStartWindow: toggle(closeStartWindowSetting),
+  openAtStart: toggle(openAtStartSetting),
   dockMode: choice(dockModeSetting),
   searchWords: toggle(searchWordsSetting),
   searchPageText: toggle(searchPageTextSetting),

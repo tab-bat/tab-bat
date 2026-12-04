@@ -743,6 +743,16 @@
                 <Icon name="one-by-one" />
               </span>
             {/if}
+            {#if node.openAtStart && client.openAtStart}
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.openAtStartTitle}
+                title={t.treeItem.openAtStartTitle}
+              >
+                <Icon name="start" />
+              </span>
+            {/if}
             {#if node.nextOnClose}
               <span
                 class="locked"
@@ -794,6 +804,16 @@
             {/if}
             {#if isSection && (node.collapsed || node.text)}
               <span class="count">{t.common.windows(sectionCount)}</span>
+            {/if}
+            {#if isSection && node.openAtStart && client.openAtStart}
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.openAtStartSectionTitle}
+                title={t.treeItem.openAtStartSectionTitle}
+              >
+                <Icon name="start" />
+              </span>
             {/if}
             {#if isSection}
               {@render favoriteStar()}

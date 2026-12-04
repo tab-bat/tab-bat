@@ -8,6 +8,7 @@ import { openOptions } from '@/lib/options-link';
 import { tabsOf, windowLabel } from '@/lib/tree/labels';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
 import { neverStored } from '@/lib/tree/private-list';
+import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import {
   canBeFavorite,
@@ -112,6 +113,28 @@ export interface MenuOptions {
   privateAllowed: boolean;
   /** Chrome's split view; Firefox has none. */
   canSplit: boolean;
+  /** "Open windows marked 'Open at start'" is on: the mark is offered. */
+  openAtStart?: boolean;
+}
+
+/**
+ * "Open at start" for the entries that can carry it, or "Don't open at start" if all of them
+ * carry it already; nothing while the setting is off or none of them can.
+ */
+function openAtStartItems(client: MenuClient, ids: NodeId[], o: MenuOptions): Item[] {
+  if (!o.openAtStart) return [];
+  const markable = ids.filter((id) => canOpenAtStart(client.nodes, id));
+  if (markable.length === 0) return [];
+  const on = !markable.every((id) => {
+    const node = client.nodes.get(id);
+    return (node?.type === 'window' || node?.type === 'separator') && node.openAtStart;
+  });
+  return [
+    {
+      label: on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart,
+      run: () => client.send({ type: 'set-open-at-start', nodeIds: markable, on }),
+    },
+  ];
 }
 
 /** The keys shown next to the entries. */
@@ -303,6 +326,7 @@ function selectionGroups(
       run: () => client.toggleLocked(outerIds),
     });
   }
+  properties.push(...openAtStartItems(client, outerIds, o));
   if (client.tabsIn(outerIds).length > 0) {
     copy.push(
       { label: text.copy, key: k.copy, run: () => void client.copyTree(outerIds) },
@@ -508,6 +532,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     }
     properties.push(rename(isSection ? text.rename : text.changeText, k.rename), color);
     if (isSection) properties.push(favoriteItem(node.favoriteAt !== undefined));
+    properties.push(...openAtStartItems(client, [nodeId], o));
   } else if (node.type === 'window') {
     if (node.locked) {
       // A locked window opens tab by tab only.
@@ -567,6 +592,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         label: node.locked ? text.unlock : text.lock,
         run: () => client.toggleLocked([nodeId]),
       },
+      ...openAtStartItems(client, [nodeId], o),
     );
     // Tab by tab: rarely used, so behind one entry.
     properties.push({

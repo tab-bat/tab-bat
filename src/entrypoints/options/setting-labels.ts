@@ -63,6 +63,8 @@ const LABELS: Record<ResettableKey, Label> = {
   linkMenu: { name: () => t.linkMenu.optionOn, value: yesIf },
   linkMenuRecent: { name: () => t.linkMenu.recentLabel, value: number },
   autostart: { name: () => t.options.autostart, value: yesIf },
+  closeStartWindow: { name: () => t.options.closeStartWindow, value: yesIf },
+  openAtStart: { name: () => t.options.openAtStart, value: yesIf },
   quickListPopup: { name: () => t.options.quickListPopup, value: yesIf },
   quickSort: { name: () => t.options.quickSortName, value: changedOr('quickSort') },
   dockMode: {
