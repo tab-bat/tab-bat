@@ -64,6 +64,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
     lastFocusedAt: isTime,
     locked: isBoolean,
     nextOnClose: oneOf('order', 'random'),
+    openAtStart: isBoolean,
     createdAt: isTime,
     bounds: isBounds,
     maximizedBounds: isBounds,
@@ -84,7 +85,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
     container: isContainerId,
   },
   note: { text: isText },
-  separator: { text: isText, color: isColor, favoriteAt: isTime },
+  separator: { text: isText, color: isColor, favoriteAt: isTime, openAtStart: isBoolean },
   group: { title: isText, color: isColor, favoriteAt: isTime },
 } satisfies { [K in TreeNode['type']]: Record<BackedUpField<K>, Check> };
 

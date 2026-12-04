@@ -1,0 +1,120 @@
+/**
+ * What Tab-Bat does with the browser's windows when the browser starts: which saved windows
+ * it opens (those marked "Open at start" that the browser did not bring back itself), and
+ * which window is the browser's empty start window that it may close. Pure, so that the
+ * rules can be tested without a browser; `background/browser-start.ts` applies them.
+ */
+import { isNewTabPage } from './new-tab';
+import { neverStored } from './private-list';
+import {
+  isArchivedWindow,
+  MAIN_LIST,
+  ROOT_ID,
+  type NodeId,
+  type TreeNode,
+  type WindowNode,
+} from './types';
+
+type Nodes = ReadonlyMap<NodeId, TreeNode>;
+
+/**
+ * Whether an entry can carry the mark "Open at start": a window or a section heading on
+ * the top level, outside the archive and outside the private windows (which end with their
+ * session), and not a window that opens tab by tab only (it never opens as a whole).
+ */
+export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
+  const node = nodes.get(id);
+  if (!node || node.parentId !== ROOT_ID || neverStored(node.listId)) return false;
+  if (node.type === 'separator') return true;
+  return node.type === 'window' && !isArchivedWindow(node) && !node.locked;
+}
+
+/**
+ * The saved windows to open when the browser starts, in the order of the tree: each window
+ * marked "Open at start", and each window of a section marked so (up to the next section
+ * heading of its list, as sections go). A window that is open counts as brought back by the
+ * browser (the start matched it with the window the browser restored) and is left as it
+ * is, so that nothing opens twice. Not opened: windows in the archive or of the private
+ * windows, windows that open tab by tab only, and windows without a tab to open.
+ */
+export function windowsToOpenAtStart(nodes: Nodes): NodeId[] {
+  const chosen: NodeId[] = [];
+  const top = nodes.get(ROOT_ID)?.children ?? [];
+  let list: string | undefined;
+  let sectionMarked = false;
+  for (const id of top) {
+    const node = nodes.get(id);
+    if (!node) continue;
+    // A section never reaches into the next list.
+    const nodeList = node.listId ?? MAIN_LIST;
+    if (nodeList !== list) sectionMarked = false;
+    list = nodeList;
+    if (node.type === 'separator') {
+      sectionMarked = Boolean(node.openAtStart) && canOpenAtStart(nodes, id);
+      continue;
+    }
+    if (node.type !== 'window') continue;
+    if (!node.openAtStart && !sectionMarked) continue;
+    if (opensAtStart(nodes, node)) chosen.push(id);
+  }
+  return chosen;
+}
+
+function opensAtStart(nodes: Nodes, node: WindowNode): boolean {
+  return (
+    node.chromeWindowId === null &&
+    node.closingSince === undefined &&
+    canOpenAtStart(nodes, node.id) &&
+    hasTab(nodes, node.id)
+  );
+}
+
+/** Whether a window holds a tab anywhere below it (tabs may sit under notes and tabs). */
+function hasTab(nodes: Nodes, id: NodeId): boolean {
+  const stack = [...(nodes.get(id)?.children ?? [])];
+  while (stack.length > 0) {
+    const node = nodes.get(stack.pop()!);
+    if (!node) continue;
+    if (node.type === 'tab') return true;
+    stack.push(...node.children);
+  }
+  return false;
+}
+
+/** A browser window as the start sees it: its kind and the addresses of its tabs. */
+export interface WindowAtStart {
+  id: number;
+  /** `normal`, `popup` and the like, as the browser names it. */
+  type: string | undefined;
+  incognito: boolean;
+  /** The address of each tab (or the one it is loading). */
+  tabs: readonly string[];
+}
+
+/**
+ * The browser's empty start window, if there is exactly one: at a browser start, one
+ * normal window with only the browser's new tab in it, and no other window besides those
+ * that Tab-Bat opened itself at this start (`opened`: the tree window, windows marked "Open
+ * at start"). At least one of those must be open, so that closing the start window never
+ * closes the last window (which would quit the browser on Windows and Linux).
+ *
+ * Never a window the browser brought back from the last session (`restored`: matched with a
+ * window of the tree that was there before the start), a private window, a window with more
+ * than the new tab, or any window while another one is open: then the user has more than
+ * the empty start window in front of them, or Tab-Bat cannot tell which one it is.
+ */
+export function emptyStartWindow(
+  windows: readonly WindowAtStart[],
+  opened: ReadonlySet<number>,
+  restored: ReadonlySet<number>,
+): number | undefined {
+  if (!windows.some((w) => opened.has(w.id))) return undefined;
+  const others = windows.filter((w) => !opened.has(w.id));
+  if (others.length !== 1) return undefined;
+  const [candidate] = others as [WindowAtStart];
+  if (candidate.type !== 'normal' || candidate.incognito || restored.has(candidate.id)) {
+    return undefined;
+  }
+  if (candidate.tabs.length !== 1 || !isNewTabPage(candidate.tabs[0])) return undefined;
+  return candidate.id;
+}

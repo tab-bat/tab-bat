@@ -101,6 +101,13 @@ export interface WindowNode extends BaseNode {
    * opens, in the order of the list or at random. Travels with the window.
    */
   nextOnClose?: 'order' | 'random';
+  /**
+   * "Open at start": Tab-Bat opens the window when the browser starts, unless the browser
+   * brought it back itself. Of this device: kept in its backups, but not sent to other
+   * devices, which start with windows of their own. Such a window is kept when it is
+   * closed, like a named one, so that it is still there to open.
+   */
+  openAtStart?: boolean;
   createdAt: number;
   /** Last known position and size in normal state, used when the window is opened again. */
   bounds?: WindowBounds;
@@ -213,6 +220,11 @@ export interface SeparatorNode extends BaseNode {
   color?: SectionColor;
   /** When the section (a separator on the top level) became a favourite. */
   favoriteAt?: number;
+  /**
+   * "Open at start" on a section: Tab-Bat opens its saved windows when the browser starts.
+   * Of this device, like the mark on a window.
+   */
+  openAtStart?: boolean;
 }
 
 /**
@@ -254,10 +266,16 @@ export type DeviceField = (typeof DEVICE_FIELDS)[number];
 
 /**
  * Whether a window stays in the tree with all its tabs when it is closed: named, a
- * favourite, or set to open tabs one by one only. The archive never deletes such a window.
+ * favourite, set to open tabs one by one only, or marked to open at start. The archive
+ * never deletes such a window.
  */
 export function isKeptWindow(node: WindowNode): boolean {
-  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
+  return (
+    Boolean(node.name) ||
+    node.favoriteAt !== undefined ||
+    Boolean(node.locked) ||
+    Boolean(node.openAtStart)
+  );
 }
 
 /** Whether an entry is a window in the archive. */
