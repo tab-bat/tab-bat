@@ -2,8 +2,8 @@
 // The browser start: windows marked "Open at start" open, the browser's empty start window
 // closes once the tree window is open, and with the last session restored ("continue where
 // you left off") nothing opens twice and no restored window closes. The test browser loads
-// the extension anew at each start (as an install); the start's rules do not tell an install
-// from a browser start, only an update.
+// the extension anew at each start and sends `onInstalled` "install", never `onStartup`; an
+// install counts as a browser start (browser-start.ts), so the same code runs as in a real start.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

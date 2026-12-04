@@ -1,6 +1,7 @@
 // The browser start in the test Firefox: a window marked "Open at start" opens after a
-// restart, once, and the empty start window (Firefox's home page) closes. Firefox installs the temporary add-on anew after each start (firefox.mjs),
-// which the start's rules take like a browser start, as they do in the test Chrome. Skipped
+// restart, once, and the empty start window (Firefox's home page) closes. Firefox installs
+// the temporary add-on anew after each start (firefox.mjs), with `onInstalled` "install",
+// which counts as a browser start, as in the test Chrome. Skipped
 // without a test Firefox on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';

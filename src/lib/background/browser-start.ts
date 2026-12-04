@@ -15,32 +15,32 @@ import {
 } from '../tree/start-windows';
 import type { NodeId, TreeNode } from '../tree/types';
 
-/** The version of Tab-Bat at its last start in this browser profile. */
-const lastStartVersion = storage.defineItem<string | null>('local:lastStartVersion', {
-  fallback: null,
-});
+/** The event of this worker's run that says how Tab-Bat started, if any. */
+let startEvent: 'startup' | 'install' | undefined;
 
 /**
- * Whether Tab-Bat was updated since its last start (`version` differs from the one noted
- * then), and notes `version` for the next start. Read before written, in one call, so the
- * answer does not depend on which of the browser's events comes first. After an update the
- * start finds a new session, but the browser did not start, and the windows open are the
- * user's. Not readable counts as updated, so that no window of the user's is closed;
- * nothing noted (the first start, or a version before this rule) as none: the settings
- * are new then, and off.
+ * Notes a start event, from listeners registered at the top of the background script:
+ * `runtime.onStartup` (the browser started with Tab-Bat installed) or `runtime.onInstalled`
+ * with "install". Re-enabling Tab-Bat sends neither, and neither does an update while the
+ * browser runs ("update"); both also empty the session storage, so a new session alone
+ * does not tell a browser start.
  */
-export async function updatedSinceLastStart(version: string): Promise<boolean> {
-  let before: string | null;
-  try {
-    before = await lastStartVersion.getValue();
-  } catch {
-    // ignore: not readable: taken as an update; nothing noted, the next start asks again.
-    return true;
-  }
-  if (before === version) return false;
-  // ignore: not noted: the next start takes itself for one after an update, once.
-  await lastStartVersion.setValue(version).catch(() => undefined);
-  return before !== null;
+export function noteStartEvent(event: 'startup' | 'install'): void {
+  startEvent ??= event;
+}
+
+/**
+ * Whether this run of Tab-Bat began with a browser start. An install counts: its settings
+ * are new and off, so nothing happens then, except in the test browsers, which load Tab-Bat
+ * anew (as an install) at each start and never send `onStartup`.
+ */
+export function browserStarted(): boolean {
+  return startEvent !== undefined;
+}
+
+/** For tests: forgets the noted event. */
+export function forgetStartEvent(): void {
+  startEvent = undefined;
 }
 
 /** How long after the start's matching Tab-Bat turns to the start's windows. */
@@ -110,8 +110,8 @@ export async function settledWindows(
 export interface BrowserStartDeps {
   /** The two settings and whether the hint was shown, as stored now. */
   settings(): Promise<{ openMarked: boolean; closeEmpty: boolean; hintShown: boolean }>;
-  /** Whether Tab-Bat was updated since its last start (`updatedSinceLastStart`). */
-  updated: boolean;
+  /** Whether this run began with a browser start (`browserStarted`); asked late, after the events. */
+  browserStarted(): boolean;
   /** Runs a step in the queue, on the tree as it is then. */
   inQueue<T>(step: () => Promise<T>): Promise<T>;
   /** The tree as it is at the moment of asking. */
@@ -148,12 +148,16 @@ export interface BrowserStartDeps {
  * window it just opened).
  */
 export async function atBrowserStart(deps: BrowserStartDeps): Promise<void> {
-  // An update is no browser start: the windows open now are the user's.
-  if (deps.updated) return;
   const { openMarked, closeEmpty, hintShown } = await deps.settings();
   if (!openMarked && !closeEmpty) return;
   // What the browser brings back is in the tree by then (the tracker follows its windows).
   const windows = await settledWindows(() => deps.windows(), deps.sleep);
+  // Asked only now, a few seconds in: the start events come first thing in a worker's run.
+  // Re-enabled or updated while the browser runs: the windows open now are the user's.
+  if (!deps.browserStarted()) {
+    deps.log('start-not-browser-start', {});
+    return;
+  }
   const opened = new Set<number>();
   if (openMarked) await openMarkedWindows(deps, windows, opened);
   if (closeEmpty) await closeStartWindow(deps, opened, hintShown);

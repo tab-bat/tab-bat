@@ -108,7 +108,7 @@ import { matchSession } from './session-start';
 import {
   atBrowserStart,
   BROWSER_START_DELAY_MS,
-  updatedSinceLastStart,
+  browserStarted,
   waitUntil,
   windowAtStart,
   type BrowserStartDeps,
@@ -767,13 +767,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
-    // At every start, matched or not, so that the next one compares with this version.
-    const updated = await updatedSinceLastStart(browser.runtime.getManifest().version);
     // The browser's windows at its start, after this task: marked ones open, the empty start
     // window closes, where their settings say so. Not matched: what the browser restored is unknown.
     if (matched && newSession) {
       setTimeout(() => {
-        atBrowserStart(browserStartDeps(updated)).catch((error: unknown) =>
+        atBrowserStart(browserStartDeps()).catch((error: unknown) =>
           log('browser-start-error', { message: errorForLog(error) }),
         );
       }, BROWSER_START_DELAY_MS);
@@ -868,7 +866,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   }
 
   /** What the browser start (`browser-start.ts`) works with. */
-  function browserStartDeps(updated: boolean): BrowserStartDeps {
+  function browserStartDeps(): BrowserStartDeps {
     const treeViewOpen = () => [...views].some(isTreeView);
     return {
       settings: async () => ({
@@ -876,7 +874,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         closeEmpty: await closeStartWindowSetting.getValue(),
         hintShown: await startWindowHintShownSetting.getValue(),
       }),
-      updated,
+      browserStarted,
       inQueue: (step) => commit.inQueueAsync(step),
       nodes: () => state.sync.tree.map,
       adopt: (ids) => {

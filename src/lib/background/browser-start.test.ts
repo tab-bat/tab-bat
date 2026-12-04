@@ -7,7 +7,9 @@ import {
   atBrowserStart,
   settledWindows,
   SETTLE_MAX_MS,
-  updatedSinceLastStart,
+  browserStarted,
+  forgetStartEvent,
+  noteStartEvent,
   waitUntil,
   windowAtStart,
   type BrowserStartDeps,
@@ -40,7 +42,7 @@ function world(
     done,
     browserWindows,
     settings: async () => settings,
-    updated: false,
+    browserStarted: () => true,
     inQueue: async (step) => {
       done.push('queue');
       return step();
@@ -86,13 +88,13 @@ describe('the browser start', () => {
     expect(actions(w.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell']);
   });
 
-  it('does nothing after an update of Tab-Bat', async () => {
+  it('does nothing without a browser start: re-enabled or updated while the browser runs', async () => {
     const w = world();
-    w.updated = true;
+    w.browserStarted = () => false;
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
     await atBrowserStart(w);
-    expect(w.done).toEqual([]);
+    expect(w.done).toEqual(['log start-not-browser-start']);
   });
 
   it('does nothing with both settings off', async () => {
@@ -191,23 +193,15 @@ describe('the browser start', () => {
 describe('the parts the tracker wires', () => {
   beforeEach(() => fakeBrowser.reset());
 
-  it('tells an update by the version of the last start, read before it is noted', async () => {
-    // The first start of all: no update, the settings are new.
-    expect(await updatedSinceLastStart('1.2.0')).toBe(false);
-    expect(await updatedSinceLastStart('1.2.0')).toBe(false);
-    expect(await updatedSinceLastStart('1.2.1')).toBe(true);
-    // Once: the next start of the same version is a browser start again.
-    expect(await updatedSinceLastStart('1.2.1')).toBe(false);
-  });
-
-  it('takes a version it cannot read as an update', async () => {
-    const get = fakeBrowser.storage.local.get;
-    fakeBrowser.storage.local.get = (() => Promise.reject(new Error('broken'))) as never;
-    try {
-      expect(await updatedSinceLastStart('1.2.0')).toBe(true);
-    } finally {
-      fakeBrowser.storage.local.get = get;
-    }
+  it('takes onStartup or an install as a browser start, nothing else', () => {
+    forgetStartEvent();
+    expect(browserStarted()).toBe(false);
+    noteStartEvent('startup');
+    expect(browserStarted()).toBe(true);
+    forgetStartEvent();
+    noteStartEvent('install');
+    expect(browserStarted()).toBe(true);
+    forgetStartEvent();
   });
 
   it('waits until the windows stop changing, or gives up after the time', async () => {
