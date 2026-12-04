@@ -60,10 +60,17 @@ function themeColors(id: string) {
     hover: mix(text, 0.09, bg),
     muted: mix(text, MUTED, bg),
     selected: mix(accent, 0.18, bg),
+    open: mix(accent, 0.04, bg),
+    selectedInOpen: mix(accent, 0.18, mix(accent, 0.04, bg)),
+    ghostLine: mix(text, GHOST_LINE, bg),
     color: (name: string) => get(`--color-${name}`),
     onColor: on,
   };
 }
+
+/** How much of the text colour the frame of a window from the archive has (`--ghost-line`). */
+const GHOST_LINE =
+  Number(/--ghost-line: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
 
 /** How much of the text colour the muted text has (app.css `--text-muted`). */
 const MUTED = Number(/--text-muted: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
@@ -88,6 +95,11 @@ describe('contrast in every theme', () => {
         ['danger on bg', c.danger, c.bg, 4.5],
         ['danger on raised', c.danger, c.raised, 4.5],
         ['danger on hover', c.danger, c.hover, 4.5],
+        // The dashed frame and mark of a window opened from the archive, on its open tint.
+        ['ghost line on bg', c.ghostLine, c.bg, 3],
+        ['ghost line on open', c.ghostLine, c.open, 3],
+        ['ghost line on selected', c.ghostLine, c.selectedInOpen, 3],
+        ['ghost line on hover', c.ghostLine, mix(c.text, 0.09, c.open), 3],
         ['favorite on bg', c.favorite, c.bg, 3],
         ['favorite on selected', c.favorite, c.selected, 3],
         ...COLORS.map(

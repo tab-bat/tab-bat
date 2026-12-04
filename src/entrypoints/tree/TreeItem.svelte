@@ -185,9 +185,9 @@
 
   const editing = $derived(marks.renaming);
 
-  /** A row inside an open window has the window's tint. */
   /** Its window was opened from the archive and goes back there when closed (`ghost.ts`). */
   const ghost = $derived(client.isGhost(flat.row.windowId ?? id));
+  /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
     if (windowId === undefined || windowId === id) return false;
@@ -1149,10 +1149,6 @@
     border-bottom: 1.5px dashed var(--ghost-line);
     border-end-start-radius: 6px;
     border-end-end-radius: 6px;
-  }
-
-  li.flat.ghost {
-    --ghost-line: color-mix(in srgb, var(--text) 45%, var(--bg));
   }
 
   .ghost-mark {

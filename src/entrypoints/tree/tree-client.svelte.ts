@@ -1039,14 +1039,24 @@ export class TreeClient {
   }
 
   /**
-   * Whether a window is open and opened from the archive, unchanged since: closing it sends
-   * it back there (see `ghost.ts`).
+   * The open windows opened from the archive and unchanged since: closing one sends it back
+   * there (see `ghost.ts`). Worked out once per change of the tree, not per row: only windows
+   * with a print are walked through.
    */
+  private readonly ghostWindows: readonly NodeId[] = $derived.by(() => {
+    const nodes = this.nodes;
+    // A list, not a set: there are a few at most.
+    return (nodes.get(ROOT_ID)?.children ?? []).filter((id) => {
+      const node = nodes.get(id);
+      if (node?.type !== 'window' || node.fromArchive === undefined) return false;
+      if (node.chromeWindowId === null || node.closingSince !== undefined) return false;
+      return isGhost((n) => nodes.get(n), id);
+    });
+  });
+
+  /** Whether a window is open and opened from the archive, unchanged since (`ghostWindows`). */
   isGhost(windowId: NodeId): boolean {
-    const node = this.nodes.get(windowId);
-    if (node?.type !== 'window' || node.fromArchive === undefined) return false;
-    if (node.chromeWindowId === null || node.closingSince !== undefined) return false;
-    return isGhost((id) => this.nodes.get(id), windowId);
+    return this.ghostWindows.includes(windowId);
   }
 
   /** "Keep in the list": windows opened from the archive stay as normal windows. */
