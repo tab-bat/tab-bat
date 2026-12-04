@@ -335,6 +335,7 @@
       <li>{@render rich(t.help.lastOpenItem)}</li>
       <li>{@render rich(t.help.splitItem)}</li>
       <li>{@render rich(t.help.soundItem)}</li>
+      <li>{@render rich(t.help.unloadItem)}</li>
       {#if isFirefox}
         <li>{@render rich(t.help.containerItem)}</li>
       {/if}

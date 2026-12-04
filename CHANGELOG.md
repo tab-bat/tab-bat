@@ -4,6 +4,11 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- A moon in a tab's row marks an open tab that is unloaded, also one the browser's memory saver unloaded; screen readers hear "Not loaded". "Unload tab", "Unload tabs" (a window, a tab group, a selection) and "Unload the other tabs" in the context menu unload tabs; the active tab stays loaded, and so do tabs that play sound unless one is unloaded alone.
+- "Open without loading" in the context menu opens a saved window with only its active tab loaded, the others unloaded with their titles and icons kept in the tree (Firefox shows the titles in its tab strip too), or a saved tab of an open window behind the active one. Settings → Clicking and opening → "When a saved window opens" makes it the default; the menu then offers "Open and load all tabs". Pinned tabs, new tab pages and addresses that are not on the web still load.
+
 ## 1.1.0 – 2026-12-04
 
 - The help's part "Safety net" says what is stored in this browser and what goes to a storage location, which permissions Tab-Bat always holds, which it asks for only in the click that needs them (also when taking over settings from a settings file, a setup code or another device) and that switching a feature off gives its permission back; it links to the privacy policy.

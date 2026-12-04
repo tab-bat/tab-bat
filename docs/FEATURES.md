@@ -98,9 +98,9 @@ Active lists each show under their own head ("My list" is the first list); read-
 - Shift+right-click shows the browser's own menu instead (for example to inspect).
 - Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving or copying of all).
 - Main entries by kind:
-  - Window: Open / Bring to front / Open all tabs / Only bring to front, "Open the N tabs open last", Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
-  - Tab: Open / Show, Open in a private window, New tab below, Mute/Unmute tab, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
-  - Several selected: Open, Open in a private window, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Copy into list › (windows), Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
+  - Window: Open / Bring to front / Open all tabs / Only bring to front, Open without loading / Open and load all tabs, "Open the N tabs open last", Unload tabs, Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
+  - Tab: Open / Show, Open in a private window, Open without loading (a saved tab of an open window), New tab below, Mute/Unmute tab, Unload tab, Unload the other tabs, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
+  - Several selected: Open, Open without loading, Open in a private window, Unload tabs, Unload the other tabs, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Copy into list › (windows), Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
 
 ### Drag and drop
 
@@ -147,6 +147,14 @@ Links from a web page, the address bar or another program can be dragged into th
 
 - A pin marks a tab pinned in the browser; a saved pinned tab opens pinned again. "Pin tab" / "Unpin tab" in the context menu switch it, for open and saved tabs.
 - A loudspeaker shows an open tab playing sound (filled, in the accent color), crossed out and faint when muted, so that many muted tabs stay calm and the one that plays stands out. A click on it, or "Mute tab" / "Unmute tab" in the context menu, switches.
+
+### Unloaded tabs
+
+- A moon marks an open tab that is unloaded: it stays in the browser's tab strip but its page is not in memory, and it loads when it comes to the front. The mark follows the browser, also for tabs the browser's own memory saver unloads; screen readers hear "Not loaded". Of this device only, like sound: not synced, not imported.
+- "Unload tab", "Unload tabs" (an open window, an open tab group, a selection) and "Unload the other tabs" (the other tabs of the windows of the tab or selection) in the context menu ask the browser to unload them. The active tab of a window always stays loaded (its "Unload tab" is shown greyed out with the reason); tabs that play sound stay loaded unless one is unloaded alone. Pinned tabs unload too. A notice says how many were unloaded and how many the browser refused. A page loses what was typed into it and not sent.
+- "Open without loading" opens a saved window with only the tab that comes to the front loaded; its other tabs open unloaded where the browser allows it: web addresses (http, https), not pinned (Firefox refuses), not a new tab page. Firefox opens them unloaded at once with the entry's title; Chrome opens each and unloads it at once (its tab strip shows the address until the tab loads). The entries keep their titles and icons. For a partly open window it opens the saved tabs so, for a saved tab of an open window it opens the tab behind the active one, and for a selection each saved entry.
+- Settings → Clicking and opening → "When a saved window opens": "Load all its tabs" (default) or "Load only the active tab", which makes opening a window (click, Enter, quick list, address bar, undo) open it without loading; the context menu then offers "Open and load all tabs". A saved tab opened alone comes to the front and loads either way. "Ask before opening many tabs at once", "Open tabs one by one only" and "Tab by tab" hold as before. A window still opening when the background stops finishes the same way.
+- Tab-Bat never unloads tabs by itself; the browsers have their own memory savers for that.
 
 ### Side by side (Chrome only)
 
