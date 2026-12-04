@@ -17,6 +17,7 @@ import {
   isKeptWindow,
   isOpen,
   MAIN_LIST,
+  OPEN_TAB_STATES,
   PRIVATE_LIST,
   ROOT_ID,
   SECTION_COLORS,
@@ -55,6 +56,8 @@ export interface BrowserTab {
   /** Plays sound, and is muted. */
   audible?: boolean;
   muted?: boolean;
+  /** Unloaded: in the tab strip, but its page is not in memory until it comes to the front. */
+  discarded?: boolean;
   /** Firefox: the container it lives in (see `container.ts`). */
   container?: string;
 }
@@ -229,7 +232,38 @@ const BROWSER_TAB_FIELDS = [
   'splitViewId',
   'audible',
   'muted',
+  'discarded',
 ] as const satisfies readonly (keyof TabNode)[];
+
+/**
+ * Whether a browser tab still shows the entry's page: the same address, or none known because
+ * the tab is unloaded (Chrome at times reports no address for a tab it unloaded right after
+ * opening it). An unknown address is not another page.
+ */
+export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'discarded'>): boolean {
+  return tab.url === nodeUrl || (tab.discarded === true && tab.url === '');
+}
+
+/**
+ * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
+ * nothing new about them when the browser has none (a tab opened without loading never
+ * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
+ * times not even the address), so the entry keeps what it had.
+ */
+export function tabLook(
+  node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
+  tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
+): { url: string; title: string; favIconUrl?: string } {
+  const url = tab.discarded && !tab.url ? node.url : tab.url;
+  if (!tab.discarded || node.url !== url) {
+    return { url, title: tab.title, favIconUrl: tab.favIconUrl };
+  }
+  return {
+    url,
+    title: tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title,
+    favIconUrl: tab.favIconUrl ?? node.favIconUrl,
+  };
+}
 
 /**
  * Keeps the tree in line with the windows and tabs that are open in the browser.
@@ -422,8 +456,7 @@ export class TreeSync {
             ...node,
             chromeTabId: null,
             active: false,
-            audible: undefined,
-            muted: undefined,
+            ...OPEN_TAB_STATES,
           });
         } else if (node?.type === 'window') {
           adjusted.set(id, { ...node, chromeWindowId: null, closingSince: undefined });
@@ -556,7 +589,7 @@ export class TreeSync {
       const browserTab = browserTabs.get(tabId);
       if (waking) {
         if (!browserTab) continue;
-      } else if (!browserTab || browserTab.url !== node.url) this.unlinkTab(nodeId);
+      } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
     }
 
     for (const [windowId, nodeId] of [...this.windowNodes]) {
@@ -762,6 +795,9 @@ export class TreeSync {
         favIconUrl: tab.favIconUrl,
         pinned: tab.pinned,
         active: tab.active,
+        audible: tab.audible,
+        muted: tab.muted,
+        discarded: tab.discarded,
       };
       // The old node lets go of the tab; its nested entries take its place.
       this.unlinkTab(tab.id);
@@ -1209,11 +1245,21 @@ export class TreeSync {
       used.nodes.add(candidate.windowNodeId);
       this.linkWindow(candidate.windowNodeId, browserWindow.id);
       const unusedTabs = [...candidate.tabs];
+      const unknown: BrowserTab[] = [];
       for (const tab of browserWindow.tabs) {
         const index = unusedTabs.findIndex((node) => node.url === tab.url);
-        if (index === -1) continue;
+        if (index === -1) {
+          if (showsEntry('', tab)) unknown.push(tab);
+          continue;
+        }
         this.linkTab(unusedTabs[index]!.id, tab);
         unusedTabs.splice(index, 1);
+      }
+      // Unloaded tabs without an address take the entries left over, in order, rather than
+      // becoming new entries without one; only when there are as many of each, so that no
+      // entry takes a tab that may turn out to show another page.
+      if (unknown.length === unusedTabs.length) {
+        unknown.forEach((tab, i) => this.linkTab(unusedTabs[i]!.id, tab));
       }
     }
   }
@@ -2526,6 +2572,7 @@ export class TreeSync {
         active: tab.active,
         ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
         ...(tab.container ? { container: tab.container } : {}),
+        ...(tab.discarded ? { discarded: true } : {}),
         ...splitOf(tab),
       },
       parentId,
@@ -2537,9 +2584,7 @@ export class TreeSync {
 
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
     this.tree.update<TabNode>(nodeId, {
-      url: tab.url,
-      title: tab.title,
-      favIconUrl: tab.favIconUrl,
+      ...tabLook(this.tree.require(nodeId) as TabNode, tab),
       pinned: tab.pinned,
       active: tab.active,
       ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
@@ -2549,6 +2594,7 @@ export class TreeSync {
       splitViewId: splitOf(tab).splitViewId,
       audible: tab.audible || undefined,
       muted: tab.muted || undefined,
+      discarded: tab.discarded || undefined,
     });
     this.pairWithSplitPartner(nodeId);
   }
@@ -2651,8 +2697,7 @@ export class TreeSync {
         Object.assign(fields, {
           chromeTabId: null,
           active: false,
-          audible: undefined,
-          muted: undefined,
+          ...OPEN_TAB_STATES,
         });
       }
       if (original.type === 'group') fields.chromeGroupId = null;
@@ -2753,12 +2798,11 @@ export class TreeSync {
     const node = this.tree.require(nodeId) as TabNode;
     if (node.chromeTabId !== null) this.tabNodes.delete(node.chromeTabId);
     // The active mark stays: a saved window remembers its front tab. A split view does not.
-    // Neither does sound.
+    // Neither does sound, nor being unloaded.
     this.tree.update<TabNode>(nodeId, {
       chromeTabId: null,
       splitViewId: undefined,
-      audible: undefined,
-      muted: undefined,
+      ...OPEN_TAB_STATES,
     });
   }
 

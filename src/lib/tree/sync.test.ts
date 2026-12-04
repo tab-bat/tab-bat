@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   fieldsUndone,
+  showsEntry,
+  tabLook,
   TreeSync,
   UNLIMITED_ARCHIVE,
   type BrowserTab,
@@ -315,6 +317,66 @@ describe('TreeSync', () => {
     const saved = sync.tree.require(node.id) as TabNode;
     expect(saved.chromeTabId).toBeNull();
     expect(saved.muted).toBeUndefined();
+  });
+
+  it('follows an unloaded tab, keeps its title and icon while it has none, and forgets it when saved', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.tabUpdated(tab(10, 1, { favIconUrl: 'https://example.com/icon.png' }));
+    // Unloaded right after it opened: the browser has no title (the address) and no icon.
+    sync.tabUpdated(tab(10, 1, { title: 'https://example.com/10', discarded: true }));
+    expect(sync.nodeOfTab(10)).toMatchObject({
+      discarded: true,
+      title: 'Tab 10',
+      favIconUrl: 'https://example.com/icon.png',
+    });
+    // Loaded again: what the browser says counts.
+    sync.tabUpdated(tab(10, 1, { title: 'Loaded' }));
+    const node = sync.nodeOfTab(10)!;
+    expect(node.discarded).toBeUndefined();
+    expect(node.title).toBe('Loaded');
+    expect(node.favIconUrl).toBeUndefined();
+
+    sync.tabUpdated(tab(10, 1, { discarded: true }));
+    sync.tree.update<WindowNode>(node.parentId!, { name: 'Kept' });
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    expect((sync.tree.require(node.id) as TabNode).discarded).toBeUndefined();
+  });
+
+  it("tabLook: the browser's title and icon, unless an unloaded tab of the same address has none", () => {
+    const node = { url: 'https://a.example/', title: 'A', favIconUrl: 'https://a.example/i' };
+    const tabOf = (extra: Partial<BrowserTab>) => ({ ...node, title: 'B', ...extra });
+    expect(tabLook(node, tabOf({ favIconUrl: undefined }))).toEqual({ url: node.url, title: 'B' });
+    expect(tabLook(node, tabOf({ discarded: true, favIconUrl: 'x' }))).toEqual({
+      url: node.url,
+      title: 'B',
+      favIconUrl: 'x',
+    });
+    expect(tabLook(node, tabOf({ discarded: true, title: '', favIconUrl: undefined }))).toEqual({
+      url: node.url,
+      title: 'A',
+      favIconUrl: 'https://a.example/i',
+    });
+    expect(tabLook(node, tabOf({ discarded: true, title: node.url }))).toMatchObject({
+      title: 'A',
+    });
+    // Another address: nothing of the old page is kept.
+    expect(
+      tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', discarded: true }),
+    ).toEqual({ url: 'https://b.example/', title: 'https://b.example/' });
+    // Chrome at times reports no address for a tab it unloaded right after opening it.
+    expect(tabLook(node, { url: '', title: '', discarded: true })).toEqual({
+      url: node.url,
+      title: 'A',
+      favIconUrl: 'https://a.example/i',
+    });
+    // A loaded tab without an address (still loading) is taken as it is.
+    expect(tabLook(node, { url: '', title: '' })).toEqual({ url: '', title: '' });
+    // An entry without a title takes the browser's.
+    expect(
+      tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url })),
+    ).toMatchObject({ title: node.url });
   });
 
   it('removes closed tabs and windows', () => {
@@ -770,6 +832,78 @@ describe('TreeSync', () => {
       expect((windowNodeOf(second, 7) as WindowNode).closingSince).toBeUndefined();
     });
 
+    it('an unloaded tab without an address stays the entry it was, after an undo or a restart', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12])]);
+      const asleep = sync.nodeOfTab(11)!;
+      // Chrome unloaded it right after it opened: no address at all.
+      const unloaded = tab(11, 1, { url: '', title: '', discarded: true });
+      sync.tabUpdated(unloaded);
+      // A reconcile as after an undo or an import: no new entry, the old one stays linked.
+      sync.reconcile([{ id: 1, tabs: [tab(10, 1), unloaded, tab(12, 1)] }]);
+      expect(shape(sync)).toEqual([[1, [10, 11, 12]]]);
+      expect(sync.nodeOfTab(11)).toMatchObject({ id: asleep.id, url: asleep.url });
+
+      // After a restart the browser restores it with a new id and still no address: it takes
+      // the entry left over, rather than becoming one without an address.
+      sync.tree.update<WindowNode>(windowNodeOf(sync, 1).id, { name: 'kept' });
+      sync.windowRemoved(1);
+      const second = newSync(sync.tree);
+      second.reconcile(
+        [
+          {
+            id: 5,
+            tabs: [
+              tab(50, 5, { url: 'https://example.com/10' }),
+              tab(51, 5, { url: '', title: '', discarded: true }),
+              tab(52, 5, { url: 'https://example.com/12' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      expect(shape(second)).toEqual([[5, [50, 51, 52]]]);
+      expect(second.nodeOfTab(51)).toMatchObject({ id: asleep.id, url: asleep.url });
+    });
+
+    it('after a restart, tabs without an address take the entries left over only when as many', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12, 13])]);
+      const left = [12, 13].map((id) => sync.nodeOfTab(id)!.id);
+      sync.tree.update<WindowNode>(windowNodeOf(sync, 1).id, { name: 'kept' });
+      sync.windowRemoved(1);
+      const second = newSync(sync.tree);
+      const none = (id: number) => tab(id, 5, { url: '', title: '', discarded: true });
+      second.reconcile(
+        [
+          {
+            id: 5,
+            tabs: [
+              tab(50, 5, { url: 'https://example.com/10' }),
+              tab(51, 5, { url: 'https://example.com/11' }),
+              none(52),
+              none(53),
+              none(54),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      // Three without an address, two entries left: none of them is taken.
+      expect(second.nodeOfTab(50)).toBeDefined();
+      for (const id of left) {
+        expect((second.tree.require(id) as TabNode).chromeTabId).toBeNull();
+      }
+      for (const tabId of [52, 53, 54]) expect(left).not.toContain(second.nodeOfTab(tabId)?.id);
+    });
+
+    it('showsEntry: the same address, or none known of an unloaded tab', () => {
+      expect(showsEntry('https://a/', { url: 'https://a/' })).toBe(true);
+      expect(showsEntry('https://a/', { url: '', discarded: true })).toBe(true);
+      expect(showsEntry('https://a/', { url: '' })).toBe(false);
+      expect(showsEntry('https://a/', { url: 'https://b/', discarded: true })).toBe(false);
+    });
+
     it('matches a restored window that already counted as closed', () => {
       const first = newSync();
       first.reconcile([win(1, [10, 11]), win(2, [20]), win(3, [30, 31])]);
@@ -1056,6 +1190,20 @@ describe('TreeSync', () => {
       sync.tabRemoved(90);
       sync.syncWindow({ id: 9, tabs: [at(91, 9, 10), at(92, 9, 11)] });
       expect(shape(sync)).toEqual([[9, [91, 92, null, null]]]);
+    });
+
+    it('an unloaded tab stays marked when the saved window takes it over', () => {
+      const { sync, savedId } = savedWindow();
+      sync.reconcile(
+        [{ id: 9, tabs: [blank(90, 9), at(91, 9, 10), { ...at(92, 9, 11), discarded: true }] }],
+        { waking: true },
+      );
+      // A tab the browser reports unloaded is a new entry with the mark at once.
+      expect(sync.nodeOfTab(92)).toMatchObject({ discarded: true });
+      sync.resumeOpening(savedId, { windowId: 9, emptyTabId: 90, newWindowIds: [9] });
+      expect(shape(sync)).toEqual([[9, [91, 92, null, null]]]);
+      expect(sync.nodeOfTab(92)).toMatchObject({ discarded: true });
+      expect(sync.nodeOfTab(91)?.discarded).toBeUndefined();
     });
 
     it('finds the window without its id when it is the only one that fits', () => {

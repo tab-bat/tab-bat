@@ -57,6 +57,7 @@ export function toBrowserTab(tab: Browser.tabs.Tab): BrowserTab | undefined {
     splitViewId: (tab as { splitViewId?: number }).splitViewId,
     audible: tab.audible,
     muted: tab.mutedInfo?.muted,
+    discarded: tab.discarded,
     // Firefox only; never the store of a private window or the default one.
     container: containerOf((tab as { cookieStoreId?: string }).cookieStoreId),
   };

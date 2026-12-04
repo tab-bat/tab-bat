@@ -106,11 +106,15 @@ export type FromViewMessage =
   | { type: 'save-close-quit' }
   /**
    * Opens the saved tabs of an open window too, and brings the window to the front.
-   * `confirmed`: the user agreed to open many tabs at once (see `confirm-open`).
+   * `confirmed`: the user agreed to open many tabs at once (see `confirm-open`). `unloaded`:
+   * the tabs open without loading where they can (see `opensUnloaded`).
    */
-  | { type: 'open-all-tabs'; nodeId: NodeId; confirmed?: boolean }
-  /** Opens a saved tab or window again. */
-  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean }
+  | { type: 'open-all-tabs'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
+  /**
+   * Opens a saved tab or window again. `unloaded`: a window's tabs but its active one, or the
+   * tab itself, open without loading where they can; such a tab does not come to the front.
+   */
+  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
   /**
    * Removes a tab or window from the tree, and closes it in the browser if it is open.
    * A tab's nested tabs move up into its place unless `withChildren` is set.
@@ -190,6 +194,11 @@ export type FromViewMessage =
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }
+  /**
+   * Unloads open tabs (see `tabsToUnload`): the entries' tabs, or with `others` the other tabs
+   * of their windows.
+   */
+  | { type: 'unload'; nodeIds: NodeId[]; others?: boolean }
   /** Mutes an open tab, or lets it sound again. */
   | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
   /** Pins a tab or lets it go: in the browser if open, else for when it opens. */

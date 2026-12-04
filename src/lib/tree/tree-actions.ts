@@ -117,8 +117,15 @@ export function openMessages(
   return [{ type: countsAsOpen(node) ? 'activate' : 'restore', nodeId: id }];
 }
 
-/** Opening several nodes: the saved windows, tabs and groups among them open again. */
-export function openManyMessages(nodes: Nodes, ids: NodeId[]): FromViewMessage[] {
+/**
+ * Opening several nodes: the saved windows, tabs and groups among them open again; with
+ * `unloaded`, without loading their tabs where they can.
+ */
+export function openManyMessages(
+  nodes: Nodes,
+  ids: NodeId[],
+  { unloaded }: { unloaded?: boolean } = {},
+): FromViewMessage[] {
   return ids
     .filter((id) => {
       const node = nodes.get(id);
@@ -127,7 +134,11 @@ export function openManyMessages(nodes: Nodes, ids: NodeId[]): FromViewMessage[]
         !countsAsOpen(node)
       );
     })
-    .map((nodeId) => ({ type: 'restore', nodeId }));
+    .map((nodeId) => ({
+      type: 'restore',
+      nodeId,
+      ...(unloaded === undefined ? {} : { unloaded }),
+    }));
 }
 
 /** Closes the open ones among the nodes that may be kept (see `closesKept`); they stay saved. */

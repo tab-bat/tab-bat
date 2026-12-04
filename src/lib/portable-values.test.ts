@@ -20,6 +20,7 @@ import {
   MOTION_CHOICES,
   MOVE_INTO_SAVED_MODES,
   PARTIAL_WINDOW_MODES,
+  OPEN_LOAD_MODES,
   PORTABLE_ITEM_KEYS,
   SEARCH_MODES,
 } from './settings';
@@ -41,6 +42,7 @@ describe('portable settings only with values that fit', () => {
     const choices: Record<string, readonly string[]> = {
       clickMode: CLICK_MODES,
       partialWindow: PARTIAL_WINDOW_MODES,
+      openLoad: OPEN_LOAD_MODES,
       motion: MOTION_CHOICES,
       windowLabel: WINDOW_LABEL_MODES,
       searchMode: SEARCH_MODES,

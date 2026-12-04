@@ -26,6 +26,7 @@ import {
   newTabBelowSetting,
   openWarningSetting,
   partialWindowSetting,
+  openLoadSetting,
   privateCloseSetting,
   privateLeaveNoAskSetting,
   privateMoveNoAskSetting,
@@ -61,6 +62,7 @@ const toggle = (item: { fallback: boolean }) => entry(item, (on) => ({ kind: 'sw
 export const SETTING_DEFAULTS = {
   clickMode: choice(clickModeSetting),
   partialWindow: choice(partialWindowSetting),
+  openLoad: choice(openLoadSetting),
   openWarning: number(openWarningSetting),
   newTabBelow: choice(newTabBelowSetting),
   arrangeTabStrip: toggle(arrangeTabStripSetting),

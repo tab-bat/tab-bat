@@ -156,6 +156,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
   "Add link to (the browser's right-click menu)": { part: 'controls', mentioned: /Add link to/ },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
+  'Unloaded tabs': { part: 'controls', mentioned: /Unloaded tabs/ },
   'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },
   'Containers (Firefox only)': {
     part: 'controls',

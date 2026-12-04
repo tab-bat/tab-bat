@@ -10,6 +10,8 @@ import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
 import { neverStored } from '@/lib/tree/private-list';
 import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
+import { windowOf } from '@/lib/tree/rules';
+import { tabsToUnload } from '@/lib/tree/discard';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -64,6 +66,7 @@ export type MenuClient = Omit<
     | 'send'
     | 'open'
     | 'openMany'
+    | 'openLoad'
     | 'saveAndClose'
     | 'closesOthers'
     | 'closeOthers'
@@ -247,6 +250,36 @@ export function mergeTargetsOf(client: MenuClient, node: TreeNode | undefined): 
     );
 }
 
+/**
+ * Unloading the entries' tabs (`label`), and the other tabs of their windows, where the
+ * background would unload any (see `tabsToUnload`).
+ */
+function unloadItems(client: MenuClient, ids: NodeId[], label: string): Item[] {
+  const items: Item[] = [];
+  if (tabsToUnload(client.nodes, ids).tabs.length > 0) {
+    items.push({ label, run: () => client.send({ type: 'unload', nodeIds: ids }) });
+  }
+  if (tabsToUnload(client.nodes, ids, { others: true }).tabs.length > 0) {
+    items.push({
+      label: t.contextMenu.unloadOthers,
+      run: () => client.send({ type: 'unload', nodeIds: ids, others: true }),
+    });
+  }
+  return items;
+}
+
+/**
+ * Opening saved tabs the other way than the setting for windows says: without loading them
+ * (but the active one), or loading them all.
+ */
+function otherLoadItem(client: MenuClient, open: (unloaded: boolean) => void): Item {
+  const unloaded = client.openLoad !== 'unloaded';
+  return {
+    label: unloaded ? t.contextMenu.openUnloaded : t.contextMenu.openLoaded,
+    run: () => open(unloaded),
+  };
+}
+
 function hasSavedTab(client: MenuClient, nodeId: NodeId): boolean {
   return tabsOf(client.nodes, nodeId).some((tab) => tab.chromeTabId === null);
 }
@@ -274,7 +307,23 @@ function selectionGroups(
   const copy: Item[] = [];
   const close: Item[] = [];
   if (each.some((n) => (n.type === 'window' || n.type === 'tab') && !client.isOpen(n))) {
-    show.push({ label: text.open, key: k.enter, run: () => client.openMany(ids) });
+    show.push(
+      { label: text.open, key: k.enter, run: () => client.openMany(ids) },
+      otherLoadItem(client, (unloaded) => client.openMany(ids, { unloaded })),
+    );
+    // The setting is for windows: saved tabs of open windows open loaded by "Open".
+    const savedTabInOpenWindow = each.some(
+      (n) =>
+        n.type === 'tab' &&
+        !client.isOpen(n) &&
+        windowOf(client.nodes, n.id)?.chromeWindowId != null,
+    );
+    if (client.openLoad === 'unloaded' && savedTabInOpenWindow) {
+      show.push({
+        label: text.openUnloaded,
+        run: () => client.openMany(ids, { unloaded: true }),
+      });
+    }
   }
   const privately = each.filter((n) => n.type === 'window' || n.type === 'tab');
   if (privately.length > 0)
@@ -285,6 +334,7 @@ function selectionGroups(
         o,
       ),
     );
+  show.push(...unloadItems(client, ids, text.unloadTabs));
   arrange.push(moveEntry(o));
   if (tabs.length > 0) {
     arrange.push(
@@ -493,9 +543,17 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         key: k.enter,
         run: () => client.open(nodeId),
       });
+      // Into its open window, behind the active tab.
+      if (windowOf(client.nodes, nodeId)?.chromeWindowId != null) {
+        show.push({
+          label: text.openUnloaded,
+          run: () => send({ type: 'restore', nodeId, unloaded: true }),
+        });
+      }
     } else if (open) {
       show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
     }
+    if (open) show.push(...unloadItems(client, [nodeId], text.unloadTabs));
     properties.push(rename(text.rename), color, favoriteItem(node.favoriteAt !== undefined));
   } else if (node.type === 'separator') {
     if (isSection) {
@@ -550,17 +608,19 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     } else if (open && hasSavedTab(client, nodeId)) {
       show.push(
         { label: text.openAllTabs, run: () => send({ type: 'open-all-tabs', nodeId }) },
+        otherLoadItem(client, (unloaded) => send({ type: 'open-all-tabs', nodeId, unloaded })),
         { label: text.bringToFrontOnly, run: () => send({ type: 'activate', nodeId }) },
       );
+    } else if (open) {
+      show.push({
+        label: text.bringToFront,
+        key: k.enter,
+        run: () => send({ type: 'activate', nodeId }),
+      });
     } else {
       show.push(
-        open
-          ? {
-              label: text.bringToFront,
-              key: k.enter,
-              run: () => send({ type: 'activate', nodeId }),
-            }
-          : { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
+        { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
+        otherLoadItem(client, (unloaded) => send({ type: 'restore', nodeId, unloaded })),
       );
     }
     const lastOpen = client.lastOpenTabs(nodeId).length;
@@ -572,6 +632,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       });
     }
     show.push(privateItem(client, [nodeId], o));
+    if (open) show.push(...unloadItems(client, [nodeId], text.unloadTabs));
     if (open) {
       show.push({
         label: text.newTabInWindow,
@@ -618,6 +679,13 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         : { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
       privateItem(client, [nodeId], o),
     );
+    // Into its open window, behind the active tab.
+    if (!open && windowOf(client.nodes, nodeId)?.chromeWindowId != null) {
+      show.push({
+        label: text.openUnloaded,
+        run: () => send({ type: 'restore', nodeId, unloaded: true }),
+      });
+    }
     if (open) {
       show.push({
         label: text.newTabBelow,
@@ -641,6 +709,16 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => send({ type: 'set-muted', nodeId, muted: !node.muted }),
       });
     }
+    // The active tab is shown, but not usable: the user sees it, so it stays loaded.
+    if (open && node.active && !node.discarded) {
+      show.push({
+        label: text.unloadTab,
+        disabled: true,
+        hint: text.unloadActiveHint,
+        run: () => undefined,
+      });
+    }
+    if (open) show.push(...unloadItems(client, [nodeId], text.unloadTab));
     // Pinned: an open tab in the browser, a saved one when it opens again.
     arrange.push({
       label: node.pinned ? text.unpin : text.pin,

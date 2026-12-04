@@ -64,6 +64,7 @@ export default defineMessages({
     openAtStartSectionOffTitle:
       'Marked “Open at start”: its windows open at browser start once that is on in the settings',
     pinnedTitle: 'Pinned in the browser',
+    unloadedTitle: 'Unloaded: the page loads when you go to the tab',
     containerTitle: 'In a Firefox container',
     soundTitle: 'Plays sound; click to mute',
     mutedTitle: 'Muted; click to unmute',
@@ -135,6 +136,7 @@ export default defineMessages({
     openAtStartSectionOffTitle:
       'Markiert mit „Beim Start öffnen“: seine Fenster öffnen sich beim Start des Browsers, sobald das in den Einstellungen an ist',
     pinnedTitle: 'Im Browser angeheftet',
+    unloadedTitle: 'Entladen: die Seite lädt, wenn du zum Tab gehst',
     containerTitle: 'In einer Tab-Umgebung von Firefox',
     soundTitle: 'Spielt Ton ab; Klick schaltet stumm',
     mutedTitle: 'Stummgeschaltet; Klick schaltet wieder laut',

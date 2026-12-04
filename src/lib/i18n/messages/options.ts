@@ -112,6 +112,12 @@ export default defineMessages({
     openAllHint: 'The window in the browser then matches Tab-Bat again.',
     focusOnly: 'Only bring it to the front',
     focusOnlyHint: '“Open all tabs” is then in the context menu.',
+    openLoadLegend: 'When a saved window opens',
+    openLoadAll: 'Load all its tabs',
+    openLoadAllHint: '“Open without loading” is then in the context menu.',
+    openUnloaded: 'Load only the active tab',
+    openUnloadedHint:
+      'The other tabs show their titles but load when you go to them: big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
     moveIntoSavedOpenMovedHint: 'They stay open; the other tabs of the window stay closed.',
@@ -900,6 +906,12 @@ export default defineMessages({
     openAllHint: 'Das Fenster im Browser entspricht danach wieder Tab-Bat.',
     focusOnly: 'Nur nach vorn holen',
     focusOnlyHint: '„Alle Tabs öffnen“ gibt es dann im Kontextmenü.',
+    openLoadLegend: 'Wenn sich ein gespeichertes Fenster öffnet',
+    openLoadAll: 'Alle Tabs laden',
+    openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
+    openUnloaded: 'Nur den aktiven Tab laden',
+    openUnloadedHint:
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:

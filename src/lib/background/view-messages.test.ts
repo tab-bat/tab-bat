@@ -345,6 +345,74 @@ describe('closing private windows from a view', () => {
   });
 });
 
+describe('opening one saved window loading all its tabs', () => {
+  it('asks before many tabs as Enter does, and the request keeps how it opens', async () => {
+    const t = await testBackground();
+    t.state.openWarning = 2;
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11, 12]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const windowNode = t.state.sync.nodeOfTab(10)!.parentId!;
+    t.state.sync.rename(windowNode, 'Kept');
+    t.state.sync.saveWindow(windowNode);
+    t.state.sync.windowRemoved(1);
+    t.state.sync.finishPendingClosings();
+    for (const request of [
+      { type: 'restore', nodeId: windowNode },
+      { type: 'restore', nodeId: windowNode, unloaded: false },
+    ] as const) {
+      await t.fromView(request);
+      expect(t.views).toContainEqual({ type: 'confirm-open', count: 3, request });
+    }
+  });
+});
+
+describe('unloading tabs', () => {
+  it('unloads the tabs the tree names now, not the active one, and says how many', async () => {
+    const t = await testBackground();
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11, 12, 13]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const discard = vi
+      .spyOn(browser.tabs, 'discard')
+      .mockImplementation(((id: number) =>
+        id === 13 ? Promise.reject(new Error('refused')) : Promise.resolve({ id })) as never);
+    const windowNode = t.state.sync.nodeOfTab(10)!.parentId!;
+
+    await t.fromView({ type: 'unload', nodeIds: [windowNode] });
+    // 10 is the active tab; 13 the browser refuses.
+    expect(discard.mock.calls).toEqual([[11], [12], [13]]);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.tabsUnloaded(2, 1, 0),
+    });
+
+    discard.mockClear();
+    await t.fromView({ type: 'unload', nodeIds: [t.state.sync.nodeOfTab(11)!.id], others: true });
+    expect(discard.mock.calls).toEqual([[12], [13]]);
+    // Gone meanwhile: nothing.
+    discard.mockClear();
+    await t.fromView({ type: 'unload', nodeIds: ['gone'] });
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('the notice: how many, what the browser refused, and that sound stays', () => {
+    expect(texts.background.tabsUnloaded(1, 0, 0)).toBe('1 tab unloaded.');
+    expect(texts.background.tabsUnloaded(3, 2, 1)).toBe(
+      '3 tabs unloaded. The browser did not unload 2 tabs. Tabs that play sound stay loaded.',
+    );
+    expect(texts.background.tabsUnloaded(0, 1, 0)).toBe(
+      '0 tabs unloaded. The browser did not unload 1 tab.',
+    );
+  });
+});
+
 describe('the diagnostic file', () => {
   it('has none of the nodes of an open private window', async () => {
     const t = await testBackground();

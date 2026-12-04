@@ -255,6 +255,158 @@ describe('menuFor', () => {
     );
   });
 
+  describe('unloading', () => {
+    /** Window w: a (active), b, c (unloaded); a saved window s. */
+    function unloadTree() {
+      const tree = new TestTree();
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 1, active: true });
+      tree.tab('b', 'w', { chromeTabId: 2 });
+      tree.tab('c', 'w', { chromeTabId: 3, discarded: true });
+      tree.window('s');
+      tree.tab('t', 's');
+      return tree.nodes;
+    }
+    const item = (client: MenuClient, nodeId: NodeId, label: string) =>
+      menuFor(client, { nodeId }, options())
+        .flat()
+        .find((i) => i.label === label);
+    /** What the items send, through a client that records it. */
+    function recording(nodes: Map<NodeId, TreeNode>, selected: NodeId[] = []) {
+      const sent: unknown[] = [];
+      const client = stubClient(nodes, selected);
+      const recorder = new Proxy(client, {
+        get: (target, key: string) =>
+          key === 'send' ? (m: unknown) => sent.push(m) : target[key as never],
+      });
+      return { client: recorder, sent };
+    }
+
+    it('a loaded tab unloads, and so do the others of its window', () => {
+      const { client, sent } = recording(unloadTree());
+      item(client, 'b', text.unloadTab)!.run();
+      expect(item(client, 'b', text.unloadOthers)).toBeUndefined();
+      expect(sent).toEqual([{ type: 'unload', nodeIds: ['b'] }]);
+    });
+
+    it('the active tab: shown, not usable, with the reason; its others unload', () => {
+      const { client, sent } = recording(unloadTree());
+      expect(item(client, 'a', text.unloadTab)).toMatchObject({
+        disabled: true,
+        hint: text.unloadActiveHint,
+      });
+      item(client, 'a', text.unloadOthers)!.run();
+      expect(sent).toEqual([{ type: 'unload', nodeIds: ['a'], others: true }]);
+    });
+
+    it('an unloaded or saved tab and a saved window: none of it', () => {
+      const nodes = unloadTree();
+      for (const id of ['c', 't', 's']) {
+        const items = labels(stubClient(nodes), id);
+        expect(items).not.toContain(text.unloadTab);
+        expect(items).not.toContain(text.unloadTabs);
+      }
+    });
+
+    it('an open window and a selection unload their tabs', () => {
+      const { client, sent } = recording(unloadTree(), ['a', 'b']);
+      expect(labels(stubClient(unloadTree()), 'w')).toContain(text.unloadTabs);
+      item(client, 'b', text.unloadTabs)!.run();
+      expect(sent).toEqual([{ type: 'unload', nodeIds: ['a', 'b'] }]);
+      // Nothing else is loaded in the window: no "the others".
+      expect(item(client, 'b', text.unloadOthers)).toBeUndefined();
+    });
+  });
+
+  describe('opening without loading', () => {
+    function openTree() {
+      const tree = new TestTree();
+      tree.window('s');
+      tree.tab('st', 's');
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 1, active: true });
+      tree.tab('b', 'w');
+      tree.group('g', 'w');
+      tree.tab('gt', 'g');
+      tree.group('sg', 's');
+      tree.tab('sgt', 'sg');
+      return tree.nodes;
+    }
+    /** The menu's entry with this label, through a client with that setting. */
+    function entry(id: NodeId, label: string, openLoad: 'load' | 'unloaded', selected?: NodeId[]) {
+      const sent: unknown[] = [];
+      const many: unknown[] = [];
+      const client = stubClient(openTree(), selected);
+      const recorder = new Proxy(client, {
+        get: (target, key: string) =>
+          key === 'send'
+            ? (m: unknown) => sent.push(m)
+            : key === 'openMany'
+              ? (...args: unknown[]) => many.push(args)
+              : key === 'openLoad'
+                ? openLoad
+                : target[key as never],
+      });
+      const item = menuFor(recorder, { nodeId: id }, options())
+        .flat()
+        .find((i) => i.label === label);
+      item?.run();
+      return { item, sent, many };
+    }
+
+    it('a saved window: the other way than the setting', () => {
+      expect(entry('s', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'restore', nodeId: 's', unloaded: true },
+      ]);
+      expect(entry('s', text.openLoaded, 'load').item).toBeUndefined();
+      expect(entry('s', text.openLoaded, 'unloaded').sent).toEqual([
+        { type: 'restore', nodeId: 's', unloaded: false },
+      ]);
+      // "Open" leaves it to the setting.
+      expect(entry('s', text.open, 'unloaded').sent).toEqual([{ type: 'restore', nodeId: 's' }]);
+    });
+
+    it('a partly open window: its saved tabs the other way', () => {
+      expect(entry('w', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'open-all-tabs', nodeId: 'w', unloaded: true },
+      ]);
+    });
+
+    it('a saved tab of an open window, not one of a saved window', () => {
+      expect(entry('b', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'restore', nodeId: 'b', unloaded: true },
+      ]);
+      expect(entry('st', text.openUnloaded, 'load').item).toBeUndefined();
+    });
+
+    it('a saved group of an open window, not one of a saved window', () => {
+      expect(entry('g', text.openUnloaded, 'load').sent).toEqual([
+        { type: 'restore', nodeId: 'g', unloaded: true },
+      ]);
+      expect(entry('sg', text.openUnloaded, 'load').item).toBeUndefined();
+    });
+
+    it('a selection with saved entries: the other way than the setting', () => {
+      expect(entry('s', text.openUnloaded, 'load', ['s', 'b']).many).toEqual([
+        [['s', 'b'], { unloaded: true }],
+      ]);
+      expect(entry('s', text.openLoaded, 'unloaded', ['s', 'b']).many).toEqual([
+        [['s', 'b'], { unloaded: false }],
+      ]);
+      // Saved windows only: "Open" already opens them unloaded.
+      expect(entry('s', text.openUnloaded, 'unloaded', ['s', 'st']).item).toBeUndefined();
+    });
+
+    it('saved tabs of open windows in a selection can open unloaded whatever the setting', () => {
+      expect(entry('b', text.openUnloaded, 'unloaded', ['s', 'b']).many).toEqual([
+        [['s', 'b'], { unloaded: true }],
+      ]);
+      expect(entry('b', text.openUnloaded, 'load', ['b', 'gt']).many).toEqual([
+        [['b', 'gt'], { unloaded: true }],
+      ]);
+    });
+  });
+
   it('a section offers opening and closing all its windows', () => {
     const tree = new TestTree();
     tree.separator('s');

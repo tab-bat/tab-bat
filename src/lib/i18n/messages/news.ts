@@ -39,6 +39,16 @@ export default defineMessages({
           text: 'A window you open from the archive shows “From archive” and goes back there with all its tabs when you close it. A name, a note, another tab or “Keep in the list” keeps it in the list.',
           help: 'states',
         },
+        {
+          title: 'Unload tabs',
+          text: 'A moon marks an unloaded tab. “Unload tab”, “Unload tabs” and “Unload the other tabs” in the context menu free memory; the tabs load again when you go to them.',
+          help: 'controls',
+        },
+        {
+          title: 'Open without loading',
+          text: 'A saved window can open with only its active tab loaded, the others with their titles but unloaded: from the context menu, or always with a setting.',
+          help: 'controls',
+        },
       ),
       '1.1': news(
         {
@@ -150,6 +160,16 @@ export default defineMessages({
           title: 'Kurz ins Archiv schauen',
           text: 'Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und geht beim Schließen mit allen Tabs dorthin zurück. Ein Name, eine Notiz, ein weiterer Tab oder „In der Liste behalten“ behält es in der Liste.',
           help: 'states',
+        },
+        {
+          title: 'Tabs entladen',
+          text: 'Ein Mond zeigt einen entladenen Tab. „Tab entladen“, „Tabs entladen“ und „Andere Tabs entladen“ im Kontextmenü geben Arbeitsspeicher frei; die Tabs laden wieder, wenn du zu ihnen gehst.',
+          help: 'controls',
+        },
+        {
+          title: 'Öffnen ohne zu laden',
+          text: 'Ein gespeichertes Fenster kann sich öffnen, ohne mehr als den aktiven Tab zu laden; die anderen zeigen ihren Titel, laden aber erst später: über das Kontextmenü oder immer, per Einstellung.',
+          help: 'controls',
         },
       ),
       '1.1': news(

@@ -45,6 +45,10 @@ const LABELS: Record<ResettableKey, Label> = {
     name: () => t.options.partialLegend,
     value: (mode) => (mode === 'focus' ? t.options.focusOnly : t.options.openAll),
   },
+  openLoad: {
+    name: () => t.options.openLoadLegend,
+    value: (mode) => (mode === 'unloaded' ? t.options.openUnloaded : t.options.openLoadAll),
+  },
   openWarningTabs: { name: () => t.options.openWarningLabel, value: number },
   newTabBelow: {
     name: () => t.options.newTabLegend,

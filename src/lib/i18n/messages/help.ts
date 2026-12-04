@@ -123,6 +123,10 @@ export default defineMessages({
       b('Pinned and sound'),
       ': a pin marks a tab pinned in the browser (it opens pinned again); “Pin tab” and “Unpin tab” in the context menu switch it. A loudspeaker shows an open tab that plays sound, crossed out when it is muted; a click on it, or “Mute tab” in the context menu, switches.',
     ] as HelpPart[],
+    unloadItem: [
+      b('Unloaded tabs'),
+      ': a moon marks an open tab that is unloaded. It stays in the browser’s tab strip with its title but takes almost no memory, and its page loads when you go to it. “Unload tab”, “Unload tabs” (of a window, a tab group or a selection) and “Unload the other tabs” in the context menu unload them; the active tab stays loaded, and so do tabs that play sound unless you unload such a tab alone. Pinned tabs unload too. What was typed into a page and not sent may be lost. “Open without loading” opens a saved window with only its active tab loaded (pinned tabs, new tab pages and addresses that are not on the web load as well), or a saved tab or tab group of an open window behind the active one; Settings → Clicking and opening → “When a saved window opens” makes that the default, and the menu then offers “Open and load all tabs”. In Chrome such a tab shows its address in the browser’s tab strip until it loads; in Tab-Bat it keeps its title and icon.',
+    ] as HelpPart[],
     /** Shown in Firefox only. */
     containerItem: [
       b('Containers'),
@@ -456,6 +460,10 @@ export default defineMessages({
     soundItem: [
       b('Angeheftet und Ton'),
       ': Eine Nadel zeigt einen Tab, der im Browser angeheftet ist (er öffnet sich auch wieder angeheftet); „Tab anheften“ und „Tab lösen“ im Kontextmenü schalten um. Ein Lautsprecher zeigt einen offenen Tab, der Ton abspielt, durchgestrichen, wenn er stummgeschaltet ist; ein Klick darauf oder „Tab stummschalten“ im Kontextmenü schaltet um.',
+    ],
+    unloadItem: [
+      b('Entladene Tabs'),
+      ': Ein Mond zeigt einen offenen Tab, der entladen ist. Er bleibt mit seinem Titel in der Tableiste des Browsers, braucht aber kaum Arbeitsspeicher, und seine Seite lädt, wenn du zu ihm gehst. „Tab entladen“, „Tabs entladen“ (eines Fensters, einer Tabgruppe oder einer Auswahl) und „Andere Tabs entladen“ im Kontextmenü entladen sie; der aktive Tab bleibt geladen, ebenso Tabs, die Ton abspielen, außer du entlädst so einen Tab allein. Angeheftete Tabs werden auch entladen. Was in eine Seite getippt und nicht abgeschickt wurde, kann verloren gehen. „Öffnen ohne zu laden“ öffnet ein gespeichertes Fenster, in dem nur der aktive Tab lädt (angeheftete Tabs, neue Tabs und Adressen, die nicht im Web liegen, laden auch), oder einen gespeicherten Tab oder eine gespeicherte Tabgruppe eines offenen Fensters hinter dem aktiven; Einstellungen → Klicken und Öffnen → „Wenn sich ein gespeichertes Fenster öffnet“ macht das zum Standard, und das Menü bietet dann „Öffnen und alle Tabs laden“. In Chrome zeigt so ein Tab in der Tableiste des Browsers seine Adresse, bis er lädt; in Tab-Bat behält er Titel und Symbol.',
     ],
     containerItem: [
       b('Tab-Umgebungen'),

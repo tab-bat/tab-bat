@@ -16,6 +16,7 @@ import { canContain } from '../tree/rules';
 import { Tree, type NewNode } from '../tree/tree';
 import {
   isOpen,
+  OPEN_TAB_STATES,
   ROOT_ID,
   type GroupNode,
   type NodeId,
@@ -249,7 +250,9 @@ export function applyShared(
   const saveClosed = (id: NodeId) => {
     for (const node of [tree.get(id)!, ...tree.descendantsOf(id)]) {
       if (!isOpen(node)) continue;
-      if (node.type === 'tab') tree.update<TabNode>(node.id, { chromeTabId: null });
+      if (node.type === 'tab') {
+        tree.update<TabNode>(node.id, { chromeTabId: null, ...OPEN_TAB_STATES });
+      }
       if (node.type === 'group') tree.update<GroupNode>(node.id, { chromeGroupId: null });
     }
   };

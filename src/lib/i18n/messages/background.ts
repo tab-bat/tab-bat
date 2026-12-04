@@ -64,6 +64,16 @@ export default defineMessages({
     mergeWindows: 'Merge windows',
     move: 'Move',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
+    tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
+      [
+        unloaded === 1 ? '1 tab unloaded.' : `${unloaded} tabs unloaded.`,
+        failed > 0
+          ? `The browser did not unload ${failed === 1 ? '1 tab' : `${failed} tabs`}.`
+          : '',
+        audible > 0 ? 'Tabs that play sound stay loaded.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     windowsRecognized: (names: string) => `Window ${names} recognized`,
     everythingDeleted: 'Everything deleted',
 
@@ -275,6 +285,16 @@ export default defineMessages({
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
+    tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
+      [
+        unloaded === 1 ? '1 Tab entladen.' : `${unloaded} Tabs entladen.`,
+        failed > 0
+          ? `${failed === 1 ? '1 Tab hat' : `${failed} Tabs hat`} der Browser nicht entladen.`
+          : '',
+        audible > 0 ? 'Tabs, die Ton abspielen, bleiben geladen.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
     everythingDeleted: 'Alles gelöscht',
 

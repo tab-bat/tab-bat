@@ -12,6 +12,7 @@ import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../mess
 import { t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { holdsJust } from '../tree/cleanup';
+import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
 import { listAt, listOf } from '../tree/lists';
 import { movesIntoList, neverStored } from '../tree/private-list';
@@ -160,8 +161,8 @@ export function createViewMessages(
       reopen: await saveAndCloseAll(),
     }),
     'save-close-quit': async () => saveCloseQuit(),
-    restore: async (message) => restore(message.nodeId),
-    'open-all-tabs': async (message) => openAllTabs(message.nodeId),
+    restore: async (message) => restore(message.nodeId, { unloaded: message.unloaded }),
+    'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
@@ -372,6 +373,31 @@ export function createViewMessages(
       }
       // ignore: the split view is gone already.
       await browser.tabs.unsplit(node.splitViewId).catch(() => undefined);
+      return;
+    },
+    unload: async (message) => {
+      // Decided on the tree as it is now; the tree follows the browser's events.
+      const choice = tabsToUnload(state.sync.tree.map, message.nodeIds, {
+        others: message.others,
+      });
+      let unloaded = 0;
+      for (const tab of choice.tabs) {
+        if (tab.chromeTabId === null) continue;
+        try {
+          await browser.tabs.discard(tab.chromeTabId);
+          unloaded++;
+        } catch {
+          // ignore: closed meanwhile, or refused by the browser: the tab stays as it is, and
+          // the notice below counts it.
+        }
+      }
+      // Counts only: nothing of the tabs.
+      log('unload', { unloaded, of: choice.tabs.length, active: choice.active });
+      if (choice.tabs.length > 0 || choice.audible > 0) {
+        notify(t.background.tabsUnloaded(unloaded, choice.tabs.length - unloaded, choice.audible), {
+          transient: true,
+        });
+      }
       return;
     },
     'set-muted': async (message) => {
