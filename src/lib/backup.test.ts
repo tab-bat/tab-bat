@@ -274,6 +274,7 @@ describe('every field comes through export and import', () => {
         lastFocusedAt: 7,
         locked: true,
         nextOnClose: 'random',
+        openAtStart: true,
         bounds,
         maximizedBounds: bounds,
         state: 'maximized',
@@ -315,7 +316,14 @@ describe('every field comes through export and import', () => {
     );
     tree.insert({ id: 'n', type: 'note', text: 'Note', collapsed: true }, 'w');
     tree.insert(
-      { id: 's', type: 'separator', text: 'Section', color: 'red', favoriteAt: 11 },
+      {
+        id: 's',
+        type: 'separator',
+        text: 'Section',
+        color: 'red',
+        favoriteAt: 11,
+        openAtStart: true,
+      },
       ROOT_ID,
     );
     tree.insert(

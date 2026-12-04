@@ -495,6 +495,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
     lastFocusedAt: ['time'],
     locked: ['flag'],
     nextOnClose: [],
+    openAtStart: ['flag'],
     createdAt: ['time'],
     bounds: ['record'],
     maximizedBounds: ['record'],
@@ -515,7 +516,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
     container: [],
   },
   note: { text: ['text'] },
-  separator: { text: ['text'], color: [], favoriteAt: ['time'] },
+  separator: { text: ['text'], color: [], favoriteAt: ['time'], openAtStart: ['flag'] },
   group: { title: ['text'], color: [], favoriteAt: ['time'] },
 };
 
@@ -536,6 +537,8 @@ const SETTING_KINDS: Record<string, readonly FieldKind[]> = {
   motion: [],
   windowLabel: [],
   autostart: ['flag'],
+  closeStartWindow: ['flag'],
+  openAtStart: ['flag'],
   searchMode: [],
   searchWords: ['flag'],
   searchPageText: ['flag'],
