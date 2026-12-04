@@ -65,6 +65,37 @@ describe('TreeClient', () => {
     vi.restoreAllMocks();
   });
 
+  it("pastes OneTab's list as saved windows with titles; plain addresses as before", () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.focusId = 'a';
+    background.sent.length = 0;
+    const oneTab = ['https://x.example/ | X', '', 'https://y.example/ | Y | Z'].join('\r\n');
+    expect(client.paste(oneTab)).toBe(true);
+    expect(background.sent).toEqual([
+      {
+        type: 'paste',
+        rowId: 'a',
+        items: [
+          {
+            kind: 'window',
+            children: [{ kind: 'tab', url: 'https://x.example/', text: 'X', children: [] }],
+          },
+          {
+            kind: 'window',
+            children: [{ kind: 'tab', url: 'https://y.example/', text: 'Y | Z', children: [] }],
+          },
+        ],
+      },
+    ]);
+    background.sent.length = 0;
+    expect(client.paste(['https://x.example/', 'https://y.example/'].join('\n'))).toBe(true);
+    expect(background.sent[0]).toMatchObject({
+      type: 'paste',
+      items: [{ kind: 'tab' }, { kind: 'tab' }],
+    });
+  });
+
   it('takes the tree from the snapshot and patches', () => {
     const { client, background, tree } = connectedView();
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
