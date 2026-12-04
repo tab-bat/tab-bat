@@ -1,4 +1,4 @@
-/* global browser -- code run in the extension pages */
+/* global chrome -- code run in the extension pages */
 // Unloaded tabs in Firefox, which opens a tab unloaded at once (`discarded: true`, with a
 // title) where Chrome opens it and unloads it: a saved window opened without loading has only
 // its first tab loaded, the others unloaded with the titles of their entries, in Firefox's tab
@@ -58,7 +58,7 @@ test(
       if (windowId === null || windowId === undefined) return [];
       return s.run(
         async (id, start) =>
-          (await browser.tabs.query({ windowId: id })).map(
+          (await chrome.tabs.query({ windowId: id })).map(
             (tab) => `${tab.url.replace(start, '')}${tab.discarded ? '~' : ''} ${tab.title}`,
           ),
         windowId,
