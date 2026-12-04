@@ -93,14 +93,82 @@ describe('the workflows', () => {
   });
 
   it('run every CI job but the publish check after the scope, also when it failed', () => {
-    expect(jobs(ci)).toEqual(['scope', 'publish', 'checks', 'server-image', 'browser']);
+    expect(jobs(ci)).toEqual(['scope', 'publish', 'checks', 'server-image', 'browser', 'website']);
     for (const job of ['checks', 'server-image', 'browser']) {
       const lines = block(ci, `  ${job}`);
       expect(lines, job).toContain('    needs: scope');
       const condition = lines.find((line) => line.startsWith('    if: '));
       expect(condition, job).toContain('!cancelled()');
       expect(condition, job).toContain("needs.scope.outputs.scope != 'checked'");
+      // A change of the website alone checks nothing of the extension or the server.
+      expect(condition, job).toContain("needs.scope.outputs.scope != 'website'");
     }
     expect(block(ci, '  publish').join('\n')).not.toContain('needs:');
+  });
+
+  it('check the website when the scope says so, or when the scope job failed', () => {
+    const lines = block(ci, '  website');
+    expect(lines).toContain('    needs: scope');
+    // An empty output (the scope job failed) runs the website's checks too.
+    expect(lines).toContain(
+      "    if: ${{ !cancelled() && needs.scope.outputs.website != 'false' }}",
+    );
+    expect(block(ci, '  scope')).toContain('      website: ${{ steps.scope.outputs.website }}');
+    // A pull request from a fork has no secrets: the website's checks need none.
+    expect(lines.join('\n')).not.toContain('secrets.');
+  });
+});
+
+describe('the website’s deploy', () => {
+  const website = read('website.yml');
+  const deploy = block(website, '  deploy');
+  const text = deploy.join('\n');
+
+  it('deploys QA from release branches and by hand, production from main only', () => {
+    expect(block(website, 'on')).toContain("    branches: [main, 'release/**']");
+    expect(block(website, 'on')).toContain('  workflow_dispatch:');
+    const environment =
+      "(github.ref == 'refs/heads/main' && inputs.target != 'qa') && 'production' || 'qa'";
+    expect(deploy).toContain(`    environment: ${'${{'} ${environment} }}`);
+    // Started by hand for production from another branch: it stops instead of deploying QA.
+    expect(text).toContain('Production is deployed from main only');
+  });
+
+  it('passes the legal notice only as build secrets, never as an argument or into a cache', () => {
+    const args = text.slice(text.indexOf('build-args: |'), text.indexOf('labels: |'));
+    expect(args).toContain('REQUIRE_IMPRINT=');
+    expect(args).toContain('IMPRINT_HASH=');
+    expect(args).not.toMatch(/IMPRINT_(NAME|STREET|CITY|EMAIL)/);
+    expect(text).toContain('secret-envs: |');
+    expect(text).not.toContain('cache-from');
+    expect(text).not.toContain('cache-to');
+    expect(text).not.toContain('vars.IMPRINT');
+    // Production fails without the legal notice.
+    expect(args).toContain(
+      "REQUIRE_IMPRINT=${{ env.TARGET == 'production' && 'true' || 'false' }}",
+    );
+  });
+
+  it('reads the texts from the newest release tag for production, the branch for QA', () => {
+    expect(text).toContain("TEXTS_FROM: ${{ env.TARGET == 'production' && 'release' || 'HEAD' }}");
+    expect(deploy).toContain('          fetch-depth: 0');
+  });
+
+  it('may write packages and nothing else', () => {
+    expect(block(website, 'permissions')).toEqual(['  contents: read']);
+    expect(block(website, '    permissions')).toEqual([
+      '      contents: read',
+      '      packages: write',
+    ]);
+  });
+});
+
+describe('the website’s build', () => {
+  it('takes the legal notice from build secrets, never from arguments', () => {
+    const dockerfile = readFileSync('website/Dockerfile', 'utf8');
+    for (const name of ['IMPRINT_NAME', 'IMPRINT_STREET', 'IMPRINT_CITY', 'IMPRINT_EMAIL']) {
+      expect(dockerfile, name).toContain(`--mount=type=secret,id=${name},env=${name}`);
+      expect(dockerfile, name).not.toContain(`ARG ${name}`);
+    }
   });
 });

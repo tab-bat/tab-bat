@@ -20,6 +20,7 @@ const FORBIDDEN_PATHS: { pattern: RegExp; why: string }[] = [
   { pattern: /^\.(chrome|firefox)-profile/, why: 'test browser profile' },
   { pattern: /^\.browsers\//, why: 'test browsers' },
   { pattern: /^\.output\//, why: 'build output' },
+  { pattern: /^website\/(dist|\.astro)\//, why: 'build output of the website' },
   { pattern: /tab-bat-diagnose-[^/]*\.json$/, why: 'diagnostic log' },
   { pattern: /(^|\/)[^/]*tabs?-?outliner[^/]*\.(json|tree)$/i, why: 'Tabs Outliner export' },
   // A file named like a piece of a command line (an empty `console.log(...)` once got in).
@@ -94,6 +95,7 @@ const NEVER_IN_SOURCES = [
   /(^|\/)\.env/,
   /\.sqlite/,
   /^server\//,
+  /^website\//,
   /^tickets\//,
   /^local\//,
   /^CLAUDE\.md$/,

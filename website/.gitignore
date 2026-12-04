@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.astro/
+
+# The extension's texts, written by "npm run texts" from the commit a build is for
+# (scripts/texts.mjs). Never committed: a copy would go stale.
+/src/content/privacy/
+
+# Local values, among them the legal notice (never in the repository)
+.env
+.env.*
+!.env.example
+
+# Design mock-ups, kept locally only
+mockups/
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

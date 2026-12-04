@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="100%" height="100%">
+  <!-- Tab-Bat icon: a bat with raised wings on a blue rounded square. Drawn for Tab-Bat. -->
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f6bf2" />
+      <stop offset="1" stop-color="#2f43b8" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#background)" />
+  <path
+    fill="#fff"
+    transform="translate(64 66) rotate(-10) scale(0.94) translate(-64 -60)"
+    d="M64 50 L67.5 50 L71 38 L74.5 53 Q76 56 77.5 58 Q93 37 118 24 Q113 40 112 56 Q104 51 99 64 Q91 60 87 73 Q79 71 73 81 Q68 86 64 94 Q60 86 55 81 Q49 71 41 73 Q37 60 29 64 Q24 51 16 56 Q15 40 10 24 Q35 37 50.5 58 Q52 56 53.5 53 L57 38 L60.5 50 Z"
+  />
+</svg>

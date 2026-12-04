@@ -18,6 +18,8 @@ export default ts.config(
       '.chrome-profile-real/',
       '.firefox-profile/',
       'local/',
+      // The website (Astro) has its own checks: format and astro check (website/README.md).
+      'website/',
       'node_modules/',
     ],
   },

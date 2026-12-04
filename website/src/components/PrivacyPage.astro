@@ -1,0 +1,39 @@
+---
+// The extension's privacy policy. The text is not written here: it is docs/PRIVACY.md and
+// docs/PRIVACY.de.md of this repository, written into src/content/privacy/ by "npm run texts"
+// from the commit the build is for (README.md, "Texts from the extension").
+import Base from '../layouts/Base.astro';
+import type { Language } from '../i18n/routes';
+import { Content as En } from '../content/privacy/en.md';
+import { Content as De } from '../content/privacy/de.md';
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+const text = {
+  en: {
+    title: 'Privacy',
+    description:
+      'What Tab-Bat stores, where, and what leaves the browser. The privacy policy of the extension.',
+    scope:
+      'This is the privacy policy of the extension Tab-Bat. The privacy statement of this website is a page of its own.',
+  },
+  de: {
+    title: 'Datenschutz',
+    description:
+      'Was Tab-Bat speichert, wo, und was den Browser verlässt. Die Datenschutzerklärung der Erweiterung.',
+    scope:
+      'Das ist die Datenschutzerklärung der Erweiterung Tab-Bat. Die Datenschutzerklärung dieser Website ist eine eigene Seite.',
+  },
+}[lang];
+---
+
+<Base lang={lang} route="privacy" title={text.title} description={text.description}>
+  <article class="prose">
+    <h1>{text.title}</h1>
+    <p class="muted">{text.scope}</p>
+    {lang === 'de' ? <De /> : <En />}
+  </article>
+</Base>

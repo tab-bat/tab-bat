@@ -154,6 +154,7 @@ Under Wayland the window manager decides where new windows appear, and ignores t
 | `npm run lint`                          | ESLint                                                     |
 | `npm run format`                        | Format the code with Prettier (`format:check` only checks) |
 | `npm run icons`                         | Render the icons from `assets/icon.svg`                    |
+| `npm run screenshots:website`           | The website's screenshots into `website/src/assets/`       |
 
 ## Technology
 
@@ -171,6 +172,7 @@ Under Wayland the window manager decides where new windows appear, and ignores t
 - `src/lib/i18n/`: the interface texts in every language the app offers; `public/_locales/` holds the name and description for the manifest
 - `assets/icon.svg`: the icon; `npm run icons` renders `public/icon/*.png` from it
 - `server/`: the optional Tab-Bat server for sync (see [server/README.md](server/README.md))
+- `website/`: the website, https://tab-bat.com (see [website/README.md](website/README.md)); it shows the privacy policy and other texts of the extension from this repository
 - `tests/browser/`: tests in the real browser
 - `scripts/`: checks and helpers behind the `npm run` commands; `eslint-rules/`: the project's own lint rules
 - `docs/`: features, decisions, pitfalls, releasing

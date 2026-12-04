@@ -52,12 +52,36 @@ updates:
   # is out, so it is not missed; it is merged only once it is LTS (since Node 27 every major
   # becomes LTS in October, half a year after its release), together with the CI's node-version.
   # Ignoring odd versions no longer works for that: 27 and later are all LTS in the end.
-  # Raise the major in all places at once: FROM in server/Dockerfile, node-version in
-  # .github/workflows/ci.yml, and "volta" and "engines" in package.json and server/package.json, and
+  # Raise the major in all places at once: FROM in server/Dockerfile and website/Dockerfile,
+  # node-version in the workflows, and "volta" and "engines" in package.json, server/package.json
+  # and website/package.json, and
   # "Node N or newer" in README.md, server/README.md and docs/RELEASING.md
   # (src/lib/node-version.test.ts checks that they agree).
   - package-ecosystem: docker
     directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+
+  # The website (website/, decision 0022): Astro and its tooling, minor and patch grouped.
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # @astrojs/check does not accept TypeScript 7 yet. Lift this once it does.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  # The website's base images (website/Dockerfile): Node for the build, nginx to serve it. The
+  # Node major follows the same rule as the server's above.
+  - package-ecosystem: docker
+    directory: /website
     schedule:
       interval: weekly
       day: monday

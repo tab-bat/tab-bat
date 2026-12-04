@@ -1,11 +1,13 @@
 // The website output of the screenshots (scripts/screenshots.mjs): Tab-Bat's own views as
-// they are, without caption, background or browser frame, at device pixel ratio 2, as PNG
-// and WebP, into local/website/<language>/<theme>/ (names and sizes: docs/website-primer.md).
+// they are, without caption, background or browser frame, at device pixel ratio 2, as PNG,
+// straight into the website's sources: website/src/assets/screenshots/<language>/<theme>/
+// (names and sizes: website/README.md, "Screenshots"). The website makes its AVIF and WebP
+// files from them; the new pictures are committed with the change that needed them.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { takePictures } from './sample.mjs';
 
-const outRoot = resolve('local/website');
+const outRoot = resolve('website/src/assets/screenshots');
 const THEMES = ['light', 'dark'];
 
 /**
@@ -33,7 +35,7 @@ export async function websitePictures(chrome, lang) {
         view,
         theme,
         file: join(dir, theme, `${view}.png`),
-        webp: true,
+        webp: false,
       })),
     ),
   );

@@ -1,0 +1,29 @@
+---
+// One page for both languages: nginx cannot know which language a missing address meant.
+import '../styles/global.css';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Page not found · Tab-Bat</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>Page not found</h1>
+      <p>
+        This page does not exist. <a href="/en/">Go to the home page</a>
+      </p>
+      <div lang="de">
+        <h2>Seite nicht gefunden</h2>
+        <p>
+          Diese Seite gibt es nicht. <a href="/de/">Zur Startseite</a>
+        </p>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,64 @@
+---
+// A screenshot of the extension in the reader's language and color scheme. The pictures are
+// taken at device pixel ratio 2 (src/assets/screenshots, see scripts/sync-from-extension.mjs)
+// and shown at half their width.
+import type { ImageMetadata } from 'astro';
+import { getImage } from 'astro:assets';
+import type { Language } from '../i18n/routes';
+
+interface Props {
+  lang: Language;
+  /** File name without extension: tree, saved, search, quick-list, lists, … */
+  name: string;
+  alt: string;
+  /** Load at once (the first picture of a page) instead of when scrolled near. */
+  eager?: boolean;
+}
+
+const { lang, name, alt, eager = false } = Astro.props;
+const files = import.meta.glob<{ default: ImageMetadata }>('../assets/screenshots/*/*/*.png');
+const load = async (theme: 'light' | 'dark') => {
+  const key = `../assets/screenshots/${lang}/${theme}/${name}.png`;
+  const file = files[key];
+  if (!file)
+    throw new Error(
+      `Screenshot missing: ${key} (npm run screenshots:website in the repository root)`,
+    );
+  return (await file()).default;
+};
+const light = await load('light');
+const dark = await load('dark');
+const width = Math.round(light.width / 2);
+const height = Math.round(light.height / 2);
+// 1×, 1.5× (common on phones) and 2×.
+const widths = [width, Math.round(width * 1.5), light.width];
+const sizes = `(min-width: ${width + 40}px) ${width}px, calc(100vw - 2.5rem)`;
+const variant = (src: ImageMetadata, format: 'avif' | 'webp' | 'png') =>
+  getImage({ src, widths, format, sizes });
+const [lightAvif, lightWebp, lightPng, darkAvif, darkWebp] = await Promise.all([
+  variant(light, 'avif'),
+  variant(light, 'webp'),
+  variant(light, 'png'),
+  variant(dark, 'avif'),
+  variant(dark, 'webp'),
+]);
+const darkQuery = '(prefers-color-scheme: dark)';
+---
+
+<picture>
+  <source media={darkQuery} type="image/avif" srcset={darkAvif.srcSet.attribute} sizes={sizes} />
+  <source media={darkQuery} type="image/webp" srcset={darkWebp.srcSet.attribute} sizes={sizes} />
+  <source type="image/avif" srcset={lightAvif.srcSet.attribute} sizes={sizes} />
+  <source type="image/webp" srcset={lightWebp.srcSet.attribute} sizes={sizes} />
+  <img
+    src={lightPng.src}
+    srcset={lightPng.srcSet.attribute}
+    sizes={sizes}
+    alt={alt}
+    width={width}
+    height={height}
+    loading={eager ? 'eager' : 'lazy'}
+    decoding="async"
+    fetchpriority={eager ? 'high' : undefined}
+  />
+</picture>

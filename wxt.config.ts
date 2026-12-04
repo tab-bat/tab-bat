@@ -158,6 +158,8 @@ export default defineConfig({
       '.firefox-profile/**',
       '.claude/**',
       'server/**',
+      // The website (tab-bat.com) is built on its own and is no part of the extension.
+      'website/**',
       'tickets/**',
       // Reports of npm run coverage; ignored by git.
       'coverage/**',

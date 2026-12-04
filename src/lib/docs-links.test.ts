@@ -15,6 +15,8 @@ const FILES = [
   'CHANGELOG.md',
   'CLAUDE.md',
   'server/README.md',
+  'website/README.md',
+  'website/CLAUDE.md',
   'src/lib/i18n/GLOSSARY.md',
   ...['docs', 'docs/decisions', 'docs/store'].flatMap((dir) =>
     readdirSync(dir)
