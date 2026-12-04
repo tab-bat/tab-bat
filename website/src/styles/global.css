@@ -760,26 +760,26 @@ a.btn--ghost:hover {
   }
 }
 
-/* Features page on wide screens: the contents in a column of their own on the left that
-   stays in view while the sections scroll (proposal of #208; without the class
-   "features--side" on the page, the contents stay above the sections). */
-@media (min-width: 88rem) {
-  .container:has(> .features--side) {
-    max-width: 88rem;
-  }
-
+/* Features page on wide screens: the contents in a column of their own, in the margin left of
+   the page, that stays in view while the sections scroll (proposal of #208). The heading and
+   the sections stay where every page has them, in line with the logo; the column needs the
+   margin's room, so below that width (or without the class "features--side") the contents
+   stay above the sections. */
+@media (min-width: 102rem) {
   .features--side {
     display: grid;
-    grid-template-columns: 14rem minmax(0, 1fr);
-    column-gap: 4rem;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    column-gap: 3rem;
+    margin-left: -16rem;
   }
 
   .features--side .page-head {
-    grid-column: 1 / -1;
+    grid-column: 2;
   }
 
   .features--side .toc {
     grid-column: 1;
+    grid-row: 2;
     align-self: start;
     position: sticky;
     top: 1.5rem;
@@ -794,5 +794,6 @@ a.btn--ghost:hover {
 
   .features--side .features__body {
     grid-column: 2;
+    grid-row: 2;
   }
 }
