@@ -144,9 +144,8 @@ From which commit, set by `TEXTS_FROM`:
 - a ref, such as `HEAD`: that commit (QA: the branch's own texts, the next version's).
 
 A page that shows another text of the extension (FEATURES.md, the help, the changelog) adds it to `WEBSITE_TEXTS` there (the news are `WEBSITE_NEWS`), to `.gitignore` here and to the `paths` of `.github/workflows/website.yml` (a test compares those with the list). The glossary check reads the glossary and its exceptions from the working tree: a newer glossary only makes words stricter.
-The statistics (`docs/stats/history.json`, one snapshot per release, written at each release by `scripts/stats.mjs`; [decision 0018](../docs/decisions/0018-tests-tooling.md)) are checked by the same script and written to `src/content/stats/history.json` (ignored by git), always from the working tree, never from a tag: the history holds only released versions, and the tags made before it have none.
 
-A page that shows another text of the extension (FEATURES.md, the help, the changelog) adds it to `WEBSITE_TEXTS` there, to `.gitignore` here and to the `paths` of `.github/workflows/website.yml` (a test compares those with the list). The glossary check reads the glossary and its exceptions from the working tree: a newer glossary only makes words stricter.
+The statistics (`docs/stats/history.json`, one snapshot per release, written at each release by `scripts/stats.mjs`; [decision 0018](../docs/decisions/0018-tests-tooling.md)) are checked by the same script and written to `src/content/stats/history.json` (ignored by git), always from the working tree, never from a tag: the history holds only released versions, and the tags made before it have none.
 
 ## Stack
 
