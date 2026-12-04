@@ -8,6 +8,7 @@
  * describes the version users can get, not what `main` already holds; a QA build takes its own
  * commit (the next version's texts); a local build takes the working tree as it is.
  */
+import { NOTHING_TO_SHOW } from './news-nothing.ts';
 
 /** A text of the extension that the website shows. */
 export interface WebsiteText {
@@ -73,15 +74,28 @@ export interface WebsiteNews {
   languages: Record<WebsiteLanguage, WebsiteNewsText>;
 }
 
-/** Said in news.ts for a milestone with nothing users notice (`NOTHING_TO_SHOW` in news.ts). */
-const NOTHING_TO_SHOW = 'nothing to show';
+/**
+ * What news.ts may import, as files written beside it when `npm run texts` runs it under Node
+ * (paths relative to the folder that stands for `src/lib/`): `defineMessages` giving back the
+ * messages of every language, and `NOTHING_TO_SHOW` from `../../news`. Imports of types only
+ * are stripped; any other import fails there, loudly. Extensionless files are ES modules in a
+ * folder with `"type": "module"`, as news.ts imports them without an extension.
+ */
+export const NEWS_STAND_INS: Readonly<Record<string, string>> = {
+  'package.json': '{ "type": "module" }\n',
+  'i18n/define': 'export const defineMessages = (messages) => messages;\n',
+  news: `export const NOTHING_TO_SHOW = ${JSON.stringify(NOTHING_TO_SHOW)};\n`,
+};
+
+/** Where news.ts goes in that folder. */
+export const NEWS_MODULE = 'i18n/messages/news.ts';
 
 const MILESTONE = /^(\d{1,6})\.(\d{1,6})$/;
 
 /**
  * The news as the website shows them, from the messages of news.ts (its default export, each
  * language's texts): every milestone with news, newest first, with all its entries (those of
- * one browser keep their mark); a milestone with nothing to show is left out. Anything not in
+ * one browser keep their mark); a milestone with nothing to show, or an empty list, is left out. Anything not in
  * the shape news.ts has fails, so that a changed file stops the build instead of showing less.
  */
 export function websiteNews(messages: unknown, from: string): WebsiteNews {
@@ -101,6 +115,8 @@ export function websiteNews(messages: unknown, from: string): WebsiteNews {
       if (!MILESTONE.test(milestone)) throw new Error(`news: "${milestone}" is not a milestone`);
       if (news === NOTHING_TO_SHOW) continue;
       if (!Array.isArray(news)) throw new Error(`news: ${language} ${milestone} is not a list`);
+      // An empty list shows nothing, as in the extension (`allNews`).
+      if (news.length === 0) continue;
       const heading: unknown = version(milestone);
       if (typeof heading !== 'string') throw new Error(`news: ${language}.version gives no text`);
       milestones.push({

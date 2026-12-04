@@ -6,6 +6,7 @@
  * is only that version, until the line was shown.
  */
 import type { HelpPart } from './help-links';
+import { NOTHING_TO_SHOW } from './news-nothing';
 import { editValue, type StoredValue } from './settings';
 
 /** One piece of news: a few words for the line, a sentence for the list, a part of the help. */
@@ -18,7 +19,7 @@ export interface NewsEntry {
 }
 
 /** Said for a milestone with nothing users notice: a decision, not a forgotten entry. */
-export const NOTHING_TO_SHOW = 'nothing to show';
+export { NOTHING_TO_SHOW };
 
 /** A milestone's news: what users notice, or explicitly nothing. */
 export type MilestoneNews = readonly NewsEntry[] | typeof NOTHING_TO_SHOW;

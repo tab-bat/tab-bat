@@ -11,10 +11,9 @@
 // never gets committed and goes stale. Docker builds do not run it: the image has no git,
 // so the deploy workflow runs it before `docker build`.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
   textsRef,
   WEBSITE_NEWS,
@@ -22,6 +21,7 @@ import {
   websiteMarkdown,
   websiteNews,
 } from '../../src/lib/website-texts.ts';
+import { newsMessages } from './news-messages.mjs';
 
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(site, '..');
@@ -61,32 +61,6 @@ function write(target, content) {
   } catch {
     console.error(`texts: website/${target} is not ignored by git (website/.gitignore).`);
     process.exit(1);
-  }
-}
-
-/**
- * The messages of news.ts (its default export), run as it is at the commit. Node strips its
- * types; it imports only types and `defineMessages`, which is replaced by one that returns the
- * messages of every language as they are. It runs in a folder of its own, so that it never
- * reaches the rest of the extension; an import it gains later fails here, loudly.
- */
-async function newsMessages(source) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'tab-bat-news-'));
-  try {
-    const messages = path.join(dir, 'i18n', 'messages');
-    mkdirSync(messages, { recursive: true });
-    writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }\n');
-    // news.ts imports '../define' without an extension, as the bundler allows: an
-    // extensionless file in a "type": "module" folder is an ES module for Node.
-    writeFileSync(
-      path.join(dir, 'i18n', 'define'),
-      'export const defineMessages = (messages) => messages;\n',
-    );
-    writeFileSync(path.join(messages, 'news.ts'), source);
-    const module = await import(pathToFileURL(path.join(messages, 'news.ts')).href);
-    return module.default;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 }
 

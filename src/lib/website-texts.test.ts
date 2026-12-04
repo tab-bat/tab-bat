@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { textsIn } from './i18n/define';
@@ -162,12 +163,40 @@ describe('the news on the website', () => {
     expect(news.languages.de.milestones[0]?.heading).toBe('Version 1.10');
   });
 
-  it('leaves out a milestone with nothing to show', () => {
+  it('leaves out a milestone with nothing to show, or with an empty list', () => {
     const news = websiteNews(
-      both({ '1.0': NOTHING_TO_SHOW, '1.1': [{ title: 'One', text: 'A one.' }] }),
+      both({ '1.0': NOTHING_TO_SHOW, '1.1': [{ title: 'One', text: 'A one.' }], '1.2': [] }),
       'x',
     );
     expect(news.languages.en.milestones.map((m) => m.milestone)).toEqual(['1.1']);
+  });
+
+  it('runs news.ts under Node with its stand-ins, NOTHING_TO_SHOW included', () => {
+    // The way texts.mjs runs it: a copy of news.ts that marks a milestone with the constant.
+    const source = readFileSync(WEBSITE_NEWS.source, 'utf8')
+      .replace(
+        /^import type \{ MilestoneNews, NewsEntry \} from '\.\.\/\.\.\/news';$/m,
+        "import { NOTHING_TO_SHOW, type MilestoneNews, type NewsEntry } from '../../news';",
+      )
+      .replaceAll('    milestones: {\n', "    milestones: {\n      '1.0': NOTHING_TO_SHOW,\n");
+    expect(source).toContain("'1.0': NOTHING_TO_SHOW");
+    expect(source).toContain('import { NOTHING_TO_SHOW');
+    // In a Node of its own, as `npm run texts` runs: not through Vitest's module loader.
+    const script = new URL('../../website/scripts/news-messages.mjs', import.meta.url);
+    const rules = new URL('./website-texts.ts', import.meta.url);
+    const run = `import { readFileSync } from 'node:fs';
+      import { newsMessages } from ${JSON.stringify(script.href)};
+      import { websiteNews } from ${JSON.stringify(rules.href)};
+      const messages = await newsMessages(readFileSync(0, 'utf8'));
+      process.stdout.write(JSON.stringify({
+        marked: messages.en.milestones['1.0'],
+        shown: websiteNews(messages, 'x').languages.en.milestones.map((m) => m.milestone),
+      }));`;
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', run], {
+      input: source,
+      encoding: 'utf8',
+    });
+    expect(JSON.parse(output)).toEqual({ marked: NOTHING_TO_SHOW, shown: ['1.1'] });
   });
 
   it('keeps the entries of one browser, marked, and only the fields it shows', () => {
