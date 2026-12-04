@@ -382,7 +382,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Umstieg von Tabs Outliner',
       paragraphs: [
         'Tab-Bat ist von Tabs Outliner inspiriert, das Fenster und Tabs seit vielen Jahren als Baum zeigt. Es ist ein eigenständiges Programm ohne Code daraus und hat nichts mit dessen Entwickler zu tun.',
-        'Tab-Bat importiert die Exportdateien von Tabs Outliner (Menü ⋯ → „Importieren (Tab-Bat oder Tabs Outliner) …“): Gruppen werden zu Abschnitten, Notizen, Trennlinien und die Verschachtelung kommen mit. Ein Import fügt gespeicherte Fenster hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen.',
+        'Tab-Bat importiert die Exportdateien von Tabs Outliner (Menü ⋯ → „Importieren (Tab-Bat oder Tabs Outliner) …“): Gruppen werden zu Abschnitten, Notizen, Trenner und die Verschachtelung kommen mit. Ein Import fügt gespeicherte Fenster hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen.',
       ],
       more: 'Der Umstieg von Tabs Outliner',
     },

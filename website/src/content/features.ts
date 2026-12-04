@@ -61,7 +61,7 @@ export const features: Record<Language, FeaturesText> = {
     description:
       'What Tab-Bat can do: the tree, closing and keeping windows, search, lists, private windows, sync, backups and clean-up.',
     heading: 'What Tab-Bat can do',
-    lead: 'An overview, in the order of the extension’s own description. The help inside Tab-Bat (the ? button) explains every part in detail.',
+    lead: 'An overview of every part. The help inside Tab-Bat (the ? button) explains every part in detail.',
     keysNote: 'Keys are given for Windows and Linux; on a Mac, Ctrl is ⌘ and Alt is ⌥.',
     tocLabel: 'On this page',
     sections: [
@@ -235,7 +235,7 @@ export const features: Record<Language, FeaturesText> = {
           'A Tab-Bat server tells your other devices about a change at once; the other storage locations sync every two minutes',
           'By default your lists are encrypted on your device (AES-GCM), with a key only your devices have; a passphrase instead is only as strong as the passphrase',
           'Write the key down: without it, nobody can read your lists again. A device with a generated key shows it again with “Show key”',
-          'A new device gets the key by joining: both devices show the same comparison code, and you confirm on both',
+          'A new device gets the key when you enter it there, or by joining: both devices show the same comparison code, and you confirm on both',
           '“Create a new key for all devices …”, for example after removing a device that should no longer read along',
           'Each storage location shows when it last synced; a problem says whether Tab-Bat tries again or what you can do',
           'Your settings can sync too, section by section; passwords and keys never go along',
@@ -398,7 +398,7 @@ export const features: Record<Language, FeaturesText> = {
     description:
       'Was Tab-Bat kann: der Baum, Fenster schließen und behalten, Suche, Listen, private Fenster, Abgleich, Backups und Aufräumen.',
     heading: 'Was Tab-Bat kann',
-    lead: 'Ein Überblick, in der Reihenfolge der Beschreibung der Erweiterung selbst. Die Hilfe in Tab-Bat (der Knopf ?) erklärt jeden Teil genauer.',
+    lead: 'Ein Überblick über jeden Teil. Die Hilfe in Tab-Bat (der Knopf ?) erklärt jeden Teil genauer.',
     keysNote: 'Tasten für Windows und Linux; auf dem Mac ist Strg ⌘ und Alt ⌥.',
     tocLabel: 'Auf dieser Seite',
     sections: [
@@ -573,7 +573,7 @@ export const features: Record<Language, FeaturesText> = {
           'Ein Tab-Bat-Server meldet eine Änderung sofort an deine anderen Geräte; die anderen Speicherorte gleichen alle zwei Minuten ab',
           'Standardmäßig werden deine Listen auf deinem Gerät verschlüsselt (AES-GCM), mit einem Schlüssel, den nur deine Geräte haben; eine Passphrase stattdessen ist nur so stark wie die Passphrase',
           'Schreib den Schlüssel auf: Ohne ihn kann niemand deine Listen wieder lesen. Ein Gerät mit einem erzeugten Schlüssel zeigt ihn mit „Schlüssel zeigen“ wieder',
-          'Ein neues Gerät bekommt den Schlüssel, indem es beitritt: Beide Geräte zeigen denselben Vergleichscode, und du bestätigst auf beiden',
+          'Ein neues Gerät bekommt den Schlüssel, wenn du ihn dort eingibst, oder indem es beitritt: Beide Geräte zeigen denselben Vergleichscode, und du bestätigst auf beiden',
           '„Neuen Schlüssel für alle Geräte erzeugen …“, zum Beispiel, nachdem du ein Gerät entfernt hast, das nicht mehr mitlesen soll',
           'Jeder Speicherort zeigt, wann er zuletzt abgeglichen hat; ein Problem sagt, ob Tab-Bat es noch einmal versucht oder was du tun kannst',
           'Auch deine Einstellungen können abgeglichen werden, Abschnitt für Abschnitt; Passwörter und Schlüssel gehen nie mit',
