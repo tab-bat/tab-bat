@@ -331,12 +331,14 @@ describe('TreeSync', () => {
   it("tabLook: the browser's title and icon, unless an unloaded tab of the same address has none", () => {
     const node = { url: 'https://a.example/', title: 'A', favIconUrl: 'https://a.example/i' };
     const tabOf = (extra: Partial<BrowserTab>) => ({ ...node, title: 'B', ...extra });
-    expect(tabLook(node, tabOf({ favIconUrl: undefined }))).toEqual({ title: 'B' });
+    expect(tabLook(node, tabOf({ favIconUrl: undefined }))).toEqual({ url: node.url, title: 'B' });
     expect(tabLook(node, tabOf({ discarded: true, favIconUrl: 'x' }))).toEqual({
+      url: node.url,
       title: 'B',
       favIconUrl: 'x',
     });
     expect(tabLook(node, tabOf({ discarded: true, title: '', favIconUrl: undefined }))).toEqual({
+      url: node.url,
       title: 'A',
       favIconUrl: 'https://a.example/i',
     });
@@ -346,7 +348,15 @@ describe('TreeSync', () => {
     // Another address: nothing of the old page is kept.
     expect(
       tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', discarded: true }),
-    ).toEqual({ title: 'https://b.example/' });
+    ).toEqual({ url: 'https://b.example/', title: 'https://b.example/' });
+    // Chrome at times reports no address for a tab it unloaded right after opening it.
+    expect(tabLook(node, { url: '', title: '', discarded: true })).toEqual({
+      url: node.url,
+      title: 'A',
+      favIconUrl: 'https://a.example/i',
+    });
+    // A loaded tab without an address (still loading) is taken as it is.
+    expect(tabLook(node, { url: '', title: '' })).toEqual({ url: '', title: '' });
     // An entry without a title takes the browser's.
     expect(
       tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url })),

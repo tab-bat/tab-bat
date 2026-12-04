@@ -1,0 +1,173 @@
+/* global chrome -- code run in the extension pages */
+// Unloaded tabs in Chrome: the tree marks a tab the browser unloaded and forgets the mark when
+// it loads again; "Unload tabs" unloads a window's tabs but its active one; a saved window
+// opened without loading (asked, or by the setting) has only its active tab loaded, and the
+// unloaded ones keep the titles of their entries in the tree.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  descendants,
+  extensionCopy,
+  launch,
+  pageServer,
+  removeTempDirs,
+  settled,
+  tempDir,
+  waitFor,
+} from './lib.mjs';
+
+let pages;
+let s;
+
+before(async () => {
+  pages = await pageServer();
+  s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
+});
+after(async () => {
+  await s?.close();
+  await pages?.close();
+  removeTempDirs();
+});
+
+/**
+ * The browser's tabs of a window: `~` for unloaded, `*` active. Only marks: Chrome may report
+ * no address for a tab it unloaded right after opening it.
+ */
+async function strip(windowId) {
+  return s.run(
+    async (id) =>
+      (await chrome.tabs.query({ windowId: id }).catch(() => [])).map(
+        (tab) => `${tab.discarded ? '~' : ''}${tab.active ? '*' : ''}`,
+      ),
+    windowId,
+  );
+}
+
+/** The window's tabs in the tree (as the background has them): `~` for unloaded, and titles. */
+async function tree(windowNodeId) {
+  const nodes = await s.viewNodes();
+  return descendants(nodes, windowNodeId)
+    .filter((n) => n.type === 'tab')
+    .map((n) => ({
+      name: `${n.url.replace(`${pages.base}/`, '')}${n.discarded ? '~' : ''}`,
+      title: n.title,
+    }));
+}
+
+/** A named window with the tabs a, b, c, b in front. */
+async function makeWindow(name) {
+  const urls = ['a', 'b', 'c'].map((n) => pages.url(`${name}-${n}`));
+  const windowId = await s.run(async (urls) => {
+    const w = await chrome.windows.create({ url: urls, focused: false });
+    const tabs = await chrome.tabs.query({ windowId: w.id });
+    await chrome.tabs.update(tabs[1].id, { active: true });
+    return w.id;
+  }, urls);
+  // The pages loaded, with their titles.
+  await waitFor(async () =>
+    (await s.run((id) => chrome.tabs.query({ windowId: id }), windowId)).every(
+      (tab) => tab.status === 'complete' && tab.title === new URL(tab.url).pathname.slice(1),
+    ),
+  );
+  assert.deepEqual(await settled(s, 15000), []);
+  const win = (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+  await s.send({ type: 'rename', nodeId: win.id, name });
+  await waitFor(async () => (await s.viewNodes()).some((n) => n.name === name));
+  return { id: win.id, windowId };
+}
+
+/** Closes the window in the browser; it stays saved under its name. */
+async function closeKept(w) {
+  await s.send({ type: 'save-close', nodeId: w.id });
+  await waitFor(
+    async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId === null,
+  );
+  assert.deepEqual(await settled(s), []);
+}
+
+/** The browser window the saved window opened in, once its tabs are all there. */
+async function opened(w, count) {
+  const windowId = await waitFor(
+    async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId ?? undefined,
+  );
+  await waitFor(async () => (await strip(windowId)).length === count);
+  assert.deepEqual(await settled(s), []);
+  return windowId;
+}
+
+test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
+  await t.test(
+    '"Unload tabs" of a window: all but the active one, marked in the tree',
+    async () => {
+      const w = await makeWindow('unload');
+      await s.send({ type: 'unload', nodeIds: [w.id] });
+      assert.ok(
+        await waitFor(async () => (await strip(w.windowId)).join() === '~,*,~'),
+        `a and c unloaded: ${(await strip(w.windowId)).join()}`,
+      );
+      assert.ok(
+        await waitFor(
+          async () =>
+            (await tree(w.id)).map((tab) => tab.name).join() === 'unload-a~,unload-b,unload-c~',
+          { soft: true },
+        ),
+        `marked: ${JSON.stringify(await tree(w.id))} ${JSON.stringify((await s.viewNodes()).filter((n) => n.type === 'tab'))}`,
+      );
+      // The titles stay those of the pages.
+      assert.deepEqual(
+        (await tree(w.id)).map((tab) => tab.title),
+        ['unload-a', 'unload-b', 'unload-c'],
+      );
+
+      // Going to an unloaded tab loads it, and the mark goes.
+      const a = (await s.viewNodes()).find((n) => n.url === pages.url('unload-a'));
+      await s.send({ type: 'activate', nodeId: a.id });
+      assert.ok(
+        await waitFor(async () => !(await s.viewNodes()).find((n) => n.id === a.id).discarded),
+        'a loaded again',
+      );
+      assert.deepEqual(await settled(s), []);
+    },
+  );
+
+  await t.test('a saved window opened without loading: only its active tab loads', async () => {
+    const w = await makeWindow('asleep');
+    await closeKept(w);
+    await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
+    const windowId = await opened(w, 3);
+    assert.ok(
+      await waitFor(async () => (await strip(windowId)).join() === '~,*,~', { soft: true }),
+      `a and c unloaded: ${(await strip(windowId)).join()}`,
+    );
+    assert.ok(
+      await waitFor(
+        async () =>
+          (await tree(w.id)).map((tab) => tab.name).join() === 'asleep-a~,asleep-b,asleep-c~',
+      ),
+      `marked: ${JSON.stringify(await tree(w.id))} ${JSON.stringify((await s.viewNodes()).filter((n) => n.type === 'tab'))}`,
+    );
+    // Never loaded, the unloaded tabs keep the titles of their entries.
+    assert.deepEqual(
+      (await tree(w.id)).map((tab) => tab.title),
+      ['asleep-a', 'asleep-b', 'asleep-c'],
+    );
+  });
+
+  await t.test('the setting makes it the default; asked to load, all load', async () => {
+    const w = await makeWindow('setting');
+    await closeKept(w);
+    await s.setStorage({ openLoad: 'unloaded' });
+    await s.send({ type: 'restore', nodeId: w.id });
+    let windowId = await opened(w, 3);
+    assert.ok(
+      await waitFor(async () => (await strip(windowId)).join() === '~,*,~'),
+      `a and c unloaded: ${(await strip(windowId)).join()}`,
+    );
+
+    await closeKept(w);
+    await s.send({ type: 'restore', nodeId: w.id, unloaded: false });
+    windowId = await opened(w, 3);
+    assert.deepEqual(await strip(windowId), ['', '*', '']);
+    await s.setStorage({ openLoad: 'load' });
+  });
+});

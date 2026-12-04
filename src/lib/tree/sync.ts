@@ -235,19 +235,21 @@ const BROWSER_TAB_FIELDS = [
 ] as const satisfies readonly (keyof TabNode)[];
 
 /**
- * The title and icon an open tab shows in the tree. A tab that is unloaded tells nothing new
- * about them when the browser has none (a tab opened without loading never loaded its page:
- * the browser reports an empty title, turned into the address, and no icon), so the entry
- * keeps what it had.
+ * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
+ * nothing new about them when the browser has none (a tab opened without loading never
+ * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
+ * times not even the address), so the entry keeps what it had.
  */
 export function tabLook(
   node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
   tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
-): { title: string; favIconUrl?: string } {
-  if (!tab.discarded || node.url !== tab.url) {
-    return { title: tab.title, favIconUrl: tab.favIconUrl };
+): { url: string; title: string; favIconUrl?: string } {
+  const url = tab.discarded && !tab.url ? node.url : tab.url;
+  if (!tab.discarded || node.url !== url) {
+    return { url, title: tab.title, favIconUrl: tab.favIconUrl };
   }
   return {
+    url,
     title: tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title,
     favIconUrl: tab.favIconUrl ?? node.favIconUrl,
   };
@@ -2428,7 +2430,6 @@ export class TreeSync {
 
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
     this.tree.update<TabNode>(nodeId, {
-      url: tab.url,
       ...tabLook(this.tree.require(nodeId) as TabNode, tab),
       pinned: tab.pinned,
       active: tab.active,
