@@ -27,7 +27,13 @@ Unit tests alone did not catch everything: several data loss and privacy bugs we
 - A Firefox smoke flow (`tests/browser/firefox.test.mjs`) runs in the headless test Firefox over WebDriver BiDi, the extension installed as a temporary add-on: a window and its tab appear in the tree, a private window is shown but stored nowhere, and the tree survives a restart. It is skipped, with the reason said, when no test Firefox is installed. `npm run test:browser` builds both browsers.
 - The test profile (`tests/browser/firefox.mjs`) sets what the flow needs, only for that profile: `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` to open the extension's pages, a fixed internal id (`extensions.webextensions.uuids`), `keepStorageOnUninstall` and `keepUuidOnUninstall` so the data outlasts the temporary add-on, and access to private windows. The add-on is installed again after each start, so a restart there also runs what `runtime.onInstalled` does; what depends on that difference stays untested in Firefox. Further Firefox flows use the same session (`launchFirefox`).
 
+### Project statistics (2026-12-04, #196)
+
+- Tests per kind, coverage, guards, code per area and project numbers are counted by our own script (`scripts/stats.mjs`, rules in `src/lib/stats.ts`) from the reports the checks already write, not by a service: CI keeps them as an artifact of each run on `main`, and each release adds its snapshot to `docs/stats/history.json`, which the README's line and the website's page "Statistics" show. A number that a run did not measure in full (a report missing, a test run of only some files) is recorded as missing, never estimated.
+- The website reads the history from the working tree, not from the newest tag as it reads the texts ([0022](0022-website.md)): it holds only released versions, and the tags made before it have no history.
+
 ## Rejected alternatives
 
 - The full type-checked ESLint rule set: the rest found nothing real.
+- GitHub's own coverage view for the statistics: a paid feature, and it would make the numbers depend on a service instead of the repository.
 - Vitest's browser mode for component tests: a new dependency (Playwright or WebdriverIO) with a browser of its own and a second way of starting tests next to puppeteer. It can still be added later as a third project for what happy-dom cannot show.

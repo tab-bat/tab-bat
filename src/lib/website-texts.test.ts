@@ -5,6 +5,7 @@ import { textsIn } from './i18n/define';
 import devMenuMessages from './i18n/messages/devMenu';
 import newsMessages from './i18n/messages/news';
 import { allNews, NOTHING_TO_SHOW, type NewsCatalog } from './news';
+import { parseHistory } from './stats.ts';
 import {
   isWebsiteInput,
   newestReleaseTag,
@@ -12,6 +13,7 @@ import {
   WEBSITE_DEPLOY_PATHS,
   WEBSITE_LANGUAGES,
   WEBSITE_NEWS,
+  WEBSITE_STATS,
   WEBSITE_TEXTS,
   websiteMarkdown,
   websiteNews,
@@ -135,6 +137,13 @@ describe('what concerns the website', () => {
     for (const text of WEBSITE_TEXTS) {
       expect(readFileSync(text.source, 'utf8').length, text.source).toBeGreaterThan(100);
     }
+  });
+
+  it('has a history of statistics the website can read, one entry per release', () => {
+    const history = parseHistory(readFileSync(WEBSITE_STATS.source, 'utf8'));
+    const versions = history.releases.map((entry) => entry.version);
+    expect(versions.length).toBeGreaterThan(0);
+    expect(new Set(versions).size).toBe(versions.length);
   });
 });
 

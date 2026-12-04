@@ -76,6 +76,7 @@ export interface Code {
 
 export interface MilestoneCount {
   title: string;
+  /** Closed as completed, or about to be closed by the release (`MilestoneIssue`). */
   closedIssues: number;
 }
 
@@ -86,7 +87,7 @@ export interface Project {
   pitfalls: number | null;
   /** Released versions up to this one (tags `v1.2.3`, and this version). */
   releases: number | null;
-  /** Issues (not pull requests) closed per version milestone, up to the snapshot's time. */
+  /** Issues (not pull requests) done per version milestone up to this version (`milestoneCounts`). */
   milestones: MilestoneCount[] | null;
   /** Bytes of the unpacked build. */
   build: { chrome: number | null; firefox: number | null };
@@ -256,13 +257,13 @@ export function vitestCounts(
   return complete ? { unit, component } : missing;
 }
 
-const XML_ENTITIES: Record<string, string> = {
-  '&amp;': '&',
-  '&lt;': '<',
-  '&gt;': '>',
-  '&quot;': '"',
-  '&apos;': "'",
-};
+const XML_ENTITIES = new Map([
+  ['&amp;', '&'],
+  ['&lt;', '<'],
+  ['&gt;', '>'],
+  ['&quot;', '"'],
+  ['&apos;', "'"],
+]);
 
 /**
  * The tests of a JUnit report of Node's test runner (`--test-reporter=junit`), per file as
@@ -277,7 +278,7 @@ export function junitCounts(xml: string): Map<string, TestCount> {
     const body = match[2] ?? '';
     const file = /\bfile="([^"]*)"/
       .exec(attributes)?.[1]
-      ?.replace(/&(amp|lt|gt|quot|apos);/g, (entity) => XML_ENTITIES[entity] ?? entity);
+      ?.replace(/&(amp|lt|gt|quot|apos);/g, (entity) => XML_ENTITIES.get(entity) ?? entity);
     const key = normalize(file ?? '');
     const count = files.get(key) ?? emptyCount();
     add(count, /<failure\b/.test(body) ? 'failed' : /<skipped\b/.test(body) ? 'skipped' : 'passed');
@@ -416,43 +417,53 @@ export function releaseCount(tags: readonly string[], version: string): number |
   return versions.size;
 }
 
-/** A closed issue as the snapshot needs it: its milestone and when it was closed. */
-export interface ClosedIssue {
-  milestone: string | null;
-  closedAt: string;
+/** An issue of a version milestone as the snapshot needs it: whether it is done. */
+export interface MilestoneIssue {
+  milestone: string;
+  /**
+   * Closed as completed, or still open with the label `implemented`: on the release branch
+   * an issue is closed only when its release reaches `main` (docs/RELEASING.md, "Branches").
+   */
+  done: boolean;
 }
 
 /**
- * Closed issues from GitHub's list of issues (`/repos/…/issues?state=closed`): pull requests
- * and malformed entries are left out. Only the milestone's title and the time are kept.
+ * The issues of version milestones (titled `1.2.0`) in GitHub's list of issues
+ * (`/repos/…/issues?state=all`): pull requests, issues closed as not planned and malformed
+ * entries are left out. Only the milestone's title and whether it is done are kept.
  */
-export function closedIssues(pages: readonly unknown[]): ClosedIssue[] {
-  const issues: ClosedIssue[] = [];
+export function milestoneIssues(pages: readonly unknown[]): MilestoneIssue[] {
+  const issues: MilestoneIssue[] = [];
   for (const page of pages) {
     if (!Array.isArray(page)) continue;
     for (const entry of page as unknown[]) {
       if (!isRecord(entry) || entry.pull_request !== undefined) continue;
-      if (typeof entry.closed_at !== 'string') continue;
-      const milestone = isRecord(entry.milestone) ? entry.milestone.title : null;
-      issues.push({
-        milestone: typeof milestone === 'string' ? milestone : null,
-        closedAt: entry.closed_at,
-      });
+      const milestone = isRecord(entry.milestone) ? entry.milestone.title : undefined;
+      if (typeof milestone !== 'string' || !isVersion(milestone)) continue;
+      if (entry.state === 'closed') {
+        if (entry.state_reason !== 'not_planned') issues.push({ milestone, done: true });
+      } else if (entry.state === 'open') {
+        const labels = Array.isArray(entry.labels) ? (entry.labels as unknown[]) : [];
+        const implemented = labels.some((label) => isRecord(label) && label.name === 'implemented');
+        issues.push({ milestone, done: implemented });
+      }
     }
   }
   return issues;
 }
 
 /**
- * Issues closed per version milestone (titled `1.2.0`) until `until` (an ISO time), oldest
- * milestone first. Other milestones, and issues closed later, are left out.
+ * Issues done per version milestone, for the milestones up to `version`, oldest first. The
+ * count is the state of today, not of the day of the release: an issue is closed only after
+ * its release, so a count up to that day would miss the release's own issues.
  */
-export function milestoneCounts(issues: readonly ClosedIssue[], until: string): MilestoneCount[] {
-  const end = Date.parse(until);
+export function milestoneCounts(
+  issues: readonly MilestoneIssue[],
+  version: string,
+): MilestoneCount[] {
   const counts = new Map<string, number>();
   for (const issue of issues) {
-    if (issue.milestone === null || !isVersion(issue.milestone)) continue;
-    if (!(Date.parse(issue.closedAt) <= end)) continue;
+    if (!issue.done || compareVersions(issue.milestone, version) > 0) continue;
     counts.set(issue.milestone, (counts.get(issue.milestone) ?? 0) + 1);
   }
   return [...counts]
@@ -480,11 +491,12 @@ export function isSnapshot(value: unknown): value is Snapshot {
   if (!isRecord(code) || !isRecord(project)) return false;
   const countOk = (count: unknown) =>
     count === null ||
-    (isRecord(count) && ['total', 'failed', 'skipped'].every((k) => typeof count[k] === 'number'));
+    (isRecord(count) &&
+      (['total', 'failed', 'skipped'] as const).every((k) => typeof count[k] === 'number'));
   const percentagesOk = (p: unknown) =>
     p === null || (isRecord(p) && typeof p.lines === 'number' && typeof p.branches === 'number');
   return (
-    ['unit', 'component', 'browserChrome', 'browserFirefox', 'server'].every((k) =>
+    (['unit', 'component', 'browserChrome', 'browserFirefox', 'server'] as const).every((k) =>
       countOk(tests[k]),
     ) &&
     percentagesOk(coverage.extension) &&

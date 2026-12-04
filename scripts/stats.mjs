@@ -12,7 +12,7 @@
 //   --history <file>   put the snapshot into this history, as its version's one entry
 //   --readme <file>    write the line of key numbers into this README
 //   --allow-missing    with --release: write even with a report missing
-//   --no-issues        do not ask GitHub for the closed issues
+//   --no-issues        do not ask GitHub for the issues per milestone
 //
 // The reports it reads, relative to the checkout, and what writes them:
 //
@@ -24,7 +24,7 @@
 //
 // A report that is not there, or covers only some of the test files, gives a missing number
 // (null), never a guess. Each report's age is printed: a report older than the code it counts
-// counts something else. The closed issues per milestone come from GitHub's API (with
+// counts something else. The issues done per milestone come from GitHub's API (with
 // GITHUB_TOKEN when it is set); without an answer they are missing too.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -35,7 +35,6 @@ import { parseGuards } from '../src/lib/mutate-check.ts';
 import {
   browserTestFiles,
   caughtGuards,
-  closedIssues,
   codeStats,
   countLines,
   coverageTotals,
@@ -46,6 +45,7 @@ import {
   junitCounts,
   junitTotal,
   milestoneCounts,
+  milestoneIssues,
   parseHistory,
   pitfallCount,
   readmeLine,
@@ -126,8 +126,8 @@ function folderBytes(folder) {
   return bytes;
 }
 
-/** Every closed issue of the repository, page by page; undefined without an answer. */
-async function fetchClosedIssues() {
+/** The issues of the version milestones, page by page; undefined without an answer. */
+async function fetchMilestoneIssues() {
   const repository = process.env.GITHUB_REPOSITORY || 'tab-bat/tab-bat';
   const api = process.env.GITHUB_API_URL || 'https://api.github.com';
   const headers = { accept: 'application/vnd.github+json' };
@@ -135,20 +135,20 @@ async function fetchClosedIssues() {
   const pages = [];
   try {
     for (let page = 1; page <= 50; page++) {
-      const url = `${api}/repos/${repository}/issues?state=closed&per_page=100&page=${page}`;
+      const url = `${api}/repos/${repository}/issues?state=all&per_page=100&page=${page}`;
       const response = await fetch(url, { headers });
       if (!response.ok) {
-        console.log(`  closed issues: GitHub answered ${response.status}`);
+        console.log(`  issues: GitHub answered ${response.status}`);
         return undefined;
       }
       const body = await response.json();
       pages.push(body);
-      if (!Array.isArray(body) || body.length < 100) return closedIssues(pages);
+      if (!Array.isArray(body) || body.length < 100) return milestoneIssues(pages);
     }
-    console.log('  closed issues: more than 50 pages, left out');
+    console.log('  issues: more than 50 pages, left out');
     return undefined;
   } catch (error) {
-    console.log(`  closed issues: no answer from GitHub (${error.message})`);
+    console.log(`  issues: no answer from GitHub (${error.message})`);
     return undefined;
   }
 }
@@ -156,9 +156,7 @@ async function fetchClosedIssues() {
 console.log(`Statistics of ${root}`);
 const files = git('ls-files', '-z').split('\0').filter(Boolean);
 const version = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;
-const [commit, commitTime, commitDay] = git('log', '-1', '--format=%H%n%cI%n%cs')
-  .trim()
-  .split('\n');
+const [commit, commitDay] = git('log', '-1', '--format=%H%n%cs').trim().split('\n');
 const now = new Date();
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
@@ -219,7 +217,7 @@ const decisions = existsSync(at('docs/decisions'))
   ? decisionCount(readdirSync(at('docs/decisions')))
   : null;
 const pitfallsText = report('docs/PITFALLS.md');
-const issues = flag('--no-issues') ? undefined : await fetchClosedIssues();
+const issues = flag('--no-issues') ? undefined : await fetchMilestoneIssues();
 const firefoxBuild = ['.output/firefox-mv3', '.output/firefox-mv2'].find((folder) =>
   existsSync(at(folder)),
 );
@@ -227,14 +225,13 @@ const project = {
   decisions,
   pitfalls: pitfallsText === undefined ? null : pitfallCount(pitfallsText),
   releases: releaseCount(git('tag', '--list', 'v*').split('\n'), version),
-  milestones:
-    issues === undefined ? null : milestoneCounts(issues, release ? now.toISOString() : commitTime),
+  milestones: issues === undefined ? null : milestoneCounts(issues, version),
   build: {
     chrome: folderBytes('.output/chrome-mv3'),
     firefox: folderBytes(firefoxBuild ?? '.output/firefox-mv3'),
   },
 };
-if (issues === undefined) missing.push('closed issues');
+if (issues === undefined) missing.push('issues per milestone');
 
 const snapshot = {
   format: STATS_FORMAT,

@@ -30,6 +30,8 @@ Besides that, the job "Website" (format, `astro check`, build, glossary check an
 
 Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
 
+On each push to `main`, the job "Statistics" counts the project's numbers (`scripts/stats.mjs`, see [step 3](#3-version-and-lockfile)) from the reports the checks and the browser tests left, and keeps them as the run's artifact `stats` (90 days). Numbers of a job the scope left out are missing there (for the release merge: all tests and coverage); the release's own numbers come from step 3.
+
 To see that a release ran once: in the Actions list, the release branch's last push has the full CI run; the release merge on `main` has a CI run with only "Scope" and "Nothing private published" (its notice names the run that checked the same files); the tag has only "Release" and "Server image", no CI run.
 
 ## 1. Checks
@@ -77,7 +79,7 @@ It fails when a new or changed file is below 90 % of lines or 80 % of branches, 
 For releases (not on every push; a few minutes), the mutation spot check:
 
 ```bash
-npm run mutate         # each guard in scripts/guards.json removed or flipped once; the tests must fail
+npm run mutate -- --report .stats/mutate.json   # each guard in scripts/guards.json removed or flipped once; the tests must fail
 ```
 
 It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught: a test fails one of its checks. A run in which tests only timed out, a test file could not be loaded or no report was written says nothing about the guard and counts as broken, not as caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. Every closed critical or high finding has its guard line there: a fix of one adds it to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
@@ -113,6 +115,15 @@ npm install --package-lock-only --ignore-scripts
 ```
 
 In [CHANGELOG.md](../CHANGELOG.md), rename `## Unreleased` to the version and date (`## 1.1.0 – 2026-12-20`).
+
+Then the release's statistics: its entry in `docs/stats/history.json` (one per version; the website's page "Statistics" shows them) and the README's line of key numbers:
+
+```bash
+npm run build                        # if the build is not from the last change
+node scripts/stats.mjs --release
+```
+
+It reads the reports the checks of step 1 wrote: `npm run coverage` (`coverage/`, `.stats/vitest.json`), `npm test` in `server/`, `npm run test:browser` (`.stats/browser-tests.xml`), `npm run mutate -- --report .stats/mutate.json` and the build in `.output/`; it asks GitHub for the closed issues per milestone. It prints each report's age: run again what is older than the last change. A report that is not there, or a test run of only some files, stops it; `--allow-missing` records such numbers as missing instead. Running it again replaces the version's entry. The counting rules are in `src/lib/stats.ts`; releases from before the statistics were counted from their tags with `node scripts/stats-backfill.mjs <tags>`, which leaves missing what a tag cannot give.
 
 ## 4. Local builds (optional)
 

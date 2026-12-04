@@ -3,7 +3,6 @@ import { fromIstanbul, fromLcov } from './coverage-check';
 import {
   browserTestFiles,
   caughtGuards,
-  closedIssues,
   codeArea,
   codeKind,
   codeStats,
@@ -17,6 +16,7 @@ import {
   junitCounts,
   junitTotal,
   milestoneCounts,
+  milestoneIssues,
   parseHistory,
   pitfallCount,
   readmeLine,
@@ -319,36 +319,43 @@ describe('project', () => {
     expect(releaseCount(tags, 'next')).toBeNull();
   });
 
-  it('keeps only closed issues of GitHub’s list, with their milestone and time', () => {
+  it('keeps the issues of version milestones from GitHub’s list, and whether they are done', () => {
     const pages = [
       [
-        { closed_at: '2026-12-01T10:00:00Z', milestone: { title: '1.1.0' }, title: 'x' },
-        { closed_at: '2026-12-02T10:00:00Z', milestone: null },
-        { closed_at: '2026-12-02T10:00:00Z', pull_request: {}, milestone: { title: '1.1.0' } },
-        { closed_at: null },
+        { state: 'closed', state_reason: 'completed', milestone: { title: '1.1.0' }, title: 'x' },
+        { state: 'closed', state_reason: 'not_planned', milestone: { title: '1.1.0' } },
+        { state: 'open', milestone: { title: '1.2.0' }, labels: [{ name: 'implemented' }] },
+        { state: 'open', milestone: { title: '1.2.0' }, labels: [{ name: 'bug' }, 'odd'] },
+        { state: 'open', milestone: { title: '1.2.0' } },
+        { state: 'closed', pull_request: {}, milestone: { title: '1.1.0' } },
+        { state: 'closed', milestone: { title: 'Review findings' } },
+        { state: 'closed', milestone: null },
+        { state: 'unknown', milestone: { title: '1.1.0' } },
         'junk',
       ],
       'not a page',
     ];
-    expect(closedIssues(pages)).toEqual([
-      { milestone: '1.1.0', closedAt: '2026-12-01T10:00:00Z' },
-      { milestone: null, closedAt: '2026-12-02T10:00:00Z' },
+    expect(milestoneIssues(pages)).toEqual([
+      { milestone: '1.1.0', done: true },
+      { milestone: '1.2.0', done: true },
+      { milestone: '1.2.0', done: false },
+      { milestone: '1.2.0', done: false },
     ]);
   });
 
-  it('counts closed issues per version milestone up to a time', () => {
+  it('counts the issues done per milestone up to a version', () => {
     const issues = [
-      { milestone: '1.10.0', closedAt: '2026-12-01T10:00:00Z' },
-      { milestone: '1.1.0', closedAt: '2026-11-01T10:00:00Z' },
-      { milestone: '1.1.0', closedAt: '2026-12-05T10:00:00Z' },
-      { milestone: 'Review findings', closedAt: '2026-11-01T10:00:00Z' },
-      { milestone: null, closedAt: '2026-11-01T10:00:00Z' },
-      { milestone: '1.1.0', closedAt: 'not a time' },
+      { milestone: '1.10.0', done: true },
+      { milestone: '1.1.0', done: true },
+      { milestone: '1.1.0', done: true },
+      { milestone: '1.1.0', done: false },
+      { milestone: '1.11.0', done: true },
     ];
-    expect(milestoneCounts(issues, '2026-12-04T00:00:00Z')).toEqual([
-      { title: '1.1.0', closedIssues: 1 },
+    expect(milestoneCounts(issues, '1.10.0')).toEqual([
+      { title: '1.1.0', closedIssues: 2 },
       { title: '1.10.0', closedIssues: 1 },
     ]);
+    expect(milestoneCounts(issues, '1.0.0')).toEqual([]);
   });
 });
 
