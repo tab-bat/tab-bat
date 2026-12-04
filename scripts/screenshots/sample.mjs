@@ -47,6 +47,13 @@ export const SAMPLE_WORDS = {
 };
 export const LANGUAGES = Object.keys(SAMPLE_WORDS);
 
+/** Labels of the ⋯ menu's entries the pictures open (src/lib/i18n/messages/dialogs.ts). */
+const MENU_LABELS = {
+  autoBackupsMenu: { en: 'Automatic backups …', de: 'Automatische Backups …' },
+  cleanupMenu: { en: 'Clean up …', de: 'Aufräumen …' },
+  backupNow: { en: 'Back up now', de: 'Jetzt sichern' },
+};
+
 /** The size of the large tree: the windows and tabs the overview at the top counts. */
 const LARGE = { windows: 450, tabs: 6000 };
 
@@ -130,16 +137,33 @@ const savedWindow = (id, name, children, extra = {}) => ({
   ...extra,
 });
 
+/**
+ * The time the demo data is dated from, so that the pictures do not change with the day they
+ * are taken on: the dates of last use, and the times of the backups in their dialog. Shown in
+ * TIME_ZONE.
+ */
+const REFERENCE = Date.UTC(2026, 11, 1, 9, 30);
+const TIME_ZONE = 'Europe/Berlin';
+
 /** A backup of these nodes, as the import takes it. */
 const backup = (nodes) => ({
   format: 'tab-bat-backup',
   version: 1,
-  createdAt: Date.now(),
+  createdAt: REFERENCE,
   nodes,
 });
 
+/**
+ * Days before REFERENCE, as a time: when a saved tab was used last (the clean-up of old tabs
+ * reads it; it measures from the real day, so "old" holds for 500 days and more).
+ */
+const daysAgo = (days) => REFERENCE - days * 86400000;
+
 function savedNodes(lang) {
   const de = lang === 'de';
+  const recent = { lastAccessed: daysAgo(3) };
+  const old = { lastAccessed: daysAgo(500) };
+  const older = { lastAccessed: daysAgo(800) };
   return [
     { id: 'root', type: 'root', children: ['sec', 's1', 's2', 's3'] },
     {
@@ -156,22 +180,23 @@ function savedNodes(lang) {
       's1',
       de ? 'Ferienhäuser an der Ostsee' : 'Cottages by the sea',
       'https://www.booking.com/',
-      { note: de ? 'mit Hund' : 'dogs welcome' },
+      { note: de ? 'mit Hund' : 'dogs welcome', ...recent },
     ),
-    tab('a2', 's1', 'Rail Europe – Trains', 'https://www.raileurope.com/'),
-    tab('a3', 's1', 'Weather – 14 days', 'https://www.windy.com/'),
+    tab('a2', 's1', 'Rail Europe – Trains', 'https://www.raileurope.com/', recent),
+    tab('a3', 's1', 'Weather – 14 days', 'https://www.windy.com/', recent),
     savedWindow('s2', de ? 'Rezepte' : 'Recipes', ['b1', 'b2']),
     tab(
       'b1',
       's2',
       de ? 'Linsencurry mit Kokosmilch' : 'Lentil curry with coconut milk',
       'https://www.bbcgoodfood.com/',
+      old,
     ),
-    tab('b2', 's2', 'Sourdough bread for beginners', 'https://www.kingarthurbaking.com/'),
+    tab('b2', 's2', 'Sourdough bread for beginners', 'https://www.kingarthurbaking.com/', recent),
     savedWindow('s3', undefined, ['c1', 'c2', 'c3'], { collapsed: true }),
-    tab('c1', 's3', 'The Rust Programming Language', 'https://doc.rust-lang.org/book/'),
-    tab('c2', 's3', 'Rustlings', 'https://rustlings.rust-lang.org/'),
-    tab('c3', 's3', 'Rust by Example', 'https://doc.rust-lang.org/rust-by-example/'),
+    tab('c1', 's3', 'The Rust Programming Language', 'https://doc.rust-lang.org/book/', older),
+    tab('c2', 's3', 'Rustlings', 'https://rustlings.rust-lang.org/', older),
+    tab('c3', 's3', 'Rust by Example', 'https://doc.rust-lang.org/rust-by-example/', old),
   ];
 }
 
@@ -355,6 +380,18 @@ export const VIEWS = {
   setup: { stage: 'sample', size: TREE_SIZE },
   /** The settings page "Settings" with the navigation and "Appearance" open, cut below. */
   settings: { stage: 'sample', size: { width: 1100, height: 900 } },
+  /** The context menu of an open tab (a Wikipedia page), taller for the whole menu. */
+  'context-menu': { stage: 'sample', size: { width: 420, height: 860 } },
+  /** The context menu of the saved window "Recipes". */
+  'window-menu': { stage: 'sample', size: { width: 420, height: 860 } },
+  /** The dialog of the automatic backups (⋯ → "Automatic backups …"). */
+  backups: { stage: 'sample', size: TREE_SIZE },
+  /** The clean-up of old tabs (⋯ → "Clean up …"). */
+  'clean-up': { stage: 'sample', size: TREE_SIZE },
+  /** The setup's last step, with its hints (the Tabs Outliner import first). */
+  'setup-finish': { stage: 'sample', size: TREE_SIZE },
+  /** The settings page "Data and devices" at the section "Storage location", nothing connected. */
+  'storage-location': { stage: 'sample', size: { width: 1100, height: 900 } },
   /** The lists folded, the first one closed, the other device unfolded. */
   lists: { stage: 'lists', size: TREE_SIZE },
   /** Hundreds of saved windows, all folded, with the counter at the top. */
@@ -392,10 +429,12 @@ export async function takePictures(chrome, lang, plan) {
     ],
   });
   try {
-    const view = await (
-      await browser.waitForTarget((t) => t.url().includes('/tree.html'), { timeout: 20000 })
-    ).page();
-    const treeUrl = view.url();
+    const target = await browser.waitForTarget((t) => t.url().includes('/tree.html'), {
+      timeout: 20000,
+    });
+    const view = await target.page();
+    // The page can report no address for a moment after it was found; the target has it.
+    const treeUrl = view.url() || target.url();
     const base = 'chrome-extension://' + new URL(treeUrl).host;
     const worker = await (
       await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().startsWith(base))
@@ -427,6 +466,7 @@ export async function takePictures(chrome, lang, plan) {
       }
     });
     await view.setViewport({ ...TREE_SIZE, deviceScaleFactor: 2 });
+    await view.emulateTimezone(TIME_ZONE);
     await view.reload();
     await view.waitForSelector('.tree');
     // The setup after installing stays out of the pictures.
@@ -536,6 +576,31 @@ export async function takePictures(chrome, lang, plan) {
         selector,
         text,
       );
+    /** Right-clicks the row whose text holds `text`, and waits for its context menu. */
+    const rightClickRow = async (text) => {
+      const row = await view.evaluateHandle(
+        (t) => [...document.querySelectorAll('.tree .row')].find((r) => r.textContent.includes(t)),
+        text,
+      );
+      await row.asElement().click({ button: 'right' });
+      await view.waitForSelector('.context-menu');
+      await sleep(600);
+    };
+    /** Chooses an entry of the ⋯ menu by its label (MENU_LABELS, in this language). */
+    const fromMenu = async (key) => {
+      await view.click('.menu-button');
+      await view.waitForSelector('.menu-items');
+      const label = MENU_LABELS[key][lang];
+      const found = await view.evaluate((l) => {
+        const item = [...document.querySelectorAll('.menu-items [role="menuitem"]')].find(
+          (b) => b.textContent.trim() === l,
+        );
+        item?.click();
+        return Boolean(item);
+      }, label);
+      if (!found) throw new Error(`No entry “${label}” in the ⋯ menu`);
+      await sleep(1200);
+    };
     /** Folds or unfolds a list at its head. */
     const toggleList = (name) => clickText('.list-head .list-toggle', name);
 
@@ -562,6 +627,7 @@ export async function takePictures(chrome, lang, plan) {
       }
     };
 
+    let backedUp = false;
     /** How each view is brought on screen and taken; `size` from VIEWS. */
     const take = {
       async tree(shot, size) {
@@ -585,7 +651,8 @@ export async function takePictures(chrome, lang, plan) {
       async search(shot, size) {
         await view.evaluate(() => chrome.storage.local.set({ searchMode: 'context' }));
         await openTree(size);
-        await view.click('input[type="search"], .search input');
+        // The tree's own field: the help has a search field of its own.
+        await view.click('.search input[type="search"]');
         await view.keyboard.type(words.search, { delay: 40 });
         await sleep(800);
         await capture(shot, size);
@@ -650,6 +717,87 @@ export async function takePictures(chrome, lang, plan) {
         }, size.height - 32);
         const height = Math.ceil(bottom);
         await capture(shot, size, { x: 0, y: 0, width: size.width, height });
+      },
+      async 'context-menu'(shot, size) {
+        await openTree(size);
+        await rightClickRow('Microbat');
+        await capture(shot, size);
+        await view.keyboard.press('Escape');
+      },
+      async 'window-menu'(shot, size) {
+        await openTree(size);
+        await rightClickRow(lang === 'de' ? 'Rezepte' : 'Recipes');
+        await capture(shot, size);
+        await view.keyboard.press('Escape');
+      },
+      async backups(shot, size) {
+        await openTree(size);
+        // A backup of the whole sample beside the one from the browser start, once: the
+        // light and the dark picture show the same list.
+        if (!backedUp) {
+          await fromMenu('backupNow');
+          await sleep(1500);
+          // The extension dates its backups with the real clock: newest at REFERENCE, each
+          // older one an hour before (the dialog reads these times).
+          await view.evaluate(
+            (reference) =>
+              new Promise((done, fail) => {
+                const request = indexedDB.open('tab-bat');
+                request.onsuccess = () => {
+                  const tx = request.result.transaction('backupInfo', 'readwrite');
+                  const infos = tx.objectStore('backupInfo');
+                  const all = infos.getAll();
+                  all.onsuccess = () =>
+                    all.result
+                      .sort((a, b) => b.createdAt - a.createdAt)
+                      .forEach((info, i) =>
+                        infos.put({ ...info, createdAt: reference - i * 3600000 }),
+                      );
+                  tx.oncomplete = done;
+                  tx.onerror = () => fail(tx.error);
+                };
+              }),
+            REFERENCE,
+          );
+          backedUp = true;
+        }
+        await fromMenu('autoBackupsMenu');
+        await capture(shot, size);
+        await view.keyboard.press('Escape');
+      },
+      async 'clean-up'(shot, size) {
+        await openTree(size);
+        await fromMenu('cleanupMenu');
+        await capture(shot, size);
+        await view.keyboard.press('Escape');
+      },
+      async 'setup-finish'(shot, size) {
+        await view.evaluate(() => chrome.storage.local.set({ setupPending: true }));
+        await open(treeUrl, size, '.setup');
+        for (let step = 1; step < 5; step++) {
+          await view.click('.setup .btn-primary');
+          await sleep(300);
+        }
+        await sleep(500);
+        await capture(shot, size);
+        await view.evaluate(() => chrome.storage.local.set({ setupPending: false }));
+      },
+      // The section "Storage location" of "Data and devices", cut to that section (without
+      // the navigation), as on a device that has none yet.
+      async 'storage-location'(shot, size) {
+        await open(`${base}/options.html#sync`, size, 'main.settings nav');
+        await sleep(500);
+        const box = await view.evaluate(() => {
+          const r = document.getElementById('sync').getBoundingClientRect();
+          return { x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height };
+        });
+        const margin = 32;
+        await capture(shot, size, {
+          x: Math.max(0, Math.floor(box.x - margin)),
+          y: Math.floor(box.y),
+          width: Math.ceil(box.w + 2 * margin),
+          height: Math.ceil(box.h),
+        });
       },
       async lists(shot, size) {
         await openTree(size);

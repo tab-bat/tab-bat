@@ -36,11 +36,11 @@ That image shows a placeholder instead of the legal notice; how to build it with
 
 Tab-Bat is a browser extension for Chrome and Firefox that shows all browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while. A kept window opens again with a click. Windows belong to lists ("Work", "Home"); private windows show while they are open and are never stored unless you keep one in a list; a storage location the user chooses syncs the lists between devices, end-to-end encrypted by default, without an account. It is open source (AGPL-3.0-or-later), has no analytics and is made by one maintainer together with Claude, an AI model by Anthropic (the README says so; the website may say it too, plainly).
 
-It is inspired by Tabs Outliner, a Chrome extension that has shown "windows and tabs as a tree" for many years. Tab-Bat is an independent program without any code from Tabs Outliner and has no affiliation with its developer. It imports Tabs Outliner exports.
+It is inspired by Tabs Outliner, which has shown "windows and tabs as a tree" for many years. Tab-Bat is an independent program without any code from Tabs Outliner and has no affiliation with its developer. It imports Tabs Outliner exports.
 
 ### For whom
 
-- **People who use Tabs Outliner** and want the same way of working, also in Firefox, with sync between devices and an open source program. They know the idea already: the site should show quickly that the tree, saved windows, notes and the keyboard are there, and how to import their export.
+- **People who use Tabs Outliner** and want to try Tab-Bat. They know the idea already: the site should show quickly that the tree, saved windows, notes and the keyboard are there, and how to import their export. Nothing on the site says or hints what Tabs Outliner lacks (it runs in more than Chrome, has its own sync and handles private windows).
 - **People with many windows and tabs** who close the browser and want to find everything again, sort windows by topic, and keep work and home apart.
 - **People who care where their data goes:** no account, nothing to the developer, sync only through a place they choose, encrypted on the device.
 
@@ -105,8 +105,8 @@ American spelling in English (color, gray, favorite). German labels of menu item
 
 The same pages in both languages; each links to its counterpart in the other language.
 
-- **Home:** one sentence of what it is, a screenshot of the tree, the five key messages, buttons to both stores, a link to the source code, and a "Coming from Tabs Outliner" section.
-- **Features:** the overview of [FEATURES.md](../docs/FEATURES.md), grouped as it is there, close to its wording, with its limits (Chrome only, defaults, what is not kept), with screenshots and a "Coming from Tabs Outliner" section (import of the export, what is the same, what differs). Texts in `src/content/features.ts`.
+- **Home:** one sentence of what it is, a screenshot of the tree, the five key messages, buttons to both stores, a link to the source code, the three states (open, saved, archive) as the setup's first step names them, and a "Coming from Tabs Outliner" section. The order of its sections is `homeSections` in `src/content/home.ts`.
+- **Features:** the overview of [FEATURES.md](../docs/FEATURES.md), grouped as it is there, close to its wording, with its limits (Chrome only, defaults, what is not kept), with screenshots and a "Coming from Tabs Outliner" section (how to import the export, and how to find one's way in Tab-Bat, in Tab-Bat's words). Texts in `src/content/features.ts`. Every section names its pictures or says why it has none (`pictures`, required by the type); the build stops when the two languages differ in their sections or pictures.
 - **Privacy:** the extension's privacy policy, [PRIVACY.md](../docs/PRIVACY.md) and [PRIVACY.de.md](../docs/PRIVACY.de.md) as they are (the English one counts where they differ). The store listings link to it.
 - **Website privacy** and **legal notice:** about this website, not the extension (see [Privacy and security rules](#privacy-and-security-rules)).
 - Not built yet, each a step of its own when the maintainer decides: **sync and storage locations** (the three kinds, the key and why to write it down, a second device with the comparison code, private lists and invitations, what syncs and what not, a short guide for the Tab-Bat server pointing to [server/README.md](../server/README.md)); **help and FAQ** (the help texts of `src/lib/i18n/messages/help.ts`, plus: Is it free? Does it work in Edge, Brave, Vivaldi? What happens to my tabs if I remove it? How do I move from Tabs Outliner? How do I report a bug?); **open source** (the repository, the licence in one plain sentence as in the README, [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md), how it is made); **changelog** (from [CHANGELOG.md](../CHANGELOG.md); versions before 1.0.0 need not be shown in full). A page that shows a text of the extension reads it as the privacy page does ([Texts from the extension](#texts-from-the-extension)).
@@ -181,17 +181,23 @@ A website run from Germany needs a legal notice and a privacy statement of its o
 
 From the real extension, never mock-ups and never anyone's real tree. `npm run screenshots:website` in the repository root (after `npm run browsers:install` there) builds Tab-Bat, fills a fresh test profile with the sample tree of the store pictures (real public pages, sample names) and writes Tab-Bat's own views, without caption, background or browser frame, as PNG straight into `src/assets/screenshots/<lang>/<theme>/`, for `en` and `de` and the themes `light` and `dark`, at device pixel ratio 2. Commit the new pictures with the change that needed them. For more or other pictures, extend `scripts/screenshots/` there (the sample in `sample.mjs`, this output in `website.mjs`).
 
-| Name         | Size (pixels)   | What it shows                                                                                                         |
-| ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `tree`       | 840×1440        | The sample tree: three open windows (one named, one a favorite), a section and saved windows.                         |
-| `saved`      | 840×1440        | The same with the first two open windows folded, so that the saved windows below show.                                |
-| `search`     | 840×1440        | The search for "bat", its hits marked within the whole tree.                                                          |
-| `quick-list` | 720×about 666   | The quick list at the toolbar icon on its own: favorites, open and named closed windows.                              |
-| `lists`      | 840×1440        | Three lists ("Home" folded, "Work", the private "Health") and another device's tree below.                            |
-| `many-tabs`  | 840×1440        | 450 windows with 6000 tabs, all folded, with the counter at the top.                                                  |
-| `side-panel` | 720×1440        | The tree in the browser's side panel, scrolled to the window it is in (the Wikipedia window).                         |
-| `settings`   | 2200×about 1714 | The settings page "Settings" with its navigation and the section "Appearance" open, cut below its last whole setting. |
-| `setup`      | 840×1440        | The setup's first step, at the top of the tree as after installing.                                                   |
+| Name               | Size (pixels)   | What it shows                                                                                                         |
+| ------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `tree`             | 840×1440        | The sample tree: three open windows (one named, one a favorite), a section and saved windows.                         |
+| `saved`            | 840×1440        | The same with the first two open windows folded, so that the saved windows below show.                                |
+| `search`           | 840×1440        | The search for "bat", its hits marked within the whole tree.                                                          |
+| `quick-list`       | 720×about 666   | The quick list at the toolbar icon on its own: favorites, open and named closed windows.                              |
+| `lists`            | 840×1440        | Three lists ("Home" folded, "Work", the private "Health") and another device's tree below.                            |
+| `many-tabs`        | 840×1440        | 450 windows with 6000 tabs, all folded, with the counter at the top.                                                  |
+| `side-panel`       | 720×1440        | The tree in the browser's side panel, scrolled to the window it is in (the Wikipedia window).                         |
+| `settings`         | 2200×about 1714 | The settings page "Settings" with its navigation and the section "Appearance" open, cut below its last whole setting. |
+| `setup`            | 840×1440        | The setup's first step, at the top of the tree as after installing.                                                   |
+| `setup-finish`     | 840×1440        | The setup's last step, "Ready", with its hints (the Tabs Outliner import first).                                      |
+| `context-menu`     | 840×1720        | The context menu of an open tab (a Wikipedia page).                                                                   |
+| `window-menu`      | 840×1720        | The context menu of the saved window "Recipes".                                                                       |
+| `backups`          | 840×1440        | The dialog of the automatic backups (⋯ → "Automatic backups …").                                                      |
+| `clean-up`         | 840×1440        | The clean-up of old tabs (⋯ → "Clean up …"): the sample's tabs carry dates of last use for it.                        |
+| `storage-location` | 1600×1360       | The section "Storage location" of the settings page "Data and devices", with nothing connected.                       |
 
 The quick list and the settings are cut to their content, so their height varies a little with the language. The pictures show Chrome's rendering; Firefox looks the same.
 
