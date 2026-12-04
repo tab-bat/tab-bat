@@ -12,22 +12,50 @@ const glossary = readFileSync('src/lib/i18n/GLOSSARY.md', 'utf8');
 const messagesDir = 'src/lib/i18n/messages';
 
 /**
- * Phrases that may contain a forbidden word, with the reason. They are blanked out before
- * the search, like the preferred words of the glossary.
+ * Phrases that may contain a forbidden word, with the reason, in glossary-exceptions.json
+ * (the website's glossary check reads the same file). They are blanked out before the
+ * search, like the preferred words of the glossary: `messages` everywhere, `documents` in the
+ * documents only.
  */
+interface Exception {
+  text: string;
+  reason: string;
+}
+type Exceptions = Record<Language, Exception[]>;
+
+function isExceptions(value: unknown): value is Exceptions {
+  if (typeof value !== 'object' || value === null) return false;
+  return (['en', 'de'] as const).every((language) => {
+    const list: unknown = (value as Record<string, unknown>)[language];
+    return (
+      Array.isArray(list) &&
+      list.every(
+        (entry: unknown) =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof (entry as Exception).text === 'string' &&
+          (entry as Exception).text.trim() !== '' &&
+          typeof (entry as Exception).reason === 'string' &&
+          (entry as Exception).reason.trim() !== '',
+      )
+    );
+  });
+}
+
+const exceptionsFile: unknown = JSON.parse(
+  readFileSync('src/lib/i18n/glossary-exceptions.json', 'utf8'),
+);
+const { messages: messageExceptions, documents: documentExceptions } = exceptionsFile as {
+  messages: unknown;
+  documents: unknown;
+};
+if (!isExceptions(messageExceptions) || !isExceptions(documentExceptions)) {
+  throw new Error('glossary-exceptions.json: "messages" and "documents" need en and de lists');
+}
+const texts = (list: Exception[]) => list.map((exception) => exception.text);
 const EXCEPTIONS: Record<Language, string[]> = {
-  de: [
-    // The sync program of a cloud (OneDrive, Dropbox …) carries the folder; not Tab-Bat's.
-    'Sync-Programm',
-    // Product name.
-    'Syncthing',
-    // Program code a javascript: or data: address can run (placeholder page).
-    'Code ausführen',
-  ],
-  en: [
-    // Program code a javascript: or data: address can run (placeholder page).
-    'run code',
-  ],
+  en: texts(messageExceptions.en),
+  de: texts(messageExceptions.de),
 };
 
 interface Term {
@@ -211,41 +239,8 @@ const DOCUMENTS: [string, Language][] = [
   ['docs/store/firefox-de.md', 'de'],
 ];
 const DOCUMENT_EXCEPTIONS: Record<Language, string[]> = {
-  en: [
-    // Program code, as in the messages.
-    'run code',
-    'remote code',
-    // The stores' and Firefox's own names.
-    'Firefox Add-ons',
-    'about:addons',
-    // What is stored in the browser, in the privacy policy: not a storage location.
-    "the browser's storage for this extension",
-    // Store texts: program code, the stores' own form wording and field names, and the
-    // permission name `storage` in the notes for reviewers.
-    'Source code',
-    'any code',
-    'All code',
-    'The code is',
-    'No code is',
-    'own code never',
-    'npm ci',
-    'Add-on URL',
-    'This add-on',
-    "my item's",
-    "extension's own storage",
-    'storage, unlimitedStorage',
-  ],
-  de: [
-    // Program code, as "remote code" in English.
-    'nachgeladenen Code',
-    // The browser's own sync (Chrome's name for it), not Tab-Bat's.
-    'Synchronisierung des Browsers',
-    // Firefox's own names.
-    'about:addons',
-    'Firefox Add-ons',
-    // Program code, in the store texts.
-    'ohne Code',
-  ],
+  en: texts(documentExceptions.en),
+  de: texts(documentExceptions.de),
 };
 
 /** The lines of a document without code spans and link targets. */
@@ -287,6 +282,38 @@ describe.each(DOCUMENTS)('%s', (file, language) => {
       formal(text).map((match) => `${file}:${index + 1}: “${match[0]}”`),
     );
     expect(found).toEqual([]);
+  });
+});
+
+/** Whether a phrase occurs in a text, as the masking finds it (case and spaces aside). */
+const occursIn = (phrase: string, text: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${escape(phrase).replace(/ /g, '\\s+')}`, 'iu').test(text);
+
+describe('the exceptions of glossary-exceptions.json', () => {
+  const messageTexts = (language: Language) =>
+    files.flatMap((file) => literalsByLanguage(file)[language].map((literal) => literal.text));
+  const documentTexts = (language: Language) =>
+    DOCUMENTS.filter(([, of]) => of === language).flatMap(([file]) => documentLines(file));
+
+  it.each(['en', 'de'] as Language[])('are each still used by a checked text (%s)', (language) => {
+    // An exception no text uses any more goes, so that it cannot hide a new word to avoid.
+    const unused = [
+      ...EXCEPTIONS[language].filter(
+        (phrase) =>
+          ![...messageTexts(language), ...documentTexts(language)].some((text) =>
+            occursIn(phrase, text),
+          ),
+      ),
+      ...DOCUMENT_EXCEPTIONS[language].filter(
+        (phrase) => !documentTexts(language).some((text) => occursIn(phrase, text)),
+      ),
+    ];
+    expect(unused).toEqual([]);
+  });
+
+  it('finds a phrase as the masking does', () => {
+    expect(occursIn('run code', 'It may Run  code here')).toBe(true);
+    expect(occursIn('any code', 'company code')).toBe(false);
   });
 });
 

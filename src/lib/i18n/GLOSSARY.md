@@ -2,7 +2,7 @@
 
 One word per thing, in the interface, the help and the store texts. `terms.test.ts` reads the table below and looks for the words from “Avoid” in `messages/*.ts`.
 
-Rules for the “Avoid” column: every word in backticks, case does not matter, whole words only (a hyphen separates, so `Sync` also matches “Sync-Ordner”). A `*` at the end also matches longer words (`Rechner*` → “Rechners”). Before the search, the words from “Preferred” are blanked out (`storage location` is allowed, `storage` alone is not). Exceptions, with their reasons, are in `terms.test.ts`.
+Rules for the “Avoid” column: every word in backticks, case does not matter, whole words only (a hyphen separates, so `Sync` also matches “Sync-Ordner”). A `*` at the end also matches longer words (`Rechner*` → “Rechners”). Before the search, the words from “Preferred” are blanked out (`storage location` is allowed, `storage` alone is not). Exceptions, with their reasons, are in `glossary-exceptions.json` next to this file, which `terms.test.ts` and the website's glossary check read; the test fails on an exception no text uses any more.
 
 | Language | Preferred                                 | Avoid                                                                      | Meaning                                                                                                                                                    |
 | -------- | ----------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
