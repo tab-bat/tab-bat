@@ -1,0 +1,75 @@
+---
+// The page "What is new": the news of every milestone, newest first. The news are the
+// extension's (src/lib/i18n/messages/news.ts, read by "npm run texts"); the words around them
+// are in src/content/news.ts.
+import Base from '../layouts/Base.astro';
+import { pathFor, type Language } from '../i18n/routes';
+import { newsIn, newsText, sectionFor } from '../content/news';
+import { links } from '../lib/links';
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+const text = newsText[lang];
+const { label, milestones } = newsIn(lang);
+const features = pathFor('features', lang);
+const changelog = `${links.source}/blob/main/CHANGELOG.md`;
+const id = (milestone: string) => `v${milestone.replace('.', '-')}`;
+---
+
+<Base lang={lang} route="news" title={label} description={text.description}>
+  <div class="page-head">
+    <h1>{label}</h1>
+    <p class="lead">{text.lead}</p>
+    <p class="muted">
+      {text.patches}{' '}
+      <a href={changelog} rel="noopener">
+        {text.changelog}
+      </a>
+    </p>
+  </div>
+
+  {milestones.map((milestone) => (
+    <section
+      id={id(milestone.milestone)}
+      class="section"
+      aria-labelledby={`${id(milestone.milestone)}-heading`}
+    >
+      <h2 id={`${id(milestone.milestone)}-heading`}>{milestone.heading}</h2>
+      <ul class="tree tree--key news">
+        {milestone.entries.map((entry) => {
+          const section = sectionFor(entry, lang);
+          return (
+            <li>
+              <h3 class="pill">{entry.title}</h3>
+              {entry.only && <span class="label">{text.only[entry.only]}</span>}
+              <p>{entry.text}</p>
+              {section && (
+                <p class="news__more">
+                  <a href={`${features}#${section.id}`}>{text.more(section.title)}</a>
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ))}
+</Base>
+
+<style>
+  .news {
+    max-width: 44rem;
+  }
+
+  .news h3 {
+    margin: 0;
+  }
+
+  .news .news__more {
+    margin-top: 0.25rem;
+    font-size: 0.90625rem;
+  }
+</style>

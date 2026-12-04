@@ -30,6 +30,7 @@ const locales: Record<Language, string> = { en: 'en_US', de: 'de_DE' };
 // Pages of their own, and sections of the home page until they get a page.
 const navItems: { label: UiKey; href: string; route?: RouteKey }[] = [
   { label: 'nav.features', href: pathFor('features', lang), route: 'features' },
+  { label: 'nav.news', href: pathFor('news', lang), route: 'news' },
   { label: 'nav.privacy', href: pathFor('privacy', lang), route: 'privacy' },
   { label: 'nav.sync', href: `${homePath}#sync` },
   { label: 'nav.download', href: `${homePath}#download` },

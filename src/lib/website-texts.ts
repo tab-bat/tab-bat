@@ -137,10 +137,11 @@ function newsEntry(entry: unknown, where: string): WebsiteNewsEntry {
 
 /** A field of an object, or a failure that names what is missing. */
 function field(value: unknown, key: string, where: string): unknown {
-  if (typeof value !== 'object' || value === null || !(key in value)) {
+  // Own fields only: a name every object inherits ("constructor") is not a field of news.ts.
+  if (typeof value !== 'object' || value === null || !Object.hasOwn(value, key)) {
     throw new Error(`news: ${where} has no "${key}"`);
   }
-  return (value as Record<string, unknown>)[key];
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
 }
 
 /** Compares two milestones ("1.10" after "1.9") as numbers. */
