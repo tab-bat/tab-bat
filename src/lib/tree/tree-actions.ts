@@ -134,7 +134,11 @@ export function openManyMessages(
         !countsAsOpen(node)
       );
     })
-    .map((nodeId) => ({ type: 'restore', nodeId, ...(unloaded === undefined ? {} : { unloaded }) }));
+    .map((nodeId) => ({
+      type: 'restore',
+      nodeId,
+      ...(unloaded === undefined ? {} : { unloaded }),
+    }));
 }
 
 /** Closes the open ones among the nodes that may be kept (see `closesKept`); they stay saved. */

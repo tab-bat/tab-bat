@@ -264,7 +264,9 @@ describe('saved tabs opened without loading', () => {
         strip.details(tab.id!, { url: '', pendingUrl: properties.url });
         return { ...tab, url: '', pendingUrl: properties.url };
       });
-      const get = vi.mocked(browser.tabs.get).getMockImplementation()!;
+      const get = vi.mocked(browser.tabs.get).getMockImplementation() as (
+        id: number,
+      ) => Promise<Browser.tabs.Tab>;
       vi.spyOn(browser.tabs, 'get').mockImplementation(async (id: number) => {
         if (id === 100 && ++looks === 3 && comes)
           strip.details(100, { url: 'https://example.com/x' });
