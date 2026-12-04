@@ -137,16 +137,27 @@ const savedWindow = (id, name, children, extra = {}) => ({
   ...extra,
 });
 
+/**
+ * The time the demo data is dated from, so that the pictures do not change with the day they
+ * are taken on: the dates of last use, and the times of the backups in their dialog. Shown in
+ * TIME_ZONE.
+ */
+const REFERENCE = Date.UTC(2026, 11, 1, 9, 30);
+const TIME_ZONE = 'Europe/Berlin';
+
 /** A backup of these nodes, as the import takes it. */
 const backup = (nodes) => ({
   format: 'tab-bat-backup',
   version: 1,
-  createdAt: Date.now(),
+  createdAt: REFERENCE,
   nodes,
 });
 
-/** Days ago, as a time: when a saved tab was used last (the clean-up of old tabs reads it). */
-const daysAgo = (days) => Date.now() - days * 86400000;
+/**
+ * Days before REFERENCE, as a time: when a saved tab was used last (the clean-up of old tabs
+ * reads it; it measures from the real day, so "old" holds for 500 days and more).
+ */
+const daysAgo = (days) => REFERENCE - days * 86400000;
 
 function savedNodes(lang) {
   const de = lang === 'de';
@@ -455,6 +466,7 @@ export async function takePictures(chrome, lang, plan) {
       }
     });
     await view.setViewport({ ...TREE_SIZE, deviceScaleFactor: 2 });
+    await view.emulateTimezone(TIME_ZONE);
     await view.reload();
     await view.waitForSelector('.tree');
     // The setup after installing stays out of the pictures.
@@ -725,6 +737,28 @@ export async function takePictures(chrome, lang, plan) {
         if (!backedUp) {
           await fromMenu('backupNow');
           await sleep(1500);
+          // The extension dates its backups with the real clock: newest at REFERENCE, each
+          // older one an hour before (the dialog reads these times).
+          await view.evaluate(
+            (reference) =>
+              new Promise((done, fail) => {
+                const request = indexedDB.open('tab-bat');
+                request.onsuccess = () => {
+                  const tx = request.result.transaction('backupInfo', 'readwrite');
+                  const infos = tx.objectStore('backupInfo');
+                  const all = infos.getAll();
+                  all.onsuccess = () =>
+                    all.result
+                      .sort((a, b) => b.createdAt - a.createdAt)
+                      .forEach((info, i) =>
+                        infos.put({ ...info, createdAt: reference - i * 3600000 }),
+                      );
+                  tx.oncomplete = done;
+                  tx.onerror = () => fail(tx.error);
+                };
+              }),
+            REFERENCE,
+          );
           backedUp = true;
         }
         await fromMenu('autoBackupsMenu');
