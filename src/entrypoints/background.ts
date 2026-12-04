@@ -51,8 +51,9 @@ export default defineBackground(() => {
   // Opens the tree window when the browser starts, and after installing or updating (an
   // update closes the extension's pages). Without autostart, a tree window the browser
   // brought back with the last session is closed again. Session storage is empty in all
-  // these cases. runtime.onStartup is not used: Chrome does not send it to extensions
-  // loaded with --load-extension, like the test browser's.
+  // these cases. This autostart does not wait for runtime.onStartup: Chrome does not send it
+  // to extensions loaded with --load-extension, like the test browser's. Opening and closing
+  // windows at a browser start (above) does need it, or an install.
   void (async () => {
     if (await browserStartHandled.getValue()) return;
     await browserStartHandled.setValue(true);
