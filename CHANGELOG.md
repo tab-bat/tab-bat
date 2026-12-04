@@ -4,6 +4,10 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- At browser start, two settings in Settings → The Tab-Bat window, both off: "Open windows marked 'Open at start'" offers "Open at start" in the context menu of windows and sections (a power-button mark in the row); Tab-Bat opens those windows, and the saved windows of a marked section, when the browser starts, after recognizing the windows the browser brought back itself, so nothing opens twice. A marked window stays in the list when closed; the mark stays on this device. "Close the browser's empty start window" closes the one window with only a new tab the browser starts with, once the Tab-Bat window is open; nothing closes while other windows are open, after an update of Tab-Bat or in a window opened later. The tree says it the first time, with a button to the setting.
+
 ## 1.1.0 – 2026-12-04
 
 - The help's part "Safety net" says what is stored in this browser and what goes to a storage location, which permissions Tab-Bat always holds, which it asks for only in the click that needs them (also when taking over settings from a settings file, a setup code or another device) and that switching a feature off gives its permission back; it links to the privacy policy.

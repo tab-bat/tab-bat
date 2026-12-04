@@ -23,6 +23,11 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.2': news({
+        title: 'Windows that open at start',
+        text: 'Mark a window or section with “Open at start” (right-click, once switched on in the settings, The Tab-Bat window): it opens when the browser starts, never twice. The browser’s empty start window can close by itself, too.',
+        help: 'controls',
+      }),
       '1.1': news(
         {
           title: 'Add a link to a window or tab group',
@@ -118,6 +123,11 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.2': news({
+        title: 'Fenster, die beim Start aufgehen',
+        text: 'Markiere ein Fenster oder einen Abschnitt mit „Beim Start öffnen“ (Rechtsklick, sobald in den Einstellungen unter Das Tab-Bat-Fenster eingeschaltet): Es öffnet sich beim Start des Browsers, nie doppelt. Auch das leere Startfenster des Browsers kann sich von selbst schließen.',
+        help: 'controls',
+      }),
       '1.1': news(
         {
           title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',

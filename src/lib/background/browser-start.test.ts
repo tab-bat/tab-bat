@@ -95,6 +95,16 @@ describe('the browser start', () => {
     expect(w.done).toEqual([]);
   });
 
+  it('closes a start window matched only by its new tab: that match tells nothing', async () => {
+    const w = world({ openMarked: false, closeEmpty: true, hintShown: true });
+    // The start paired it with a window of the last session that held a new tab and a page.
+    w.tree.window('r', { chromeWindowId: 1 });
+    w.tree.tab('open', 'r', { chromeTabId: 11, url: 'chrome://newtab/' });
+    w.tree.tab('saved', 'r');
+    await atBrowserStart(w);
+    expect(actions(w.done)).toEqual(['close 1', 'forget 1']);
+  });
+
   it('closes nothing without a tree window, unless a window opened at start keeps the browser', async () => {
     const alone = world({ openMarked: true, closeEmpty: true, hintShown: false }, [startWindow]);
     await atBrowserStart(alone);
