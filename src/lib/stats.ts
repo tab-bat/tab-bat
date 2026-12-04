@@ -471,6 +471,17 @@ export function milestoneCounts(
     .map(([title, closedIssues]) => ({ title, closedIssues }));
 }
 
+/**
+ * Build sizes as `scripts/stats.mjs --build-sizes` writes them (`{ chrome, firefox }` in
+ * bytes); what is not a size is missing.
+ */
+export function parseBuildSizes(value: unknown): Project['build'] {
+  const size = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null);
+  return isRecord(value)
+    ? { chrome: size(value.chrome), firefox: size(value.firefox) }
+    : { chrome: null, firefox: null };
+}
+
 // ---------------------------------------------------------------------------------------
 // History
 
@@ -535,6 +546,138 @@ export function withRelease(history: History, snapshot: Snapshot): History {
 }
 
 // ---------------------------------------------------------------------------------------
+// What the README and the website show
+
+/** The kinds of tests the README and the website name: Chrome and Firefox as "browser". */
+export type TestKind = 'unit' | 'component' | 'browser' | 'server';
+
+/** Browser tests in Chrome and Firefox together, or null when either was not measured. */
+export function browserTotal(tests: Tests): number | null {
+  const { browserChrome, browserFirefox } = tests;
+  return browserChrome === null || browserFirefox === null
+    ? null
+    : browserChrome.total + browserFirefox.total;
+}
+
+/** The tests per kind the README and the website name, null where not measured. */
+export function testKinds(tests: Tests): [TestKind, number | null][] {
+  return [
+    ['unit', tests.unit?.total ?? null],
+    ['component', tests.component?.total ?? null],
+    ['browser', browserTotal(tests)],
+    ['server', tests.server?.total ?? null],
+  ];
+}
+
+/**
+ * The tests that were measured, summed, and the kinds that were not; null when none was. A
+ * sum without a kind is shown with the kind it leaves out, never as all tests.
+ */
+export function testSum(tests: Tests): { sum: number; missing: TestKind[] } | null {
+  const kinds = testKinds(tests);
+  const known = kinds.filter(([, count]) => count !== null);
+  if (known.length === 0) return null;
+  return {
+    sum: known.reduce((sum, [, count]) => sum + (count ?? 0), 0),
+    missing: kinds.filter(([, count]) => count === null).map(([kind]) => kind),
+  };
+}
+
+/** A share in percent as the README and the website show it: cut to one decimal. */
+export const shownPercent = (value: number) => Math.floor(value * 10) / 10;
+
+/**
+ * Issues done in the milestone of a release's minor version (`1.1.0` for `1.1.2`); null
+ * when they were not counted or that milestone is not among them: not measured is never 0.
+ */
+export function releaseIssues(snapshot: Snapshot): number | null {
+  const title = snapshot.version.replace(/\.\d+$/, '.0');
+  return snapshot.project.milestones?.find((m) => m.title === title)?.closedIssues ?? null;
+}
+
+/** Whether a number the website shows was not measured for a release. */
+export function hasMissing(snapshot: Snapshot): boolean {
+  const { tests, coverage, guards, code, project } = snapshot;
+  return [
+    ...Object.values(tests),
+    coverage.extension,
+    coverage.server,
+    coverage.filesBelowMark,
+    guards.total,
+    guards.caught,
+    code.testRatio,
+    project.decisions,
+    project.pitfalls,
+    project.releases,
+    project.milestones,
+    project.build.chrome,
+    project.build.firefox,
+  ].some((value) => value === null);
+}
+
+/** A round upper end for an axis that holds `max`: 1, 2 or 5 times a power of ten. */
+export function axisMax(max: number): number {
+  if (!(max > 0)) return 1;
+  const power = 10 ** Math.floor(Math.log10(max));
+  for (const step of [1, 2, 5]) if (step * power >= max) return step * power;
+  return 10 * power;
+}
+
+/** A release as the website's page shows it: the snapshot and what is worked out from it. */
+export interface WebsiteRelease extends Snapshot {
+  shown: {
+    tests: { sum: number; missing: TestKind[] } | null;
+    browser: number | null;
+    coverage: { lines: number | null; branches: number | null; serverLines: number | null };
+    issues: number | null;
+    anyMissing: boolean;
+  };
+}
+
+/** What `npm run texts` writes for the website's page "Statistics". */
+export interface WebsiteStats {
+  format: number;
+  releases: WebsiteRelease[];
+  /** The tops of the axes of the charts over all releases. */
+  axes: { tests: number; code: number };
+}
+
+/** The history as the website's page shows it, with everything worked out here and tested. */
+export function websiteStats(history: History): WebsiteStats {
+  const releases = history.releases.map((snapshot) => {
+    const percentOf = (value: number | undefined) =>
+      value === undefined ? null : shownPercent(value);
+    return {
+      ...snapshot,
+      shown: {
+        tests: testSum(snapshot.tests),
+        browser: browserTotal(snapshot.tests),
+        coverage: {
+          lines: percentOf(snapshot.coverage.extension?.lines),
+          branches: percentOf(snapshot.coverage.extension?.branches),
+          serverLines: percentOf(snapshot.coverage.server?.lines),
+        },
+        issues: releaseIssues(snapshot),
+        anyMissing: hasMissing(snapshot),
+      },
+    };
+  });
+  return {
+    format: STATS_FORMAT,
+    releases,
+    axes: {
+      tests: axisMax(Math.max(0, ...releases.map((r) => r.shown.tests?.sum ?? 0))),
+      code: axisMax(
+        Math.max(
+          0,
+          ...releases.flatMap((r) => [r.code.totals.production.lines, r.code.totals.test.lines]),
+        ),
+      ),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------
 // README
 
 const START = '<!-- stats:start -->';
@@ -547,27 +690,20 @@ const number = (value: number) => value.toLocaleString('en-US');
 
 /** The README's line of key numbers for a release. */
 export function readmeLine(snapshot: Snapshot): string {
-  const { tests, coverage, guards, code } = snapshot;
-  const browser =
-    tests.browserChrome === null || tests.browserFirefox === null
-      ? null
-      : tests.browserChrome.total + tests.browserFirefox.total;
-  const kinds: [number | null, string][] = [
-    [tests.unit?.total ?? null, 'unit'],
-    [tests.component?.total ?? null, 'component'],
-    [browser, 'browser'],
-    [tests.server?.total ?? null, 'server'],
-  ];
-  const known = kinds.filter((kind): kind is [number, string] => kind[0] !== null);
+  const { coverage, guards, code } = snapshot;
   const parts: string[] = [];
-  if (known.length > 0) {
-    const sum = known.reduce((total, [count]) => total + count, 0);
-    const list = known.map(([count, name]) => `${number(count)} ${name}`).join(', ');
-    parts.push(`${number(sum)} tests (${list})`);
+  const total = testSum(snapshot.tests);
+  if (total !== null) {
+    const list = testKinds(snapshot.tests)
+      .flatMap(([kind, count]) => (count === null ? [] : [`${number(count)} ${kind}`]))
+      .join(', ');
+    const without =
+      total.missing.length > 0 ? `; ${total.missing.join(' and ')} tests not measured` : '';
+    parts.push(`${number(total.sum)} tests (${list}${without})`);
   }
   if (coverage.extension !== null)
     parts.push(
-      `${Math.floor(coverage.extension.lines)} % of lines and ${Math.floor(coverage.extension.branches)} % of branches covered`,
+      `${shownPercent(coverage.extension.lines)} % of lines and ${shownPercent(coverage.extension.branches)} % of branches covered`,
     );
   if (guards.total !== null && guards.caught !== null)
     parts.push(`${guards.caught} of ${guards.total} guards caught`);

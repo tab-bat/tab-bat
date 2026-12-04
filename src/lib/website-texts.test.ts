@@ -101,6 +101,9 @@ describe('what concerns the website', () => {
       'src/lib/i18n/GLOSSARY.md',
       'src/lib/i18n/glossary-exceptions.json',
       'src/lib/website-texts.ts',
+      'src/lib/stats.ts',
+      'src/lib/coverage-check.ts',
+      'src/lib/mutate-check.ts',
       '.github/workflows/ci.yml',
     ]) {
       expect(isWebsiteInput(path), path).toBe(true);
@@ -118,6 +121,9 @@ describe('what concerns the website', () => {
       'src/lib/i18n/messages/news.ts',
       'docs/stats/history.json',
       'src/lib/website-texts.ts',
+      'src/lib/stats.ts',
+      'src/lib/coverage-check.ts',
+      'src/lib/mutate-check.ts',
       '.github/workflows/website.yml',
     ]);
   });

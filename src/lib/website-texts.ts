@@ -189,6 +189,12 @@ const WEBSITE_CHECK_INPUTS = ['src/lib/i18n/GLOSSARY.md', 'src/lib/i18n/glossary
 const RULES = 'src/lib/website-texts.ts';
 
 /**
+ * The rules that check the statistics and work them out for the page (`websiteStats`), with
+ * the modules they import: `website/scripts/texts.mjs` runs them for every build.
+ */
+const STATS_RULES = ['src/lib/stats.ts', 'src/lib/coverage-check.ts', 'src/lib/mutate-check.ts'];
+
+/**
  * What a push must touch for the website to be deployed again (the `paths` of
  * `.github/workflows/website.yml`): the website, the texts and the statistics it shows and the
  * rules that make them, and the workflow itself.
@@ -199,6 +205,7 @@ export const WEBSITE_DEPLOY_PATHS: readonly string[] = [
   WEBSITE_NEWS.source,
   WEBSITE_STATS.source,
   RULES,
+  ...STATS_RULES,
   '.github/workflows/website.yml',
 ];
 
@@ -211,6 +218,7 @@ export function isWebsiteInput(path: string): boolean {
     path.startsWith('website/') ||
     path.startsWith('.github/workflows/') ||
     path === RULES ||
+    STATS_RULES.includes(path) ||
     WEBSITE_TEXTS.some((text) => text.source === path) ||
     path === WEBSITE_NEWS.source ||
     path === WEBSITE_STATS.source ||

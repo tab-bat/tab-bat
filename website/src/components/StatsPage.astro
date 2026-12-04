@@ -7,15 +7,7 @@ import StatsChart from './StatsChart.astro';
 import { type Language } from '../i18n/routes';
 import { stats } from '../content/stats';
 import { links } from '../lib/links';
-import {
-  browserTotal,
-  hasMissing,
-  milestoneIssues,
-  releases,
-  testTotal,
-  type Release,
-  type TestKind,
-} from '../lib/stats';
+import { axes, releases, type Release, type TestKind } from '../lib/stats';
 
 interface Props {
   lang: Language;
@@ -41,9 +33,9 @@ const show = (value: number | null | undefined, format: (n: number) => string) =
 
 const latest: Release | undefined = releases.at(-1);
 const versions = releases.map((release) => release.version);
-const anyMissing = releases.some(hasMissing);
+const anyMissing = releases.some((release) => release.shown.anyMissing);
 
-const tests = latest ? testTotal(latest) : null;
+const tests = latest?.shown.tests ?? null;
 const missingKinds = (kinds: TestKind[]) => {
   const names = kinds.map((kind) => text.kindNames[kind]);
   return names.length < 2
@@ -63,15 +55,15 @@ const tiles = latest
       },
       {
         label: text.tiles.lines,
-        value: show(latest.coverage.extension?.lines, percent),
+        value: show(latest.shown.coverage.lines, percent),
         note: text.tiles.linesNote,
       },
       {
         label: text.tiles.branches,
-        value: show(latest.coverage.extension?.branches, percent),
+        value: show(latest.shown.coverage.branches, percent),
         note: text.tiles.branchesNote,
       },
-      { label: text.tiles.serverLines, value: show(latest.coverage.server?.lines, percent) },
+      { label: text.tiles.serverLines, value: show(latest.shown.coverage.serverLines, percent) },
       {
         label: text.tiles.belowMark,
         value: show(latest.coverage.filesBelowMark, integer.format),
@@ -95,7 +87,7 @@ const tiles = latest
         value: show(latest.project.pitfalls, integer.format),
         note: text.tiles.pitfallsNote,
       },
-      { label: text.tiles.issues, value: show(milestoneIssues(latest), integer.format) },
+      { label: text.tiles.issues, value: show(latest.shown.issues, integer.format) },
       { label: text.tiles.releases, value: show(latest.project.releases, integer.format) },
       { label: text.tiles.buildChrome, value: show(latest.project.build.chrome, megabytes) },
       { label: text.tiles.buildFirefox, value: show(latest.project.build.firefox, megabytes) },
@@ -137,13 +129,14 @@ const tiles = latest
         title={text.charts.tests}
         categories={versions}
         stacked
+        max={axes.tests}
         series={[
           { name: text.series.unit, values: releases.map((r) => r.tests.unit?.total ?? null) },
           {
             name: text.series.component,
             values: releases.map((r) => r.tests.component?.total ?? null),
           },
-          { name: text.series.browser, values: releases.map(browserTotal) },
+          { name: text.series.browser, values: releases.map((r) => r.shown.browser) },
           { name: text.series.server, values: releases.map((r) => r.tests.server?.total ?? null) },
         ]}
         format={integer.format}
@@ -158,11 +151,11 @@ const tiles = latest
         series={[
           {
             name: text.series.lines,
-            values: releases.map((r) => r.coverage.extension?.lines ?? null),
+            values: releases.map((r) => r.shown.coverage.lines),
           },
           {
             name: text.series.branches,
-            values: releases.map((r) => r.coverage.extension?.branches ?? null),
+            values: releases.map((r) => r.shown.coverage.branches),
           },
         ]}
         format={percent}
@@ -171,6 +164,7 @@ const tiles = latest
       />
       <StatsChart
         id="chart-code"
+        max={axes.code}
         title={text.charts.code}
         categories={versions}
         series={[

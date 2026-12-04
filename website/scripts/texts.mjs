@@ -4,8 +4,9 @@
 // script only reads, runs news.ts and writes.
 // Writes the extension's texts the website shows (docs/PRIVACY.md, docs/PRIVACY.de.md) into
 // the website's sources, from one commit of this repository, and the statistics
-// (docs/stats/history.json), checked, always from the working tree. The list and the rules are in
-// src/lib/website-texts.ts, with their tests; this script only reads and writes.
+// (docs/stats/history.json), checked and worked out for the page (websiteStats), always from
+// the working tree. The lists and the rules are in src/lib/website-texts.ts and
+// src/lib/stats.ts, with their tests; this script only reads and writes.
 //
 //   npm run texts                      the working tree as it is (local builds, CI)
 //   TEXTS_FROM=release npm run texts   the newest release tag v* (production)
@@ -27,6 +28,7 @@ import {
 } from '../../src/lib/website-texts.ts';
 import { newsMessages } from './news-messages.mjs';
 import { parseHistory } from '../../src/lib/stats.ts';
+import { parseHistory, websiteStats } from '../../src/lib/stats.ts';
 import {
   textsRef,
   WEBSITE_STATS,
@@ -104,6 +106,6 @@ console.log(`texts: ${WEBSITE_TEXTS.length} texts of the extension from ${label}
 const history = parseHistory(readFileSync(path.join(repo, WEBSITE_STATS.source), 'utf8'));
 const statsTarget = path.join(site, WEBSITE_STATS.target);
 mkdirSync(path.dirname(statsTarget), { recursive: true });
-writeFileSync(statsTarget, `${JSON.stringify(history, null, 2)}\n`);
+writeFileSync(statsTarget, `${JSON.stringify(websiteStats(history), null, 2)}\n`);
 mustBeIgnored(WEBSITE_STATS.target);
 console.log(`texts: statistics of ${history.releases.length} releases from the working tree`);

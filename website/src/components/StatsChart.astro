@@ -3,7 +3,6 @@
 // library), with the same numbers as a table below it: the table is what screen readers
 // read, the drawing is hidden from them. A missing number draws no bar and reads as
 // `missing` in the table.
-import { axisMax } from '../lib/stats';
 
 interface Props {
   id: string;
@@ -13,8 +12,8 @@ interface Props {
   series: { name: string; values: (number | null)[] }[];
   /** Bars of a category on top of each other instead of side by side. */
   stacked?: boolean;
-  /** The top of the axis; by default a round number above the highest bar. */
-  max?: number;
+  /** The top of the axis (worked out by `npm run texts`, or 100 for percentages). */
+  max: number;
   format: (value: number) => string;
   missing: string;
   categoryLabel: string;
@@ -41,12 +40,7 @@ const bottom = 28;
 const plotWidth = width - left - right;
 const plotHeight = height - top - bottom;
 
-const heights = categories.map((_, c) =>
-  stacked
-    ? series.reduce((sum, s) => sum + (s.values[c] ?? 0), 0)
-    : Math.max(0, ...series.map((s) => s.values[c] ?? 0)),
-);
-const axisTop = max ?? axisMax(Math.max(0, ...heights));
+const axisTop = max;
 const y = (value: number) => top + plotHeight - (value / axisTop) * plotHeight;
 const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => share * axisTop);
 

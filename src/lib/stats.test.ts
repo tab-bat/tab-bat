@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromIstanbul, fromLcov } from './coverage-check';
 import {
+  axisMax,
   browserTestFiles,
   caughtGuards,
   codeArea,
@@ -12,17 +13,22 @@ import {
   decisionCount,
   filesBelowMark,
   guardTotal,
+  hasMissing,
   isSnapshot,
   junitCounts,
   junitTotal,
   milestoneCounts,
   milestoneIssues,
+  parseBuildSizes,
   parseHistory,
   pitfallCount,
   readmeLine,
+  releaseIssues,
   releaseCount,
   STATS_FORMAT,
+  testSum,
   vitestCounts,
+  websiteStats,
   withReadmeLine,
   withRelease,
   type Snapshot,
@@ -417,29 +423,116 @@ describe('README', () => {
     const line = readmeLine({ ...full, code: { ...full.code, testRatio: 1.2 } });
     expect(line).toBe(
       '**1.1.0 in numbers:** 4,511 tests (4,000 unit, 300 component, 61 browser, 150 server) · ' +
-        '93 % of lines and 85 % of branches covered · 89 of 89 guards caught · ' +
+        '93.5 % of lines and 85.9 % of branches covered · 89 of 89 guards caught · ' +
         '1.20 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)',
     );
   });
 
-  it('leaves out what is missing', () => {
+  it('names the kinds of tests not measured, and leaves out the other numbers missing', () => {
     const line = readmeLine({
       ...full,
       tests: { ...full.tests, browserFirefox: null, server: null },
       guards: { total: 89, caught: null },
     });
-    expect(line).toContain('4,300 tests (4,000 unit, 300 component)');
+    expect(line).toContain(
+      '4,300 tests (4,000 unit, 300 component; browser and server tests not measured)',
+    );
     expect(line).not.toContain('guards');
     expect(readmeLine(snapshot('1.0.0'))).toBe(
       '**1.0.0 in numbers:** [More statistics](https://tab-bat.com/en/stats/)',
     );
   });
 
-  it('replaces the text between the markers', () => {
+  it('replaces the text between the markers, as Prettier writes it', () => {
     const readme = 'a\n<!-- stats:start -->\nold\n<!-- stats:end -->\nb\n';
     expect(withReadmeLine(readme, 'new')).toBe(
       'a\n<!-- stats:start -->\n\nnew\n<!-- stats:end -->\nb\n',
     );
     expect(() => withReadmeLine('no markers', 'new')).toThrow('stats:start');
+  });
+});
+
+describe('what the website shows', () => {
+  const measured = snapshot('1.1.2', {
+    tests: {
+      unit: { total: 10, failed: 0, skipped: 0 },
+      component: { total: 5, failed: 0, skipped: 0 },
+      browserChrome: { total: 3, failed: 0, skipped: 0 },
+      browserFirefox: null,
+      server: null,
+    },
+    coverage: { extension: { lines: 94.99, branches: 88.93 }, server: null, filesBelowMark: 1 },
+  });
+
+  it('sums the tests measured and names the kinds that were not', () => {
+    expect(testSum(measured.tests)).toEqual({ sum: 15, missing: ['browser', 'server'] });
+    expect(testSum(snapshot('1.0.0').tests)).toBeNull();
+  });
+
+  it('takes the issues of the release’s milestone, missing when they were not counted', () => {
+    const withMilestones = (milestones: { title: string; closedIssues: number }[] | null) => ({
+      ...measured,
+      project: { ...measured.project, milestones },
+    });
+    expect(releaseIssues(withMilestones([{ title: '1.1.0', closedIssues: 44 }]))).toBe(44);
+    expect(releaseIssues(withMilestones([{ title: '1.0.0', closedIssues: 12 }]))).toBeNull();
+    expect(releaseIssues(withMilestones(null))).toBeNull();
+  });
+
+  it('says whether a number of a release was not measured', () => {
+    expect(hasMissing(measured)).toBe(true);
+    const complete = snapshot('1.0.0', {
+      tests: {
+        unit: { total: 1, failed: 0, skipped: 0 },
+        component: { total: 1, failed: 0, skipped: 0 },
+        browserChrome: { total: 1, failed: 0, skipped: 0 },
+        browserFirefox: { total: 1, failed: 0, skipped: 0 },
+        server: { total: 1, failed: 0, skipped: 0 },
+      },
+      coverage: {
+        extension: { lines: 1, branches: 1 },
+        server: { lines: 1, branches: 1 },
+        filesBelowMark: 0,
+      },
+      guards: { total: 1, caught: 1 },
+      project: {
+        decisions: 1,
+        pitfalls: 1,
+        releases: 1,
+        milestones: [],
+        build: { chrome: 1, firefox: 1 },
+      },
+    });
+    expect(hasMissing({ ...complete, code: { ...complete.code, testRatio: 1 } })).toBe(false);
+  });
+
+  it('rounds the top of an axis up to 1, 2 or 5 times a power of ten', () => {
+    expect(axisMax(3759)).toBe(5000);
+    expect(axisMax(1500)).toBe(2000);
+    expect(axisMax(100)).toBe(100);
+    expect(axisMax(6100)).toBe(10000);
+    expect(axisMax(0)).toBe(1);
+  });
+
+  it('works out what the page shows, with the percentages cut as in the README', () => {
+    const stats = websiteStats({ format: STATS_FORMAT, releases: [measured] });
+    expect(stats.releases[0]?.shown).toEqual({
+      tests: { sum: 15, missing: ['browser', 'server'] },
+      browser: null,
+      coverage: { lines: 94.9, branches: 88.9, serverLines: null },
+      issues: null,
+      anyMissing: true,
+    });
+    expect(stats.axes).toEqual({ tests: 20, code: 1 });
+    expect(readmeLine(measured)).toContain('94.9 % of lines and 88.9 % of branches');
+  });
+
+  it('reads the build sizes CI measured, missing what is not a size', () => {
+    expect(parseBuildSizes({ chrome: 1679803, firefox: 1680419 })).toEqual({
+      chrome: 1679803,
+      firefox: 1680419,
+    });
+    expect(parseBuildSizes({ chrome: -1, firefox: '2' })).toEqual({ chrome: null, firefox: null });
+    expect(parseBuildSizes(null)).toEqual({ chrome: null, firefox: null });
   });
 });

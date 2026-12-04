@@ -26,6 +26,9 @@ on:
       - 'src/lib/i18n/messages/news.ts'
       - 'docs/stats/history.json'
       - 'src/lib/website-texts.ts'
+      - 'src/lib/stats.ts'
+      - 'src/lib/coverage-check.ts'
+      - 'src/lib/mutate-check.ts'
       - '.github/workflows/website.yml'
   workflow_dispatch:
     inputs:
