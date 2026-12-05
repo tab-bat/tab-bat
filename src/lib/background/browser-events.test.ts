@@ -185,6 +185,25 @@ describe('browser events', () => {
     ]);
   });
 
+  it('a tab replaced, its update first: one entry, the one it had', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const windowId = await openWindow(t, 1, {
+      10: 'https://example.com/a',
+      11: 'https://example.com/b',
+    });
+    const node = t.state.sync.nodeOfTab(10)!;
+    t.browserModel.removeTab(10);
+    const added = t.browserModel.addTab(1, 30, 'https://example.com/a');
+    // Chrome may tell of the new tab before it says that it replaced one.
+    t.events.tabUpdated(30, { discarded: true }, added);
+    t.events.tabReplaced(30, 10);
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(30)?.id).toBe(node.id);
+    const tabs = t.state.sync.tree.descendantsOf(windowId).filter((n) => n.type === 'tab');
+    expect(tabs.map((n) => (n as TabNode).chromeTabId).sort()).toEqual([11, 30]);
+  });
+
   it('a private tab replaced is not in the log, not even by its ids', async () => {
     const t = await testBackground();
     fakeChrome(t);

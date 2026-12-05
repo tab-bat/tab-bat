@@ -291,6 +291,19 @@ export class TreeSync {
    * the address of a saved entry is a tab of its own; it never takes the entry over.
    */
   private readonly openingTabs = new Map<NodeId, number>();
+  /**
+   * Browser tabs whose entry let go of them recently, with that entry and the time, oldest
+   * first: an entry let go because its tab looked gone may still get the tab that replaced
+   * it (see `tabReplaced`).
+   */
+  private readonly unlinkedTabs = new Map<number, { nodeId: NodeId; at: number }>();
+  /**
+   * Entries `syncWindow` made for a browser tab it did not know, with that tab and the time,
+   * oldest first. Kept through a reconcile, unlike `freshTabs`: only such an entry, still
+   * linked to the same tab, is a double that may go when another entry takes the tab (see
+   * `giveUpTab`).
+   */
+  private readonly madeForTabs = new Map<NodeId, { tabId: number; at: number }>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
   /**
@@ -572,6 +585,11 @@ export class TreeSync {
     }
     this.freshWindows.clear();
     this.freshTabs.clear();
+    // In a new session the old ids mean nothing: a new tab may get one of them.
+    if (newSession) {
+      this.unlinkedTabs.clear();
+      this.madeForTabs.clear();
+    }
   }
 
   private reconciling = false;
@@ -639,6 +657,8 @@ export class TreeSync {
     for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
     for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
     for (const nodeId of [...this.groupNodes.values()]) this.unlinkGroup(nodeId);
+    this.unlinkedTabs.clear();
+    this.madeForTabs.clear();
   }
 
   private reconcileNewSession(windows: BrowserWindow[]): void {
@@ -911,6 +931,8 @@ export class TreeSync {
     for (const id of [...this.tree.root.children]) this.removeNode(id);
     this.freshWindows.clear();
     this.freshTabs.clear();
+    this.unlinkedTabs.clear();
+    this.madeForTabs.clear();
   }
 
   /**
@@ -1336,6 +1358,7 @@ export class TreeSync {
             this.parentForNewTab(tab, groupNodeId ?? windowNodeId, browserWindow.tabs[index - 1]),
           );
           this.freshTabs.set(created, this.now());
+          remember(this.madeForTabs, created, { tabId: tab.id, at: this.now() }, TreeSync.FRESH_MS);
         }
         continue;
       }
@@ -1594,14 +1617,29 @@ export class TreeSync {
     }
   }
 
-  /** The browser swapped a tab for another one (for example after prerendering). */
+  /**
+   * The browser swapped a tab for another one with a new id: after prerendering, and in
+   * Chrome when it unloads a tab (Tab-Bat opening without loading, the browser's memory
+   * saver). The entry of the old id takes the new one, with its place, nesting and marks.
+   * Other events may have brought the new tab first: an entry made meanwhile for it goes
+   * into the old one (see `linkTab`), and an entry let go meanwhile because its tab looked
+   * gone takes the new tab back while it is still in the window the tab is in.
+   */
   tabReplaced(addedTab: BrowserTab, removedTabId: number): void {
-    const nodeId = this.tabNodes.get(removedTabId);
+    const nodeId = this.tabNodes.get(removedTabId) ?? this.letGoOf(removedTabId, addedTab);
     if (nodeId === undefined) return;
-    this.tabNodes.delete(removedTabId);
-    this.tabNodes.set(addedTab.id, nodeId);
-    this.tree.update<TabNode>(nodeId, { chromeTabId: addedTab.id });
-    this.updateTabProps(nodeId, addedTab);
+    this.linkTab(nodeId, addedTab);
+  }
+
+  /** The saved entry that let go of a browser tab recently, in the window of `tab`. */
+  private letGoOf(tabId: number, tab: BrowserTab): NodeId | undefined {
+    const recent = this.unlinkedTabs.get(tabId);
+    if (recent === undefined || this.now() - recent.at > TreeSync.FRESH_MS) return undefined;
+    const node = this.tree.get(recent.nodeId);
+    if (node?.type !== 'tab' || node.chromeTabId !== null) return undefined;
+    const windowNodeId = this.windowNodes.get(tab.windowId);
+    if (windowNodeId === undefined || this.windowOf(node.id) !== windowNodeId) return undefined;
+    return node.id;
   }
 
   /**
@@ -2326,12 +2364,56 @@ export class TreeSync {
     }
   }
 
-  /** Connects a saved tab node to a browser tab that was opened for it. */
+  /**
+   * Connects a tab node to a browser tab: a saved one to the tab opened for it, an open one
+   * to the tab that replaced its own. One entry per browser tab: another entry that has the
+   * tab gives it up first (see `giveUpTab`).
+   */
   linkTab(nodeId: NodeId, tab: BrowserTab): void {
+    const holder = this.tabNodes.get(tab.id);
+    if (holder !== undefined && holder !== nodeId) this.giveUpTab(tab.id, holder, nodeId);
+    const before = (this.tree.require(nodeId) as TabNode).chromeTabId;
+    if (before !== null && before !== tab.id && this.tabNodes.get(before) === nodeId) {
+      this.tabNodes.delete(before);
+    }
     this.openingTabs.delete(nodeId);
     this.tree.update<TabNode>(nodeId, { chromeTabId: tab.id });
     this.tabNodes.set(tab.id, nodeId);
     this.updateTabProps(nodeId, tab);
+  }
+
+  /**
+   * Another entry holds the browser tab `keepId` takes. It goes only when it is the double an
+   * early event makes: an entry `syncWindow` made for this very tab within the last
+   * `FRESH_MS` (an event about the new tab came before the browser said it replaced the tab
+   * of `keepId`, or the browser reported a tab before Tab-Bat linked the one it opened), with
+   * no note, star or keep mark, in a list `keepId` may take from; what is nested in it moves
+   * into `keepId`. Any other entry only lets go of the tab and stays as a saved entry.
+   */
+  private giveUpTab(tabId: number, holderId: NodeId, keepId: NodeId): void {
+    const holder = this.tree.get(holderId);
+    if (holder?.type !== 'tab') {
+      this.tabNodes.delete(tabId);
+      return;
+    }
+    const made = this.madeForTabs.get(holderId);
+    const double =
+      made !== undefined &&
+      made.tabId === tabId &&
+      holder.chromeTabId === tabId &&
+      this.now() - made.at <= TreeSync.FRESH_MS &&
+      !isKeptEntry(holder) &&
+      holder.keptAt === undefined &&
+      this.mayJoin(holderId, keepId) &&
+      !this.isAncestor(holderId, keepId);
+    this.madeForTabs.delete(holderId);
+    if (!double) {
+      this.unlinkTab(holderId);
+      return;
+    }
+    for (const childId of [...holder.children]) this.tree.move(childId, keepId);
+    this.freshTabs.delete(holderId);
+    this.removeNode(holderId);
   }
 
   /**
@@ -2798,7 +2880,10 @@ export class TreeSync {
 
   private unlinkTab(nodeId: NodeId): void {
     const node = this.tree.require(nodeId) as TabNode;
-    if (node.chromeTabId !== null) this.tabNodes.delete(node.chromeTabId);
+    if (node.chromeTabId !== null) {
+      if (this.tabNodes.get(node.chromeTabId) === nodeId) this.tabNodes.delete(node.chromeTabId);
+      this.noteUnlinked(node.chromeTabId, nodeId);
+    }
     // The active mark stays: a saved window remembers its front tab. A split view does not.
     // Neither does sound, nor being unloaded.
     this.tree.update<TabNode>(nodeId, {
@@ -2806,6 +2891,11 @@ export class TreeSync {
       splitViewId: undefined,
       ...OPEN_TAB_STATES,
     });
+  }
+
+  /** Remembers for a while which entry let go of a browser tab (see `unlinkedTabs`). */
+  private noteUnlinked(tabId: number, nodeId: NodeId): void {
+    remember(this.unlinkedTabs, tabId, { nodeId, at: this.now() }, TreeSync.FRESH_MS);
   }
 
   private unlinkWindow(nodeId: NodeId): void {
@@ -2877,4 +2967,22 @@ function splitOf(tab: BrowserTab): { splitViewId?: number } {
   return tab.splitViewId !== undefined && tab.splitViewId >= 0
     ? { splitViewId: tab.splitViewId }
     : {};
+}
+
+/**
+ * Notes a value with its time in a map kept oldest first, and drops what is older than
+ * `maxAgeMs` from its front, so that the map stays small.
+ */
+function remember<K, V extends { at: number }>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxAgeMs: number,
+): void {
+  map.delete(key);
+  map.set(key, value);
+  for (const [k, { at }] of map) {
+    if (value.at - at <= maxAgeMs) break;
+    map.delete(k);
+  }
 }

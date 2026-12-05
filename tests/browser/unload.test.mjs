@@ -276,6 +276,73 @@ test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test(
+    'opened without loading: one entry per tab, nesting kept, also when Chrome gives new ids',
+    async () => {
+      const count = 10;
+      const data = backupOf([
+        {
+          id: 'ids',
+          name: 'Ids',
+          tabs: Array.from({ length: count }, (_, i) => ({
+            id: `ids${i}`,
+            url: pages.url(`ids-${i}`),
+            title: `Ids ${i}`,
+          })),
+        },
+      ]);
+      // Every second tab nested under the one before it.
+      const byId = new Map(data.nodes.map((n) => [n.id, n]));
+      for (let i = 1; i < count; i += 2) {
+        const child = byId.get(`ids${i}`);
+        byId.get('ids').children = byId.get('ids').children.filter((id) => id !== child.id);
+        byId.get(`ids${i - 1}`).children.push(child.id);
+        child.parentId = `ids${i - 1}`;
+      }
+      await s.send({ type: 'import', data });
+      const w = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Ids'),
+      );
+      const shapeOf = async () =>
+        descendants(await s.viewNodes(), w.id)
+          .filter((n) => n.type === 'tab')
+          .map((n) => `${n.id}<${n.parentId}`);
+      const before = await shapeOf();
+      // What the browser says: the tabs it creates and the ones it replaces.
+      await s.run(() => {
+        globalThis.seen = { created: [], replaced: [] };
+        chrome.tabs.onCreated.addListener((tab) => globalThis.seen.created.push(tab.id));
+        chrome.tabs.onReplaced.addListener((added, removed) =>
+          globalThis.seen.replaced.push([added, removed]),
+        );
+      });
+      await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
+      const windowId = await waitFor(
+        async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId ?? undefined,
+      );
+      assert.ok(
+        await waitFor(async () => (await strip(windowId)).join() === `*${',~'.repeat(count - 1)}`, {
+          soft: true,
+          timeout: 30000,
+        }),
+        `all but the first unloaded: ${(await strip(windowId)).join()}`,
+      );
+      assert.deepEqual(await settled(s), []);
+      const seen = await s.run(() => globalThis.seen);
+      const open = await s.run(
+        async (id) => (await chrome.tabs.query({ windowId: id })).map((tab) => tab.id),
+        windowId,
+      );
+      const changed = open.filter((id) => !seen.created.includes(id));
+      // Chrome 157 headless: whether unloading replaced tabs, said in the test's output.
+      t.diagnostic(`replaced on unloading: ${seen.replaced.length}, new ids: ${changed.length}`);
+      const entries = descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
+      assert.equal(entries.length, count, `entries: ${JSON.stringify(entries)}`);
+      assert.deepEqual(entries.map((n) => n.chromeTabId).sort(), [...open].sort());
+      assert.deepEqual(await shapeOf(), before);
+    },
+  );
+
   await t.test('the setting makes it the default; asked to load, all load', async () => {
     const w = await makeWindow('setting');
     await closeKept(w);

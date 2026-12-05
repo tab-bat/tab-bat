@@ -549,6 +549,10 @@ export function createOpeningActions(
                 waiting.delete(id);
                 // ignore: refused: the tab loads, as if opened normally.
                 const unloaded = await browser.tabs.discard(id).catch(() => undefined);
+                // Chrome may unload a tab by replacing it, with a new id: the entry follows
+                // the new tab at once, before any event about it can make another one.
+                const replacing = unloaded && toBrowserTab(unloaded);
+                if (replacing && replacing.id !== id) state.sync.tabReplaced(replacing, id);
                 show(unloaded ?? open.get(id));
               }),
             );
