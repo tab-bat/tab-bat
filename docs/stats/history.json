@@ -17,8 +17,16 @@
           "failed": 0,
           "skipped": 0
         },
-        "browserChrome": null,
-        "browserFirefox": null,
+        "browserChrome": {
+          "total": 86,
+          "failed": 0,
+          "skipped": 0
+        },
+        "browserFirefox": {
+          "total": 6,
+          "failed": 0,
+          "skipped": 0
+        },
         "server": {
           "total": 128,
           "failed": 0,
@@ -28,17 +36,17 @@
       "coverage": {
         "extension": {
           "lines": 92.74,
-          "branches": 85.79
+          "branches": 85.78
         },
         "server": {
           "lines": 97.45,
-          "branches": 94.13
+          "branches": 94.35
         },
         "filesBelowMark": 24
       },
       "guards": {
         "total": 82,
-        "caught": null
+        "caught": 82
       },
       "code": {
         "areas": [
@@ -257,8 +265,16 @@
           "failed": 0,
           "skipped": 0
         },
-        "browserChrome": null,
-        "browserFirefox": null,
+        "browserChrome": {
+          "total": 131,
+          "failed": 0,
+          "skipped": 0
+        },
+        "browserFirefox": {
+          "total": 7,
+          "failed": 0,
+          "skipped": 0
+        },
         "server": {
           "total": 130,
           "failed": 0,
@@ -272,7 +288,7 @@
         },
         "server": {
           "lines": 97.47,
-          "branches": 94.39
+          "branches": 94.17
         },
         "filesBelowMark": 21
       },
