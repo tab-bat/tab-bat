@@ -8,7 +8,6 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import {
-  openAtStartSetting,
   searchPageTextSetting,
   searchWordsSetting,
   settingsWaiting,
@@ -212,17 +211,6 @@ describe('closing a notice', () => {
 });
 
 describe('the browser start', () => {
-  it('the mark "Open at start" follows its setting', async () => {
-    vi.useRealTimers();
-    const { client } = connectedView();
-    expect(client.openAtStart).toBe(false);
-    await openAtStartSetting.setValue(true);
-    client.watchSettings();
-    await vi.waitFor(() => expect(client.openAtStart).toBe(true));
-    await openAtStartSetting.setValue(false);
-    await vi.waitFor(() => expect(client.openAtStart).toBe(false));
-  });
-
   it('says that the start window was closed, with the way to the setting, and notes it', async () => {
     const { client, receive } = connectedView();
     const query = vi.spyOn(browser.tabs, 'query').mockImplementation(async () => []);

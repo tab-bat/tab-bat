@@ -62,11 +62,10 @@ const labels = (client: MenuClient, nodeId: NodeId, choosing?: Choosing) =>
 const text = t.contextMenu;
 
 describe('the mark "Open at start" in the menu', () => {
-  const withSetting = { ...options(), openAtStart: true };
-  const items = (client: MenuClient, nodeId: NodeId, o: MenuOptions = withSetting) =>
-    menuFor(client, { nodeId }, o).flat();
+  const items = (client: MenuClient, nodeId: NodeId) =>
+    menuFor(client, { nodeId }, options()).flat();
 
-  it('is offered for windows and sections only while its setting is on', () => {
+  it('is offered for windows and sections, with no setting to switch on first', () => {
     const tree = new TestTree();
     tree.window('w');
     tree.tab('a', 'w');
@@ -77,10 +76,9 @@ describe('the mark "Open at start" in the menu', () => {
     expect(items(client, 's').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 'a').map((i) => i.label)).not.toContain(text.openAtStart);
     expect(items(client, 'l').map((i) => i.label)).not.toContain(text.openAtStart);
-    expect(labels(client, 'w')).not.toContain(text.openAtStart);
   });
 
-  it('takes the mark off when all carry it, and acts on the selection', () => {
+  it('follows the mark: takes it off when all carry it, and acts on the selection', () => {
     const tree = new TestTree();
     tree.window('w', { openAtStart: true });
     tree.window('v');
@@ -88,28 +86,20 @@ describe('the mark "Open at start" in the menu', () => {
     const client = stubClient(tree.nodes, ['w', 'v']);
     (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
     const single = stubClient(tree.nodes);
+    (single as { send: (m: unknown) => void }).send = (m) => sent.push(m);
     expect(items(single, 'w').map((i) => i.label)).toContain(text.notOpenAtStart);
+    expect(items(single, 'w').map((i) => i.label)).not.toContain(text.openAtStart);
+    expect(items(single, 'v').map((i) => i.label)).toContain(text.openAtStart);
     items(client, 'w')
       .find((i) => i.label === text.openAtStart)!
       .run();
-    expect(sent).toEqual([{ type: 'set-open-at-start', nodeIds: ['w', 'v'], on: true }]);
-  });
-
-  it('with its setting off still takes a mark off, which keeps a window when closed', () => {
-    const tree = new TestTree();
-    tree.window('w', { openAtStart: true });
-    tree.window('v');
-    const sent: unknown[] = [];
-    const client = stubClient(tree.nodes, ['w', 'v']);
-    (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
-    const off = options();
-    expect(items(stubClient(tree.nodes), 'v', off).map((i) => i.label)).not.toContain(
-      text.notOpenAtStart,
-    );
-    items(client, 'w', off)
+    items(single, 'w')
       .find((i) => i.label === text.notOpenAtStart)!
       .run();
-    expect(sent).toEqual([{ type: 'set-open-at-start', nodeIds: ['w'], on: false }]);
+    expect(sent).toEqual([
+      { type: 'set-open-at-start', nodeIds: ['w', 'v'], on: true },
+      { type: 'set-open-at-start', nodeIds: ['w'], on: false },
+    ]);
   });
 });
 

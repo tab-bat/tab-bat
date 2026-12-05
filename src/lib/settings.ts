@@ -88,14 +88,10 @@ export const autostartSetting = storage.defineItem<boolean>('local:autostart', {
 
 /**
  * Whether Tab-Bat closes the browser's empty start window (only the new tab) at a browser
- * start, once its own window is open (`emptyStartWindow` in `tree/start-windows.ts`).
+ * start, as soon as its own window or one it opened at start is open (`emptyStartWindow` in
+ * `tree/start-windows.ts`).
  */
 export const closeStartWindowSetting = storage.defineItem<boolean>('local:closeStartWindow', {
-  fallback: false,
-});
-
-/** Whether Tab-Bat opens the windows and sections marked "Open at start" at a browser start. */
-export const openAtStartSetting = storage.defineItem<boolean>('local:openAtStart', {
   fallback: false,
 });
 
@@ -518,7 +514,6 @@ const PORTABLE_ITEMS = {
   windowLabel: windowLabelSetting,
   autostart: autostartSetting,
   closeStartWindow: closeStartWindowSetting,
-  openAtStart: openAtStartSetting,
   searchMode: searchModeSetting,
   searchWords: searchWordsSetting,
   searchPageText: searchPageTextSetting,

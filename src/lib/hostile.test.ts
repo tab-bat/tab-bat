@@ -538,7 +538,6 @@ const SETTING_KINDS: Record<string, readonly FieldKind[]> = {
   windowLabel: [],
   autostart: ['flag'],
   closeStartWindow: ['flag'],
-  openAtStart: ['flag'],
   searchMode: [],
   searchWords: ['flag'],
   searchPageText: ['flag'],

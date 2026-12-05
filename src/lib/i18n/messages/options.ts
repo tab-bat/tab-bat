@@ -164,12 +164,9 @@ export default defineMessages({
     autostart: 'Open Tab-Bat when the browser starts',
     autostartHint:
       'Otherwise open Tab-Bat from its icon in the toolbar (in the quick list there: “In the Tab-Bat window”).',
-    openAtStart: 'Open windows marked “Open at start”',
-    openAtStartHint:
-      'When the browser starts, Tab-Bat opens the saved windows you marked with “Open at start” in their menu, and the windows of a section marked so. A window the browser brings back itself does not open twice.',
     closeStartWindow: 'Close the browser’s empty start window',
     closeStartWindowHint:
-      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it once its own window is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later.',
+      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later.',
     windowLabel: 'Unnamed windows show',
     windowLabelChoices: {
       domains: 'Their sites',
@@ -958,12 +955,9 @@ export default defineMessages({
     autostart: 'Tab-Bat beim Start des Browsers öffnen',
     autostartHint:
       'Sonst öffnest du Tab-Bat über das Symbol in der Symbolleiste (in der Schnellwahl dort: „Im Tab-Bat-Fenster“).',
-    openAtStart: 'Mit „Beim Start öffnen“ markierte Fenster öffnen',
-    openAtStartHint:
-      'Beim Start des Browsers öffnet Tab-Bat die gespeicherten Fenster, die du in ihrem Menü mit „Beim Start öffnen“ markiert hast, und die Fenster eines so markierten Abschnitts. Ein Fenster, das der Browser selbst wiederherstellt, öffnet sich nicht doppelt.',
     closeStartWindow: 'Das leere Startfenster des Browsers schließen',
     closeStartWindowHint:
-      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest.',
+      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest.',
     windowLabel: 'Unbenannte Fenster zeigen',
     windowLabelChoices: {
       domains: 'Die Namen ihrer Seiten',

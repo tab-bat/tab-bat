@@ -118,28 +118,25 @@ export interface MenuOptions {
   privateAllowed: boolean;
   /** Chrome's split view; Firefox has none. */
   canSplit: boolean;
-  /** "Open windows marked 'Open at start'" is on: the mark is offered. */
-  openAtStart?: boolean;
 }
 
 /**
  * "Open at start" for the entries that can carry it, or "Don't open at start" if all of them
- * carry it already; nothing while the setting is off or none of them can.
+ * carry it already; nothing if none of them can. The mark is the choice: marked windows open
+ * at every browser start.
  */
-function openAtStartItems(client: MenuClient, ids: NodeId[], o: MenuOptions): Item[] {
+function openAtStartItems(client: MenuClient, ids: NodeId[]): Item[] {
   const markable = ids.filter((id) => canOpenAtStart(client.nodes, id));
+  if (markable.length === 0) return [];
   const marked = markable.filter((id) => {
     const node = client.nodes.get(id);
     return (node?.type === 'window' || node?.type === 'separator') && node.openAtStart;
   });
-  // With the setting off only a mark there is can go: it still keeps a window when closed.
-  const nodeIds = o.openAtStart ? markable : marked;
-  if (nodeIds.length === 0) return [];
-  const on = o.openAtStart === true && marked.length < markable.length;
+  const on = marked.length < markable.length;
   return [
     {
       label: on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart,
-      run: () => client.send({ type: 'set-open-at-start', nodeIds, on }),
+      run: () => client.send({ type: 'set-open-at-start', nodeIds: markable, on }),
     },
   ];
 }
@@ -380,7 +377,7 @@ function selectionGroups(
       run: () => client.toggleLocked(outerIds),
     });
   }
-  properties.push(...openAtStartItems(client, outerIds, o));
+  properties.push(...openAtStartItems(client, outerIds));
   if (client.tabsIn(outerIds).length > 0) {
     copy.push(
       { label: text.copy, key: k.copy, run: () => void client.copyTree(outerIds) },
@@ -594,7 +591,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     }
     properties.push(rename(isSection ? text.rename : text.changeText, k.rename), color);
     if (isSection) properties.push(favoriteItem(node.favoriteAt !== undefined));
-    properties.push(...openAtStartItems(client, [nodeId], o));
+    properties.push(...openAtStartItems(client, [nodeId]));
   } else if (node.type === 'window') {
     if (node.locked) {
       // A locked window opens tab by tab only.
@@ -657,7 +654,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         label: node.locked ? text.unlock : text.lock,
         run: () => client.toggleLocked([nodeId]),
       },
-      ...openAtStartItems(client, [nodeId], o),
+      ...openAtStartItems(client, [nodeId]),
     );
     // Opened from the archive: closing would send it back; this keeps it in the list.
     if (client.isGhost(nodeId)) {

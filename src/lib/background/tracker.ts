@@ -50,7 +50,6 @@ import {
   moveIntoSavedSetting,
   newTabBelowSetting,
   OPEN_WARNING_DEFAULT,
-  openAtStartSetting,
   openWarningSetting,
   parseBackupsKept,
   parseOpenWarning,
@@ -107,7 +106,6 @@ import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
 import {
   atBrowserStart,
-  BROWSER_START_DELAY_MS,
   browserStarted,
   waitUntil,
   windowAtStart,
@@ -767,14 +765,16 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
-    // The browser's windows at its start, after this task: marked ones open, the empty start
-    // window closes, where their settings say so. Not matched: what the browser restored is unknown.
+    // The browser's windows at its start, right after this task: marked ones open, the empty
+    // start window closes where its setting says so. No wait for the browser: it brought the
+    // last session back before Tab-Bat could read its windows (browser-start.ts). Not matched:
+    // what the browser restored is unknown.
     if (matched && newSession) {
       setTimeout(() => {
         atBrowserStart(browserStartDeps()).catch((error: unknown) =>
           log('browser-start-error', { message: errorForLog(error) }),
         );
-      }, BROWSER_START_DELAY_MS);
+      });
     }
     // The page search on without the access it needs (an install from before `scripting`
     // was optional): said once per browser session, nothing read meanwhile, nothing deleted.
@@ -870,7 +870,6 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     const treeViewOpen = () => [...views].some(isTreeView);
     return {
       settings: async () => ({
-        openMarked: await openAtStartSetting.getValue(),
         closeEmpty: await closeStartWindowSetting.getValue(),
         hintShown: await startWindowHintShownSetting.getValue(),
       }),
@@ -897,6 +896,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           { timeoutMs: 10_000, everyMs: 200 },
         ).then((id) => id ?? getTreeWindowId());
       },
+      treeWindowNow: () => getTreeWindowId(),
       windows: async () =>
         (await browser.windows.getAll({ populate: true })).flatMap((w) => {
           const window = windowAtStart(w);
