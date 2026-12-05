@@ -272,13 +272,13 @@
         },
         "server": {
           "lines": 97.47,
-          "branches": 94.17
+          "branches": 94.39
         },
         "filesBelowMark": 21
       },
       "guards": {
         "total": 89,
-        "caught": null
+        "caught": 89
       },
       "code": {
         "areas": [
