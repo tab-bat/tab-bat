@@ -168,7 +168,7 @@ export default defineMessages({
       'Otherwise open Tab-Bat from its icon in the toolbar (in the quick list there: “In the Tab-Bat window”).',
     closeStartWindow: 'Close the browser’s empty start window',
     closeStartWindowHint:
-      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later.',
+      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later. A start page you chose in the browser’s settings stays open too: the browser shows it because you asked for it. To have the window closed, let the browser start with the new tab page.',
     windowLabel: 'Unnamed windows show',
     windowLabelChoices: {
       domains: 'Their sites',
@@ -961,7 +961,7 @@ export default defineMessages({
       'Sonst öffnest du Tab-Bat über das Symbol in der Symbolleiste (in der Schnellwahl dort: „Im Tab-Bat-Fenster“).',
     closeStartWindow: 'Das leere Startfenster des Browsers schließen',
     closeStartWindowHint:
-      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest.',
+      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest. Auch eine Startseite, die du in den Einstellungen des Browsers gewählt hast, bleibt offen: Der Browser zeigt sie, weil du es so eingestellt hast. Soll sich das Fenster schließen, lass den Browser mit der Seite „Neuer Tab“ starten.',
     windowLabel: 'Unbenannte Fenster zeigen',
     windowLabelChoices: {
       domains: 'Die Namen ihrer Seiten',
