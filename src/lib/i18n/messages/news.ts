@@ -31,7 +31,7 @@ export default defineMessages({
         },
         {
           title: 'Windows that open at start',
-          text: 'Mark a window or section with “Open at start” (right-click, once switched on in the settings, The Tab-Bat window): it opens when the browser starts, never twice. The browser’s empty start window can close by itself, too.',
+          text: 'Mark a window or section with “Open at start” (right-click): it opens when the browser starts, never twice. The browser’s empty start window can close by itself, too (settings, The Tab-Bat window).',
           help: 'controls',
         },
         {
@@ -153,7 +153,7 @@ export default defineMessages({
         },
         {
           title: 'Fenster, die beim Start aufgehen',
-          text: 'Markiere ein Fenster oder einen Abschnitt mit „Beim Start öffnen“ (Rechtsklick, sobald in den Einstellungen unter Das Tab-Bat-Fenster eingeschaltet): Es öffnet sich beim Start des Browsers, nie doppelt. Auch das leere Startfenster des Browsers kann sich von selbst schließen.',
+          text: 'Markiere ein Fenster oder einen Abschnitt mit „Beim Start öffnen“ (Rechtsklick): Es öffnet sich beim Start des Browsers, nie doppelt. Auch das leere Startfenster des Browsers kann sich von selbst schließen (Einstellungen, Das Tab-Bat-Fenster).',
           help: 'controls',
         },
         {

@@ -783,9 +783,7 @@
               </span>
             {/if}
             {#if node.openAtStart}
-              {@const title = client.openAtStart
-                ? t.treeItem.openAtStartTitle
-                : t.treeItem.openAtStartOffTitle}
+              {@const title = t.treeItem.openAtStartTitle}
               <span class="locked" role="img" aria-label={title} {title}>
                 <Icon name="start" />
               </span>
@@ -843,9 +841,7 @@
               <span class="count">{t.common.windows(sectionCount)}</span>
             {/if}
             {#if isSection && node.openAtStart}
-              {@const title = client.openAtStart
-                ? t.treeItem.openAtStartSectionTitle
-                : t.treeItem.openAtStartSectionOffTitle}
+              {@const title = t.treeItem.openAtStartSectionTitle}
               <span class="locked" role="img" aria-label={title} {title}>
                 <Icon name="start" />
               </span>

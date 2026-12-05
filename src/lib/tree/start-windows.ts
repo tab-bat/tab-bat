@@ -99,30 +99,35 @@ export interface WindowAtStart {
 }
 
 /**
- * The browser's empty start window, if there is exactly one: at a browser start, one
- * normal window with only the browser's new tab in it, and no other window besides those
- * that Tab-Bat opened itself at this start (`opened`: the tree window, windows marked "Open
- * at start"). At least one of those must be open, so that closing the start window never
- * closes the last window (which would quit the browser on Windows and Linux).
+ * The browser's empty start window, if Tab-Bat may close it now. Which window it is, is
+ * decided on `atStart`, the browser's windows once they settled at the start, before Tab-Bat
+ * opened any: exactly one normal window with only the browser's new tab, and no other window
+ * besides Tab-Bat's own (`ours`: the tree window, windows opened at this start). It closes
+ * only while one of `ours` is open in `now`, so that closing it never closes the last window
+ * (which would quit the browser on Windows and Linux), and only while it still holds just the
+ * new tab (the user may have started typing).
  *
  * Never a private window, a window with more than the new tab, or any window while another
- * one is open: then the user has more than the empty start window in front of them, or
- * Tab-Bat cannot tell which one it is. With the last session restored ("continue where you
- * left off") the browser brings back windows with their pages, so this closes nothing,
- * unless all it brought back is one window with only a new tab: that holds nothing either.
- * Whether such a window was restored or new cannot be told (the start matches a lone new
- * tab with any window that had one); the entry of a closed window keeps what was saved in
- * it (`forgetWindow`).
+ * one was there at the start: then the user has more than the empty start window in front
+ * of them, or Tab-Bat cannot tell which one it is. With the last session restored ("continue
+ * where you left off") the browser has brought its windows back by then, so this closes
+ * nothing, unless all it brought back is one window with only a new tab: that holds nothing
+ * either. Whether such a window was restored or new cannot be told (the start matches a lone
+ * new tab with any window that had one); the entry of a closed window keeps what was saved in
+ * it (`forgetWindow`). Windows that came after `atStart` are Tab-Bat's, still opening, or the
+ * user's: none of them is the start window, and none of them is a reason to keep it.
  */
 export function emptyStartWindow(
-  windows: readonly WindowAtStart[],
-  opened: ReadonlySet<number>,
+  atStart: readonly WindowAtStart[],
+  now: readonly WindowAtStart[],
+  ours: ReadonlySet<number>,
 ): number | undefined {
-  if (!windows.some((w) => opened.has(w.id))) return undefined;
-  const others = windows.filter((w) => !opened.has(w.id));
+  if (!now.some((w) => ours.has(w.id))) return undefined;
+  const others = atStart.filter((w) => !ours.has(w.id));
   if (others.length !== 1) return undefined;
   const [candidate] = others as [WindowAtStart];
-  return looksEmpty(candidate) ? candidate.id : undefined;
+  const current = now.find((w) => w.id === candidate.id);
+  return current && looksEmpty(candidate) && looksEmpty(current) ? current.id : undefined;
 }
 
 /** A normal, non-private window with only the browser's new tab in it. */

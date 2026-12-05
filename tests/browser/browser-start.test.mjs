@@ -71,7 +71,7 @@ test(
     await s.send({ type: 'set-open-at-start', nodeIds: [dailyNode.id], on: true });
     await waitFor(async () => (await windowOf(daily))?.openAtStart === true);
     assert.equal((await windowOf(other)).openAtStart, undefined, 'only the marked one');
-    await s.setStorage({ autostart: true, closeStartWindow: true, openAtStart: true });
+    await s.setStorage({ autostart: true, closeStartWindow: true });
     await s.close();
 
     await t.test('a new start: the marked window opens, the start window closes', async () => {

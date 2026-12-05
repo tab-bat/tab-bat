@@ -52,7 +52,7 @@ test(
     const node = await waitFor(windowOf);
     await s.send({ type: 'set-open-at-start', nodeIds: [node.id], on: true });
     await waitFor(async () => (await windowOf())?.openAtStart === true);
-    await s.setStorage({ openAtStart: true, closeStartWindow: true });
+    await s.setStorage({ closeStartWindow: true });
     await s.close();
 
     s = await launchFirefox({ profile, extension, startPage: 'about:home' });
