@@ -357,4 +357,34 @@ describe('saved tabs opened without loading', () => {
     await t.actions.restore('x', { unloaded: true });
     expect(t.state.sync.tree.require('x')).toMatchObject({ chromeTabId: 100 });
   });
+
+  it('Chrome unloads it by replacing it with a new id: the entry follows, nothing twice', async () => {
+    const t = await background();
+    const strip = fakeStrip({ 9: [99] });
+    const { discard } = browserOpens(strip);
+    // Chrome 158 gives the unloaded tab a new id (and says so with `onReplaced` later).
+    discard.mockImplementation(((id: number) => {
+      const tabs = strip.strips.get(9)!;
+      tabs.splice(tabs.indexOf(id), 1, id + 1000);
+      strip.details(id + 1000, {
+        url: 'https://example.com/a',
+        title: '',
+        discarded: true,
+      });
+      return browser.tabs.get(id + 1000);
+    }) as never);
+    await t.actions.restore('s', { unloaded: true });
+    expect(t.state.sync.tree.require('a')).toMatchObject({ chromeTabId: 1100, discarded: true });
+    expect(t.state.sync.nodeOfTab(100)).toBeUndefined();
+    // The browser's events about it come after, in either order: they add nothing.
+    const replaced = await browser.tabs.get(1100);
+    t.events.tabUpdated(1100, { discarded: true }, replaced);
+    t.events.tabReplaced(1100, 100);
+    await t.settle();
+    const tabs = t.state.sync.tree
+      .descendantsOf(t.state.sync.tree.require('a').parentId!)
+      .filter((n): n is TabNode => n.type === 'tab');
+    expect(tabs.map((n) => n.id)).toEqual(['a', 'b', 'p', 'n']);
+    expect(t.state.sync.nodeOfTab(1100)?.id).toBe('a');
+  });
 });
