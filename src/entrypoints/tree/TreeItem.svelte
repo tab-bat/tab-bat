@@ -187,6 +187,12 @@
 
   /** Its window was opened from the archive and goes back there when closed (`ghost.ts`). */
   const ghost = $derived(client.isGhost(flat.row.windowId ?? id));
+  /**
+   * Its window was just closed in the browser: what becomes of it (`closing.ts`), shown with
+   * the dashed frame until it is decided. One from the archive keeps its ghost.
+   */
+  const closingAs = $derived(client.closingOutcome(flat.row.windowId ?? id));
+  const closingGhost = $derived(closingAs !== undefined && client.isClosingGhost(id));
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -560,7 +566,7 @@
     data-window={flat.row.windowId}
     class:in-open-window={inOpenWindow}
     class:window-end={flat.row.windowEnd}
-    class:ghost
+    class:ghost={ghost || closingAs !== undefined}
     style:--indent="{(level - 1) * 1.05}rem"
     {@attach flat.measure}
   >
@@ -753,6 +759,17 @@
                 ondblclick={(event) => event.stopPropagation()}
               >
                 <Icon name="ghost" /><span class="ghost-word">{t.treeItem.fromArchive}</span>
+              </span>
+            {:else if closingAs !== undefined}
+              <!-- The mark of a window just closed: what becomes of it, until that is done. -->
+              <span
+                class="ghost-mark closing-mark"
+                role="img"
+                aria-label={t.treeItem.closing[closingAs]}
+                title={t.treeItem.closingTitle[closingAs]}
+              >
+                {#if closingGhost}<Icon name="ghost" />{/if}
+                <span class="ghost-word">{t.treeItem.closing[closingAs]}</span>
               </span>
             {/if}
             {#if node.locked}
@@ -1193,7 +1210,11 @@
     cursor: pointer;
   }
 
-  .ghost-mark:hover {
+  .closing-mark {
+    cursor: default;
+  }
+
+  .ghost-mark:not(.closing-mark):hover {
     border-color: var(--accent);
     color: var(--accent);
   }

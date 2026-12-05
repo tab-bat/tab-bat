@@ -1,0 +1,55 @@
+/**
+ * What becomes of a window that was closed in the browser, worked out before it happens: the
+ * tree shows it during the grace period (`closingSince`), before `TreeSync.finishClosing`
+ * decides. The same rules as there, pure, over a node lookup.
+ */
+import { isFavoriteGroup, isKeptEntry } from './archive';
+import { ghostClosing } from './ghost';
+import { isKeptWindow, isOpen, type NodeId, type TreeNode } from './types';
+
+type Lookup = (id: NodeId) => TreeNode | undefined;
+
+/**
+ * - `archive`: the window goes to the archive (a window opened from the archive goes back).
+ * - `keep`: it stays in the list as a saved window, its saved entries kept.
+ * - `split`: its saved entries stay in the list; its other open tabs go to the archive as a
+ *   window of their own.
+ * - `trim`: its saved entries stay; its other open tabs go, since its list keeps no archive.
+ * - `remove`: nothing of it stays (a list kept in memory only, or no archive and nothing saved).
+ */
+export type ClosingOutcome = 'archive' | 'keep' | 'split' | 'trim' | 'remove';
+
+/**
+ * What closing does to a window now: `archiveSize` is how many windows its list's archive
+ * keeps (0 for none), `neverStored` whether its list is kept in memory only.
+ */
+export function closingOutcome(
+  get: Lookup,
+  windowId: NodeId,
+  archiveSize: number,
+  neverStored: boolean,
+): ClosingOutcome | undefined {
+  const window = get(windowId);
+  if (window?.type !== 'window') return undefined;
+  if (neverStored) return 'remove';
+  const ghost = ghostClosing(get, windowId, archiveSize);
+  if (ghost !== undefined) return ghost;
+  const descendants: TreeNode[] = [];
+  // One step after another (no recursion), so that a deep window does not overflow the stack.
+  const stack = [...window.children];
+  while (stack.length > 0) {
+    const node = get(stack.pop()!);
+    if (!node) continue;
+    descendants.push(node);
+    stack.push(...node.children);
+  }
+  if (isKeptWindow(window) || descendants.some(isFavoriteGroup)) return 'keep';
+  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n))) {
+    return archiveSize === 0 || window.children.length === 0 ? 'remove' : 'archive';
+  }
+  const openTabs = descendants.some(
+    (n) => n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n),
+  );
+  if (!openTabs) return 'keep';
+  return archiveSize === 0 ? 'trim' : 'split';
+}
