@@ -1,6 +1,7 @@
 <script lang="ts">
   import DefaultChoice from '../marks/DefaultChoice.svelte';
   import { t } from '@/lib/i18n';
+  import { isFirefox } from '@/lib/platform';
   import { openLoadSetting, type OpenLoadMode } from '@/lib/settings';
   import { save } from './save.svelte';
 
@@ -36,6 +37,10 @@
       />
       <span>{t.options.openUnloaded}<DefaultChoice setting="openLoad" value="unloaded" /></span>
       <span class="hint">{t.options.openUnloadedHint}</span>
+      <!-- Chrome opens a tab only loaded; it is unloaded right after (see opening.ts). -->
+      {#if !isFirefox}
+        <span class="hint">{t.options.openUnloadedChrome}</span>
+      {/if}
     </label>
   </fieldset>
 {/if}

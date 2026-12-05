@@ -118,6 +118,8 @@ export default defineMessages({
     openUnloaded: 'Load only the active tab',
     openUnloadedHint:
       'The other tabs show their titles but load when you go to them: big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
+    openUnloadedChrome:
+      'In Chrome the tabs still start to load for a moment: Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. It saves memory, not the first loading.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
     moveIntoSavedOpenMovedHint: 'They stay open; the other tabs of the window stay closed.',
@@ -912,6 +914,8 @@ export default defineMessages({
     openUnloaded: 'Nur den aktiven Tab laden',
     openUnloadedHint:
       'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+    openUnloadedChrome:
+      'In Chrome laden die Tabs trotzdem kurz an: Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:
