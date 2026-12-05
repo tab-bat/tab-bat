@@ -2323,10 +2323,12 @@ describe('a tab the browser replaces with a new id (Chrome unloading it)', () =>
     expect(sync.tabUpdated(swap(10, 50))).toBe(false);
     sync.syncWindow(after);
     expect(tabNodes(sync)).toHaveLength(5);
+    const doubles = [sync.nodeOfTab(50)!.id, sync.nodeOfTab(51)!.id];
     sync.tabReplaced(swap(10, 50), 10);
     sync.tabReplaced(swap(11, 51), 11);
     sync.syncWindow(after);
     keptAsBefore(sync, ids);
+    expect(doubles.map((id) => sync.tree.get(id))).toEqual([undefined, undefined]);
     expect(sync.nodeOfTab(50)).toMatchObject({ discarded: true, url: 'https://example.com/10' });
   });
 
@@ -2469,6 +2471,45 @@ describe('a tab the browser replaces with a new id (Chrome unloading it)', () =>
     sync.linkTab(kept, tab(80, 1));
     expect(sync.nodeOfTab(80)?.id).toBe(kept);
     expect(sync.tree.get(made)).toBeUndefined();
+    oneEntryPerTab(sync);
+  });
+
+  it('a plain entry made for the tab long ago only lets go of it, and stays saved', () => {
+    const { sync, clock } = opened();
+    const kept = sync.nodeOfTab(12)!.id;
+    sync.rename(kept, 'Keep');
+    sync.tabRemoved(12);
+    const holder = sync.nodeOfTab(11)!.id;
+    clock.now += 16_000;
+    sync.linkTab(kept, tab(11, 1));
+    expect(sync.nodeOfTab(11)?.id).toBe(kept);
+    expect(sync.tree.get(holder)).toMatchObject({ chromeTabId: null });
+    oneEntryPerTab(sync);
+  });
+
+  it('a plain entry that came to the tab another way only lets go of it, and stays saved', () => {
+    const { sync, ids } = opened();
+    // Entry a was made for tab 10 and holds 50 by the replacement, not as a double of 50.
+    sync.tabReplaced(swap(10, 50), 10);
+    const kept = sync.nodeOfTab(12)!.id;
+    sync.rename(kept, 'Keep');
+    sync.tabRemoved(12);
+    sync.linkTab(kept, swap(10, 50));
+    expect(sync.nodeOfTab(50)?.id).toBe(kept);
+    expect(sync.tree.get(ids.a)).toMatchObject({ chromeTabId: null });
+    oneEntryPerTab(sync);
+  });
+
+  it('an entry made for the tab in a list it may not leave only lets go of it', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow({ ...win(2, [20]), incognito: true });
+    const normal = sync.nodeOfTab(10)!.id;
+    const inPrivate = sync.nodeOfTab(20)!.id;
+    expect(listOfNode(sync, inPrivate)).not.toBe(listOfNode(sync, normal));
+    sync.linkTab(normal, tab(20, 2));
+    expect(sync.nodeOfTab(20)?.id).toBe(normal);
+    expect(sync.tree.get(inPrivate)).toMatchObject({ chromeTabId: null });
     oneEntryPerTab(sync);
   });
 });
