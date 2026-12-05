@@ -233,6 +233,121 @@ describe('the mark of a window opened from the archive', () => {
   });
 });
 
+describe('the mark of a window just closed', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A window from the archive (g), one with open tabs only (o), one with a saved tab (s). */
+  function closing() {
+    const tree = new TestTree();
+    tree.window('g', { chromeWindowId: 1 });
+    tree.tab('a', 'g', { chromeTabId: 10, title: 'Bat' });
+    tree.tab('b', 'g', { title: 'Microbat' });
+    tree.window('o', { chromeWindowId: 2 });
+    tree.tab('c', 'o', { chromeTabId: 20, title: 'Mail' });
+    tree.window('s', { chromeWindowId: 3 });
+    tree.tab('d', 's', { chromeTabId: 30, title: 'News' });
+    tree.tab('e', 's', { title: 'Saved' });
+    tree.window('k', { chromeWindowId: 4, name: 'Work' });
+    tree.tab('f', 'k', { chromeTabId: 40, title: 'Docs' });
+    const g = tree.nodes.get('g')!;
+    tree.nodes.set('g', {
+      ...g,
+      fromArchive: ghostPrint((id) => tree.nodes.get(id), 'g'),
+    } as TreeNode);
+    const close = (nodes: Map<string, TreeNode>) => {
+      for (const id of ['g', 'o', 's', 'k']) {
+        nodes.set(id, { ...nodes.get(id)!, closingSince: 1000 } as TreeNode);
+      }
+    };
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'g', 'o', 's', 'k');
+    return { ...view, tree, close };
+  }
+
+  const framed = (id: string) =>
+    document.querySelector(`.row[data-id="${id}"]`)!.closest('li')!.classList.contains('ghost');
+
+  it('a window from the archive keeps its frame and says it is going to the archive', async () => {
+    const { tree, close, receive } = closing();
+    expect(screen.getByRole('img', { name: /^From archive/ })).toBeTruthy();
+    const nodes = new Map(tree.nodes);
+    close(nodes);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    expect(screen.queryByRole('img', { name: /^From archive/ })).toBeNull();
+    const mark = screen
+      .getAllByRole('img', { name: 'Going to the archive' })
+      .find((m) => m.closest('.row')!.getAttribute('data-id') === 'g')!;
+    expect(mark.textContent?.trim()).toBe('Going to the archive');
+    expect(mark.getAttribute('title')).toMatch(/goes to the archive/);
+    expect(['g', 'a', 'b'].map(framed)).toEqual([true, true, true]);
+  });
+
+  it('every other window closing says what becomes of it, framed the same', async () => {
+    const { tree, close, receive, sent } = closing();
+    expect(['o', 's', 'k'].map(framed)).toEqual([false, false, false]);
+    const nodes = new Map(tree.nodes);
+    close(nodes);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    const markOf = (id: string) =>
+      document.querySelector(`.row[data-id="${id}"]`)!.querySelector('.closing-mark');
+    expect(markOf('o')!.getAttribute('aria-label')).toBe('Going to the archive');
+    expect(markOf('s')!.getAttribute('aria-label')).toBe('Open tabs to the archive');
+    expect(markOf('k')!.getAttribute('aria-label')).toBe('Stays in the list');
+    expect(screen.getAllByRole('img', { name: 'Going to the archive' })).toHaveLength(2);
+    expect(['o', 'c', 's', 'd', 'e', 'k', 'f'].every(framed)).toBe(true);
+    // Only the window from the archive shows its ghost.
+    expect(markOf('g')!.querySelector('svg')).not.toBeNull();
+    expect(markOf('o')!.querySelector('svg')).toBeNull();
+    // The mark does nothing on a click.
+    await fireEvent.click(markOf('g')!);
+    expect(sent.filter((m) => m.type === 'keep-from-archive')).toEqual([]);
+  });
+
+  it('a window from the archive that will be kept does not claim the archive', async () => {
+    const { tree, receive } = closing();
+    const nodes = new Map(tree.nodes);
+    nodes.set('g', { ...nodes.get('g')!, fromArchive: 'kept', closingSince: 1000 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    const mark = document.querySelector('.row[data-id="g"]')!.querySelector('.closing-mark')!;
+    expect(mark.getAttribute('aria-label')).toBe('Stays in the list');
+  });
+
+  it('once decided, the marks and frames go', async () => {
+    const { tree, close, receive } = closing();
+    const nodes = new Map(tree.nodes);
+    close(nodes);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    expect(document.querySelectorAll('.closing-mark')).toHaveLength(4);
+    // What closing did: g and o in the archive, s and k saved windows.
+    const done = new Map(tree.nodes);
+    const unlink = (id: string, extra: object = {}) =>
+      done.set(id, {
+        ...done.get(id)!,
+        chromeWindowId: null,
+        closingSince: undefined,
+        fromArchive: undefined,
+        ...extra,
+      } as TreeNode);
+    unlink('g', { archivedAt: 2000 });
+    unlink('o', { archivedAt: 2000 });
+    unlink('s');
+    unlink('k');
+    for (const tab of ['a', 'c', 'd', 'f']) {
+      done.set(tab, { ...done.get(tab)!, chromeTabId: null } as TreeNode);
+    }
+    receive({ type: 'snapshot', nodes: [...done.values()] });
+    await tick();
+    expect(document.querySelectorAll('.closing-mark')).toHaveLength(0);
+    expect(document.querySelectorAll('li.ghost')).toHaveLength(0);
+    expect(screen.queryByRole('img', { name: /archive|Stays/ })).toBeNull();
+  });
+});
+
 describe('the mark of an unloaded tab', () => {
   beforeEach(() => fakeBrowser.reset());
 

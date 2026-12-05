@@ -119,6 +119,15 @@ test('a window opened from the archive', async (t) => {
     );
 
     await s.run((id) => chrome.windows.remove(id), windowId);
+    // During the grace period it keeps its look and says where it is going.
+    const closing = await tree.waitForSelector(`.row[data-id="${nodeId}"] .closing-mark`, {
+      timeout: 2000,
+    });
+    assert.equal(await closing.evaluate((m) => m.textContent.trim()), 'Going to the archive');
+    assert.equal(
+      await closing.evaluate((m) => m.getAttribute('aria-label')),
+      'Going to the archive',
+    );
     const back = await waitFor(
       async () => {
         const n = (await s.nodes()).find((x) => x.id === nodeId);
@@ -127,6 +136,7 @@ test('a window opened from the archive', async (t) => {
       { timeout: 10000 },
     );
     assert.ok(back.archivedAt > archivedAt, 'at the top of the archive');
+    await tree.waitForSelector(`.row[data-id="${nodeId}"] .closing-mark`, { hidden: true });
     assert.equal(back.fromArchive, undefined);
     const after = await s.nodes();
     assert.deepEqual(

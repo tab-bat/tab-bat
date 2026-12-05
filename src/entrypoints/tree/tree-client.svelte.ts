@@ -60,6 +60,7 @@ import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { isGhost } from '@/lib/tree/ghost';
+import { closingOutcome, type ClosingOutcome } from '@/lib/tree/closing';
 import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
@@ -1073,6 +1074,37 @@ export class TreeClient {
   /** Whether a window is open and opened from the archive, unchanged since (`ghostWindows`). */
   isGhost(windowId: NodeId): boolean {
     return this.ghostWindows.includes(windowId);
+  }
+
+  /**
+   * The windows the browser just closed, during the moment before the tree decides what
+   * becomes of them (`closingSince`), each with what closing will do (`closing.ts`).
+   */
+  private readonly closingWindows: ReadonlyMap<NodeId, ClosingOutcome> = $derived.by(() => {
+    const nodes = this.nodes;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew on each change, not changed after
+    const closing = new Map<NodeId, ClosingOutcome>();
+    for (const id of nodes.get(ROOT_ID)?.children ?? []) {
+      const node = nodes.get(id);
+      if (node?.type !== 'window' || node.closingSince === undefined) continue;
+      const listId = listOf(nodes, id);
+      // A list without a size of its own uses the last size chosen: never none.
+      const size = this.lists.find((list) => list.id === listId)?.archiveSize;
+      const outcome = closingOutcome((n) => nodes.get(n), id, size ?? -1, neverStored(listId));
+      if (outcome !== undefined) closing.set(id, outcome);
+    }
+    return closing;
+  });
+
+  /** What closing will do to a window the browser just closed, if it is one (`closingWindows`). */
+  closingOutcome(windowId: NodeId): ClosingOutcome | undefined {
+    return this.closingWindows.get(windowId);
+  }
+
+  /** Whether a window the browser just closed came from the archive, unchanged since. */
+  isClosingGhost(windowId: NodeId): boolean {
+    if (!this.closingWindows.has(windowId)) return false;
+    return isGhost((n) => this.nodes.get(n), windowId);
   }
 
   /** "Keep in the list": windows opened from the archive stay as normal windows. */

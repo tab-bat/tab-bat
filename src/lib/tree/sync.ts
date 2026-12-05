@@ -1,4 +1,5 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
+import { closingOutcome } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
@@ -1703,29 +1704,30 @@ export class TreeSync {
    * A window the user closed goes to the archive, unless it is kept (named, a favourite,
    * one by one only) or holds saved tabs, notes, separators or tabs with a note or a star.
    * A kept window stays with all its tabs. Any other window keeps only those entries; its
-   * other open tabs go to the archive as a window of their own.
+   * other open tabs go to the archive as a window of their own. What happens is decided by
+   * `closingOutcome`, which the tree also shows while the window is closing.
    */
   private finishClosing(nodeId: NodeId): void {
+    const listId = listOf(this.tree.map, nodeId);
     // A window of a list kept in memory only: nothing of it stays.
-    if (this.privacy.neverStored(listOf(this.tree.map, nodeId))) {
+    if (this.privacy.neverStored(listId)) {
       this.removeNode(nodeId);
       return;
     }
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
     if (this.closeGhost(nodeId)) return;
     const node = this.tree.require(nodeId) as WindowNode;
-    const descendants = this.tree.descendantsOf(nodeId);
-    // A favourite group keeps its window whole, as the target it was marked to be.
-    if (isKeptWindow(node) || descendants.some(isFavoriteGroup)) {
+    const outcome = closingOutcome((id) => this.tree.get(id), nodeId, this.sizeOf(listId), false);
+    if (outcome === 'keep') {
       this.unlinkWindow(nodeId);
       return;
     }
-    // Tabs with a note or a star count as saved entries: they stay.
-    const kept = (n: TreeNode) => !isOpen(n) || isKeptEntry(n);
-    if (!descendants.some(kept)) {
+    if (outcome === 'archive' || outcome === 'remove') {
+      // Without an archive, `archive` removes it.
       this.archive(nodeId);
       return;
     }
+    const descendants = this.tree.descendantsOf(nodeId);
     // The open tabs do not just go: into the archive, as a window of their own, like a
     // window of open tabs only. Saved entries below them stay in the window, in their place.
     const open: NodeId[] = [];
