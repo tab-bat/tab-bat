@@ -34,8 +34,6 @@ export class VirtualView<R extends { key: string }> {
   /** While the scrollbar is dragged: the list's height then, which it keeps until the end. */
   #held = $state<number | undefined>();
   #pending = false;
-  /** A change of the heights measured waits for the next frame (see `#remeasured`). */
-  #measuring = false;
   #widen: ReturnType<typeof setTimeout> | undefined;
   #width: number | undefined;
   readonly #observed = new WeakMap<Element, R>();
@@ -66,23 +64,7 @@ export class VirtualView<R extends { key: string }> {
         const height = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height;
         if (row && this.#heights.set(row, height)) changed = true;
       }
-      if (changed) this.#remeasured();
-    });
-  }
-
-  /**
-   * The row positions follow the heights measured, in the next frame. Changed inside the
-   * observer's callback, the rows drawn anew and the gaps resized there (Svelte draws them
-   * right after it) were observed elements changing size within the same round of
-   * observations: the browser leaves them for the next frame and reports "ResizeObserver
-   * loop completed with undelivered notifications" as an error of the page.
-   */
-  #remeasured(): void {
-    if (this.#measuring) return;
-    this.#measuring = true;
-    requestAnimationFrame(() => {
-      this.#measuring = false;
-      this.#measured++;
+      if (changed) this.#measured++;
     });
   }
 
