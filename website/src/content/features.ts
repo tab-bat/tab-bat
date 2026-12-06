@@ -293,9 +293,8 @@ export const features: Record<Language, FeaturesText> = {
           '⋯ → “Automatic backups …” lists them; “Add” brings a backup’s windows back as saved windows and overwrites nothing',
           'If you like, a daily or weekly backup into the download folder, which stays when Tab-Bat is removed',
           'Each storage location keeps one backup per device and day; ⋯ → “Backup from a storage location …” brings one back, also from a Tab-Bat server',
-          'Export all lists as a file; import Tab-Bat files, Tabs Outliner exports and bookmark files. An import adds and overwrites nothing, unless you choose to replace everything',
-          'Also from OneTab (its list pasted into the tree or as a text file: each group becomes a saved window) and Session Buddy (its JSON export: collections become sections; tabs from private windows stay out)',
-          'Export as bookmarks, for moving to another program',
+          'Import Tab-Bat files, Tabs Outliner exports, bookmark files, OneTab’s list (as a text file or pasted into the tree) and Session Buddy’s JSON export. An import adds and overwrites nothing, unless you choose to replace everything',
+          'Export all lists as a file, or as bookmarks for moving to another program',
           'Take your settings along as a file or a setup code',
         ],
         pictures: {
@@ -658,9 +657,8 @@ export const features: Record<Language, FeaturesText> = {
           '⋯ → „Automatische Backups …“ zeigt sie; „Hinzufügen“ holt die Fenster eines Backups als gespeicherte Fenster zurück und überschreibt nichts',
           'Auf Wunsch täglich oder wöchentlich ein Backup in den Download-Ordner, das bleibt, wenn Tab-Bat entfernt wird',
           'Jeder Speicherort hält ein Backup je Gerät und Tag; ⋯ → „Backup aus einem Speicherort …“ holt eines zurück, auch von einem Tab-Bat-Server',
-          'Alle Listen als Datei exportieren; Tab-Bat-Dateien, Exporte von Tabs Outliner und Lesezeichen-Dateien importieren. Ein Import fügt hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen',
-          'Auch aus OneTab (seine Liste in den Baum eingefügt oder als Textdatei: Jede Gruppe wird ein gespeichertes Fenster) und Session Buddy (sein JSON-Export: Sammlungen werden Abschnitte; Tabs aus privaten Fenstern bleiben draußen)',
-          'Als Lesezeichen exportieren, für den Umzug in ein anderes Programm',
+          'Tab-Bat-Dateien, Exporte von Tabs Outliner, Lesezeichen-Dateien, die Liste von OneTab (als Textdatei oder in den Baum eingefügt) und den JSON-Export von Session Buddy importieren. Ein Import fügt hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen',
+          'Alle Listen als Datei exportieren, oder als Lesezeichen für den Umzug in ein anderes Programm',
           'Deine Einstellungen als Datei oder Einrichtungscode mitnehmen',
         ],
         pictures: {
