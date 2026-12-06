@@ -169,6 +169,29 @@ test(
         ),
         'the last row is drawn at the end',
       );
+      // Opening and closing the ⋯ menu, whose focus is in the top that stays in place,
+      // leaves the list where it is.
+      const at = await tree.evaluate(async () => {
+        window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        return window.scrollY;
+      });
+      assert.ok(at > 1000, `scrolled into the middle (${at} px)`);
+      const settled = () =>
+        tree.evaluate(async () => {
+          for (let i = 0; i < 3; i++) {
+            await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+          }
+          return { y: window.scrollY, focus: document.activeElement?.className ?? '' };
+        });
+      await tree.click('.menu-button');
+      const opened = await settled();
+      assert.ok(!opened.focus.includes('menu-button'), 'the focus went into the menu');
+      assert.equal(opened.y, at, 'the list stays while the menu opens');
+      await tree.keyboard.press('Escape');
+      const closed = await settled();
+      assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
+      assert.equal(closed.y, at, 'the list stays while the menu closes');
       await tree.close();
     });
 

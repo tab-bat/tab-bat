@@ -87,9 +87,10 @@
     update();
   });
 
-  // Rows reached by keys or a jump do not end up under the toolbar and this head.
+  // Rows reached by keys or a jump do not end up under the toolbar and this head: how much
+  // is covered, for the scroll margin of what is in the list (see App.svelte).
   $effect(() => {
-    document.documentElement.style.scrollPaddingTop = `${top + HEIGHT + 4}px`;
+    document.documentElement.style.setProperty('--covered-top', `${top + HEIGHT + 4}px`);
   });
 </script>
 
