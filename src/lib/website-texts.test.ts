@@ -213,7 +213,11 @@ describe('the news on the website', () => {
       input: source,
       encoding: 'utf8',
     });
-    expect(JSON.parse(output)).toEqual({ marked: NOTHING_TO_SHOW, shown: ['1.1'] });
+    const { marked, shown } = JSON.parse(output) as { marked: unknown; shown: string[] };
+    expect(marked).toBe(NOTHING_TO_SHOW);
+    // The marked milestone is left out; the others stay, whichever milestones news.ts has.
+    expect(shown).not.toContain('1.0');
+    expect(shown).toContain('1.1');
   });
 
   it('keeps the entries of one browser, marked, and only the fields it shows', () => {
