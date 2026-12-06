@@ -8,7 +8,7 @@
   import { intlLocale, t } from '@/lib/i18n';
   import { TabBatServer } from '@/lib/shared/server-client';
   import { insecureUrl } from '@/lib/sync/insecure';
-  import { sendingAccess } from '@/lib/permissions';
+  import { accessOriginOf, sendingAccess } from '@/lib/permissions';
   import { isFirefox } from '@/lib/platform';
   import {
     machineIdSetting,
@@ -123,7 +123,7 @@
     message = undefined;
     let origin: string;
     try {
-      origin = TabBatServer.originOf(url);
+      origin = accessOriginOf(url);
     } catch {
       // ignore: not an address: said to the user right here.
       message = { text: t.options.syncBadUrl, error: true };

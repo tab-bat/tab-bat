@@ -13,7 +13,7 @@
  * the same key.
  */
 import { errorForLog } from '../diagnostics';
-import { consentAccess } from '../permissions';
+import { addressAccess, consentAccess } from '../permissions';
 import { isFirefox } from '../platform';
 import { browser } from 'wxt/browser';
 import { settingsTimes, syncSettingsFile } from './settings-sync';
@@ -156,11 +156,11 @@ async function openStore(
     }
     return { store: new LocalFolder(handle), folder };
   }
-  const origin = WebDav.originOf(settings.url);
-  // ignore: unknown access counts as none: said as such, nothing is synced there.
-  if (!(await browser.permissions.contains({ origins: [origin] }).catch(() => false))) {
-    return { error: 'no-access' };
-  }
+  // Unknown access counts as none: said as such, nothing is synced there.
+  const missing = await addressAccess(settings.url, isFirefox, (access) =>
+    browser.permissions.contains(access),
+  );
+  if (missing) return { error: missing };
   if (!(await mayCarryOut())) return { error: 'no-consent' };
   return { store: new WebDav(settings.url, settings.user, settings.password), folder };
 }
@@ -172,11 +172,11 @@ async function openStore(
 async function openServer(): Promise<TabBatServer | undefined> {
   const server = (await serverSetting.getValue()).server;
   if (!server || server.enabled === false) return undefined;
-  const allowed = await browser.permissions
-    .contains({ origins: [TabBatServer.originOf(server.url)] })
-    // ignore: unknown access counts as none: the server is left out, said as such.
-    .catch(() => false);
-  if (!allowed) throw new Error('no-access');
+  // Unknown access counts as none: the server is left out, said as such.
+  const missing = await addressAccess(server.url, isFirefox, (access) =>
+    browser.permissions.contains(access),
+  );
+  if (missing) throw new Error(missing);
   if (!(await mayCarryOut())) throw new Error('no-consent');
   return new TabBatServer(server.url, server.token);
 }

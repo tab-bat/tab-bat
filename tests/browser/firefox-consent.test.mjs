@@ -7,9 +7,8 @@
 // The access to the addresses and the consent are asked for in one click, as the settings do
 // when connecting, and granted without the prompt (`GRANT_WITHOUT_PROMPT`, see firefox.mjs).
 // Not in the test profile: Tab-Bat gives back at the start what no setting needs yet.
-// The access is asked for also as `http://127.0.0.1/*`, without the servers' ports: Firefox
-// lists an origin with a port as granted but lets no request through with it (the `todo` test
-// below), while Tab-Bat looks for the one with the port before it sends.
+// The access is asked for as Tab-Bat asks for it, without the servers' ports: Firefox lists an
+// origin with a port as granted but lets no request through with it (the last test below).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -115,12 +114,8 @@ test(
         },
         rooms: { server: { url: line.url, token: server.token, enabled: true } },
       });
-      // As Tab-Bat asks for them (with the ports), and without the ports, for Firefox.
-      const origins = [dav.url, line.url].map((url) => `${new URL(url).origin}/*`);
-      assert.equal(
-        await s.grant({ origins: [...origins, 'http://127.0.0.1/*'], ...CONSENT }),
-        true,
-      );
+      // As Tab-Bat asks for them: the host without the servers' ports.
+      assert.equal(await s.grant({ origins: ['http://127.0.0.1/*'], ...CONSENT }), true);
       assert.equal(await consentGiven(), true);
       await saved(before1);
       const synced = await waitFor(
@@ -205,35 +200,93 @@ test(
   },
 );
 
-// What Tab-Bat asks for when connecting is the address's origin with its port
-// (`WebDav.originOf`). Firefox grants it and lists it, but a request to that port is still
-// refused as if there were no access: a WebDAV or Tab-Bat server address with a port of its own
-// cannot be used in Firefox. A todo until that is fixed; it passes once Firefox or Tab-Bat
-// lets such a request through.
+// Firefox grants an origin with a port (`http://127.0.0.1:20915/*`) and lists it, but lets no
+// request through with it; one without the port matches every port and does. Tab-Bat asks for
+// the one without; an earlier version asked for the one with the port, which an existing install
+// may still hold alone: the sync names it, and connecting again in the settings (the click asks
+// for the address as Tab-Bat does now) lets the window through.
 test(
-  'Firefox: access to an address with a port lets its requests through',
-  { timeout: 60000, skip, todo: 'a granted origin with a port is still blocked in Firefox' },
+  'Firefox: a WebDAV address with a port syncs with the access Tab-Bat asks for',
+  { timeout: 120000, skip },
   async () => {
-    const profile = firefoxProfile();
+    const folder = await davFolder();
     const other = await launchFirefox({
-      profile,
+      profile: firefoxProfile(),
       extension: firefoxExtensionCopy(),
       prefs: GRANT_WITHOUT_PROMPT,
     });
     try {
-      const origin = `${new URL(dav.url).origin}/*`;
-      assert.equal(await other.grant({ origins: [origin] }), true);
-      const answer = await other.run(
-        (url) =>
-          fetch(url, { method: 'PROPFIND', headers: { Depth: '0' } }).then(
-            (response) => response.status,
-            (error) => String(error.message),
-          ),
-        dav.url,
+      await other.setStorage({
+        language: 'en',
+        sync: {
+          webdav: true,
+          target: 'webdav',
+          connected: ['webdav'],
+          url: folder.url,
+          user: 'test',
+          password: 'test',
+          folder: 'Tab-Bat',
+          machineName: 'Firefox',
+          encryption: 'none',
+        },
+      });
+      const statusOf = async () => (await other.storage('syncStatus')).syncStatus ?? {};
+      const withPort = `${new URL(folder.url).origin}/*`;
+      assert.notEqual(withPort, 'http://127.0.0.1/*', 'the address has a port');
+      // As an earlier version asked for it: with the port.
+      assert.equal(await other.grant({ origins: [withPort], ...CONSENT }), true);
+      const propfind = (url) =>
+        fetch(url, { method: 'PROPFIND', headers: { Depth: '0' } }).then(
+          (response) => response.status,
+          (error) => String(error.message),
+        );
+      assert.notEqual(await other.run(propfind, folder.url), 207, 'Firefox blocks it');
+      const named = await waitFor(
+        async () => {
+          await other.send({ type: 'sync-now' });
+          return (await statusOf()).errors?.webdav === 'no-access-port';
+        },
+        { timeout: 20000, every: 500 },
       );
-      assert.equal(answer, 207);
+      assert.ok(named, `named (status: ${JSON.stringify(await statusOf())})`);
+
+      const page = await other.extensionPage('options.html#sync-webdav');
+      const said = await waitFor(() =>
+        page.evaluate(() =>
+          document.body.innerText.includes('Firefox lets no request through to this address'),
+        ),
+      );
+      assert.ok(said, 'the settings say why, and what to do');
+      await (await page.waitForSelector('#sync-webdav ::-p-text(Save and connect)')).click();
+      const granted = await waitFor(async () =>
+        (await other.run(() => chrome.permissions.getAll())).origins.includes('http://127.0.0.1/*'),
+      );
+      assert.ok(granted, 'connecting asked for the address without its port');
+      assert.equal(await other.run(propfind, folder.url), 207, 'which Firefox lets through');
+      await page.close();
+
+      const name = `port${randomBytes(6).toString('hex')}`;
+      await other.send({
+        type: 'import',
+        target: 'keep',
+        data: backupOf([{ id: name, name, tabs: [{ id: `${name}-t`, url: pages.url(name) }] }]),
+      });
+      const synced = await waitFor(
+        async () => {
+          await other.send({ type: 'sync-now' });
+          return readable(
+            filesBelow(folder.folder)
+              .map((f) => readFileSync(f, 'utf8'))
+              .join(' '),
+          ).includes(name);
+        },
+        { timeout: 40000, every: 500 },
+      );
+      assert.ok(synced, `the window arrives (status: ${JSON.stringify(await statusOf())})`);
+      assert.equal((await statusOf()).errors?.webdav, undefined, 'no problem left');
     } finally {
       await other.close();
+      await folder.close();
     }
   },
 );

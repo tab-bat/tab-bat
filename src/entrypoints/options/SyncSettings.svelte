@@ -67,7 +67,7 @@
   import type { SyncStore } from '@/lib/sync/store';
   import { WebDav } from '@/lib/sync/webdav';
   import { insecureUrl } from '@/lib/sync/insecure';
-  import { sendingAccess } from '@/lib/permissions';
+  import { accessOriginOf, sendingAccess } from '@/lib/permissions';
   import { isFirefox } from '@/lib/platform';
   import Section from './Section.svelte';
   import { ago, when } from './time';
@@ -652,7 +652,7 @@
     if (!settings.url) return;
     let origin: string;
     try {
-      origin = WebDav.originOf(settings.url);
+      origin = accessOriginOf(settings.url);
     } catch {
       // ignore: not an address: said to the user right here.
       message = { text: t.options.syncBadUrl, error: true };

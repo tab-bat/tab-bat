@@ -96,7 +96,14 @@ describe('the states, as a function of the stored status', () => {
   });
 
   it('the problems only the user can solve are not said to be tried again', () => {
-    for (const code of ['no-access', 'no-consent', 'no-key', 'folder-access', 'no-folder']) {
+    for (const code of [
+      'no-access',
+      'no-access-port',
+      'no-consent',
+      'no-key',
+      'folder-access',
+      'no-folder',
+    ]) {
       expect(triesAgain(code)).toBe(false);
     }
     expect(triesAgain('key-changed')).toBe(false);

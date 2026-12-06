@@ -29,6 +29,7 @@ export type SyncState =
  */
 const NEEDS_THE_USER = new Set([
   'no-access',
+  'no-access-port',
   'no-consent',
   'no-key',
   'folder-access',
