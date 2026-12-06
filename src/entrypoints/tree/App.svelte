@@ -873,6 +873,17 @@
     user-select: none;
   }
 
+  /*
+   * What is focused or brought into view in the list stops below the top and the window's
+   * head (--covered-top, set by StickyWindow). A margin of what is in the list, not a
+   * padding of the page: the browser applies a page's padding to everything, also to the
+   * toolbar, which stays in place within it, and scrolled the list by half its height for
+   * each focus there (opening the menu, the search).
+   */
+  main :global(*) {
+    scroll-margin-top: var(--covered-top, 0);
+  }
+
   .lasso {
     position: fixed;
     z-index: 5;

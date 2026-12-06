@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Chrome: opening or closing the ⋯ menu in the Tab-Bat window, or clicking into the search, no longer scrolls the tree up by about half its height (since 1.0.0).
 - A tab the browser replaces with a new one (Chrome does so when it unloads a tab, for "Open without loading" or its memory saver) no longer appears twice in the tree: its entry keeps its place and nesting, and no second entry stays behind as a saved one after closing.
 - Developer menu: a range of what is new now shows its news up to where it ends, also of a milestone past the version running, to see news before their release; after a real update the line still ends at the version running.
 - Import from OneTab and Session Buddy: OneTab's list ("Import / Export URLs" there, one `address | title` per line) can be pasted into the tree or picked as a text file in ⋯ → "Import (Tab-Bat or Tabs Outliner) …"; each group becomes a saved window with the titles of its tabs. Lines that are no address are skipped and counted, also in the notice of a paste. A file with a plain list of addresses comes in the same way, a window per block of lines. The import also reads Session Buddy's JSON export: collections become sections, their windows saved windows with their names, tab groups gray groups (windows of collections without a title first, outside any section); tabs from private windows stay out. Addresses that run code are skipped, as in the bookmark import.
