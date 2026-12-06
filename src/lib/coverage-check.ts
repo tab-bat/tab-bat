@@ -70,9 +70,12 @@ export interface FileCoverage {
    * the lines statements start on; a condition on the second line of a statement is known here.
    */
   armHits?: Map<number, number>;
+  /** How many branch arms ran and how many there are, for a total over many files. */
+  arms?: { covered: number; total: number };
 }
 
-const percent = (covered: number, total: number) =>
+/** A share in percent, rounded down to two decimals; nothing to cover counts as covered. */
+export const percent = (covered: number, total: number) =>
   total === 0 ? 100 : Math.floor((covered / total) * 10000) / 100;
 
 /** One branch arm: the line it starts on and how often it ran. */
@@ -85,11 +88,13 @@ function summarize(lineHits: Map<number, number>, arms: readonly Arm[]): FileCov
   const linesCovered = [...lineHits.values()].filter((hits) => hits > 0).length;
   const armHits = new Map<number, number>();
   for (const { line, hits } of arms) armHits.set(line, Math.max(armHits.get(line) ?? 0, hits));
+  const armsCovered = arms.filter((arm) => arm.hits > 0).length;
   return {
     lines: percent(linesCovered, lineHits.size),
-    branches: percent(arms.filter((arm) => arm.hits > 0).length, arms.length),
+    branches: percent(armsCovered, arms.length),
     lineHits,
     armHits,
+    arms: { covered: armsCovered, total: arms.length },
   };
 }
 
@@ -250,7 +255,8 @@ export function parseBaseline(value: unknown): Baseline {
   return baseline;
 }
 
-const meetsMark = (file: { lines: number; branches: number }) =>
+/** Whether a file meets the mark for new and changed files. */
+export const meetsMark = (file: { lines: number; branches: number }) =>
   file.lines >= MARK.lines && file.branches >= MARK.branches;
 
 const lookup = (baseline: Baseline, path: string | undefined) =>

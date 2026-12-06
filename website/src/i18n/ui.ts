@@ -9,6 +9,7 @@ export const ui = {
     'skip.toContent': 'Skip to content',
     'nav.main': 'Main',
     'nav.features': 'Features',
+    'nav.news': 'What is new',
     'nav.privacy': 'Privacy',
     'nav.sync': 'Sync',
     'nav.download': 'Download',
@@ -16,6 +17,7 @@ export const ui = {
     'nav.footer': 'Legal',
     'nav.legalNotice': 'Legal notice',
     'nav.sitePrivacy': 'Privacy of this website',
+    'nav.stats': 'Statistics',
     'lang.label': 'Language',
     'footer.licence': 'Tab-Bat is open source under AGPL-3.0-or-later.',
     'og.imageAlt':
@@ -30,6 +32,7 @@ export const ui = {
     'skip.toContent': 'Zum Inhalt springen',
     'nav.main': 'Hauptnavigation',
     'nav.features': 'Funktionen',
+    'nav.news': 'Neuigkeiten',
     'nav.privacy': 'Datenschutz',
     'nav.sync': 'Abgleich',
     'nav.download': 'Download',
@@ -37,6 +40,7 @@ export const ui = {
     'nav.footer': 'Rechtliches',
     'nav.legalNotice': 'Impressum',
     'nav.sitePrivacy': 'Datenschutz dieser Website',
+    'nav.stats': 'Statistik',
     'lang.label': 'Sprache',
     'footer.licence': 'Tab-Bat ist Open Source unter AGPL-3.0-or-later.',
     'og.imageAlt':

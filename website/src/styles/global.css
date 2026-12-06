@@ -275,7 +275,8 @@ img {
   padding: 0.125rem 0.8125rem;
   background: var(--surface);
   border: 1.5px solid var(--accent);
-  border-radius: 999px;
+  /* Round on one line; a title that wraps keeps its text clear of the corners. */
+  border-radius: 1rem;
   font-size: 1.0625rem;
   font-weight: 650;
   line-height: 1.5;
@@ -666,10 +667,11 @@ a.btn--ghost:hover {
 
 .toc a {
   display: inline-block;
-  padding: 0.25rem 0.75rem;
+  padding: 0.25rem 0.875rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  /* Round on one line; a title that wraps keeps its text clear of the corners. */
+  border-radius: 1rem;
   color: var(--text);
   font-size: 0.9375rem;
   text-decoration: none;
@@ -707,12 +709,91 @@ a.btn--ghost:hover {
   justify-self: stretch;
 }
 
+/* Up to the picture's own size (half its pixels), never stretched beyond it. */
 .shot--wide img {
-  width: 100%;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
 }
 
 .feature-points,
 .page-head .lead,
 .section .lead {
   max-width: 44rem;
+}
+
+/* Home page: the three states, as the setup's first step names them */
+
+.states {
+  display: grid;
+  gap: 1rem;
+  margin: 1.25rem 0;
+  padding-left: 1.25rem;
+  border-left: 1px dotted var(--tree-line);
+}
+
+.states > div {
+  display: grid;
+  gap: 0.25rem 1rem;
+}
+
+.states dt {
+  justify-self: start;
+}
+
+.states dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+@media (min-width: 40rem) {
+  .states > div {
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+/* Features page: groups beside a picture take two columns at most. */
+@media (min-width: 72rem) {
+  .groups--narrow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Features page on wide screens: the contents in a column of their own, in the margin left of
+   the page, that stays in view while the sections scroll (proposal of #208). The heading and
+   the sections stay where every page has them, in line with the logo; the column needs the
+   margin's room, so below that width (or without the class "features--side") the contents
+   stay above the sections. */
+@media (min-width: 102rem) {
+  .features--side {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    column-gap: 3rem;
+    margin-left: -16rem;
+  }
+
+  .features--side .page-head {
+    grid-column: 2;
+  }
+
+  .features--side .toc {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    position: sticky;
+    top: 1.5rem;
+    padding-top: 3rem;
+  }
+
+  .features--side .toc ul {
+    flex-direction: column;
+    align-items: flex-start;
+    margin: 0;
+  }
+
+  .features--side .features__body {
+    grid-column: 2;
+    grid-row: 2;
+  }
 }

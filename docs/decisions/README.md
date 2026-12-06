@@ -56,6 +56,6 @@ Lasting decisions about Tab-Bat, one file per topic. Each file states what holds
 
 ### Project
 
-- [0018. Tests and tooling](0018-tests-tooling.md): unit, component and browser tests, static checks.
+- [0018. Tests and tooling](0018-tests-tooling.md): unit, component and browser tests, static checks, project statistics.
 - [0019. Project, licence and publishing](0019-project.md): public documentation, how issues are handled, branches, releases and CI, what may be published, licence and contributions, local build and store version.
 - [0022. The website](0022-website.md): the website in `website/`, the extension's texts from the newest release tag, QA and production deploys, no version number, the legal notice only from secrets.

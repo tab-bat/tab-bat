@@ -1,0 +1,38 @@
+---
+// One line on the home page: "New in 1.1:" with the first titles of the newest milestone's
+// news, those for every browser first, then those of one browser (marked), and how many more
+// there are, linking to the page "What is new". Nothing when there are no news.
+import { pathFor, type Language } from '../i18n/routes';
+import { newsIn, newsText } from '../content/news';
+
+interface Props {
+  lang: Language;
+}
+
+const SHOWN = 3;
+const { lang } = Astro.props;
+const text = newsText[lang];
+const newest = newsIn(lang).milestones[0];
+const entries = newest?.entries ?? [];
+const titles = [...entries.filter((entry) => !entry.only), ...entries.filter((entry) => entry.only)]
+  .slice(0, SHOWN)
+  .map((entry) => (entry.only ? `${entry.title} (${text.onlyIn[entry.only]})` : entry.title));
+const more = entries.length - titles.length;
+---
+
+{newest && (
+  <p class="news-teaser">
+    <strong>{text.newIn(newest.milestone)}</strong> {titles.join(' · ')}
+    {more > 0 && ` ${text.andMore(more)}`} <a href={pathFor('news', lang)}>{text.allNews}</a>
+  </p>
+)}
+
+<style>
+  .news-teaser {
+    max-width: 44rem;
+    margin: 0 0 2rem;
+    padding: 0.625rem 1rem;
+    border: 1.5px dashed var(--border);
+    border-radius: 0.5rem;
+  }
+</style>

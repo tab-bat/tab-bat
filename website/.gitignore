@@ -5,6 +5,8 @@ dist/
 # The extension's texts, written by "npm run texts" from the commit a build is for
 # (scripts/texts.mjs). Never committed: a copy would go stale.
 /src/content/privacy/
+/src/content/news.json
+/src/content/stats/
 
 # Local values, among them the legal notice (never in the repository)
 .env

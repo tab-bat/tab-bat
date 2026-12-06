@@ -1,0 +1,231 @@
+---
+// A bar chart over the releases, drawn as SVG when the page is built (no script, no chart
+// library), with the same numbers as a table below it: the table is what screen readers
+// read, the drawing is hidden from them. A missing number draws no bar and reads as
+// `missing` in the table.
+
+interface Props {
+  id: string;
+  title: string;
+  /** One group of bars per category: the releases. */
+  categories: string[];
+  series: { name: string; values: (number | null)[] }[];
+  /** Bars of a category on top of each other instead of side by side. */
+  stacked?: boolean;
+  /** The top of the axis (worked out by `npm run texts`, or 100 for percentages). */
+  max: number;
+  format: (value: number) => string;
+  missing: string;
+  categoryLabel: string;
+}
+
+const {
+  id,
+  title,
+  categories,
+  series,
+  stacked = false,
+  max,
+  format,
+  missing,
+  categoryLabel,
+} = Astro.props;
+
+const width = 640;
+const height = 240;
+const left = 64;
+const right = 8;
+const top = 12;
+const bottom = 28;
+const plotWidth = width - left - right;
+const plotHeight = height - top - bottom;
+
+const axisTop = max;
+const y = (value: number) => top + plotHeight - (value / axisTop) * plotHeight;
+const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => share * axisTop);
+
+const slot = plotWidth / Math.max(1, categories.length);
+const groupWidth = Math.min(slot * 0.7, stacked ? 64 : 40 * series.length);
+const barWidth = stacked ? groupWidth : groupWidth / Math.max(1, series.length);
+
+interface Bar {
+  x: number;
+  y: number;
+  height: number;
+  series: number;
+}
+const bars: Bar[] = [];
+categories.forEach((_, c) => {
+  const start = left + c * slot + (slot - groupWidth) / 2;
+  let base = 0;
+  series.forEach((s, i) => {
+    const value = s.values[c];
+    if (value === null || value === undefined) return;
+    const from = stacked ? base : 0;
+    const to = from + value;
+    if (stacked) base = to;
+    bars.push({
+      x: stacked ? start : start + i * barWidth,
+      y: y(to),
+      height: y(from) - y(to),
+      series: i,
+    });
+  });
+});
+---
+
+<figure class="chart" aria-labelledby={`${id}-title`}>
+  <figcaption id={`${id}-title`}>{title}</figcaption>
+  <ul class="chart__legend" aria-hidden="true">
+    {series.map((s, i) => (
+      <li>
+        <span class={`chart__swatch chart__s${i}`} />
+        {s.name}
+      </li>
+    ))}
+  </ul>
+  <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
+    {ticks.map((tick) => (
+      <g>
+        <line class="chart__grid" x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} />
+        <text class="chart__label" x={left - 6} y={y(tick) + 4} text-anchor="end">
+          {format(tick)}
+        </text>
+      </g>
+    ))}
+    {bars.map((bar) => (
+      <rect
+        class={`chart__s${bar.series}`}
+        x={bar.x + 1}
+        y={bar.y}
+        width={Math.max(1, barWidth - 2)}
+        height={Math.max(0, bar.height)}
+      />
+    ))}
+    {categories.map((category, c) => (
+      <text class="chart__label" x={left + c * slot + slot / 2} y={height - 8} text-anchor="middle">
+        {category}
+      </text>
+    ))}
+  </svg>
+  <div class="chart__table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{categoryLabel}</th>
+          {series.map((s) => (
+            <th scope="col">{s.name}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {categories.map((category, c) => (
+          <tr>
+            <th scope="row">{category}</th>
+            {series.map((s) => {
+              const value = s.values[c];
+              return <td>{value === null || value === undefined ? missing : format(value)}</td>;
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</figure>
+
+<style>
+  .chart {
+    margin: 0 0 2rem;
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+  }
+  figcaption {
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .chart__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    list-style: none;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .chart__swatch {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin-right: 0.35rem;
+    border-radius: 2px;
+    vertical-align: -0.05rem;
+  }
+  .chart__grid {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+  .chart__label {
+    fill: var(--text-muted);
+    font-size: 12px;
+  }
+  .chart__s0 {
+    fill: var(--chart-1);
+    background: var(--chart-1);
+  }
+  .chart__s1 {
+    fill: var(--chart-2);
+    background: var(--chart-2);
+  }
+  .chart__s2 {
+    fill: var(--chart-3);
+    background: var(--chart-3);
+  }
+  .chart__s3 {
+    fill: var(--chart-4);
+    background: var(--chart-4);
+  }
+  .chart__table {
+    overflow-x: auto;
+    margin-top: 0.75rem;
+  }
+  table {
+    border-collapse: collapse;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+  th,
+  td {
+    padding: 0.2rem 0.75rem 0.2rem 0;
+    text-align: right;
+    border-bottom: 1px solid var(--border);
+  }
+  th:first-child {
+    text-align: left;
+  }
+  thead th {
+    color: var(--text-label);
+    font-weight: 600;
+  }
+  .chart {
+    --chart-1: #2f43b8;
+    --chart-2: #0f766e;
+    --chart-3: #b45309;
+    --chart-4: #9333ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    .chart {
+      --chart-1: #9aabff;
+      --chart-2: #4fd1c5;
+      --chart-3: #f6ad55;
+      --chart-4: #d6a4ff;
+    }
+  }
+</style>

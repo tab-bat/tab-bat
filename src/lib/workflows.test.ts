@@ -93,7 +93,15 @@ describe('the workflows', () => {
   });
 
   it('run every CI job but the publish check after the scope, also when it failed', () => {
-    expect(jobs(ci)).toEqual(['scope', 'publish', 'checks', 'server-image', 'browser', 'website']);
+    expect(jobs(ci)).toEqual([
+      'scope',
+      'publish',
+      'checks',
+      'server-image',
+      'browser',
+      'stats',
+      'website',
+    ]);
     for (const job of ['checks', 'server-image', 'browser']) {
       const lines = block(ci, `  ${job}`);
       expect(lines, job).toContain('    needs: scope');
@@ -104,6 +112,30 @@ describe('the workflows', () => {
       expect(condition, job).toContain("needs.scope.outputs.scope != 'website'");
     }
     expect(block(ci, '  publish').join('\n')).not.toContain('needs:');
+  });
+
+  it('count the statistics on main from the reports of the checks, with nothing from npm', () => {
+    const stats = block(ci, '  stats');
+    expect(stats).toContain('    needs: [checks, browser]');
+    // release.yml waits for a successful CI run: the statistics never fail it.
+    expect(stats).toContain('    continue-on-error: true');
+    expect(stats).toContain(
+      "    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
+    );
+    const text = stats.join('\n');
+    expect(text).toContain('run: node scripts/stats.mjs');
+    expect(text).not.toMatch(/npm (ci|install|run)/);
+    // Reads the closed issues, writes nothing.
+    expect(stats).toContain('      issues: read');
+    expect(text).not.toContain(': write');
+    // Both jobs leave their reports for it, on main only.
+    for (const job of ['  checks', '  browser']) {
+      const upload = block(ci, job).join('\n');
+      expect(upload, job).toContain('name: stats-reports-');
+      // Staged with their paths in the repository, so that the download puts them in place.
+      expect(upload, job).toContain('cp --parents');
+      expect(upload, job).toContain("github.ref == 'refs/heads/main'");
+    }
   });
 
   it('check the website when the scope says so, or when the scope job failed', () => {

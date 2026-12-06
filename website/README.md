@@ -36,11 +36,11 @@ That image shows a placeholder instead of the legal notice; how to build it with
 
 Tab-Bat is a browser extension for Chrome and Firefox that shows all browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while. A kept window opens again with a click. Windows belong to lists ("Work", "Home"); private windows show while they are open and are never stored unless you keep one in a list; a storage location the user chooses syncs the lists between devices, end-to-end encrypted by default, without an account. It is open source (AGPL-3.0-or-later), has no analytics and is made by one maintainer together with Claude, an AI model by Anthropic (the README says so; the website may say it too, plainly).
 
-It is inspired by Tabs Outliner, a Chrome extension that has shown "windows and tabs as a tree" for many years. Tab-Bat is an independent program without any code from Tabs Outliner and has no affiliation with its developer. It imports Tabs Outliner exports.
+It is inspired by Tabs Outliner, which has shown "windows and tabs as a tree" for many years. Tab-Bat is an independent program without any code from Tabs Outliner and has no affiliation with its developer. It imports Tabs Outliner exports.
 
 ### For whom
 
-- **People who use Tabs Outliner** and want the same way of working, also in Firefox, with sync between devices and an open source program. They know the idea already: the site should show quickly that the tree, saved windows, notes and the keyboard are there, and how to import their export.
+- **People who use Tabs Outliner** and want to try Tab-Bat. They know the idea already: the site should show quickly that the tree, saved windows, notes and the keyboard are there, and how to import their export. Nothing on the site says or hints what Tabs Outliner lacks (it runs in more than Chrome, has its own sync and handles private windows).
 - **People with many windows and tabs** who close the browser and want to find everything again, sort windows by topic, and keep work and home apart.
 - **People who care where their data goes:** no account, nothing to the developer, sync only through a place they choose, encrypted on the device.
 
@@ -105,9 +105,11 @@ American spelling in English (color, gray, favorite). German labels of menu item
 
 The same pages in both languages; each links to its counterpart in the other language.
 
-- **Home:** one sentence of what it is, a screenshot of the tree, the five key messages, buttons to both stores, a link to the source code, and a "Coming from Tabs Outliner" section.
-- **Features:** the overview of [FEATURES.md](../docs/FEATURES.md), grouped as it is there, close to its wording, with its limits (Chrome only, defaults, what is not kept), with screenshots and a "Coming from Tabs Outliner" section (import of the export, what is the same, what differs). Texts in `src/content/features.ts`.
+- **Home:** one sentence of what it is, a screenshot of the tree, the five key messages, buttons to both stores, a link to the source code, the three states (open, saved, archive) as the setup's first step names them, a "Coming from Tabs Outliner" section, and the line "New in 1.x:" (`NewsTeaser.astro`). The order of its sections is `homeSections` in `src/content/home.ts`.
+- **Features:** the overview of [FEATURES.md](../docs/FEATURES.md), grouped as it is there, close to its wording, with its limits (Chrome only, defaults, what is not kept), with screenshots and a "Coming from Tabs Outliner" section (how to import the export, and how to find one's way in Tab-Bat, in Tab-Bat's words). Texts in `src/content/features.ts`. Every section names its pictures or says why it has none (`pictures`, required by the type); the build stops when the two languages differ in their sections or pictures.
+- **What is new:** the news of every milestone, newest first, as the extension's settings page "What is new" lists them: the extension's `src/lib/i18n/messages/news.ts`, never written here ([Texts from the extension](#texts-from-the-extension)). All browsers' news, those of one browser marked "Only in Chrome" or "Only in Firefox"; an entry links to the section of the features page its part of the help is about (`src/content/news.ts`; a section that no longer exists fails the build). The home page has one line "New in 1.x:" with the first titles of the newest milestone, linking there (`NewsTeaser.astro`).
 - **Privacy:** the extension's privacy policy, [PRIVACY.md](../docs/PRIVACY.md) and [PRIVACY.de.md](../docs/PRIVACY.de.md) as they are (the English one counts where they differ). The store listings link to it.
+- **Statistics:** tests, coverage, guards, code per area and project numbers of each release, as tiles, small bar charts (SVG drawn at build time, no script) and the same numbers as tables. From `docs/stats/history.json` (see [Texts from the extension](#texts-from-the-extension)); texts in `src/content/stats.ts`; linked from the footer. A number not measured for a release says so, never 0.
 - **Website privacy** and **legal notice:** about this website, not the extension (see [Privacy and security rules](#privacy-and-security-rules)).
 - Not built yet, each a step of its own when the maintainer decides: **sync and storage locations** (the three kinds, the key and why to write it down, a second device with the comparison code, private lists and invitations, what syncs and what not, a short guide for the Tab-Bat server pointing to [server/README.md](../server/README.md)); **help and FAQ** (the help texts of `src/lib/i18n/messages/help.ts`, plus: Is it free? Does it work in Edge, Brave, Vivaldi? What happens to my tabs if I remove it? How do I move from Tabs Outliner? How do I report a bug?); **open source** (the repository, the licence in one plain sentence as in the README, [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md), how it is made); **changelog** (from [CHANGELOG.md](../CHANGELOG.md); versions before 1.0.0 need not be shown in full). A page that shows a text of the extension reads it as the privacy page does ([Texts from the extension](#texts-from-the-extension)).
 
@@ -131,7 +133,9 @@ Store links: Chrome https://chromewebstore.google.com/detail/tab-bat/ndoedkiidia
 
 ## Texts from the extension
 
-The website shows some texts of the extension as they are, without a copy in git: `npm run texts` (`scripts/texts.mjs`) writes them into the website's sources before a build. The list and the rules are in [src/lib/website-texts.ts](../src/lib/website-texts.ts), with their tests; today these are the privacy policy in both languages, written to `src/content/privacy/en.md` and `de.md` (git ignores them; never edit them). Their first heading is dropped (the page writes its own), the links between the two point to their pages here, and other relative links to the file on GitHub at the commit they were read from.
+The website shows some texts of the extension as they are, without a copy in git: `npm run texts` (`scripts/texts.mjs`) writes them into the website's sources before a build. The list and the rules are in [src/lib/website-texts.ts](../src/lib/website-texts.ts), with their tests; today these are the privacy policy in both languages, written to `src/content/privacy/en.md` and `de.md`, and the news of each milestone, written to `src/content/news.json` (git ignores them; never edit them). The privacy policy's first heading is dropped (the page writes its own), the links between the two point to their pages here, and other relative links to the file on GitHub at the commit they were read from.
+
+The news are TypeScript, not Markdown: the script runs `news.ts` as it is at that commit, in a folder of its own with a stand-in for `defineMessages`, and keeps every milestone with news, newest first (`websiteNews`). The developer menu's sample news are in another file and never reach it. A milestone with nothing to show is left out; anything not in the shape of `news.ts` (also an import it gains) fails the build instead of showing less.
 
 From which commit, set by `TEXTS_FROM`:
 
@@ -139,7 +143,9 @@ From which commit, set by `TEXTS_FROM`:
 - `release`: the newest release tag `v*` (production: the website describes the version users can get, not what `main` already holds),
 - a ref, such as `HEAD`: that commit (QA: the branch's own texts, the next version's).
 
-A page that shows another text of the extension (FEATURES.md, the help, the changelog) adds it to `WEBSITE_TEXTS` there, to `.gitignore` here and to the `paths` of `.github/workflows/website.yml` (a test compares those with the list). The glossary check reads the glossary and its exceptions from the working tree: a newer glossary only makes words stricter.
+A page that shows another text of the extension (FEATURES.md, the help, the changelog) adds it to `WEBSITE_TEXTS` there (the news are `WEBSITE_NEWS`), to `.gitignore` here and to the `paths` of `.github/workflows/website.yml` (a test compares those with the list). The glossary check reads the glossary and its exceptions from the working tree: a newer glossary only makes words stricter.
+
+The statistics (`docs/stats/history.json`, one snapshot per release, written at each release by `scripts/stats.mjs`; [decision 0018](../docs/decisions/0018-tests-tooling.md)) are checked by the same script and written to `src/content/stats/history.json` (ignored by git), always from the working tree, never from a tag: the history holds only released versions, and the tags made before it have none.
 
 ## Stack
 
@@ -181,17 +187,23 @@ A website run from Germany needs a legal notice and a privacy statement of its o
 
 From the real extension, never mock-ups and never anyone's real tree. `npm run screenshots:website` in the repository root (after `npm run browsers:install` there) builds Tab-Bat, fills a fresh test profile with the sample tree of the store pictures (real public pages, sample names) and writes Tab-Bat's own views, without caption, background or browser frame, as PNG straight into `src/assets/screenshots/<lang>/<theme>/`, for `en` and `de` and the themes `light` and `dark`, at device pixel ratio 2. Commit the new pictures with the change that needed them. For more or other pictures, extend `scripts/screenshots/` there (the sample in `sample.mjs`, this output in `website.mjs`).
 
-| Name         | Size (pixels)   | What it shows                                                                                                         |
-| ------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `tree`       | 840×1440        | The sample tree: three open windows (one named, one a favorite), a section and saved windows.                         |
-| `saved`      | 840×1440        | The same with the first two open windows folded, so that the saved windows below show.                                |
-| `search`     | 840×1440        | The search for "bat", its hits marked within the whole tree.                                                          |
-| `quick-list` | 720×about 666   | The quick list at the toolbar icon on its own: favorites, open and named closed windows.                              |
-| `lists`      | 840×1440        | Three lists ("Home" folded, "Work", the private "Health") and another device's tree below.                            |
-| `many-tabs`  | 840×1440        | 450 windows with 6000 tabs, all folded, with the counter at the top.                                                  |
-| `side-panel` | 720×1440        | The tree in the browser's side panel, scrolled to the window it is in (the Wikipedia window).                         |
-| `settings`   | 2200×about 1714 | The settings page "Settings" with its navigation and the section "Appearance" open, cut below its last whole setting. |
-| `setup`      | 840×1440        | The setup's first step, at the top of the tree as after installing.                                                   |
+| Name               | Size (pixels)   | What it shows                                                                                                         |
+| ------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `tree`             | 840×1440        | The sample tree: three open windows (one named, one a favorite), a section and saved windows.                         |
+| `saved`            | 840×1440        | The same with the first two open windows folded, so that the saved windows below show.                                |
+| `search`           | 840×1440        | The search for "bat", its hits marked within the whole tree.                                                          |
+| `quick-list`       | 720×about 666   | The quick list at the toolbar icon on its own: favorites, open and named closed windows.                              |
+| `lists`            | 840×1440        | Three lists ("Home" folded, "Work", the private "Health") and another device's tree below.                            |
+| `many-tabs`        | 840×1440        | 450 windows with 6000 tabs, all folded, with the counter at the top.                                                  |
+| `side-panel`       | 720×1440        | The tree in the browser's side panel, scrolled to the window it is in (the Wikipedia window).                         |
+| `settings`         | 2200×about 1714 | The settings page "Settings" with its navigation and the section "Appearance" open, cut below its last whole setting. |
+| `setup`            | 840×1440        | The setup's first step, at the top of the tree as after installing.                                                   |
+| `setup-finish`     | 840×1440        | The setup's last step, "Ready", with its hints (the Tabs Outliner import first).                                      |
+| `context-menu`     | 840×1720        | The context menu of an open tab (a Wikipedia page).                                                                   |
+| `window-menu`      | 840×1720        | The context menu of the saved window "Recipes".                                                                       |
+| `backups`          | 840×1440        | The dialog of the automatic backups (⋯ → "Automatic backups …").                                                      |
+| `clean-up`         | 840×1440        | The clean-up of old tabs (⋯ → "Clean up …"): the sample's tabs carry dates of last use for it.                        |
+| `storage-location` | 1600×1360       | The section "Storage location" of the settings page "Data and devices", with nothing connected.                       |
 
 The quick list and the settings are cut to their content, so their height varies a little with the language. The pictures show Chrome's rendering; Firefox looks the same.
 
@@ -206,7 +218,7 @@ The quick list and the settings are cut to their content, so their height varies
 - Direction "Tree" (`src/styles/global.css`): the page borrows from the extension's tree. Group headings are pills like window names (`.pill`), their points hang on dotted tree lines (`.tree`), what does not exist yet is dashed like a saved window (`.btn--soon`, `.notice`), small labels are monospace (`.label`).
 - Colors are custom properties with a light and a dark set that follow the system setting. Change both sets together and keep text contrast at WCAG AA. There is no theme switch (it would need a script and storage).
 - System fonts only. No web fonts.
-- The header links to pages of their own where they exist (Features, Privacy) and to home page sections otherwise (Sync, Download); `aria-current="page"` marks the current one.
+- The header links to pages of their own where they exist (Features, What is new, Privacy) and to home page sections otherwise (Sync, Download); `aria-current="page"` marks the current one.
 - External links (`href` starting with `http`) get a ↗ from CSS, read by screen readers as "external site" / "externe Seite" (`global.css`). They open in the same tab, never `target="_blank"`: the reader chooses. Internal links stay relative so they do not get the arrow.
 - Text pages (`.prose`): on narrow screens table rows stack as blocks; the stacked second column is labeled "Browser:" for the permission table of the privacy policy. Revisit when another table appears.
 

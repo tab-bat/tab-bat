@@ -18,6 +18,12 @@ Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-
 - [Contributing](CONTRIBUTING.md), [decisions](docs/decisions/README.md), [pitfalls](docs/PITFALLS.md), [releasing](docs/RELEASING.md)
 - [Changelog](CHANGELOG.md)
 
+<!-- The line of key numbers is written at each release by `node scripts/stats.mjs --release` (docs/RELEASING.md). -->
+<!-- stats:start -->
+
+**1.1.0 in numbers:** 3,897 tests (3,352 unit, 277 component, 138 browser, 130 server) · 94.9 % of lines and 88.9 % of branches covered · 89 of 89 guards caught · 1.03 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
+<!-- stats:end -->
+
 ## Thanks to Tabs Outliner
 
 Tab-Bat is inspired by [Tabs Outliner](https://chromewebstore.google.com/detail/tabs-outliner/eggkanocgddhmamlbiijnphhppkpkmkl), which has shown the idea of "windows and tabs as a tree" for many years. Tab-Bat is an independent implementation without any code from Tabs Outliner and has no affiliation with its developer. If you use and like Tabs Outliner, consider supporting the original as well.

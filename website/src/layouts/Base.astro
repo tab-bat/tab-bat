@@ -30,6 +30,7 @@ const locales: Record<Language, string> = { en: 'en_US', de: 'de_DE' };
 // Pages of their own, and sections of the home page until they get a page.
 const navItems: { label: UiKey; href: string; route?: RouteKey }[] = [
   { label: 'nav.features', href: pathFor('features', lang), route: 'features' },
+  { label: 'nav.news', href: pathFor('news', lang), route: 'news' },
   { label: 'nav.privacy', href: pathFor('privacy', lang), route: 'privacy' },
   { label: 'nav.sync', href: `${homePath}#sync` },
   { label: 'nav.download', href: `${homePath}#download` },
@@ -115,7 +116,12 @@ const navItems: { label: UiKey; href: string; route?: RouteKey }[] = [
     </main>
     <footer class="site-footer">
       <div class="container site-footer__inner">
-        <p>{t('footer.licence')}</p>
+        <p>
+          {t('footer.licence')}{' '}
+          <a href={pathFor('stats', lang)} aria-current={route === 'stats' ? 'page' : undefined}>
+            {t('nav.stats')}
+          </a>
+        </p>
         <nav aria-label={t('nav.footer')}>
           <ul class="nav-list">
             <li>

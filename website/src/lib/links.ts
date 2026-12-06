@@ -3,6 +3,7 @@
 export const links = {
   source: 'https://github.com/tab-bat/tab-bat',
   issues: 'https://github.com/tab-bat/tab-bat/issues',
+  server: 'https://github.com/tab-bat/tab-bat/blob/main/server/README.md',
   chromeWebStore:
     'https://chromewebstore.google.com/detail/tab-bat/ndoedkiidiahnjfdgijfabcjeccimnmk' as
       string | null,

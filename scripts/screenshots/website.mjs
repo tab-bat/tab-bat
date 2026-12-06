@@ -16,7 +16,18 @@ const THEMES = ['light', 'dark'];
  * sample.
  */
 const ORDER = [
-  ['tree', 'side-panel', 'setup', 'settings'],
+  [
+    'tree',
+    'side-panel',
+    'setup',
+    'setup-finish',
+    'settings',
+    'storage-location',
+    'context-menu',
+    'window-menu',
+    'backups',
+    'clean-up',
+  ],
   ['saved'],
   ['search', 'quick-list'],
   ['lists'],

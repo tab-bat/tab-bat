@@ -21,3 +21,5 @@ web-ext.config.ts
 /tickets/
 # Local settings and worktrees of Claude Code.
 /.claude/
+# Reports for the statistics (scripts/stats.mjs).
+.stats/

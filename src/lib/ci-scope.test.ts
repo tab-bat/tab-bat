@@ -242,6 +242,9 @@ describe('what the website scope skips reads nothing of the website', () => {
       // What must never be in the sources zip or pushed: names, not reads.
       'src/lib/publish-check.ts',
       'src/lib/publish-check.test.ts',
+      // The statistics sort code by its folder: names, not reads; they are no check.
+      'src/lib/stats.ts',
+      'src/lib/stats.test.ts',
     ]);
     const files = [
       ...filesBelow('src'),
