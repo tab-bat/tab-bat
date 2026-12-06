@@ -157,8 +157,9 @@ export function withoutPlaces<T extends Partial<SyncStatus>>(
 }
 
 /**
- * The addresses whose access the browser gave for the forgotten storage locations (as
- * `permissions.request` takes them). What is still needed is left to `accessToGiveBack`.
+ * The addresses whose access the browser gave for the forgotten storage locations, in both
+ * forms of `accessFormsOf` (as `permissions.request` takes them). What is still needed is left
+ * to `accessToGiveBack`.
  */
 export function forgottenOrigins(
   sync: SyncSettings,

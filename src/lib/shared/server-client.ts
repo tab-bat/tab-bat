@@ -55,11 +55,6 @@ export class TabBatServer implements SyncStore {
     this.base = url.replace(/\/+$/, '');
   }
 
-  /** The origin to ask the browser for access to. */
-  static originOf(url: string): string {
-    return `${new URL(url).origin}/*`;
-  }
-
   private async call(path: string, init: RequestInit = {}, ok: number[] = []): Promise<Response> {
     const response = await fetch(this.base + path, {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

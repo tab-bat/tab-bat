@@ -26,11 +26,6 @@ export class WebDav implements SyncStore {
     this.auth = `Basic ${btoa(unescape(encodeURIComponent(`${user}:${password}`)))}`;
   }
 
-  /** The origin to ask the browser for access to. */
-  static originOf(url: string): string {
-    return `${new URL(url).origin}/*`;
-  }
-
   private url(path: string): string {
     return this.base + pathParts(path).map(encodeURIComponent).join('/');
   }

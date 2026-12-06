@@ -579,7 +579,7 @@ Always (needed to work, mostly without an install warning): tabs, tab groups, `s
 
 Asked for at the moment of use (also in the click that takes over settings that need them from a settings file, a setup code or another device), and given back when no longer needed:
 
-- Access to a WebDAV or Tab-Bat server address: in the click that connects.
+- Access to a WebDAV or Tab-Bat server address: in the click that connects; for its server name with the same scheme, on any port (Firefox lets no request through with access limited to one port). Firefox: where access is held only with the port, as versions up to 1.1 asked for it, the storage location's line says so and asks to connect again; nothing is deleted. In Chrome that access keeps working.
 - Firefox: the consent Firefox calls "browsing activity" ("Surf-Aktivität" in German): the tabs' addresses and titles that go to the storage location, in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
 - Access to all pages and scripting (to read them), in one prompt: when "Also search the text of pages" is switched on.
 - Downloads: when the backup into the download folder is switched on.

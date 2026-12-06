@@ -147,10 +147,4 @@ describe('WebDav', () => {
     expect(await dav().stat('lists/a.json')).toEqual({ name: 'a.json', folder: false, etag: 'e2' });
     expect(calls[0]).toMatchObject({ method: 'PROPFIND', headers: { Depth: '0' } });
   });
-
-  it('the origin to ask access for', () => {
-    expect(WebDav.originOf('https://cloud.example:8443/dav/x')).toBe(
-      'https://cloud.example:8443/*',
-    );
-  });
 });

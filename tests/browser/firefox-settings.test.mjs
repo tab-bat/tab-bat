@@ -172,11 +172,9 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
     assert.equal(asked.length, 1, `one request: ${JSON.stringify(asked)}`);
     const [{ access, inClick }] = asked;
     assert.equal(inClick, true, 'in the click');
-    const origin = (url) => `${new URL(url).origin}/*`;
-    assert.deepEqual(
-      [...access.origins].sort(),
-      [origin(dav.url), origin(server.url), '<all_urls>'].sort(),
-    );
+    // Both addresses on this computer, each at its own port: their host once, without a port
+    // (Firefox lets no request through with access that names one).
+    assert.deepEqual([...access.origins].sort(), ['<all_urls>', 'http://127.0.0.1/*']);
     assert.deepEqual(access.permissions, ['scripting']);
     assert.deepEqual(access.data_collection, ['browsingActivity']);
     await inPage.close();

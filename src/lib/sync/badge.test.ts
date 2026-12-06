@@ -5,6 +5,8 @@ import { syncErrorText } from './badge';
 describe('sync problems as words', () => {
   it('the known codes in the user language, anything else as is', () => {
     expect(syncErrorText('no-access')).toBe(t.options.syncNoAccess);
+    // Firefox with access held only as an earlier version asked for it, with the port.
+    expect(syncErrorText('no-access-port')).toBe(t.options.syncNoAccessPort);
     // Firefox's consent taken back: says that nothing goes there and nothing was deleted.
     expect(syncErrorText('no-consent')).toBe(t.options.syncNoConsent);
     expect(syncErrorText('no-key')).toBe(t.options.syncNoKey);

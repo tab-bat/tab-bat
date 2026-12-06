@@ -24,11 +24,11 @@
     serverSetting,
     syncSetting,
   } from '@/lib/settings';
-  import { TabBatServer } from '@/lib/shared/server-client';
   import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
   import { loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
   import {
+    accessOriginOf,
     holdsQuietly,
     joinAccess,
     keysWithAccess,
@@ -37,7 +37,6 @@
     type AccessRequest,
   } from '@/lib/permissions';
   import { isFirefox } from '@/lib/platform';
-  import { WebDav } from '@/lib/sync/webdav';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { accessSettingName } from '../group-titles';
   import SettingsChanges from '../SettingsChanges.svelte';
@@ -271,8 +270,8 @@
     let permission: Promise<boolean>;
     try {
       const origins = [
-        ...(url ? [WebDav.originOf(url)] : []),
-        ...(server ? [TabBatServer.originOf(server)] : []),
+        ...(url ? [accessOriginOf(url)] : []),
+        ...(server ? [accessOriginOf(server)] : []),
       ];
       // Firefox: with the consent to send browsing activity, in the same prompt.
       sending = origins.length > 0 ? sendingAccess(origins, isFirefox) : undefined;

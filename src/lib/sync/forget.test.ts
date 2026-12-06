@@ -227,13 +227,17 @@ describe('what a round running meanwhile writes', () => {
 });
 
 describe('the addresses whose access goes back', () => {
-  it('of WebDAV and the server, as the access was asked for', () => {
+  it('of WebDAV and the server, as the access is asked for and was by earlier versions', () => {
     expect(forgottenOrigins(BOTH, SERVER, ['webdav', 'local', 'server'])).toEqual([
       'https://dav.example/*',
+      'https://tabbat.example/*',
       'https://tabbat.example:8443/*',
     ]);
     expect(forgottenOrigins(BOTH, SERVER, ['local'])).toEqual([]);
-    expect(forgottenOrigins(BOTH, SERVER, ['server'])).toEqual(['https://tabbat.example:8443/*']);
+    expect(forgottenOrigins(BOTH, SERVER, ['server'])).toEqual([
+      'https://tabbat.example/*',
+      'https://tabbat.example:8443/*',
+    ]);
   });
 
   it('none for an address that is none, or not there', () => {

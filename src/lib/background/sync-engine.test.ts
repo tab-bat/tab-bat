@@ -797,6 +797,44 @@ describe('a WebDAV location', () => {
   });
 });
 
+describe('an address with a port of its own', () => {
+  const DAV = 'http://127.0.0.1:20915/dav';
+  /** The browser holds these patterns; it answers for exactly what is asked. */
+  function holding(...origins: string[]) {
+    vi.spyOn(fakeBrowser.permissions, 'contains').mockImplementation((asked) =>
+      Promise.resolve(
+        'data_collection' in asked ? consent : origins.includes(asked.origins?.[0] ?? ''),
+      ),
+    );
+  }
+
+  it('Firefox: access held only with the port, as earlier versions asked, is named', async () => {
+    platform.firefox = true;
+    start();
+    await settle();
+    const webdav = { ...(await syncSetting.getValue()), url: DAV };
+    holding('http://127.0.0.1:20915/*');
+    expect(await lastDeps().openStore(webdav, 'webdav')).toEqual({ error: 'no-access-port' });
+    await serverSetting.setValue({
+      server: { url: 'http://127.0.0.1:8787', token: 't', enabled: true },
+    });
+    holding('http://127.0.0.1:8787/*');
+    await expect(lastDeps().serverPlace()).rejects.toThrow('no-access-port');
+    // Granted again, as asked for now: without the port.
+    holding('http://127.0.0.1/*', 'http://127.0.0.1:20915/*');
+    expect('store' in (await lastDeps().openStore(webdav, 'webdav'))).toBe(true);
+    expect((await lastDeps().serverPlace())?.id).toBe('server');
+  });
+
+  it('Chrome: access held with the port still serves; nothing is asked again', async () => {
+    start();
+    await settle();
+    const webdav = { ...(await syncSetting.getValue()), url: DAV };
+    holding('http://127.0.0.1:20915/*');
+    expect('store' in (await lastDeps().openStore(webdav, 'webdav'))).toBe(true);
+  });
+});
+
 describe('a storage location made to fail by the developer menu', () => {
   const webdav = async () => ({
     ...(await syncSetting.getValue()),

@@ -277,6 +277,8 @@ export default defineMessages({
     syncConnected: 'Connected. The first sync runs now.',
     syncBadUrl: 'That is not a web address. Check it for typos.',
     syncNoAccess: 'Tab-Bat may not access that address. Connect again and allow it.',
+    syncNoAccessPort:
+      'Firefox lets no request through to this address: an earlier version of Tab-Bat asked for access to it with its port, which Firefox does not accept. Connect again and allow access to the address. Nothing was deleted.',
     syncNoAccessFirefox:
       'Not connected. This storage location needs access to its address, and Firefox asks for “browsing activity”: that means your tabs’ addresses and titles, which go (encrypted by default) only to your storage location. Connect again and allow both.',
     syncNoConsent:
@@ -1070,6 +1072,8 @@ export default defineMessages({
     syncConnected: 'Verbunden. Der erste Abgleich läuft.',
     syncBadUrl: 'Das ist keine Webadresse. Prüfe sie auf Tippfehler.',
     syncNoAccess: 'Tab-Bat darf auf diese Adresse nicht zugreifen. Verbinde erneut und erlaube es.',
+    syncNoAccessPort:
+      'Firefox lässt keine Anfrage an diese Adresse durch: eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
     syncNoAccessFirefox:
       'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse, und Firefox fragt nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen. Verbinde erneut und erlaube beides.',
     syncNoConsent:

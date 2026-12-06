@@ -327,8 +327,5 @@ describe('the server client: requests and failures', () => {
     expect(new TabBatServer('https://example.test/', 't').liveUrl()).toBe(
       'wss://example.test/v1/live',
     );
-    expect(TabBatServer.originOf('https://example.test:8080/x')).toBe(
-      'https://example.test:8080/*',
-    );
   });
 });
