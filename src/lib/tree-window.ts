@@ -1,4 +1,5 @@
 import { browser, type Browser } from 'wxt/browser';
+import type { ImportOptions } from './import/own-pages';
 import { boundsIfVisible, type WindowBounds } from './screen';
 
 /** Path of the tree view page inside the extension. */
@@ -31,6 +32,11 @@ const treeWindowId = storage.defineItem<number | null>('session:treeWindowId', {
 const treeWindowBounds = storage.defineItem<WindowBounds | null>('local:treeWindowBounds', {
   fallback: null,
 });
+
+/** What an import is told of this extension: the address of its tree page, which it leaves out. */
+export function importOptions(): ImportOptions {
+  return { ownTreePage: browser.runtime.getURL(TREE_PAGE_PATH) };
+}
 
 export function isTreePageUrl(url: string | undefined): boolean {
   return !!url && url.startsWith(browser.runtime.getURL(TREE_PAGE_PATH));

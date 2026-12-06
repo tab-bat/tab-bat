@@ -116,7 +116,7 @@ The store version has another ID, so it starts empty: Chrome keeps each extensio
 
 1. In this build, write down the key of every private list (Settings → Lists → “More …” → “Show key”), and save the settings (Settings → Data and devices → “Take along as a file” → “Save as a file …”; with the access to the storage locations if you use one).
 2. Export everything: ⋯ menu → “Export”, or Settings → Data and devices → “Export lists” → “Export as a file …”. Keep the file until the move is done. The automatic backups do not move along: they belong to this build and go when it is removed. To keep one, save it now (⋯ → “Automatic backups …” → “Download”).
-3. Install the store version. In it, load the settings file (Settings → Data and devices → “Take along as a file” → “Take over from another device” → “Choose file …” → “Take over”), then import the export (⋯ → “Import (Tab-Bat or Tabs Outliner) …”): select all windows (“All”), type the keys of the private lists into the key field and press “Open”, choose “Each into its list (made if missing)” and press “Import”.
+3. Install the store version. In it, load the settings file (Settings → Data and devices → “Take along as a file” → “Take over from another device” → “Choose file …” → “Take over”), then import the export (⋯ → “Import …”): select all windows (“All”), type the keys of the private lists into the key field and press “Open”, choose “Each into its list (made if missing)” and press “Import”.
 4. Check that lists, private lists, archive and settings are there. The first list keeps the name the store version gave it; rename it if you like. If you had deleted the first list in this build, the store version’s own first list makes way for the imported lists, as long as nothing of yours is in it: the windows open in the browser and new windows go to the first imported list.
 5. Remove this build in `chrome://extensions` right away: as long as both run, both follow the same windows. Do not restart the browser between steps 3 and 5: both would open their window at the start.
 6. Set the keyboard shortcuts again at `chrome://extensions/shortcuts`: while both builds were installed, the browser gave the suggested keys to only one of them. The address bar keyword `tb` belongs to the store version once this build is gone.
@@ -124,7 +124,7 @@ The store version has another ID, so it starts empty: Chrome keeps each extensio
 
 With a storage location, steps 2 and 3 can also be: connect the same storage location with its key in the store version. The lists then arrive from there, as read-only lists until you set them to active.
 
-Backups in the download folder (Downloads/Tab-Bat, if switched on) stay where they are. The store version does not list them, but can import each one (⋯ → “Import (Tab-Bat or Tabs Outliner) …”).
+Backups in the download folder (Downloads/Tab-Bat, if switched on) stay where they are. The store version does not list them, but can import each one (⋯ → “Import …”).
 
 Firefox keeps the ID `tab-bat@tab-bat` in every build, so there is nothing to move.
 

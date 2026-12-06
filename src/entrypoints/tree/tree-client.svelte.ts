@@ -33,6 +33,7 @@ import type { FilterResult } from '@/lib/tree/filter';
 import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
 import { isOneTabText, oneTabItems } from '@/lib/import/onetab';
+import { importOptions } from '@/lib/tree-window';
 import { decodeShareCode, encodeShareCode, isShareCode, toItems } from '@/lib/tree/share-code';
 import { cleanupCandidates, cleanupDue, tabCount } from '@/lib/tree/cleanup';
 import {
@@ -1543,7 +1544,7 @@ export class TreeClient {
     }
     // OneTab's export keeps its titles and groups; anything else is read as Markdown.
     const { items, skipped } = isOneTabText(text, { titles: true })
-      ? oneTabItems(text)
+      ? oneTabItems(text, importOptions())
       : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
     this.leaveOrNot(left, 'paste', () =>

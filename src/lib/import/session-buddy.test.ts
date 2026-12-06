@@ -128,4 +128,45 @@ describe('Session Buddy', () => {
     expect(file.source).toBe('session-buddy');
     expect(file.backup.nodes.filter((n) => n.type === 'window')).toHaveLength(3);
   });
+
+  it("leaves out Tab-Bat's tree window, this one's and another Tab-Bat's, and counts it", () => {
+    const own = 'chrome-extension://own/tree.html';
+    const data = {
+      collections: [
+        {
+          folders: [
+            {
+              type: 'popup',
+              links: [{ url: own, title: 'Tab-Bat 1.2.0' }],
+            },
+            {
+              type: 'popup',
+              links: [{ url: 'chrome-extension://other/tree.html?x', title: 'Tab-Bat' }],
+            },
+            {
+              type: 'normal',
+              links: [
+                { url: `${own}#list`, title: 'Anything' },
+                { url: 'chrome-extension://other/tree.html', title: 'Another tree' },
+                { url: 'chrome-extension://own/options.html', title: 'Tab-Bat – Settings' },
+                { url: 'https://a.example/', title: 'A' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { backup, skipped } = convertSessionBuddy(data, 1000, { ownTreePage: own });
+    expect(outline(backup.nodes)).toEqual([
+      'window',
+      '  tab Another tree chrome-extension://other/tree.html',
+      '  tab Tab-Bat – Settings chrome-extension://own/options.html',
+      '  tab A https://a.example/',
+    ]);
+    expect(skipped).toBe(3);
+    // Without the own address, the title tells Tab-Bat's tree page.
+    expect(convertSessionBuddy(data, 1000).skipped).toBe(2);
+    const file = readImportFile(JSON.stringify(data), { ownTreePage: own });
+    expect(file.skipped).toBe(3);
+  });
 });

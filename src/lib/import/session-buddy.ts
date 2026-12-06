@@ -11,7 +11,9 @@
  *
  * Folders of private windows (`incognito`), and links marked so themselves, stay out: what comes from private windows does
  * not go into the tree unless the user asks for it. So do addresses that run code (as in the
- * bookmark import) and what is beyond a backup's limit. Session Buddy's other exports (text,
+ * bookmark import), Tab-Bat's own tree page (`isTabBatTreePage`: Tab-Bat's tree window is a
+ * window of the browser, a popup, that Session Buddy saves like any other) and what is beyond a
+ * backup's limit; all of them are counted. Session Buddy's other exports (text,
  * CSV) are not read: the JSON holds all they hold, and they cannot be told apart from other
  * text for sure.
  */
@@ -20,6 +22,7 @@ import { isRecord, own } from '../guards';
 import { MAX_BACKUP_NODES, MAX_TEXT_LENGTH } from '../limits';
 import { bookmarkableUrl } from '../tree/openable';
 import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
+import { isTabBatTreePage, type ImportOptions } from './own-pages';
 
 const listOf = (value: Record<string, unknown>, ...keys: string[]): unknown[] | undefined => {
   for (const key of keys) {
@@ -50,12 +53,16 @@ export function isSessionBuddyExport(data: unknown): boolean {
 
 export interface SessionBuddyImport {
   backup: BackupData;
-  /** Links left out: from private windows, running code, beyond the limit. */
+  /** Links left out: from private windows, running code, Tab-Bat's tree page, beyond the limit. */
   skipped: number;
 }
 
 /** Session Buddy's export as a backup to import, see the head of this file. */
-export function convertSessionBuddy(data: unknown, now = Date.now()): SessionBuddyImport {
+export function convertSessionBuddy(
+  data: unknown,
+  now = Date.now(),
+  options: ImportOptions = {},
+): SessionBuddyImport {
   const root: TreeNode = { id: ROOT_ID, type: 'root', parentId: null, children: [] };
   const nodes: TreeNode[] = [root];
   const byId = new Map<NodeId, TreeNode>([[ROOT_ID, root]]);
@@ -90,7 +97,10 @@ export function convertSessionBuddy(data: unknown, now = Date.now()): SessionBud
       }
       const pages = links.filter(
         (link): link is Record<string, unknown> =>
-          isRecord(link) && link.incognito !== true && bookmarkableUrl(textOf(link.url)),
+          isRecord(link) &&
+          link.incognito !== true &&
+          bookmarkableUrl(textOf(link.url)) &&
+          !isTabBatTreePage(textOf(link.url), textOf(link.title), options.ownTreePage),
       );
       skipped += links.length - pages.length;
       if (pages.length === 0) continue;

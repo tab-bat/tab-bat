@@ -26,7 +26,7 @@ export default defineMessages({
       '1.2': news(
         {
           title: 'Coming from OneTab or Session Buddy',
-          text: 'Paste OneTab’s list into the tree, or import it as a text file: each group becomes a saved window. The import reads Session Buddy’s JSON export too.',
+          text: 'Paste OneTab’s list into the tree, or import it as a text file or OneTab’s HTML export: each group becomes a saved window with its name. The import reads Session Buddy’s JSON export too.',
           help: 'safety',
         },
         {
@@ -148,7 +148,7 @@ export default defineMessages({
       '1.2': news(
         {
           title: 'Umzug von OneTab oder Session Buddy',
-          text: 'Füge die Liste aus OneTab in den Baum ein oder importiere sie als Textdatei: Jede Gruppe wird ein gespeichertes Fenster. Der Import liest auch den JSON-Export von Session Buddy.',
+          text: 'Füge die Liste aus OneTab in den Baum ein oder importiere sie als Textdatei oder als HTML-Export von OneTab: Jede Gruppe wird ein gespeichertes Fenster mit ihrem Namen. Der Import liest auch den JSON-Export von Session Buddy.',
           help: 'safety',
         },
         {

@@ -50,6 +50,15 @@ export function stripTags(html: string): string {
 }
 
 /**
+ * The value of an attribute in an opening tag (the text between the tag's name and its `>`),
+ * quoted or not, as written: entities are not decoded. `name` is a fixed name of the caller.
+ */
+export function attribute(tag: string, name: string): string | undefined {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
+  return match ? (match[1] ?? match[2] ?? match[3]) : undefined;
+}
+
+/**
  * Finds a pattern (with the `g` flag) from a position on, remembering the last answer.
  * Asked from growing positions, as a reader moving through a text does, the text is scanned
  * about once in all; searching afresh for each opening tag would scan to the end each time

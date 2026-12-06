@@ -3,7 +3,16 @@ import { readImportFile } from '../backup';
 import { MAX_BACKUP_NODES } from '../limits';
 import { parseMarkdown } from '../tree/markdown';
 import type { TabNode, WindowNode } from '../tree/types';
-import { convertOneTab, isOneTabText, oneTabItems, parseOneTab } from './onetab';
+import {
+  convertOneTab,
+  isOneTabLink,
+  isOneTabText,
+  oneTabItems,
+  parseOneTab,
+  type OneTabEntry,
+} from './onetab';
+
+const titleOf = (entry: OneTabEntry) => (isOneTabLink(entry) ? entry.title : entry.text);
 
 const EXPORT = [
   'https://a.example/ | A page',
@@ -22,15 +31,19 @@ describe('OneTab text', () => {
   it('reads groups between empty lines, titles up to the line end, bars inside kept', () => {
     const { groups, skipped } = parseOneTab(EXPORT);
     expect(groups).toEqual([
-      [
-        { url: 'https://a.example/', title: 'A page' },
-        { url: 'https://b.example/path?x=1', title: 'Title | with | bars' },
-      ],
-      [
-        { url: 'https://c.example/', title: '' },
-        { url: 'https://d.example/', title: '' },
-      ],
-      [{ url: 'https://e.example/', title: 'E' }],
+      {
+        entries: [
+          { url: 'https://a.example/', title: 'A page' },
+          { url: 'https://b.example/path?x=1', title: 'Title | with | bars' },
+        ],
+      },
+      {
+        entries: [
+          { url: 'https://c.example/', title: '' },
+          { url: 'https://d.example/', title: '' },
+        ],
+      },
+      { entries: [{ url: 'https://e.example/', title: 'E' }] },
     ]);
     expect(skipped).toBe(1);
   });
@@ -49,14 +62,13 @@ describe('OneTab text', () => {
       'https://ok.example/ | ok',
     ].join('\n');
     expect(parseOneTab(text)).toEqual({
-      groups: [[{ url: 'https://ok.example/', title: 'ok' }]],
+      groups: [{ entries: [{ url: 'https://ok.example/', title: 'ok' }] }],
       skipped: 4,
     });
   });
 
   it('one odd line among many does not refuse the list: it is skipped and counted', () => {
     const text = [
-      'My tabs',
       'https://a.example/ | A',
       'https://b.example/some page | Space in the address',
       'https://c.example/ | C',
@@ -65,11 +77,92 @@ describe('OneTab text', () => {
     expect(isOneTabText(text)).toBe(true);
     expect(isOneTabText(text, { titles: true })).toBe(true);
     const { groups, skipped } = parseOneTab(text);
-    expect(groups.flat().map((link) => link.title)).toEqual(['A', 'C', 'D']);
-    expect(skipped).toBe(2);
+    expect(groups.flatMap((group) => group.entries).map(titleOf)).toEqual(['A', 'C', 'D']);
+    expect(skipped).toBe(1);
     const file = readImportFile(text);
     expect(file.source).toBe('onetab');
-    expect(file.skipped).toBe(2);
+    expect(file.skipped).toBe(1);
+  });
+
+  it('takes a group copied from OneTab with its title and note as name and note', () => {
+    const text = [
+      'Reading list',
+      'For the weekend',
+      'https://a.example/ | A',
+      'https://b.example/ | B',
+      'A line in between',
+      '',
+      'Only a title',
+      'https://c.example/ | C',
+      '',
+      'One',
+      'Two',
+      'Three',
+      'https://d.example/ | D',
+      '',
+      'A heading without addresses',
+      '',
+      'https://e.example/ | E',
+    ].join('\n');
+    expect(isOneTabText(text)).toBe(true);
+    expect(isOneTabText(text, { titles: true })).toBe(true);
+    const { groups, skipped } = parseOneTab(text);
+    expect(groups).toEqual([
+      {
+        name: 'Reading list',
+        entries: [
+          { text: 'For the weekend' },
+          { url: 'https://a.example/', title: 'A' },
+          { url: 'https://b.example/', title: 'B' },
+        ],
+      },
+      { name: 'Only a title', entries: [{ url: 'https://c.example/', title: 'C' }] },
+      { name: 'One', entries: [{ text: 'Two' }, { url: 'https://d.example/', title: 'D' }] },
+      { entries: [{ url: 'https://e.example/', title: 'E' }] },
+    ]);
+    // The line between the tabs, the third head line and the heading without addresses.
+    expect(skipped).toBe(3);
+
+    const { backup } = convertOneTab(text, 1000);
+    const windows = backup.nodes.filter((n): n is WindowNode => n.type === 'window');
+    expect(windows.map((w) => w.name)).toEqual(['Reading list', 'Only a title', 'One', undefined]);
+    const first = windows[0]!.children.map((id) => backup.nodes.find((n) => n.id === id)!);
+    expect(first.map((n) => n.type)).toEqual(['note', 'tab', 'tab']);
+    expect(first[0]).toMatchObject({ type: 'note', text: 'For the weekend' });
+
+    const { items } = oneTabItems(text);
+    expect(items[0]).toMatchObject({
+      kind: 'window',
+      text: 'Reading list',
+      children: [
+        { kind: 'note', text: 'For the weekend' },
+        { kind: 'tab', url: 'https://a.example/', text: 'A' },
+        { kind: 'tab', url: 'https://b.example/', text: 'B' },
+      ],
+    });
+    expect(items[3]!.text).toBeUndefined();
+  });
+
+  it('keeps a title whose group has only addresses that run code out, and counts it', () => {
+    const { groups, skipped } = parseOneTab(
+      ['Title', 'Note', 'javascript:x | a', '', 'https://a.example/'].join('\n'),
+    );
+    expect(groups).toEqual([{ entries: [{ url: 'https://a.example/', title: '' }] }]);
+    // The address and the note; the name goes with its window.
+    expect(skipped).toBe(2);
+  });
+
+  it("leaves out Tab-Bat's own tree page and counts it", () => {
+    const own = 'chrome-extension://abc/tree.html';
+    const text = [
+      `${own} | Tab-Bat`,
+      'https://a.example/ | A',
+      'moz-extension://x/tree.html#y | Tab-Bat 1.2.0',
+    ].join('\n');
+    const { groups, skipped } = parseOneTab(text, { ownTreePage: own });
+    expect(groups.flatMap((g) => g.entries).map(titleOf)).toEqual(['A']);
+    expect(skipped).toBe(2);
+    expect(oneTabItems(text, { ownTreePage: own }).skipped).toBe(2);
   });
 
   it('is recognised when most lines are addresses, with a title for the paste', () => {

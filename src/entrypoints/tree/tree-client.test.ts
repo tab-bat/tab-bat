@@ -97,9 +97,27 @@ describe('TreeClient', () => {
     expect(background.sent[0]).not.toHaveProperty('skipped');
     // Lines left out of OneTab's list go along, for the background to say so.
     background.sent.length = 0;
-    const odd = ['My tabs', 'https://x.example/ | X', 'https://y.example/ | Y'].join('\n');
+    const odd = ['https://x.example/ | X', 'A line between', 'https://y.example/ | Y'].join('\n');
     expect(client.paste(odd)).toBe(true);
     expect(background.sent[0]).toMatchObject({ type: 'paste', skipped: 1 });
+    // A group copied from OneTab: its title names the window, its note comes along.
+    background.sent.length = 0;
+    const copied = ['My tabs', 'Its note', 'https://x.example/ | X'].join('\n');
+    expect(client.paste(copied)).toBe(true);
+    expect(background.sent[0]).toMatchObject({
+      type: 'paste',
+      items: [
+        {
+          kind: 'window',
+          text: 'My tabs',
+          children: [
+            { kind: 'note', text: 'Its note' },
+            { kind: 'tab', url: 'https://x.example/' },
+          ],
+        },
+      ],
+    });
+    expect(background.sent[0]).not.toHaveProperty('skipped');
   });
 
   it('takes the tree from the snapshot and patches', () => {

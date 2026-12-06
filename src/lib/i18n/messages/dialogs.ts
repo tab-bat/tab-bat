@@ -103,7 +103,7 @@ export default defineMessages({
       'A bookmark file (HTML) that browsers, OneTab and Session Buddy can import, for moving to another program. It holds addresses and titles only: no private lists, notes outside tabs, nesting, group colors or favorite marks. For a complete copy use Export.',
     bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
     bookmarksArchive: 'Archive',
-    import: 'Import (Tab-Bat or Tabs Outliner) …',
+    import: 'Import …',
     autoBackupsMenu: 'Automatic backups …',
     backupNow: 'Back up now',
     linkOpenWindowsTitle:
@@ -331,7 +331,7 @@ export default defineMessages({
       'Eine Lesezeichen-Datei (HTML), die Browser, OneTab und Session Buddy importieren können, für den Umzug in ein anderes Programm. Sie enthält nur Adressen und Titel: keine privaten Listen, keine Notizen außerhalb von Tabs, keine Verschachtelung, Gruppenfarben oder Favoritenmarken. Für eine vollständige Kopie nimm Exportieren.',
     bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
     bookmarksArchive: 'Archiv',
-    import: 'Importieren (Tab-Bat oder Tabs Outliner) …',
+    import: 'Importieren …',
     autoBackupsMenu: 'Automatische Backups …',
     backupNow: 'Jetzt sichern',
     linkOpenWindowsTitle:

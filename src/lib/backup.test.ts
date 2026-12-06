@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { setLocale } from './i18n';
+import { setLocale, t } from './i18n';
 import {
   createBackup,
   importBackup,
@@ -168,8 +168,8 @@ describe('backups', () => {
   });
 
   it('rejects files that are not Tab-Bat exports', () => {
-    expect(() => parseBackup('not json')).toThrow('not valid JSON');
-    expect(() => parseBackup('{"foo": 1}')).toThrow('neither a Tab-Bat nor a Tabs Outliner export');
+    expect(() => parseBackup('not json')).toThrow(t.background.notJson);
+    expect(() => parseBackup('{"foo": 1}')).toThrow(t.background.notAnExport);
     expect(() =>
       parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 99, nodes: [] })),
     ).toThrow('newer version');

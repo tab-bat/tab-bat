@@ -11,6 +11,7 @@
   } from '@/lib/backup';
   import type { SettingsAnswer } from '@/lib/messages';
   import { isStorageFile } from '@/lib/sync/backup-envelope';
+  import { importOptions } from '@/lib/tree-window';
   import type { ListId } from '@/lib/tree/types';
   import { t } from '@/lib/i18n';
   import { confirmAction } from '@/lib/ui/ask.svelte';
@@ -121,7 +122,9 @@
   export async function open(chosen: File) {
     try {
       const text = await readPickedFile(chosen);
-      const read = isStorageFile(text) ? await openStorageFile(text) : readImportFile(text);
+      const read = isStorageFile(text)
+        ? await openStorageFile(text)
+        : readImportFile(text, importOptions());
       // The key was asked for and not given: nothing is opened.
       if (!read) return;
       file = read;

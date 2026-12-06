@@ -1,5 +1,11 @@
 import { defineMessages } from '../define';
 
+/** What the import reads, for the messages about a file it cannot read. */
+const FORMATS_EN =
+  'Choose a Tab-Bat backup or export, a Tabs Outliner export, a bookmark file (HTML), OneTab’s list (text or HTML) or Session Buddy’s export (JSON).';
+const FORMATS_DE =
+  'Wähle ein Backup oder einen Export von Tab-Bat, einen Export von Tabs Outliner, eine Lesezeichen-Datei (HTML), die Liste aus OneTab (Text oder HTML) oder den Export von Session Buddy (JSON).';
+
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
   en: {
@@ -213,9 +219,8 @@ export default defineMessages({
       `Nothing was replaced (${reason}): everything is as it was. The backup made before is under ⋯ → Automatic backups.`,
 
     // Import errors
-    notJson:
-      'The file is not valid JSON. Choose a Tab-Bat or Tabs Outliner export, a backup or a bookmark file.',
-    notAnExport: 'The file is neither a Tab-Bat nor a Tabs Outliner export.',
+    notJson: `Tab-Bat cannot read this file. ${FORMATS_EN}`,
+    notAnExport: `The file is not one Tab-Bat can import. ${FORMATS_EN}`,
     newerVersion:
       'The file comes from a newer version of Tab-Bat. Update Tab-Bat, then import it again.',
     oldBackup:
@@ -435,9 +440,8 @@ export default defineMessages({
     replaceFailed: (reason: string) =>
       `Nichts ersetzt (${reason}): Alles ist wie vorher. Das Backup von vorher liegt unter ⋯ → Automatische Backups.`,
 
-    notJson:
-      'Die Datei ist kein gültiges JSON. Wähle einen Export von Tab-Bat oder Tabs Outliner, ein Backup oder eine Lesezeichen-Datei.',
-    notAnExport: 'Die Datei ist weder ein Tab-Bat- noch ein Tabs-Outliner-Export.',
+    notJson: `Tab-Bat kann diese Datei nicht lesen. ${FORMATS_DE}`,
+    notAnExport: `Diese Datei kann Tab-Bat nicht importieren. ${FORMATS_DE}`,
     newerVersion:
       'Die Datei stammt aus einer neueren Tab-Bat-Version. Aktualisiere Tab-Bat und importiere sie dann noch einmal.',
     oldBackup:

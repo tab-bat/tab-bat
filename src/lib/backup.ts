@@ -10,6 +10,8 @@ import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
 import { convertBookmarks, isBookmarksHtml } from './import/bookmarks';
 import { convertOneTab, isOneTabText } from './import/onetab';
+import { convertOneTabHtml, isOneTabHtml } from './import/onetab-html';
+import type { ImportOptions } from './import/own-pages';
 import { convertSessionBuddy, isSessionBuddyExport } from './import/session-buddy';
 import { fileListId } from './lists/import-lists';
 import { ID_FIELDS } from './tree/field-checks';
@@ -185,19 +187,26 @@ export function readPickedFile(file: Pick<Blob, 'size' | 'text'>): Promise<strin
 
 /**
  * Reads a file to import: a Tab-Bat export, a Tabs Outliner export, a bookmark file, OneTab's
- * text export (or a plain list of addresses) or Session Buddy's JSON export.
+ * text or HTML export (or a plain list of addresses) or Session Buddy's JSON export.
  * Throws an error with a readable message if it is none of them.
  */
-export function readImportFile(text: string): ImportFile {
-  // The browsers' bookmark file. Only text that is not JSON can be one: an export whose
-  // notes hold bookmark HTML must still be read as the export it is.
-  if (!looksLikeJson(text) && isBookmarksHtml(text)) {
-    const { backup, skipped } = convertBookmarks(text);
-    return { backup, source: 'bookmarks', skipped };
-  }
-  if (!looksLikeJson(text) && isOneTabText(text)) {
-    const { backup, skipped } = convertOneTab(text);
-    return { backup, source: 'onetab', skipped };
+export function readImportFile(text: string, options: ImportOptions = {}): ImportFile {
+  if (!looksLikeJson(text)) {
+    // OneTab's page first: it is told apart for sure, and holds no bookmark file's marks.
+    if (isOneTabHtml(text)) {
+      const { backup, skipped } = convertOneTabHtml(text, Date.now(), options);
+      return { backup, source: 'onetab', skipped };
+    }
+    // The browsers' bookmark file. Only text that is not JSON can be one: an export whose
+    // notes hold bookmark HTML must still be read as the export it is.
+    if (isBookmarksHtml(text)) {
+      const { backup, skipped } = convertBookmarks(text);
+      return { backup, source: 'bookmarks', skipped };
+    }
+    if (isOneTabText(text)) {
+      const { backup, skipped } = convertOneTab(text, Date.now(), options);
+      return { backup, source: 'onetab', skipped };
+    }
   }
   const data = parseJson(text);
   if (isTabsOutlinerExport(data)) {
@@ -205,7 +214,7 @@ export function readImportFile(text: string): ImportFile {
     return { backup, source: 'tabs-outliner', skipped };
   }
   if (isSessionBuddyExport(data)) {
-    const { backup, skipped } = convertSessionBuddy(data);
+    const { backup, skipped } = convertSessionBuddy(data, Date.now(), options);
     return { backup, source: 'session-buddy', skipped };
   }
   return { backup: parseBackupData(data), source: 'tab-bat', skipped: 0 };
