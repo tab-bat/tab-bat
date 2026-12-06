@@ -10,5 +10,7 @@ export async function save(write: Promise<unknown>): Promise<void> {
   await write;
   savedNote.visible = true;
   clearTimeout(timer);
-  timer = setTimeout(() => (savedNote.visible = false), 1500);
+  timer = setTimeout(() => {
+    savedNote.visible = false;
+  }, 1500);
 }

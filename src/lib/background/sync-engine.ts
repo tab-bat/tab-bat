@@ -498,6 +498,9 @@ export function startSyncEngine({
       setLiveFailures(0);
       return;
     }
+    // Offline for sure: a connection could only fail, and the browser logs every failed one
+    // as an error of the extension, which no code can catch. The next round connects.
+    if (navigator.onLine === false) return;
     socketFor = key;
     open(api, rooms);
   }

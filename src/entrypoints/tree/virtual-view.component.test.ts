@@ -30,11 +30,13 @@ function fakeList() {
 /** Runs the frames and timers waiting. */
 const settle = () => vi.runAllTimersAsync();
 
+/** A row measured, and the frame after it, in which the row positions follow. */
 function measured(element: Element, height: number) {
   report?.(
     [{ target: element, borderBoxSize: [{ blockSize: height }] } as unknown as ResizeObserverEntry],
     {} as ResizeObserver,
   );
+  vi.advanceTimersByTime(16);
 }
 
 describe('the drawn part of a virtual list', () => {
@@ -208,6 +210,28 @@ describe('the drawn part of a virtual list', () => {
     press(490);
     measured(row, 60);
     expect(drawn()).toBe(rowsTotal());
+  });
+
+  it('moves the rows for a measured height in the next frame, not inside the observer', async () => {
+    const { list } = fakeList();
+    const virtual = view(list);
+    const stop = virtual.start();
+    await settle();
+    const row = document.createElement('li');
+    list.append(row);
+    virtual.measure(rows[0]!)(row);
+    measured(row, ROW);
+    const before = virtual.starts[rows.length]!;
+    // Changed inside the callback, the rows drawn anew would be left undelivered by the
+    // browser ("ResizeObserver loop completed with undelivered notifications").
+    report?.(
+      [{ target: row, borderBoxSize: [{ blockSize: ROW + 25 }] } as unknown as ResizeObserverEntry],
+      {} as ResizeObserver,
+    );
+    expect(virtual.starts[rows.length]).toBe(before);
+    vi.advanceTimersByTime(16);
+    expect(virtual.starts[rows.length]).toBe(before + 25);
+    stop();
   });
 
   it('without its list, follows nothing and knows no place', async () => {

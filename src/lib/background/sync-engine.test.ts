@@ -1,6 +1,6 @@
 import { JOIN_MAX_AGE_MS } from '../limits';
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { MemoryStore } from '../lists/event-log';
 import { isDeviceId } from '../guards';
@@ -661,6 +661,24 @@ describe('live with the server', () => {
     expect(log.mock.calls.filter(([kind]) => kind === 'live-failing')).toEqual([
       ['live-failing', { tries: 3 }],
     ]);
+  });
+
+  it('offline: no connection is tried, and the next round online connects', async () => {
+    await withServer();
+    const online = (onLine: boolean) =>
+      Object.defineProperty(navigator, 'onLine', { value: onLine, configurable: true });
+    online(false);
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, 'onLine');
+    });
+    const engine = start();
+    await settle();
+    expect(rounds()).toEqual(['full']);
+    expect(FakeSocket.all).toHaveLength(0);
+    online(true);
+    await engine.now();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(1);
   });
 
   it('a connection that held starts over at 5 seconds', async () => {

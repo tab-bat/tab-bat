@@ -1139,7 +1139,9 @@
             type="radio"
             name="encryption"
             checked={settings.encryption === value}
-            onchange={() => (settings.encryption = value)}
+            onchange={() => {
+              settings.encryption = value;
+            }}
           />
           <span>
             {t.options.syncEncryptionModes[value]}<DefaultChoice setting="encryption" {value} />

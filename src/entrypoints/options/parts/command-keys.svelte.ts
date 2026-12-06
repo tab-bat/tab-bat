@@ -10,7 +10,11 @@ export const boundKeys = $state<{ keys: Record<string, string> | undefined }>({ 
 function read(): void {
   void browser.commands
     ?.getAll()
-    .then((all) => (boundKeys.keys = commandKeys(all)))
+    // A block, not an arrow that returns the assignment: its value would be the object as
+    // given, not the state's proxy of it, which Svelte warns about (assignment_value_stale).
+    .then((all) => {
+      boundKeys.keys = commandKeys(all);
+    })
     // ignore: not readable: the hints leave the keys out.
     .catch(() => undefined);
 }
