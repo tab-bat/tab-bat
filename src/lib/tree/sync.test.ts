@@ -897,6 +897,75 @@ describe('TreeSync', () => {
       for (const tabId of [52, 53, 54]) expect(left).not.toContain(second.nodeOfTab(tabId)?.id);
     });
 
+    it('after a restart, a saved tab that was not open never takes a tab without an address', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12])]);
+      const kept = sync.nodeOfTab(12)!;
+      // Tab 12 is closed and kept, then the window closes and is kept, before the browser ends.
+      sync.saveTab(kept.id);
+      sync.rename(windowNodeOf(sync, 1).id, 'Project');
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+
+      for (const discarded of [true, false]) {
+        const second = newSync(Tree.fromNodes([...sync.tree.all()]));
+        second.reconcile(
+          [
+            {
+              id: 7,
+              tabs: [
+                tab(70, 7, { url: 'https://example.com/10' }),
+                tab(71, 7, { url: 'https://example.com/11' }),
+                tab(72, 7, { url: '', title: '', discarded }),
+              ],
+            },
+          ],
+          { newSession: true },
+        );
+        // The window matched, but the saved entry stays saved, with its address and title.
+        expect(second.nodeOfTab(70)).toBeDefined();
+        expect(second.nodeOfTab(72)?.id).not.toBe(kept.id);
+        expect(second.tree.require(kept.id)).toMatchObject({
+          chromeTabId: null,
+          url: kept.url,
+          title: kept.title,
+        });
+        // The tab loads another page: the saved entry is not touched.
+        second.tabUpdated(tab(72, 7, { url: 'https://other.example/', title: 'Other' }));
+        expect(second.tree.require(kept.id)).toMatchObject({ url: kept.url, title: kept.title });
+      }
+    });
+
+    it('after a restart, a loaded tab without an address never takes an entry', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11, 12])]);
+      const left = sync.nodeOfTab(12)!;
+      sync.tree.update<WindowNode>(windowNodeOf(sync, 1).id, { name: 'kept' });
+      sync.windowRemoved(1);
+      const second = newSync(sync.tree);
+      second.reconcile(
+        [
+          {
+            id: 5,
+            tabs: [
+              tab(50, 5, { url: 'https://example.com/10' }),
+              tab(51, 5, { url: 'https://example.com/11' }),
+              // Loaded, still without an address: a new tab, not the entry left over.
+              tab(52, 5, { url: '', title: '' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      expect(second.nodeOfTab(50)).toBeDefined();
+      expect(second.nodeOfTab(52)?.id).not.toBe(left.id);
+      expect(second.tree.require(left.id)).toMatchObject({
+        chromeTabId: null,
+        url: left.url,
+        title: left.title,
+      });
+    });
+
     it('showsEntry: the same address, or none known of an unloaded tab', () => {
       expect(showsEntry('https://a/', { url: 'https://a/' })).toBe(true);
       expect(showsEntry('https://a/', { url: '', discarded: true })).toBe(true);

@@ -1272,7 +1272,9 @@ export class TreeSync {
       for (const tab of browserWindow.tabs) {
         const index = unusedTabs.findIndex((node) => node.url === tab.url);
         if (index === -1) {
-          if (showsEntry('', tab)) unknown.push(tab);
+          // Only an unloaded tab is unknown: a loaded one without an address is a new tab
+          // that has none yet, and would write its empty address into the entry.
+          if (tab.discarded === true && tab.url === '') unknown.push(tab);
           continue;
         }
         this.linkTab(unusedTabs[index]!.id, tab);
@@ -1280,9 +1282,15 @@ export class TreeSync {
       }
       // Unloaded tabs without an address take the entries left over, in order, rather than
       // becoming new entries without one; only when there are as many of each, so that no
-      // entry takes a tab that may turn out to show another page.
-      if (unknown.length === unusedTabs.length) {
-        unknown.forEach((tab, i) => this.linkTab(unusedTabs[i]!.id, tab));
+      // entry takes a tab that may turn out to show another page. Only entries that were open
+      // when the window closed: a saved entry that was not open (in a window that already
+      // counted as closed) is no tab the browser restores, and stays saved with its address.
+      // (Read from the tree: the candidates were taken before their windows were unlinked.)
+      const leftOpen = unusedTabs.filter(
+        (node) => (this.tree.get(node.id) as TabNode | undefined)?.openAtClose === true,
+      );
+      if (unknown.length === leftOpen.length) {
+        unknown.forEach((tab, i) => this.linkTab(leftOpen[i]!.id, tab));
       }
     }
   }
