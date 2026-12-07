@@ -124,6 +124,62 @@ test(
       );
     });
 
+    await t.test(
+      'tab by tab: the last tab closed, the window opens again with the next',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'next',
+              name: `Next ${plain}`,
+              tabs: [
+                { id: 'n1', url: pages.url(`next1${plain}`) },
+                { id: 'n2', url: pages.url(`next2${plain}`) },
+              ],
+            },
+          ]),
+        });
+        const byUrl = async (name) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(name));
+        const first = await waitFor(() => byUrl(`next1${plain}`));
+        const windowId = first.parentId;
+        const windowNode = async () => (await s.nodes()).find((n) => n.id === windowId);
+        await s.send({ type: 'restore', nodeId: first.id });
+        const tabId = await waitFor(async () => (await byUrl(`next1${plain}`))?.chromeTabId);
+        const browserWindow = (await windowNode()).chromeWindowId;
+        await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+        await waitFor(async () => (await windowNode())?.nextOnClose === 'order');
+        await s.messages();
+        await s.run((id) => chrome.tabs.remove(id), tabId);
+        const told = [];
+        const reopened = await waitFor(
+          async () => {
+            told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
+            const node = await windowNode();
+            const next = await byUrl(`next2${plain}`);
+            return node?.chromeWindowId &&
+              node.chromeWindowId !== browserWindow &&
+              next?.chromeTabId
+              ? node
+              : undefined;
+          },
+          { timeout: 15000 },
+        );
+        assert.ok(reopened, 'open again with the next tab');
+        // The view is told that it opens again, and then that it no longer does.
+        await waitFor(async () => {
+          told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
+          return told.at(-1)?.windowIds.length === 0;
+        });
+        assert.deepEqual(
+          told.map((m) => m.windowIds),
+          [[windowId], []],
+        );
+      },
+    );
+
     await t.test('"Add link to" in the menu on links offers the open window', async () => {
       const window = (await s.nodes()).find(
         (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',

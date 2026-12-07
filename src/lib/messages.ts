@@ -42,6 +42,8 @@ export type ToViewMessage =
   | { type: 'remotes'; remotes: RemoteTree[] }
   /** Windows open on other members of the room: node → their names. */
   | { type: 'presence'; open: Record<NodeId, string[]> }
+  /** Windows that went with their last open tab and open again with the next in a moment. */
+  | { type: 'next-opening'; windowIds: NodeId[] }
   /** A window was opened for a saved one (a side panel may follow it there). */
   | { type: 'window-opened'; windowId: number }
   | {

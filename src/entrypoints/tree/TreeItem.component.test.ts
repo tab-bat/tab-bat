@@ -348,6 +348,75 @@ describe('the mark of a window just closed', () => {
   });
 });
 
+describe('the mark of a window that opens again with its next tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A window worked through tab by tab: its last open tab (a) and a saved one (b). */
+  function tabByTab() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Bat' });
+    tree.tab('b', 'w', { title: 'Microbat' });
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'w');
+    return { ...view, tree };
+  }
+
+  const markOf = () => screen.queryByRole('img', { name: 'Opening the next tab …' });
+
+  it('shows from the closing until the window is open again, in place of what closing does', async () => {
+    const { tree, receive } = tabByTab();
+    receive({ type: 'next-opening', windowIds: ['w'] });
+    await tick();
+    // The window is still open: nothing yet.
+    expect(markOf()).toBeNull();
+    const closed = new Map(tree.nodes);
+    closed.delete('a');
+    closed.set('w', { ...closed.get('w')!, children: ['b'], closingSince: 1000 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...closed.values()] });
+    await tick();
+    const mark = markOf()!;
+    expect(mark.textContent?.trim()).toBe('Opening the next tab …');
+    expect(mark.getAttribute('title')).toMatch(/opens again in a moment/);
+    expect(mark.querySelector('.spinner')!.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByRole('img', { name: 'Stays in the list' })).toBeNull();
+    // Kept as a saved window, not open yet: still shown.
+    const saved = new Map(closed);
+    saved.set('w', {
+      ...saved.get('w')!,
+      chromeWindowId: null,
+      closingSince: undefined,
+    } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...saved.values()] });
+    await tick();
+    expect(markOf()).not.toBeNull();
+    // Open again with the next tab.
+    const open = new Map(saved);
+    open.set('w', { ...open.get('w')!, chromeWindowId: 2 } as TreeNode);
+    open.set('b', { ...open.get('b')!, chromeTabId: 20 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...open.values()] });
+    await tick();
+    expect(markOf()).toBeNull();
+  });
+
+  it('goes when the background says no next tab opens, and what closing does shows again', async () => {
+    const { tree, receive } = tabByTab();
+    const closed = new Map(tree.nodes);
+    closed.set('w', { ...closed.get('w')!, closingSince: 1000 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...closed.values()] });
+    receive({ type: 'next-opening', windowIds: ['w'] });
+    await tick();
+    expect(markOf()).not.toBeNull();
+    receive({ type: 'next-opening', windowIds: [] });
+    await tick();
+    expect(markOf()).toBeNull();
+    expect(document.querySelector('.closing-mark')!.getAttribute('aria-label')).toBe(
+      'Open tabs to the archive',
+    );
+  });
+});
+
 describe('the mark of an unloaded tab', () => {
   beforeEach(() => fakeBrowser.reset());
 

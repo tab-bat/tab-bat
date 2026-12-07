@@ -151,7 +151,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'With its tabs, groups, pinned tabs and window position, on the screen it was on',
           '“Open the N tabs open last” opens only the tabs that were open when the window closed',
-          '“Tab by tab ›”, for a window full of tabs to work through: closing a tab can open the next one or a random one',
+          '“Tab by tab ›”, for a window full of tabs to work through: closing a tab can open the next one or a random one; when the last open tab took the window along, its row shows “Opening the next tab …” until it opens again',
           'A window set to “Open tabs one by one only” never opens as a whole, only tab by tab or as a selection',
           '“Open in a private window” opens a saved window or tab privately',
           'Before more than 50 tabs open at once, Tab-Bat asks; the number is a setting',
@@ -515,7 +515,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Mit seinen Tabs, Gruppen, angehefteten Tabs und seiner Fensterposition, auf dem Bildschirm, auf dem es war',
           '„Die N zuletzt offenen Tabs öffnen“ öffnet nur die Tabs, die beim Schließen des Fensters offen waren',
-          '„Tab für Tab ›“, für ein Fenster voller Tabs zum Abarbeiten: Schließt du einen Tab, kann der nächste oder ein zufälliger aufgehen',
+          '„Tab für Tab ›“, für ein Fenster voller Tabs zum Abarbeiten: Schließt du einen Tab, kann der nächste oder ein zufälliger aufgehen; nahm der letzte offene Tab das Fenster mit, zeigt seine Zeile „Nächster Tab geht auf …“, bis es wieder offen ist',
           'Ein Fenster auf „Nur einzeln öffnen“ öffnet sich nie als Ganzes, nur Tab für Tab oder als Auswahl',
           '„Privat öffnen“ öffnet ein gespeichertes Fenster oder einen Tab in einem privaten Fenster',
           'Bevor mehr als 50 Tabs auf einmal aufgehen, fragt Tab-Bat nach; die Zahl ist einstellbar',

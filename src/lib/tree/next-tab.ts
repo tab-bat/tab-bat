@@ -50,3 +50,17 @@ export function nextTab(
   for (let i = index - 1; i >= 0; i--) if (saved(tabs[i]!)) return tabs[i]!.id;
   return undefined;
 }
+
+/**
+ * Whether the tree shows that a window opens again with its next tab, in the moment after its
+ * last open tab closed: the background said so (`pending`, the windows it is about to open
+ * again), the window still works through its tabs, and it is not open in the browser (the
+ * browser closed it, and it has not opened again yet). The mark goes when the window opens
+ * again, or when the background says no next tab opens.
+ */
+export function opensNextShown(window: TreeNode | undefined, pending: readonly NodeId[]): boolean {
+  if (window?.type !== 'window' || !window.nextOnClose || !pending.includes(window.id)) {
+    return false;
+  }
+  return window.chromeWindowId === null || window.closingSince !== undefined;
+}

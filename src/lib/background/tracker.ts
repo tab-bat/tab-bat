@@ -1102,6 +1102,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           open: Object.fromEntries(state.openOnOthers),
         } satisfies ToViewMessage);
       }
+      if (state.nextOpening.size > 0) {
+        port.postMessage({
+          type: 'next-opening',
+          windowIds: [...state.nextOpening],
+        } satisfies ToViewMessage);
+      }
       port.postMessage(commit.undoState());
       const active = await actions.activeTab();
       state.reportedActiveTab = active.nodeId;
