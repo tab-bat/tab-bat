@@ -9,6 +9,7 @@ import { ROOT_ID } from '../../tree/types';
 import { getTreeWindowId } from '../../tree-window';
 import { fitAfterAction } from '../attach';
 import type { Undoable } from '../commit';
+import { toBrowserTab } from '../browser-read';
 import type { Background } from '../context';
 import { movesWithin } from './move-index';
 
@@ -20,6 +21,18 @@ export function createTabActions(bg: Background) {
   async function syncWindowById(windowId: number): Promise<void> {
     const window = await read.window(windowId);
     if (window) state.sync.syncWindow(window);
+  }
+
+  /**
+   * Unloads a browser tab and gives the browser's answer (Firefox gives none). Chrome may
+   * unload a tab by replacing it, with a new id: the entry follows the new tab at once,
+   * before any event about it can make another one. Fails as `tabs.discard` does.
+   */
+  async function unloadTab(tabId: number): Promise<Browser.tabs.Tab | undefined> {
+    const unloaded = (await browser.tabs.discard(tabId)) ?? undefined;
+    const replacing = unloaded && toBrowserTab(unloaded);
+    if (replacing && replacing.id !== tabId) state.sync.tabReplaced(replacing, tabId);
+    return unloaded;
   }
 
   function titleOf(nodeId: string): string {
@@ -237,6 +250,7 @@ export function createTabActions(bg: Background) {
 
   return {
     syncWindowById,
+    unloadTab,
     titleOf,
     adoptedStep,
     openTabBelow,

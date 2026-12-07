@@ -10,6 +10,9 @@ Patch versions that only polished the preceding release are grouped under one he
 - A Tab-Bat server on this computer (`localhost`, `127.0.0.1`) keeps its live connection while the computer is offline, and coming back online connects to a server at once instead of at the next round.
 - Session Buddy import: at the import's size limit, a tab whose tab group no longer fits goes into its window instead of into the tab group before it.
 - Context menu: a grayed-out entry ("Unload tab" for the active tab, "Open in a private window" without the right to private windows in Firefox) shows its reason under its label instead of only on hovering; the arrow keys reach it and screen readers read the reason; choosing it does nothing. "Keep in the list" is offered for a selection too, for the windows opened from the archive among it. A click on the mark "From archive" hits it within at least 24 px of height.
+- A window opened from the archive: "Close and keep" on a tab group of it now keeps it in the list, like every other "Close and keep", instead of sending it back to the archive when the group held its open tabs. Worked through tab by tab, it is a normal window: a closed tab goes, as in any such window, instead of staying to be opened again.
+- Chrome: a tab opened without loading whose page answers at another address (a redirect) keeps the title of its entry instead of showing the bare address until it loads.
+- "Close the browser's empty start window" leaves the window open when Tab-Bat's window or the first marked window takes more than five seconds after the start: the new tab may be in use by then.
 
 ## 1.2.0 – 2026-12-07
 

@@ -114,9 +114,71 @@ describe('the ghost window', () => {
     expect(windowNode(sync, windowId).archivedAt).toBeUndefined();
   });
 
+  it('worked through tab by tab, it is no ghost: a closed tab is done and goes', () => {
+    const { sync, windowId } = ghost();
+    sync.tree.update<WindowNode>(windowId, { nextOnClose: 'random' });
+    expect(sync.isGhost(windowId)).toBe(false);
+    // Taken back (undo, or the mark switched off), it is one again.
+    sync.tree.update<WindowNode>(windowId, { nextOnClose: undefined });
+    expect(sync.isGhost(windowId)).toBe(true);
+
+    sync.tree.update<WindowNode>(windowId, { nextOnClose: 'order' });
+    const other = tabsOf(sync, windowId)[2]!;
+    sync.expectTab(other.id);
+    sync.syncWindow({
+      id: 5,
+      tabs: [tab(50, 5, tabsOf(sync, windowId)[1]!.url), tab(51, 5, other.url)],
+    });
+    sync.tabRemoved(51);
+    // Gone, as in any window worked through tab by tab; never picked again.
+    expect(sync.tree.get(other.id)).toBeUndefined();
+    expect(tabsOf(sync, windowId)).toHaveLength(2);
+    // Closed, the usual rules apply: the open tab goes to the archive as its own window, the
+    // saved one stays in the window in the list. Nothing is lost.
+    closeWindow(sync);
+    expect(windowNode(sync, windowId).archivedAt).toBeUndefined();
+    expect(tabsOf(sync, windowId).map((t) => t.url)).toEqual(['https://example.com/10']);
+    const archived = sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.archivedAt !== undefined)!;
+    expect(tabsOf(sync, archived.id).map((t) => t.url)).toEqual(['https://example.com/11']);
+  });
+
   it('“Close and keep” on a tab of it counts as “Keep in the list”', () => {
     const { sync, windowId } = ghost();
     sync.saveTab(tabsOf(sync, windowId)[1]!.id);
+    expect(sync.isGhost(windowId)).toBe(false);
+    closeWindow(sync, []);
+    expect(windowNode(sync, windowId).archivedAt).toBeUndefined();
+    expect(tabsOf(sync, windowId)).toHaveLength(3);
+  });
+
+  it('“Close and keep” on a group of it counts as “Keep in the list”', () => {
+    const { sync, clock } = setup();
+    const grouped = (id: number, windowId: number, url?: string) => ({
+      ...tab(id, windowId, url),
+      groupId: 7,
+    });
+    const blue = { id: 7, title: 'G', color: 'blue' as const, collapsed: false };
+    sync.syncWindow({ id: 1, tabs: [grouped(10, 1), grouped(11, 1), tab(12, 1)], groups: [blue] });
+    const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    clock.now = 2000;
+    // Its group opened from the archive: the window holds just what it held there.
+    const [first, second] = tabsOf(sync, windowId);
+    sync.linkWindow(windowId, 5, { fromArchive: true });
+    sync.expectTab(first!.id);
+    sync.expectTab(second!.id);
+    sync.syncWindow({
+      id: 5,
+      tabs: [grouped(50, 5, first!.url), grouped(51, 5, second!.url)],
+      groups: [blue],
+    });
+    expect(sync.isGhost(windowId)).toBe(true);
+    const groupId = sync.tree.childrenOf(windowId).find((n) => n.type === 'group')!.id;
+
+    expect(sync.saveGroup(groupId)).toEqual([50, 51]);
     expect(sync.isGhost(windowId)).toBe(false);
     closeWindow(sync, []);
     expect(windowNode(sync, windowId).archivedAt).toBeUndefined();

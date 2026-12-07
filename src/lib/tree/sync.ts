@@ -249,21 +249,19 @@ export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'disca
  * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
  * nothing new about them when the browser has none (a tab opened without loading never
  * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
- * times not even the address), so the entry keeps what it had.
+ * times not even the address), so the entry keeps what it had. Also its title when the
+ * address the browser reports differs from the entry's (a redirect, or an address the browser
+ * writes another way): a tab unloaded before its page came in has no title of its own.
  */
 export function tabLook(
   node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
   tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
 ): { url: string; title: string; favIconUrl?: string } {
-  const url = tab.discarded && !tab.url ? node.url : tab.url;
-  if (!tab.discarded || node.url !== url) {
-    return { url, title: tab.title, favIconUrl: tab.favIconUrl };
-  }
-  return {
-    url,
-    title: tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title,
-    favIconUrl: tab.favIconUrl ?? node.favIconUrl,
-  };
+  if (!tab.discarded) return { url: tab.url, title: tab.title, favIconUrl: tab.favIconUrl };
+  const url = tab.url || node.url;
+  const title = tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title;
+  if (node.url !== url) return { url, title, favIconUrl: tab.favIconUrl };
+  return { url, title, favIconUrl: tab.favIconUrl ?? node.favIconUrl };
 }
 
 /**
@@ -1569,10 +1567,15 @@ export class TreeSync {
     return false;
   }
 
-  /** Turns an open group and its tabs into saved ones. The caller then closes the tabs. */
+  /**
+   * Turns an open group and its tabs into saved ones. The caller then closes the tabs. "Close
+   * and keep" counts as "Keep in the list" for a window opened from the archive, as `saveTab`.
+   */
   saveGroup(nodeId: NodeId): number[] {
     const node = this.tree.get(nodeId);
     if (node?.type !== 'group') return [];
+    const windowId = this.windowOf(nodeId);
+    if (windowId !== undefined && this.isGhost(windowId)) this.keepFromArchive([windowId]);
     const tabIds: number[] = [];
     for (const n of this.tree.descendantsOf(nodeId)) {
       if (n.type === 'tab' && n.chromeTabId !== null) {

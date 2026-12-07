@@ -7,6 +7,7 @@ import {
   atBrowserStart,
   settledWindows,
   SETTLE_MAX_MS,
+  START_WINDOW_CLOSE_MS,
   browserStarted,
   forgetStartEvent,
   noteStartEvent,
@@ -76,6 +77,7 @@ function world(
     forgetWindow: (id) => done.push(`forget ${id}`),
     tellClosed: () => done.push('tell'),
     sleep: async () => undefined,
+    now: () => 0,
     log: (kind) => done.push(`log ${kind}`),
   };
   return deps;
@@ -282,6 +284,30 @@ describe('the browser start', () => {
     await atBrowserStart(w);
     expect(w.done).toContain('adopt m');
     expect(w.done.filter((d) => d.startsWith('adopt'))).toEqual(['adopt m']);
+  });
+
+  it('leaves the start window open once the start is too long ago: its new tab may be in use', async () => {
+    let clock = 1000;
+    const w = world();
+    w.now = () => clock;
+    w.treeWindow = async () => {
+      clock += START_WINDOW_CLOSE_MS + 1;
+      return TREE;
+    };
+    await atBrowserStart(w);
+    expect(actions(w.done)).toEqual([]);
+    expect(w.done).toContain('log start-window-late');
+
+    // Just in time, it closes.
+    clock = 1000;
+    const inTime = world();
+    inTime.now = () => clock;
+    inTime.treeWindow = async () => {
+      clock += START_WINDOW_CLOSE_MS;
+      return TREE;
+    };
+    await atBrowserStart(inTime);
+    expect(actions(inTime.done)).toEqual(['close 1', 'forget 1', 'tell']);
   });
 
   it('a window that does not close is left as it is: no forgetting, no hint', async () => {

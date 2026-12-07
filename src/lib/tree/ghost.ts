@@ -6,7 +6,8 @@
  *
  * The window remembers what it held when it came out (`fromArchive`, a print of its list and
  * its entries). It is a ghost as long as it still holds just that and nothing the user chose
- * to keep: no name, star, "one by one only", note, separator, or tab with a note or a star.
+ * to keep: no name, star, "one by one only", note, separator, or tab with a note or a star,
+ * and not worked through tab by tab (`nextOnClose`: there a closed tab is done and goes).
  * Another tab, a tab taken out, a move to another list, a note: it is a normal window. What
  * counts is how the window is now, so taking such a change back (undo, or a new tab closed
  * again) makes it a ghost again, and a change coming from another device counts like one
@@ -52,6 +53,8 @@ export function isGhost(get: Lookup, windowId: NodeId): boolean {
   const window = get(windowId);
   if (window?.type !== 'window' || window.fromArchive === undefined) return false;
   if (window.fromArchive === KEPT_FROM_ARCHIVE || window.archivedAt !== undefined) return false;
+  // Worked through tab by tab: a closed tab goes as in any such window, not kept as saved.
+  if (window.nextOnClose) return false;
   if (holdsKept(get, windowId)) return false;
   return ghostPrint(get, windowId) === window.fromArchive;
 }

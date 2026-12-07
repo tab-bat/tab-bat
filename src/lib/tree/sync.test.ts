@@ -344,7 +344,7 @@ describe('TreeSync', () => {
     expect((sync.tree.require(node.id) as TabNode).discarded).toBeUndefined();
   });
 
-  it("tabLook: the browser's title and icon, unless an unloaded tab of the same address has none", () => {
+  it("tabLook: the browser's title and icon, unless an unloaded tab has none", () => {
     const node = { url: 'https://a.example/', title: 'A', favIconUrl: 'https://a.example/i' };
     const tabOf = (extra: Partial<BrowserTab>) => ({ ...node, title: 'B', ...extra });
     expect(tabLook(node, tabOf({ favIconUrl: undefined }))).toEqual({ url: node.url, title: 'B' });
@@ -361,10 +361,23 @@ describe('TreeSync', () => {
     expect(tabLook(node, tabOf({ discarded: true, title: node.url }))).toMatchObject({
       title: 'A',
     });
-    // Another address: nothing of the old page is kept.
+    // Another address (a redirect, or written another way) without a title of its own: the
+    // entry keeps its title, not its icon; with a title of its own, nothing old is kept.
     expect(
       tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', discarded: true }),
-    ).toEqual({ url: 'https://b.example/', title: 'https://b.example/' });
+    ).toEqual({ url: 'https://b.example/', title: 'A' });
+    expect(tabLook(node, { url: 'https://b.example/', title: '', discarded: true })).toEqual({
+      url: 'https://b.example/',
+      title: 'A',
+    });
+    expect(tabLook(node, { url: 'https://b.example/', title: 'B', discarded: true })).toEqual({
+      url: 'https://b.example/',
+      title: 'B',
+    });
+    // Loaded at another address, the tab's own title, even the bare address.
+    expect(
+      tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', favIconUrl: 'y' }),
+    ).toEqual({ url: 'https://b.example/', title: 'https://b.example/', favIconUrl: 'y' });
     // Chrome at times reports no address for a tab it unloaded right after opening it.
     expect(tabLook(node, { url: '', title: '', discarded: true })).toEqual({
       url: node.url,
