@@ -121,3 +121,41 @@ describe('closingOutcome', () => {
     expect(closingOutcome(tree.nodes, 'x', 5, false)).toBeUndefined();
   });
 });
+
+describe('closingOutcome of a window emptied before it closed', () => {
+  /**
+   * Window 1 in a section marked "Open at start" or not; its tabs move into window 2 (as
+   * when the user drags them out), then window 1 closes.
+   */
+  function emptyAndClose(marked: boolean) {
+    const { sync, clock } = setup();
+    sync.syncWindow(win(1, [10, 11]));
+    const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    section(sync, windowId, marked);
+    sync.syncWindow(win(2, [10, 11]));
+    expect(sync.tree.require(windowId).children).toEqual([]);
+    sync.windowRemoved(1);
+    const predicted = closingOutcome(sync.tree.map, windowId, 5, false);
+    clock.now = 5000;
+    sync.finishPendingClosings();
+    return { predicted, left: sync.tree.get(windowId) };
+  }
+
+  it('goes in a section marked "Open at start": the mark keeps no window without entries', () => {
+    const { predicted, left } = emptyAndClose(true);
+    expect(predicted).toBe('remove');
+    expect(left).toBeUndefined();
+  });
+
+  it('goes in a section not marked', () => {
+    const { predicted, left } = emptyAndClose(false);
+    expect(predicted).toBe('remove');
+    expect(left).toBeUndefined();
+  });
+
+  it('a named window without entries stays: its name is something to keep', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Trip' });
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('keep');
+  });
+});
