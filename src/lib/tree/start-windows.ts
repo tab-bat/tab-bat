@@ -6,7 +6,15 @@
  */
 import { isNewTabPage } from './new-tab';
 import { neverStored } from './private-list';
-import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
+import { sectionOf } from './sections';
+import {
+  isKeptWindow,
+  MAIN_LIST,
+  ROOT_ID,
+  type NodeId,
+  type TreeNode,
+  type WindowNode,
+} from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -20,6 +28,25 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
   if (!node || node.parentId !== ROOT_ID || neverStored(node.listId)) return false;
   if (node.type === 'separator') return true;
   return node.type === 'window' && node.archivedAt === undefined && !node.locked;
+}
+
+/**
+ * Whether a window opens at start because the section it stands in is marked so, as
+ * `markedAtStart` counts it (which walks the whole top level at once).
+ */
+export function inMarkedSection(nodes: Nodes, id: NodeId): boolean {
+  if (nodes.get(id)?.type !== 'window' || !canOpenAtStart(nodes, id)) return false;
+  const section = sectionOf(nodes, id);
+  return Boolean(section?.openAtStart) && canOpenAtStart(nodes, section!.id);
+}
+
+/**
+ * Whether a window stays in the tree with all its tabs when it is closed: kept by itself
+ * (`isKeptWindow`: named, a favourite, one by one only, marked "Open at start"), or in a
+ * section marked "Open at start", so that it opens at the next start as the mark promises.
+ */
+export function staysWhenClosed(nodes: Nodes, window: WindowNode): boolean {
+  return isKeptWindow(window) || inMarkedSection(nodes, window.id);
 }
 
 /**

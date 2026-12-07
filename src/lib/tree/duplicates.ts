@@ -4,8 +4,8 @@
  */
 import { windowLabel } from './labels';
 import { neverStored } from './private-list';
+import { staysWhenClosed } from './start-windows';
 import {
-  isKeptWindow,
   MAIN_LIST,
   ROOT_ID,
   type NodeId,
@@ -104,7 +104,8 @@ export function findDuplicates(nodes: Nodes, options: DuplicateOptions): Duplica
     const label = windowLabel(nodes, window as WindowNode);
     // A saved window stays as it is; an open one only if it is kept when closed.
     const stays =
-      (window as WindowNode).chromeWindowId === null || isKeptWindow(window as WindowNode);
+      (window as WindowNode).chromeWindowId === null ||
+      staysWhenClosed(nodes, window as WindowNode);
     // One step after another (no recursion), in tree order.
     const stack = [...window.children].reverse();
     while (stack.length > 0) {

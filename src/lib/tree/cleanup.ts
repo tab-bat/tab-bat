@@ -1,13 +1,7 @@
 import { isKeptEntry } from './archive';
 import { windowLabel } from './labels';
-import {
-  isKeptWindow,
-  ROOT_ID,
-  type NodeId,
-  type TabNode,
-  type TreeNode,
-  type WindowNode,
-} from './types';
+import { staysWhenClosed } from './start-windows';
+import { ROOT_ID, type NodeId, type TabNode, type TreeNode, type WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -82,7 +76,7 @@ export function cleanupCandidates(
     const entry = (tabs: CleanupTab[], whole: boolean): CleanupWindow => ({
       id: window.id,
       label: windowLabel(nodes, window as WindowNode),
-      named: isKeptWindow(window as WindowNode),
+      named: staysWhenClosed(nodes, window as WindowNode),
       tabs,
       whole,
     });

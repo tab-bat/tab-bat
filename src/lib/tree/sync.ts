@@ -7,6 +7,7 @@ import { fitToOrder } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
+import { staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
@@ -15,7 +16,6 @@ import { pairSplit } from './split';
 import {
   canBeFavorite,
   isArchivedWindow,
-  isKeptWindow,
   isOpen,
   MAIN_LIST,
   OPEN_TAB_STATES,
@@ -781,7 +781,7 @@ export class TreeSync {
   /** An open window without a name that holds only open tabs. */
   private isPlainOpenWindow(nodeId: NodeId): boolean {
     const node = this.tree.require(nodeId) as WindowNode;
-    if (isKeptWindow(node)) return false;
+    if (staysWhenClosed(this.tree.map, node)) return false;
     return this.tree.descendantsOf(nodeId).every((n) => n.type === 'tab' && n.chromeTabId !== null);
   }
 
@@ -1712,7 +1712,7 @@ export class TreeSync {
     if (nodeId === undefined) return;
     const node = this.tree.require(nodeId) as WindowNode;
     const keep =
-      isKeptWindow(node) ||
+      staysWhenClosed(this.tree.map, node) ||
       this.tree
         .descendantsOf(nodeId)
         .some((n) => !isOpen(n) || isKeptEntry(n) || isFavoriteGroup(n));
@@ -1748,7 +1748,7 @@ export class TreeSync {
 
   /**
    * A window the user closed goes to the archive, unless it is kept (named, a favourite,
-   * one by one only) or holds saved tabs, notes, separators or tabs with a note or a star.
+   * one by one only, marked "Open at start" by itself or with its section) or holds saved tabs, notes, separators or tabs with a note or a star.
    * A kept window stays with all its tabs. Any other window keeps only those entries; its
    * other open tabs go to the archive as a window of their own. What happens is decided by
    * `closingOutcome`, which the tree also shows while the window is closing.
@@ -1763,7 +1763,7 @@ export class TreeSync {
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
     if (this.closeGhost(nodeId)) return;
     const node = this.tree.require(nodeId) as WindowNode;
-    const outcome = closingOutcome((id) => this.tree.get(id), nodeId, this.sizeOf(listId), false);
+    const outcome = closingOutcome(this.tree.map, nodeId, this.sizeOf(listId), false);
     if (outcome === 'keep') {
       this.unlinkWindow(nodeId);
       return;

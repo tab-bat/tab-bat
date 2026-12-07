@@ -44,18 +44,25 @@ function predictAndClose(
   for (const id of [10, 11, 12]) sync.tabRemoved(id, { isWindowClosing: true });
   sync.windowRemoved(1);
   expect((sync.tree.require(windowId) as WindowNode).closingSince).toBeDefined();
-  const predicted = closingOutcome((id) => sync.tree.get(id), windowId, archiveSize, false);
+  const predicted = closingOutcome(sync.tree.map, windowId, archiveSize, false);
   clock.now = 5000;
   sync.finishPendingClosings();
 
   const node = sync.tree.get(windowId) as WindowNode | undefined;
-  const others = sync.tree.childrenOf(ROOT_ID).filter((n) => n.id !== windowId);
+  const others = sync.tree
+    .childrenOf(ROOT_ID)
+    .filter((n) => n.type === 'window' && n.id !== windowId);
   let actual: ClosingOutcome;
   if (!node) actual = 'remove';
   else if (node.archivedAt !== undefined) actual = 'archive';
   else if (others.length > 0) actual = 'split';
   else actual = tabsOf(sync, windowId).length < tabsBefore ? 'trim' : 'keep';
   return { predicted, actual };
+}
+
+/** Puts a section heading above the window, marked "Open at start" or not. */
+function section(sync: TreeSync, _windowId: NodeId, openAtStart: boolean) {
+  sync.tree.insert({ id: 'section', type: 'separator', openAtStart }, ROOT_ID, 0);
 }
 
 describe('closingOutcome', () => {
@@ -68,6 +75,18 @@ describe('closingOutcome', () => {
     ['a named window, no archive', (sync, id) => sync.rename(id, 'Trip'), 0, 'keep'],
     ['a window with a saved tab', (sync, id) => sync.saveTab(firstTab(sync, id)), 5, 'split'],
     ['a saved tab, no archive', (sync, id) => sync.saveTab(firstTab(sync, id)), 0, 'trim'],
+    [
+      'an unnamed window in a section marked "Open at start"',
+      (sync, id) => section(sync, id, true),
+      5,
+      'keep',
+    ],
+    [
+      'an unnamed window in a section not marked',
+      (sync, id) => section(sync, id, false),
+      5,
+      'archive',
+    ],
     [
       'a window whose open tabs all have a favorite mark',
       (sync, id) =>
@@ -90,15 +109,15 @@ describe('closingOutcome', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1 });
     tree.tab('t', 'w', { chromeTabId: 10 });
-    expect(closingOutcome((id) => tree.nodes.get(id), 'w', 5, true)).toBe('remove');
-    expect(closingOutcome((id) => tree.nodes.get(id), 'w', 5, false)).toBe('archive');
+    expect(closingOutcome(tree.nodes, 'w', 5, true)).toBe('remove');
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('archive');
   });
 
   it('is undefined for anything but a window', () => {
     const tree = new TestTree();
     tree.window('w');
     tree.tab('t', 'w');
-    expect(closingOutcome((id) => tree.nodes.get(id), 't', 5, false)).toBeUndefined();
-    expect(closingOutcome((id) => tree.nodes.get(id), 'x', 5, false)).toBeUndefined();
+    expect(closingOutcome(tree.nodes, 't', 5, false)).toBeUndefined();
+    expect(closingOutcome(tree.nodes, 'x', 5, false)).toBeUndefined();
   });
 });

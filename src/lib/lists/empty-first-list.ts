@@ -13,14 +13,8 @@
  */
 import type { ListStatus } from '../settings';
 import type { ListInfo } from '../tree/lists';
-import {
-  isKeptWindow,
-  MAIN_LIST,
-  ROOT_ID,
-  type ListId,
-  type NodeId,
-  type TreeNode,
-} from '../tree/types';
+import { staysWhenClosed } from '../tree/start-windows';
+import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 
 export interface FirstListInput {
   /** The lists here, in their order, as they are now. */
@@ -78,7 +72,8 @@ function untouchedOpenTab(node: TreeNode): boolean {
  */
 function untouchedOpenWindow(node: TreeNode, nodes: ReadonlyMap<NodeId, TreeNode>): boolean {
   if (node.type !== 'window' || node.chromeWindowId === null) return false;
-  if (isKeptWindow(node) || node.nextOnClose !== undefined || node.collapsed) return false;
+  if (staysWhenClosed(nodes, node) || node.nextOnClose !== undefined || node.collapsed)
+    return false;
   if (node.archivedAt !== undefined || node.closingSince !== undefined) return false;
   const below = [...node.children];
   while (below.length > 0) {

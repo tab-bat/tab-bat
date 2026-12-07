@@ -1086,7 +1086,7 @@ export class TreeClient {
       const listId = listOf(nodes, id);
       // A list without a size of its own uses the last size chosen: never none.
       const size = this.lists.find((list) => list.id === listId)?.archiveSize;
-      const outcome = closingOutcome((n) => nodes.get(n), id, size ?? -1, neverStored(listId));
+      const outcome = closingOutcome(nodes, id, size ?? -1, neverStored(listId));
       if (outcome !== undefined) closing.set(id, outcome);
     }
     return closing;

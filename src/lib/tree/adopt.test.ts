@@ -123,6 +123,21 @@ describe('saved windows taking over open ones', () => {
     expect(sync.adoptOpenWindows(added.windowIds)).toBe(0);
   });
 
+  it('leaves an open window of a section marked "Open at start" in its section', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['a', 'b', 'c'])]);
+    sync.tree.insert({ id: 'morning', type: 'separator', openAtStart: true }, ROOT_ID, 0);
+    const open = sync.tree.root.children[1]!;
+
+    const added = importBackup(sync.tree, exported(), () => `i${++counter}`);
+
+    // Taken over, it would leave the section and no longer open at start with it.
+    expect(sync.adoptOpenWindows(added.windowIds)).toBe(0);
+    const top = sync.tree.root.children;
+    expect(top[top.indexOf('morning') + 1]).toBe(open);
+    expect((sync.tree.require(open) as WindowNode).chromeWindowId).toBe(5);
+  });
+
   describe('loosely, as the menu action does', () => {
     /** Saved windows: "Vacation" (a, b, c, d), "Work" (a, x), "Empty" (new tab page, y). */
     function saved() {

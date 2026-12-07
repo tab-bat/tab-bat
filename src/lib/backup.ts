@@ -19,9 +19,9 @@ import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
 import type { ListInfo } from './tree/lists';
 import { neverStored } from './tree/private-list';
+import { staysWhenClosed } from './tree/start-windows';
 import {
   DEVICE_FIELDS,
-  isKeptWindow,
   MAIN_LIST,
   ROOT_ID,
   type ListId,
@@ -505,7 +505,8 @@ export function importBackup(
 /** An open window without a name that holds nothing but open tabs. */
 function isPlainOpenWindow(tree: Tree, id: NodeId): boolean {
   const node = tree.get(id);
-  if (node?.type !== 'window' || node.chromeWindowId === null || isKeptWindow(node)) return false;
+  if (node?.type !== 'window' || node.chromeWindowId === null) return false;
+  if (staysWhenClosed(tree.map, node)) return false;
   return tree.descendantsOf(id).every((n) => n.type === 'tab' && n.chromeTabId !== null);
 }
 

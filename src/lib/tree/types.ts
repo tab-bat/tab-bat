@@ -292,9 +292,10 @@ export const OPEN_TAB_STATES = {
 } as const satisfies Partial<TabNode>;
 
 /**
- * Whether a window stays in the tree with all its tabs when it is closed: named, a
+ * Whether a window stays in the tree with all its tabs when it is closed, by itself: named, a
  * favourite, set to open tabs one by one only, or marked to open at start. The archive
- * never deletes such a window.
+ * never deletes such a window. A window in a section marked to open at start stays too; ask
+ * `staysWhenClosed` (`start-windows.ts`), which knows the tree, where that counts.
  */
 export function isKeptWindow(node: WindowNode): boolean {
   return (

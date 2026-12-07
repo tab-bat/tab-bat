@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   canOpenAtStart,
   emptyStartWindow,
+  inMarkedSection,
   linkedToEmptyWindow,
   markedAtStart,
+  staysWhenClosed,
   windowsToOpenAtStart,
   type WindowAtStart,
 } from './start-windows';
+import { TreeSync } from './sync';
 import { listId, TestTree } from './test-tree';
-import { PRIVATE_LIST, ROOT_ID } from './types';
+import { Tree } from './tree';
+import { PRIVATE_LIST, ROOT_ID, type TreeNode, type WindowNode } from './types';
 
 /** A saved window with one tab. */
 function saved(t: TestTree, id: string, extra: Parameters<TestTree['window']>[1] = {}) {
@@ -99,6 +103,99 @@ describe('which marked windows open at start', () => {
   it('is empty for an empty tree', () => {
     expect(windowsToOpenAtStart(new TestTree().nodes)).toEqual([]);
     expect(windowsToOpenAtStart(new Map())).toEqual([]);
+  });
+});
+
+describe('windows of a marked section when they close', () => {
+  /** Every window of the tree that `markedAtStart` takes for its section's mark alone. */
+  const bySection = (nodes: ReadonlyMap<string, TreeNode>) =>
+    markedAtStart(nodes)
+      .filter((w) => !w.openAtStart)
+      .map((w) => w.id);
+  const sectionMembers = (nodes: ReadonlyMap<string, TreeNode>) =>
+    [...nodes.values()]
+      .filter((n) => n.type === 'window' && inMarkedSection(nodes, n.id))
+      .map((n) => n.id);
+
+  it('counts the same windows as the start does', () => {
+    const t = new TestTree();
+    saved(t, 'before');
+    t.separator('s1', ROOT_ID, { openAtStart: true });
+    saved(t, 'in1');
+    saved(t, 'in2', { chromeWindowId: 3 });
+    t.note('note', ROOT_ID);
+    saved(t, 'archived', { archivedAt: 1 });
+    saved(t, 'locked', { locked: true });
+    t.separator('s2');
+    saved(t, 'after');
+    t.separator('w1', ROOT_ID, { openAtStart: true, listId: listId('work') });
+    saved(t, 'work-in', { listId: listId('work') });
+    t.separator('ps', ROOT_ID, { openAtStart: true, listId: PRIVATE_LIST });
+    saved(t, 'p', { listId: PRIVATE_LIST, chromeWindowId: 9 });
+    expect(sectionMembers(t.nodes)).toEqual(['in1', 'in2', 'work-in']);
+    expect(sectionMembers(t.nodes)).toEqual(bySection(t.nodes));
+    expect(inMarkedSection(t.nodes, 'note')).toBe(false);
+    expect(inMarkedSection(t.nodes, 'missing')).toBe(false);
+  });
+
+  it('stay in the list, never a private window', () => {
+    const t = new TestTree();
+    t.separator('s', ROOT_ID, { openAtStart: true });
+    const open = saved(t, 'open', { chromeWindowId: 1 });
+    t.separator('ps', ROOT_ID, { openAtStart: true, listId: PRIVATE_LIST });
+    const priv = saved(t, 'private', { listId: PRIVATE_LIST, chromeWindowId: 2 });
+    t.separator('plain');
+    const other = saved(t, 'other', { chromeWindowId: 3 });
+    expect(staysWhenClosed(t.nodes, open)).toBe(true);
+    expect(staysWhenClosed(t.nodes, priv)).toBe(false);
+    expect(staysWhenClosed(t.nodes, other)).toBe(false);
+    expect(staysWhenClosed(t.nodes, { ...other, name: 'Named' })).toBe(true);
+  });
+
+  it('an unnamed window in a marked section, closed, still opens at the next start', () => {
+    let id = 0;
+    const sync = new TreeSync(Tree.empty(), { newId: () => `n${++id}`, now: () => 0 });
+    sync.tree.insert({ id: 'morning', type: 'separator', openAtStart: true }, ROOT_ID);
+    sync.reconcile([
+      {
+        id: 1,
+        tabs: [
+          {
+            id: 10,
+            windowId: 1,
+            url: 'https://a.example/',
+            title: 'A',
+            pinned: false,
+            active: true,
+          },
+        ],
+      },
+      {
+        id: 2,
+        tabs: [
+          {
+            id: 20,
+            windowId: 2,
+            url: 'https://b.example/',
+            title: 'B',
+            pinned: false,
+            active: true,
+          },
+        ],
+      },
+    ]);
+    // New windows land before the first section: the user moves them into it.
+    const windows = sync.tree.childrenOf(ROOT_ID).filter((n) => n.type === 'window');
+    for (const w of windows) sync.tree.move(w.id, ROOT_ID);
+    expect(markedAtStart(sync.tree.map).map((w) => w.id)).toEqual(windows.map((w) => w.id));
+
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const closed = sync.tree.require(windows[0]!.id) as WindowNode;
+    expect(closed.archivedAt).toBeUndefined();
+    expect(closed.chromeWindowId).toBeNull();
+    expect(sync.tree.childrenOf(closed.id)).toHaveLength(1);
+    expect(windowsToOpenAtStart(sync.tree.map)).toEqual([closed.id]);
   });
 });
 
