@@ -244,7 +244,7 @@ export default defineMessages({
 
     tabByTabHeading: 'Tab by tab',
     tabByTabText:
-      'For windows full of tabs to work through: “Tab by tab ›” in the context menu of a window opens a random saved tab, or switches on that closing a tab (in the browser or in Tab-Bat) opens the next saved one, or a random one. A mark at the window shows that it is on; choosing the same entry again switches it off. “Close and delete, without opening the next” finishes a tab without opening another.',
+      'For windows full of tabs to work through: “Tab by tab ›” in the context menu of a window opens a random saved tab, or switches on that closing a tab (in the browser or in Tab-Bat) opens the next saved one, or a random one. A mark at the window shows that it is on; choosing the same entry again switches it off. When you close the last open tab, the browser closes the window with it, and Tab-Bat opens it again with the next tab a moment later: until then, the window’s row shows “Opening the next tab …”. “Close and delete, without opening the next” finishes a tab without opening another.',
 
     listsHeading: 'Lists and devices',
     listsText:
@@ -581,7 +581,7 @@ export default defineMessages({
 
     tabByTabHeading: 'Tab für Tab',
     tabByTabText:
-      'Für Fenster voller Tabs, die du abarbeiten willst: „Tab für Tab ›“ im Kontextmenü eines Fensters öffnet einen zufälligen gespeicherten Tab, oder es schaltet ein, dass nach dem Schließen eines Tabs (im Browser oder in Tab-Bat) der nächste gespeicherte aufgeht oder ein zufälliger. Ein Zeichen am Fenster zeigt, dass es an ist; derselbe Eintrag noch einmal schaltet es aus. „Schließen und löschen, ohne nächsten zu öffnen“ erledigt einen Tab, ohne einen weiteren zu öffnen.',
+      'Für Fenster voller Tabs, die du abarbeiten willst: „Tab für Tab ›“ im Kontextmenü eines Fensters öffnet einen zufälligen gespeicherten Tab, oder es schaltet ein, dass nach dem Schließen eines Tabs (im Browser oder in Tab-Bat) der nächste gespeicherte aufgeht oder ein zufälliger. Ein Zeichen am Fenster zeigt, dass es an ist; derselbe Eintrag noch einmal schaltet es aus. Schließt du den letzten offenen Tab, schließt der Browser das Fenster mit, und Tab-Bat öffnet es einen Moment später mit dem nächsten Tab wieder: bis dahin zeigt die Zeile des Fensters „Nächster Tab geht auf …“. „Schließen und löschen, ohne nächsten zu öffnen“ erledigt einen Tab, ohne einen weiteren zu öffnen.',
 
     listsHeading: 'Listen und Geräte',
     listsText:

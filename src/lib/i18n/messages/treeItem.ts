@@ -23,6 +23,9 @@ export default defineMessages({
       mode === 'order'
         ? 'Tab by tab: after a tab is closed, the next saved one opens'
         : 'Tab by tab: after a tab is closed, a random saved one opens',
+    /** A window that went with its last open tab, in the moment before it opens again. */
+    nextOpening: 'Opening the next tab …',
+    nextOpeningTitle: 'Tab by tab: the window opens again in a moment, with the next saved tab',
     lastUsed: (date: string) => `Last used: ${date}`,
     doubleClick: 'Double-click: ',
     expand: 'Expand',
@@ -111,6 +114,9 @@ export default defineMessages({
       mode === 'order'
         ? 'Tab für Tab: Nach dem Schließen eines Tabs geht der nächste gespeicherte auf'
         : 'Tab für Tab: Nach dem Schließen eines Tabs geht ein zufälliger gespeicherter auf',
+    nextOpening: 'Nächster Tab geht auf …',
+    nextOpeningTitle:
+      'Tab für Tab: Das Fenster geht gleich wieder auf, mit dem nächsten gespeicherten Tab',
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',

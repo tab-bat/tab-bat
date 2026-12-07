@@ -193,6 +193,8 @@
    */
   const closingAs = $derived(client.closingOutcome(flat.row.windowId ?? id));
   const closingGhost = $derived(closingAs !== undefined && client.isClosingGhost(id));
+  /** Tab by tab: a window that opens again with its next tab in a moment (`opensNextShown`). */
+  const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -760,6 +762,18 @@
               >
                 <Icon name="ghost" /><span class="ghost-word">{t.treeItem.fromArchive}</span>
               </span>
+            {:else if opensNext}
+              <!-- Tab by tab: the window went with its last open tab and opens again with the
+                   next in a moment. A turning ring; with reduced motion it stands still. -->
+              <span
+                class="ghost-mark closing-mark next-opening"
+                role="img"
+                aria-label={t.treeItem.nextOpening}
+                title={t.treeItem.nextOpeningTitle}
+              >
+                <span class="spinner" aria-hidden="true"></span>
+                <span class="ghost-word">{t.treeItem.nextOpening}</span>
+              </span>
             {:else if closingAs !== undefined}
               <!-- The mark of a window just closed: what becomes of it, until that is done. -->
               <span
@@ -1208,6 +1222,28 @@
 
   .closing-mark {
     cursor: default;
+  }
+
+  .spinner {
+    flex: none;
+    box-sizing: border-box;
+    width: 0.7rem;
+    height: 0.7rem;
+    border: 1.5px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: next-opening-turn 0.9s linear infinite;
+  }
+
+  /* Reduced motion (the setting, or the system's through it): a ring that stands still. */
+  :global(:root[data-motion='off']) .spinner {
+    animation: none;
+  }
+
+  @keyframes next-opening-turn {
+    to {
+      transform: rotate(1turn);
+    }
   }
 
   .ghost-mark:not(.closing-mark):hover {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { expectInBudget, LONG_TEST_MS } from '../test/large';
-import { nextTab, tabsInOrder } from './next-tab';
+import { nextTab, opensNextShown, tabsInOrder } from './next-tab';
 import { Tree } from './tree';
-import { ROOT_ID } from './types';
+import { ROOT_ID, type WindowNode } from './types';
 
 const tab = (id: string, open = false) => ({
   id,
@@ -75,5 +75,46 @@ describe('the next tab after one closes', () => {
     const start = performance.now();
     for (let i = 0; i < 50; i++) nextTab(tree.map, 'w', i % 2 ? 'order' : 'random', `x${i * 90}`);
     expectInBudget('50 times the next tab', 500, performance.now() - start);
+  });
+});
+
+describe('the mark of a window that opens again with its next tab', () => {
+  const window = (fields: Partial<WindowNode> = {}): WindowNode => ({
+    id: 'w',
+    type: 'window',
+    chromeWindowId: 1,
+    createdAt: 0,
+    parentId: ROOT_ID,
+    children: [],
+    nextOnClose: 'order',
+    ...fields,
+  });
+
+  it('shows while the browser closed it and the background will open it again', () => {
+    // Closed by the browser, still being decided.
+    expect(opensNextShown(window({ closingSince: 1000 }), ['w'])).toBe(true);
+    // Decided and kept, not open yet.
+    expect(opensNextShown(window({ chromeWindowId: null }), ['w'])).toBe(true);
+    expect(opensNextShown(window({ chromeWindowId: null, nextOnClose: 'random' }), ['w'])).toBe(
+      true,
+    );
+  });
+
+  it('not before the browser closed it, nor once it is open again', () => {
+    expect(opensNextShown(window(), ['w'])).toBe(false);
+  });
+
+  it('not when the background does not open it again', () => {
+    expect(opensNextShown(window({ closingSince: 1000 }), [])).toBe(false);
+    expect(opensNextShown(window({ closingSince: 1000 }), ['other'])).toBe(false);
+  });
+
+  it('not when the window no longer works through its tabs, or is gone', () => {
+    expect(opensNextShown(window({ closingSince: 1000, nextOnClose: undefined }), ['w'])).toBe(
+      false,
+    );
+    expect(opensNextShown(undefined, ['w'])).toBe(false);
+    const tabNode = { ...tab('w'), parentId: 'x', children: [] };
+    expect(opensNextShown(tabNode, ['w'])).toBe(false);
   });
 });

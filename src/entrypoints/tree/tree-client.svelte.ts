@@ -58,6 +58,7 @@ import {
 } from '@/lib/tree/navigation';
 import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
+import { opensNextShown } from '@/lib/tree/next-tab';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { isGhost } from '@/lib/tree/ghost';
@@ -687,6 +688,8 @@ export class TreeClient {
     port.onDisconnect.addListener(() => {
       clearInterval(heartbeat);
       this.port = undefined;
+      // A background that stopped opens nothing more; when it connects again it says anew.
+      this.nextOpening = [];
       setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
@@ -747,6 +750,8 @@ export class TreeClient {
 
   /** Windows open on other members of the room: node → their names. */
   openElsewhere = $state<Record<NodeId, string[]>>({});
+  /** Windows that went with their last open tab and open again with the next in a moment. */
+  nextOpening = $state<NodeId[]>([]);
   /** The browser window the side panel is in. */
   panelWindowId = $state<number | undefined>();
 
@@ -1095,6 +1100,11 @@ export class TreeClient {
   /** What closing will do to a window the browser just closed, if it is one (`closingWindows`). */
   closingOutcome(windowId: NodeId): ClosingOutcome | undefined {
     return this.closingWindows.get(windowId);
+  }
+
+  /** Whether a window shows that it opens again with its next tab in a moment (`opensNextShown`). */
+  opensNext(windowId: NodeId): boolean {
+    return opensNextShown(this.nodes.get(windowId), this.nextOpening);
   }
 
   /** Whether a window the browser just closed came from the archive, unchanged since. */
@@ -1636,6 +1646,9 @@ export class TreeClient {
         break;
       case 'presence':
         this.openElsewhere = message.open;
+        break;
+      case 'next-opening':
+        this.nextOpening = message.windowIds;
         break;
       case 'window-opened':
         if (this.panel && Date.now() < this.panelFollowUntil) {
