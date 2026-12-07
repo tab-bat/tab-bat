@@ -90,7 +90,42 @@ describe('the browser start', () => {
     w.tree.window('m', { openAtStart: true });
     w.tree.tab('mt', 'm');
     await atBrowserStart(w);
-    expect(actions(w.done)).toEqual(['open m', 'close 1', 'forget 1', 'tell']);
+    // The tree window keeps the browser: the start window closes before the marked one opens.
+    expect(actions(w.done)).toEqual(['close 1', 'open m', 'forget 1', 'tell']);
+  });
+
+  // Each window is saved before the next opens, and events get their turn in between.
+  it('opens each marked window in a step of the queue of its own', async () => {
+    const w = world({ closeEmpty: false, hintShown: false });
+    w.tree.window('m1', { openAtStart: true });
+    w.tree.tab('t1', 'm1');
+    w.tree.window('m2', { openAtStart: true });
+    w.tree.tab('t2', 'm2');
+    await atBrowserStart(w);
+    expect(w.done.filter((d) => d === 'queue' || d.startsWith('open'))).toEqual([
+      'queue',
+      'queue',
+      'open m1',
+      'queue',
+      'open m2',
+    ]);
+  });
+
+  it('leaves a marked window that is no longer to open when its step comes', async () => {
+    const w = world({ closeEmpty: false, hintShown: false });
+    w.tree.window('m1', { openAtStart: true });
+    w.tree.tab('t1', 'm1');
+    w.tree.window('m2', { openAtStart: true });
+    w.tree.tab('t2', 'm2');
+    const open = w.open;
+    w.open = async (id) => {
+      await open(id);
+      // Meanwhile the user takes the mark off the second one.
+      const second = w.tree.nodes.get('m2') as WindowNode;
+      w.tree.nodes.set('m2', { ...second, openAtStart: false });
+    };
+    await atBrowserStart(w);
+    expect(actions(w.done)).toEqual(['open m1']);
   });
 
   it('does nothing without a browser start: re-enabled or updated while the browser runs', async () => {
@@ -221,7 +256,7 @@ describe('the browser start', () => {
     w.tree.tab('mt', 'm', { chromeTabId: 11, url: 'chrome://newtab/' });
     w.tree.tab('page', 'm');
     await atBrowserStart(w);
-    expect(actions(w.done)).toEqual(['detach 1', 'open m', 'close 1', 'forget 1', 'tell']);
+    expect(actions(w.done)).toEqual(['detach 1', 'close 1', 'open m', 'forget 1', 'tell']);
   });
 
   it('a marked window the browser brought back with its pages stays as it is', async () => {

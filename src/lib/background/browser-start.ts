@@ -184,14 +184,17 @@ export async function atBrowserStart(deps: BrowserStartDeps): Promise<void> {
 
 /**
  * Opens the marked windows, one after the other; one that fails does not stop the rest.
- * `opened` hears of each window as soon as it is open.
+ * `opened` hears of each window as soon as it is open. Each window opens in a step of the
+ * queue of its own, as one opened by hand: it is saved, and its record for resuming
+ * forgotten, before the next begins, and browser events and the tree view get their turn
+ * in between.
  */
 async function openMarkedWindows(
   deps: BrowserStartDeps,
   windows: WindowAtStart[],
   opened: (windowId: number) => void,
 ): Promise<void> {
-  await deps.inQueue(async () => {
+  const chosen = await deps.inQueue(async () => {
     // A window the browser brought back after the start's matching takes its saved entry.
     const saved = markedAtStart(deps.nodes()).filter((n) => n.chromeWindowId === null);
     if (saved.length > 0) deps.adopt(saved.map((n) => n.id));
@@ -201,9 +204,14 @@ async function openMarkedWindows(
       await deps.detach(windowId);
     }
     // Decided on the tree as it is in this step: what the start matched is open by now.
-    const chosen = windowsToOpenAtStart(deps.nodes());
-    if (chosen.length > 0) deps.log('start-open-marked', { windows: chosen.length });
-    for (const id of chosen) {
+    const ids = windowsToOpenAtStart(deps.nodes());
+    if (ids.length > 0) deps.log('start-open-marked', { windows: ids.length });
+    return ids;
+  });
+  for (const id of chosen) {
+    await deps.inQueue(async () => {
+      // Asked again: since the choice the user may have opened, deleted or unmarked it.
+      if (!windowsToOpenAtStart(deps.nodes()).includes(id)) return;
       try {
         await deps.open(id);
       } catch (error) {
@@ -212,8 +220,8 @@ async function openMarkedWindows(
       }
       const node = deps.nodes().get(id);
       if (node?.type === 'window' && node.chromeWindowId !== null) opened(node.chromeWindowId);
-    }
-  });
+    });
+  }
 }
 
 /**
