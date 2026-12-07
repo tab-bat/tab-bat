@@ -21,15 +21,41 @@ export interface LabelCandidate {
  */
 export function linkLabelsInPage(url: string): LabelCandidate[] {
   const found: LabelCandidate[] = [];
+  let wanted: URL | undefined;
+  try {
+    wanted = new URL(url);
+  } catch {
+    // ignore: not an address: only links with exactly this address are taken.
+  }
+  // Links to the same page that differ only in parameters of their own, as a video's
+  // thumbnail and its title often do (`?v=1&pp=…` beside `?v=1`): same origin and path, and
+  // every parameter of the one with fewer in the other, at least one. Ranked after the exact.
+  const related = (href: string): boolean => {
+    if (!wanted) return false;
+    let other: URL;
+    try {
+      other = new URL(href);
+    } catch {
+      // ignore: not an address: not related.
+      return false;
+    }
+    if (other.origin !== wanted.origin || other.pathname !== wanted.pathname) return false;
+    const mine = [...wanted.searchParams];
+    const theirs = [...other.searchParams];
+    const [fewer, more] =
+      mine.length <= theirs.length ? [mine, other.searchParams] : [theirs, wanted.searchParams];
+    return fewer.length > 0 && fewer.every(([key, value]) => more.getAll(key).includes(value));
+  };
   const links = document.querySelectorAll('a[href]');
   for (let i = 0; i < links.length && found.length < 40; i++) {
     const link = links[i] as HTMLAnchorElement;
-    if (link.href !== url) continue;
+    const offset = link.href === url ? 0 : related(link.href) ? 4 : -1;
+    if (offset < 0) continue;
     const text = (link.innerText || '').split('\n').find((line) => line.trim() !== '') ?? '';
     const alt = link.querySelector('img[alt]')?.getAttribute('alt') ?? '';
     const labels = [link.title, text, link.getAttribute('aria-label') ?? '', alt];
     labels.forEach((label, rank) => {
-      if (label.trim() !== '') found.push({ rank, text: label.slice(0, 1000) });
+      if (label.trim() !== '') found.push({ rank: rank + offset, text: label.slice(0, 1000) });
     });
   }
   return found;
@@ -48,7 +74,8 @@ export function chooseLinkLabel(candidates: unknown, max: number): string | unde
     const { rank, text } = candidate as { rank?: unknown; text?: unknown };
     if (typeof rank !== 'number' || typeof text !== 'string') continue;
     const line = text.replace(/\s+/g, ' ').trim().slice(0, max);
-    if (line === '') continue;
+    // Without a letter it names nothing: a video's length on its thumbnail ("12:34"), a count.
+    if (!/\p{L}/u.test(line)) continue;
     if (best === undefined || rank < best.rank) best = { rank, text: line };
   }
   return best?.text;

@@ -35,6 +35,20 @@ describe('the label of a link', () => {
     expect(chooseLinkLabel(found, 1000)).toBe('Episode 1');
   });
 
+  it('takes a link to the same page with parameters of its own, after the exact ones', () => {
+    document.body.innerHTML = `
+      <a href="https://v.example/watch?v=1&pp=abc"><img src="t.png"><span>12:34</span></a>
+      <a href="https://v.example/watch?v=1">Episode 1</a>
+      <a href="https://v.example/watch?v=2">Episode 2</a>
+      <a href="https://v.example/other?v=1">Elsewhere</a>`;
+    const thumbnail = 'https://v.example/watch?v=1&pp=abc';
+    // The thumbnail's own text is only the video's length: the title of the same video.
+    expect(chooseLinkLabel(linkLabelsInPage(thumbnail), 1000)).toBe('Episode 1');
+    // A page without parameters is not related to every link to it with some.
+    document.body.innerHTML = `<a href="https://v.example/">Home</a><a href="https://v.example/?a=1">A</a>`;
+    expect(linkLabelsInPage('https://v.example/?b=2')).toEqual([]);
+  });
+
   it("prefers a link's title, and falls back to an image's alt", () => {
     document.body.innerHTML = `
       <a href="https://a.example/x" title="The full title">Short</a>`;

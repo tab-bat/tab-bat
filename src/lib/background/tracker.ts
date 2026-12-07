@@ -591,10 +591,29 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   async function readLinkLabel(tabId: number, url: string): Promise<string | undefined> {
     const scripting = browser.scripting as typeof browser.scripting | undefined;
     if (!scripting) return undefined;
+    let done = false;
     const read = scripting
       .executeScript({ target: { tabId }, func: linkLabelsInPage, args: [url] })
-      .then(([result]) => chooseLinkLabel(result?.result, LINK_TITLE_MAX));
-    const late = new Promise<undefined>((resolve) => setTimeout(resolve, LINK_LABEL_WAIT_MS));
+      .then(([result]) => {
+        const found = Array.isArray(result?.result) ? result.result.length : 0;
+        const label = chooseLinkLabel(result?.result, LINK_TITLE_MAX);
+        // Counts only: never the label or the address.
+        log('link-label', { found, taken: label !== undefined, late: done });
+        return label;
+      })
+      .catch((error: unknown) => {
+        // ignore: no label: the address stays the title; said in the log.
+        log('link-label-error', { message: errorForLog(error) });
+        return undefined;
+      })
+      .finally(() => (done = true));
+    const late = new Promise<undefined>((resolve) =>
+      setTimeout(() => {
+        if (!done) log('link-label-late', {});
+        done = true;
+        resolve(undefined);
+      }, LINK_LABEL_WAIT_MS),
+    );
     return Promise.race([read, late]);
   }
 
