@@ -376,7 +376,8 @@ export function createViewMessages(
       return;
     },
     unload: async (message) => {
-      // Decided on the tree as it is now; the tree follows the browser's events.
+      // Decided on the tree as it is now; a tab the browser replaces to unload it is followed
+      // at once (`unloadTab`), the rest by the browser's events.
       const choice = tabsToUnload(state.sync.tree.map, message.nodeIds, {
         others: message.others,
       });
@@ -384,7 +385,7 @@ export function createViewMessages(
       for (const tab of choice.tabs) {
         if (tab.chromeTabId === null) continue;
         try {
-          await browser.tabs.discard(tab.chromeTabId);
+          await actions.unloadTab(tab.chromeTabId);
           unloaded++;
         } catch {
           // ignore: closed meanwhile, or refused by the browser: the tab stays as it is, and

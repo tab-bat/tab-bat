@@ -402,6 +402,38 @@ describe('unloading tabs', () => {
     expect(discard).not.toHaveBeenCalled();
   });
 
+  it('follows a tab Chrome replaces to unload it at once: an update of the new tab first makes no second entry', async () => {
+    const t = await testBackground();
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const entry = t.state.sync.nodeOfTab(11)!.id;
+    vi.spyOn(browser.tabs, 'discard').mockImplementation(((id: number) => {
+      // As Chrome: the tab goes, a new one with a new id takes its place, unloaded.
+      const window = t.browserModel.windows.get(1)!;
+      const index = window.tabs.findIndex((tab) => tab.id === id);
+      window.tabs[index] = { ...window.tabs[index]!, id: 111 };
+      return Promise.resolve({ ...t.browserModel.tab(111)!, discarded: true });
+    }) as never);
+
+    await t.fromView({ type: 'unload', nodeIds: [entry] });
+    expect(t.state.sync.nodeOfTab(111)?.id).toBe(entry);
+    // The browser's events come after: an update of the new tab, then the replacement.
+    t.events.tabUpdated(111, { discarded: true }, t.browserModel.tab(111)!);
+    vi.spyOn(browser.tabs, 'get').mockImplementation((() =>
+      Promise.resolve(t.browserModel.tab(111)!)) as never);
+    t.events.tabReplaced(111, 11);
+    await t.settle();
+    const tabs = [...t.state.sync.tree.all()].filter((node) => node.type === 'tab');
+    expect(tabs.map((tab) => tab.type === 'tab' && [tab.id, tab.chromeTabId])).toEqual([
+      [t.state.sync.nodeOfTab(10)!.id, 10],
+      [entry, 111],
+    ]);
+  });
+
   it('the notice: how many, what the browser refused, and that sound stays', () => {
     expect(texts.background.tabsUnloaded(1, 0, 0)).toBe('1 tab unloaded.');
     expect(texts.background.tabsUnloaded(3, 2, 1)).toBe(

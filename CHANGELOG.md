@@ -4,6 +4,12 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- A window opened from the archive: "Close and keep" on a tab group of it now keeps it in the list, like every other "Close and keep", instead of sending it back to the archive when the group held its open tabs. Worked through tab by tab, it is a normal window: a closed tab goes, as in any such window, instead of staying to be opened again.
+- Chrome: a tab opened without loading whose page answers at another address (a redirect) keeps the title of its entry instead of showing the bare address until it loads.
+- "Close the browser's empty start window" leaves the window open when Tab-Bat's window or the first marked window takes more than five seconds after the start: the new tab may be in use by then.
+
 ## 1.2.0 – 2026-12-07
 
 - Tab by tab: when closing the last open tab takes the window along, the window's row and its sticky head show "Opening the next tab …" with a small turning ring (standing still with reduced motion), and the next tab's row shows "Opens in a moment", until the window opens again with the next tab. Following the active tab brings that next tab into view and stays with it meanwhile instead of jumping to another window.

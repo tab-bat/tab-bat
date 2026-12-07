@@ -108,6 +108,7 @@ import { matchSession } from './session-start';
 import {
   atBrowserStart,
   browserStarted,
+  START_WINDOW_CLOSE_MS,
   treeStartDeps,
   waitUntil,
   windowAtStart,
@@ -883,7 +884,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         return waitUntil(
           async () =>
             (await getTreeWindowId()) !== null && treeViewOpen() ? getTreeWindowId() : null,
-          { timeoutMs: 10_000, everyMs: 200 },
+          { timeoutMs: START_WINDOW_CLOSE_MS, everyMs: 200 },
         ).then((id) => id ?? getTreeWindowId());
       },
       treeWindowNow: () => getTreeWindowId(),
@@ -898,6 +899,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           port.postMessage({ type: 'start-window-closed' } satisfies ToViewMessage);
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: Date.now,
     };
   }
 

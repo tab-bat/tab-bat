@@ -88,6 +88,13 @@ export const SETTLE_EVERY_MS = 250;
 export const SETTLE_MAX_MS = 10_000;
 
 /**
+ * How long after the start the empty start window may still close. Later, its new tab may be
+ * in use: the user may be typing an address into it, which still reads as only the new tab.
+ * Not closed then; nothing is lost, the window just stays.
+ */
+export const START_WINDOW_CLOSE_MS = 5000;
+
+/**
  * Waits until the browser's windows stop changing: two readings in a row with the same
  * windows and the same number of tabs in each, at most `SETTLE_MAX_MS`. A window the browser
  * brought back after the start's reading would otherwise be opened a second time. Gives the
@@ -146,6 +153,8 @@ export interface BrowserStartDeps {
   /** Tells the tree window that the start window was closed; it notes the hint as shown. */
   tellClosed(): void;
   sleep(ms: number): Promise<void>;
+  /** The time, in milliseconds. */
+  now(): number;
   log(kind: string, data?: Record<string, unknown>): void;
 }
 
@@ -189,6 +198,7 @@ export function treeStartDeps(
  * opened at start), without waiting for the other marked windows.
  */
 export async function atBrowserStart(deps: BrowserStartDeps): Promise<void> {
+  const startedAt = deps.now();
   const { closeEmpty, hintShown } = await deps.settings();
   // Nothing marked and nothing to close: the windows are not even read.
   if (!closeEmpty && markedAtStart(deps.nodes()).length === 0) return;
@@ -204,7 +214,7 @@ export async function atBrowserStart(deps: BrowserStartDeps): Promise<void> {
   let opening = (): void => undefined;
   const firstOpened = new Promise<void>((resolve) => (opening = resolve));
   const closing = closeEmpty
-    ? closeStartWindow(deps, atStart, ours, firstOpened, hintShown)
+    ? closeStartWindow(deps, atStart, ours, firstOpened, { hintShown, startedAt })
     : Promise.resolve();
   try {
     await openMarkedWindows(deps, atStart, (windowId) => {
@@ -269,7 +279,7 @@ async function closeStartWindow(
   atStart: WindowAtStart[],
   ours: Set<number>,
   firstOpened: Promise<void>,
-  hintShown: boolean,
+  { hintShown, startedAt }: { hintShown: boolean; startedAt: number },
 ): Promise<void> {
   const tree = deps.treeWindow().then(
     (id) => {
@@ -280,6 +290,11 @@ async function closeStartWindow(
   );
   await Promise.race([tree, firstOpened]);
   if (ours.size === 0) await Promise.all([tree, firstOpened]);
+  // Too late: the new tab may be in use by now.
+  if (deps.now() - startedAt > START_WINDOW_CLOSE_MS) {
+    deps.log('start-window-late', {});
+    return;
+  }
   let candidate: number | undefined;
   try {
     // The tree window may be there already, not yet shown: Tab-Bat's own all the same.

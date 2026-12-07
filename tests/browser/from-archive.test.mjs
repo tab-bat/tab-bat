@@ -49,19 +49,34 @@ async function treePage() {
   return tree;
 }
 
-/** A window with three pages, closed in the browser: it goes to the archive. */
-async function archivedWindow(prefix) {
+/**
+ * A window with three pages, closed in the browser: it goes to the archive. `group`: its
+ * second tab is in a tab group.
+ */
+async function archivedWindow(prefix, { group = false } = {}) {
   const urls = ['a', 'b', 'c'].map((n) => pages.url(`${prefix}-${n}`));
   const windowId = await s.run(
-    async (url) => (await chrome.windows.create({ url, focused: false })).id,
+    async (url, grouped) => {
+      const window = await chrome.windows.create({ url, focused: false });
+      if (grouped) {
+        const createProperties = { windowId: window.id };
+        await chrome.tabs.group({ tabIds: [window.tabs[1].id], createProperties });
+      }
+      return window.id;
+    },
     urls,
+    group,
   );
-  // All three tabs in the tree. (No `settled`: the tree view's own tab in the start window
-  // is no entry of the tree, by design.)
+  // All three tabs in the tree, and the group. (No `settled`: the tree view's own tab in the
+  // start window is no entry of the tree, by design.)
   await waitFor(async () => {
     const nodes = await s.nodes();
     const node = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
-    return node && tabsIn(nodes, node.id).filter((n) => n.chromeTabId !== null).length === 3;
+    if (!node) return false;
+    const grouped = descendants(nodes, node.id).some((n) => n.type === 'group');
+    return (
+      tabsIn(nodes, node.id).filter((n) => n.chromeTabId !== null).length === 3 && grouped === group
+    );
   });
   const nodeId = (await s.nodes()).find(
     (n) => n.type === 'window' && n.chromeWindowId === windowId,
@@ -183,6 +198,35 @@ test('a window opened from the archive', async (t) => {
           descendants(nodes, n.id).some((t) => t.url?.includes('kept-')),
       ),
       'nothing of it in the archive',
+    );
+    assert.deepEqual(s.errors, []);
+  });
+
+  await t.test('“Close and keep” on its group keeps it in the list', async () => {
+    const { nodeId } = await archivedWindow('group', { group: true });
+    await openOneTab(nodeId);
+    // The opened tab is in its group again, in the browser too.
+    const groupId = await waitFor(async () => {
+      const nodes = await s.nodes();
+      const group = descendants(nodes, nodeId).find((n) => n.type === 'group');
+      return group?.chromeGroupId ? group.id : undefined;
+    });
+    assert.notEqual((await s.nodes()).find((n) => n.id === nodeId).fromArchive, 'kept');
+
+    await s.send({ type: 'save-close', nodeId: groupId });
+    // Its only open tab closed, the window closes with it: kept whole, not archived.
+    await waitFor(
+      async () => (await s.nodes()).find((x) => x.id === nodeId)?.chromeWindowId === null,
+      { timeout: 10000 },
+    );
+    // Past the grace period of a closed window, in which it could still go to the archive.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const nodes = await s.nodes();
+    assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
+    assert.deepEqual(
+      tabsIn(nodes, nodeId).map((n) => n.chromeTabId),
+      [null, null, null],
+      'with all its tabs, saved',
     );
     assert.deepEqual(s.errors, []);
   });

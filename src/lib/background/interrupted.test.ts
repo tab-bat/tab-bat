@@ -169,6 +169,7 @@ function startedBrowser(t: Bg): BrowserStartDeps {
     closeWindow: () => Promise.reject(new Error('no start window to close')),
     tellClosed: () => undefined,
     sleep: () => Promise.resolve(),
+    now: () => 0,
   };
 }
 
