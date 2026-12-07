@@ -126,14 +126,13 @@ The full policy, with what a storage location can still see despite the encrypti
 Pasted into "Release notes" when the version is uploaded (AMO keeps them per version and per language; this one goes into the listing's default language, English). Written for each version from its news in `src/lib/i18n/messages/news.ts` and its changelog section, and replaced by the next version's; a patch version gets one line on what it fixes.
 
 ```text
-New in 1.1:
-• Add link to: right-click a link on a page to put it into a window or tab group in Tab-Bat.
-• Tab groups as favorites, and "Close the other tabs and keep them".
-• Ctrl+A selects step by step: the window, the list, all lists, then everything. "Move all windows to ›" and "Copy all windows to ›" move a whole list at once.
-• Tabs in containers are marked in the tree.
-• Sync: the key is asked for right when connecting, "Show key", backups from every storage location, "Forget this storage location", setup codes that include the Tab-Bat server, and when the last sync ran.
-• Settings: reset a single section, search in the help, what is stored where, and "What is new" at any time.
-• Large trees react much faster, plus many fixes, especially for sync and encryption.
+New in 1.2:
+• Coming from OneTab or Session Buddy: paste OneTab's list into the tree, or import its text or HTML export or Session Buddy's JSON export; each group becomes a saved window with its name.
+• "Open at start" for windows and sections: they open when Firefox starts, never twice. Firefox's empty start window can close by itself.
+• Unload tabs from the context menu (a moon marks them), and open saved windows without loading their tabs.
+• A window opened from the archive goes back there with all its tabs when you close it; a closing window shows what becomes of it.
+• "Tab by tab" windows show that the next tab opens in a moment.
+• WebDAV and a Tab-Bat server at an address with a port now sync in Firefox, plus fixes.
 ```
 
 ## Notes for reviewers
