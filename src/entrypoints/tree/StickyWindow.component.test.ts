@@ -65,15 +65,15 @@ const head = () => document.querySelector('.sticky')?.textContent ?? null;
  * Two lists, each under its head: "Alpha" with five tabs in the first, "Beta" with two in
  * the second, then a gap for rows not drawn.
  */
-function twoLists() {
+function twoLists(alpha: Parameters<TestTree['window']>[1] = {}) {
   const tree = new TestTree();
-  tree.window('alpha', { chromeWindowId: null, name: 'Alpha' });
+  tree.window('alpha', { chromeWindowId: null, name: 'Alpha', ...alpha });
   for (let i = 0; i < 5; i++) tree.tab(`a${i}`, 'alpha', { chromeTabId: null });
   tree.window('beta', { chromeWindowId: null, name: 'Beta' });
   for (let i = 0; i < 2; i++) tree.tab(`b${i}`, 'beta', { chromeTabId: null });
-  const { client } = connectedView(tree.nodes);
-  render(StickyWindow, { client, top: TOP });
-  return list([
+  const view = connectedView(tree.nodes);
+  render(StickyWindow, { client: view.client, top: TOP });
+  const scrollTo = list([
     { kind: 'list-head' },
     { kind: 'flat', window: 'alpha', id: 'alpha' },
     ...[0, 1, 2, 3, 4].map((i): Item => ({ kind: 'flat', window: 'alpha', id: `a${i}` })),
@@ -83,6 +83,7 @@ function twoLists() {
     { kind: 'flat', window: 'beta', id: 'b1' },
     { kind: 'gap' },
   ]);
+  return Object.assign(scrollTo, { receive: view.receive });
 }
 
 describe('the sticky window head', () => {
@@ -138,6 +139,27 @@ describe('the sticky window head', () => {
     expect(head()).toContain('Beta');
     await scrollTo(7);
     expect(head()).toBeNull();
+  });
+
+  // In a long window its row is far above the rows in view: the head shows the mark.
+  it('shows when its window opens again with its next tab', async () => {
+    const scrollTo = twoLists({ nextOnClose: 'order' });
+    await scrollTo(4);
+    const mark = () => document.querySelector('.sticky [role="img"]');
+    expect(mark()).toBeNull();
+    scrollTo.receive({ type: 'next-opening', windows: [{ windowId: 'alpha', tabId: 'a4' }] });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(mark()?.getAttribute('aria-label')).toBe('Opening the next tab …');
+    expect(mark()?.querySelector('.spinner')?.getAttribute('aria-hidden')).toBe('true');
+    // Not for another window's head.
+    await scrollTo(10);
+    expect(head()).toContain('Beta');
+    expect(mark()).toBeNull();
+    await scrollTo(4);
+    scrollTo.receive({ type: 'next-opening', windows: [] });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(head()).toContain('Alpha');
+    expect(mark()).toBeNull();
   });
 
   it('keeps its window over a gap whose rows are about to be drawn', async () => {

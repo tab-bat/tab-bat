@@ -28,6 +28,7 @@
   import { splitNeighbour } from '@/lib/tree/split';
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
+  import NextOpeningMark from './NextOpeningMark.svelte';
   import { isFirefox, isMac } from '@/lib/platform';
   import { showsContainerMark } from '@/lib/tree/container';
   import type { TreeClient } from './tree-client.svelte';
@@ -195,6 +196,8 @@
   const closingGhost = $derived(closingAs !== undefined && client.isClosingGhost(id));
   /** Tab by tab: a window that opens again with its next tab in a moment (`opensNextShown`). */
   const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
+  /** Tab by tab: the tab such a window opens again with (`nextTabShown`). */
+  const opensAsNext = $derived(node?.type === 'tab' && client.opensAsNext(id));
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -764,16 +767,8 @@
               </span>
             {:else if opensNext}
               <!-- Tab by tab: the window went with its last open tab and opens again with the
-                   next in a moment. A turning ring; with reduced motion it stands still. -->
-              <span
-                class="ghost-mark closing-mark next-opening"
-                role="img"
-                aria-label={t.treeItem.nextOpening}
-                title={t.treeItem.nextOpeningTitle}
-              >
-                <span class="spinner" aria-hidden="true"></span>
-                <span class="ghost-word">{t.treeItem.nextOpening}</span>
-              </span>
+                   next in a moment. -->
+              <NextOpeningMark text={t.treeItem.nextOpening} title={t.treeItem.nextOpeningTitle} />
             {:else if closingAs !== undefined}
               <!-- The mark of a window just closed: what becomes of it, until that is done. -->
               <span
@@ -882,6 +877,10 @@
               <span class="inline-note">{node.note}</span>
             {/if}
             <span class="title" class:active={open && node.active}>{node.title}</span>
+            {#if opensAsNext}
+              <!-- Tab by tab: the tab its window opens again with in a moment. -->
+              <NextOpeningMark text={t.treeItem.nextTabSoon} title={t.treeItem.nextTabSoonTitle} />
+            {/if}
             {#if open && node.discarded}
               <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->
               <span
@@ -1222,28 +1221,6 @@
 
   .closing-mark {
     cursor: default;
-  }
-
-  .spinner {
-    flex: none;
-    box-sizing: border-box;
-    width: 0.7rem;
-    height: 0.7rem;
-    border: 1.5px solid currentColor;
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: next-opening-turn 0.9s linear infinite;
-  }
-
-  /* Reduced motion (the setting, or the system's through it): a ring that stands still. */
-  :global(:root[data-motion='off']) .spinner {
-    animation: none;
-  }
-
-  @keyframes next-opening-turn {
-    to {
-      transform: rotate(1turn);
-    }
   }
 
   .ghost-mark:not(.closing-mark):hover {

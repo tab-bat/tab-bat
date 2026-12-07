@@ -26,6 +26,9 @@ export default defineMessages({
     /** A window that went with its last open tab, in the moment before it opens again. */
     nextOpening: 'Opening the next tab …',
     nextOpeningTitle: 'Tab by tab: the window opens again in a moment, with the next saved tab',
+    /** The tab such a window opens again with. */
+    nextTabSoon: 'Opens in a moment',
+    nextTabSoonTitle: 'Tab by tab: the window opens again in a moment, with this tab',
     lastUsed: (date: string) => `Last used: ${date}`,
     doubleClick: 'Double-click: ',
     expand: 'Expand',
@@ -117,6 +120,8 @@ export default defineMessages({
     nextOpening: 'Nächster Tab geht auf …',
     nextOpeningTitle:
       'Tab für Tab: Das Fenster geht gleich wieder auf, mit dem nächsten gespeicherten Tab',
+    nextTabSoon: 'Geht gleich auf',
+    nextTabSoonTitle: 'Tab für Tab: Das Fenster geht gleich wieder auf, mit diesem Tab',
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',

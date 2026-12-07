@@ -1,7 +1,7 @@
 /* global chrome -- code run in the extension pages and its worker */
 // Tab by tab: closing the last open tab of a window takes the browser window along, and the
 // window opens again with the next saved tab. Meanwhile its row in the tree says so with a
-// turning ring, which goes once the window is open again.
+// turning ring, and so does the next tab's row, until the window is open again.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -65,23 +65,31 @@ test('tab by tab: the row shows that the window opens again with the next tab', 
   const closedWindow = (await node(ids.work)).chromeWindowId;
 
   // The mark shows only for a moment: the tree page notes when it comes and goes.
-  await tree.evaluate((workId) => {
-    const seen = { shown: false, label: null, gone: false };
-    window.__nextMark = seen;
-    const check = () => {
-      const mark = document.querySelector(`.row[data-id="${workId}"] .next-opening`);
-      if (mark && !seen.shown) {
-        seen.shown = true;
-        seen.label = mark.getAttribute('aria-label');
-      }
-      if (!mark && seen.shown) seen.gone = true;
-    };
-    new MutationObserver(check).observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-    });
-  }, ids.work);
+  await tree.evaluate(
+    ({ workId, secondId }) => {
+      const seen = { shown: false, label: null, gone: false };
+      const tab = { shown: false, label: null, gone: false };
+      window.__nextMark = seen;
+      window.__tabMark = tab;
+      const note = (state, mark) => {
+        if (mark && !state.shown) {
+          state.shown = true;
+          state.label = mark.getAttribute('aria-label');
+        }
+        if (!mark && state.shown) state.gone = true;
+      };
+      const check = () => {
+        note(seen, document.querySelector(`.row[data-id="${workId}"] .next-opening`));
+        note(tab, document.querySelector(`.row[data-id="${secondId}"] .next-opening`));
+      };
+      new MutationObserver(check).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+      });
+    },
+    { workId: ids.work, secondId: ids.second },
+  );
   assert.equal(await tree.$('.next-opening'), null);
 
   // The user closes the last open tab in the browser: the window goes with it.
@@ -102,9 +110,93 @@ test('tab by tab: the row shows that the window opens again with the next tab', 
     'the window is open again with the next tab',
   );
   assert.ok(await waitFor(() => tree.evaluate(() => window.__nextMark.gone)), 'the mark went');
+  assert.ok(await waitFor(() => tree.evaluate(() => window.__tabMark.gone)), 'the tab mark went');
   const seen = await tree.evaluate(() => window.__nextMark);
   assert.equal(seen.shown, true);
   assert.equal(seen.label, 'Opening the next tab …');
+  const tab = await tree.evaluate(() => window.__tabMark);
+  assert.equal(tab.shown, true);
+  assert.equal(tab.label, 'Opens in a moment');
   assert.equal(await tree.$('.next-opening'), null);
+  assert.deepEqual(s.errors, []);
+});
+
+// In a long window the window's row and the next tab's row are far apart. Following the
+// active tab, the list goes to the next tab at once: there the active tab will be.
+test('tab by tab, following the active tab: the list shows the next tab of a long window', async () => {
+  const count = 300;
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      {
+        id: 'long',
+        name: 'Long window',
+        tabs: Array.from({ length: count }, (_, i) => ({
+          id: `l${i}`,
+          url: pages.url(`long-${i}`),
+        })),
+      },
+    ]),
+  });
+  await waitFor(
+    async () => (await s.nodes()).filter((n) => n.url?.includes('/long-')).length === count,
+  );
+  const nodes = await s.nodes();
+  const longId = nodes.find((n) => n.name === 'Long window').id;
+  const at = (i) => nodes.find((n) => n.url === pages.url(`long-${i}`)).id;
+  const closing = at(200);
+  const next = at(201);
+  await s.send({ type: 'restore', nodeId: closing });
+  assert.ok(await waitFor(async () => (await node(closing))?.chromeTabId != null));
+  await s.send({ type: 'set-next-on-close', nodeId: longId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(longId))?.nextOnClose === 'order'));
+
+  /** Whether an entry's row is selected. */
+  const selected = (id) =>
+    tree.evaluate(
+      (rowId) =>
+        document.querySelector(
+          `.row[data-id="${rowId}"][aria-selected="true"], .row[data-id="${rowId}"] [aria-selected="true"]`,
+        ) !== null,
+      id,
+    );
+  await tree.evaluate(() => localStorage.setItem('tab-bat:follow-active', 'true'));
+  await tree.reload();
+  // Following shows the active tab first.
+  assert.ok(await waitFor(() => selected(closing)), 'following shows the active tab');
+  // The user is at the top of the list, far above the tab that opens next.
+  await tree.evaluate(() => window.scrollTo(0, 0));
+  assert.ok(
+    await waitFor(() =>
+      tree.evaluate((id) => !document.querySelector(`.row[data-id="${id}"]`), next),
+    ),
+  );
+
+  await tree.evaluate((nextId) => {
+    const seen = { shown: false, inView: false, gone: false };
+    window.__longMark = seen;
+    new MutationObserver(() => {
+      const mark = document.querySelector(`.row[data-id="${nextId}"] .next-opening`);
+      if (mark && !seen.shown) {
+        seen.shown = true;
+        const box = mark.getBoundingClientRect();
+        seen.inView = box.top >= 0 && box.bottom <= window.innerHeight;
+      }
+      if (!mark && seen.shown) seen.gone = true;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  }, next);
+  await s.run(async (id) => chrome.tabs.remove(id), (await node(closing)).chromeTabId);
+
+  assert.ok(
+    await waitFor(async () => (await node(next))?.chromeTabId != null, { timeout: 15000 }),
+    'the window is open again with the next tab',
+  );
+  assert.ok(await waitFor(() => tree.evaluate(() => window.__longMark.gone)), 'the mark went');
+  const seen = await tree.evaluate(() => window.__longMark);
+  assert.equal(seen.shown, true, 'the next tab showed the mark');
+  assert.equal(seen.inView, true, 'in view while it showed');
+  // Then following selects it as the active tab.
+  assert.ok(await waitFor(() => selected(next)), 'following selects it');
   assert.deepEqual(s.errors, []);
 });

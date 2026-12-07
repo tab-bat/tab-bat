@@ -245,7 +245,7 @@ describe('TreeClient', () => {
     tree.tab('next', 'n', {});
     client.followActive = true;
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
-    background.receive({ type: 'next-opening', windowIds: ['n'] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
     background.receive({ type: 'active-tab', nodeId: 'a' });
     expect(client.selection.size).toBe(0);
     // The window opens again with its next tab, which becomes the active one: followed.
@@ -256,8 +256,38 @@ describe('TreeClient', () => {
     background.receive({ type: 'patch', upserts: opened, deletes: [] });
     background.receive({ type: 'active-tab', nodeId: 'next' });
     expect([...client.selection]).toEqual(['next']);
-    background.receive({ type: 'next-opening', windowIds: [] });
+    background.receive({ type: 'next-opening', windows: [] });
     expect([...client.selection]).toEqual(['next']);
+  });
+
+  it('following, the next tab is brought into view at once, not selected and no jump', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const reveal = vi.spyOn(client, 'reveal');
+    const opening: ToViewMessage = {
+      type: 'next-opening',
+      windows: [{ windowId: 'n', tabId: 'next' }],
+    };
+    background.receive(opening);
+    expect(reveal).toHaveBeenCalledWith('next', { select: false, remember: false });
+    expect(client.selection.size).toBe(0);
+    // Said again (as when another window joins): not once more.
+    background.receive(opening);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('not following, the list stays where it is', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = false;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const reveal = vi.spyOn(client, 'reveal');
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it('following, when no next tab opens after all, the active tab is shown then', () => {
@@ -266,10 +296,10 @@ describe('TreeClient', () => {
     tree.tab('next', 'n', {});
     client.followActive = true;
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
-    background.receive({ type: 'next-opening', windowIds: ['n'] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
     background.receive({ type: 'active-tab', nodeId: 'a' });
     expect(client.selection.size).toBe(0);
-    background.receive({ type: 'next-opening', windowIds: [] });
+    background.receive({ type: 'next-opening', windows: [] });
     expect([...client.selection]).toEqual(['a']);
   });
 

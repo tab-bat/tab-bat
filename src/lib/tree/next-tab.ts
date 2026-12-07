@@ -52,6 +52,17 @@ export function nextTab(
   return undefined;
 }
 
+/** A window that went with its last open tab and opens again in a moment, with this tab. */
+export interface NextOpening {
+  windowId: NodeId;
+  tabId: NodeId;
+}
+
+/** The windows that open again with their next tab (window → tab), as the views are told. */
+export function nextOpenings(windows: ReadonlyMap<NodeId, NodeId>): NextOpening[] {
+  return [...windows].map(([windowId, tabId]) => ({ windowId, tabId }));
+}
+
 /**
  * Whether the tree shows that a window opens again with its next tab, in the moment after its
  * last open tab closed: the background said so (`pending`, the windows it is about to open
@@ -59,11 +70,57 @@ export function nextTab(
  * browser closed it, and it has not opened again yet). The mark goes when the window opens
  * again, or when the background says no next tab opens.
  */
-export function opensNextShown(window: TreeNode | undefined, pending: readonly NodeId[]): boolean {
-  if (window?.type !== 'window' || !window.nextOnClose || !pending.includes(window.id)) {
+export function opensNextShown(
+  window: TreeNode | undefined,
+  pending: readonly NextOpening[],
+): boolean {
+  if (
+    window?.type !== 'window' ||
+    !window.nextOnClose ||
+    !pending.some((opening) => opening.windowId === window.id)
+  ) {
     return false;
   }
   return window.chromeWindowId === null || window.closingSince !== undefined;
+}
+
+/**
+ * Whether a tab's row shows that it is the one that opens in a moment: the next tab of a
+ * window that shows it opens again (`opensNextShown`), still saved and still in that window.
+ * In a long window its row is often far from the window's row.
+ */
+export function nextTabShown(
+  nodes: Nodes,
+  tabId: NodeId,
+  pending: readonly NextOpening[],
+): boolean {
+  const opening = pending.find((entry) => entry.tabId === tabId);
+  if (!opening) return false;
+  const tab = nodes.get(tabId);
+  if (tab?.type !== 'tab' || tab.chromeTabId !== null) return false;
+  return (
+    windowOf(nodes, tabId)?.id === opening.windowId &&
+    opensNextShown(nodes.get(opening.windowId), pending)
+  );
+}
+
+/**
+ * The tab to bring into view when the background says which windows open again: the next tab
+ * of a window that was not said before (`before`), if it is still a saved tab of that window.
+ * There the active tab will be in a moment; following the active tab shows it already.
+ */
+export function nextTabToShow(
+  nodes: Nodes,
+  before: readonly NextOpening[],
+  now: readonly NextOpening[],
+): NodeId | undefined {
+  for (const opening of now) {
+    if (before.some((entry) => entry.windowId === opening.windowId)) continue;
+    const tab = nodes.get(opening.tabId);
+    if (tab?.type !== 'tab' || tab.chromeTabId !== null) continue;
+    if (windowOf(nodes, opening.tabId)?.id === opening.windowId) return opening.tabId;
+  }
+  return undefined;
 }
 
 /**
@@ -73,11 +130,13 @@ export function opensNextShown(window: TreeNode | undefined, pending: readonly N
  * and follows its next tab when it is there. Once no window waits, it follows again.
  */
 export function followWaits(
-  nodes: ReadonlyMap<NodeId, TreeNode>,
-  pending: readonly NodeId[],
+  nodes: Nodes,
+  pending: readonly NextOpening[],
   activeId: NodeId | undefined,
 ): boolean {
-  const waiting = pending.filter((id) => opensNextShown(nodes.get(id), pending));
+  const waiting = pending
+    .map((opening) => opening.windowId)
+    .filter((id) => opensNextShown(nodes.get(id), pending));
   if (waiting.length === 0) return false;
   const active = activeId === undefined ? undefined : windowOf(nodes, activeId);
   return active === undefined || !waiting.includes(active.id);

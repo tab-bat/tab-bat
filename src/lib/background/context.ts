@@ -35,10 +35,10 @@ export interface BackgroundState {
   /** Tabs Tab-Bat closes itself (the sync, private windows): they open no next tab. */
   quietTabs: Set<number>;
   /**
-   * Windows that went with their last open tab and open again with the next in a moment.
-   * Only shown in the views (`next-opening`), never stored.
+   * Windows that went with their last open tab and open again with the next in a moment:
+   * window → that next tab. Only shown in the views (`next-opening`), never stored.
    */
-  nextOpening: Set<NodeId>;
+  nextOpening: Map<NodeId, NodeId>;
   /** Windows that close because their tabs went into a saved window, with their nodes. */
   movedAway: Map<number, NodeId>;
   /** The browser window in front, as the browser said last. */
@@ -71,7 +71,7 @@ export function newState(
     mirroring: false,
     openingSaved: 0,
     quietTabs: new Set(),
-    nextOpening: new Set(),
+    nextOpening: new Map(),
     movedAway: new Map(),
     openOnOthers: new Map(),
     arrangeTabStrip: false,

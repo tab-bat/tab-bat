@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- Tab by tab: when closing the last open tab takes the window along, the window's row shows "Opening the next tab …" with a small turning ring (standing still with reduced motion) until the window opens again with the next tab. Following the active tab stays with that window meanwhile instead of jumping to another one.
+- Tab by tab: when closing the last open tab takes the window along, the window's row and its sticky head show "Opening the next tab …" with a small turning ring (standing still with reduced motion), and the next tab's row shows "Opens in a moment", until the window opens again with the next tab. Following the active tab brings that next tab into view and stays with it meanwhile instead of jumping to another window.
 - Firefox: WebDAV and a Tab-Bat server at an address with a port (such as `http://192.168.1.5:8080`) now sync. Tab-Bat now asks for access to the address's server name on any port, as Firefox lets no request through with access limited to one port. Where only such access is held from an earlier version, the storage location says so; "Save and connect" there asks for the new access. Nothing is deleted meanwhile. Chrome keeps the access it has.
 - Chrome: opening or closing the ⋯ menu in the Tab-Bat window, or clicking into the search, no longer scrolls the tree up by about half its height (since 1.0.0).
 - A tab the browser replaces with a new one (Chrome does so when it unloads a tab, for "Open without loading" or its memory saver) no longer appears twice in the tree: its entry keeps its place and nesting, and no second entry stays behind as a saved one after closing.

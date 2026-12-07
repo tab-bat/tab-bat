@@ -14,6 +14,7 @@ import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
+import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 
 /** Name of the port that tree views open to the background script. */
@@ -42,8 +43,8 @@ export type ToViewMessage =
   | { type: 'remotes'; remotes: RemoteTree[] }
   /** Windows open on other members of the room: node → their names. */
   | { type: 'presence'; open: Record<NodeId, string[]> }
-  /** Windows that went with their last open tab and open again with the next in a moment. */
-  | { type: 'next-opening'; windowIds: NodeId[] }
+  /** Windows that went with their last open tab and open again in a moment, with their next tab. */
+  | { type: 'next-opening'; windows: NextOpening[] }
   /** A window was opened for a saved one (a side panel may follow it there). */
   | { type: 'window-opened'; windowId: number }
   | {

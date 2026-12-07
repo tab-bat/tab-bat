@@ -58,7 +58,13 @@ import {
 } from '@/lib/tree/navigation';
 import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
-import { followWaits, opensNextShown } from '@/lib/tree/next-tab';
+import {
+  followWaits,
+  nextTabShown,
+  nextTabToShow,
+  opensNextShown,
+  type NextOpening,
+} from '@/lib/tree/next-tab';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { isGhost } from '@/lib/tree/ghost';
@@ -751,8 +757,8 @@ export class TreeClient {
 
   /** Windows open on other members of the room: node → their names. */
   openElsewhere = $state<Record<NodeId, string[]>>({});
-  /** Windows that went with their last open tab and open again with the next in a moment. */
-  nextOpening = $state<NodeId[]>([]);
+  /** Windows that went with their last open tab and open again in a moment, with their next tab. */
+  nextOpening = $state<NextOpening[]>([]);
   /** Following the active tab waits for a window opening again (`followWaits`). */
   private followHeld = false;
   /** The browser window the side panel is in. */
@@ -1110,6 +1116,11 @@ export class TreeClient {
     return opensNextShown(this.nodes.get(windowId), this.nextOpening);
   }
 
+  /** Whether a tab shows that it is the one that opens in a moment (`nextTabShown`). */
+  opensAsNext(tabId: NodeId): boolean {
+    return nextTabShown(this.nodes, tabId, this.nextOpening);
+  }
+
   /** Whether a window the browser just closed came from the archive, unchanged since. */
   isClosingGhost(windowId: NodeId): boolean {
     if (!this.closingWindows.has(windowId)) return false;
@@ -1366,11 +1377,15 @@ export class TreeClient {
   /**
    * Shows an entry: opens everything that hides it (collapsed parents, a collapsed section,
    * the archive, a search that does not find it), selects it and scrolls it into the middle
-   * of the list.
+   * of the list. Without `select`, it only scrolls there: the selection and the focus stay.
    */
   reveal(
     id: NodeId,
-    { keepFocus = false, remember = true }: { keepFocus?: boolean; remember?: boolean } = {},
+    {
+      keepFocus = false,
+      remember = true,
+      select = true,
+    }: { keepFocus?: boolean; remember?: boolean; select?: boolean } = {},
   ): void {
     const plan = revealPlan(this.nodes, id, {
       archiveOpen: this.archiveOpen,
@@ -1385,9 +1400,11 @@ export class TreeClient {
     }
     if (plan.openArchive) this.toggleArchive();
     if (plan.openList !== undefined) this.toggleList(plan.openList);
-    this.select(id);
+    if (select) this.select(id);
     whenShown(id, () => {
       placeRow(id);
+      // Only brought into view: the focus stays where it is.
+      if (!select) return;
       if (keepFocus) this.focusId = id;
       else this.focusRow(id, { show: false });
     });
@@ -1650,8 +1667,14 @@ export class TreeClient {
       case 'presence':
         this.openElsewhere = message.open;
         break;
-      case 'next-opening':
-        this.nextOpening = message.windowIds;
+      case 'next-opening': {
+        const shown = nextTabToShow(this.nodes, this.nextOpening, message.windows);
+        this.nextOpening = message.windows;
+        // Following the active tab: the next tab is where it will be in a moment. Brought into
+        // view only, not selected and no jump to come back from; following selects it then.
+        if (this.followActive && shown !== undefined) {
+          this.reveal(shown, { select: false, remember: false });
+        }
         // Following waited for a window opening again; it does not wait any more (it opened,
         // or no next tab opens): show the active tab after all.
         if (this.followHeld && !followWaits(this.nodes, this.nextOpening, this.activeTabId)) {
@@ -1659,6 +1682,7 @@ export class TreeClient {
           if (this.followActive && this.activeTabId) this.revealActive({ following: true });
         }
         break;
+      }
       case 'window-opened':
         if (this.panel && Date.now() < this.panelFollowUntil) {
           openSidePanel(message.windowId, { toggle: false });

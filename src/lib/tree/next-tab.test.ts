@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { expectInBudget, LONG_TEST_MS } from '../test/large';
-import { followWaits, nextTab, opensNextShown, tabsInOrder } from './next-tab';
+import {
+  followWaits,
+  nextOpenings,
+  nextTab,
+  nextTabShown,
+  nextTabToShow,
+  opensNextShown,
+  tabsInOrder,
+} from './next-tab';
 import { Tree } from './tree';
-import { ROOT_ID, type WindowNode } from './types';
+import { ROOT_ID, type TabNode, type WindowNode } from './types';
 
 const tab = (id: string, open = false) => ({
   id,
@@ -78,6 +86,9 @@ describe('the next tab after one closes', () => {
   });
 });
 
+/** The background said: window w opens again with its tab wt. */
+const pending = [{ windowId: 'w', tabId: 'wt' }];
+
 describe('the mark of a window that opens again with its next tab', () => {
   const window = (fields: Partial<WindowNode> = {}): WindowNode => ({
     id: 'w',
@@ -92,30 +103,32 @@ describe('the mark of a window that opens again with its next tab', () => {
 
   it('shows while the browser closed it and the background will open it again', () => {
     // Closed by the browser, still being decided.
-    expect(opensNextShown(window({ closingSince: 1000 }), ['w'])).toBe(true);
+    expect(opensNextShown(window({ closingSince: 1000 }), pending)).toBe(true);
     // Decided and kept, not open yet.
-    expect(opensNextShown(window({ chromeWindowId: null }), ['w'])).toBe(true);
-    expect(opensNextShown(window({ chromeWindowId: null, nextOnClose: 'random' }), ['w'])).toBe(
+    expect(opensNextShown(window({ chromeWindowId: null }), pending)).toBe(true);
+    expect(opensNextShown(window({ chromeWindowId: null, nextOnClose: 'random' }), pending)).toBe(
       true,
     );
   });
 
   it('not before the browser closed it, nor once it is open again', () => {
-    expect(opensNextShown(window(), ['w'])).toBe(false);
+    expect(opensNextShown(window(), pending)).toBe(false);
   });
 
   it('not when the background does not open it again', () => {
     expect(opensNextShown(window({ closingSince: 1000 }), [])).toBe(false);
-    expect(opensNextShown(window({ closingSince: 1000 }), ['other'])).toBe(false);
+    expect(
+      opensNextShown(window({ closingSince: 1000 }), [{ windowId: 'other', tabId: 'wt' }]),
+    ).toBe(false);
   });
 
   it('not when the window no longer works through its tabs, or is gone', () => {
-    expect(opensNextShown(window({ closingSince: 1000, nextOnClose: undefined }), ['w'])).toBe(
+    expect(opensNextShown(window({ closingSince: 1000, nextOnClose: undefined }), pending)).toBe(
       false,
     );
-    expect(opensNextShown(undefined, ['w'])).toBe(false);
+    expect(opensNextShown(undefined, pending)).toBe(false);
     const tabNode = { ...tab('w'), parentId: 'x', children: [] };
-    expect(opensNextShown(tabNode, ['w'])).toBe(false);
+    expect(opensNextShown(tabNode, pending)).toBe(false);
   });
 });
 
@@ -134,20 +147,93 @@ describe('followWaits', () => {
   }
 
   it('waits while the window opens again and another window has the active tab', () => {
-    expect(followWaits(nodes({ closingSince: 1000 }), ['w'], 'ot2')).toBe(true);
-    expect(followWaits(nodes({ chromeWindowId: null }), ['w'], 'ot2')).toBe(true);
-    expect(followWaits(nodes({ chromeWindowId: null }), ['w'], undefined)).toBe(true);
+    expect(followWaits(nodes({ closingSince: 1000 }), pending, 'ot2')).toBe(true);
+    expect(followWaits(nodes({ chromeWindowId: null }), pending, 'ot2')).toBe(true);
+    expect(followWaits(nodes({ chromeWindowId: null }), pending, undefined)).toBe(true);
   });
 
   it('follows the next tab of the window that opens again', () => {
-    expect(followWaits(nodes({ chromeWindowId: null }), ['w'], 'wt')).toBe(false);
+    expect(followWaits(nodes({ chromeWindowId: null }), pending, 'wt')).toBe(false);
   });
 
   it('follows when no window opens again, or it is open already', () => {
     expect(followWaits(nodes({ closingSince: 1000 }), [], 'ot2')).toBe(false);
-    expect(followWaits(nodes(), ['w'], 'ot2')).toBe(false);
-    expect(followWaits(nodes({ closingSince: 1000, nextOnClose: undefined }), ['w'], 'ot2')).toBe(
+    expect(followWaits(nodes(), pending, 'ot2')).toBe(false);
+    expect(followWaits(nodes({ closingSince: 1000, nextOnClose: undefined }), pending, 'ot2')).toBe(
       false,
     );
+  });
+});
+
+describe('the next tab of a window that opens again', () => {
+  /** A window working through its tabs (w: wt saved, wt2 saved), and another (o: ot open). */
+  function nodes(fields: Partial<WindowNode> = {}) {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: 1, createdAt: 0, nextOnClose: 'order', ...fields },
+      ROOT_ID,
+    );
+    tree.insert(tab('wt'), 'w');
+    tree.insert(tab('wt2'), 'w');
+    tree.insert({ id: 'o', type: 'window', chromeWindowId: 2, createdAt: 0 }, ROOT_ID);
+    tree.insert(tab('ot2', true), 'o');
+    return new Map([...tree.all()].map((node) => [node.id, node]));
+  }
+
+  it('the views are told each window with its next tab', () => {
+    expect(nextOpenings(new Map([['w', 'wt']]))).toEqual([{ windowId: 'w', tabId: 'wt' }]);
+    expect(nextOpenings(new Map())).toEqual([]);
+  });
+
+  it('its row shows the mark while the window shows it opens again', () => {
+    expect(nextTabShown(nodes({ closingSince: 1000 }), 'wt', pending)).toBe(true);
+    expect(nextTabShown(nodes({ chromeWindowId: null }), 'wt', pending)).toBe(true);
+    // Not the next one, or no window opening again.
+    expect(nextTabShown(nodes({ chromeWindowId: null }), 'wt2', pending)).toBe(false);
+    expect(nextTabShown(nodes({ chromeWindowId: null }), 'wt', [])).toBe(false);
+  });
+
+  it('not before the browser closed the window, nor once the tab is open', () => {
+    expect(nextTabShown(nodes(), 'wt', pending)).toBe(false);
+    const open = nodes({ chromeWindowId: null });
+    open.set('wt', { ...open.get('wt')!, chromeTabId: 7 } as TabNode);
+    expect(nextTabShown(open, 'wt', pending)).toBe(false);
+  });
+
+  it('not when the tab is gone or now in another window', () => {
+    const moved = nodes({ chromeWindowId: null });
+    moved.set('wt', { ...moved.get('wt')!, parentId: 'o' } as TabNode);
+    expect(nextTabShown(moved, 'wt', pending)).toBe(false);
+    const gone = nodes({ chromeWindowId: null });
+    gone.delete('wt');
+    expect(nextTabShown(gone, 'wt', pending)).toBe(false);
+  });
+
+  it('is brought into view once, when the background first says so', () => {
+    // Before the browser closed the window too: the window goes in a moment.
+    expect(nextTabToShow(nodes(), [], pending)).toBe('wt');
+    expect(nextTabToShow(nodes({ chromeWindowId: null }), [], pending)).toBe('wt');
+    // Said before: the list stays where the user is.
+    expect(nextTabToShow(nodes(), pending, pending)).toBeUndefined();
+    expect(nextTabToShow(nodes(), pending, [])).toBeUndefined();
+    // Another window opening again as well: its next tab.
+    const other = { windowId: 'o', tabId: 'ot3' };
+    const withOther = nodes();
+    const ot3 = { ...tab('ot3'), parentId: 'o', children: [] };
+    withOther.set('ot3', ot3);
+    withOther.set('o', { ...withOther.get('o')!, children: ['ot2', 'ot3'] } as WindowNode);
+    expect(nextTabToShow(withOther, pending, [...pending, other])).toBe('ot3');
+  });
+
+  it('not when the tab is open already, gone or in another window', () => {
+    const open = nodes();
+    open.set('wt', { ...open.get('wt')!, chromeTabId: 7 } as TabNode);
+    expect(nextTabToShow(open, [], pending)).toBeUndefined();
+    const gone = nodes();
+    gone.delete('wt');
+    expect(nextTabToShow(gone, [], pending)).toBeUndefined();
+    const moved = nodes();
+    moved.set('wt', { ...moved.get('wt')!, parentId: 'o' } as TabNode);
+    expect(nextTabToShow(moved, [], pending)).toBeUndefined();
   });
 });

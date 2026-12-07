@@ -5,6 +5,7 @@
 import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
+import { nextOpenings } from '../../tree/next-tab';
 import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
@@ -77,7 +78,7 @@ export function createClosingActions(
 
   /** Tells the views which windows open again with their next tab in a moment. */
   function tellNextOpening(): void {
-    bg.broadcast({ type: 'next-opening', windowIds: [...state.nextOpening] });
+    bg.broadcast({ type: 'next-opening', windows: nextOpenings(state.nextOpening) });
   }
 
   /**
@@ -86,7 +87,7 @@ export function createClosingActions(
    */
   function awaitReopen(plan: NextPlan): void {
     if (plan.next === undefined || state.nextOpening.has(plan.windowId)) return;
-    state.nextOpening.add(plan.windowId);
+    state.nextOpening.set(plan.windowId, plan.next);
     tellNextOpening();
   }
 

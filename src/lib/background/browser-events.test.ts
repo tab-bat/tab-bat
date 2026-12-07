@@ -144,9 +144,10 @@ describe('a window that works through its tabs', () => {
     expect(t.state.sync.tree.get(w)).toMatchObject({ type: 'window' });
     expect((t.state.sync.tree.get(w) as WindowNode).chromeWindowId).not.toBeNull();
     expect(t.state.sync.tree.get(closed)).toBeUndefined();
-    // The views showed that it opens again, from the closing on, and no longer once it did.
-    const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windowIds] : []));
-    expect(opening).toEqual([[w], []]);
+    // The views showed that it opens again with its next tab, from the closing on, and no
+    // longer once it did.
+    const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windows] : []));
+    expect(opening).toEqual([[{ windowId: w, tabId: 'next' }], []]);
     expect(t.state.nextOpening.size).toBe(0);
   });
 
@@ -186,8 +187,8 @@ describe('a window that works through its tabs', () => {
     });
     await t.settle();
     expect(createdWindows).toEqual([]);
-    const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windowIds] : []));
-    expect(opening).toEqual([[w], []]);
+    const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windows] : []));
+    expect(opening).toEqual([[{ windowId: w, tabId: 'next' }], []]);
   });
 
   it('the browser closing the window with its tabs opens nothing in it', async () => {

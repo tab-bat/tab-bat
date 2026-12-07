@@ -367,7 +367,7 @@ describe('the mark of a window that opens again with its next tab', () => {
 
   it('shows from the closing until the window is open again, in place of what closing does', async () => {
     const { tree, receive } = tabByTab();
-    receive({ type: 'next-opening', windowIds: ['w'] });
+    receive({ type: 'next-opening', windows: [{ windowId: 'w', tabId: 'b' }] });
     await tick();
     // The window is still open: nothing yet.
     expect(markOf()).toBeNull();
@@ -400,15 +400,40 @@ describe('the mark of a window that opens again with its next tab', () => {
     expect(markOf()).toBeNull();
   });
 
+  it('the next tab shows it too, until it is open', async () => {
+    const { tree, receive } = tabByTab();
+    const tabMark = () => screen.queryByRole('img', { name: 'Opens in a moment' });
+    receive({ type: 'next-opening', windows: [{ windowId: 'w', tabId: 'b' }] });
+    await tick();
+    expect(tabMark()).toBeNull();
+    const closed = new Map(tree.nodes);
+    closed.delete('a');
+    closed.set('w', { ...closed.get('w')!, children: ['b'], chromeWindowId: null } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...closed.values()] });
+    await tick();
+    const mark = tabMark()!;
+    expect(mark.closest('.row')!.getAttribute('data-id')).toBe('b');
+    expect(mark.textContent?.trim()).toBe('Opens in a moment');
+    expect(mark.getAttribute('title')).toMatch(/with this tab/);
+    expect(mark.querySelector('.spinner')!.getAttribute('aria-hidden')).toBe('true');
+    // Open again with it.
+    const open = new Map(closed);
+    open.set('w', { ...open.get('w')!, chromeWindowId: 2 } as TreeNode);
+    open.set('b', { ...open.get('b')!, chromeTabId: 20 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...open.values()] });
+    await tick();
+    expect(tabMark()).toBeNull();
+  });
+
   it('goes when the background says no next tab opens, and what closing does shows again', async () => {
     const { tree, receive } = tabByTab();
     const closed = new Map(tree.nodes);
     closed.set('w', { ...closed.get('w')!, closingSince: 1000 } as TreeNode);
     receive({ type: 'snapshot', nodes: [...closed.values()] });
-    receive({ type: 'next-opening', windowIds: ['w'] });
+    receive({ type: 'next-opening', windows: [{ windowId: 'w', tabId: 'b' }] });
     await tick();
     expect(markOf()).not.toBeNull();
-    receive({ type: 'next-opening', windowIds: [] });
+    receive({ type: 'next-opening', windows: [] });
     await tick();
     expect(markOf()).toBeNull();
     expect(document.querySelector('.closing-mark')!.getAttribute('aria-label')).toBe(

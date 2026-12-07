@@ -64,6 +64,7 @@ import {
 import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
+import { nextOpenings } from '../tree/next-tab';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
@@ -1105,7 +1106,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (state.nextOpening.size > 0) {
         port.postMessage({
           type: 'next-opening',
-          windowIds: [...state.nextOpening],
+          windows: nextOpenings(state.nextOpening),
         } satisfies ToViewMessage);
       }
       port.postMessage(commit.undoState());

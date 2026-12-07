@@ -168,14 +168,14 @@ test(
           { timeout: 15000 },
         );
         assert.ok(reopened, 'open again with the next tab');
-        // The view is told that it opens again, and then that it no longer does.
+        // The view is told that it opens again with its next tab, and then that it no longer does.
         await waitFor(async () => {
           told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
-          return told.at(-1)?.windowIds.length === 0;
+          return told.at(-1)?.windows.length === 0;
         });
         assert.deepEqual(
-          told.map((m) => m.windowIds),
-          [[windowId], []],
+          told.map((m) => m.windows),
+          [[{ windowId, tabId: (await byUrl(`next2${plain}`)).id }], []],
         );
       },
     );
