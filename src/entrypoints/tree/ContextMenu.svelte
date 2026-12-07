@@ -81,7 +81,12 @@
     client.contextMenu = undefined;
   }
 
+  /** For the hints under greyed entries. */
+  const uid = $props.id();
+
   function choose(item: MenuItem) {
+    // Greyed: reachable by the keys, so that its reason is read, but it does nothing.
+    if (item.disabled) return;
     if (!item.stay) close();
     item.run();
   }
@@ -166,17 +171,24 @@
     {#each shown as group, groupIndex (groupIndex)}
       {#if groupIndex > 0}<hr />{/if}
       {#each group as item, index (index)}
+        {@const hintId = item.hint ? `${uid}-hint-${groupIndex}-${index}` : undefined}
+        <!-- A greyed entry is aria-disabled, not disabled: the keys reach it and a screen reader
+             reads its reason (the hint, also shown under the label for touch and keys). -->
         <button
           type="button"
           role="menuitem"
           class:danger={item.danger}
-          disabled={item.disabled}
-          title={item.hint}
+          aria-disabled={item.disabled ? 'true' : undefined}
+          aria-describedby={hintId}
           onclick={() => choose(item)}
         >
           <span class="label">
             {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"
               ></span>{/if}{item.label}
+            {#if item.hint}
+              <!-- Hidden from the name; read as the entry's description. -->
+              <span class="hint" id={hintId} aria-hidden="true">{item.hint}</span>
+            {/if}
           </span>
           {#if item.key}<kbd>{item.key}</kbd>{/if}
         </button>
@@ -235,12 +247,19 @@
     font-size: 0.85em;
   }
 
-  button:disabled {
-    opacity: 0.5;
+  /* Greyed, but readable: its reason is said under it. */
+  button[aria-disabled='true'] {
+    color: var(--text-muted);
     cursor: default;
   }
 
-  button:hover:not(:disabled) {
+  .hint {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.85em;
+  }
+
+  button:hover:not([aria-disabled='true']) {
     background: var(--row-hover);
   }
 

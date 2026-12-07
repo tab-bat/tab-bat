@@ -158,6 +158,38 @@ describe('the menu and the focus', () => {
     vi.restoreAllMocks();
   });
 
+  it('a greyed entry is reached by the arrow keys, says why, and does nothing', async () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', { chromeTabId: 1, active: true });
+    tree.tab('b', 'w', { chromeTabId: 2 });
+    vi.spyOn(browser.extension, 'isAllowedIncognitoAccess').mockResolvedValue();
+    const { client, sent } = connectedView(tree.nodes);
+    render(ContextMenu, { client });
+    client.contextMenu = { nodeId: 'a', x: 0, y: 0 };
+    await tick();
+
+    const greyed = item(text.unloadTab);
+    expect(greyed.getAttribute('aria-disabled')).toBe('true');
+    expect(greyed.hasAttribute('disabled')).toBe(false);
+    // Its reason is its description, and visible under the label.
+    const hint = document.getElementById(greyed.getAttribute('aria-describedby')!);
+    expect(hint?.textContent).toBe(text.unloadActiveHint);
+    expect(greyed.textContent).toContain(text.unloadActiveHint);
+
+    const menu = screen.getByRole('menu');
+    let steps = 0;
+    while (document.activeElement !== greyed && steps < 20) {
+      await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+      steps++;
+    }
+    expect(document.activeElement).toBe(greyed);
+    await fireEvent.keyDown(greyed, { key: 'Enter' });
+    await fireEvent.click(greyed);
+    expect(sent).toEqual([]);
+    expect(client.contextMenu).toBeDefined();
+  });
+
   it('closes when the focus goes elsewhere on the page (Ctrl+F to the search)', async () => {
     const { client } = show();
     const search = document.createElement('input');

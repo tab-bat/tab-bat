@@ -9,6 +9,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Import: a CSV file (a header line such as `url,title`, then `address,title` lines) is refused instead of read as a list of addresses with the rest of each line glued to the address.
 - A Tab-Bat server on this computer (`localhost`, `127.0.0.1`) keeps its live connection while the computer is offline, and coming back online connects to a server at once instead of at the next round.
 - Session Buddy import: at the import's size limit, a tab whose tab group no longer fits goes into its window instead of into the tab group before it.
+- Context menu: a grayed-out entry ("Unload tab" for the active tab, "Open in a private window" without the right to private windows in Firefox) shows its reason under its label instead of only on hovering; the arrow keys reach it and screen readers read the reason; choosing it does nothing. "Keep in the list" is offered for a selection too, for the windows opened from the archive among it. A click on the mark "From archive" hits it within at least 24 px of height.
 
 ## 1.2.0 – 2026-12-07
 
