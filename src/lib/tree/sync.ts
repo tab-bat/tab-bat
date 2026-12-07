@@ -602,6 +602,11 @@ export class TreeSync {
 
     this.finishPendingClosings();
     const browserTabs = new Map(windows.flatMap((w) => w.tabs.map((t) => [t.id, t])));
+    // Entries whose tab the browser has nowhere: closed, or replaced by a tab with a new id
+    // whose event is still to come.
+    const missing = [...this.tabNodes]
+      .filter(([tabId]) => !browserTabs.has(tabId))
+      .map(([, nodeId]) => nodeId);
 
     for (const [tabId, nodeId] of [...this.tabNodes]) {
       const node = this.tree.require(nodeId) as TabNode;
@@ -618,7 +623,12 @@ export class TreeSync {
         const tabNodeId = this.tabNodes.get(tab.id);
         return tabNodeId !== undefined && this.windowOf(tabNodeId) === nodeId;
       });
-      if (!stillHasOwnTab) this.unlinkWindow(nodeId);
+      // A window the browser still has, whose tabs it has nowhere, keeps its entry: the
+      // browser may have replaced them (Chrome unloading the window's only tab), and the new
+      // tab then goes into this entry, where `tabReplaced` finds the old one.
+      const awaitsItsTabs =
+        browserWindow !== undefined && missing.some((id) => this.windowOf(id) === nodeId);
+      if (!stillHasOwnTab && !awaitsItsTabs) this.unlinkWindow(nodeId);
     }
 
     // Groups not read (the browser refused, or has none) are unknown, not gone: their links

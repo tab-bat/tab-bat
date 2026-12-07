@@ -2581,4 +2581,92 @@ describe('a tab the browser replaces with a new id (Chrome unloading it)', () =>
     expect(sync.tree.get(inPrivate)).toMatchObject({ chromeTabId: null });
     oneEntryPerTab(sync);
   });
+  /** Window 1 named, with tab 10 only; window 2 with tab 20. */
+  function onlyTab() {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(win(2, [20]));
+    const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    sync.rename(windowId, 'Named');
+    return { sync, windowId, tabId: sync.nodeOfTab(10)!.id };
+  }
+  /** The window entries holding a tab of the page of tab 10, and how many such tabs. */
+  const holdersOf10 = (sync: TreeSync) =>
+    sync.tree
+      .childrenOf(ROOT_ID)
+      .map((w) => ({
+        w: w as WindowNode,
+        tabs: sync.tree
+          .descendantsOf(w.id)
+          .filter((n) => n.type === 'tab' && n.url === 'https://example.com/10'),
+      }))
+      .filter((h) => h.tabs.length > 0);
+
+  for (const waking of [true, false]) {
+    it(`the only tab of a window replaced before a reconcile${waking ? ' on waking' : ''}: the window stays one entry`, () => {
+      const { sync, windowId, tabId } = onlyTab();
+      const windows: BrowserWindow[] = [{ id: 1, tabs: [swap(10, 50)] }, win(2, [20])];
+      sync.reconcile(windows, { waking });
+      sync.tabReplaced(swap(10, 50), 10);
+      sync.syncWindow(windows[0]!);
+      const holders = holdersOf10(sync);
+      expect(holders).toHaveLength(1);
+      expect(holders[0]!.w).toMatchObject({ id: windowId, name: 'Named', chromeWindowId: 1 });
+      expect(holders[0]!.tabs.map((n) => n.id)).toEqual([tabId]);
+      expect(sync.nodeOfTab(50)?.id).toBe(tabId);
+      expect(shape(sync)).toEqual([
+        [1, [50]],
+        [2, [20]],
+      ]);
+      oneEntryPerTab(sync);
+    });
+  }
+
+  it('the only tab replaced on waking, its event never comes: one window entry, nothing lost', () => {
+    const { sync, windowId, tabId } = onlyTab();
+    const windows: BrowserWindow[] = [{ id: 1, tabs: [swap(10, 50)] }, win(2, [20])];
+    sync.reconcile(windows, { waking: true });
+    sync.dropStaleLinks(windows);
+    const holders = holdersOf10(sync);
+    expect(holders).toHaveLength(1);
+    expect(holders[0]!.w).toMatchObject({ id: windowId, name: 'Named', chromeWindowId: 1 });
+    // The old entry stays, saved, beside the entry of the new tab.
+    expect(sync.tree.get(tabId)).toMatchObject({ chromeTabId: null });
+    expect(sync.nodeOfTab(50)?.parentId).toBe(windowId);
+    oneEntryPerTab(sync);
+  });
+
+  it('the only tab closed and another opened while asleep: the window keeps its entry', () => {
+    const { sync, windowId, tabId } = onlyTab();
+    const windows: BrowserWindow[] = [win(1, [30]), win(2, [20])];
+    sync.reconcile(windows, { waking: true });
+    sync.tabRemoved(10);
+    expect(sync.tree.get(tabId)).toBeUndefined();
+    expect(sync.tree.get(windowId)).toMatchObject({ name: 'Named', chromeWindowId: 1 });
+    expect(shape(sync)).toEqual([
+      [1, [30]],
+      [2, [20]],
+    ]);
+    oneEntryPerTab(sync);
+  });
+
+  for (const waking of [true, false]) {
+    it(`the only tab moved to another window before a reconcile${waking ? ' on waking' : ''}: it goes along, nothing twice`, () => {
+      const { sync, windowId, tabId } = onlyTab();
+      const windows: BrowserWindow[] = [win(1, [30]), { id: 2, tabs: [tab(20, 2), tab(10, 2)] }];
+      sync.reconcile(windows, { waking });
+      expect(sync.nodeOfTab(10)?.id).toBe(tabId);
+      expect(sync.tree.get(windowId)).toMatchObject({ name: 'Named' });
+      // Each browser window has one entry, and each tab one.
+      expect(
+        shape(sync)
+          .map(([w, tabs]) => [w, [...tabs].sort()])
+          .sort(),
+      ).toEqual([
+        [1, [30]],
+        [2, [10, 20]],
+      ]);
+      oneEntryPerTab(sync);
+    });
+  }
 });
