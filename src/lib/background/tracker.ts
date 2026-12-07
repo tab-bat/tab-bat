@@ -108,6 +108,7 @@ import { matchSession } from './session-start';
 import {
   atBrowserStart,
   browserStarted,
+  treeStartDeps,
   waitUntil,
   windowAtStart,
   type BrowserStartDeps,
@@ -870,24 +871,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   function browserStartDeps(): BrowserStartDeps {
     const treeViewOpen = () => [...views].some(isTreeView);
     return {
+      ...treeStartDeps(bg, actions),
       settings: async () => ({
         closeEmpty: await closeStartWindowSetting.getValue(),
         hintShown: await startWindowHintShownSetting.getValue(),
       }),
       browserStarted,
-      inQueue: (step) => commit.inQueueAsync(step),
-      nodes: () => state.sync.tree.map,
-      adopt: (ids) => {
-        // Silent, as the start's own matching: the windows came back as they were.
-        if (state.sync.adoptOpenWindows(ids) > 0) log('start-adopted', { nodes: ids });
-        state.sync.takeAdopted();
-      },
-      detach: async (windowId) => {
-        state.sync.forgetWindow(windowId);
-        const window = await browserWindows.window(windowId);
-        if (window) state.sync.syncWindow(window);
-      },
-      open: (id) => actions.restore(id),
       treeWindow: async () => {
         // Without autostart no tree window is coming; with it, its page connects soon.
         if (!(await autostartSetting.getValue())) return getTreeWindowId();
@@ -904,13 +893,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           return window ? [window] : [];
         }),
       closeWindow: (id) => browser.windows.remove(id),
-      forgetWindow: (id) => state.sync.forgetWindow(id),
       tellClosed: () => {
         for (const port of [...views].filter(isTreeView))
           port.postMessage({ type: 'start-window-closed' } satisfies ToViewMessage);
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      log,
     };
   }
 

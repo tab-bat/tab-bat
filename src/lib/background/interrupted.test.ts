@@ -31,6 +31,7 @@ import {
   type Persisted,
 } from './test-background';
 import { listId, deviceId } from '../tree/test-tree';
+import { atBrowserStart, windowAtStart, type BrowserStartDeps } from './browser-start';
 
 type Bg = Awaited<ReturnType<typeof testBackground>>;
 
@@ -139,6 +140,36 @@ function fakeOpening(w: World): void {
     const tab = model.tab(id);
     return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
   }) as never);
+}
+
+/**
+ * The browser start on A, after a browser start: the tree's steps as the tracker wires
+ * them, the browser's windows from A's fake browser, no start window to close. Once the
+ * background stopped, no step of the queue begins any more, as none would after a real stop.
+ */
+function startedBrowser(t: Bg): BrowserStartDeps {
+  const stopped = () => writes.stopAfter > 0 && writes.count >= writes.stopAfter;
+  return {
+    ...t.startDeps,
+    inQueue: (step) =>
+      stopped()
+        ? Promise.reject(new DOMException('the background stopped', 'AbortError'))
+        : t.startDeps.inQueue(step),
+    settings: () => Promise.resolve({ closeEmpty: false, hintShown: true }),
+    browserStarted: () => true,
+    treeWindow: () => Promise.resolve(null),
+    treeWindowNow: () => Promise.resolve(null),
+    windows: () =>
+      Promise.resolve(
+        [...t.browserModel.windows.values()].flatMap((window) => {
+          const atStart = windowAtStart({ ...window, incognito: window.incognito === true });
+          return atStart ? [atStart] : [];
+        }),
+      ),
+    closeWindow: () => Promise.reject(new Error('no start window to close')),
+    tellClosed: () => undefined,
+    sleep: () => Promise.resolve(),
+  };
 }
 
 /** A fresh pair of devices, set up as the scenario says, nothing counted yet. */
@@ -701,6 +732,41 @@ describe('interrupted at every write: nothing is lost', () => {
       },
       // The save of the opened window failing, then a stop: the opening was forgotten.
       { everyWrite: 'fail, stop' },
+    );
+  });
+
+  it('opening the windows marked for the browser start', async () => {
+    await runInterrupted(
+      {
+        lists: TWO_LISTS,
+        setup: async (w) => {
+          fakeOpening(w);
+          await shared(w);
+          await w.a.commit.inQueue((tree) => {
+            tree.update<WindowNode>('h1', { openAtStart: true });
+            tree.update<WindowNode>('t1', { openAtStart: true });
+          });
+        },
+        run: async (w) => {
+          await atBrowserStart(startedBrowser(w.a));
+          await w.a.round();
+        },
+      },
+      async (w) => {
+        await keptEverywhere(w, BASE);
+        expect(await sentDeleted(w, DEVICE_A.id)).toEqual([]);
+        // Each saved tab once, also of a window opened before the stop.
+        const tabs = [...w.a.state.sync.tree.all()].filter((node) => node.type === 'tab');
+        for (const url of [
+          'https://example.com/h1/1',
+          'https://example.com/t1/1',
+          'https://example.com/t1/2',
+        ]) {
+          expect(tabs.filter((tab) => tab.type === 'tab' && tab.url === url)).toHaveLength(1);
+        }
+      },
+      // A stop while the second window opens: the first one was saved before.
+      { everyWrite: 'stop' },
     );
   });
 

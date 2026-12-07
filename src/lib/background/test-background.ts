@@ -23,6 +23,7 @@ import { Tree } from '../tree/tree';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { downloadBackupName } from './download-backup';
 import { createBrowserActions } from './browser-actions';
+import { treeStartDeps } from './browser-start';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
@@ -555,6 +556,8 @@ export async function testBackground({
     privateWindows,
     viewMessages,
     fromView,
+    /** The browser start's steps on the tree, wired as the tracker wires them. */
+    startDeps: treeStartDeps(bg, actions),
     /** "Add link to": the handler, the menu's entries and the small windows it opened. */
     links,
     linkMenuItems,

@@ -14,6 +14,8 @@ import {
   type WindowAtStart,
 } from '../tree/start-windows';
 import type { NodeId, TreeNode } from '../tree/types';
+import type { createBrowserActions } from './browser-actions';
+import type { Background } from './context';
 
 /** The event of this worker's run that says how Tab-Bat started, if any. */
 let startEvent: 'startup' | 'install' | undefined;
@@ -145,6 +147,40 @@ export interface BrowserStartDeps {
   tellClosed(): void;
   sleep(ms: number): Promise<void>;
   log(kind: string, data?: Record<string, unknown>): void;
+}
+
+/** What the start does on the tree; the rest of `BrowserStartDeps` is the browser's. */
+export type TreeStartDeps = Pick<
+  BrowserStartDeps,
+  'inQueue' | 'nodes' | 'adopt' | 'detach' | 'open' | 'forgetWindow' | 'log'
+>;
+
+/**
+ * The start's steps on the tree, with the background's queue, tree and actions: one way of
+ * wiring them, for the tracker and for the tests that stop the background in between.
+ */
+export function treeStartDeps(
+  bg: Background,
+  actions: Pick<ReturnType<typeof createBrowserActions>, 'restore'>,
+): TreeStartDeps {
+  const { state, commit, log } = bg;
+  return {
+    inQueue: (step) => commit.inQueueAsync(step),
+    nodes: () => state.sync.tree.map,
+    adopt: (ids) => {
+      // Silent, as the start's own matching: the windows came back as they were.
+      if (state.sync.adoptOpenWindows(ids) > 0) log('start-adopted', { nodes: ids });
+      state.sync.takeAdopted();
+    },
+    detach: async (windowId) => {
+      state.sync.forgetWindow(windowId);
+      const window = await bg.read.window(windowId);
+      if (window) state.sync.syncWindow(window);
+    },
+    open: (id) => actions.restore(id),
+    forgetWindow: (id) => state.sync.forgetWindow(id),
+    log,
+  };
 }
 
 /**
