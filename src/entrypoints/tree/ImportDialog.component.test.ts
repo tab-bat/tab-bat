@@ -148,6 +148,18 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(imports(sent)).toEqual([]);
   });
 
+  it("Tab-Bat's own tree page in an export is left out, whatever its title", async () => {
+    const { open } = shown();
+    const own = browser.runtime.getURL('/tree.html');
+    const text = ['https://a.example/ | First page', `${own} | My tree`].join('\n');
+    await open(new File([text], 'onetab.txt'));
+    expect(screen.getByText('First page')).toBeTruthy();
+    expect(screen.queryByText('My tree')).toBeNull();
+    expect(document.body.textContent).toContain(
+      '1 line without an address or with a special address is skipped.',
+    );
+  });
+
   it("Session Buddy's JSON export: its windows by name, private ones left out", async () => {
     const { client, open } = shown();
     const data = {

@@ -12,7 +12,7 @@ import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
+import { MAIN_LIST, PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { addVirtualRows, TreeClient } from './tree-client.svelte';
 import { listId } from '../../lib/tree/test-tree';
 
@@ -123,6 +123,50 @@ describe('TreeClient', () => {
       ],
     });
     expect(background.sent[0]).not.toHaveProperty('skipped');
+  });
+
+  it("a paste of OneTab's list leaves out Tab-Bat's own tree page, whatever its title", () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.focusId = 'a';
+    background.sent.length = 0;
+    const own = browser.runtime.getURL('/tree.html');
+    expect(client.paste(['https://x.example/ | X', `${own} | My tree`].join('\n'))).toBe(true);
+    expect(background.sent).toEqual([
+      {
+        type: 'paste',
+        rowId: 'a',
+        skipped: 1,
+        items: [
+          {
+            kind: 'window',
+            children: [{ kind: 'tab', url: 'https://x.example/', text: 'X', children: [] }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("what a closing window's mark says follows its list: its archive size, never stored", () => {
+    const { client, background, tree } = connectedView();
+    const kept = listId('kept');
+    tree.window('c', { chromeWindowId: 4, closingSince: 1000 });
+    tree.tab('c1', 'c', { chromeTabId: 40 });
+    tree.window('k', { chromeWindowId: 2, closingSince: 1000, listId: kept });
+    tree.tab('k1', 'k', { chromeTabId: 20 });
+    tree.window('p', { chromeWindowId: 3, closingSince: 1000, listId: PRIVATE_LIST });
+    tree.tab('p1', 'p', { chromeTabId: 30 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: kept, name: 'Kept', archiveSize: 0 },
+      { id: PRIVATE_LIST, name: 'Private', archiveSize: 50 },
+    ];
+    // A list with an archive keeps the window there; one without none.
+    expect(client.closingOutcome('c')).toBe('archive');
+    expect(client.closingOutcome('k')).toBe('remove');
+    // The private windows: nothing of them stays, whatever the size.
+    expect(client.closingOutcome('p')).toBe('remove');
   });
 
   it('takes the tree from the snapshot and patches', () => {
