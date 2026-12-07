@@ -33,6 +33,9 @@ export default defineMessages({
         ? 'A setting from another device waits for you: it was not taken over by itself.'
         : `${count} settings from another device wait for you: they were not taken over by themselves.`,
     settingsWaitingShow: 'Show',
+    startWindowClosed:
+      'Tab-Bat closed the browser’s empty start window. To keep it, switch off “Close the browser’s empty start window” in the settings.',
+    startWindowClosedSetting: 'Settings',
     containersOffer:
       'Some of your tabs are in Firefox containers. Should saved tabs open in their container again when you open them?',
     containersOfferOn: 'Open in their containers',
@@ -150,6 +153,9 @@ export default defineMessages({
         ? 'Eine Einstellung von einem anderen Gerät wartet auf dich: Sie wurde nicht von selbst übernommen.'
         : `${count} Einstellungen von einem anderen Gerät warten auf dich: Sie wurden nicht von selbst übernommen.`,
     settingsWaitingShow: 'Anzeigen',
+    startWindowClosed:
+      'Tab-Bat hat das leere Startfenster des Browsers geschlossen. Soll es bleiben, schalte in den Einstellungen „Das leere Startfenster des Browsers schließen“ aus.',
+    startWindowClosedSetting: 'Einstellungen',
     containersOffer:
       'Einige deiner Tabs sind in Tab-Umgebungen von Firefox. Sollen gespeicherte Tabs beim Öffnen wieder in ihrer Tab-Umgebung öffnen?',
     containersOfferOn: 'In ihren Tab-Umgebungen öffnen',

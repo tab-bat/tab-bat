@@ -28,7 +28,9 @@ import { isFirefox } from '../platform';
 import { openElsewhere, type RoomMember } from '../shared/presence';
 import {
   arrangeTabStripSetting,
+  autostartSetting,
   backupIntervalSetting,
+  closeStartWindowSetting,
   backupsKeptSetting,
   defaultListSetting,
   defaultPrivateListSetting,
@@ -55,12 +57,14 @@ import {
   quickListPopupSetting,
   searchPageTextSetting,
   serverSetting,
+  startWindowHintShownSetting,
   syncSetting,
   syncTargets,
 } from '../settings';
 import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
+import { nextOpenings } from '../tree/next-tab';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
@@ -101,6 +105,13 @@ import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { matchSession } from './session-start';
+import {
+  atBrowserStart,
+  browserStarted,
+  waitUntil,
+  windowAtStart,
+  type BrowserStartDeps,
+} from './browser-start';
 import { openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
@@ -755,6 +766,17 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
+    // The browser's windows at its start, right after this task: marked ones open, the empty
+    // start window closes where its setting says so. No wait for the browser: it brought the
+    // last session back before Tab-Bat could read its windows (browser-start.ts). Not matched:
+    // what the browser restored is unknown.
+    if (matched && newSession) {
+      setTimeout(() => {
+        atBrowserStart(browserStartDeps()).catch((error: unknown) =>
+          log('browser-start-error', { message: errorForLog(error) }),
+        );
+      });
+    }
     // The page search on without the access it needs (an install from before `scripting`
     // was optional): said once per browser session, nothing read meanwhile, nothing deleted.
     if (matched && newSession && (await searchPageTextSetting.getValue())) {
@@ -842,6 +864,54 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     earlyAlarms.clear();
     // The menu on links as the tree is now (Firefox keeps none across starts).
     linkMenu.changed();
+  }
+
+  /** What the browser start (`browser-start.ts`) works with. */
+  function browserStartDeps(): BrowserStartDeps {
+    const treeViewOpen = () => [...views].some(isTreeView);
+    return {
+      settings: async () => ({
+        closeEmpty: await closeStartWindowSetting.getValue(),
+        hintShown: await startWindowHintShownSetting.getValue(),
+      }),
+      browserStarted,
+      inQueue: (step) => commit.inQueueAsync(step),
+      nodes: () => state.sync.tree.map,
+      adopt: (ids) => {
+        // Silent, as the start's own matching: the windows came back as they were.
+        if (state.sync.adoptOpenWindows(ids) > 0) log('start-adopted', { nodes: ids });
+        state.sync.takeAdopted();
+      },
+      detach: async (windowId) => {
+        state.sync.forgetWindow(windowId);
+        const window = await browserWindows.window(windowId);
+        if (window) state.sync.syncWindow(window);
+      },
+      open: (id) => actions.restore(id),
+      treeWindow: async () => {
+        // Without autostart no tree window is coming; with it, its page connects soon.
+        if (!(await autostartSetting.getValue())) return getTreeWindowId();
+        return waitUntil(
+          async () =>
+            (await getTreeWindowId()) !== null && treeViewOpen() ? getTreeWindowId() : null,
+          { timeoutMs: 10_000, everyMs: 200 },
+        ).then((id) => id ?? getTreeWindowId());
+      },
+      treeWindowNow: () => getTreeWindowId(),
+      windows: async () =>
+        (await browser.windows.getAll({ populate: true })).flatMap((w) => {
+          const window = windowAtStart(w);
+          return window ? [window] : [];
+        }),
+      closeWindow: (id) => browser.windows.remove(id),
+      forgetWindow: (id) => state.sync.forgetWindow(id),
+      tellClosed: () => {
+        for (const port of [...views].filter(isTreeView))
+          port.postMessage({ type: 'start-window-closed' } satisfies ToViewMessage);
+      },
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      log,
+    };
   }
 
   // --- The browser's events ---------------------------------------------------------------
@@ -1031,6 +1101,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         port.postMessage({
           type: 'presence',
           open: Object.fromEntries(state.openOnOthers),
+        } satisfies ToViewMessage);
+      }
+      if (state.nextOpening.size > 0) {
+        port.postMessage({
+          type: 'next-opening',
+          windows: nextOpenings(state.nextOpening),
         } satisfies ToViewMessage);
       }
       port.postMessage(commit.undoState());

@@ -1,5 +1,11 @@
 import { defineMessages } from '../define';
 
+/** What the import reads, for the messages about a file it cannot read. */
+const FORMATS_EN =
+  'Choose a Tab-Bat backup or export, a Tabs Outliner export, a bookmark file (HTML), OneTab’s list (text or HTML) or Session Buddy’s export (JSON).';
+const FORMATS_DE =
+  'Wähle ein Backup oder einen Export von Tab-Bat, einen Export von Tabs Outliner, eine Lesezeichen-Datei (HTML), die Liste aus OneTab (Text oder HTML) oder den Export von Session Buddy (JSON).';
+
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
   en: {
@@ -42,6 +48,7 @@ export default defineMessages({
     privateNothing: 'There is no web page among them to open privately.',
     lock: 'Open tabs one by one only',
     unlock: 'Open as a whole again',
+    keepFromArchive: 'Keep in the list',
     lockedWindow: (title: string) =>
       `“${title}” opens one by one only, not as a whole. Open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
@@ -63,6 +70,16 @@ export default defineMessages({
     mergeWindows: 'Merge windows',
     move: 'Move',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
+    tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
+      [
+        unloaded === 1 ? '1 tab unloaded.' : `${unloaded} tabs unloaded.`,
+        failed > 0
+          ? `The browser did not unload ${failed === 1 ? '1 tab' : `${failed} tabs`}.`
+          : '',
+        audible > 0 ? 'Tabs that play sound stay loaded.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     windowsRecognized: (names: string) => `Window ${names} recognized`,
     everythingDeleted: 'Everything deleted',
 
@@ -202,9 +219,8 @@ export default defineMessages({
       `Nothing was replaced (${reason}): everything is as it was. The backup made before is under ⋯ → Automatic backups.`,
 
     // Import errors
-    notJson:
-      'The file is not valid JSON. Choose a Tab-Bat or Tabs Outliner export, a backup or a bookmark file.',
-    notAnExport: 'The file is neither a Tab-Bat nor a Tabs Outliner export.',
+    notJson: `Tab-Bat cannot read this file. ${FORMATS_EN}`,
+    notAnExport: `The file is not one Tab-Bat can import. ${FORMATS_EN}`,
     newerVersion:
       'The file comes from a newer version of Tab-Bat. Update Tab-Bat, then import it again.',
     oldBackup:
@@ -252,6 +268,7 @@ export default defineMessages({
     privateNothing: 'Darunter ist keine Webseite, die sich privat öffnen ließe.',
     lock: 'Nur einzeln öffnen',
     unlock: 'Wieder als Ganzes öffnen',
+    keepFromArchive: 'In der Liste behalten',
     lockedWindow: (title: string) =>
       `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Öffne die Tabs einzeln oder wähle mehrere aus.`,
     markFavorite: 'Als Favorit markieren',
@@ -273,6 +290,16 @@ export default defineMessages({
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
+    tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
+      [
+        unloaded === 1 ? '1 Tab entladen.' : `${unloaded} Tabs entladen.`,
+        failed > 0
+          ? `${failed === 1 ? '1 Tab hat' : `${failed} Tabs hat`} der Browser nicht entladen.`
+          : '',
+        audible > 0 ? 'Tabs, die Ton abspielen, bleiben geladen.' : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
     everythingDeleted: 'Alles gelöscht',
 
@@ -413,9 +440,8 @@ export default defineMessages({
     replaceFailed: (reason: string) =>
       `Nichts ersetzt (${reason}): Alles ist wie vorher. Das Backup von vorher liegt unter ⋯ → Automatische Backups.`,
 
-    notJson:
-      'Die Datei ist kein gültiges JSON. Wähle einen Export von Tab-Bat oder Tabs Outliner, ein Backup oder eine Lesezeichen-Datei.',
-    notAnExport: 'Die Datei ist weder ein Tab-Bat- noch ein Tabs-Outliner-Export.',
+    notJson: `Tab-Bat kann diese Datei nicht lesen. ${FORMATS_DE}`,
+    notAnExport: `Diese Datei kann Tab-Bat nicht importieren. ${FORMATS_DE}`,
     newerVersion:
       'Die Datei stammt aus einer neueren Tab-Bat-Version. Aktualisiere Tab-Bat und importiere sie dann noch einmal.',
     oldBackup:

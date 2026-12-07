@@ -75,14 +75,13 @@ AMO keeps one set of screenshots for all languages; only their captions are per 
 The German release notes of the version, added after the upload (see [README](README.md)); same source and rules as in [firefox-en.md](firefox-en.md#version-notes).
 
 ```text
-Neu in 1.1:
-• Link hinzufügen zu: Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe in Tab-Bat.
-• Tabgruppen als Favoriten und „Andere Tabs schließen und behalten“.
-• Strg+A wählt Schritt für Schritt aus: das Fenster, die Liste, alle Listen, dann alles. „Alle Fenster verschieben nach ›“ und „Alle Fenster kopieren nach ›“ bringen eine ganze Liste auf einmal woandershin.
-• Tabs in Tab-Umgebungen sind im Baum markiert.
-• Abgleich: Der Schlüssel wird gleich beim Verbinden erfragt, „Schlüssel zeigen“, Backups aus jedem Speicherort, „Diesen Speicherort vergessen“, Einrichtungscodes mit dem Tab-Bat-Server, und wann zuletzt abgeglichen wurde.
-• Einstellungen: einen einzelnen Abschnitt zurücksetzen, Suche in der Hilfe, was wo gespeichert wird, und „Neuigkeiten“ jederzeit.
-• Große Bäume reagieren deutlich schneller, dazu viele Fehlerbehebungen, vor allem bei Abgleich und Verschlüsselung.
+Neu in 1.2:
+• Umzug von OneTab oder Session Buddy: Füge die Liste aus OneTab in den Baum ein oder importiere ihren Text- oder HTML-Export oder den JSON-Export von Session Buddy; jede Gruppe wird ein gespeichertes Fenster mit ihrem Namen.
+• „Beim Start öffnen“ für Fenster und Abschnitte: Sie öffnen sich beim Start von Firefox, nie doppelt. Das leere Startfenster von Firefox kann sich von selbst schließen.
+• Tabs entladen über das Kontextmenü (ein Mond markiert sie), und gespeicherte Fenster öffnen, ohne ihre Tabs zu laden.
+• Ein Fenster aus dem Archiv geht beim Schließen mit allen Tabs dorthin zurück; ein Fenster beim Schließen zeigt, was aus ihm wird.
+• „Tab für Tab“-Fenster zeigen, dass der nächste Tab gleich aufgeht.
+• WebDAV und ein Tab-Bat-Server an einer Adresse mit Port gleichen jetzt in Firefox ab, dazu Fehlerbehebungen.
 ```
 
 ## Privacy policy

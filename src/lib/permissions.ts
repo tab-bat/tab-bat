@@ -4,7 +4,58 @@
  * that Tab-Bat holds only what it uses.
  */
 
-/** What is needed now: the storage and server addresses in use, all pages for the search. */
+/**
+ * What the browser is asked for to reach an address (a WebDAV or Tab-Bat server location):
+ * its scheme and host, without a port. Firefox grants a pattern with a port and lists it, but
+ * lets no request through with it; a pattern without one matches every port of that host, in
+ * both browsers. Throws for what is not an address.
+ */
+export function accessOriginOf(url: string): string {
+  const { protocol, hostname } = new URL(url);
+  return `${protocol}//${hostname}/*`;
+}
+
+/**
+ * The forms in which the browser may hold an address's access: as asked for now, and with the
+ * port, as earlier versions asked for it (still held where they did; Chrome lets requests
+ * through with it). One form for an address without a port of its own. Throws as
+ * `accessOriginOf`.
+ */
+export function accessFormsOf(url: string): string[] {
+  return [...new Set([accessOriginOf(url), withPortOf(url)])];
+}
+
+/** The address's origin with its port (none when it has the scheme's own), as a pattern. */
+function withPortOf(url: string): string {
+  return `${new URL(url).origin}/*`;
+}
+
+/**
+ * Whether Tab-Bat may send requests to this address now, as `permissions.contains` answers
+ * (an error counts as not held): undefined when it may; `no-access` when not; in Firefox
+ * `no-access-port` when only the form with the port is held, which Firefox lists as granted but
+ * does not let through. Chrome is asked for the address with its port, which either form
+ * covers there; Firefox answers no for that one while only the form without the port is held.
+ * Throws as `accessOriginOf`.
+ */
+export async function addressAccess(
+  url: string,
+  firefox: boolean,
+  contains: (access: AccessRequest) => Promise<boolean>,
+): Promise<'no-access' | 'no-access-port' | undefined> {
+  const asked = accessOriginOf(url);
+  const withPort = withPortOf(url);
+  const holds = (origin: string) => holdsQuietly(contains, { origins: [origin] });
+  if (!firefox) return (await holds(withPort)) ? undefined : 'no-access';
+  if (await holds(asked)) return undefined;
+  return withPort !== asked && (await holds(withPort)) ? 'no-access-port' : 'no-access';
+}
+
+/**
+ * What is needed now: the storage and server addresses in use (both forms of `accessFormsOf`,
+ * so that access held with the port from an earlier version is not taken away), all pages for
+ * the search.
+ */
 export function neededOrigins(
   webdav: string | undefined,
   server: string | undefined,
@@ -13,7 +64,7 @@ export function neededOrigins(
   const originOf = (url: string | undefined) => {
     if (!url) return [];
     try {
-      return [`${new URL(url).origin}/*`];
+      return accessFormsOf(url);
     } catch {
       // ignore: not an address: no access asked for it.
       return [];

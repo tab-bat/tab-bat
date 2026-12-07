@@ -14,6 +14,7 @@ import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
+import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 
 /** Name of the port that tree views open to the background script. */
@@ -42,6 +43,8 @@ export type ToViewMessage =
   | { type: 'remotes'; remotes: RemoteTree[] }
   /** Windows open on other members of the room: node → their names. */
   | { type: 'presence'; open: Record<NodeId, string[]> }
+  /** Windows that went with their last open tab and open again in a moment, with their next tab. */
+  | { type: 'next-opening'; windows: NextOpening[] }
   /** A window was opened for a saved one (a side panel may follow it there). */
   | { type: 'window-opened'; windowId: number }
   | {
@@ -60,6 +63,8 @@ export type ToViewMessage =
   | { type: 'quick-list'; toggle?: boolean }
   /** Closes the quick list popup (the keyboard shortcut while it is open). */
   | { type: 'close-quick-list' }
+  /** Tab-Bat closed the browser's empty start window: said once, with the way to the setting. */
+  | { type: 'start-window-closed' }
   /**
    * Opening would open many tabs at once: the view asks, and sends the request again
    * with `confirmed` if the user agrees.
@@ -104,11 +109,15 @@ export type FromViewMessage =
   | { type: 'save-close-quit' }
   /**
    * Opens the saved tabs of an open window too, and brings the window to the front.
-   * `confirmed`: the user agreed to open many tabs at once (see `confirm-open`).
+   * `confirmed`: the user agreed to open many tabs at once (see `confirm-open`). `unloaded`:
+   * the tabs open without loading where they can (see `opensUnloaded`).
    */
-  | { type: 'open-all-tabs'; nodeId: NodeId; confirmed?: boolean }
-  /** Opens a saved tab or window again. */
-  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean }
+  | { type: 'open-all-tabs'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
+  /**
+   * Opens a saved tab or window again. `unloaded`: a window's tabs but its active one, or the
+   * tab itself, open without loading where they can; such a tab does not come to the front.
+   */
+  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
   /**
    * Removes a tab or window from the tree, and closes it in the browser if it is open.
    * A tab's nested tabs move up into its place unless `withChildren` is set.
@@ -178,12 +187,21 @@ export type FromViewMessage =
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
+  /** Windows opened from the archive stay in the list when closed (see `ghost.ts`). */
+  | { type: 'keep-from-archive'; nodeIds: NodeId[] }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
+  /** Marks windows and sections to open at a browser start, or takes the mark away. */
+  | { type: 'set-open-at-start'; nodeIds: NodeId[]; on: boolean }
   | { type: 'open-random-tab'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }
+  /**
+   * Unloads open tabs (see `tabsToUnload`): the entries' tabs, or with `others` the other tabs
+   * of their windows.
+   */
+  | { type: 'unload'; nodeIds: NodeId[]; others?: boolean }
   /** Mutes an open tab, or lets it sound again. */
   | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
   /** Pins a tab or lets it go: in the browser if open, else for when it opens. */
@@ -232,6 +250,8 @@ export type FromViewMessage =
       position?: DropPosition;
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
+      /** Lines of OneTab's list left out, to say so with what was pasted. */
+      skipped?: number;
     }
   /** What waits in Tab-Bat's small window under a token: answered with `link`. */
   | { type: 'link-ask'; token: string }

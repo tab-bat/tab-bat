@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage } from '@/lib/messages';
 import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST } from '@/lib/tree/types';
+import { ghostPrint } from '@/lib/tree/ghost';
+import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { connectedView } from '@/test/view';
 import type { TreeClient } from './tree-client.svelte';
 import VirtualTree from './VirtualTree.svelte';
@@ -185,6 +186,279 @@ describe('the container mark of a tab', () => {
   it('Chrome: nothing, also for a tab that kept its container from a backup', () => {
     containers();
     expect(screen.queryAllByRole('img', { name: 'In a Firefox container' })).toEqual([]);
+  });
+});
+
+describe('the mark of a window opened from the archive', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  function fromArchive() {
+    const tree = new TestTree();
+    tree.window('g', { chromeWindowId: 1 });
+    tree.tab('a', 'g', { chromeTabId: 10, title: 'Bat' });
+    tree.tab('b', 'g', { title: 'Microbat' });
+    tree.window('w', { chromeWindowId: 2, name: 'Work' });
+    tree.tab('c', 'w', { chromeTabId: 20, title: 'Mail' });
+    const g = tree.nodes.get('g')!;
+    tree.nodes.set('g', {
+      ...g,
+      fromArchive: ghostPrint((id) => tree.nodes.get(id), 'g'),
+    } as TreeNode);
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'g', 'w');
+    return view;
+  }
+
+  it('is read out with what closing does, and a click keeps the window', async () => {
+    const { sent } = fromArchive();
+    const mark = screen.getByRole('img', { name: /^From archive: goes back to the archive/ });
+    expect(mark.textContent).toBe('From archive');
+    expect(mark.getAttribute('title')).toMatch(/Click to keep it in the list/);
+    await fireEvent.click(mark);
+    expect(sent.filter((m) => m.type === 'keep-from-archive')).toEqual([
+      { type: 'keep-from-archive', nodeIds: ['g'] },
+    ]);
+    // The click is the mark's own: it does not act on the row (open, bring to front).
+    expect(sent.filter((m) => m.type === 'activate')).toEqual([]);
+  });
+
+  it('frames every row of that window, and nothing of another', () => {
+    fromArchive();
+    const framed = (id: string) =>
+      document.querySelector(`.row[data-id="${id}"]`)!.closest('li')!.classList.contains('ghost');
+    expect(['g', 'a', 'b'].map(framed)).toEqual([true, true, true]);
+    expect(['w', 'c'].map(framed)).toEqual([false, false]);
+    expect(screen.getAllByRole('img', { name: /^From archive/ })).toHaveLength(1);
+  });
+});
+
+describe('the mark of a window just closed', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A window from the archive (g), one with open tabs only (o), one with a saved tab (s). */
+  function closing() {
+    const tree = new TestTree();
+    tree.window('g', { chromeWindowId: 1 });
+    tree.tab('a', 'g', { chromeTabId: 10, title: 'Bat' });
+    tree.tab('b', 'g', { title: 'Microbat' });
+    tree.window('o', { chromeWindowId: 2 });
+    tree.tab('c', 'o', { chromeTabId: 20, title: 'Mail' });
+    tree.window('s', { chromeWindowId: 3 });
+    tree.tab('d', 's', { chromeTabId: 30, title: 'News' });
+    tree.tab('e', 's', { title: 'Saved' });
+    tree.window('k', { chromeWindowId: 4, name: 'Work' });
+    tree.tab('f', 'k', { chromeTabId: 40, title: 'Docs' });
+    const g = tree.nodes.get('g')!;
+    tree.nodes.set('g', {
+      ...g,
+      fromArchive: ghostPrint((id) => tree.nodes.get(id), 'g'),
+    } as TreeNode);
+    const close = (nodes: Map<string, TreeNode>) => {
+      for (const id of ['g', 'o', 's', 'k']) {
+        nodes.set(id, { ...nodes.get(id)!, closingSince: 1000 } as TreeNode);
+      }
+    };
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'g', 'o', 's', 'k');
+    return { ...view, tree, close };
+  }
+
+  const framed = (id: string) =>
+    document.querySelector(`.row[data-id="${id}"]`)!.closest('li')!.classList.contains('ghost');
+
+  it('a window from the archive keeps its frame and says it is going to the archive', async () => {
+    const { tree, close, receive } = closing();
+    expect(screen.getByRole('img', { name: /^From archive/ })).toBeTruthy();
+    const nodes = new Map(tree.nodes);
+    close(nodes);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    expect(screen.queryByRole('img', { name: /^From archive/ })).toBeNull();
+    const mark = screen
+      .getAllByRole('img', { name: 'Going to the archive' })
+      .find((m) => m.closest('.row')!.getAttribute('data-id') === 'g')!;
+    expect(mark.textContent?.trim()).toBe('Going to the archive');
+    expect(mark.getAttribute('title')).toMatch(/goes to the archive/);
+    expect(['g', 'a', 'b'].map(framed)).toEqual([true, true, true]);
+  });
+
+  it('every other window closing says what becomes of it, framed the same', async () => {
+    const { tree, close, receive, sent } = closing();
+    expect(['o', 's', 'k'].map(framed)).toEqual([false, false, false]);
+    const nodes = new Map(tree.nodes);
+    close(nodes);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    const markOf = (id: string) =>
+      document.querySelector(`.row[data-id="${id}"]`)!.querySelector('.closing-mark');
+    expect(markOf('o')!.getAttribute('aria-label')).toBe('Going to the archive');
+    expect(markOf('s')!.getAttribute('aria-label')).toBe('Open tabs to the archive');
+    expect(markOf('k')!.getAttribute('aria-label')).toBe('Stays in the list');
+    expect(screen.getAllByRole('img', { name: 'Going to the archive' })).toHaveLength(2);
+    expect(['o', 'c', 's', 'd', 'e', 'k', 'f'].every(framed)).toBe(true);
+    // Only the window from the archive shows its ghost.
+    expect(markOf('g')!.querySelector('svg')).not.toBeNull();
+    expect(markOf('o')!.querySelector('svg')).toBeNull();
+    // The mark does nothing on a click.
+    await fireEvent.click(markOf('g')!);
+    expect(sent.filter((m) => m.type === 'keep-from-archive')).toEqual([]);
+  });
+
+  it('a window from the archive that will be kept does not claim the archive', async () => {
+    const { tree, receive } = closing();
+    const nodes = new Map(tree.nodes);
+    nodes.set('g', { ...nodes.get('g')!, fromArchive: 'kept', closingSince: 1000 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    const mark = document.querySelector('.row[data-id="g"]')!.querySelector('.closing-mark')!;
+    expect(mark.getAttribute('aria-label')).toBe('Stays in the list');
+  });
+
+  it('once decided, the marks and frames go', async () => {
+    const { tree, close, receive } = closing();
+    const nodes = new Map(tree.nodes);
+    close(nodes);
+    receive({ type: 'snapshot', nodes: [...nodes.values()] });
+    await tick();
+    expect(document.querySelectorAll('.closing-mark')).toHaveLength(4);
+    // What closing did: g and o in the archive, s and k saved windows.
+    const done = new Map(tree.nodes);
+    const unlink = (id: string, extra: object = {}) =>
+      done.set(id, {
+        ...done.get(id)!,
+        chromeWindowId: null,
+        closingSince: undefined,
+        fromArchive: undefined,
+        ...extra,
+      } as TreeNode);
+    unlink('g', { archivedAt: 2000 });
+    unlink('o', { archivedAt: 2000 });
+    unlink('s');
+    unlink('k');
+    for (const tab of ['a', 'c', 'd', 'f']) {
+      done.set(tab, { ...done.get(tab)!, chromeTabId: null } as TreeNode);
+    }
+    receive({ type: 'snapshot', nodes: [...done.values()] });
+    await tick();
+    expect(document.querySelectorAll('.closing-mark')).toHaveLength(0);
+    expect(document.querySelectorAll('li.ghost')).toHaveLength(0);
+    expect(screen.queryByRole('img', { name: /archive|Stays/ })).toBeNull();
+  });
+});
+
+describe('the mark of a window that opens again with its next tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A window worked through tab by tab: its last open tab (a) and a saved one (b). */
+  function tabByTab() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Bat' });
+    tree.tab('b', 'w', { title: 'Microbat' });
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'w');
+    return { ...view, tree };
+  }
+
+  const markOf = () => screen.queryByRole('img', { name: 'Opening the next tab …' });
+
+  it('shows from the closing until the window is open again, in place of what closing does', async () => {
+    const { tree, receive } = tabByTab();
+    receive({ type: 'next-opening', windows: [{ windowId: 'w', tabId: 'b' }] });
+    await tick();
+    // The window is still open: nothing yet.
+    expect(markOf()).toBeNull();
+    const closed = new Map(tree.nodes);
+    closed.delete('a');
+    closed.set('w', { ...closed.get('w')!, children: ['b'], closingSince: 1000 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...closed.values()] });
+    await tick();
+    const mark = markOf()!;
+    expect(mark.textContent?.trim()).toBe('Opening the next tab …');
+    expect(mark.getAttribute('title')).toMatch(/opens again in a moment/);
+    expect(mark.querySelector('.spinner')!.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.queryByRole('img', { name: 'Stays in the list' })).toBeNull();
+    // Kept as a saved window, not open yet: still shown.
+    const saved = new Map(closed);
+    saved.set('w', {
+      ...saved.get('w')!,
+      chromeWindowId: null,
+      closingSince: undefined,
+    } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...saved.values()] });
+    await tick();
+    expect(markOf()).not.toBeNull();
+    // Open again with the next tab.
+    const open = new Map(saved);
+    open.set('w', { ...open.get('w')!, chromeWindowId: 2 } as TreeNode);
+    open.set('b', { ...open.get('b')!, chromeTabId: 20 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...open.values()] });
+    await tick();
+    expect(markOf()).toBeNull();
+  });
+
+  it('the next tab shows it too, until it is open', async () => {
+    const { tree, receive } = tabByTab();
+    const tabMark = () => screen.queryByRole('img', { name: 'Opens in a moment' });
+    receive({ type: 'next-opening', windows: [{ windowId: 'w', tabId: 'b' }] });
+    await tick();
+    expect(tabMark()).toBeNull();
+    const closed = new Map(tree.nodes);
+    closed.delete('a');
+    closed.set('w', { ...closed.get('w')!, children: ['b'], chromeWindowId: null } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...closed.values()] });
+    await tick();
+    const mark = tabMark()!;
+    expect(mark.closest('.row')!.getAttribute('data-id')).toBe('b');
+    expect(mark.textContent?.trim()).toBe('Opens in a moment');
+    expect(mark.getAttribute('title')).toMatch(/with this tab/);
+    expect(mark.querySelector('.spinner')!.getAttribute('aria-hidden')).toBe('true');
+    // Open again with it.
+    const open = new Map(closed);
+    open.set('w', { ...open.get('w')!, chromeWindowId: 2 } as TreeNode);
+    open.set('b', { ...open.get('b')!, chromeTabId: 20 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...open.values()] });
+    await tick();
+    expect(tabMark()).toBeNull();
+  });
+
+  it('goes when the background says no next tab opens, and what closing does shows again', async () => {
+    const { tree, receive } = tabByTab();
+    const closed = new Map(tree.nodes);
+    closed.set('w', { ...closed.get('w')!, closingSince: 1000 } as TreeNode);
+    receive({ type: 'snapshot', nodes: [...closed.values()] });
+    receive({ type: 'next-opening', windows: [{ windowId: 'w', tabId: 'b' }] });
+    await tick();
+    expect(markOf()).not.toBeNull();
+    receive({ type: 'next-opening', windows: [] });
+    await tick();
+    expect(markOf()).toBeNull();
+    expect(document.querySelector('.closing-mark')!.getAttribute('aria-label')).toBe(
+      'Open tabs to the archive',
+    );
+  });
+});
+
+describe('the mark of an unloaded tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('an open unloaded tab has it, read out and as a tooltip; a loaded or saved one not', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Asleep', discarded: true });
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'Awake' });
+    // A saved tab with the field left over: only an open tab is unloaded.
+    tree.tab('c', 'w', { title: 'Saved', discarded: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w');
+    const name = 'Unloaded: the page loads when you go to the tab';
+    const marks = screen.getAllByRole('img', { name });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('.row')?.getAttribute('data-id')).toBe('a');
+    expect(marks[0]!.getAttribute('title')).toBe(name);
   });
 });
 

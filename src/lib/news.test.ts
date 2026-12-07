@@ -10,6 +10,7 @@ import {
   forgetShown,
   milestoneOf,
   newsSince,
+  newsUntil,
   milestoneBefore,
   NOTHING_TO_SHOW,
   pendingAfterUpdate,
@@ -180,6 +181,17 @@ describe('a range the developer menu sets', () => {
     expect(milestoneBefore('1.1.3')).toBe('1.0');
     expect(milestoneBefore('2.0.0')).toBeUndefined();
     expect(milestoneBefore('dev')).toBeUndefined();
+  });
+
+  it('the line ends at the version after an update, where it says for a range', () => {
+    expect(newsUntil({ from: '1.0.0' }, '1.1.0')).toBe('1.1.0');
+    // Also past the version running: a milestone's news seen before its release.
+    expect(newsUntil({ from: '1.0', until: '1.2' }, '1.1.0')).toBe('1.2');
+    expect(newsUntil({ from: '1.0', until: '1.1' }, '1.3.0')).toBe('1.1');
+    // An update stored as a version reaches the version running only.
+    expect(newsSince('1.0.0', newsUntil({ from: '1.0.0' }, '1.1.0'), CATALOG, 'chrome')).toEqual(
+      newsSince('1.0.0', '1.1.0', CATALOG, 'chrome'),
+    );
   });
 
   it('a patch keeps the range; a real update to a new milestone takes its place', () => {

@@ -7,7 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
-import { searchPageTextSetting, searchWordsSetting, settingsWaiting } from '@/lib/settings';
+import {
+  searchPageTextSetting,
+  searchWordsSetting,
+  settingsWaiting,
+  startWindowHintShownSetting,
+} from '@/lib/settings';
+import { t } from '@/lib/i18n';
 import { TestTree } from '@/lib/tree/test-tree';
 import { TreeClient } from './tree-client.svelte';
 
@@ -201,6 +207,19 @@ describe('closing a notice', () => {
     client.showNotice('Just so', { transient: true });
     client.closeNotice();
     expect(no).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the browser start', () => {
+  it('says that the start window was closed, with the way to the setting, and notes it', async () => {
+    const { client, receive } = connectedView();
+    const query = vi.spyOn(browser.tabs, 'query').mockImplementation(async () => []);
+    receive({ type: 'start-window-closed' });
+    expect(client.notice).toBe(t.tree.startWindowClosed);
+    expect(client.noticeAction?.label).toBe(t.tree.startWindowClosedSetting);
+    client.noticeAction?.run();
+    expect(query).toHaveBeenCalled();
+    await vi.waitFor(async () => expect(await startWindowHintShownSetting.getValue()).toBe(true));
   });
 });
 

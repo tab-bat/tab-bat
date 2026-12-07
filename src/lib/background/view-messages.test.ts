@@ -44,6 +44,30 @@ const ids = (t: Background) => [...t.state.sync.tree.all()].map((node) => node.i
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('the mark "Open at start"', () => {
+  it('goes on windows and sections that can carry it, is one undo step, and comes off', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const mark = (id: string) => {
+      const node = t.state.sync.tree.get(id);
+      return node?.type === 'window' || node?.type === 'separator' ? node.openAtStart : 'none';
+    };
+    await t.fromView({ type: 'set-open-at-start', nodeIds: ['w1', 'a', 'gone'], on: true });
+    expect([mark('w1'), mark('a')]).toEqual([true, 'none']);
+    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.openAtStart);
+    await t.fromView({ type: 'undo' });
+    expect(mark('w1')).toBeUndefined();
+    await t.fromView({ type: 'redo' });
+    expect(mark('w1')).toBe(true);
+    await t.fromView({ type: 'set-open-at-start', nodeIds: ['w1'], on: false });
+    expect(mark('w1')).toBeUndefined();
+    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.notOpenAtStart);
+    // Nothing that can carry it: no step.
+    await t.fromView({ type: 'set-open-at-start', nodeIds: ['a'], on: true });
+    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.notOpenAtStart);
+  });
+});
+
 describe('a batch from a view', () => {
   // Deleting a selection where one entry is gone by now (deleted on another device, or in
   // a second view): the rest is deleted, and the whole can still be undone.
@@ -104,6 +128,19 @@ describe('a paste from a view', () => {
     expect(texts).toContain('deepest');
     expect(texts).not.toContain('left out');
     expect(texts).toHaveLength(1 + 1001);
+  });
+
+  it('says how many lines of a list were left out, with what was pasted', async () => {
+    const t = await testBackground();
+    const tab = { kind: 'tab' as const, url: 'https://a.example/', text: 'A', children: [] };
+    await t.fromView({ type: 'paste', items: [{ kind: 'window', children: [tab] }], skipped: 2 });
+    await t.fromView({ type: 'paste', items: [tab] });
+    const notices = t.views.flatMap((m) => (m.type === 'notice' ? [m.message] : []));
+    expect(notices).toEqual([
+      '2 entries pasted. 2 lines without an address or with a special address are skipped.',
+      // Without lines left out, as before (the lone tab gets a window of its own).
+      '2 entries pasted.',
+    ]);
   });
 });
 
@@ -305,6 +342,74 @@ describe('closing private windows from a view', () => {
     windows.mockClear();
     await t.fromView({ type: 'private-close' });
     expect(windows.mock.calls).toEqual([[2]]);
+  });
+});
+
+describe('opening one saved window loading all its tabs', () => {
+  it('asks before many tabs as Enter does, and the request keeps how it opens', async () => {
+    const t = await testBackground();
+    t.state.openWarning = 2;
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11, 12]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const windowNode = t.state.sync.nodeOfTab(10)!.parentId!;
+    t.state.sync.rename(windowNode, 'Kept');
+    t.state.sync.saveWindow(windowNode);
+    t.state.sync.windowRemoved(1);
+    t.state.sync.finishPendingClosings();
+    for (const request of [
+      { type: 'restore', nodeId: windowNode },
+      { type: 'restore', nodeId: windowNode, unloaded: false },
+    ] as const) {
+      await t.fromView(request);
+      expect(t.views).toContainEqual({ type: 'confirm-open', count: 3, request });
+    }
+  });
+});
+
+describe('unloading tabs', () => {
+  it('unloads the tabs the tree names now, not the active one, and says how many', async () => {
+    const t = await testBackground();
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11, 12, 13]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const discard = vi
+      .spyOn(browser.tabs, 'discard')
+      .mockImplementation(((id: number) =>
+        id === 13 ? Promise.reject(new Error('refused')) : Promise.resolve({ id })) as never);
+    const windowNode = t.state.sync.nodeOfTab(10)!.parentId!;
+
+    await t.fromView({ type: 'unload', nodeIds: [windowNode] });
+    // 10 is the active tab; 13 the browser refuses.
+    expect(discard.mock.calls).toEqual([[11], [12], [13]]);
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.tabsUnloaded(2, 1, 0),
+    });
+
+    discard.mockClear();
+    await t.fromView({ type: 'unload', nodeIds: [t.state.sync.nodeOfTab(11)!.id], others: true });
+    expect(discard.mock.calls).toEqual([[12], [13]]);
+    // Gone meanwhile: nothing.
+    discard.mockClear();
+    await t.fromView({ type: 'unload', nodeIds: ['gone'] });
+    expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('the notice: how many, what the browser refused, and that sound stays', () => {
+    expect(texts.background.tabsUnloaded(1, 0, 0)).toBe('1 tab unloaded.');
+    expect(texts.background.tabsUnloaded(3, 2, 1)).toBe(
+      '3 tabs unloaded. The browser did not unload 2 tabs. Tabs that play sound stay loaded.',
+    );
+    expect(texts.background.tabsUnloaded(0, 1, 0)).toBe(
+      '0 tabs unloaded. The browser did not unload 1 tab.',
+    );
   });
 });
 

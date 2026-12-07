@@ -164,6 +164,12 @@
     gap: 0.25rem 0.75rem;
   }
 
+  /* It stays in place under the top: focused there, it needs no room above it. */
+  .header,
+  .header :global(*) {
+    scroll-margin-top: 0;
+  }
+
   .toggle {
     display: flex;
     align-items: center;

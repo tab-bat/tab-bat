@@ -23,6 +23,33 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.2': news(
+        {
+          title: 'Coming from OneTab or Session Buddy',
+          text: 'Paste OneTab’s list into the tree, or import it as a text file or OneTab’s HTML export: each group becomes a saved window with its name. The import reads Session Buddy’s JSON export too.',
+          help: 'safety',
+        },
+        {
+          title: 'Windows that open at start',
+          text: 'Mark a window or section with “Open at start” (right-click): it opens when the browser starts, never twice. The browser’s empty start window can close by itself, too (settings, The Tab-Bat window).',
+          help: 'controls',
+        },
+        {
+          title: 'A quick look into the archive',
+          text: 'A window you open from the archive shows “From archive” and goes back there with all its tabs when you close it. A name, a note, another tab or “Keep in the list” keeps it in the list.',
+          help: 'states',
+        },
+        {
+          title: 'Unload tabs',
+          text: 'A moon marks an unloaded tab. “Unload tab”, “Unload tabs” and “Unload the other tabs” in the context menu free memory; the tabs load again when you go to them.',
+          help: 'controls',
+        },
+        {
+          title: 'Open without loading',
+          text: 'A saved window can open with only its active tab loaded, the others with their titles but unloaded: from the context menu, or always with a setting.',
+          help: 'controls',
+        },
+      ),
       '1.1': news(
         {
           title: 'Add a link to a window or tab group',
@@ -118,6 +145,33 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.2': news(
+        {
+          title: 'Umzug von OneTab oder Session Buddy',
+          text: 'Füge die Liste aus OneTab in den Baum ein oder importiere sie als Textdatei oder als HTML-Export von OneTab: Jede Gruppe wird ein gespeichertes Fenster mit ihrem Namen. Der Import liest auch den JSON-Export von Session Buddy.',
+          help: 'safety',
+        },
+        {
+          title: 'Fenster, die beim Start aufgehen',
+          text: 'Markiere ein Fenster oder einen Abschnitt mit „Beim Start öffnen“ (Rechtsklick): Es öffnet sich beim Start des Browsers, nie doppelt. Auch das leere Startfenster des Browsers kann sich von selbst schließen (Einstellungen, Das Tab-Bat-Fenster).',
+          help: 'controls',
+        },
+        {
+          title: 'Kurz ins Archiv schauen',
+          text: 'Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und geht beim Schließen mit allen Tabs dorthin zurück. Ein Name, eine Notiz, ein weiterer Tab oder „In der Liste behalten“ behält es in der Liste.',
+          help: 'states',
+        },
+        {
+          title: 'Tabs entladen',
+          text: 'Ein Mond zeigt einen entladenen Tab. „Tab entladen“, „Tabs entladen“ und „Andere Tabs entladen“ im Kontextmenü geben Arbeitsspeicher frei; die Tabs laden wieder, wenn du zu ihnen gehst.',
+          help: 'controls',
+        },
+        {
+          title: 'Öffnen ohne zu laden',
+          text: 'Ein gespeichertes Fenster kann sich öffnen, ohne mehr als den aktiven Tab zu laden; die anderen zeigen ihren Titel, laden aber erst später: über das Kontextmenü oder immer, per Einstellung.',
+          help: 'controls',
+        },
+      ),
       '1.1': news(
         {
           title: 'Link zu einem Fenster oder einer Tabgruppe hinzufügen',

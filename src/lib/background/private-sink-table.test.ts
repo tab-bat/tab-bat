@@ -169,6 +169,10 @@ function fakeChrome(t: TestBackground): void {
         .filter((tab) => query.active === undefined || tab.active === query.active),
     ),
   );
+  stub(browser.tabs, 'discard', (id: number) => {
+    const tab = model.tab(id);
+    return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
+  });
   stub(browser.tabs, 'move', () => Promise.resolve([]));
   stub(browser.tabs, 'group', () => Promise.resolve(7));
   stub(browser.tabs, 'ungroup', () => Promise.resolve());
@@ -408,12 +412,19 @@ const messages: Record<FromViewMessage['type'], Row> = {
     noNode: 'opens from another device or a read-only list: in the list kinds table',
   },
   'set-locked': (w) => send(w, { type: 'set-locked', nodeIds: [w.window], locked: true }),
+  'keep-from-archive': (w) => send(w, { type: 'keep-from-archive', nodeIds: [w.window] }),
   'set-next-on-close': (w) =>
     send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' }),
+  // The private windows cannot carry the mark: nothing changes.
+  'set-open-at-start': (w) => send(w, { type: 'set-open-at-start', nodeIds: [w.window], on: true }),
   'open-random-tab': (w) => send(w, { type: 'open-random-tab', nodeId: w.window }),
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),
   'set-muted': (w) => send(w, { type: 'set-muted', nodeId: w.one, muted: true }),
+  unload: async (w) => {
+    await send(w, { type: 'unload', nodeIds: [w.one] });
+    await send(w, { type: 'unload', nodeIds: [w.one], others: true });
+  },
   'set-pinned': async (w) => {
     await send(w, { type: 'set-pinned', nodeId: w.saved, pinned: true });
     await send(w, { type: 'set-pinned', nodeId: w.one, pinned: true });

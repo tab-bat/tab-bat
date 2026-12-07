@@ -121,3 +121,57 @@ describe('importing the daily backup of a storage location', () => {
     expect(client.notice).toBe('Tab-Bat did not answer. Try again.');
   });
 });
+
+describe('importing from OneTab and Session Buddy', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    asking.current = undefined;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("OneTab's list as a file: its groups show as windows, skipped lines counted", async () => {
+    const { client, sent, open } = shown();
+    const text = [
+      'https://a.example/ | First page',
+      'javascript:alert(1) | Run',
+      '',
+      'https://b.example/ | Second page',
+    ].join('\r\n');
+    await open(new File([text], 'onetab.txt'));
+    expect(client.notice).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Import from OneTab' })).toBeTruthy();
+    expect(screen.getByText('First page')).toBeTruthy();
+    expect(screen.getByText('Second page')).toBeTruthy();
+    expect(document.body.textContent).toContain(
+      '1 line without an address or with a special address is skipped.',
+    );
+    expect(imports(sent)).toEqual([]);
+  });
+
+  it("Session Buddy's JSON export: its windows by name, private ones left out", async () => {
+    const { client, open } = shown();
+    const data = {
+      collections: [
+        {
+          title: 'Pets',
+          folders: [
+            { title: 'Dogs', links: [{ title: 'Dog', url: 'https://dog.example/' }] },
+            {
+              title: 'Hidden',
+              incognito: true,
+              links: [{ title: 'Secret', url: 'https://secret.example/' }],
+            },
+          ],
+        },
+      ],
+    };
+    await open(new File([JSON.stringify(data)], 'session-buddy.json'));
+    expect(client.notice).toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'Import from Session Buddy' })).toBeTruthy();
+    expect(screen.getByText('Dogs')).toBeTruthy();
+    expect(screen.queryByText('Hidden')).toBeNull();
+    expect(document.body.textContent).toContain(
+      '1 tab from a private window or with a special address is skipped.',
+    );
+  });
+});

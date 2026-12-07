@@ -156,6 +156,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
   "Add link to (the browser's right-click menu)": { part: 'controls', mentioned: /Add link to/ },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
+  'Unloaded tabs': { part: 'controls', mentioned: /Unloaded tabs/ },
   'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },
   'Containers (Firefox only)': {
     part: 'controls',
@@ -170,6 +171,10 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Opening the tabs open last': { part: 'controls', mentioned: /Open the tabs open last/ },
   'Tab by tab': { part: 'tab-by-tab', mentioned: /Tab by tab ›/ },
   'Many tabs at once': { part: 'controls', mentioned: /more tabs than set in the settings/ },
+  'At browser start': {
+    part: 'controls',
+    mentioned: /marked “Open at start”[\s\S]*empty start window/,
+  },
   'Closing everything': { part: 'controls', mentioned: /Close all windows and keep them/ },
   'Placeholder page': { part: 'controls', mentioned: /a placeholder page says why/ },
   // 5. Finding things

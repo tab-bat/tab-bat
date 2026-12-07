@@ -1,3 +1,4 @@
+import { noteStartEvent } from '@/lib/background/browser-start';
 import { startAttach } from '@/lib/background/attach';
 import { startSettingsSync } from '@/lib/background/settings-sync';
 import { startTracker } from '@/lib/background/tracker';
@@ -18,6 +19,9 @@ const browserStartHandled = storage.defineItem<boolean>('session:browserStartHan
 });
 
 export default defineBackground(() => {
+  // How this run began, for the start's windows (browser-start.ts): first, before anything
+  // that waits, so that the events are heard.
+  browser.runtime.onStartup.addListener(() => noteStartEvent('startup'));
   // Notices and labels read the language when they are made, so applying it is enough.
   void loadLanguageSetting();
   followLanguageSetting({ reload: false });
@@ -29,7 +33,10 @@ export default defineBackground(() => {
   // the update reaches a new milestone (decision 0020); the browser names the version
   // updated from only in this event, so it is registered at once, also in a woken worker.
   browser.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
-    if (reason === 'install') void setupPendingSetting.setValue(true);
+    if (reason === 'install') {
+      noteStartEvent('install');
+      void setupPendingSetting.setValue(true);
+    }
     if (reason === 'update') {
       const current = browser.runtime.getManifest().version;
       // ignore: not stored: this update shows no news; nothing else depends on it.
@@ -44,8 +51,9 @@ export default defineBackground(() => {
   // Opens the tree window when the browser starts, and after installing or updating (an
   // update closes the extension's pages). Without autostart, a tree window the browser
   // brought back with the last session is closed again. Session storage is empty in all
-  // these cases. runtime.onStartup is not used: Chrome does not send it to extensions
-  // loaded with --load-extension, like the test browser's.
+  // these cases. This autostart does not wait for runtime.onStartup: Chrome does not send it
+  // to extensions loaded with --load-extension, like the test browser's. Opening and closing
+  // windows at a browser start (above) does need it, or an install.
   void (async () => {
     if (await browserStartHandled.getValue()) return;
     await browserStartHandled.setValue(true);

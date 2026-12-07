@@ -1,6 +1,7 @@
 /* global chrome -- code run in the extension pages */
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
-// firefox.mjs). A window and tab appear in the tree and in "Add link to" on links, the tree
+// firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
+// there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a private window leaves no trace, and after a restart the
 // tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
@@ -87,6 +88,98 @@ test(
       assert.ok(await viewSaw(plain), 'shown in the tree view');
     });
 
+    await t.test('a window opened from the archive goes back there when closed', async () => {
+      const url = pages.url(`archive${plain}`);
+      const first = await s.run((u) => chrome.windows.create({ url: u }).then((w) => w.id), url);
+      const nodeId = await waitFor(async () => {
+        const nodes = await s.nodes();
+        const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === first);
+        return window && nodes.some((n) => n.parentId === window.id) ? window.id : undefined;
+      });
+      const archived = async () => {
+        const node = (await s.nodes()).find((n) => n.id === nodeId);
+        return node?.archivedAt && node.chromeWindowId === null ? node : undefined;
+      };
+      await s.run((id) => chrome.windows.remove(id), first);
+      const before = await waitFor(archived, { timeout: 10000 });
+      const tab = (await s.nodes()).find((n) => n.parentId === nodeId);
+      await s.send({ type: 'restore', nodeId: tab.id });
+      const opened = await waitFor(async () => {
+        const node = (await s.nodes()).find((n) => n.id === nodeId);
+        return node?.chromeWindowId && node.fromArchive ? node : undefined;
+      });
+      await waitFor(async () => (await s.nodes()).find((n) => n.id === tab.id).chromeTabId);
+      await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
+      const back = await waitFor(
+        async () => {
+          const node = await archived();
+          return node && node.archivedAt > before.archivedAt ? node : undefined;
+        },
+        { timeout: 10000 },
+      );
+      assert.equal(back.fromArchive, undefined);
+      assert.ok(
+        (await s.nodes()).some((n) => n.id === tab.id && n.chromeTabId === null),
+        'its tab is back as a saved entry',
+      );
+    });
+
+    await t.test(
+      'tab by tab: the last tab closed, the window opens again with the next',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'next',
+              name: `Next ${plain}`,
+              tabs: [
+                { id: 'n1', url: pages.url(`next1${plain}`) },
+                { id: 'n2', url: pages.url(`next2${plain}`) },
+              ],
+            },
+          ]),
+        });
+        const byUrl = async (name) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(name));
+        const first = await waitFor(() => byUrl(`next1${plain}`));
+        const windowId = first.parentId;
+        const windowNode = async () => (await s.nodes()).find((n) => n.id === windowId);
+        await s.send({ type: 'restore', nodeId: first.id });
+        const tabId = await waitFor(async () => (await byUrl(`next1${plain}`))?.chromeTabId);
+        const browserWindow = (await windowNode()).chromeWindowId;
+        await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+        await waitFor(async () => (await windowNode())?.nextOnClose === 'order');
+        await s.messages();
+        await s.run((id) => chrome.tabs.remove(id), tabId);
+        const told = [];
+        const reopened = await waitFor(
+          async () => {
+            told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
+            const node = await windowNode();
+            const next = await byUrl(`next2${plain}`);
+            return node?.chromeWindowId &&
+              node.chromeWindowId !== browserWindow &&
+              next?.chromeTabId
+              ? node
+              : undefined;
+          },
+          { timeout: 15000 },
+        );
+        assert.ok(reopened, 'open again with the next tab');
+        // The view is told that it opens again with its next tab, and then that it no longer does.
+        await waitFor(async () => {
+          told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
+          return told.at(-1)?.windows.length === 0;
+        });
+        assert.deepEqual(
+          told.map((m) => m.windows),
+          [[{ windowId, tabId: (await byUrl(`next2${plain}`)).id }], []],
+        );
+      },
+    );
+
     await t.test('"Add link to" in the menu on links offers the open window', async () => {
       const window = (await s.nodes()).find(
         (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',
@@ -132,6 +225,29 @@ test(
         ),
         'the last row is drawn at the end',
       );
+      // Opening and closing the ⋯ menu, whose focus is in the top that stays in place,
+      // leaves the list where it is.
+      const at = await tree.evaluate(async () => {
+        window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        return window.scrollY;
+      });
+      assert.ok(at > 1000, `scrolled into the middle (${at} px)`);
+      const settled = () =>
+        tree.evaluate(async () => {
+          for (let i = 0; i < 3; i++) {
+            await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+          }
+          return { y: window.scrollY, focus: document.activeElement?.className ?? '' };
+        });
+      await tree.click('.menu-button');
+      const opened = await settled();
+      assert.ok(!opened.focus.includes('menu-button'), 'the focus went into the menu');
+      assert.equal(opened.y, at, 'the list stays while the menu opens');
+      await tree.keyboard.press('Escape');
+      const closed = await settled();
+      assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
+      assert.equal(closed.y, at, 'the list stays while the menu closes');
       await tree.close();
     });
 

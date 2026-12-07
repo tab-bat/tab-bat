@@ -101,6 +101,15 @@ export interface WindowNode extends BaseNode {
    * opens, in the order of the list or at random. Travels with the window.
    */
   nextOnClose?: 'order' | 'random';
+  /**
+   * "Open at start": Tab-Bat opens the window when the browser starts, unless the browser
+   * brought it back itself. Of this device only (`DEVICE_FIELDS`): not sent to other
+   * devices, which start with windows of their own, and not taken over by an import or a
+   * restore, which would open the windows of another device or of an older day at every
+   * start; a copy leaves it out too. Such a window is kept when it is closed, like a named
+   * one, so that it is still there to open.
+   */
+  openAtStart?: boolean;
   createdAt: number;
   /** Last known position and size in normal state, used when the window is opened again. */
   bounds?: WindowBounds;
@@ -121,6 +130,13 @@ export interface WindowNode extends BaseNode {
    * browser shutting down is only clear a moment later, see `TreeSync.windowRemoved`.
    */
   closingSince?: number;
+  /**
+   * Set when the window was opened from the archive: a print of what it held then (its list
+   * and entries, see `ghost.ts`). While it still holds just that and nothing the user chose
+   * to keep, it is a "ghost": closing it sends it back to the archive whole. Of this device
+   * only, like being open.
+   */
+  fromArchive?: string;
 }
 
 /**
@@ -176,6 +192,11 @@ export interface TabNode extends BaseNode {
    */
   audible?: boolean;
   muted?: boolean;
+  /**
+   * Whether the open tab is unloaded (discarded): it stays in the tab strip and loads again
+   * when it comes to the front. Of this device only, like sound.
+   */
+  discarded?: boolean;
 }
 
 /**
@@ -213,6 +234,11 @@ export interface SeparatorNode extends BaseNode {
   color?: SectionColor;
   /** When the section (a separator on the top level) became a favourite. */
   favoriteAt?: number;
+  /**
+   * "Open at start" on a section: Tab-Bat opens its saved windows when the browser starts.
+   * Of this device only, like the mark on a window (`DEVICE_FIELDS`).
+   */
+  openAtStart?: boolean;
 }
 
 /**
@@ -245,19 +271,39 @@ export const DEVICE_FIELDS = [
   'chromeTabId',
   'chromeGroupId',
   'closingSince',
+  'fromArchive',
   'splitViewId',
   'audible',
   'muted',
+  'openAtStart',
+  'discarded',
 ] as const;
 
 export type DeviceField = (typeof DEVICE_FIELDS)[number];
 
 /**
- * Whether a window stays in the tree with all its tabs when it is closed: named, a
- * favourite, or set to open tabs one by one only. The archive never deletes such a window.
+ * What a tab has only while it is open, cleared when it becomes saved (closed, or a copy).
+ * The active mark is not among them: a saved window remembers its front tab.
+ */
+export const OPEN_TAB_STATES = {
+  audible: undefined,
+  muted: undefined,
+  discarded: undefined,
+} as const satisfies Partial<TabNode>;
+
+/**
+ * Whether a window stays in the tree with all its tabs when it is closed, by itself: named, a
+ * favourite, set to open tabs one by one only, or marked to open at start. The archive
+ * never deletes such a window. A window in a section marked to open at start stays too; ask
+ * `staysWhenClosed` (`start-windows.ts`), which knows the tree, where that counts.
  */
 export function isKeptWindow(node: WindowNode): boolean {
-  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
+  return (
+    Boolean(node.name) ||
+    node.favoriteAt !== undefined ||
+    Boolean(node.locked) ||
+    Boolean(node.openAtStart)
+  );
 }
 
 /** Whether an entry is a window in the archive. */

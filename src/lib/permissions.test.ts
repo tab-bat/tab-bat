@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  accessFormsOf,
   accessKeeper,
+  accessOriginOf,
   accessToGiveBack,
+  addressAccess,
   consentAccess,
   grantedAccess,
   holdsQuietly,
@@ -22,7 +25,9 @@ describe('access that nothing needs any more is given back', () => {
     expect(neededOrigins('https://dav.example.com/remote.php/x', undefined, false)).toEqual([
       'https://dav.example.com/*',
     ]);
+    // With a port: as asked for now, and as earlier versions asked for it (still held there).
     expect(neededOrigins(undefined, 'http://nas:8787', true)).toEqual([
+      'http://nas/*',
       'http://nas:8787/*',
       '<all_urls>',
     ]);
@@ -45,6 +50,98 @@ describe('access that nothing needs any more is given back', () => {
       'http://localhost/*',
     ]);
     expect(originsToDrop(['*://dav.example.com/*'], ['https://dav.example.com/*'])).toEqual([]);
+  });
+});
+
+describe('the access asked for an address', () => {
+  it('its scheme and host, without the port: Firefox lets no request through with one', () => {
+    expect(accessOriginOf('http://127.0.0.1:20915/dav/x')).toBe('http://127.0.0.1/*');
+    expect(accessOriginOf('https://cloud.example:8443/dav/x')).toBe('https://cloud.example/*');
+    expect(accessOriginOf('https://user:pw@dav.example.com/remote.php/x')).toBe(
+      'https://dav.example.com/*',
+    );
+    expect(accessOriginOf('http://[::1]:8787/')).toBe('http://[::1]/*');
+    // Never wider than the scheme the user set up.
+    expect(accessOriginOf('http://nas:8787')).not.toContain('*://');
+    expect(() => accessOriginOf('not an address')).toThrow();
+  });
+
+  it('the forms it may be held in: with the port too, once without one of its own', () => {
+    expect(accessFormsOf('http://127.0.0.1:20915/dav')).toEqual([
+      'http://127.0.0.1/*',
+      'http://127.0.0.1:20915/*',
+    ]);
+    expect(accessFormsOf('https://dav.example.com/x')).toEqual(['https://dav.example.com/*']);
+    // The scheme's own port is no port of its own.
+    expect(accessFormsOf('https://dav.example.com:443/x')).toEqual(['https://dav.example.com/*']);
+  });
+
+  /**
+   * `permissions.contains` of a browser holding these patterns, as each answered in the test
+   * browsers: Chrome also says yes for an address with a port that the pattern without one
+   * covers, Firefox does not.
+   */
+  const holding = (granted: string[], firefox: boolean) => (access: AccessRequest) => {
+    const asked = access.origins?.[0] ?? '';
+    const host = asked.replace(/:\d+\/\*$/, '/*');
+    return Promise.resolve(granted.includes(asked) || (!firefox && granted.includes(host)));
+  };
+  const DAV = 'http://127.0.0.1:20915/dav';
+
+  it('Chrome: either form lets requests through, so neither is asked for again', async () => {
+    expect(await addressAccess(DAV, false, holding(['http://127.0.0.1:20915/*'], false))).toBe(
+      undefined,
+    );
+    expect(await addressAccess(DAV, false, holding(['http://127.0.0.1/*'], false))).toBe(undefined);
+    expect(await addressAccess(DAV, false, holding([], false))).toBe('no-access');
+  });
+
+  it('Firefox: only the form without the port; the one with it alone is named', async () => {
+    expect(await addressAccess(DAV, true, holding(['http://127.0.0.1/*'], true))).toBe(undefined);
+    expect(
+      await addressAccess(
+        DAV,
+        true,
+        holding(['http://127.0.0.1/*', 'http://127.0.0.1:20915/*'], true),
+      ),
+    ).toBe(undefined);
+    expect(await addressAccess(DAV, true, holding(['http://127.0.0.1:20915/*'], true))).toBe(
+      'no-access-port',
+    );
+    expect(await addressAccess(DAV, true, holding([], true))).toBe('no-access');
+    // Without a port of its own there is no older form to name.
+    expect(await addressAccess('https://dav.example.com/x', true, holding([], true))).toBe(
+      'no-access',
+    );
+  });
+
+  it('an error of the browser counts as not held', async () => {
+    const failing = () => Promise.reject(new Error('gone'));
+    expect(await addressAccess(DAV, false, failing)).toBe('no-access');
+    expect(await addressAccess(DAV, true, failing)).toBe('no-access');
+  });
+
+  it('access held with the port by an earlier version is kept, and given back when forgotten', () => {
+    const needed = neededOrigins(DAV, undefined, false);
+    expect(originsToDrop(['http://127.0.0.1:20915/*'], needed)).toEqual([]);
+    expect(originsToDrop(['http://127.0.0.1/*', 'http://127.0.0.1:20915/*'], needed)).toEqual([]);
+    expect(
+      accessToGiveBack(
+        needed,
+        ['http://127.0.0.1/*', 'http://127.0.0.1:20915/*'],
+        neededAccess(undefined, undefined, false, false),
+        false,
+      ),
+    ).toEqual(['http://127.0.0.1/*', 'http://127.0.0.1:20915/*']);
+    // Another storage location on the same host, at another port: the host stays.
+    expect(
+      accessToGiveBack(
+        needed,
+        ['http://127.0.0.1/*', 'http://127.0.0.1:20915/*'],
+        neededAccess(undefined, 'http://127.0.0.1:8787', false, false),
+        false,
+      ),
+    ).toEqual(['http://127.0.0.1:20915/*']);
   });
 });
 
@@ -135,6 +232,7 @@ describe('Firefox: the consent to send browsing activity', () => {
       CONSENT,
     ]);
     expect(neededAccess(undefined, 'http://nas:8787', true, true)).toEqual([
+      'http://nas/*',
       'http://nas:8787/*',
       '<all_urls>',
       'permission:scripting',
@@ -160,7 +258,7 @@ describe('Firefox: the consent to send browsing activity', () => {
   it('goes when the last location that sends goes, stays while one is left', async () => {
     let needed = neededAccess(DAV, 'http://nas:8787', false, true);
     let granted = grantedAccess({
-      origins: ['https://dav.example.com/*', 'http://nas:8787/*'],
+      origins: ['https://dav.example.com/*', 'http://nas/*'],
       data_collection: ['browsingActivity'],
     });
     const removed: unknown[] = [];
@@ -183,7 +281,9 @@ describe('Firefox: the consent to send browsing activity', () => {
     // The server goes too: its address and the consent.
     needed = neededAccess(undefined, undefined, false, true);
     await keeper.changed();
+    // Both forms of its address (the one with the port held by an earlier version, if at all).
     expect(removed.slice(1)).toEqual([
+      { origins: ['http://nas/*'] },
       { origins: ['http://nas:8787/*'] },
       { data_collection: ['browsingActivity'] },
     ]);

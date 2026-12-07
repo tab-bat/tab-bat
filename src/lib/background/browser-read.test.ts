@@ -42,10 +42,13 @@ describe('the browser as the tree sees it', () => {
     expect(toBrowserTab(tab({}))?.container).toBeUndefined();
   });
 
-  it('sound and muting', () => {
-    expect(toBrowserTab(tab({ audible: true, mutedInfo: { muted: true } }))).toMatchObject({
+  it('sound, muting and being unloaded', () => {
+    expect(
+      toBrowserTab(tab({ audible: true, mutedInfo: { muted: true }, discarded: true })),
+    ).toMatchObject({
       audible: true,
       muted: true,
+      discarded: true,
     });
   });
 

@@ -144,6 +144,51 @@ describe('a window that works through its tabs', () => {
     expect(t.state.sync.tree.get(w)).toMatchObject({ type: 'window' });
     expect((t.state.sync.tree.get(w) as WindowNode).chromeWindowId).not.toBeNull();
     expect(t.state.sync.tree.get(closed)).toBeUndefined();
+    // The views showed that it opens again with its next tab, from the closing on, and no
+    // longer once it did.
+    const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windows] : []));
+    expect(opening).toEqual([[{ windowId: w, tabId: 'next' }], []]);
+    expect(t.state.nextOpening.size).toBe(0);
+  });
+
+  it('its last open tab closed with no saved tab left: the views are told of nothing opening', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<WindowNode>(w, { nextOnClose: 'order' });
+    });
+    await t.settle();
+    closeTab(t, 1, 10, false);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(t.views.some((m) => m.type === 'notice')).toBe(true);
+    });
+    expect(t.views.filter((m) => m.type === 'next-opening')).toEqual([]);
+  });
+
+  it('the browser ending as the last tab closes: the views stop showing that it opens again', async () => {
+    const t = await testBackground();
+    const { createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    await nextOnClose(t, w, 'next');
+    closeTab(t, 1, 10, false);
+    t.browserModel.windows.delete(1);
+    t.browserModel.windows.delete(2);
+    t.events.windowRemoved(1);
+    t.events.windowRemoved(2);
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(t.logged.some((entry) => entry.kind === 'next-tab-skip')).toBe(true);
+    });
+    await t.settle();
+    expect(createdWindows).toEqual([]);
+    const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windows] : []));
+    expect(opening).toEqual([[{ windowId: w, tabId: 'next' }], []]);
   });
 
   it('the browser closing the window with its tabs opens nothing in it', async () => {
@@ -183,6 +228,25 @@ describe('browser events', () => {
     expect(t.logged.filter((entry) => entry.kind === 'tab-replaced')).toEqual([
       { kind: 'tab-replaced', data: { added: 30, removed: 10 } },
     ]);
+  });
+
+  it('a tab replaced, its update first: one entry, the one it had', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const windowId = await openWindow(t, 1, {
+      10: 'https://example.com/a',
+      11: 'https://example.com/b',
+    });
+    const node = t.state.sync.nodeOfTab(10)!;
+    t.browserModel.removeTab(10);
+    const added = t.browserModel.addTab(1, 30, 'https://example.com/a');
+    // Chrome may tell of the new tab before it says that it replaced one.
+    t.events.tabUpdated(30, { discarded: true }, added);
+    t.events.tabReplaced(30, 10);
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(30)?.id).toBe(node.id);
+    const tabs = t.state.sync.tree.descendantsOf(windowId).filter((n) => n.type === 'tab');
+    expect(tabs.map((n) => (n as TabNode).chromeTabId).sort()).toEqual([11, 30]);
   });
 
   it('a private tab replaced is not in the log, not even by its ids', async () => {

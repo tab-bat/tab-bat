@@ -12,6 +12,7 @@ import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../mess
 import { t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { holdsJust } from '../tree/cleanup';
+import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
 import { listAt, listOf } from '../tree/lists';
 import { movesIntoList, neverStored } from '../tree/private-list';
@@ -20,9 +21,11 @@ import {
   type ListId,
   type NodeId,
   ROOT_ID,
+  type SeparatorNode,
   type TabNode,
   type WindowNode,
 } from '../tree/types';
+import { canOpenAtStart } from '../tree/start-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
@@ -158,8 +161,8 @@ export function createViewMessages(
       reopen: await saveAndCloseAll(),
     }),
     'save-close-quit': async () => saveCloseQuit(),
-    restore: async (message) => restore(message.nodeId),
-    'open-all-tabs': async (message) => openAllTabs(message.nodeId),
+    restore: async (message) => restore(message.nodeId, { unloaded: message.unloaded }),
+    'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
@@ -290,7 +293,14 @@ export function createViewMessages(
             ),
           )
         : [];
-      notify(t.background.itemsPasted(added), { transient: true });
+      // Lines left out of OneTab's list are said with it, and the notice stays until closed.
+      const skipped =
+        typeof message.skipped === 'number' && message.skipped > 0
+          ? Math.floor(message.skipped)
+          : 0;
+      if (skipped > 0) {
+        notify(`${t.background.itemsPasted(added)} ${t.dialogs.importSkippedLines(skipped)}`);
+      } else notify(t.background.itemsPasted(added), { transient: true });
       return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
     },
     'link-ask': (message, port) => {
@@ -344,6 +354,17 @@ export function createViewMessages(
       if (message.mode) void nextOnCloseKnownSetting.setValue(true);
       return { label: t.background.nextOnCloseStep };
     },
+    'set-open-at-start': async (message) => {
+      // What may carry the mark is decided on the tree as it is now.
+      const ids = message.nodeIds.filter((id) => canOpenAtStart(state.sync.tree.map, id));
+      for (const id of ids) {
+        state.sync.tree.update<WindowNode | SeparatorNode>(id, {
+          openAtStart: message.on || undefined,
+        });
+      }
+      if (ids.length === 0) return;
+      return { label: message.on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart };
+    },
     split: async (message) => splitTabs(message.nodeIds),
     unsplit: async (message) => {
       const node = state.sync.tree.get(message.nodeId);
@@ -352,6 +373,31 @@ export function createViewMessages(
       }
       // ignore: the split view is gone already.
       await browser.tabs.unsplit(node.splitViewId).catch(() => undefined);
+      return;
+    },
+    unload: async (message) => {
+      // Decided on the tree as it is now; the tree follows the browser's events.
+      const choice = tabsToUnload(state.sync.tree.map, message.nodeIds, {
+        others: message.others,
+      });
+      let unloaded = 0;
+      for (const tab of choice.tabs) {
+        if (tab.chromeTabId === null) continue;
+        try {
+          await browser.tabs.discard(tab.chromeTabId);
+          unloaded++;
+        } catch {
+          // ignore: closed meanwhile, or refused by the browser: the tab stays as it is, and
+          // the notice below counts it.
+        }
+      }
+      // Counts only: nothing of the tabs.
+      log('unload', { unloaded, of: choice.tabs.length, active: choice.active });
+      if (choice.tabs.length > 0 || choice.audible > 0) {
+        notify(t.background.tabsUnloaded(unloaded, choice.tabs.length - unloaded, choice.audible), {
+          transient: true,
+        });
+      }
       return;
     },
     'set-muted': async (message) => {
@@ -384,6 +430,10 @@ export function createViewMessages(
     'set-locked': async (message) => {
       if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;
       return { label: message.locked ? t.background.lock : t.background.unlock };
+    },
+    'keep-from-archive': async (message) => {
+      if (state.sync.keepFromArchive(message.nodeIds) === 0) return;
+      return { label: t.background.keepFromArchive };
     },
     'set-favorite': async (message) => {
       if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;

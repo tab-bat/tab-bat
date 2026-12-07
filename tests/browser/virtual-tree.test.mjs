@@ -403,6 +403,75 @@ test(
   },
 );
 
+// The page's scroll padding (rows reached by keys stop below the top) applied also to the
+// toolbar, which stays in place within it: each focus there (the ⋯ menu opening or closing,
+// the search) scrolled the list up by half its height.
+test(
+  'the list stays where it is while the ⋯ menu opens and closes, and for the search',
+  { timeout: 60000 },
+  async () => {
+    const tree = await openTree();
+    try {
+      await tree.bringToFront();
+      const middle = async () => {
+        await tree.evaluate(() =>
+          window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2)),
+        );
+        await frame(tree);
+        await frame(tree);
+        return tree.evaluate(() => window.scrollY);
+      };
+      const stays = async (what, at) => {
+        await frame(tree);
+        await frame(tree);
+        const now = await tree.evaluate(() => window.scrollY);
+        assert.equal(now, at, `${what}: the list moved from ${at} to ${now} px`);
+      };
+      const menuOpen = () => tree.$('.menu-items[role="menu"]');
+
+      let at = await middle();
+      assert.ok(at > 2000, `scrolled into the middle (${at} px)`);
+      // With the mouse: the first entry gets the focus.
+      await tree.click('.menu-button');
+      await tree.waitForSelector('.menu-items [role="menuitemcheckbox"]:focus');
+      await stays('opened with the mouse', at);
+      // Esc: the focus goes back to the button.
+      await tree.keyboard.press('Escape');
+      await tree.waitForSelector('.menu-button:focus');
+      assert.equal(await menuOpen(), null, 'closed');
+      await stays('closed with Esc', at);
+
+      // With the keyboard, on the button.
+      at = await middle();
+      await tree.focus('.menu-button');
+      await stays('the button focused', at);
+      await tree.keyboard.press('Enter');
+      await tree.waitForSelector('.menu-items [role="menuitemcheckbox"]:focus');
+      await stays('opened with Enter', at);
+      await tree.keyboard.press('Escape');
+      await tree.waitForSelector('.menu-button:focus');
+      await stays('closed with Esc after Enter', at);
+
+      // An entry that does nothing to the tree: the menu closes, the focus goes back.
+      at = await middle();
+      await tree.click('.menu-button');
+      await tree.waitForSelector('.menu-items [role="menuitemcheckbox"]:focus');
+      const backupNow = await tree.waitForSelector('.menu-items ::-p-text(Back up now)');
+      await backupNow.click();
+      await until(async () => (await menuOpen()) === null);
+      await stays('an entry chosen', at);
+
+      // The search field in the same top.
+      at = await middle();
+      await tree.focus('.search input');
+      await stays('the search focused', at);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await tree.close();
+    }
+  },
+);
+
 // The side panel showed only the window it was in, since the nested tree took seconds to
 // draw there; with the virtual list it shows the whole tree, and starts at its own window.
 test(

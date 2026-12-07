@@ -135,8 +135,15 @@ describe('the settings page', () => {
     const news = section('dev-news');
     expect(news.textContent).toContain(t.devMenu.newsNothingWaiting);
     await fireEvent.click(within(news).getByRole('button', { name: t.devMenu.newsShow }));
-    await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBe('1.0>1.1'));
-    await vi.waitFor(() => expect(news.textContent).toContain(t.devMenu.newsWaiting('1.0', '1.1')));
+    // Up to the newest milestone with news, whichever that is by now.
+    const newest = Object.keys(t.news.milestones)
+      .map((m) => m.split('.').map(Number))
+      .sort((a, b) => b[0]! - a[0]! || b[1]! - a[1]!)[0]!
+      .join('.');
+    await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBe(`1.0>${newest}`));
+    await vi.waitFor(() =>
+      expect(news.textContent).toContain(t.devMenu.newsWaiting('1.0', newest)),
+    );
     await fireEvent.click(within(news).getByRole('button', { name: t.devMenu.newsClear }));
     await vi.waitFor(async () => expect(await newsPendingSetting.getValue()).toBeNull());
 

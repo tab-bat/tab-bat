@@ -1,3 +1,4 @@
+/* global chrome, gBrowser, PrivateBrowsingUtils, SidebarController -- code run in the extension pages and in Firefox's own windows */
 // The test Firefox from `.browsers/firefox`, headless, driven by puppeteer over WebDriver
 // BiDi, with the Firefox build of the extension loaded as a temporary add-on. Everything a
 // test reads goes through an extension page, as in Chrome (`Session` in lib.mjs).
@@ -12,6 +13,14 @@
 //   `web-ext run` does when it reloads an add-on.
 // - Access to private windows, which Firefox gives an add-on only when the user allows it:
 //   written into the profile's `extension-preferences.json` before the first start.
+//
+// What BiDi reaches beyond the pages, through the same switch (`FirefoxSession.inChrome`):
+// Firefox's own windows (`browser.xhtml`), where a script reads the menu on a page as it is
+// shown, opens the menu of the tab strip and clicks an entry there, and opens the sidebar.
+// A right-click on a page (`page.click(…, { button: 'right' })`) opens the real menu, headless
+// too, and Firefox fires `menus.onShown`. A permission prompt cannot be answered; with
+// `GRANT_WITHOUT_PROMPT` Firefox grants an optional permission asked for in a click without
+// one, so that a request in a click and its outcome are tested, not the prompt itself.
 import { Browser, computeExecutablePath } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
 import { cpSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
@@ -22,6 +31,14 @@ const GECKO_ID = 'tab-bat@tab-bat';
 /** The extension's internal id in the test profile: any fixed UUID. */
 const UUID = '6ab0b0e1-7e57-4b0b-8a7b-000000000001';
 export const FIREFOX_BUILD = join(ROOT, '.output', 'firefox-mv3');
+
+/**
+ * Prefs for `launchFirefox`: optional permissions asked for in a click are granted without
+ * the prompt, as if the user had allowed them (the request must still come in a click).
+ */
+export const GRANT_WITHOUT_PROMPT = { 'extensions.webextOptionalPermissionPrompts': false };
+/** Prefs for `launchFirefox`: containers on, with Firefox's default ones (Personal is 1). */
+export const WITH_CONTAINERS = { 'privacy.userContext.enabled': true };
 
 /** The newest test Firefox in `.browsers/firefox`, or undefined if there is none. */
 export function firefoxPath() {
@@ -67,24 +84,31 @@ export function firefoxExtensionCopy() {
   return dir;
 }
 
-/** A new profile for the test Firefox in which the extension may run in private windows. */
-export function firefoxProfile() {
+/**
+ * A new profile for the test Firefox in which the extension may run in private windows.
+ * `permissions` and `origins` are optional permissions given as if the user had allowed them.
+ */
+export function firefoxProfile({ permissions = [], origins = [] } = {}) {
   const profile = tempDir('firefox');
   writeFileSync(
     join(profile, 'extension-preferences.json'),
     JSON.stringify({
-      [GECKO_ID]: { permissions: ['internal:privateBrowsingAllowed'], origins: [] },
+      [GECKO_ID]: { permissions: ['internal:privateBrowsingAllowed', ...permissions], origins },
     }),
   );
   return profile;
 }
 
-/** Starts the test Firefox with a profile and installs the extension. */
-export async function launchFirefox({ profile, extension }) {
+/**
+ * Starts the test Firefox with a profile and installs the extension. `startPage` is the page
+ * of the window Firefox starts with (puppeteer's default: `about:blank`).
+ */
+export async function launchFirefox({ profile, extension, prefs = {}, startPage }) {
   const browser = await puppeteer.launch({
     browser: 'firefox',
     executablePath: firefoxPath(),
     headless: true,
+    args: startPage ? [startPage] : [],
     userDataDir: profile,
     protocolTimeout: 60000,
     env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
@@ -93,6 +117,7 @@ export async function launchFirefox({ profile, extension }) {
       'extensions.webextensions.keepStorageOnUninstall': true,
       'extensions.webextensions.keepUuidOnUninstall': true,
       'intl.locale.requested': 'de',
+      ...prefs,
     },
   });
   const session = new FirefoxSession(browser);
@@ -131,5 +156,179 @@ class FirefoxSession extends Session {
     );
     if (!loaded) throw new Error(`${url} did not load`);
     return page;
+  }
+
+  /**
+   * The settings page loads itself again when the language changes, and Firefox does not
+   * report that navigation either: the page is closed, the next `control()` opens it anew.
+   */
+  async setStorage(values) {
+    if (!('language' in values)) return super.setStorage(values);
+    const page = await this.control();
+    // ignore: the page may load again before it answers; the value is read back below.
+    await page.evaluate((v) => chrome.storage.local.set(v), values).catch(() => undefined);
+    await page.close();
+    this.page = undefined;
+    const stored = await this.storage('language');
+    if (stored.language !== values.language) throw new Error('the language was not stored');
+  }
+
+  /** Firefox's own windows (`browser.xhtml`), as BiDi browsing contexts. */
+  async chromeWindows() {
+    const { result } = await this.browser.connection.send('browsingContext.getTree', {
+      'moz:scope': 'chrome',
+    });
+    return result.contexts
+      .filter((c) => c.url === 'chrome://browser/content/browser.xhtml')
+      .map((c) => c.context);
+  }
+
+  /**
+   * Runs a function in one of Firefox's own windows (with its `gBrowser`, `document`, …) and
+   * returns its result through JSON. The arguments go in as JSON too.
+   */
+  async inChrome(context, fn, ...args) {
+    const expression = `(async () => JSON.stringify(await (${fn})(...${JSON.stringify(args)}) ?? null))()`;
+    const { result } = await this.browser.connection.send('script.evaluate', {
+      expression,
+      target: { context },
+      awaitPromise: true,
+      resultOwnership: 'none',
+    });
+    if (result.type === 'exception') throw new Error(`in Firefox: ${result.exceptionDetails.text}`);
+    return JSON.parse(result.result.value);
+  }
+
+  /** The window of Firefox one of whose tabs shows this address, waited for. */
+  async chromeWindowWith(url) {
+    const found = await waitFor(async () => {
+      for (const context of await this.chromeWindows()) {
+        const has = await this.inChrome(
+          context,
+          (u) => gBrowser.tabs.some((tab) => tab.linkedBrowser.currentURI.spec === u),
+          url,
+        );
+        if (has) return context;
+      }
+      return undefined;
+    });
+    if (!found) throw new Error(`no window of Firefox shows ${url}`);
+    return found;
+  }
+
+  /**
+   * Tab-Bat's entries in the menu on a page where one is open now: their labels in the order
+   * shown (a submenu's entries after it), and whether that window is private; undefined while
+   * no such menu is open.
+   */
+  async shownPageMenu() {
+    for (const context of await this.chromeWindows()) {
+      const shown = await this.inChrome(context, () => {
+        const menu = document.getElementById('contentAreaContextMenu');
+        if (menu.state !== 'open') return null;
+        const labels = [...menu.querySelectorAll('menu, menuitem')]
+          .filter((item) => item.id.startsWith('tab-bat'))
+          .map((item) => item.label);
+        return { labels, private: PrivateBrowsingUtils.isWindowPrivate(window) };
+      });
+      if (shown) return shown;
+    }
+    return undefined;
+  }
+
+  /** Closes the menus open in any window of Firefox (on a page and on the tab strip). */
+  async closeMenus() {
+    for (const context of await this.chromeWindows()) {
+      await this.inChrome(context, () => {
+        for (const id of ['contentAreaContextMenu', 'tabContextMenu']) {
+          const menu = document.getElementById(id);
+          if (menu.state === 'open' || menu.state === 'showing') menu.hidePopup();
+        }
+      });
+    }
+  }
+
+  /**
+   * Opens the menu of the tab strip on the tab at `index` of a window and returns the labels
+   * of Tab-Bat's entries in it. The tab is selected first: opened without the pointer, the
+   * menu is about the selected tab.
+   */
+  async openTabMenu(context, index) {
+    return this.inChrome(
+      context,
+      async (i) => {
+        gBrowser.selectedTab = gBrowser.tabs[i];
+        const menu = document.getElementById('tabContextMenu');
+        const shown = new Promise((r) => menu.addEventListener('popupshown', r, { once: true }));
+        menu.openPopup(gBrowser.tabs[i], { position: 'after_start', isContextMenu: true });
+        const opened = await Promise.race([
+          shown.then(() => true),
+          new Promise((r) => setTimeout(() => r(false), 5000)),
+        ]);
+        if (!opened) throw new Error(`the tab strip menu did not open (state: ${menu.state})`);
+        return [...menu.querySelectorAll('menuitem')]
+          .filter((item) => item.id.startsWith('tab-bat'))
+          .map((item) => item.label);
+      },
+      index,
+    );
+  }
+
+  /** Clicks the entry with this label in the open menu of the tab strip; false if not there. */
+  async clickTabMenu(context, label) {
+    return this.inChrome(
+      context,
+      (wanted) => {
+        const menu = document.getElementById('tabContextMenu');
+        const item = [...menu.querySelectorAll('menuitem')].find(
+          (entry) => entry.id.startsWith('tab-bat') && entry.label === wanted,
+        );
+        if (!item) return false;
+        menu.activateItem(item);
+        return true;
+      },
+      label,
+    );
+  }
+
+  /**
+   * Asks for optional permissions in a click on the settings page, as the settings do; granted
+   * without a prompt only with `GRANT_WITHOUT_PROMPT`. Returns the browser's answer.
+   */
+  async grant(request) {
+    const page = await this.control();
+    await page.evaluate((r) => {
+      document.getElementById('test-grant')?.remove();
+      const button = document.createElement('button');
+      button.id = 'test-grant';
+      button.textContent = 'grant';
+      button.style.cssText =
+        'position:fixed;top:0;left:0;z-index:2147483647;width:80px;height:40px';
+      button.onclick = () => {
+        window.__granted = browser.permissions.request(r).then(
+          (granted) => granted,
+          (error) => `refused: ${error.message}`,
+        );
+      };
+      document.body.append(button);
+    }, request);
+    await page.click('#test-grant');
+    return page.evaluate(async () => {
+      const granted = await window.__granted;
+      document.getElementById('test-grant').remove();
+      return granted;
+    });
+  }
+
+  /** Opens Tab-Bat's sidebar in a window of Firefox, as its button does. */
+  async openSidebar(context) {
+    await this.inChrome(context, async () => {
+      const id = [...SidebarController.sidebars.keys()].find((key) => key.startsWith('tab-bat'));
+      if (!id) throw new Error('Firefox knows no sidebar of Tab-Bat');
+      await SidebarController.show(id);
+      if (!SidebarController.isOpen || SidebarController.currentID !== id) {
+        throw new Error(`the sidebar did not open (showing: ${SidebarController.currentID})`);
+      }
+    });
   }
 }

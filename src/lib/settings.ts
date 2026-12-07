@@ -87,6 +87,24 @@ export const autostartSetting = storage.defineItem<boolean>('local:autostart', {
 });
 
 /**
+ * Whether Tab-Bat closes the browser's empty start window (only the new tab) at a browser
+ * start, as soon as its own window or one it opened at start is open (`emptyStartWindow` in
+ * `tree/start-windows.ts`).
+ */
+export const closeStartWindowSetting = storage.defineItem<boolean>('local:closeStartWindow', {
+  fallback: false,
+});
+
+/**
+ * Whether the tree has said once that Tab-Bat closed the empty start window. Of this device;
+ * set only after the hint reached the tree window.
+ */
+export const startWindowHintShownSetting = storage.defineItem<boolean>(
+  'local:startWindowHintShown',
+  { fallback: false },
+);
+
+/**
  * How long movements in the interface take: as the system asks (no movement with
  * "reduce motion"), none, short or normal.
  */
@@ -213,6 +231,17 @@ export type PartialWindowMode = (typeof PARTIAL_WINDOW_MODES)[number];
 
 export const partialWindowSetting = storage.defineItem<PartialWindowMode>('local:partialWindow', {
   fallback: 'open-all',
+});
+
+/**
+ * How a saved window opens: every tab loads (`load`), or only the active one, the others
+ * unloaded until they come to the front (`unloaded`; see `opensUnloaded`).
+ */
+export const OPEN_LOAD_MODES = ['load', 'unloaded'] as const;
+export type OpenLoadMode = (typeof OPEN_LOAD_MODES)[number];
+
+export const openLoadSetting = storage.defineItem<OpenLoadMode>('local:openLoad', {
+  fallback: 'load',
 });
 
 /**
@@ -476,6 +505,7 @@ const PORTABLE_ITEMS = {
   linkMenuRecent: linkMenuRecentSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
+  openLoad: openLoadSetting,
   quickSort: quickSortSetting,
   theme: themeSetting,
   themeColors: customColorsSetting,
@@ -483,6 +513,7 @@ const PORTABLE_ITEMS = {
   motion: motionSetting,
   windowLabel: windowLabelSetting,
   autostart: autostartSetting,
+  closeStartWindow: closeStartWindowSetting,
   searchMode: searchModeSetting,
   searchWords: searchWordsSetting,
   searchPageText: searchPageTextSetting,

@@ -23,6 +23,12 @@ export default defineMessages({
       mode === 'order'
         ? 'Tab by tab: after a tab is closed, the next saved one opens'
         : 'Tab by tab: after a tab is closed, a random saved one opens',
+    /** A window that went with its last open tab, in the moment before it opens again. */
+    nextOpening: 'Opening the next tab …',
+    nextOpeningTitle: 'Tab by tab: the window opens again in a moment, with the next saved tab',
+    /** The tab such a window opens again with. */
+    nextTabSoon: 'Opens in a moment',
+    nextTabSoonTitle: 'Tab by tab: the window opens again in a moment, with this tab',
     lastUsed: (date: string) => `Last used: ${date}`,
     doubleClick: 'Double-click: ',
     expand: 'Expand',
@@ -57,11 +63,40 @@ export default defineMessages({
     nameGroup: 'Name group',
     nameWindow: 'Name window',
     lockedTitle: 'One by one: opens one tab at a time, never as a whole',
+    openAtStartTitle: 'Opens when the browser starts',
+    openAtStartSectionTitle: 'Its windows open when the browser starts',
     pinnedTitle: 'Pinned in the browser',
+    unloadedTitle: 'Unloaded: the page loads when you go to the tab',
     containerTitle: 'In a Firefox container',
     soundTitle: 'Plays sound; click to mute',
     mutedTitle: 'Muted; click to unmute',
     openElsewhere: (names: string) => `Open on ${names} too (mirrored)`,
+    /** The mark of a window opened from the archive: one word or two, it sits in the row. */
+    fromArchive: 'From archive',
+    fromArchiveTitle:
+      'Opened from the archive: when you close it, it goes back to the archive with all its tabs. Click to keep it in the list.',
+    /** Read after the mark's word by screen readers. */
+    fromArchiveState:
+      'goes back to the archive when closed; “Keep in the list” in the context menu keeps it',
+    /**
+     * The mark of a window just closed in the browser, for the moment before Tab-Bat decides
+     * what becomes of it: what that will be. A few words, it sits in the row.
+     */
+    closing: {
+      archive: 'Going to the archive',
+      keep: 'Stays in the list',
+      split: 'Open tabs to the archive',
+      trim: 'Saved entries stay',
+      remove: 'Closing',
+    },
+    closingTitle: {
+      archive: 'Closed: goes to the archive with all its tabs',
+      keep: 'Closed: stays in the list as a saved window',
+      split:
+        'Closed: its saved entries stay in the list, its open tabs go to the archive as a window of their own',
+      trim: 'Closed: its saved entries stay in the list, its open tabs go (this list keeps no archive)',
+      remove: 'Closed: nothing of it stays',
+    },
   },
   de: {
     kindWindow: 'Fenster',
@@ -82,6 +117,11 @@ export default defineMessages({
       mode === 'order'
         ? 'Tab für Tab: Nach dem Schließen eines Tabs geht der nächste gespeicherte auf'
         : 'Tab für Tab: Nach dem Schließen eines Tabs geht ein zufälliger gespeicherter auf',
+    nextOpening: 'Nächster Tab geht auf …',
+    nextOpeningTitle:
+      'Tab für Tab: Das Fenster geht gleich wieder auf, mit dem nächsten gespeicherten Tab',
+    nextTabSoon: 'Geht gleich auf',
+    nextTabSoonTitle: 'Tab für Tab: Das Fenster geht gleich wieder auf, mit diesem Tab',
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',
@@ -115,10 +155,33 @@ export default defineMessages({
     nameGroup: 'Gruppe benennen',
     nameWindow: 'Fenster benennen',
     lockedTitle: 'Einzeln öffnen: Tabs öffnen sich nur einzeln, nie das ganze Fenster',
+    openAtStartTitle: 'Öffnet sich beim Start des Browsers',
+    openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',
+    unloadedTitle: 'Entladen: die Seite lädt, wenn du zum Tab gehst',
     containerTitle: 'In einer Tab-Umgebung von Firefox',
     soundTitle: 'Spielt Ton ab; Klick schaltet stumm',
     mutedTitle: 'Stummgeschaltet; Klick schaltet wieder laut',
     openElsewhere: (names: string) => `Auch offen auf ${names} (gespiegelt)`,
+    fromArchive: 'Aus dem Archiv',
+    fromArchiveTitle:
+      'Aus dem Archiv geöffnet: Beim Schließen geht es mit allen Tabs zurück ins Archiv. Klick behält es in der Liste.',
+    fromArchiveState:
+      'geht beim Schließen zurück ins Archiv; „In der Liste behalten“ im Kontextmenü behält es',
+    closing: {
+      archive: 'Geht ins Archiv',
+      keep: 'Bleibt in der Liste',
+      split: 'Offene Tabs ins Archiv',
+      trim: 'Gespeicherte Einträge bleiben',
+      remove: 'Wird geschlossen',
+    },
+    closingTitle: {
+      archive: 'Geschlossen: geht mit allen Tabs ins Archiv',
+      keep: 'Geschlossen: bleibt als gespeichertes Fenster in der Liste',
+      split:
+        'Geschlossen: die gespeicherten Einträge bleiben in der Liste, die offenen Tabs gehen als eigenes Fenster ins Archiv',
+      trim: 'Geschlossen: die gespeicherten Einträge bleiben in der Liste, die offenen Tabs gehen (diese Liste behält kein Archiv)',
+      remove: 'Geschlossen: nichts davon bleibt',
+    },
   },
 });

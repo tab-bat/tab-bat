@@ -12,13 +12,14 @@ import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST } from '@/lib/tree/types';
+import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { addVirtualRows, TreeClient } from './tree-client.svelte';
 import { listId } from '../../lib/tree/test-tree';
 
 /** The background's end of the connection: what the view sent, and a way to answer. */
 function fakePort() {
   const listeners: ((message: ToViewMessage) => void)[] = [];
+  const dropped: (() => void)[] = [];
   const sent: FromViewMessage[] = [];
   const port = {
     name: 'tree-view',
@@ -26,7 +27,7 @@ function fakePort() {
     onMessage: {
       addListener: (listener: (message: ToViewMessage) => void) => listeners.push(listener),
     },
-    onDisconnect: { addListener: () => undefined },
+    onDisconnect: { addListener: (listener: () => void) => dropped.push(listener) },
     disconnect: () => undefined,
   };
   return {
@@ -34,6 +35,10 @@ function fakePort() {
     sent,
     receive: (message: ToViewMessage) => {
       for (const listener of listeners) listener(message);
+    },
+    /** The background goes away (stopped, or the extension reloaded). */
+    drop: () => {
+      for (const listener of dropped) listener();
     },
   };
 }
@@ -63,6 +68,61 @@ describe('TreeClient', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("pastes OneTab's list as saved windows with titles; plain addresses as before", () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.focusId = 'a';
+    background.sent.length = 0;
+    const oneTab = ['https://x.example/ | X', '', 'https://y.example/ | Y | Z'].join('\r\n');
+    expect(client.paste(oneTab)).toBe(true);
+    expect(background.sent).toEqual([
+      {
+        type: 'paste',
+        rowId: 'a',
+        items: [
+          {
+            kind: 'window',
+            children: [{ kind: 'tab', url: 'https://x.example/', text: 'X', children: [] }],
+          },
+          {
+            kind: 'window',
+            children: [{ kind: 'tab', url: 'https://y.example/', text: 'Y | Z', children: [] }],
+          },
+        ],
+      },
+    ]);
+    background.sent.length = 0;
+    expect(client.paste(['https://x.example/', 'https://y.example/'].join('\n'))).toBe(true);
+    expect(background.sent[0]).toMatchObject({
+      type: 'paste',
+      items: [{ kind: 'tab' }, { kind: 'tab' }],
+    });
+    expect(background.sent[0]).not.toHaveProperty('skipped');
+    // Lines left out of OneTab's list go along, for the background to say so.
+    background.sent.length = 0;
+    const odd = ['https://x.example/ | X', 'A line between', 'https://y.example/ | Y'].join('\n');
+    expect(client.paste(odd)).toBe(true);
+    expect(background.sent[0]).toMatchObject({ type: 'paste', skipped: 1 });
+    // A group copied from OneTab: its title names the window, its note comes along.
+    background.sent.length = 0;
+    const copied = ['My tabs', 'Its note', 'https://x.example/ | X'].join('\n');
+    expect(client.paste(copied)).toBe(true);
+    expect(background.sent[0]).toMatchObject({
+      type: 'paste',
+      items: [
+        {
+          kind: 'window',
+          text: 'My tabs',
+          children: [
+            { kind: 'note', text: 'Its note' },
+            { kind: 'tab', url: 'https://x.example/' },
+          ],
+        },
+      ],
+    });
+    expect(background.sent[0]).not.toHaveProperty('skipped');
   });
 
   it('takes the tree from the snapshot and patches', () => {
@@ -180,6 +240,125 @@ describe('TreeClient', () => {
     background.receive({ type: 'patch', upserts: [later, tree.nodes.get('w')!], deletes: [] });
     expect(client.notice).toBeUndefined();
     expect([...client.selection]).toEqual(['b']);
+  });
+
+  // Closing the last open tab of a window worked through tab by tab makes a tab of another
+  // window active for the moment until the window opens again with its next tab.
+  it('following waits for a window that opens again with its next tab, then follows it', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.selection.size).toBe(0);
+    // The window opens again with its next tab, which becomes the active one: followed.
+    const opened = [
+      { ...tree.nodes.get('n')!, chromeWindowId: 5 },
+      { ...tree.nodes.get('next')!, chromeTabId: 50 },
+    ] as TreeNode[];
+    background.receive({ type: 'patch', upserts: opened, deletes: [] });
+    background.receive({ type: 'active-tab', nodeId: 'next' });
+    expect([...client.selection]).toEqual(['next']);
+    background.receive({ type: 'next-opening', windows: [] });
+    expect([...client.selection]).toEqual(['next']);
+  });
+
+  // The order the browser gives: the background says the window opened before the browser
+  // reports its new tab as the active one. No jump to the other window's tab in between.
+  it('following, the window opened again before its new tab is reported: no jump in between', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    const reveal = vi.spyOn(client, 'reveal');
+    const opened = [
+      { ...tree.nodes.get('n')!, chromeWindowId: 5 },
+      { ...tree.nodes.get('next')!, chromeTabId: 50 },
+    ] as TreeNode[];
+    background.receive({ type: 'patch', upserts: opened, deletes: [] });
+    background.receive({ type: 'next-opening', windows: [] });
+    expect(reveal).not.toHaveBeenCalled();
+    background.receive({ type: 'active-tab', nodeId: 'next' });
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect([...client.selection]).toEqual(['next']);
+    vi.advanceTimersByTime(2000);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('following, the next tab is brought into view at once, not selected and no jump', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const reveal = vi.spyOn(client, 'reveal');
+    const opening: ToViewMessage = {
+      type: 'next-opening',
+      windows: [{ windowId: 'n', tabId: 'next' }],
+    };
+    background.receive(opening);
+    expect(reveal).toHaveBeenCalledWith('next', { select: false, remember: false });
+    expect(client.selection.size).toBe(0);
+    // Said again (as when another window joins): not once more.
+    background.receive(opening);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('not following, the list stays where it is', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = false;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    const reveal = vi.spyOn(client, 'reveal');
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it('following, when no next tab opens after all, the active tab is shown then', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.selection.size).toBe(0);
+    background.receive({ type: 'next-opening', windows: [] });
+    // A moment for the report of a new active tab, which does not come.
+    expect(client.selection.size).toBe(0);
+    vi.advanceTimersByTime(1000);
+    expect([...client.selection]).toEqual(['a']);
+  });
+
+  it('following, the moment it waits for a new active tab ends with the connection or with following', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    // Following switched off while it waits: nothing shown (but the next tab, at once).
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    const reveal = vi.spyOn(client, 'reveal');
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    background.receive({ type: 'next-opening', windows: [] });
+    client.followActive = false;
+    vi.advanceTimersByTime(1000);
+    expect(reveal).not.toHaveBeenCalled();
+    // The background goes away while it waits: nothing shown, nothing held.
+    client.followActive = true;
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    reveal.mockClear();
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    background.receive({ type: 'next-opening', windows: [] });
+    background.drop();
+    vi.advanceTimersByTime(1000);
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it('asked to show the active tab, one that is not here is said', () => {

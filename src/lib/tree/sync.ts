@@ -1,10 +1,13 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
+import { closingOutcome } from './closing';
+import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
 import { fitToOrder } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
+import { staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
@@ -13,9 +16,9 @@ import { pairSplit } from './split';
 import {
   canBeFavorite,
   isArchivedWindow,
-  isKeptWindow,
   isOpen,
   MAIN_LIST,
+  OPEN_TAB_STATES,
   PRIVATE_LIST,
   ROOT_ID,
   SECTION_COLORS,
@@ -54,6 +57,8 @@ export interface BrowserTab {
   /** Plays sound, and is muted. */
   audible?: boolean;
   muted?: boolean;
+  /** Unloaded: in the tab strip, but its page is not in memory until it comes to the front. */
+  discarded?: boolean;
   /** Firefox: the container it lives in (see `container.ts`). */
   container?: string;
 }
@@ -228,7 +233,38 @@ const BROWSER_TAB_FIELDS = [
   'splitViewId',
   'audible',
   'muted',
+  'discarded',
 ] as const satisfies readonly (keyof TabNode)[];
+
+/**
+ * Whether a browser tab still shows the entry's page: the same address, or none known because
+ * the tab is unloaded (Chrome at times reports no address for a tab it unloaded right after
+ * opening it). An unknown address is not another page.
+ */
+export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'discarded'>): boolean {
+  return tab.url === nodeUrl || (tab.discarded === true && tab.url === '');
+}
+
+/**
+ * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
+ * nothing new about them when the browser has none (a tab opened without loading never
+ * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
+ * times not even the address), so the entry keeps what it had.
+ */
+export function tabLook(
+  node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
+  tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
+): { url: string; title: string; favIconUrl?: string } {
+  const url = tab.discarded && !tab.url ? node.url : tab.url;
+  if (!tab.discarded || node.url !== url) {
+    return { url, title: tab.title, favIconUrl: tab.favIconUrl };
+  }
+  return {
+    url,
+    title: tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title,
+    favIconUrl: tab.favIconUrl ?? node.favIconUrl,
+  };
+}
 
 /**
  * Keeps the tree in line with the windows and tabs that are open in the browser.
@@ -255,6 +291,19 @@ export class TreeSync {
    * the address of a saved entry is a tab of its own; it never takes the entry over.
    */
   private readonly openingTabs = new Map<NodeId, number>();
+  /**
+   * Browser tabs whose entry let go of them recently, with that entry and the time, oldest
+   * first: an entry let go because its tab looked gone may still get the tab that replaced
+   * it (see `tabReplaced`).
+   */
+  private readonly unlinkedTabs = new Map<number, { nodeId: NodeId; at: number }>();
+  /**
+   * Entries `syncWindow` made for a browser tab it did not know, with that tab and the time,
+   * oldest first. Kept through a reconcile, unlike `freshTabs`: only such an entry, still
+   * linked to the same tab, is a double that may go when another entry takes the tab (see
+   * `giveUpTab`).
+   */
+  private readonly madeForTabs = new Map<NodeId, { tabId: number; at: number }>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
   /**
@@ -421,8 +470,7 @@ export class TreeSync {
             ...node,
             chromeTabId: null,
             active: false,
-            audible: undefined,
-            muted: undefined,
+            ...OPEN_TAB_STATES,
           });
         } else if (node?.type === 'window') {
           adjusted.set(id, { ...node, chromeWindowId: null, closingSince: undefined });
@@ -438,6 +486,17 @@ export class TreeSync {
         adjusted.set(id, null);
       } else {
         adjusted.set(id, withBrowserPart(node, this.tree.get(id)));
+      }
+    }
+    // A window that comes back closed never comes back as one from the archive: the
+    // `reconcile` after an undo would send it back there (`settleGhosts`) and prune the
+    // archive for it, deleting an older window only because an undo ran. Undo opens it
+    // again, if at all, as a normal window.
+    for (const [id, node] of adjusted) {
+      if (node?.type === 'window' && node.chromeWindowId === null && node.fromArchive) {
+        const rest: WindowNode = { ...node };
+        delete rest.fromArchive;
+        adjusted.set(id, rest);
       }
     }
     // The list each entry has to be in after the undo, and where those there now are.
@@ -520,11 +579,17 @@ export class TreeSync {
     this.reconciling = true;
     try {
       this.reconcileInner(windows, newSession, waking);
+      this.settleGhosts();
     } finally {
       this.reconciling = false;
     }
     this.freshWindows.clear();
     this.freshTabs.clear();
+    // In a new session the old ids mean nothing: a new tab may get one of them.
+    if (newSession) {
+      this.unlinkedTabs.clear();
+      this.madeForTabs.clear();
+    }
   }
 
   private reconciling = false;
@@ -537,13 +602,18 @@ export class TreeSync {
 
     this.finishPendingClosings();
     const browserTabs = new Map(windows.flatMap((w) => w.tabs.map((t) => [t.id, t])));
+    // Entries whose tab the browser has nowhere: closed, or replaced by a tab with a new id
+    // whose event is still to come.
+    const missing = [...this.tabNodes]
+      .filter(([tabId]) => !browserTabs.has(tabId))
+      .map(([, nodeId]) => nodeId);
 
     for (const [tabId, nodeId] of [...this.tabNodes]) {
       const node = this.tree.require(nodeId) as TabNode;
       const browserTab = browserTabs.get(tabId);
       if (waking) {
         if (!browserTab) continue;
-      } else if (!browserTab || browserTab.url !== node.url) this.unlinkTab(nodeId);
+      } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
     }
 
     for (const [windowId, nodeId] of [...this.windowNodes]) {
@@ -553,7 +623,12 @@ export class TreeSync {
         const tabNodeId = this.tabNodes.get(tab.id);
         return tabNodeId !== undefined && this.windowOf(tabNodeId) === nodeId;
       });
-      if (!stillHasOwnTab) this.unlinkWindow(nodeId);
+      // A window the browser still has, whose tabs it has nowhere, keeps its entry: the
+      // browser may have replaced them (Chrome unloading the window's only tab), and the new
+      // tab then goes into this entry, where `tabReplaced` finds the old one.
+      const awaitsItsTabs =
+        browserWindow !== undefined && missing.some((id) => this.windowOf(id) === nodeId);
+      if (!stillHasOwnTab && !awaitsItsTabs) this.unlinkWindow(nodeId);
     }
 
     // Groups not read (the browser refused, or has none) are unknown, not gone: their links
@@ -580,6 +655,7 @@ export class TreeSync {
     for (const [windowId, nodeId] of [...this.windowNodes]) {
       if (!windows.some((w) => w.id === windowId)) this.unlinkWindow(nodeId);
     }
+    this.settleGhosts();
   }
 
   /**
@@ -591,6 +667,8 @@ export class TreeSync {
     for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
     for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
     for (const nodeId of [...this.groupNodes.values()]) this.unlinkGroup(nodeId);
+    this.unlinkedTabs.clear();
+    this.madeForTabs.clear();
   }
 
   private reconcileNewSession(windows: BrowserWindow[]): void {
@@ -713,7 +791,7 @@ export class TreeSync {
   /** An open window without a name that holds only open tabs. */
   private isPlainOpenWindow(nodeId: NodeId): boolean {
     const node = this.tree.require(nodeId) as WindowNode;
-    if (isKeptWindow(node)) return false;
+    if (staysWhenClosed(this.tree.map, node)) return false;
     return this.tree.descendantsOf(nodeId).every((n) => n.type === 'tab' && n.chromeTabId !== null);
   }
 
@@ -748,6 +826,9 @@ export class TreeSync {
         favIconUrl: tab.favIconUrl,
         pinned: tab.pinned,
         active: tab.active,
+        audible: tab.audible,
+        muted: tab.muted,
+        discarded: tab.discarded,
       };
       // The old node lets go of the tab; its nested entries take its place.
       this.unlinkTab(tab.id);
@@ -842,7 +923,13 @@ export class TreeSync {
       closeTabId = emptyNode.chromeTabId ?? undefined;
       this.removeNode(emptyNode.id);
     }
+    // Opened from the archive, it is a ghost of what it held there (see `ghost.ts`).
+    const print =
+      saved.archivedAt !== undefined
+        ? ghostPrint((id) => this.tree.get(id), windowNodeId)
+        : undefined;
     this.takeOverWindow(openId, windowNodeId);
+    if (print !== undefined) this.tree.update<WindowNode>(windowNodeId, { fromArchive: print });
     return { windowId: chromeWindowId, emptyTabId: closeTabId };
   }
 
@@ -854,6 +941,8 @@ export class TreeSync {
     for (const id of [...this.tree.root.children]) this.removeNode(id);
     this.freshWindows.clear();
     this.freshTabs.clear();
+    this.unlinkedTabs.clear();
+    this.madeForTabs.clear();
   }
 
   /**
@@ -1189,11 +1278,29 @@ export class TreeSync {
       used.nodes.add(candidate.windowNodeId);
       this.linkWindow(candidate.windowNodeId, browserWindow.id);
       const unusedTabs = [...candidate.tabs];
+      const unknown: BrowserTab[] = [];
       for (const tab of browserWindow.tabs) {
         const index = unusedTabs.findIndex((node) => node.url === tab.url);
-        if (index === -1) continue;
+        if (index === -1) {
+          // Only an unloaded tab is unknown: a loaded one without an address is a new tab
+          // that has none yet, and would write its empty address into the entry.
+          if (tab.discarded === true && tab.url === '') unknown.push(tab);
+          continue;
+        }
         this.linkTab(unusedTabs[index]!.id, tab);
         unusedTabs.splice(index, 1);
+      }
+      // Unloaded tabs without an address take the entries left over, in order, rather than
+      // becoming new entries without one; only when there are as many of each, so that no
+      // entry takes a tab that may turn out to show another page. Only entries that were open
+      // when the window closed: a saved entry that was not open (in a window that already
+      // counted as closed) is no tab the browser restores, and stays saved with its address.
+      // (Read from the tree: the candidates were taken before their windows were unlinked.)
+      const leftOpen = unusedTabs.filter(
+        (node) => (this.tree.get(node.id) as TabNode | undefined)?.openAtClose === true,
+      );
+      if (unknown.length === leftOpen.length) {
+        unknown.forEach((tab, i) => this.linkTab(leftOpen[i]!.id, tab));
       }
     }
   }
@@ -1269,6 +1376,7 @@ export class TreeSync {
             this.parentForNewTab(tab, groupNodeId ?? windowNodeId, browserWindow.tabs[index - 1]),
           );
           this.freshTabs.set(created, this.now());
+          remember(this.madeForTabs, created, { tabId: tab.id, at: this.now() }, TreeSync.FRESH_MS);
         }
         continue;
       }
@@ -1527,14 +1635,29 @@ export class TreeSync {
     }
   }
 
-  /** The browser swapped a tab for another one (for example after prerendering). */
+  /**
+   * The browser swapped a tab for another one with a new id: after prerendering, and in
+   * Chrome when it unloads a tab (Tab-Bat opening without loading, the browser's memory
+   * saver). The entry of the old id takes the new one, with its place, nesting and marks.
+   * Other events may have brought the new tab first: an entry made meanwhile for it goes
+   * into the old one (see `linkTab`), and an entry let go meanwhile because its tab looked
+   * gone takes the new tab back while it is still in the window the tab is in.
+   */
   tabReplaced(addedTab: BrowserTab, removedTabId: number): void {
-    const nodeId = this.tabNodes.get(removedTabId);
+    const nodeId = this.tabNodes.get(removedTabId) ?? this.letGoOf(removedTabId, addedTab);
     if (nodeId === undefined) return;
-    this.tabNodes.delete(removedTabId);
-    this.tabNodes.set(addedTab.id, nodeId);
-    this.tree.update<TabNode>(nodeId, { chromeTabId: addedTab.id });
-    this.updateTabProps(nodeId, addedTab);
+    this.linkTab(nodeId, addedTab);
+  }
+
+  /** The saved entry that let go of a browser tab recently, in the window of `tab`. */
+  private letGoOf(tabId: number, tab: BrowserTab): NodeId | undefined {
+    const recent = this.unlinkedTabs.get(tabId);
+    if (recent === undefined || this.now() - recent.at > TreeSync.FRESH_MS) return undefined;
+    const node = this.tree.get(recent.nodeId);
+    if (node?.type !== 'tab' || node.chromeTabId !== null) return undefined;
+    const windowNodeId = this.windowNodes.get(tab.windowId);
+    if (windowNodeId === undefined || this.windowOf(node.id) !== windowNodeId) return undefined;
+    return node.id;
   }
 
   /**
@@ -1548,6 +1671,12 @@ export class TreeSync {
     const node = this.tree.get(nodeId);
     if (node && isKeptEntry(node)) {
       // A tab with a note (as in TO) or a star is kept.
+      this.unlinkTab(nodeId);
+      return;
+    }
+    // A tab of a ghost stays as the saved entry it was in the archive.
+    const windowNodeId = this.windowOf(nodeId);
+    if (windowNodeId !== undefined && this.isGhost(windowNodeId)) {
       this.unlinkTab(nodeId);
       return;
     }
@@ -1585,13 +1714,18 @@ export class TreeSync {
   /**
    * A browser window turned out to be one Tab-Bat does not track (its own tree window:
    * Firefox shows its page as a blank tab first). Its node goes away, unless it holds
-   * something saved, which then stays as a saved window.
+   * something saved, which then stays as a saved window: what closing keeps (`finishClosing`),
+   * saved entries, an open tab with a note or a star, a favourite group.
    */
   forgetWindow(windowId: number): void {
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined) return;
     const node = this.tree.require(nodeId) as WindowNode;
-    const keep = isKeptWindow(node) || this.tree.descendantsOf(nodeId).some((n) => !isOpen(n));
+    const keep =
+      staysWhenClosed(this.tree.map, node) ||
+      this.tree
+        .descendantsOf(nodeId)
+        .some((n) => !isOpen(n) || isKeptEntry(n) || isFavoriteGroup(n));
     if (keep) this.unlinkWindow(nodeId);
     else this.removeNode(nodeId);
   }
@@ -1624,30 +1758,32 @@ export class TreeSync {
 
   /**
    * A window the user closed goes to the archive, unless it is kept (named, a favourite,
-   * one by one only) or holds saved tabs, notes, separators or tabs with a note or a star.
+   * one by one only, marked "Open at start" by itself or with its section) or holds saved tabs, notes, separators or tabs with a note or a star.
    * A kept window stays with all its tabs. Any other window keeps only those entries; its
-   * other open tabs go to the archive as a window of their own.
+   * other open tabs go to the archive as a window of their own. What happens is decided by
+   * `closingOutcome`, which the tree also shows while the window is closing.
    */
   private finishClosing(nodeId: NodeId): void {
+    const listId = listOf(this.tree.map, nodeId);
     // A window of a list kept in memory only: nothing of it stays.
-    if (this.privacy.neverStored(listOf(this.tree.map, nodeId))) {
+    if (this.privacy.neverStored(listId)) {
       this.removeNode(nodeId);
       return;
     }
-    const node = this.tree.require(nodeId) as WindowNode;
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
-    const descendants = this.tree.descendantsOf(nodeId);
-    // A favourite group keeps its window whole, as the target it was marked to be.
-    if (isKeptWindow(node) || descendants.some(isFavoriteGroup)) {
+    if (this.closeGhost(nodeId)) return;
+    const node = this.tree.require(nodeId) as WindowNode;
+    const outcome = closingOutcome(this.tree.map, nodeId, this.sizeOf(listId), false);
+    if (outcome === 'keep') {
       this.unlinkWindow(nodeId);
       return;
     }
-    // Tabs with a note or a star count as saved entries: they stay.
-    const kept = (n: TreeNode) => !isOpen(n) || isKeptEntry(n);
-    if (!descendants.some(kept)) {
+    if (outcome === 'archive' || outcome === 'remove') {
+      // Without an archive, `archive` removes it.
       this.archive(nodeId);
       return;
     }
+    const descendants = this.tree.descendantsOf(nodeId);
     // The open tabs do not just go: into the archive, as a window of their own, like a
     // window of open tabs only. Saved entries below them stay in the window, in their place.
     const open: NodeId[] = [];
@@ -1772,6 +1908,16 @@ export class TreeSync {
     const result = this.moveWithin(nodeId, targetId, position, { alone, keepOpen });
     // On the top level, an entry belongs to the list it landed in.
     const node = this.tree.get(nodeId);
+    // A window the user moved is one to keep: no longer a ghost (see `ghost.ts`). One the
+    // user kept stays kept.
+    if (
+      result &&
+      node?.type === 'window' &&
+      node.fromArchive !== undefined &&
+      node.fromArchive !== KEPT_FROM_ARCHIVE
+    ) {
+      this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
+    }
     if (result && node && listId !== undefined) {
       if (node.parentId === ROOT_ID && node.listId !== listId) this.tree.update(nodeId, { listId });
       if (node.parentId !== ROOT_ID && node.listId !== undefined) {
@@ -2125,8 +2271,13 @@ export class TreeSync {
     this.tree.update(nodeId, { collapsed: collapsed || undefined });
   }
 
-  /** Turns an open tab into a saved one. The caller then closes it in the browser. */
+  /**
+   * Turns an open tab into a saved one. The caller then closes it in the browser. "Close and
+   * keep" counts as "Keep in the list" for a window opened from the archive.
+   */
   saveTab(nodeId: NodeId): void {
+    const windowId = this.windowOf(nodeId);
+    if (windowId !== undefined && this.isGhost(windowId)) this.keepFromArchive([windowId]);
     this.unlinkTab(nodeId);
   }
 
@@ -2134,25 +2285,153 @@ export class TreeSync {
   saveWindow(nodeId: NodeId): void {
     const windowId = (this.tree.get(nodeId) as WindowNode | undefined)?.chromeWindowId;
     if (windowId !== null && windowId !== undefined) this.closingByUs.add(windowId);
+    // "Close and keep" keeps: a window opened from the archive stays whole as a normal saved
+    // window, not back into the archive (where it could be pruned); also when it is closed
+    // to move it between private and normal windows.
+    const node = this.tree.get(nodeId);
+    if (node?.type === 'window' && node.fromArchive !== undefined) {
+      this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
+    }
     this.unlinkWindow(nodeId);
   }
 
-  /** Connects a saved window node to a browser window that was opened for it. */
-  linkWindow(nodeId: NodeId, windowId: number): void {
+  /**
+   * Connects a saved window node to a browser window that was opened for it. With `fromArchive`
+   * (the user opens it), an archived window remembers what it held: a ghost (see `ghost.ts`).
+   */
+  linkWindow(
+    nodeId: NodeId,
+    windowId: number,
+    { fromArchive = false }: { fromArchive?: boolean } = {},
+  ): void {
+    const node = this.tree.get(nodeId);
+    const print =
+      fromArchive && node?.type === 'window' && node.archivedAt !== undefined
+        ? ghostPrint((id) => this.tree.get(id), nodeId)
+        : undefined;
     this.tree.update<WindowNode>(nodeId, {
       chromeWindowId: windowId,
       closingSince: undefined,
       archivedAt: undefined,
+      ...(print !== undefined ? { fromArchive: print } : {}),
     });
     this.windowNodes.set(windowId, nodeId);
   }
 
-  /** Connects a saved tab node to a browser tab that was opened for it. */
+  /** Whether a window is a ghost now (see `ghost.ts`). */
+  isGhost(nodeId: NodeId): boolean {
+    return isGhost((id) => this.tree.get(id), nodeId);
+  }
+
+  /**
+   * "Keep in the list": windows opened from the archive stop being ghosts and, when they
+   * close, stay whole as saved windows, like named ones (`KEPT_FROM_ARCHIVE`). Returns how
+   * many changed.
+   */
+  keepFromArchive(nodeIds: readonly NodeId[]): number {
+    let changed = 0;
+    for (const id of nodeIds) {
+      const node = this.tree.get(id);
+      if (
+        node?.type !== 'window' ||
+        node.fromArchive === undefined ||
+        node.fromArchive === KEPT_FROM_ARCHIVE
+      )
+        continue;
+      this.tree.update<WindowNode>(id, { fromArchive: KEPT_FROM_ARCHIVE });
+      changed++;
+    }
+    return changed;
+  }
+
+  /**
+   * A ghost that is no longer open goes back to the archive whole, at its top, with its tabs
+   * as saved entries; one the user kept stays whole as a saved window (see `ghostClosing`).
+   * Any other window with a print that is no longer open forgets it. Returns whether the
+   * window has been dealt with.
+   */
+  private closeGhost(nodeId: NodeId): boolean {
+    const node = this.tree.get(nodeId);
+    if (node?.type !== 'window' || node.fromArchive === undefined) return false;
+    const listId = node.listId ?? MAIN_LIST;
+    const outcome = ghostClosing((id) => this.tree.get(id), nodeId, this.sizeOf(listId));
+    if (outcome === undefined) {
+      this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
+      return false;
+    }
+    this.unlinkWindow(nodeId);
+    this.tree.update<WindowNode>(nodeId, {
+      fromArchive: undefined,
+      ...(outcome === 'archive' ? { archivedAt: this.now() } : {}),
+    });
+    if (outcome === 'archive') this.pruneArchive([listId]);
+    return true;
+  }
+
+  /** Ghosts that are no longer open (and not closing): see `closeGhost`. */
+  private settleGhosts(): void {
+    for (const node of this.tree.childrenOf(ROOT_ID)) {
+      if (
+        node.type === 'window' &&
+        node.fromArchive !== undefined &&
+        node.chromeWindowId === null &&
+        node.closingSince === undefined
+      ) {
+        this.closeGhost(node.id);
+      }
+    }
+  }
+
+  /**
+   * Connects a tab node to a browser tab: a saved one to the tab opened for it, an open one
+   * to the tab that replaced its own. One entry per browser tab: another entry that has the
+   * tab gives it up first (see `giveUpTab`).
+   */
   linkTab(nodeId: NodeId, tab: BrowserTab): void {
+    const holder = this.tabNodes.get(tab.id);
+    if (holder !== undefined && holder !== nodeId) this.giveUpTab(tab.id, holder, nodeId);
+    const before = (this.tree.require(nodeId) as TabNode).chromeTabId;
+    if (before !== null && before !== tab.id && this.tabNodes.get(before) === nodeId) {
+      this.tabNodes.delete(before);
+    }
     this.openingTabs.delete(nodeId);
     this.tree.update<TabNode>(nodeId, { chromeTabId: tab.id });
     this.tabNodes.set(tab.id, nodeId);
     this.updateTabProps(nodeId, tab);
+  }
+
+  /**
+   * Another entry holds the browser tab `keepId` takes. It goes only when it is the double an
+   * early event makes: an entry `syncWindow` made for this very tab within the last
+   * `FRESH_MS` (an event about the new tab came before the browser said it replaced the tab
+   * of `keepId`, or the browser reported a tab before Tab-Bat linked the one it opened), with
+   * no note, star or keep mark, in a list `keepId` may take from; what is nested in it moves
+   * into `keepId`. Any other entry only lets go of the tab and stays as a saved entry.
+   */
+  private giveUpTab(tabId: number, holderId: NodeId, keepId: NodeId): void {
+    const holder = this.tree.get(holderId);
+    if (holder?.type !== 'tab') {
+      this.tabNodes.delete(tabId);
+      return;
+    }
+    const made = this.madeForTabs.get(holderId);
+    const double =
+      made !== undefined &&
+      made.tabId === tabId &&
+      holder.chromeTabId === tabId &&
+      this.now() - made.at <= TreeSync.FRESH_MS &&
+      !isKeptEntry(holder) &&
+      holder.keptAt === undefined &&
+      this.mayJoin(holderId, keepId) &&
+      !this.isAncestor(holderId, keepId);
+    this.madeForTabs.delete(holderId);
+    if (!double) {
+      this.unlinkTab(holderId);
+      return;
+    }
+    for (const childId of [...holder.children]) this.tree.move(childId, keepId);
+    this.freshTabs.delete(holderId);
+    this.removeNode(holderId);
   }
 
   /**
@@ -2395,6 +2674,7 @@ export class TreeSync {
         active: tab.active,
         ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
         ...(tab.container ? { container: tab.container } : {}),
+        ...(tab.discarded ? { discarded: true } : {}),
         ...splitOf(tab),
       },
       parentId,
@@ -2406,9 +2686,7 @@ export class TreeSync {
 
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
     this.tree.update<TabNode>(nodeId, {
-      url: tab.url,
-      title: tab.title,
-      favIconUrl: tab.favIconUrl,
+      ...tabLook(this.tree.require(nodeId) as TabNode, tab),
       pinned: tab.pinned,
       active: tab.active,
       ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
@@ -2418,6 +2696,7 @@ export class TreeSync {
       splitViewId: splitOf(tab).splitViewId,
       audible: tab.audible || undefined,
       muted: tab.muted || undefined,
+      discarded: tab.discarded || undefined,
     });
     this.pairWithSplitPartner(nodeId);
   }
@@ -2510,6 +2789,8 @@ export class TreeSync {
         'favoriteAt',
         'archivedAt',
         'lastFocusedAt',
+        // A copy would open a second time at the browser start.
+        'openAtStart',
       ] as const) {
         delete fields[key];
       }
@@ -2518,8 +2799,7 @@ export class TreeSync {
         Object.assign(fields, {
           chromeTabId: null,
           active: false,
-          audible: undefined,
-          muted: undefined,
+          ...OPEN_TAB_STATES,
         });
       }
       if (original.type === 'group') fields.chromeGroupId = null;
@@ -2618,15 +2898,22 @@ export class TreeSync {
 
   private unlinkTab(nodeId: NodeId): void {
     const node = this.tree.require(nodeId) as TabNode;
-    if (node.chromeTabId !== null) this.tabNodes.delete(node.chromeTabId);
+    if (node.chromeTabId !== null) {
+      if (this.tabNodes.get(node.chromeTabId) === nodeId) this.tabNodes.delete(node.chromeTabId);
+      this.noteUnlinked(node.chromeTabId, nodeId);
+    }
     // The active mark stays: a saved window remembers its front tab. A split view does not.
-    // Neither does sound.
+    // Neither does sound, nor being unloaded.
     this.tree.update<TabNode>(nodeId, {
       chromeTabId: null,
       splitViewId: undefined,
-      audible: undefined,
-      muted: undefined,
+      ...OPEN_TAB_STATES,
     });
+  }
+
+  /** Remembers for a while which entry let go of a browser tab (see `unlinkedTabs`). */
+  private noteUnlinked(tabId: number, nodeId: NodeId): void {
+    remember(this.unlinkedTabs, tabId, { nodeId, at: this.now() }, TreeSync.FRESH_MS);
   }
 
   private unlinkWindow(nodeId: NodeId): void {
@@ -2698,4 +2985,22 @@ function splitOf(tab: BrowserTab): { splitViewId?: number } {
   return tab.splitViewId !== undefined && tab.splitViewId >= 0
     ? { splitViewId: tab.splitViewId }
     : {};
+}
+
+/**
+ * Notes a value with its time in a map kept oldest first, and drops what is older than
+ * `maxAgeMs` from its front, so that the map stays small.
+ */
+function remember<K, V extends { at: number }>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxAgeMs: number,
+): void {
+  map.delete(key);
+  map.set(key, value);
+  for (const [k, { at }] of map) {
+    if (value.at - at <= maxAgeMs) break;
+    map.delete(k);
+  }
 }

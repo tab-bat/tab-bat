@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { setLocale } from './i18n';
+import { setLocale, t } from './i18n';
 import {
   createBackup,
   importBackup,
@@ -18,6 +18,7 @@ import { Tree } from './tree/tree';
 import {
   DEVICE_FIELDS,
   ROOT_ID,
+  type SeparatorNode,
   type TabNode,
   type TreeNode,
   type WindowNode,
@@ -167,8 +168,8 @@ describe('backups', () => {
   });
 
   it('rejects files that are not Tab-Bat exports', () => {
-    expect(() => parseBackup('not json')).toThrow('not valid JSON');
-    expect(() => parseBackup('{"foo": 1}')).toThrow('neither a Tab-Bat nor a Tabs Outliner export');
+    expect(() => parseBackup('not json')).toThrow(t.background.notJson);
+    expect(() => parseBackup('{"foo": 1}')).toThrow(t.background.notAnExport);
     expect(() =>
       parseBackup(JSON.stringify({ format: 'tab-bat-backup', version: 99, nodes: [] })),
     ).toThrow('newer version');
@@ -315,7 +316,13 @@ describe('every field comes through export and import', () => {
     );
     tree.insert({ id: 'n', type: 'note', text: 'Note', collapsed: true }, 'w');
     tree.insert(
-      { id: 's', type: 'separator', text: 'Section', color: 'red', favoriteAt: 11 },
+      {
+        id: 's',
+        type: 'separator',
+        text: 'Section',
+        color: 'red',
+        favoriteAt: 11,
+      },
       ROOT_ID,
     );
     tree.insert(
@@ -383,14 +390,25 @@ describe('every field comes through export and import', () => {
     }
   });
 
-  it('sound and muting of an open tab stay on this device', () => {
+  it('sound, muting and being unloaded stay on this device', () => {
     const source = fullTree();
-    source.update<TabNode>('t', { audible: true, muted: true });
+    source.update<TabNode>('t', { audible: true, muted: true, discarded: true });
     const target = Tree.empty();
     importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
     const tab = [...target.all()].find((n) => n.type === 'tab' && n.title === 'T') as TabNode;
     expect(tab.audible).toBeUndefined();
     expect(tab.muted).toBeUndefined();
+    expect(tab.discarded).toBeUndefined();
+  });
+
+  it('the mark "Open at start" stays on this device: an import would open the windows twice', () => {
+    const source = fullTree();
+    source.update<WindowNode>('w', { openAtStart: true });
+    source.update<SeparatorNode>('s', { openAtStart: true });
+    const target = Tree.empty();
+    importBackup(target, parseBackup(JSON.stringify(createBackup(source.all(), 1))), newId);
+    const marked = [...target.all()].filter((n) => 'openAtStart' in n);
+    expect(marked).toEqual([]);
   });
 
   it('archived windows stay archived', () => {

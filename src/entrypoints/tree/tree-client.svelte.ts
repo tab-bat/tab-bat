@@ -22,13 +22,18 @@ import {
   clickModeSetting,
   windowLabelSetting,
   partialWindowSetting,
+  startWindowHintShownSetting,
+  openLoadSetting,
   type ClickMode,
+  type OpenLoadMode,
   type PartialWindowMode,
 } from '@/lib/settings';
 import type { BackupInfo } from '@/lib/storage/db';
 import type { FilterResult } from '@/lib/tree/filter';
 import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
+import { isOneTabText, oneTabItems } from '@/lib/import/onetab';
+import { importOptions } from '@/lib/tree-window';
 import { decodeShareCode, encodeShareCode, isShareCode, toItems } from '@/lib/tree/share-code';
 import { cleanupCandidates, cleanupDue, tabCount } from '@/lib/tree/cleanup';
 import {
@@ -53,8 +58,17 @@ import {
 } from '@/lib/tree/navigation';
 import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
+import {
+  followWaits,
+  nextTabShown,
+  nextTabToShow,
+  opensNextShown,
+  type NextOpening,
+} from '@/lib/tree/next-tab';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
+import { isGhost } from '@/lib/tree/ghost';
+import { closingOutcome, type ClosingOutcome } from '@/lib/tree/closing';
 import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
@@ -122,6 +136,8 @@ const HEARTBEAT_INTERVAL_MS = 20_000;
 
 const ARCHIVE_OPEN_KEY = 'tab-bat:archive-open';
 const FOLLOW_ACTIVE_KEY = 'tab-bat:follow-active';
+/** How long following waits for the new active tab after a window opened again. */
+const FOLLOW_RELEASE_MS = 1000;
 
 /** What the user agreed to for a move or copy, as the background wants it said. */
 interface MoveAnswer {
@@ -271,6 +287,8 @@ export class TreeClient {
     );
   }
   partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
+  /** How saved windows open by default: the menu offers the other way. */
+  openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
 
   // --- Search (the state and its rules are in `TreeSearch`) --------------------------------
 
@@ -656,6 +674,8 @@ export class TreeClient {
     windowLabelSetting.watch((mode) => (this.windowLabel = mode));
     void partialWindowSetting.getValue().then((mode) => (this.partialWindow = mode));
     partialWindowSetting.watch((mode) => (this.partialWindow = mode));
+    void openLoadSetting.getValue().then((mode) => (this.openLoad = mode));
+    openLoadSetting.watch((mode) => (this.openLoad = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
     for (const [setting, option] of [
@@ -676,6 +696,11 @@ export class TreeClient {
     port.onDisconnect.addListener(() => {
       clearInterval(heartbeat);
       this.port = undefined;
+      // A background that stopped opens nothing more; when it connects again it says anew.
+      this.nextOpening = [];
+      this.followHeld = false;
+      clearTimeout(this.followRelease);
+      this.followRelease = undefined;
       setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
@@ -736,6 +761,12 @@ export class TreeClient {
 
   /** Windows open on other members of the room: node → their names. */
   openElsewhere = $state<Record<NodeId, string[]>>({});
+  /** Windows that went with their last open tab and open again in a moment, with their next tab. */
+  nextOpening = $state<NextOpening[]>([]);
+  /** Following the active tab waits for a window opening again (`followWaits`). */
+  private followHeld = false;
+  /** Shows the active tab when no report of a new one follows a window opening again. */
+  private followRelease: ReturnType<typeof setTimeout> | undefined;
   /** The browser window the side panel is in. */
   panelWindowId = $state<number | undefined>();
 
@@ -959,10 +990,13 @@ export class TreeClient {
     }
   }
 
-  /** Opens the saved ones among several nodes; a single node is opened like with `open`. */
-  openMany(ids: NodeId[]): void {
-    if (ids.length === 1) return this.open(ids[0]!);
-    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids));
+  /**
+   * Opens the saved ones among several nodes, with `unloaded` without loading their tabs; a
+   * single node is otherwise opened like with `open`.
+   */
+  openMany(ids: NodeId[], { unloaded }: { unloaded?: boolean } = {}): void {
+    if (ids.length === 1 && unloaded === undefined) return this.open(ids[0]!);
+    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }));
   }
 
   /** Closes the open ones among the nodes; they stay saved. */
@@ -1035,6 +1069,73 @@ export class TreeClient {
     this.confirmOpen = undefined;
     // Every request the background asked about goes again, confirmed.
     for (const message of confirmOpenMessages(pending?.request, open)) this.send(message);
+  }
+
+  /**
+   * The open windows opened from the archive and unchanged since: closing one sends it back
+   * there (see `ghost.ts`). Worked out once per change of the tree, not per row: only windows
+   * with a print are walked through.
+   */
+  private readonly ghostWindows: readonly NodeId[] = $derived.by(() => {
+    const nodes = this.nodes;
+    // A list, not a set: there are a few at most.
+    return (nodes.get(ROOT_ID)?.children ?? []).filter((id) => {
+      const node = nodes.get(id);
+      if (node?.type !== 'window' || node.fromArchive === undefined) return false;
+      if (node.chromeWindowId === null || node.closingSince !== undefined) return false;
+      return isGhost((n) => nodes.get(n), id);
+    });
+  });
+
+  /** Whether a window is open and opened from the archive, unchanged since (`ghostWindows`). */
+  isGhost(windowId: NodeId): boolean {
+    return this.ghostWindows.includes(windowId);
+  }
+
+  /**
+   * The windows the browser just closed, during the moment before the tree decides what
+   * becomes of them (`closingSince`), each with what closing will do (`closing.ts`).
+   */
+  private readonly closingWindows: ReadonlyMap<NodeId, ClosingOutcome> = $derived.by(() => {
+    const nodes = this.nodes;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew on each change, not changed after
+    const closing = new Map<NodeId, ClosingOutcome>();
+    for (const id of nodes.get(ROOT_ID)?.children ?? []) {
+      const node = nodes.get(id);
+      if (node?.type !== 'window' || node.closingSince === undefined) continue;
+      const listId = listOf(nodes, id);
+      // A list without a size of its own uses the last size chosen: never none.
+      const size = this.lists.find((list) => list.id === listId)?.archiveSize;
+      const outcome = closingOutcome(nodes, id, size ?? -1, neverStored(listId));
+      if (outcome !== undefined) closing.set(id, outcome);
+    }
+    return closing;
+  });
+
+  /** What closing will do to a window the browser just closed, if it is one (`closingWindows`). */
+  closingOutcome(windowId: NodeId): ClosingOutcome | undefined {
+    return this.closingWindows.get(windowId);
+  }
+
+  /** Whether a window shows that it opens again with its next tab in a moment (`opensNextShown`). */
+  opensNext(windowId: NodeId): boolean {
+    return opensNextShown(this.nodes.get(windowId), this.nextOpening);
+  }
+
+  /** Whether a tab shows that it is the one that opens in a moment (`nextTabShown`). */
+  opensAsNext(tabId: NodeId): boolean {
+    return nextTabShown(this.nodes, tabId, this.nextOpening);
+  }
+
+  /** Whether a window the browser just closed came from the archive, unchanged since. */
+  isClosingGhost(windowId: NodeId): boolean {
+    if (!this.closingWindows.has(windowId)) return false;
+    return isGhost((n) => this.nodes.get(n), windowId);
+  }
+
+  /** "Keep in the list": windows opened from the archive stay as normal windows. */
+  keepFromArchive(ids: NodeId[]): void {
+    this.send({ type: 'keep-from-archive', nodeIds: ids });
   }
 
   /**
@@ -1282,11 +1383,15 @@ export class TreeClient {
   /**
    * Shows an entry: opens everything that hides it (collapsed parents, a collapsed section,
    * the archive, a search that does not find it), selects it and scrolls it into the middle
-   * of the list.
+   * of the list. Without `select`, it only scrolls there: the selection and the focus stay.
    */
   reveal(
     id: NodeId,
-    { keepFocus = false, remember = true }: { keepFocus?: boolean; remember?: boolean } = {},
+    {
+      keepFocus = false,
+      remember = true,
+      select = true,
+    }: { keepFocus?: boolean; remember?: boolean; select?: boolean } = {},
   ): void {
     const plan = revealPlan(this.nodes, id, {
       archiveOpen: this.archiveOpen,
@@ -1301,9 +1406,11 @@ export class TreeClient {
     }
     if (plan.openArchive) this.toggleArchive();
     if (plan.openList !== undefined) this.toggleList(plan.openList);
-    this.select(id);
+    if (select) this.select(id);
     whenShown(id, () => {
       placeRow(id);
+      // Only brought into view: the focus stays where it is.
+      if (!select) return;
       if (keepFocus) this.focusId = id;
       else this.focusRow(id, { show: false });
     });
@@ -1455,7 +1562,7 @@ export class TreeClient {
   }
 
   /**
-   * Pastes a code, Markdown or a list of addresses below the current row. Text copied here
+   * Pastes a code, Markdown, OneTab's export or a list of addresses below the current row. Text copied here
    * out of a private list asks first when it would leave it, as a copy does.
    */
   paste(text: string): boolean {
@@ -1471,9 +1578,14 @@ export class TreeClient {
       });
       return true;
     }
-    const items = parseMarkdown(text);
+    // OneTab's export keeps its titles and groups; anything else is read as Markdown.
+    const { items, skipped } = isOneTabText(text, { titles: true })
+      ? oneTabItems(text, importOptions())
+      : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
-    this.leaveOrNot(left, 'paste', () => this.send({ type: 'paste', items, rowId }));
+    this.leaveOrNot(left, 'paste', () =>
+      this.send({ type: 'paste', items, rowId, ...(skipped > 0 ? { skipped } : {}) }),
+    );
     return true;
   }
 
@@ -1495,6 +1607,17 @@ export class TreeClient {
         break;
       case 'notice':
         this.showNotice(message.message, { transient: message.transient });
+        break;
+      case 'start-window-closed':
+        this.showNotice(t.tree.startWindowClosed, {
+          action: {
+            label: t.tree.startWindowClosedSetting,
+            run: () => void openOptions('window'),
+          },
+        });
+        // Noted once shown, so that a start without a tree view says it the next time.
+        // ignore: not noted: the next closed start window says it once more.
+        void startWindowHintShownSetting.setValue(true).catch(() => undefined);
         break;
       case 'backups':
         this.backups = message.backups;
@@ -1550,6 +1673,30 @@ export class TreeClient {
       case 'presence':
         this.openElsewhere = message.open;
         break;
+      case 'next-opening': {
+        const shown = nextTabToShow(this.nodes, this.nextOpening, message.windows);
+        this.nextOpening = message.windows;
+        // Following the active tab: the next tab is where it will be in a moment. Brought into
+        // view only, not selected and no jump to come back from; following selects it then.
+        if (this.followActive && shown !== undefined) {
+          this.reveal(shown, { select: false, remember: false });
+        }
+        // Following waited for a window opening again; it does not wait any more. The
+        // background says so as soon as it opened the window, before the browser reports its
+        // new tab as the active one: following waits a moment for that report, and shows the
+        // active tab only if none comes (no next tab opened).
+        if (this.followHeld && !followWaits(this.nodes, this.nextOpening, this.activeTabId)) {
+          this.followHeld = false;
+          clearTimeout(this.followRelease);
+          this.followRelease = setTimeout(() => {
+            this.followRelease = undefined;
+            if (this.followActive && this.activeTabId) {
+              this.revealActive({ remember: false, following: true });
+            }
+          }, FOLLOW_RELEASE_MS);
+        }
+        break;
+      }
       case 'window-opened':
         if (this.panel && Date.now() < this.panelFollowUntil) {
           openSidePanel(message.windowId, { toggle: false });
@@ -1560,7 +1707,15 @@ export class TreeClient {
         // front): following has shown it already; the list stays where it was scrolled to.
         const again = message.nodeId === this.activeTabId;
         this.activeTabId = message.nodeId;
+        // The report following waited for after a window opened again: it decides now.
+        clearTimeout(this.followRelease);
+        this.followRelease = undefined;
         if (!again || message.reveal) this.waitingActive = undefined;
+        // A window that works through its tabs opens again with the next one: the list stays
+        // with it rather than following the tab of another window for that moment.
+        this.followHeld =
+          !message.reveal && followWaits(this.nodes, this.nextOpening, message.nodeId);
+        if (this.followHeld) break;
         if (message.reveal || (this.followActive && message.nodeId && !again)) {
           // Following on its own is no jump to come back from.
           this.revealActive({ remember: Boolean(message.reveal), following: !message.reveal });

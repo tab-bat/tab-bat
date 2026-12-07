@@ -30,6 +30,9 @@ export default ts.config(
   {
     languageOptions: {
       globals: { ...globals.browser },
+      // Named, so that a checkout inside another one (a git worktree under .claude/) does not
+      // see two candidate folders and stop with "No tsconfigRootDir was set".
+      parserOptions: { tsconfigRootDir: import.meta.dirname },
     },
   },
   {

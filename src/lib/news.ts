@@ -96,6 +96,15 @@ export function rangePending(from: string, until: string): string {
   return `${from}${RANGE_MARK}${until}`;
 }
 
+/**
+ * Where the news of the line end. After a real update: at the version running, never past
+ * it. A range the developer menu set ends where it says, also past the version running, so
+ * that a milestone's news can be seen before its release (decision 0021).
+ */
+export function newsUntil(range: { from: string; until?: string }, version: string): string {
+  return range.until ?? version;
+}
+
 /** Whether a range goes forward: `until`'s milestone after `from`'s. */
 export function rangeFits(from: string, until: string): boolean {
   const a = versionParts(from);

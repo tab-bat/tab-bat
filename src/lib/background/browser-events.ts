@@ -129,6 +129,7 @@ export function createBrowserEvents(
       if (plan && !last && !isWindowClosing) enqueue(() => actions.openNext(plan));
       else if (plan && node && last) {
         const closedId = node.id;
+        actions.awaitReopen(plan);
         setTimeout(() => enqueue(() => actions.reopenWithNext(plan, closedId)), 200);
       }
       sync.tabRemoved(tabId, { isWindowClosing });

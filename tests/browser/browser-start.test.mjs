@@ -1,0 +1,153 @@
+/* global chrome -- code run in the extension's worker and pages */
+// The browser start: windows marked "Open at start" open, the browser's empty start window
+// closes once the tree window is open, and with the last session restored ("continue where
+// you left off") nothing opens twice and no restored window closes. The test browser loads
+// the extension anew at each start and sends `onInstalled` "install", never `onStartup`; an
+// install counts as a browser start (browser-start.ts), so the same code runs as in a real start.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  backupOf,
+  extensionCopy,
+  launch,
+  pageServer,
+  removeTempDirs,
+  sleep,
+  tempDir,
+  waitFor,
+} from './lib.mjs';
+
+let pages;
+let s;
+const profile = tempDir('profile');
+const extension = extensionCopy();
+
+before(async () => {
+  pages = await pageServer();
+});
+after(async () => {
+  await s?.close();
+  await pages?.close();
+  removeTempDirs();
+});
+
+/** The browser's windows, read in the worker: no extension page of the test's in between. */
+const windows = () =>
+  s.inWorker(() =>
+    chrome.windows.getAll({ populate: true }).then((all) =>
+      all.map((w) => ({
+        id: w.id,
+        type: w.type,
+        tabs: w.tabs.map((t) => t.url || t.pendingUrl),
+      })),
+    ),
+  );
+const holding = (all, url) => all.filter((w) => w.tabs.includes(url));
+const emptyStart = (all) =>
+  all.filter((w) => w.type === 'normal' && w.tabs.length === 1 && w.tabs[0] === 'chrome://newtab/');
+
+test(
+  'browser start: marked windows open, the empty start window closes',
+  { timeout: 240000 },
+  async (t) => {
+    const daily = pages.url('daily');
+    const other = pages.url('other');
+    const kept = pages.url('kept');
+
+    s = await launch({ profile, extension });
+    await s.send({
+      type: 'import',
+      data: backupOf([
+        { id: 'daily', name: 'Daily', tabs: [{ id: 'd1', url: daily }] },
+        { id: 'other', name: 'Other', tabs: [{ id: 'o1', url: other }] },
+      ]),
+    });
+    const windowOf = async (url) => {
+      const nodes = await s.nodes();
+      const tab = nodes.find((n) => n.type === 'tab' && n.url === url);
+      return tab && nodes.find((n) => n.id === tab.parentId);
+    };
+    const dailyNode = await waitFor(() => windowOf(daily));
+    await s.send({ type: 'set-open-at-start', nodeIds: [dailyNode.id], on: true });
+    await waitFor(async () => (await windowOf(daily))?.openAtStart === true);
+    assert.equal((await windowOf(other)).openAtStart, undefined, 'only the marked one');
+    await s.setStorage({ autostart: true, closeStartWindow: true });
+    await s.close();
+
+    await t.test('a new start: the marked window opens, the start window closes', async () => {
+      s = await launch({ profile, extension, asStarted: true });
+      const started = await waitFor(
+        async () => {
+          const all = await windows();
+          return holding(all, daily).length === 1 && emptyStart(all).length === 0 ? all : undefined;
+        },
+        { timeout: 20000 },
+      );
+      assert.ok(started, 'the marked window is open and the start window closed');
+      assert.equal(holding(started, other).length, 0, 'an unmarked window stays saved');
+      assert.ok(
+        started.some((w) => w.type === 'popup' && w.tabs[0]?.includes('/tree.html')),
+        'the tree window is open',
+      );
+      const hint = await waitFor(() =>
+        s.inWorker(() =>
+          chrome.storage.local.get('startWindowHintShown').then((v) => v.startWindowHintShown),
+        ),
+      );
+      assert.equal(hint, true, 'the tree was told once');
+      // The closed window did not go into the archive; an entry it was matched with stays saved.
+      const nodes = await s.nodes();
+      const openIds = new Set(started.map((w) => w.id));
+      const stale = nodes.filter(
+        (n) => n.type === 'window' && n.chromeWindowId !== null && !openIds.has(n.chromeWindowId),
+      );
+      assert.deepEqual(stale, [], 'no entry linked to the closed window');
+      assert.deepEqual(
+        nodes.filter((n) => n.type === 'window' && n.archivedAt !== undefined),
+        [],
+        'nothing in the archive',
+      );
+      assert.notEqual((await windowOf(daily)).chromeWindowId, null, 'the marked window is linked');
+    });
+
+    await t.test('a window the user opens later with a new tab stays', async () => {
+      const id = await s.inWorker(() => chrome.windows.create({}).then((w) => w.id));
+      // Waits on purpose: the test asserts that nothing closes it.
+      await sleep(3000);
+      assert.ok(
+        (await windows()).some((w) => w.id === id),
+        'still open',
+      );
+      await s.inWorker((wid) => chrome.windows.remove(wid), id);
+      await s.inWorker((url) => chrome.windows.create({ url }), kept);
+      await waitFor(async () => holding(await windows(), kept).length === 1);
+      await sleep(1000);
+      await s.close();
+    });
+
+    await t.test(
+      'with the last session restored: nothing twice, nothing restored closes',
+      async () => {
+        s = await launch({ profile, extension, restore: true, asStarted: true });
+        const restored = await waitFor(
+          async () => {
+            const all = await windows();
+            return holding(all, daily).length > 0 && holding(all, kept).length > 0
+              ? all
+              : undefined;
+          },
+          { timeout: 20000 },
+        );
+        assert.ok(restored, 'the browser brought both windows back');
+        // Waits on purpose: Tab-Bat's start must not open the marked window a second time.
+        await sleep(4000);
+        const all = await windows();
+        assert.equal(holding(all, daily).length, 1, 'the marked window is there once');
+        assert.equal(holding(all, kept).length, 1, 'the restored window was not closed');
+        const nodes = await s.nodes();
+        const dailyTabs = nodes.filter((n) => n.type === 'tab' && n.url === daily);
+        assert.equal(dailyTabs.length, 1, 'one entry for it in the tree');
+      },
+    );
+  },
+);

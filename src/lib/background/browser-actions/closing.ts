@@ -5,6 +5,7 @@
 import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
+import { nextOpenings } from '../../tree/next-tab';
 import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
@@ -75,12 +76,36 @@ export function createClosingActions(
     await restore(plan.next);
   }
 
+  /** Tells the views which windows open again with their next tab in a moment. */
+  function tellNextOpening(): void {
+    bg.broadcast({ type: 'next-opening', windows: nextOpenings(state.nextOpening) });
+  }
+
+  /**
+   * The window went with its last open tab and opens again with the next in a moment
+   * (`reopenWithNext`): the views show it until then. Nothing when no saved tab is left.
+   */
+  function awaitReopen(plan: NextPlan): void {
+    if (plan.next === undefined || state.nextOpening.has(plan.windowId)) return;
+    state.nextOpening.set(plan.windowId, plan.next);
+    tellNextOpening();
+  }
+
   /**
    * The window went with its last open tab: it opens again right away with the next,
    * and the closed tab goes from the list, as one step to undo. Not when the browser is
-   * ending: it closes every window at once, and then everything stays as it was.
+   * ending: it closes every window at once, and then everything stays as it was. Whatever
+   * happens, the views stop showing that it opens again (`awaitReopen`).
    */
   async function reopenWithNext(plan: NextPlan, closedId: NodeId): Promise<void> {
+    try {
+      await reopenWindowWithNext(plan, closedId);
+    } finally {
+      if (state.nextOpening.delete(plan.windowId)) tellNextOpening();
+    }
+  }
+
+  async function reopenWindowWithNext(plan: NextPlan, closedId: NodeId): Promise<void> {
     const reopen = windowToReopen(state.sync.tree.all(), state.sync.tree.get(plan.windowId));
     if ('skip' in reopen) return log('next-tab-skip', { reason: reopen.skip });
     const { window } = reopen;
@@ -268,6 +293,7 @@ export function createClosingActions(
     openNextFirst,
     nextFor,
     openNext,
+    awaitReopen,
     reopenWithNext,
     saveAndClose,
     saveCloseCurrent,

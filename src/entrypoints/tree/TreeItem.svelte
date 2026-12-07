@@ -28,6 +28,7 @@
   import { splitNeighbour } from '@/lib/tree/split';
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
+  import NextOpeningMark from './NextOpeningMark.svelte';
   import { isFirefox, isMac } from '@/lib/platform';
   import { showsContainerMark } from '@/lib/tree/container';
   import type { TreeClient } from './tree-client.svelte';
@@ -185,6 +186,18 @@
 
   const editing = $derived(marks.renaming);
 
+  /** Its window was opened from the archive and goes back there when closed (`ghost.ts`). */
+  const ghost = $derived(client.isGhost(flat.row.windowId ?? id));
+  /**
+   * Its window was just closed in the browser: what becomes of it (`closing.ts`), shown with
+   * the dashed frame until it is decided. One from the archive keeps its ghost.
+   */
+  const closingAs = $derived(client.closingOutcome(flat.row.windowId ?? id));
+  const closingGhost = $derived(closingAs !== undefined && client.isClosingGhost(id));
+  /** Tab by tab: a window that opens again with its next tab in a moment (`opensNextShown`). */
+  const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
+  /** Tab by tab: the tab such a window opens again with (`nextTabShown`). */
+  const opensAsNext = $derived(node?.type === 'tab' && client.opensAsNext(id));
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -558,6 +571,7 @@
     data-window={flat.row.windowId}
     class:in-open-window={inOpenWindow}
     class:window-end={flat.row.windowEnd}
+    class:ghost={ghost || closingAs !== undefined}
     style:--indent="{(level - 1) * 1.05}rem"
     {@attach flat.measure}
   >
@@ -733,6 +747,40 @@
                 {t.common.tabs(tabCount)}
               {/if}
             </span>
+            {#if ghost}
+              <!-- The mark of a window opened from the archive. A click keeps it in the list;
+                   it sits inside the row's tree item, so it is no button itself: keyboards
+                   reach "Keep in the list" in the context menu, as for the star. -->
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+              <span
+                class="ghost-mark"
+                role="img"
+                aria-label={`${t.treeItem.fromArchive}: ${t.treeItem.fromArchiveState}`}
+                title={t.treeItem.fromArchiveTitle}
+                onclick={(event) => {
+                  event.stopPropagation();
+                  client.keepFromArchive([id]);
+                }}
+                ondblclick={(event) => event.stopPropagation()}
+              >
+                <Icon name="ghost" /><span class="ghost-word">{t.treeItem.fromArchive}</span>
+              </span>
+            {:else if opensNext}
+              <!-- Tab by tab: the window went with its last open tab and opens again with the
+                   next in a moment. -->
+              <NextOpeningMark text={t.treeItem.nextOpening} title={t.treeItem.nextOpeningTitle} />
+            {:else if closingAs !== undefined}
+              <!-- The mark of a window just closed: what becomes of it, until that is done. -->
+              <span
+                class="ghost-mark closing-mark"
+                role="img"
+                aria-label={t.treeItem.closing[closingAs]}
+                title={t.treeItem.closingTitle[closingAs]}
+              >
+                {#if closingGhost}<Icon name="ghost" />{/if}
+                <span class="ghost-word">{t.treeItem.closing[closingAs]}</span>
+              </span>
+            {/if}
             {#if node.locked}
               <span
                 class="locked"
@@ -741,6 +789,12 @@
                 title={t.treeItem.lockedTitle}
               >
                 <Icon name="one-by-one" />
+              </span>
+            {/if}
+            {#if node.openAtStart}
+              {@const title = t.treeItem.openAtStartTitle}
+              <span class="locked" role="img" aria-label={title} {title}>
+                <Icon name="start" />
               </span>
             {/if}
             {#if node.nextOnClose}
@@ -795,6 +849,12 @@
             {#if isSection && (node.collapsed || node.text)}
               <span class="count">{t.common.windows(sectionCount)}</span>
             {/if}
+            {#if isSection && node.openAtStart}
+              {@const title = t.treeItem.openAtStartSectionTitle}
+              <span class="locked" role="img" aria-label={title} {title}>
+                <Icon name="start" />
+              </span>
+            {/if}
             {#if isSection}
               {@render favoriteStar()}
             {/if}
@@ -817,6 +877,21 @@
               <span class="inline-note">{node.note}</span>
             {/if}
             <span class="title" class:active={open && node.active}>{node.title}</span>
+            {#if opensAsNext}
+              <!-- Tab by tab: the tab its window opens again with in a moment. -->
+              <NextOpeningMark text={t.treeItem.nextTabSoon} title={t.treeItem.nextTabSoonTitle} />
+            {/if}
+            {#if open && node.discarded}
+              <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->
+              <span
+                class="locked"
+                role="img"
+                aria-label={t.treeItem.unloadedTitle}
+                title={t.treeItem.unloadedTitle}
+              >
+                <Icon name="unloaded" />
+              </span>
+            {/if}
             {#if showsContainerMark(node, isFirefox)}
               <!-- Firefox: in a container. Neutral, without its name or color. -->
               <span
@@ -1102,6 +1177,55 @@
 
   li.flat.in-open-window {
     background: var(--open-bg);
+  }
+
+  /*
+   * A window opened from the archive: a dashed frame around its block, like the outline of
+   * something not quite there. Drawn over the rows, so that nothing moves.
+   */
+  li.flat.ghost::before {
+    position: absolute;
+    inset: 0 0.15rem;
+    border-inline: 1.5px dashed var(--ghost-line);
+    content: '';
+    pointer-events: none;
+  }
+
+  li.flat.ghost.window-item::before {
+    top: 0.3rem;
+    border-top: 1.5px dashed var(--ghost-line);
+    border-start-start-radius: 6px;
+    border-start-end-radius: 6px;
+  }
+
+  li.flat.ghost.window-end::before {
+    border-bottom: 1.5px dashed var(--ghost-line);
+    border-end-start-radius: 6px;
+    border-end-end-radius: 6px;
+  }
+
+  .ghost-mark {
+    display: inline-flex;
+    flex: none;
+    gap: 0.2rem;
+    align-items: center;
+    padding: 0 0.35rem;
+    border: 1px dashed var(--ghost-line);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .closing-mark {
+    cursor: default;
+  }
+
+  .ghost-mark:not(.closing-mark):hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 
   li.flat.in-open-window .toggle {

@@ -9,15 +9,19 @@ import { normalizeNodes } from './backup-check';
 import { t } from './i18n';
 import { convertTabsOutliner, isTabsOutlinerExport } from './import/tabs-outliner';
 import { convertBookmarks, isBookmarksHtml } from './import/bookmarks';
+import { convertOneTab, isOneTabText } from './import/onetab';
+import { convertOneTabHtml, isOneTabHtml } from './import/onetab-html';
+import type { ImportOptions } from './import/own-pages';
+import { convertSessionBuddy, isSessionBuddyExport } from './import/session-buddy';
 import { fileListId } from './lists/import-lists';
 import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
 import type { ListInfo } from './tree/lists';
 import { neverStored } from './tree/private-list';
+import { staysWhenClosed } from './tree/start-windows';
 import {
   DEVICE_FIELDS,
-  isKeptWindow,
   MAIN_LIST,
   ROOT_ID,
   type ListId,
@@ -151,7 +155,7 @@ export function summarize(nodes: TreeNode[]): BackupSummary {
 
 export interface ImportFile {
   backup: BackupData;
-  source: 'tab-bat' | 'tabs-outliner' | 'bookmarks';
+  source: 'tab-bat' | 'tabs-outliner' | 'bookmarks' | 'onetab' | 'session-buddy';
   /** Nodes that could not be imported, for example groups from Tabs Outliner. */
   skipped: number;
 }
@@ -182,20 +186,36 @@ export function readPickedFile(file: Pick<Blob, 'size' | 'text'>): Promise<strin
 }
 
 /**
- * Reads a file to import: a Tab-Bat export, a Tabs Outliner export or a bookmark file.
+ * Reads a file to import: a Tab-Bat export, a Tabs Outliner export, a bookmark file, OneTab's
+ * text or HTML export (or a plain list of addresses) or Session Buddy's JSON export.
  * Throws an error with a readable message if it is none of them.
  */
-export function readImportFile(text: string): ImportFile {
-  // The browsers' bookmark file. Only text that is not JSON can be one: an export whose
-  // notes hold bookmark HTML must still be read as the export it is.
-  if (!looksLikeJson(text) && isBookmarksHtml(text)) {
-    const { backup, skipped } = convertBookmarks(text);
-    return { backup, source: 'bookmarks', skipped };
+export function readImportFile(text: string, options: ImportOptions = {}): ImportFile {
+  if (!looksLikeJson(text)) {
+    // OneTab's page first: it is told apart for sure, and holds no bookmark file's marks.
+    if (isOneTabHtml(text)) {
+      const { backup, skipped } = convertOneTabHtml(text, Date.now(), options);
+      return { backup, source: 'onetab', skipped };
+    }
+    // The browsers' bookmark file. Only text that is not JSON can be one: an export whose
+    // notes hold bookmark HTML must still be read as the export it is.
+    if (isBookmarksHtml(text)) {
+      const { backup, skipped } = convertBookmarks(text);
+      return { backup, source: 'bookmarks', skipped };
+    }
+    if (isOneTabText(text)) {
+      const { backup, skipped } = convertOneTab(text, Date.now(), options);
+      return { backup, source: 'onetab', skipped };
+    }
   }
   const data = parseJson(text);
   if (isTabsOutlinerExport(data)) {
     const { backup, skipped } = convertTabsOutliner(data as unknown[]);
     return { backup, source: 'tabs-outliner', skipped };
+  }
+  if (isSessionBuddyExport(data)) {
+    const { backup, skipped } = convertSessionBuddy(data, Date.now(), options);
+    return { backup, source: 'session-buddy', skipped };
   }
   return { backup: parseBackupData(data), source: 'tab-bat', skipped: 0 };
 }
@@ -485,7 +505,8 @@ export function importBackup(
 /** An open window without a name that holds nothing but open tabs. */
 function isPlainOpenWindow(tree: Tree, id: NodeId): boolean {
   const node = tree.get(id);
-  if (node?.type !== 'window' || node.chromeWindowId === null || isKeptWindow(node)) return false;
+  if (node?.type !== 'window' || node.chromeWindowId === null) return false;
+  if (staysWhenClosed(tree.map, node)) return false;
   return tree.descendantsOf(id).every((n) => n.type === 'tab' && n.chromeTabId !== null);
 }
 

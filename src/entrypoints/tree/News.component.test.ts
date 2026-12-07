@@ -144,9 +144,15 @@ describe('which news to show', () => {
     show(deps);
     await waitFor(() => expect(line().textContent).toContain('New in 1.1:'));
     await waitFor(() => expect(pending.value).toBeNull());
-    // Up to the version running, when it ends later.
+    // Also past the version running: the news of a coming milestone, seen before its release.
     const later = fakeDeps(rangePending('1.0', '1.3'), '1.1.0');
-    expect((await readNews(later.deps))?.milestones.map((m) => m.milestone)).toEqual(['1.1']);
+    expect((await readNews(later.deps))?.milestones.map((m) => m.milestone)).toEqual([
+      '1.3',
+      '1.1',
+    ]);
+    // After a real update, never past the version running.
+    const update = fakeDeps('1.0.0', '1.1.0');
+    expect((await readNews(update.deps))?.milestones.map((m) => m.milestone)).toEqual(['1.1']);
     // A range with nothing in it is forgotten as a patch is.
     const empty = fakeDeps(rangePending('1.1', '1.2'), '1.3.0');
     expect(await readNews(empty.deps)).toBeUndefined();

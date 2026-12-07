@@ -45,6 +45,10 @@ const LABELS: Record<ResettableKey, Label> = {
     name: () => t.options.partialLegend,
     value: (mode) => (mode === 'focus' ? t.options.focusOnly : t.options.openAll),
   },
+  openLoad: {
+    name: () => t.options.openLoadLegend,
+    value: (mode) => (mode === 'unloaded' ? t.options.openUnloaded : t.options.openLoadAll),
+  },
   openWarningTabs: { name: () => t.options.openWarningLabel, value: number },
   newTabBelow: {
     name: () => t.options.newTabLegend,
@@ -63,6 +67,7 @@ const LABELS: Record<ResettableKey, Label> = {
   linkMenu: { name: () => t.linkMenu.optionOn, value: yesIf },
   linkMenuRecent: { name: () => t.linkMenu.recentLabel, value: number },
   autostart: { name: () => t.options.autostart, value: yesIf },
+  closeStartWindow: { name: () => t.options.closeStartWindow, value: yesIf },
   quickListPopup: { name: () => t.options.quickListPopup, value: yesIf },
   quickSort: { name: () => t.options.quickSortName, value: changedOr('quickSort') },
   dockMode: {

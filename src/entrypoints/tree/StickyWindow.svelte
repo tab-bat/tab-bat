@@ -4,6 +4,7 @@
   import { tabsOf, windowLabel } from '@/lib/tree/labels';
   import { WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
   import Icon from './Icon.svelte';
+  import NextOpeningMark from './NextOpeningMark.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
   /**
@@ -87,9 +88,10 @@
     update();
   });
 
-  // Rows reached by keys or a jump do not end up under the toolbar and this head.
+  // Rows reached by keys or a jump do not end up under the toolbar and this head: how much
+  // is covered, for the scroll margin of what is in the list (see App.svelte).
   $effect(() => {
-    document.documentElement.style.scrollPaddingTop = `${top + HEIGHT + 4}px`;
+    document.documentElement.style.setProperty('--covered-top', `${top + HEIGHT + 4}px`);
   });
 </script>
 
@@ -106,6 +108,10 @@
       <Icon name="to-window" />
       <span class="label">{windowLabel(client.nodes, node, client.windowLabel)}</span>
       <span class="count">{t.common.tabs(tabsOf(client.nodes, node.id).length)}</span>
+      {#if client.opensNext(node.id)}
+        <!-- Tab by tab: visible from anywhere in a long window, far from its row. -->
+        <NextOpeningMark text={t.treeItem.nextOpening} title={t.treeItem.nextOpeningTitle} />
+      {/if}
     </button>
     {#if open}
       <button

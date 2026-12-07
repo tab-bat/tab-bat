@@ -11,6 +11,7 @@
   } from '@/lib/backup';
   import type { SettingsAnswer } from '@/lib/messages';
   import { isStorageFile } from '@/lib/sync/backup-envelope';
+  import { importOptions } from '@/lib/tree-window';
   import type { ListId } from '@/lib/tree/types';
   import { t } from '@/lib/i18n';
   import { confirmAction } from '@/lib/ui/ask.svelte';
@@ -121,7 +122,9 @@
   export async function open(chosen: File) {
     try {
       const text = await readPickedFile(chosen);
-      const read = isStorageFile(text) ? await openStorageFile(text) : readImportFile(text);
+      const read = isStorageFile(text)
+        ? await openStorageFile(text)
+        : readImportFile(text, importOptions());
       // The key was asked for and not given: nothing is opened.
       if (!read) return;
       file = read;
@@ -184,20 +187,26 @@
 <dialog aria-labelledby="importdialog-title" bind:this={dialog} onclose={() => (file = undefined)}>
   {#if file}
     <h2 id="importdialog-title">
-      {file.source === 'tabs-outliner'
-        ? t.dialogs.importFromTabsOutliner
-        : file.source === 'bookmarks'
-          ? t.dialogs.importFromBookmarks
-          : t.dialogs.importTitle}
+      {{
+        'tabs-outliner': t.dialogs.importFromTabsOutliner,
+        bookmarks: t.dialogs.importFromBookmarks,
+        onetab: t.dialogs.importFromOneTab,
+        'session-buddy': t.dialogs.importFromSessionBuddy,
+        'tab-bat': t.dialogs.importTitle,
+      }[file.source]}
     </h2>
     <p class="explain">
       {onlySealed
         ? t.dialogs.importOnlySealed(fileName)
         : t.dialogs.importExplain(fileName, windows.length)}
       {#if file.skipped > 0}
-        {file.source === 'bookmarks'
-          ? t.dialogs.importSkippedBookmarks(file.skipped)
-          : t.dialogs.importSkipped(file.skipped)}
+        {{
+          bookmarks: t.dialogs.importSkippedBookmarks,
+          onetab: t.dialogs.importSkippedLines,
+          'session-buddy': t.dialogs.importSkippedSessionBuddy,
+          'tabs-outliner': t.dialogs.importSkipped,
+          'tab-bat': t.dialogs.importSkipped,
+        }[file.source](file.skipped)}
       {/if}
     </p>
 

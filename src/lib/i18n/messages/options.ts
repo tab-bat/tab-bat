@@ -112,6 +112,14 @@ export default defineMessages({
     openAllHint: 'The window in the browser then matches Tab-Bat again.',
     focusOnly: 'Only bring it to the front',
     focusOnlyHint: '“Open all tabs” is then in the context menu.',
+    openLoadLegend: 'When a saved window opens',
+    openLoadAll: 'Load all its tabs',
+    openLoadAllHint: '“Open without loading” is then in the context menu.',
+    openUnloaded: 'Load only the active tab',
+    openUnloadedHint:
+      'The other tabs show their titles but load when you go to them: big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
+    openUnloadedChrome:
+      'In Chrome the tabs still start to load for a moment: Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. It saves memory, not the first loading.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
     moveIntoSavedOpenMovedHint: 'They stay open; the other tabs of the window stay closed.',
@@ -158,6 +166,9 @@ export default defineMessages({
     autostart: 'Open Tab-Bat when the browser starts',
     autostartHint:
       'Otherwise open Tab-Bat from its icon in the toolbar (in the quick list there: “In the Tab-Bat window”).',
+    closeStartWindow: 'Close the browser’s empty start window',
+    closeStartWindowHint:
+      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later. A start page you chose in the browser’s settings stays open too: the browser shows it because you asked for it. To have the window closed, let the browser start with the new tab page.',
     windowLabel: 'Unnamed windows show',
     windowLabelChoices: {
       domains: 'Their sites',
@@ -266,6 +277,8 @@ export default defineMessages({
     syncConnected: 'Connected. The first sync runs now.',
     syncBadUrl: 'That is not a web address. Check it for typos.',
     syncNoAccess: 'Tab-Bat may not access that address. Connect again and allow it.',
+    syncNoAccessPort:
+      'Firefox lets no request through to this address: an earlier version of Tab-Bat asked for access to it with its port, which Firefox does not accept. Connect again and allow access to the address. Nothing was deleted.',
     syncNoAccessFirefox:
       'Not connected. This storage location needs access to its address, and Firefox asks for “browsing activity”: that means your tabs’ addresses and titles, which go (encrypted by default) only to your storage location. Connect again and allow both.',
     syncNoConsent:
@@ -894,6 +907,14 @@ export default defineMessages({
     openAllHint: 'Das Fenster im Browser entspricht danach wieder Tab-Bat.',
     focusOnly: 'Nur nach vorn holen',
     focusOnlyHint: '„Alle Tabs öffnen“ gibt es dann im Kontextmenü.',
+    openLoadLegend: 'Wenn sich ein gespeichertes Fenster öffnet',
+    openLoadAll: 'Alle Tabs laden',
+    openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
+    openUnloaded: 'Nur den aktiven Tab laden',
+    openUnloadedHint:
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+    openUnloadedChrome:
+      'In Chrome laden die Tabs trotzdem kurz an: Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:
@@ -940,6 +961,9 @@ export default defineMessages({
     autostart: 'Tab-Bat beim Start des Browsers öffnen',
     autostartHint:
       'Sonst öffnest du Tab-Bat über das Symbol in der Symbolleiste (in der Schnellwahl dort: „Im Tab-Bat-Fenster“).',
+    closeStartWindow: 'Das leere Startfenster des Browsers schließen',
+    closeStartWindowHint:
+      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest. Auch eine Startseite, die du in den Einstellungen des Browsers gewählt hast, bleibt offen: Der Browser zeigt sie, weil du es so eingestellt hast. Soll sich das Fenster schließen, lass den Browser mit der Seite „Neuer Tab“ starten.',
     windowLabel: 'Unbenannte Fenster zeigen',
     windowLabelChoices: {
       domains: 'Die Namen ihrer Seiten',
@@ -1048,6 +1072,8 @@ export default defineMessages({
     syncConnected: 'Verbunden. Der erste Abgleich läuft.',
     syncBadUrl: 'Das ist keine Webadresse. Prüfe sie auf Tippfehler.',
     syncNoAccess: 'Tab-Bat darf auf diese Adresse nicht zugreifen. Verbinde erneut und erlaube es.',
+    syncNoAccessPort:
+      'Firefox lässt keine Anfrage an diese Adresse durch: eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
     syncNoAccessFirefox:
       'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse, und Firefox fragt nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen. Verbinde erneut und erlaube beides.',
     syncNoConsent:

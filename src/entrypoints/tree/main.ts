@@ -6,8 +6,10 @@ import { locale } from '@/lib/i18n';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
 import { followThemeSetting } from '@/lib/theme';
 import { handleBoundsChanged } from '@/lib/tree-window';
+import { quietResizeLoop } from './resize-loop';
 
 followThemeSetting();
+quietResizeLoop(window);
 
 // Firefox tells the background nothing about moved or resized windows, so the tree
 // window remembers its own size and place: after resizing, and when it loses the focus.

@@ -103,7 +103,7 @@ export default defineMessages({
       'A bookmark file (HTML) that browsers, OneTab and Session Buddy can import, for moving to another program. It holds addresses and titles only: no private lists, notes outside tabs, nesting, group colors or favorite marks. For a complete copy use Export.',
     bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
     bookmarksArchive: 'Archive',
-    import: 'Import (Tab-Bat or Tabs Outliner) …',
+    import: 'Import …',
     autoBackupsMenu: 'Automatic backups …',
     backupNow: 'Back up now',
     linkOpenWindowsTitle:
@@ -176,6 +176,12 @@ export default defineMessages({
     importTitle: 'Import',
     importFromTabsOutliner: 'Import from Tabs Outliner',
     importFromBookmarks: 'Import bookmarks',
+    importFromOneTab: 'Import from OneTab',
+    importFromSessionBuddy: 'Import from Session Buddy',
+    importSkippedLines: (count: number) =>
+      `${plural(count, 'line without an address or with a special address is', 'lines without an address or with a special address are')} skipped.`,
+    importSkippedSessionBuddy: (count: number) =>
+      `${plural(count, 'tab from a private window or with a special address is', 'tabs from private windows or with special addresses are')} skipped.`,
     importSkippedBookmarks: (count: number) =>
       `${plural(count, 'bookmarklet or special address is', 'bookmarklets or special addresses are')} skipped.`,
     importExplain: (fileName: string, windows: number) =>
@@ -325,7 +331,7 @@ export default defineMessages({
       'Eine Lesezeichen-Datei (HTML), die Browser, OneTab und Session Buddy importieren können, für den Umzug in ein anderes Programm. Sie enthält nur Adressen und Titel: keine privaten Listen, keine Notizen außerhalb von Tabs, keine Verschachtelung, Gruppenfarben oder Favoritenmarken. Für eine vollständige Kopie nimm Exportieren.',
     bookmarksFolder: (date: string) => `Tab-Bat ${date}`,
     bookmarksArchive: 'Archiv',
-    import: 'Importieren (Tab-Bat oder Tabs Outliner) …',
+    import: 'Importieren …',
     autoBackupsMenu: 'Automatische Backups …',
     backupNow: 'Jetzt sichern',
     linkOpenWindowsTitle:
@@ -403,6 +409,12 @@ export default defineMessages({
     importTitle: 'Importieren',
     importFromTabsOutliner: 'Aus Tabs Outliner importieren',
     importFromBookmarks: 'Lesezeichen importieren',
+    importFromOneTab: 'Aus OneTab importieren',
+    importFromSessionBuddy: 'Aus Session Buddy importieren',
+    importSkippedLines: (count: number) =>
+      `${count} ${count === 1 ? 'Zeile ohne Adresse oder mit besonderer Adresse wird' : 'Zeilen ohne Adresse oder mit besonderer Adresse werden'} übersprungen.`,
+    importSkippedSessionBuddy: (count: number) =>
+      `${count} ${count === 1 ? 'Tab aus einem privaten Fenster oder mit besonderer Adresse wird' : 'Tabs aus privaten Fenstern oder mit besonderen Adressen werden'} übersprungen.`,
     importSkippedBookmarks: (count: number) =>
       `${count} ${count === 1 ? 'Bookmarklet oder besondere Adresse wird' : 'Bookmarklets oder besondere Adressen werden'} übersprungen.`,
     importExplain: (fileName: string, windows: number) =>

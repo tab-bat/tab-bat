@@ -24,6 +24,31 @@ let updated;
 let extension;
 let version;
 
+/**
+ * The milestones with news, newest first, read from the messages. The help lists all of them,
+ * also one ahead of the version (between a milestone's first news and its release the build
+ * still has the version before); the line after an update ends at the version running, the
+ * line for a range of the developer menu where the range ends (decisions 0020, 0021).
+ */
+const milestones = (() => {
+  const text = readFileSync(
+    join(import.meta.dirname, '../../src/lib/i18n/messages/news.ts'),
+    'utf8',
+  );
+  const found = new Set([...text.matchAll(/'(\d+\.\d+)': news\(/g)].map((m) => m[1]));
+  const sorted = [...found].sort((a, b) => compareMilestones(b, a));
+  assert.ok(sorted.length > 0, 'milestones found in the news messages');
+  return sorted;
+})();
+const newest = milestones[0];
+
+/** Compares two milestones ("1.1") by their numbers. */
+function compareMilestones(a, b) {
+  const [a1, a2] = a.split('.').map(Number);
+  const [b1, b2] = b.split('.').map(Number);
+  return a1 - b1 || a2 - b2;
+}
+
 /** Sets the version in the manifest of an extension copy. */
 function setVersion(dir, value) {
   const file = join(dir, 'manifest.json');
@@ -95,11 +120,10 @@ test(
     await button.click();
     await page.waitForSelector('#help-news:not([hidden]) li');
     assert.equal(await button.evaluate((b) => b.getAttribute('aria-expanded')), 'true');
-    const minor = version.split('.').slice(0, 2).join('.');
     const headings = await page.$$eval('#help-news h4', (hs) =>
       hs.map((h) => h.textContent.trim()),
     );
-    assert.equal(headings[0], `Version ${minor}`);
+    assert.equal(headings[0], `Version ${newest}`);
     // Chrome: the news only Firefox has are not listed.
     const titles = await page.$$eval('#help-news li b', (bs) => bs.map((b) => b.textContent));
     assert.ok(!titles.includes('Tabs in containers marked:'), titles.join(', '));
@@ -135,8 +159,15 @@ test('after the update from 1.0.0: once, with "More" and ×', { timeout: 90000 }
   await page.waitForFunction(() => document.querySelector('.news .line')?.textContent.trim(), {
     timeout: 20000,
   });
+  // The milestones after 1.0 up to the version, oldest to newest: "New in 1.1:", or a range.
   const minor = version.split('.').slice(0, 2).join('.');
-  assert.match(await lineText(page), new RegExp(`^New in ${minor.replace('.', '\\.')}:`));
+  const since = milestones.filter(
+    (m) => compareMilestones(m, '1.0') > 0 && compareMilestones(m, minor) <= 0,
+  );
+  const oldest = since.at(-1) ?? minor;
+  const span = oldest === minor ? minor : `${oldest} to ${minor}`;
+  const line = await lineText(page);
+  assert.ok(line.startsWith(`New in ${span}:`), `"New in ${span}:" at the start of: ${line}`);
   assert.equal(await page.$eval('.news .line', (line) => line.getAttribute('role')), 'status');
   // Once in the page, forgotten: it does not come again on this device.
   assert.ok(
@@ -342,7 +373,8 @@ test(
   'the developer menu’s sample news: a range over two milestones, in the line and the help',
   { timeout: 90000 },
   async () => {
-    const minor = version.split('.').slice(0, 2).join('.');
+    // Up to the newest milestone with news, also past the version running (decision 0021).
+    const minor = newest;
     await fresh.setStorage({ devNewsSamples: true, newsPendingSince: `0.98>${minor}` });
     const page = await treeView(fresh);
     await page.waitForFunction(() => document.querySelector('.news .line')?.textContent.trim(), {
@@ -357,7 +389,10 @@ test(
     const headings = await page.$$eval('#news-list h2', (hs) =>
       hs.map((h) => h.textContent.trim()),
     );
-    assert.deepEqual(headings, [`Version ${minor}`, 'Version 0.99']);
+    assert.deepEqual(
+      headings,
+      [...milestones, '0.99'].map((m) => `Version ${m}`),
+    );
     const titles = await page.$$eval('#news-list li b', (bs) => bs.map((b) => b.textContent));
     assert.ok(
       titles.some((title) => title.startsWith('Sample: ')),
@@ -385,13 +420,17 @@ test(
     };
     assert.ok(
       await waitFor(
-        async () => (await helpHeadings()) === `Version ${minor}, Version 0.99, Version 0.98`,
+        async () =>
+          (await helpHeadings()) ===
+          [...milestones, '0.99', '0.98'].map((m) => `Version ${m}`).join(', '),
       ),
       'the help lists the samples while they are on',
     );
     await fresh.setStorage({ devNewsSamples: false });
     assert.ok(
-      await waitFor(async () => (await helpHeadings()) === `Version ${minor}`),
+      await waitFor(
+        async () => (await helpHeadings()) === milestones.map((m) => `Version ${m}`).join(', '),
+      ),
       'without the samples, the help lists the real news only',
     );
     await page.close();

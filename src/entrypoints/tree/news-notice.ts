@@ -7,8 +7,8 @@ import { t } from '@/lib/i18n';
 import {
   forgetShown,
   newsSince,
+  newsUntil,
   pendingRange,
-  rangeFits,
   withSamples,
   type MilestoneShown,
   type NewsCatalog,
@@ -73,14 +73,9 @@ export async function readNews(deps: NewsDeps): Promise<NewsShown | undefined> {
     return undefined;
   }
   if (from === null || from === undefined) return undefined;
-  // A range set by the developer menu ends where it says, but never after the version running.
   const range = pendingRange(from);
-  const until =
-    range?.until !== undefined && !rangeFits(deps.version, range.until)
-      ? range.until
-      : deps.version;
   const milestones = range
-    ? newsSince(range.from, until, await deps.catalog(), deps.browserName)
+    ? newsSince(range.from, newsUntil(range, deps.version), await deps.catalog(), deps.browserName)
     : [];
   if (milestones.length > 0 && typeof from === 'string') return { from, milestones };
   await markShown(deps, from);

@@ -26,14 +26,17 @@
       | 'quick-list'
       | 'one-by-one'
       | 'next'
+      | 'start'
       | 'split'
       | 'pin'
+      | 'unloaded'
       | 'container'
       | 'sound'
       | 'muted'
       | 'private'
       | 'elsewhere'
       | 'keep'
+      | 'ghost'
       | 'sort'
       | 'to-active'
       | 'to-last'
@@ -106,6 +109,10 @@
   {:else if name === 'keep'}
     <!-- An arrow down into a tray: keep as a saved window. -->
     <path d="M8 2.5v7M5 6.5l3 3 3-3M2.5 10.5v3h11v-3" />
+  {:else if name === 'ghost'}
+    <!-- A small ghost: a window brought from the archive that goes back when it closes. -->
+    <path d="M3.5 13.5V7a4.5 4.5 0 019 0v6.5l-1.5-1.25-1.5 1.25-1.5-1.25-1.5 1.25-1.5-1.25z" />
+    <path d="M6.5 7h.01M9.5 7h.01" />
   {:else if name === 'one-by-one'}
     <!-- One tab coming out of the window: it opens one by one only. The tab is as big as
          in "next", which often stands beside it. -->
@@ -117,6 +124,9 @@
     <circle cx="5" cy="11" r="2" />
     <circle cx="11" cy="11" r="2" />
     <path d="M7 11h2" />
+  {:else if name === 'start'}
+    <!-- A power button: opens when the browser starts. -->
+    <path d="M8 1.5v6M4.8 3.8a5.5 5.5 0 106.4 0" />
   {:else if name === 'next'}
     <!-- A tab, then an arrow to the next one: working through a window tab by tab. -->
     <rect x="1.5" y="4.5" width="6" height="7" rx="1" />
@@ -129,6 +139,9 @@
     <!-- A box with a lid: the tab lives in a Firefox container (neutral, not its color). -->
     <rect x="1.5" y="3" width="13" height="3" rx="0.5" />
     <path d="M2.5 6v6.5a1 1 0 001 1h9a1 1 0 001-1V6M6.5 8.5h3" />
+  {:else if name === 'unloaded'}
+    <!-- A crescent moon: the tab sleeps (unloaded) and loads when it comes to the front. -->
+    <path d="M10.5 2.5a5.5 5.5 0 103 9.5 4.5 4.5 0 01-3-9.5z" />
   {:else if name === 'pin'}
     <!-- A pushpin: the tab is pinned in the browser. -->
     <path d="M6 2.5h4M6.75 2.5v4L4.5 9h7L9.25 6.5v-4M8 9v4.5" />

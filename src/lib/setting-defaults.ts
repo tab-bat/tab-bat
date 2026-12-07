@@ -7,6 +7,7 @@ import { settingsSyncConfig } from './background/settings-sync';
 import {
   arrangeTabStripSetting,
   autostartSetting,
+  closeStartWindowSetting,
   backupIntervalSetting,
   backupsKeptSetting,
   cleanupAgeSetting,
@@ -24,6 +25,7 @@ import {
   newTabBelowSetting,
   openWarningSetting,
   partialWindowSetting,
+  openLoadSetting,
   privateCloseSetting,
   privateLeaveNoAskSetting,
   privateMoveNoAskSetting,
@@ -59,6 +61,7 @@ const toggle = (item: { fallback: boolean }) => entry(item, (on) => ({ kind: 'sw
 export const SETTING_DEFAULTS = {
   clickMode: choice(clickModeSetting),
   partialWindow: choice(partialWindowSetting),
+  openLoad: choice(openLoadSetting),
   openWarning: number(openWarningSetting),
   newTabBelow: choice(newTabBelowSetting),
   arrangeTabStrip: toggle(arrangeTabStripSetting),
@@ -71,6 +74,7 @@ export const SETTING_DEFAULTS = {
   language: choice(languageSetting),
   theme: choice(themeSetting),
   autostart: toggle(autostartSetting),
+  closeStartWindow: toggle(closeStartWindowSetting),
   dockMode: choice(dockModeSetting),
   searchWords: toggle(searchWordsSetting),
   searchPageText: toggle(searchPageTextSetting),
