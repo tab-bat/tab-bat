@@ -46,6 +46,7 @@ import {
   isCode,
   junitCounts,
   junitTotal,
+  fixedOutsideMilestone,
   milestoneCounts,
   milestoneIssues,
   parseBuildSizes,
@@ -259,6 +260,24 @@ const project = {
   build,
 };
 if (issues === undefined) missing.push('issues per milestone');
+// A release's issues are counted by its milestone: name those its commits close outside it
+// (a review finding without a milestone, say), to be put into the milestone and counted.
+if (release && issues !== undefined) {
+  let since = '';
+  try {
+    since = git('describe', '--tags', '--abbrev=0', '--match', 'v*').trim();
+  } catch {
+    // ignore: no release tag yet: every commit is the release's.
+  }
+  const messages = git('log', '--format=%B', ...(since ? [`${since}..HEAD`] : []));
+  const outside = fixedOutsideMilestone(messages, issues, version);
+  if (outside.length > 0) {
+    console.log(
+      `  issues fixed outside milestone ${version}: ${outside.map((n) => `#${n}`).join(', ')}` +
+        ' (put them into the milestone and run this again, or they are not counted)',
+    );
+  }
+}
 
 const snapshot = {
   format: STATS_FORMAT,

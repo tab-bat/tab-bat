@@ -492,7 +492,7 @@
           },
           {
             "title": "1.1.0",
-            "closedIssues": 44
+            "closedIssues": 49
           }
         ],
         "build": {
@@ -750,11 +750,11 @@
           },
           {
             "title": "1.1.0",
-            "closedIssues": 44
+            "closedIssues": 49
           },
           {
             "title": "1.2.0",
-            "closedIssues": 5
+            "closedIssues": 19
           }
         ],
         "build": {

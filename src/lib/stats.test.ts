@@ -17,6 +17,7 @@ import {
   isSnapshot,
   junitCounts,
   junitTotal,
+  fixedOutsideMilestone,
   milestoneCounts,
   milestoneIssues,
   parseBuildSizes,
@@ -328,10 +329,26 @@ describe('project', () => {
   it('keeps the issues of version milestones from GitHub’s list, and whether they are done', () => {
     const pages = [
       [
-        { state: 'closed', state_reason: 'completed', milestone: { title: '1.1.0' }, title: 'x' },
+        {
+          number: 1,
+          state: 'closed',
+          state_reason: 'completed',
+          milestone: { title: '1.1.0' },
+          title: 'x',
+        },
         { state: 'closed', state_reason: 'not_planned', milestone: { title: '1.1.0' } },
-        { state: 'open', milestone: { title: '1.2.0' }, labels: [{ name: 'implemented' }] },
-        { state: 'open', milestone: { title: '1.2.0' }, labels: [{ name: 'bug' }, 'odd'] },
+        {
+          number: 3,
+          state: 'open',
+          milestone: { title: '1.2.0' },
+          labels: [{ name: 'implemented' }],
+        },
+        {
+          number: 4,
+          state: 'open',
+          milestone: { title: '1.2.0' },
+          labels: [{ name: 'bug' }, 'odd'],
+        },
         { state: 'open', milestone: { title: '1.2.0' } },
         { state: 'closed', pull_request: {}, milestone: { title: '1.1.0' } },
         { state: 'closed', milestone: { title: 'Review findings' } },
@@ -342,26 +359,61 @@ describe('project', () => {
       'not a page',
     ];
     expect(milestoneIssues(pages)).toEqual([
-      { milestone: '1.1.0', done: true },
-      { milestone: '1.2.0', done: true },
-      { milestone: '1.2.0', done: false },
-      { milestone: '1.2.0', done: false },
+      { milestone: '1.1.0', number: 1, done: true, open: false },
+      { milestone: '1.2.0', number: 3, done: true, open: true },
+      { milestone: '1.2.0', number: 4, done: false, open: true },
+      { milestone: '1.2.0', number: 0, done: false, open: true },
     ]);
   });
 
   it('counts the issues done per milestone up to a version', () => {
+    const issue = (milestone: string, done: boolean, open = !done) => ({
+      milestone,
+      number: 0,
+      done,
+      open,
+    });
     const issues = [
-      { milestone: '1.10.0', done: true },
-      { milestone: '1.1.0', done: true },
-      { milestone: '1.1.0', done: true },
-      { milestone: '1.1.0', done: false },
-      { milestone: '1.11.0', done: true },
+      issue('1.10.0', true),
+      issue('1.1.0', true),
+      issue('1.1.0', true),
+      issue('1.1.0', false),
+      issue('1.11.0', true),
     ];
     expect(milestoneCounts(issues, '1.10.0')).toEqual([
       { title: '1.1.0', closedIssues: 2 },
       { title: '1.10.0', closedIssues: 1 },
     ]);
     expect(milestoneCounts(issues, '1.0.0')).toEqual([]);
+  });
+
+  // The statistics of a release are taken on its release branch: its issues close only with
+  // the merge into main, and an earlier count missed every one not marked as implemented.
+  it('counts the issues still open in the milestone of the version itself', () => {
+    const issues = [
+      { milestone: '1.2.0', number: 1, done: true, open: false },
+      { milestone: '1.2.0', number: 2, done: false, open: true },
+      { milestone: '1.2.0', number: 3, done: false, open: true },
+      { milestone: '1.1.0', number: 4, done: false, open: true },
+      { milestone: '1.3.0', number: 5, done: false, open: true },
+    ];
+    expect(milestoneCounts(issues, '1.2.0')).toEqual([{ title: '1.2.0', closedIssues: 3 }]);
+  });
+
+  it('names the issues a release fixes outside its milestone', () => {
+    const issues = [
+      { milestone: '1.2.0', number: 12, done: false, open: true },
+      { milestone: '1.1.0', number: 30, done: true, open: false },
+    ];
+    const messages = [
+      'Fixes #12',
+      'fixes #31',
+      'Closes #30, Part of #40',
+      'Resolved #31',
+      'Fixed #7',
+      'prefixes #8',
+    ].join('\n');
+    expect(fixedOutsideMilestone(messages, issues, '1.2.0')).toEqual([31, 30, 7]);
   });
 });
 

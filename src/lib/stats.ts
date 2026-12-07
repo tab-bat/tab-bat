@@ -420,11 +420,15 @@ export function releaseCount(tags: readonly string[], version: string): number |
 /** An issue of a version milestone as the snapshot needs it: whether it is done. */
 export interface MilestoneIssue {
   milestone: string;
+  /** The issue's number, to name the issues a release fixes outside its milestone. */
+  number: number;
   /**
    * Closed as completed, or still open with the label `implemented`: on the release branch
    * an issue is closed only when its release reaches `main` (docs/RELEASING.md, "Branches").
    */
   done: boolean;
+  /** Still open: one in the milestone of the version being counted ships with it. */
+  open: boolean;
 }
 
 /**
@@ -440,12 +444,15 @@ export function milestoneIssues(pages: readonly unknown[]): MilestoneIssue[] {
       if (!isRecord(entry) || entry.pull_request !== undefined) continue;
       const milestone = isRecord(entry.milestone) ? entry.milestone.title : undefined;
       if (typeof milestone !== 'string' || !isVersion(milestone)) continue;
+      const number = typeof entry.number === 'number' ? entry.number : 0;
       if (entry.state === 'closed') {
-        if (entry.state_reason !== 'not_planned') issues.push({ milestone, done: true });
+        if (entry.state_reason !== 'not_planned') {
+          issues.push({ milestone, number, done: true, open: false });
+        }
       } else if (entry.state === 'open') {
         const labels = Array.isArray(entry.labels) ? (entry.labels as unknown[]) : [];
         const implemented = labels.some((label) => isRecord(label) && label.name === 'implemented');
-        issues.push({ milestone, done: implemented });
+        issues.push({ milestone, number, done: implemented, open: true });
       }
     }
   }
@@ -455,7 +462,11 @@ export function milestoneIssues(pages: readonly unknown[]): MilestoneIssue[] {
 /**
  * Issues done per version milestone, for the milestones up to `version`, oldest first. The
  * count is the state of today, not of the day of the release: an issue is closed only after
- * its release, so a count up to that day would miss the release's own issues.
+ * its release, so a count up to that day would miss the release's own issues. For the same
+ * reason every issue still open in the milestone of `version` itself counts: the statistics
+ * of a release are taken on its release branch, before the merge into `main` closes its
+ * issues, and what stays in a version's milestone ships with it (an issue taken out of the
+ * version leaves the milestone, docs/RELEASING.md).
  */
 export function milestoneCounts(
   issues: readonly MilestoneIssue[],
@@ -463,7 +474,8 @@ export function milestoneCounts(
 ): MilestoneCount[] {
   const counts = new Map<string, number>();
   for (const issue of issues) {
-    if (!issue.done || compareVersions(issue.milestone, version) > 0) continue;
+    const done = issue.done || (issue.open && issue.milestone === version);
+    if (!done || compareVersions(issue.milestone, version) > 0) continue;
     counts.set(issue.milestone, (counts.get(issue.milestone) ?? 0) + 1);
   }
   return [...counts]
@@ -722,4 +734,22 @@ export function withReadmeLine(readme: string, line: string): string {
   const end = readme.indexOf(END);
   if (start < 0 || end < start) throw new Error(`the README has no ${START} … ${END}`);
   return `${readme.slice(0, start + START.length)}\n\n${line}\n${readme.slice(end)}`;
+}
+
+/**
+ * The issues a release's commits close ("Fixes #12", "Closes #12") that are not in the
+ * version's milestone: they would be missing from its count. In order, each once.
+ */
+export function fixedOutsideMilestone(
+  messages: string,
+  issues: readonly MilestoneIssue[],
+  version: string,
+): number[] {
+  const inMilestone = new Set(
+    issues.filter((issue) => issue.milestone === version).map((issue) => issue.number),
+  );
+  const fixed = [...messages.matchAll(/\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?) #(\d+)/gi)].map(
+    (match) => Number(match[1]),
+  );
+  return [...new Set(fixed)].filter((number) => !inMilestone.has(number));
 }
