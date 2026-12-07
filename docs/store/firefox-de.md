@@ -27,8 +27,9 @@ Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem e
 
 WAS ES KANN
 
-• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trennlinien und Abschnitte, und die Tabgruppen des Browsers.
+• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trenner und Abschnitte, und die Tabgruppen des Browsers.
 • Schließen und behalten: Geschlossene Fenster werden aufgehoben, benannte und favorisierte dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
+• Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden, und markiere Fenster oder Abschnitte mit „Beim Start öffnen“, damit sie sich öffnen, wenn der Browser startet.
 • Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt.
 • Private Fenster stehen im Baum, solange sie offen sind, und werden nie gespeichert, außer du übernimmst eines in eine Liste. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube ihm, in privaten Fenstern zu laufen.)
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, auch im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät).

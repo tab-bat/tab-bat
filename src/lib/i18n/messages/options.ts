@@ -912,7 +912,7 @@ export default defineMessages({
     openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
     openUnloaded: 'Nur den aktiven Tab laden',
     openUnloadedHint:
-      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: Große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
       'In Chrome laden die Tabs trotzdem kurz an: Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
@@ -1073,7 +1073,7 @@ export default defineMessages({
     syncBadUrl: 'Das ist keine Webadresse. Prüfe sie auf Tippfehler.',
     syncNoAccess: 'Tab-Bat darf auf diese Adresse nicht zugreifen. Verbinde erneut und erlaube es.',
     syncNoAccessPort:
-      'Firefox lässt keine Anfrage an diese Adresse durch: eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
+      'Firefox lässt keine Anfrage an diese Adresse durch: Eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
     syncNoAccessFirefox:
       'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse, und Firefox fragt nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen. Verbinde erneut und erlaube beides.',
     syncNoConsent:
