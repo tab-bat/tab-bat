@@ -12,7 +12,7 @@ import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST } from '@/lib/tree/types';
+import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { addVirtualRows, TreeClient } from './tree-client.svelte';
 import { listId } from '../../lib/tree/test-tree';
 
@@ -235,6 +235,42 @@ describe('TreeClient', () => {
     background.receive({ type: 'patch', upserts: [later, tree.nodes.get('w')!], deletes: [] });
     expect(client.notice).toBeUndefined();
     expect([...client.selection]).toEqual(['b']);
+  });
+
+  // Closing the last open tab of a window worked through tab by tab makes a tab of another
+  // window active for the moment until the window opens again with its next tab.
+  it('following waits for a window that opens again with its next tab, then follows it', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windowIds: ['n'] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.selection.size).toBe(0);
+    // The window opens again with its next tab, which becomes the active one: followed.
+    const opened = [
+      { ...tree.nodes.get('n')!, chromeWindowId: 5 },
+      { ...tree.nodes.get('next')!, chromeTabId: 50 },
+    ] as TreeNode[];
+    background.receive({ type: 'patch', upserts: opened, deletes: [] });
+    background.receive({ type: 'active-tab', nodeId: 'next' });
+    expect([...client.selection]).toEqual(['next']);
+    background.receive({ type: 'next-opening', windowIds: [] });
+    expect([...client.selection]).toEqual(['next']);
+  });
+
+  it('following, when no next tab opens after all, the active tab is shown then', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windowIds: ['n'] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.selection.size).toBe(0);
+    background.receive({ type: 'next-opening', windowIds: [] });
+    expect([...client.selection]).toEqual(['a']);
   });
 
   it('asked to show the active tab, one that is not here is said', () => {

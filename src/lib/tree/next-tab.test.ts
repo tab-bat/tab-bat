@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { expectInBudget, LONG_TEST_MS } from '../test/large';
-import { nextTab, opensNextShown, tabsInOrder } from './next-tab';
+import { followWaits, nextTab, opensNextShown, tabsInOrder } from './next-tab';
 import { Tree } from './tree';
 import { ROOT_ID, type WindowNode } from './types';
 
@@ -116,5 +116,38 @@ describe('the mark of a window that opens again with its next tab', () => {
     expect(opensNextShown(undefined, ['w'])).toBe(false);
     const tabNode = { ...tab('w'), parentId: 'x', children: [] };
     expect(opensNextShown(tabNode, ['w'])).toBe(false);
+  });
+});
+
+describe('followWaits', () => {
+  /** A window working through its tabs (w, its tab wt) and another open window (o, tab ot). */
+  function nodes(fields: Partial<WindowNode> = {}) {
+    const tree = Tree.empty();
+    tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: 1, createdAt: 0, nextOnClose: 'order', ...fields },
+      ROOT_ID,
+    );
+    tree.insert(tab('wt'), 'w');
+    tree.insert({ id: 'o', type: 'window', chromeWindowId: 2, createdAt: 0 }, ROOT_ID);
+    tree.insert(tab('ot2', true), 'o');
+    return new Map([...tree.all()].map((node) => [node.id, node]));
+  }
+
+  it('waits while the window opens again and another window has the active tab', () => {
+    expect(followWaits(nodes({ closingSince: 1000 }), ['w'], 'ot2')).toBe(true);
+    expect(followWaits(nodes({ chromeWindowId: null }), ['w'], 'ot2')).toBe(true);
+    expect(followWaits(nodes({ chromeWindowId: null }), ['w'], undefined)).toBe(true);
+  });
+
+  it('follows the next tab of the window that opens again', () => {
+    expect(followWaits(nodes({ chromeWindowId: null }), ['w'], 'wt')).toBe(false);
+  });
+
+  it('follows when no window opens again, or it is open already', () => {
+    expect(followWaits(nodes({ closingSince: 1000 }), [], 'ot2')).toBe(false);
+    expect(followWaits(nodes(), ['w'], 'ot2')).toBe(false);
+    expect(followWaits(nodes({ closingSince: 1000, nextOnClose: undefined }), ['w'], 'ot2')).toBe(
+      false,
+    );
   });
 });

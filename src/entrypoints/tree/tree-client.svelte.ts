@@ -58,7 +58,7 @@ import {
 } from '@/lib/tree/navigation';
 import { tabsOf } from '@/lib/tree/labels';
 import { placeBelow, windowOf, type DropPosition } from '@/lib/tree/rules';
-import { opensNextShown } from '@/lib/tree/next-tab';
+import { followWaits, opensNextShown } from '@/lib/tree/next-tab';
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { isGhost } from '@/lib/tree/ghost';
@@ -690,6 +690,7 @@ export class TreeClient {
       this.port = undefined;
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
+      this.followHeld = false;
       setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
@@ -752,6 +753,8 @@ export class TreeClient {
   openElsewhere = $state<Record<NodeId, string[]>>({});
   /** Windows that went with their last open tab and open again with the next in a moment. */
   nextOpening = $state<NodeId[]>([]);
+  /** Following the active tab waits for a window opening again (`followWaits`). */
+  private followHeld = false;
   /** The browser window the side panel is in. */
   panelWindowId = $state<number | undefined>();
 
@@ -1649,6 +1652,12 @@ export class TreeClient {
         break;
       case 'next-opening':
         this.nextOpening = message.windowIds;
+        // Following waited for a window opening again; it does not wait any more (it opened,
+        // or no next tab opens): show the active tab after all.
+        if (this.followHeld && !followWaits(this.nodes, this.nextOpening, this.activeTabId)) {
+          this.followHeld = false;
+          if (this.followActive && this.activeTabId) this.revealActive({ following: true });
+        }
         break;
       case 'window-opened':
         if (this.panel && Date.now() < this.panelFollowUntil) {
@@ -1661,6 +1670,11 @@ export class TreeClient {
         const again = message.nodeId === this.activeTabId;
         this.activeTabId = message.nodeId;
         if (!again || message.reveal) this.waitingActive = undefined;
+        // A window that works through its tabs opens again with the next one: the list stays
+        // with it rather than following the tab of another window for that moment.
+        this.followHeld =
+          !message.reveal && followWaits(this.nodes, this.nextOpening, message.nodeId);
+        if (this.followHeld) break;
         if (message.reveal || (this.followActive && message.nodeId && !again)) {
           // Following on its own is no jump to come back from.
           this.revealActive({ remember: Boolean(message.reveal), following: !message.reveal });

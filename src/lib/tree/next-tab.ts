@@ -3,6 +3,7 @@
  * closed, in the order of the list or at random. Pure; the background opens it.
  */
 import type { NodeId, TabNode, TreeNode } from './types';
+import { windowOf } from './rules';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -63,4 +64,21 @@ export function opensNextShown(window: TreeNode | undefined, pending: readonly N
     return false;
   }
   return window.chromeWindowId === null || window.closingSince !== undefined;
+}
+
+/**
+ * Whether following the active tab waits: a window shows that it opens again with its next
+ * tab (`opensNextShown`), and the active tab is not in such a window. Closing the window's
+ * last tab made another window's tab active; the list stays with the window that opens again,
+ * and follows its next tab when it is there. Once no window waits, it follows again.
+ */
+export function followWaits(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  pending: readonly NodeId[],
+  activeId: NodeId | undefined,
+): boolean {
+  const waiting = pending.filter((id) => opensNextShown(nodes.get(id), pending));
+  if (waiting.length === 0) return false;
+  const active = activeId === undefined ? undefined : windowOf(nodes, activeId);
+  return active === undefined || !waiting.includes(active.id);
 }

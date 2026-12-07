@@ -260,7 +260,7 @@ When a window closes, each tab records whether it was open. For a saved window, 
 For windows full of tabs to work through, "Tab by tab ›" in a window's context menu offers:
 
 - "Open a random tab" opens one random saved tab.
-- "After closing a tab: open the next one" / "… open a random one": while on, closing a tab (in the browser or in Tab-Bat) opens the next or a random saved tab of the window. A mark at the window shows it is on; choosing the same entry again switches it off. Closing the last open tab closes the browser window with it; Tab-Bat opens the window again with the next tab a moment later (not when the browser is ending), and until then the window's row shows "Opening the next tab …" with a turning ring (standing still with reduced motion). The mark goes when the window is open again, or when no next tab opens.
+- "After closing a tab: open the next one" / "… open a random one": while on, closing a tab (in the browser or in Tab-Bat) opens the next or a random saved tab of the window. A mark at the window shows it is on; choosing the same entry again switches it off. Closing the last open tab closes the browser window with it; Tab-Bat opens the window again with the next tab a moment later (not when the browser is ending), and until then the window's row shows "Opening the next tab …" with a turning ring (standing still with reduced motion). The mark goes when the window is open again, or when no next tab opens. Meanwhile, following the active tab waits and then shows the next tab, rather than jumping to the window that became active.
 - "Close and delete, without opening the next" (also in the quick list popup) finishes a tab without opening another.
 
 ### Many tabs at once
