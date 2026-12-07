@@ -122,7 +122,7 @@ export async function launchFirefox({ profile, extension, prefs = {}, startPage 
   });
   const session = new FirefoxSession(browser);
   try {
-    const id = await browser.installExtension(extension);
+    const { id } = await browser.installExtension(extension);
     if (id !== GECKO_ID) throw new Error(`Installed as ${id}, not ${GECKO_ID}`);
   } catch (error) {
     await session.close();
