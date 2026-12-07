@@ -156,6 +156,8 @@ Optional, asked for in one prompt together with access to all pages when the use
 
 #### `<all_urls>`
 
+In the field "Host permission justification": the dashboard has no field named after it.
+
 ```text
 Optional host permission, never held at install. Asked for in two cases, each in the user's click: (1) access to all pages together with scripting when the user switches on the search in the text of pages (see scripting), given back when it is switched off; (2) access to the server name of the WebDAV or Tab-Bat server the user enters as a storage location (or takes over from a settings file or setup code), with its scheme, on any port (Firefox lets no request through with access limited to one port; the extension asks the same way in both browsers), so that the extension can read and write the user's encrypted lists there. That access is given back when the storage location is removed or forgotten.
 ```

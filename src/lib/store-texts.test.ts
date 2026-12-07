@@ -82,6 +82,7 @@ describe('store texts and the manifest', () => {
   });
 
   it('justifies every Chrome permission once, and no other', () => {
+    // Each field of the Chrome dashboard takes at most 1000 characters.
     const justified = codeHeadings(
       section(read('docs/store/chrome-en.md'), '### Permission justifications'),
       4,
@@ -92,6 +93,7 @@ describe('store texts and the manifest', () => {
     for (const permission of justified) {
       const text = section(read('docs/store/chrome-en.md'), `#### \`${permission}\``);
       expect(textBlock(text)?.length, permission).toBeGreaterThan(40);
+      expect(textBlock(text)?.length, permission).toBeLessThanOrEqual(1000);
     }
   });
 

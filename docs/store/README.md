@@ -15,18 +15,18 @@ Each file's headings name the form field; the text to paste is inside the `text`
 
 ### Chrome Web Store (developer dashboard)
 
-| Block                     | Dashboard                                                                                     |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| Name, Summary             | Come from the package (`extName`, `extDescription` in `public/_locales/<lang>/messages.json`) |
-| Description               | Store listing → Description, per language                                                     |
-| Category, Language        | Store listing → Category, Language                                                            |
-| Graphics                  | Store listing → Store icon, Screenshots, Small promo tile                                     |
-| Additional fields         | Store listing → Official URL, Homepage URL, Support URL, Mature content                       |
-| Single purpose            | Privacy practices → Single purpose description                                                |
-| Permission justifications | Privacy practices → one field per permission (and "Host permission justification")            |
-| Remote code               | Privacy practices → "Are you using remote code?"                                              |
-| Data usage                | Privacy practices → Data usage: the checkboxes and the three certifications                   |
-| Privacy policy URL        | Privacy practices → Privacy policy                                                            |
+| Block                     | Dashboard                                                                                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name, Summary             | Come from the package (`extName`, `extDescription` in `public/_locales/<lang>/messages.json`)                                                                  |
+| Description               | Store listing → Description, per language                                                                                                                      |
+| Category, Language        | Store listing → Category, Language                                                                                                                             |
+| Graphics                  | Store listing → Store icon, Screenshots, Small promo tile                                                                                                      |
+| Additional fields         | Store listing → Official URL, Homepage URL, Support URL, Mature content                                                                                        |
+| Single purpose            | Privacy practices → Single purpose description                                                                                                                 |
+| Permission justifications | Privacy practices → one field per permission, at most 1000 characters each; `<all_urls>` has no field of its own and goes into "Host permission justification" |
+| Remote code               | Privacy practices → "Are you using remote code?"                                                                                                               |
+| Data usage                | Privacy practices → Data usage: the checkboxes and the three certifications                                                                                    |
+| Privacy policy URL        | Privacy practices → Privacy policy                                                                                                                             |
 
 ### Firefox Add-ons (developer hub)
 
