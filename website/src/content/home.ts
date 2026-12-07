@@ -186,7 +186,7 @@ export const home: Record<Language, HomeText> = {
           points: [
             'Automatic backups, also before every update of Tab-Bat',
             'Each storage location keeps a backup per device and day',
-            'Export and import: Tab-Bat files, Tabs Outliner exports and bookmark files',
+            'Export and import: Tab-Bat files, Tabs Outliner exports, bookmark files, OneTab’s list (also a group copied there) and its HTML export, and Session Buddy’s JSON export',
             'A backup into the download folder if you want one',
           ],
         },
@@ -218,7 +218,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Coming from Tabs Outliner',
       paragraphs: [
         'Tab-Bat is inspired by Tabs Outliner, which has shown windows and tabs as a tree for many years. It is an independent program without any code from it and has no affiliation with its developer.',
-        'Tab-Bat imports Tabs Outliner exports (menu ⋯ → “Import (Tab-Bat or Tabs Outliner) …”): groups become sections, and notes, separators and nesting come along. An import adds saved windows and overwrites nothing, unless you choose to replace everything.',
+        'Tab-Bat imports Tabs Outliner exports (menu ⋯ → “Import …”): groups become sections, and notes, separators and nesting come along. An import adds saved windows and overwrites nothing, unless you choose to replace everything.',
       ],
       more: 'Moving from Tabs Outliner',
     },
@@ -350,7 +350,7 @@ export const home: Record<Language, HomeText> = {
           points: [
             'Automatische Backups, auch vor jedem Update von Tab-Bat',
             'Jeder Speicherort hält ein Backup je Gerät und Tag',
-            'Export und Import: Tab-Bat-Dateien, Exporte von Tabs Outliner und Lesezeichen-Dateien',
+            'Export und Import: Tab-Bat-Dateien, Exporte von Tabs Outliner, Lesezeichen-Dateien, die Liste von OneTab (auch eine dort kopierte Gruppe), der HTML-Export von OneTab und der JSON-Export von Session Buddy',
             'Auf Wunsch ein Backup in den Download-Ordner',
           ],
         },
@@ -382,7 +382,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Umstieg von Tabs Outliner',
       paragraphs: [
         'Tab-Bat ist von Tabs Outliner inspiriert, das Fenster und Tabs seit vielen Jahren als Baum zeigt. Es ist ein eigenständiges Programm ohne Code daraus und hat nichts mit dessen Entwickler zu tun.',
-        'Tab-Bat importiert die Exportdateien von Tabs Outliner (Menü ⋯ → „Importieren (Tab-Bat oder Tabs Outliner) …“): Gruppen werden zu Abschnitten, Notizen, Trenner und die Verschachtelung kommen mit. Ein Import fügt gespeicherte Fenster hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen.',
+        'Tab-Bat importiert die Exportdateien von Tabs Outliner (Menü ⋯ → „Importieren …“): Gruppen werden zu Abschnitten, Notizen, Trenner und die Verschachtelung kommen mit. Ein Import fügt gespeicherte Fenster hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen.',
       ],
       more: 'Der Umstieg von Tabs Outliner',
     },

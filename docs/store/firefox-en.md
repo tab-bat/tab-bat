@@ -149,7 +149,7 @@ Shows the windows and tabs as a tree in an extension page (tree.html) and keeps 
 
 PERMISSIONS
 tabs, tabGroups: show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, lists and their backups. alarms: a sync round every few minutes (idle without a storage location). menus: "New tab below" in the tab strip menu, and "Tab-Bat: Add link to" on links (only the clicked link is read, when an entry is picked).
-Optional, asked for in the click that needs them and given back when switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; keeps a short part of each loaded page locally, never from private windows); one origin for a WebDAV or Tab-Bat server the user connects or takes over from a setup code, together with browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (no cookies are read).
+Optional, asked for in the click that needs them and given back when switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; keeps a short part of each loaded page locally, never from private windows); the server name of a WebDAV or Tab-Bat server the user connects or takes over from a setup code, with its scheme, on any port (Firefox lets no request through with access limited to one port), together with browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (no cookies are read).
 incognito: spanning, so private windows can be shown while open and kept out of everything stored.
 
 TESTING SYNC
