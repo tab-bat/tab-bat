@@ -19,6 +19,7 @@ import { listId } from '../../lib/tree/test-tree';
 /** The background's end of the connection: what the view sent, and a way to answer. */
 function fakePort() {
   const listeners: ((message: ToViewMessage) => void)[] = [];
+  const dropped: (() => void)[] = [];
   const sent: FromViewMessage[] = [];
   const port = {
     name: 'tree-view',
@@ -26,7 +27,7 @@ function fakePort() {
     onMessage: {
       addListener: (listener: (message: ToViewMessage) => void) => listeners.push(listener),
     },
-    onDisconnect: { addListener: () => undefined },
+    onDisconnect: { addListener: (listener: () => void) => dropped.push(listener) },
     disconnect: () => undefined,
   };
   return {
@@ -34,6 +35,10 @@ function fakePort() {
     sent,
     receive: (message: ToViewMessage) => {
       for (const listener of listeners) listener(message);
+    },
+    /** The background goes away (stopped, or the extension reloaded). */
+    drop: () => {
+      for (const listener of dropped) listener();
     },
   };
 }
@@ -329,6 +334,31 @@ describe('TreeClient', () => {
     expect(client.selection.size).toBe(0);
     vi.advanceTimersByTime(1000);
     expect([...client.selection]).toEqual(['a']);
+  });
+
+  it('following, the moment it waits for a new active tab ends with the connection or with following', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    // Following switched off while it waits: nothing shown (but the next tab, at once).
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    const reveal = vi.spyOn(client, 'reveal');
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    background.receive({ type: 'next-opening', windows: [] });
+    client.followActive = false;
+    vi.advanceTimersByTime(1000);
+    expect(reveal).not.toHaveBeenCalled();
+    // The background goes away while it waits: nothing shown, nothing held.
+    client.followActive = true;
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    reveal.mockClear();
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    background.receive({ type: 'next-opening', windows: [] });
+    background.drop();
+    vi.advanceTimersByTime(1000);
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it('asked to show the active tab, one that is not here is said', () => {
