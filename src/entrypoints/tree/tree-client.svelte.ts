@@ -136,6 +136,8 @@ const HEARTBEAT_INTERVAL_MS = 20_000;
 
 const ARCHIVE_OPEN_KEY = 'tab-bat:archive-open';
 const FOLLOW_ACTIVE_KEY = 'tab-bat:follow-active';
+/** How long following waits for the new active tab after a window opened again. */
+const FOLLOW_RELEASE_MS = 1000;
 
 /** What the user agreed to for a move or copy, as the background wants it said. */
 interface MoveAnswer {
@@ -697,6 +699,8 @@ export class TreeClient {
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
       this.followHeld = false;
+      clearTimeout(this.followRelease);
+      this.followRelease = undefined;
       setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
@@ -761,6 +765,8 @@ export class TreeClient {
   nextOpening = $state<NextOpening[]>([]);
   /** Following the active tab waits for a window opening again (`followWaits`). */
   private followHeld = false;
+  /** Shows the active tab when no report of a new one follows a window opening again. */
+  private followRelease: ReturnType<typeof setTimeout> | undefined;
   /** The browser window the side panel is in. */
   panelWindowId = $state<number | undefined>();
 
@@ -1675,11 +1681,19 @@ export class TreeClient {
         if (this.followActive && shown !== undefined) {
           this.reveal(shown, { select: false, remember: false });
         }
-        // Following waited for a window opening again; it does not wait any more (it opened,
-        // or no next tab opens): show the active tab after all.
+        // Following waited for a window opening again; it does not wait any more. The
+        // background says so as soon as it opened the window, before the browser reports its
+        // new tab as the active one: following waits a moment for that report, and shows the
+        // active tab only if none comes (no next tab opened).
         if (this.followHeld && !followWaits(this.nodes, this.nextOpening, this.activeTabId)) {
           this.followHeld = false;
-          if (this.followActive && this.activeTabId) this.revealActive({ following: true });
+          clearTimeout(this.followRelease);
+          this.followRelease = setTimeout(() => {
+            this.followRelease = undefined;
+            if (this.followActive && this.activeTabId) {
+              this.revealActive({ remember: false, following: true });
+            }
+          }, FOLLOW_RELEASE_MS);
         }
         break;
       }
@@ -1693,6 +1707,9 @@ export class TreeClient {
         // front): following has shown it already; the list stays where it was scrolled to.
         const again = message.nodeId === this.activeTabId;
         this.activeTabId = message.nodeId;
+        // The report following waited for after a window opened again: it decides now.
+        clearTimeout(this.followRelease);
+        this.followRelease = undefined;
         if (!again || message.reveal) this.waitingActive = undefined;
         // A window that works through its tabs opens again with the next one: the list stays
         // with it rather than following the tab of another window for that moment.

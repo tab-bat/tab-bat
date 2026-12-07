@@ -260,6 +260,31 @@ describe('TreeClient', () => {
     expect([...client.selection]).toEqual(['next']);
   });
 
+  // The order the browser gives: the background says the window opened before the browser
+  // reports its new tab as the active one. No jump to the other window's tab in between.
+  it('following, the window opened again before its new tab is reported: no jump in between', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    const reveal = vi.spyOn(client, 'reveal');
+    const opened = [
+      { ...tree.nodes.get('n')!, chromeWindowId: 5 },
+      { ...tree.nodes.get('next')!, chromeTabId: 50 },
+    ] as TreeNode[];
+    background.receive({ type: 'patch', upserts: opened, deletes: [] });
+    background.receive({ type: 'next-opening', windows: [] });
+    expect(reveal).not.toHaveBeenCalled();
+    background.receive({ type: 'active-tab', nodeId: 'next' });
+    expect(reveal).toHaveBeenCalledTimes(1);
+    expect([...client.selection]).toEqual(['next']);
+    vi.advanceTimersByTime(2000);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
   it('following, the next tab is brought into view at once, not selected and no jump', () => {
     const { client, background, tree } = connectedView();
     tree.window('n', { chromeWindowId: 1, nextOnClose: 'order' });
@@ -300,6 +325,9 @@ describe('TreeClient', () => {
     background.receive({ type: 'active-tab', nodeId: 'a' });
     expect(client.selection.size).toBe(0);
     background.receive({ type: 'next-opening', windows: [] });
+    // A moment for the report of a new active tab, which does not come.
+    expect(client.selection.size).toBe(0);
+    vi.advanceTimersByTime(1000);
     expect([...client.selection]).toEqual(['a']);
   });
 
