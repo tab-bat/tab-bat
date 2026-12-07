@@ -47,8 +47,8 @@ import {
   junitCounts,
   junitTotal,
   fixedOutsideMilestone,
-  milestoneCounts,
   milestoneIssues,
+  releaseIssueCount,
   parseBuildSizes,
   parseHistory,
   pitfallCount,
@@ -256,7 +256,7 @@ const project = {
   decisions,
   pitfalls: pitfallsText === undefined ? null : pitfallCount(pitfallsText),
   releases: releaseCount(git('tag', '--list', 'v*').split('\n'), version),
-  milestones: issues === undefined ? null : milestoneCounts(issues, version),
+  issues: issues === undefined ? null : releaseIssueCount(issues, version),
   build,
 };
 if (issues === undefined) missing.push('issues per milestone');

@@ -18,13 +18,12 @@ import {
   junitCounts,
   junitTotal,
   fixedOutsideMilestone,
-  milestoneCounts,
   milestoneIssues,
   parseBuildSizes,
   parseHistory,
   pitfallCount,
   readmeLine,
-  releaseIssues,
+  releaseIssueCount,
   releaseCount,
   STATS_FORMAT,
   testSum,
@@ -59,7 +58,7 @@ function snapshot(version: string, changes: Partial<Snapshot> = {}): Snapshot {
       decisions: null,
       pitfalls: null,
       releases: null,
-      milestones: null,
+      issues: null,
       build: { chrome: null, firefox: null },
     },
     ...changes,
@@ -326,7 +325,7 @@ describe('project', () => {
     expect(releaseCount(tags, 'next')).toBeNull();
   });
 
-  it('keeps the issues of version milestones from GitHub’s list, and whether they are done', () => {
+  it('keeps the issues of version milestones from GitHub’s list that are done or still open', () => {
     const pages = [
       [
         {
@@ -359,51 +358,33 @@ describe('project', () => {
       'not a page',
     ];
     expect(milestoneIssues(pages)).toEqual([
-      { milestone: '1.1.0', number: 1, done: true, open: false },
-      { milestone: '1.2.0', number: 3, done: true, open: true },
-      { milestone: '1.2.0', number: 4, done: false, open: true },
-      { milestone: '1.2.0', number: 0, done: false, open: true },
+      { milestone: '1.1.0', number: 1 },
+      { milestone: '1.2.0', number: 3 },
+      { milestone: '1.2.0', number: 4 },
+      { milestone: '1.2.0', number: 0 },
     ]);
-  });
-
-  it('counts the issues done per milestone up to a version', () => {
-    const issue = (milestone: string, done: boolean, open = !done) => ({
-      milestone,
-      number: 0,
-      done,
-      open,
-    });
-    const issues = [
-      issue('1.10.0', true),
-      issue('1.1.0', true),
-      issue('1.1.0', true),
-      issue('1.1.0', false),
-      issue('1.11.0', true),
-    ];
-    expect(milestoneCounts(issues, '1.10.0')).toEqual([
-      { title: '1.1.0', closedIssues: 2 },
-      { title: '1.10.0', closedIssues: 1 },
-    ]);
-    expect(milestoneCounts(issues, '1.0.0')).toEqual([]);
   });
 
   // The statistics of a release are taken on its release branch: its issues close only with
-  // the merge into main, and an earlier count missed every one not marked as implemented.
-  it('counts the issues still open in the milestone of the version itself', () => {
+  // the merge into main, and an earlier count missed every one still open.
+  it('counts the issues of the release’s milestone, closed or still open', () => {
     const issues = [
-      { milestone: '1.2.0', number: 1, done: true, open: false },
-      { milestone: '1.2.0', number: 2, done: false, open: true },
-      { milestone: '1.2.0', number: 3, done: false, open: true },
-      { milestone: '1.1.0', number: 4, done: false, open: true },
-      { milestone: '1.3.0', number: 5, done: false, open: true },
+      { milestone: '1.2.0', number: 1 },
+      { milestone: '1.2.0', number: 2 },
+      { milestone: '1.2.0', number: 3 },
+      { milestone: '1.1.0', number: 4 },
+      { milestone: '1.20.0', number: 5 },
     ];
-    expect(milestoneCounts(issues, '1.2.0')).toEqual([{ title: '1.2.0', closedIssues: 3 }]);
+    expect(releaseIssueCount(issues, '1.2.0')).toBe(3);
+    // A patch release belongs to its minor version's milestone.
+    expect(releaseIssueCount(issues, '1.1.3')).toBe(1);
+    expect(releaseIssueCount(issues, '1.3.0')).toBe(0);
   });
 
   it('names the issues a release fixes outside its milestone', () => {
     const issues = [
-      { milestone: '1.2.0', number: 12, done: false, open: true },
-      { milestone: '1.1.0', number: 30, done: true, open: false },
+      { milestone: '1.2.0', number: 12 },
+      { milestone: '1.1.0', number: 30 },
     ];
     const messages = [
       'Fixes #12',
@@ -432,7 +413,7 @@ describe('history', () => {
   it('reads a history back and refuses one with a wrong entry', () => {
     const text = JSON.stringify({ format: STATS_FORMAT, releases: [snapshot('1.0.0')] });
     expect(parseHistory(text).releases).toHaveLength(1);
-    expect(() => parseHistory('{"format":2,"releases":[]}')).toThrow('not a statistics history');
+    expect(() => parseHistory('{"format":1,"releases":[]}')).toThrow('not a statistics history');
     const wrong = JSON.stringify({
       format: STATS_FORMAT,
       releases: [{ ...snapshot('1.0.0'), version: 'next' }],
@@ -445,13 +426,13 @@ describe('history', () => {
     const base = snapshot('1.0.0');
     const broken: unknown[] = [
       null,
-      { ...base, format: 2 },
+      { ...base, format: 1 },
       { ...base, date: '4.12.2026' },
       { ...base, tests: { ...base.tests, unit: { total: 'many' } } },
       { ...base, coverage: { ...base.coverage, extension: { lines: 1 } } },
       { ...base, guards: { total: '3', caught: null } },
       { ...base, code: { ...base.code, areas: {} } },
-      { ...base, project: { ...base.project, milestones: 'x' } },
+      { ...base, project: { ...base.project, issues: 'x' } },
       { ...base, project: { ...base.project, build: null } },
     ];
     for (const value of broken) expect(isSnapshot(value), JSON.stringify(value)).toBe(false);
@@ -521,16 +502,6 @@ describe('what the website shows', () => {
     expect(testSum(snapshot('1.0.0').tests)).toBeNull();
   });
 
-  it('takes the issues of the release’s milestone, missing when they were not counted', () => {
-    const withMilestones = (milestones: { title: string; closedIssues: number }[] | null) => ({
-      ...measured,
-      project: { ...measured.project, milestones },
-    });
-    expect(releaseIssues(withMilestones([{ title: '1.1.0', closedIssues: 44 }]))).toBe(44);
-    expect(releaseIssues(withMilestones([{ title: '1.0.0', closedIssues: 12 }]))).toBeNull();
-    expect(releaseIssues(withMilestones(null))).toBeNull();
-  });
-
   it('says whether a number of a release was not measured', () => {
     expect(hasMissing(measured)).toBe(true);
     const complete = snapshot('1.0.0', {
@@ -551,7 +522,7 @@ describe('what the website shows', () => {
         decisions: 1,
         pitfalls: 1,
         releases: 1,
-        milestones: [],
+        issues: 0,
         build: { chrome: 1, firefox: 1 },
       },
     });
@@ -572,7 +543,6 @@ describe('what the website shows', () => {
       tests: { sum: 15, missing: ['browser', 'server'] },
       browser: null,
       coverage: { lines: 94.9, branches: 88.9, serverLines: null },
-      issues: null,
       anyMissing: true,
     });
     expect(stats.axes).toEqual({ tests: 20, code: 1 });

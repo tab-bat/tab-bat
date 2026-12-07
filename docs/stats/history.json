@@ -1,8 +1,8 @@
 {
-  "format": 1,
+  "format": 2,
   "releases": [
     {
-      "format": 1,
+      "format": 2,
       "version": "1.0.0",
       "date": "2026-11-30",
       "commit": "eaea3151e37755a60320a3b29960f2efa1f35a6d",
@@ -237,12 +237,7 @@
         "decisions": 19,
         "pitfalls": 142,
         "releases": 1,
-        "milestones": [
-          {
-            "title": "1.0.0",
-            "closedIssues": 12
-          }
-        ],
+        "issues": 12,
         "build": {
           "chrome": 1446863,
           "firefox": 1447502
@@ -250,7 +245,7 @@
       }
     },
     {
-      "format": 1,
+      "format": 2,
       "version": "1.1.0",
       "date": "2026-12-04",
       "commit": "03e0083f0cc3dce3129a8519fdc4ef970efb7f37",
@@ -485,16 +480,7 @@
         "decisions": 21,
         "pitfalls": 150,
         "releases": 2,
-        "milestones": [
-          {
-            "title": "1.0.0",
-            "closedIssues": 12
-          },
-          {
-            "title": "1.1.0",
-            "closedIssues": 49
-          }
-        ],
+        "issues": 49,
         "build": {
           "chrome": 1679803,
           "firefox": 1680419
@@ -502,7 +488,7 @@
       }
     },
     {
-      "format": 1,
+      "format": 2,
       "version": "1.2.0",
       "date": "2026-12-07",
       "commit": null,
@@ -743,20 +729,7 @@
         "decisions": 22,
         "pitfalls": 156,
         "releases": 3,
-        "milestones": [
-          {
-            "title": "1.0.0",
-            "closedIssues": 12
-          },
-          {
-            "title": "1.1.0",
-            "closedIssues": 49
-          },
-          {
-            "title": "1.2.0",
-            "closedIssues": 19
-          }
-        ],
+        "issues": 19,
         "build": {
           "chrome": 1744307,
           "firefox": 1744920

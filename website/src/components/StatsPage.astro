@@ -87,7 +87,7 @@ const tiles = latest
         value: show(latest.project.pitfalls, integer.format),
         note: text.tiles.pitfallsNote,
       },
-      { label: text.tiles.issues, value: show(latest.shown.issues, integer.format) },
+      { label: text.tiles.issues, value: show(latest.project.issues, integer.format) },
       { label: text.tiles.releases, value: show(latest.project.releases, integer.format) },
       { label: text.tiles.buildChrome, value: show(latest.project.build.chrome, megabytes) },
       { label: text.tiles.buildFirefox, value: show(latest.project.build.firefox, megabytes) },

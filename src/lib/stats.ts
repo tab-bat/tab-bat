@@ -10,7 +10,7 @@ import { inScope, meetsMark, percent, type FileCoverage } from './coverage-check
 import { parseGuards } from './mutate-check.ts';
 
 /** The version of the snapshot's shape; a change that readers must know about raises it. */
-export const STATS_FORMAT = 1;
+export const STATS_FORMAT = 2;
 
 /** The tests of one kind as a run reported them. */
 export interface TestCount {
@@ -74,12 +74,6 @@ export interface Code {
   testRatio: number | null;
 }
 
-export interface MilestoneCount {
-  title: string;
-  /** Closed as completed, or about to be closed by the release (`MilestoneIssue`). */
-  closedIssues: number;
-}
-
 export interface Project {
   /** Topic files in `docs/decisions/`. */
   decisions: number | null;
@@ -87,8 +81,8 @@ export interface Project {
   pitfalls: number | null;
   /** Released versions up to this one (tags `v1.2.3`, and this version). */
   releases: number | null;
-  /** Issues (not pull requests) done per version milestone up to this version (`milestoneCounts`). */
-  milestones: MilestoneCount[] | null;
+  /** Issues (not pull requests) of the milestone of this version (`releaseIssueCount`). */
+  issues: number | null;
   /** Bytes of the unpacked build. */
   build: { chrome: number | null; firefox: number | null };
 }
@@ -417,24 +411,20 @@ export function releaseCount(tags: readonly string[], version: string): number |
   return versions.size;
 }
 
-/** An issue of a version milestone as the snapshot needs it: whether it is done. */
+/** An issue of a version milestone, closed as completed or still open. */
 export interface MilestoneIssue {
   milestone: string;
   /** The issue's number, to name the issues a release fixes outside its milestone. */
   number: number;
-  /**
-   * Closed as completed, or still open with the label `implemented`: on the release branch
-   * an issue is closed only when its release reaches `main` (docs/RELEASING.md, "Branches").
-   */
-  done: boolean;
-  /** Still open: one in the milestone of the version being counted ships with it. */
-  open: boolean;
 }
+
+/** The milestone a version belongs to: the one of its minor version (`1.1.0` for `1.1.2`). */
+export const versionMilestone = (version: string) => version.replace(/\.\d+$/, '.0');
 
 /**
  * The issues of version milestones (titled `1.2.0`) in GitHub's list of issues
  * (`/repos/…/issues?state=all`): pull requests, issues closed as not planned and malformed
- * entries are left out. Only the milestone's title and whether it is done are kept.
+ * entries are left out. Only the milestone's title and the issue's number are kept.
  */
 export function milestoneIssues(pages: readonly unknown[]): MilestoneIssue[] {
   const issues: MilestoneIssue[] = [];
@@ -445,42 +435,22 @@ export function milestoneIssues(pages: readonly unknown[]): MilestoneIssue[] {
       const milestone = isRecord(entry.milestone) ? entry.milestone.title : undefined;
       if (typeof milestone !== 'string' || !isVersion(milestone)) continue;
       const number = typeof entry.number === 'number' ? entry.number : 0;
-      if (entry.state === 'closed') {
-        if (entry.state_reason !== 'not_planned') {
-          issues.push({ milestone, number, done: true, open: false });
-        }
-      } else if (entry.state === 'open') {
-        const labels = Array.isArray(entry.labels) ? (entry.labels as unknown[]) : [];
-        const implemented = labels.some((label) => isRecord(label) && label.name === 'implemented');
-        issues.push({ milestone, number, done: implemented, open: true });
-      }
+      const closed = entry.state === 'closed' && entry.state_reason !== 'not_planned';
+      if (closed || entry.state === 'open') issues.push({ milestone, number });
     }
   }
   return issues;
 }
 
 /**
- * Issues done per version milestone, for the milestones up to `version`, oldest first. The
- * count is the state of today, not of the day of the release: an issue is closed only after
- * its release, so a count up to that day would miss the release's own issues. For the same
- * reason every issue still open in the milestone of `version` itself counts: the statistics
- * of a release are taken on its release branch, before the merge into `main` closes its
- * issues, and what stays in a version's milestone ships with it (an issue taken out of the
- * version leaves the milestone, docs/RELEASING.md).
+ * The issues of a release: those of its version's milestone, closed or still open. The
+ * statistics of a release are taken on its release branch, before the merge into `main`
+ * closes its issues, and what stays in a version's milestone ships with it (an issue taken
+ * out of the version leaves the milestone, docs/RELEASING.md).
  */
-export function milestoneCounts(
-  issues: readonly MilestoneIssue[],
-  version: string,
-): MilestoneCount[] {
-  const counts = new Map<string, number>();
-  for (const issue of issues) {
-    const done = issue.done || (issue.open && issue.milestone === version);
-    if (!done || compareVersions(issue.milestone, version) > 0) continue;
-    counts.set(issue.milestone, (counts.get(issue.milestone) ?? 0) + 1);
-  }
-  return [...counts]
-    .sort(([a], [b]) => compareVersions(a, b))
-    .map(([title, closedIssues]) => ({ title, closedIssues }));
+export function releaseIssueCount(issues: readonly MilestoneIssue[], version: string): number {
+  const milestone = versionMilestone(version);
+  return issues.filter((issue) => issue.milestone === milestone).length;
 }
 
 /**
@@ -533,7 +503,7 @@ export function isSnapshot(value: unknown): value is Snapshot {
     isNumberOrNull(project.decisions) &&
     isNumberOrNull(project.pitfalls) &&
     isNumberOrNull(project.releases) &&
-    (project.milestones === null || Array.isArray(project.milestones)) &&
+    isNumberOrNull(project.issues) &&
     isRecord(project.build)
   );
 }
@@ -598,15 +568,6 @@ export function testSum(tests: Tests): { sum: number; missing: TestKind[] } | nu
 /** A share in percent as the README and the website show it: cut to one decimal. */
 export const shownPercent = (value: number) => Math.floor(value * 10) / 10;
 
-/**
- * Issues done in the milestone of a release's minor version (`1.1.0` for `1.1.2`); null
- * when they were not counted or that milestone is not among them: not measured is never 0.
- */
-export function releaseIssues(snapshot: Snapshot): number | null {
-  const title = snapshot.version.replace(/\.\d+$/, '.0');
-  return snapshot.project.milestones?.find((m) => m.title === title)?.closedIssues ?? null;
-}
-
 /** Whether a number the website shows was not measured for a release. */
 export function hasMissing(snapshot: Snapshot): boolean {
   const { tests, coverage, guards, code, project } = snapshot;
@@ -621,7 +582,7 @@ export function hasMissing(snapshot: Snapshot): boolean {
     project.decisions,
     project.pitfalls,
     project.releases,
-    project.milestones,
+    project.issues,
     project.build.chrome,
     project.build.firefox,
   ].some((value) => value === null);
@@ -641,7 +602,6 @@ export interface WebsiteRelease extends Snapshot {
     tests: { sum: number; missing: TestKind[] } | null;
     browser: number | null;
     coverage: { lines: number | null; branches: number | null; serverLines: number | null };
-    issues: number | null;
     anyMissing: boolean;
   };
 }
@@ -669,7 +629,6 @@ export function websiteStats(history: History): WebsiteStats {
           branches: percentOf(snapshot.coverage.extension?.branches),
           serverLines: percentOf(snapshot.coverage.server?.lines),
         },
-        issues: releaseIssues(snapshot),
         anyMissing: hasMissing(snapshot),
       },
     };
@@ -746,7 +705,9 @@ export function fixedOutsideMilestone(
   version: string,
 ): number[] {
   const inMilestone = new Set(
-    issues.filter((issue) => issue.milestone === version).map((issue) => issue.number),
+    issues
+      .filter((issue) => issue.milestone === versionMilestone(version))
+      .map((issue) => issue.number),
   );
   const fixed = [...messages.matchAll(/\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?) #(\d+)/gi)].map(
     (match) => Number(match[1]),

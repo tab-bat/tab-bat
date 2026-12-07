@@ -33,6 +33,8 @@ export interface Release {
     decisions: number | null;
     pitfalls: number | null;
     releases: number | null;
+    /** Issues of the release's milestone. */
+    issues: number | null;
     build: { chrome: number | null; firefox: number | null };
   };
   /** Worked out by `npm run texts`. */
@@ -41,7 +43,6 @@ export interface Release {
     browser: number | null;
     /** Cut to one decimal, as in the README. */
     coverage: { lines: number | null; branches: number | null; serverLines: number | null };
-    issues: number | null;
     anyMissing: boolean;
   };
 }
