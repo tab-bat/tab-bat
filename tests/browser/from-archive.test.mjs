@@ -151,7 +151,25 @@ test('a window opened from the archive', async (t) => {
     const { nodeId } = await archivedWindow('kept');
     const windowId = await openOneTab(nodeId);
     const mark = await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`);
-    await mark.click();
+    // A small mark, but a target at least 24 px high: 11 px above or below its middle hit it.
+    const box = await mark.boundingBox();
+    assert.ok(box.height < 24, `the mark itself is small (${box.height} px)`);
+    const x = box.x + box.width / 2;
+    const middle = box.y + box.height / 2;
+    for (const y of [middle - 11.5, middle + 11.5]) {
+      assert.equal(
+        await tree.evaluate(
+          (px, py, id) =>
+            document.elementFromPoint(px, py)?.closest(`.row[data-id="${id}"] .ghost-mark`) != null,
+          x,
+          y,
+          nodeId,
+        ),
+        true,
+        `a click ${Math.round(y - middle)} px from the middle hits the mark`,
+      );
+    }
+    await tree.mouse.click(x, middle - 11.5);
     // Kept: no longer a window from the archive, but one to keep whole when it closes.
     await waitFor(
       async () => (await s.nodes()).find((n) => n.id === nodeId).fromArchive === 'kept',

@@ -4,6 +4,10 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- Context menu: a grayed-out entry ("Unload tab" for the active tab, "Open in a private window" without the right to private windows in Firefox) shows its reason under its label instead of only on hovering; the arrow keys reach it and screen readers read the reason; choosing it does nothing. "Keep in the list" is offered for a selection too, for the windows opened from the archive among it. A click on the mark "From archive" hits it within at least 24 px of height.
+
 ## 1.2.0 – 2026-12-07
 
 - Tab by tab: when closing the last open tab takes the window along, the window's row and its sticky head show "Opening the next tab …" with a small turning ring (standing still with reduced motion), and the next tab's row shows "Opens in a moment", until the window opens again with the next tab. Following the active tab brings that next tab into view and stays with it meanwhile instead of jumping to another window.

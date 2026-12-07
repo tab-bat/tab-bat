@@ -1223,6 +1223,23 @@
     cursor: default;
   }
 
+  /*
+   * The click on the mark changes something: its target is at least 24 px high (as small
+   * targets should be), more than the small mark it covers, without making the row higher.
+   */
+  .ghost-mark:not(.closing-mark) {
+    position: relative;
+  }
+
+  .ghost-mark:not(.closing-mark)::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: max(24px, 100%);
+    translate: 0 -50%;
+  }
+
   .ghost-mark:not(.closing-mark):hover {
     border-color: var(--accent);
     color: var(--accent);

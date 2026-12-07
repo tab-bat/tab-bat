@@ -38,7 +38,10 @@ export interface MenuItem {
   color?: SectionColor;
   /** The key that does the same, shown on the right. */
   key?: string;
-  /** Shown but not usable; `hint` says why. */
+  /**
+   * Shown but not usable; `hint` says why, under the label. The keys still reach it, so that
+   * the reason is read out, too; choosing it does nothing.
+   */
   disabled?: boolean;
   hint?: string;
 }
@@ -368,6 +371,14 @@ function selectionGroups(
       label: allFavorites ? text.unmarkFavorites : text.markFavorites,
       key: k.favorite,
       run: () => client.toggleFavorite(ids),
+    });
+  }
+  // Opened from the archive: keeps those among them in the list, as for one window.
+  const ghosts = each.filter((n) => n.type === 'window' && client.isGhost(n.id));
+  if (ghosts.length > 0) {
+    properties.unshift({
+      label: text.keepFromArchive,
+      run: () => client.keepFromArchive(ghosts.map((w) => w.id)),
     });
   }
   if (windows.length > 0) {
