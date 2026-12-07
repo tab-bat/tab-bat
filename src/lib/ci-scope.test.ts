@@ -51,6 +51,8 @@ describe('isWebsiteFile', () => {
     // Read by a test here: a change of it runs the extension's checks too.
     expect(isWebsiteFile('website/Dockerfile')).toBe(false);
     expect(ciScope(facts({ changedFiles: ['website/Dockerfile'] }))).toBe('full');
+    expect(isWebsiteFile('website/scripts/news-messages.mjs')).toBe(false);
+    expect(ciScope(facts({ changedFiles: ['website/scripts/news-messages.mjs'] }))).toBe('full');
   });
 });
 
@@ -238,13 +240,27 @@ describe('what the website scope skips reads nothing of the website', () => {
       'src/lib/ci-scope.ts',
       'src/lib/ci-scope.test.ts',
       'src/lib/website-texts.ts',
-      'src/lib/website-texts.test.ts',
       // What must never be in the sources zip or pushed: names, not reads.
       'src/lib/publish-check.ts',
       'src/lib/publish-check.test.ts',
       // The statistics sort code by its folder: names, not reads; they are no check.
       'src/lib/stats.ts',
       'src/lib/stats.test.ts',
+    ]);
+    // Lines that only name a file of the website, as data of a test: what it may read is
+    // checked line by line, not left out as a whole.
+    const namesOnly = new Map([
+      [
+        'src/lib/website-texts.test.ts',
+        [
+          // The note the texts script writes into a page.
+          `'<!-- docs/PRIVACY.md from v1.1.0, written by "npm run texts" (website/scripts/texts.mjs). ' +`,
+          // Changed files and deploy paths.
+          "'website/src/pages/en/index.astro',",
+          "'website/package-lock.json',",
+          "'website/**',",
+        ],
+      ],
     ]);
     const files = [
       ...filesBelow('src'),
@@ -265,6 +281,7 @@ describe('what the website scope skips reads nothing of the website', () => {
         .filter((line) => /\bwebsite\/(?![\w./-]*\.md\b)/.test(line))
         // The files the scope counts as not the website's alone.
         .filter((line) => !WEBSITE_FILES_TESTED_HERE.some((tested) => line.includes(tested)))
+        .filter((line) => !namesOnly.get(file)?.includes(line.trim()))
         .map((line) => `${file}: ${line.trim()}`),
     );
     expect(reading).toEqual([]);

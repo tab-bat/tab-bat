@@ -129,6 +129,7 @@ jobs:
         run: |
           npm run check
           npm test
+          npm audit --omit=dev --audit-level=moderate
       # New and changed files against the coverage rule (CONTRIBUTING.md, "Tests"), with the
       # reports of both test runs; once is enough, the numbers are the same on every system.
       - name: Coverage of changed files

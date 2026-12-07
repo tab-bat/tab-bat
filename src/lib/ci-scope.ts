@@ -58,11 +58,13 @@ export function changedFilesCommand(before: string): string[] {
 /**
  * Files of the website that tests here read: `workflows.test.ts` holds the Dockerfile to taking
  * the legal notice as build secrets only, `node-version.test.ts` both to the Node version of
- * the rest. A change of one is not the website's alone.
+ * the rest, and `website-texts.test.ts` runs the script that reads the news. A change of one
+ * is not the website's alone.
  */
 export const WEBSITE_FILES_TESTED_HERE: readonly string[] = [
   'website/Dockerfile',
   'website/package.json',
+  'website/scripts/news-messages.mjs',
 ];
 
 /** A file of the website, which the extension's checks leave out (decision 0022). */
