@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readImportFile } from '../backup';
 import { MAX_BACKUP_NODES, MAX_DEPTH } from '../limits';
+import { LONG_TEST_MS, withinBudget } from '../test/large';
 import type { NoteNode, TabNode, TreeNode, WindowNode } from '../tree/types';
 import { isBookmarksHtml } from './bookmarks';
 import { convertOneTabHtml, isOneTabHtml, parseOneTabHtml } from './onetab-html';
@@ -162,6 +163,25 @@ describe('OneTab HTML', () => {
     // The link's end is missing: its title is empty, the address kept.
     expect(groups).toEqual([{ entries: [{ url: 'https://a.example/', title: '' }] }]);
   });
+
+  it(
+    'reads many opening tags that share one end tag in one pass, each with its own text',
+    () => {
+      const n = 40_000;
+      const links = `<div id="tabGroupsDiv"><div class="tabGroup"><div class="tab">${'<a class="tabLink" href="https://a.example/">x'.repeat(n)}</a>`;
+      const notes = `<div id="tabGroupsDiv"><div class="tabGroup"><a class="tabLink" href="https://a.example/">A</a>${'<div class="tabNotes">x'.repeat(n)}</div>`;
+      // Read in one pass this takes well under a second; read again for each tag, a minute.
+      const fromLinks = withinBudget('links', 2000, () => parseOneTabHtml(links));
+      const fromNotes = withinBudget('notes', 2000, () => parseOneTabHtml(notes));
+      // Each link's title is its own text, not the rest of the file up to the one end tag.
+      const entries = fromLinks.groups.flatMap((g) => g.entries);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) expect(entry).toMatchObject({ title: 'x' });
+      expect(fromNotes.groups[0]?.entries[0]).toMatchObject({ url: 'https://a.example/' });
+      expect(JSON.stringify(fromNotes.groups).length).toBeLessThan(notes.length);
+    },
+    LONG_TEST_MS,
+  );
 
   it('reads a large page in one pass, no more than a backup may hold and not too deep', () => {
     const rows: string[] = [];

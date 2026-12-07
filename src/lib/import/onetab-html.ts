@@ -82,10 +82,17 @@ export function parseOneTabHtml(text: string, options: ImportOptions = {}) {
   const groups = new OneTabGroups(options);
   const nextDivEnd = forwardSearch(text, /<\/div\s*>/gi);
   const nextLinkEnd = forwardSearch(text, /<\/a\s*>/gi);
-  /** The content of an element up to its end tag (the first one: these hold no others). */
+  const nextOpening = forwardSearch(text, /<(?:div|a)(?=[\s>])/gi);
+  /**
+   * The content of an element up to its end tag (the first one: these hold no others), and
+   * never past the next opening `<div>` or `<a>`: then the contents read do not overlap, and
+   * a file of many opening tags sharing one far end tag is still read about once in all.
+   */
   const content = (element: Element) => {
     const end = (element.name === 'a' ? nextLinkEnd : nextDivEnd)(element.start);
-    return text.slice(element.start, end?.index ?? element.start);
+    if (!end) return '';
+    const next = nextOpening(element.start);
+    return text.slice(element.start, Math.min(end.index, next?.index ?? end.index));
   };
 
   /** The group being read: its title, whether its count stood beside it, its rows. */
