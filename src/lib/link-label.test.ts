@@ -1,0 +1,47 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest';
+import { chooseLinkLabel, linkLabelsInPage } from './link-label';
+
+describe('the label of a link', () => {
+  it('takes the lowest rank, the first in the page among equals, on one line', () => {
+    const candidates = [
+      { rank: 3, text: 'Logo' },
+      { rank: 1, text: '  Episode 12:\n  the return ' },
+      { rank: 1, text: 'Later text' },
+      { rank: 2, text: 'An aria label' },
+    ];
+    expect(chooseLinkLabel(candidates, 1000)).toBe('Episode 12: the return');
+    expect(chooseLinkLabel([{ rank: 0, text: 'A title' }, ...candidates], 1000)).toBe('A title');
+    expect(chooseLinkLabel([{ rank: 1, text: 'abcdef' }], 3)).toBe('abc');
+  });
+
+  it('nothing when the page gave nothing usable', () => {
+    expect(chooseLinkLabel([], 1000)).toBeUndefined();
+    expect(chooseLinkLabel([{ rank: 1, text: '  \n ' }], 1000)).toBeUndefined();
+    expect(
+      chooseLinkLabel([null, 'x', { rank: '1', text: 'a' }, { rank: 1 }], 1000),
+    ).toBeUndefined();
+    expect(chooseLinkLabel(undefined, 1000)).toBeUndefined();
+    expect(chooseLinkLabel({ rank: 1, text: 'a' }, 1000)).toBeUndefined();
+  });
+
+  it('reads every link with the same address: a thumbnail without text, its title beside it', () => {
+    document.body.innerHTML = `
+      <a href="https://v.example/watch?v=1"><img alt="Thumbnail" src="t.png"></a>
+      <a href="https://v.example/watch?v=2">Another video</a>
+      <a href="https://v.example/watch?v=1" aria-label="Episode 1 by Someone, 3 views">Episode 1</a>`;
+    const found = linkLabelsInPage('https://v.example/watch?v=1');
+    expect(found.map((c) => c.text)).not.toContain('Another video');
+    expect(chooseLinkLabel(found, 1000)).toBe('Episode 1');
+  });
+
+  it("prefers a link's title, and falls back to an image's alt", () => {
+    document.body.innerHTML = `
+      <a href="https://a.example/x" title="The full title">Short</a>`;
+    expect(chooseLinkLabel(linkLabelsInPage('https://a.example/x'), 1000)).toBe('The full title');
+    document.body.innerHTML = `<a href="https://a.example/y"><img alt="A picture" src="p.png"></a>`;
+    expect(chooseLinkLabel(linkLabelsInPage('https://a.example/y'), 1000)).toBe('A picture');
+    document.body.innerHTML = `<a href="https://a.example/z"><img src="p.png"></a>`;
+    expect(chooseLinkLabel(linkLabelsInPage('https://a.example/z'), 1000)).toBeUndefined();
+  });
+});

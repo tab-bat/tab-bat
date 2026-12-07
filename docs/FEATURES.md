@@ -144,6 +144,7 @@ Links from a web page, the address bar or another program can be dragged into th
 - A window open in this browser gets the link opened in the background at its end (in an open group, inside the group). A closed window, one set to open tabs one by one only, one worked through "Tab by tab" and a closed group get it as a saved tab at their end. A window open only on another device gets it saved; that device opens it there, as it does with every tab added to a window open on it. One undo step takes the link away (and closes it if it was opened).
 - Private: the browser's menu shows no window of a private list or a private window; those are reachable through "Find a target …". A link on a page in a private window (or in a private list) goes into a normal list only after a question in the small Tab-Bat window; the targets are marked ⚠ already in the menu (in Chrome while the private window is in front: a right-click straight after switching windows may still show the menu without them, the question comes all the same). Into the private windows, or within its own private list, it goes without a question.
 - Firefox: the link opens in the container most of the target's tabs are in.
+- The saved link's title is the link's text (Firefox gives it with the click). Chrome gives none: Tab-Bat reads the link's label in that tab (its title, its text, its `aria-label` or an image's `alt`, from every link there with the same address, so that a picture without text takes the title beside it); nothing found, a page that refuses scripts or no answer within a second: the address. Not in private windows. Once the tab loads, the page's own title follows as for any tab.
 - Settings → New and moved tabs: "Offer “Add link to” in the browser’s right-click menu" (on by default) and "Targets used last at the top of that menu".
 
 ### Pinned tabs and sound
@@ -577,13 +578,13 @@ Bugs and wishes go to the [issues on GitHub](https://github.com/tab-bat/tab-bat/
 
 ### Permissions
 
-Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons, side panel and context menus ("Tab-Bat: Add link to" in the menu on links); in Firefox menus (the tab strip's "New tab below", and "Tab-Bat: Add link to").
+Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons, side panel, context menus ("Tab-Bat: Add link to" in the menu on links), and `activeTab` with `scripting` (that menu reads the link's label in its tab; no install warning); in Firefox menus (the tab strip's "New tab below", and "Tab-Bat: Add link to").
 
 Asked for at the moment of use (also in the click that takes over settings that need them from a settings file, a setup code or another device), and given back when no longer needed:
 
 - Access to a WebDAV or Tab-Bat server address: in the click that connects; for its server name with the same scheme, on any port (Firefox lets no request through with access limited to one port). Firefox: where access is held only with the port, as versions up to 1.1 asked for it, the storage location's line says so and asks to connect again; nothing is deleted. In Chrome that access keeps working.
 - Firefox: the consent Firefox calls "browsing activity" ("Surf-Aktivität" in German): the tabs' addresses and titles that go to the storage location, in the same click and the same prompt as the address. Declined, the storage location is not connected; taken back later (about:addons → Tab-Bat → Permissions), the sync to it pauses with a message and nothing is deleted. Given back when no WebDAV or server location is in use any more.
-- Access to all pages and scripting (to read them), in one prompt: when "Also search the text of pages" is switched on.
+- Access to all pages and scripting (to read them; Chrome holds scripting already), in one prompt: when "Also search the text of pages" is switched on.
 - Downloads: when the backup into the download folder is switched on.
 - Firefox: cookies, when "Open saved tabs in their Firefox container" is switched on, in the settings or with the notice that offers it once when Tab-Bat sees tabs in containers. Firefox needs it to open a tab in a container and grants it without asking; Tab-Bat reads no cookies.
 - A local folder: the browser's own folder permission, when you choose it.

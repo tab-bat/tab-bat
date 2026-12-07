@@ -194,10 +194,15 @@ export async function requestQuietly(
 /**
  * What "Also search the text of pages" needs, asked for in one prompt when it is switched
  * on and given back when it is switched off: access to all pages and `scripting` to read
- * them (decision 0015). Both are checked before a page is read.
+ * them (decision 0015). Both are checked before a page is read. `scripting` is left out
+ * where the manifest holds it (`fixed`, Chrome: for the link's label): a fixed permission
+ * cannot be given back, and asking to would keep the access to all pages too.
  */
-export function pageTextAccess(): AccessRequest {
-  return { origins: ['<all_urls>'], permissions: ['scripting'] };
+export function pageTextAccess(fixed: readonly string[] = []): AccessRequest {
+  const permissions = (['scripting'] as const).filter((name) => !fixed.includes(name));
+  return permissions.length > 0
+    ? { origins: ['<all_urls>'], permissions }
+    : { origins: ['<all_urls>'] };
 }
 
 /**
@@ -237,14 +242,17 @@ export function neededAccess(
 
 /**
  * Everything granted, as the access keeper counts it: origins, the optional permissions it
- * looks after (`scripting`; never the fixed ones of the manifest) and consents.
+ * looks after (`scripting`; never the fixed ones of the manifest, `fixed`) and consents.
  */
-export function grantedAccess(all: {
-  origins?: string[];
-  permissions?: readonly string[];
-  data_collection?: string[];
-}): string[] {
-  const kept: readonly string[] = KEPT_PERMISSIONS;
+export function grantedAccess(
+  all: {
+    origins?: string[];
+    permissions?: readonly string[];
+    data_collection?: string[];
+  },
+  fixed: readonly string[] = [],
+): string[] {
+  const kept = KEPT_PERMISSIONS.filter((name) => !fixed.includes(name)) as readonly string[];
   return [
     ...(all.origins ?? []),
     ...(all.permissions ?? [])

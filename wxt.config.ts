@@ -220,6 +220,10 @@ export default defineConfig({
       // contextMenus (Chrome): "Tab-Bat: Add link to" in the menu on links; no warning on
       // install (checked with management.getPermissionWarningsByManifest, decision 0015).
       ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel', 'contextMenus'] : []),
+      // activeTab and scripting (Chrome): "Add link to" reads the link's label in the tab the
+      // menu was used in, as Chrome gives no link text with the click (Firefox does). Only
+      // that tab, only after the click; no warning on install (decision 0015).
+      ...(browser === 'chrome' ? ['activeTab', 'scripting'] : []),
       // The menu on links, and of the tab strip (Chrome does not let extensions in there).
       ...(browser === 'firefox' ? ['menus'] : []),
     ],
@@ -237,12 +241,12 @@ export default defineConfig({
     // "tb" and a space in the address bar searches the tree; needs no permission.
     omnibox: { keyword: 'tb' },
     optional_host_permissions: ['<all_urls>'],
-    // A backup into the download folder now and then, only when switched on. scripting: read
-    // the text of pages for the search, asked for with the access to all pages when the user
+    // A backup into the download folder now and then, only when switched on. scripting
+    // (Firefox; fixed in Chrome): read the text of pages for the search, asked for with the access to all pages when the user
     // switches that on (decision 0015; Firefox grants it without a question of its own).
     // Firefox: saved tabs open in their container again, only when switched on (passing a
     // container needs `cookies`; Firefox grants it without asking, and it reads no cookies).
-    optional_permissions: ['downloads', 'scripting', ...(browser === 'firefox' ? ['cookies'] : [])],
+    optional_permissions: ['downloads', ...(browser === 'firefox' ? ['scripting', 'cookies'] : [])],
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {
