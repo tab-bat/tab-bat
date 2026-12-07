@@ -8,8 +8,8 @@
     "branches": 33.33
   },
   "src/entrypoints/tree/context-menu-items.ts": {
-    "lines": 72.75,
-    "branches": 76.37
+    "lines": 73.1,
+    "branches": 76.67
   },
   "src/entrypoints/tree/keyboard.ts": {
     "lines": 67.13,
@@ -17,7 +17,7 @@
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
     "lines": 78.83,
-    "branches": 68.29
+    "branches": 68.48
   },
   "src/lib/background/browser-io.ts": {
     "lines": 75,
@@ -80,7 +80,7 @@
     "branches": 33.33
   },
   "src/lib/ui/menu-keys.ts": {
-    "lines": 57.57,
-    "branches": 68.57
+    "lines": 84.84,
+    "branches": 87.87
   }
 }
