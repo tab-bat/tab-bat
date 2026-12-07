@@ -79,6 +79,26 @@ describe('clean-up of old tabs', () => {
     expect(tabCount(old)).toBe(4);
   });
 
+  it('counts a window of a section marked "Open at start" as one that stays, like a named one', () => {
+    const nodes = sample();
+    // A marked section above w1 (unnamed); w3 and w4 below a section without the mark.
+    nodes.get(ROOT_ID)!.children = ['marked', 'w1', 'w2', 'plain', 'w3', 'w4', 'x'];
+    nodes.set('marked', {
+      id: 'marked',
+      type: 'separator',
+      parentId: ROOT_ID,
+      children: [],
+      openAtStart: true,
+    } as TreeNode);
+    nodes.set('plain', { id: 'plain', type: 'separator', parentId: ROOT_ID, children: [] });
+    const { old } = cleanupCandidates(nodes, NOW, 365);
+    expect(old.map((w) => [w.id, w.named])).toEqual([
+      ['w1', true],
+      ['w2', true],
+      ['w3', false],
+    ]);
+  });
+
   it('counts a kept tab as used when it was kept', () => {
     expect(lastUsedOf(tab('k', 'w', { lastAccessed: 5, keptAt: 9 }))).toBe(9);
     const nodes = sample();

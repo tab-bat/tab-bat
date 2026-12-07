@@ -103,5 +103,51 @@ test(
       );
       assert.deepEqual(await settled(s), []);
     });
+
+    /** The entry of a tab of the window, by its page's name. */
+    const entry = async (name) =>
+      (await s.viewNodes()).find((n) => n.id !== windowNode.id && n.url === pages.url(name));
+    /** Brings tabs to the front one after the other (each loads); the last stays in front. */
+    const activate = async (...names) => {
+      for (const name of names) {
+        await s.send({ type: 'activate', nodeId: (await entry(name)).id });
+        assert.ok(
+          await waitFor(async () => {
+            const tab = await entry(name);
+            return tab && !tab.discarded && tab.active;
+          }),
+          `${name} in front: ${(await tree()).join()}`,
+        );
+      }
+    };
+    /** Which tabs are unloaded, in the tree and in Firefox: `~` marks them. */
+    const marks = async () => ({
+      tree: (await tree()).map((t) => t.split(' ')[0]).join(),
+      strip: (await strip()).map((t) => t.split(' ')[0]).join(),
+    });
+
+    await t.test('"Unload tabs" of the whole window: all but the active one', async () => {
+      await activate('ff-c', 'ff-a');
+      await s.send({ type: 'unload', nodeIds: [windowNode.id] });
+      const want = { tree: 'ff-a,ff-b~,ff-c~', strip: 'ff-a,ff-b~,ff-c~' };
+      assert.ok(
+        await waitFor(async () => JSON.stringify(await marks()) === JSON.stringify(want)),
+        `b and c unloaded: ${JSON.stringify(await marks())}`,
+      );
+      assert.deepEqual(await settled(s), []);
+    });
+
+    await t.test('"Unload other tabs": all of the window but this one', async () => {
+      await activate('ff-b', 'ff-c');
+      await s.send({ type: 'unload', nodeIds: [(await entry('ff-c')).id], others: true });
+      const want = { tree: 'ff-a~,ff-b~,ff-c', strip: 'ff-a~,ff-b~,ff-c' };
+      assert.ok(
+        await waitFor(async () => JSON.stringify(await marks()) === JSON.stringify(want)),
+        `a and b unloaded: ${JSON.stringify(await marks())}`,
+      );
+      assert.deepEqual(await settled(s), []);
+    });
+
+    assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
   },
 );

@@ -133,16 +133,30 @@ test('a window opened from the archive', async (t) => {
       'the dashed frame',
     );
 
+    // The mark is there only for the grace period: noted as soon as it shows, so that a slow
+    // runner that looks late still sees what it said.
+    await tree.evaluate((id) => {
+      const note = () => {
+        const mark = document.querySelector(`.row[data-id="${id}"] .closing-mark`);
+        if (!mark || window.__closingMark) return;
+        window.__closingMark = {
+          text: mark.textContent.trim(),
+          label: mark.getAttribute('aria-label'),
+        };
+      };
+      new MutationObserver(note).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        characterData: true,
+      });
+    }, nodeId);
     await s.run((id) => chrome.windows.remove(id), windowId);
     // During the grace period it keeps its look and says where it is going.
-    const closing = await tree.waitForSelector(`.row[data-id="${nodeId}"] .closing-mark`, {
-      timeout: 2000,
+    const closing = await waitFor(() => tree.evaluate(() => window.__closingMark), {
+      timeout: 10000,
     });
-    assert.equal(await closing.evaluate((m) => m.textContent.trim()), 'Going to the archive');
-    assert.equal(
-      await closing.evaluate((m) => m.getAttribute('aria-label')),
-      'Going to the archive',
-    );
+    assert.deepEqual(closing, { text: 'Going to the archive', label: 'Going to the archive' });
     const back = await waitFor(
       async () => {
         const n = (await s.nodes()).find((x) => x.id === nodeId);

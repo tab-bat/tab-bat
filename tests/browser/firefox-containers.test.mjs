@@ -173,4 +173,6 @@ test('Firefox: containers', { timeout: 180000, skip }, async (t) => {
       'and its entry keeps the container it had',
     );
   });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });

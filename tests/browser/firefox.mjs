@@ -23,7 +23,8 @@
 // one, so that a request in a click and its outcome are tested, not the prompt itself.
 import { Browser, computeExecutablePath } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
-import { cpSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, Session, tempDir, waitFor } from './lib.mjs';
 
@@ -100,26 +101,68 @@ export function firefoxProfile({ permissions = [], origins = [] } = {}) {
 }
 
 /**
+ * Runs `launch` (the start of Firefox, not the install of the extension), and once more when
+ * it fails, as it does now and then under load (`session.new timed out`): with the profile
+ * as it was before the first try, at the same path, so that a later start finds it there.
+ * The second try is said in the output, so that it does not hide a real problem. A Firefox
+ * of the first try that still runs on the profile is stopped first (only one started with
+ * this test profile: its path is in the command line).
+ */
+async function launchOnceMore(profile, launch) {
+  const before = join(tempDir('firefox-before'), 'profile');
+  cpSync(profile, before, { recursive: true });
+  try {
+    return await launch();
+  } catch (error) {
+    console.warn(`# Firefox did not start (${error.message}); trying once more`);
+    stopFirefoxOn(profile);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    cpSync(before, profile, { recursive: true });
+    return launch();
+  }
+}
+
+/** Stops the test Firefox processes started with this profile, if any. */
+function stopFirefoxOn(profile) {
+  try {
+    if (process.platform === 'win32') {
+      const path = profile.replaceAll("'", "''");
+      execFileSync('powershell.exe', [
+        '-NoProfile',
+        '-Command',
+        `Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${path}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+      ]);
+    } else {
+      execFileSync('pkill', ['-f', profile]);
+    }
+  } catch {
+    // ignore: none running (pkill exits with 1 then); the removal below tries anyway.
+  }
+}
+
+/**
  * Starts the test Firefox with a profile and installs the extension. `startPage` is the page
  * of the window Firefox starts with (puppeteer's default: `about:blank`).
  */
 export async function launchFirefox({ profile, extension, prefs = {}, startPage }) {
-  const browser = await puppeteer.launch({
-    browser: 'firefox',
-    executablePath: firefoxPath(),
-    headless: true,
-    args: startPage ? [startPage] : [],
-    userDataDir: profile,
-    protocolTimeout: 60000,
-    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
-    extraPrefsFirefox: {
-      'extensions.webextensions.uuids': JSON.stringify({ [GECKO_ID]: UUID }),
-      'extensions.webextensions.keepStorageOnUninstall': true,
-      'extensions.webextensions.keepUuidOnUninstall': true,
-      'intl.locale.requested': 'de',
-      ...prefs,
-    },
-  });
+  const browser = await launchOnceMore(profile, () =>
+    puppeteer.launch({
+      browser: 'firefox',
+      executablePath: firefoxPath(),
+      headless: true,
+      args: startPage ? [startPage] : [],
+      userDataDir: profile,
+      protocolTimeout: 60000,
+      env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
+      extraPrefsFirefox: {
+        'extensions.webextensions.uuids': JSON.stringify({ [GECKO_ID]: UUID }),
+        'extensions.webextensions.keepStorageOnUninstall': true,
+        'extensions.webextensions.keepUuidOnUninstall': true,
+        'intl.locale.requested': 'de',
+        ...prefs,
+      },
+    }),
+  );
   const session = new FirefoxSession(browser);
   try {
     const { id } = await browser.installExtension(extension);
@@ -135,11 +178,18 @@ class FirefoxSession extends Session {
   constructor(browser) {
     super(browser, undefined, UUID);
     this.base = `moz-extension://${UUID}`;
+    /** The extension pages opened, whose errors `pageErrors` gathers. */
+    this.watched = new Set();
   }
 
   /**
    * Firefox loads an extension page in another process and does not tell WebDriver BiDi
    * that the navigation ended: the page is asked until it answers from that address.
+   *
+   * Firefox reports no errors of an extension page over BiDi (`pageerror` never fires, and
+   * a script given before the load does not run there): the page notes them itself from the
+   * moment it is loaded, and `pageErrors` gathers them, also of a page as it closes. Errors
+   * while it loads are not seen.
    */
   async extensionPage(path) {
     const page = await this.browser.newPage();
@@ -155,7 +205,46 @@ class FirefoxSession extends Session {
       { timeout: 15000, every: 100, soft: true },
     );
     if (!loaded) throw new Error(`${url} did not load`);
+    await page.evaluate(() => {
+      window.__testErrors = [];
+      addEventListener('error', (event) => {
+        // Marked as handled by the page: the browser does not report it either.
+        if (event.defaultPrevented) return;
+        // The ResizeObserver loop message (`resize-loop.ts`), which Firefox fires as an event
+        // that cannot be marked handled; nothing is lost by it.
+        if (!event.cancelable && /^ResizeObserver loop/.test(event.message)) return;
+        window.__testErrors.push(event.message);
+      });
+      addEventListener('unhandledrejection', (event) =>
+        window.__testErrors.push(`unhandled: ${event.reason?.message ?? event.reason}`),
+      );
+    });
+    const watched = { path, page };
+    this.watched.add(watched);
+    const close = page.close.bind(page);
+    page.close = async (...args) => {
+      await this.gatherErrors(watched);
+      return close(...args);
+    };
     return page;
+  }
+
+  /** Takes the errors a watched page noted into `errors`; a page gone or loaded anew has none. */
+  async gatherErrors(watched) {
+    this.watched.delete(watched);
+    if (watched.page.isClosed()) return;
+    // ignore: a page that loaded anew (the settings on a change of language) noted nothing.
+    const found = await watched.page
+      .evaluate(() => window.__testErrors?.splice(0) ?? [])
+      .catch(() => []);
+    for (const message of found) this.errors.push(`${watched.path}: ${message}`);
+    if (!watched.page.isClosed()) this.watched.add(watched);
+  }
+
+  /** The errors of the extension pages so far (see `extensionPage`), the open ones included. */
+  async pageErrors() {
+    for (const watched of [...this.watched]) await this.gatherErrors(watched);
+    return this.errors;
   }
 
   /**

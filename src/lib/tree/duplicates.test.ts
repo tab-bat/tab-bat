@@ -60,6 +60,21 @@ describe('finding duplicates', () => {
     ]);
   });
 
+  it('an open window of a section marked "Open at start" stays, one of a section without does not', () => {
+    const t = new TestTree();
+    t.separator('marked', undefined, { openAtStart: true });
+    t.window('w1', { chromeWindowId: 1 });
+    t.tab('a', 'w1', { url: 'https://x.example/a', chromeTabId: 10 });
+    t.separator('plain');
+    t.window('w2', { chromeWindowId: 2 });
+    t.tab('a2', 'w2', { url: 'https://x.example/a', chromeTabId: 20 });
+    const [group] = findDuplicates(t.nodes, WITH);
+    expect(group!.tabs.map((tab) => [tab.id, tab.stays])).toEqual([
+      ['a', true],
+      ['a2', false],
+    ]);
+  });
+
   it('suggests open before saved, marked before not, then the one used last', () => {
     const base = { title: '', url: '', windowId: 'w', windowLabel: '' };
     const tab = (id: string, extra: object) => ({

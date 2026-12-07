@@ -97,7 +97,6 @@ test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t
   );
   assert.ok(await waitFor(() => viewTab(pages.url(moved))), 'the private tabs are in the tree');
   tree = await s.extensionPage('tree.html');
-  tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
 
   await t.test('the private windows have their own section', async () => {
     const nodes = await s.viewNodes();
@@ -167,4 +166,6 @@ test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t
     assert.ok(placesWith(places, plain).includes('tab-bat/nodes'));
     assert.deepEqual(placesWith(places, kept), [], 'the private address is nowhere');
   });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });

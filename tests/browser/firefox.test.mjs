@@ -249,6 +249,7 @@ test(
       assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
       assert.equal(closed.y, at, 'the list stays while the menu closes');
       await tree.close();
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
     await t.test('a private window is shown, but stored nowhere', async () => {
@@ -315,6 +316,7 @@ test(
     );
 
     await t.test('after a restart the tree is still there, the private window not', async () => {
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages before the restart');
       await s.close();
       s = await launchFirefox({ profile, extension });
       const kept = await waitFor(async () =>
@@ -325,6 +327,7 @@ test(
       await s.send({ type: 'ping' });
       assert.ok(await viewSaw(plain), 'and in the tree view');
       assert.deepEqual(placesWith(await everything(), secret), []);
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages after the restart');
     });
   },
 );

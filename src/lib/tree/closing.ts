@@ -6,7 +6,7 @@
 import { isFavoriteGroup, isKeptEntry } from './archive';
 import { ghostClosing } from './ghost';
 import { staysWhenClosed } from './start-windows';
-import { isOpen, type NodeId, type TreeNode } from './types';
+import { isKeptWindow, isOpen, type NodeId, type TreeNode } from './types';
 
 /**
  * - `archive`: the window goes to the archive (a window opened from the archive goes back).
@@ -15,7 +15,8 @@ import { isOpen, type NodeId, type TreeNode } from './types';
  * - `split`: its saved entries stay in the list; its other open tabs go to the archive as a
  *   window of their own.
  * - `trim`: its saved entries stay; its other open tabs go, since its list keeps no archive.
- * - `remove`: nothing of it stays (a list kept in memory only, or no archive and nothing saved).
+ * - `remove`: nothing of it stays (a list kept in memory only, no archive and nothing saved, or
+ *   a window without entries that is not kept by itself).
  */
 export type ClosingOutcome = 'archive' | 'keep' | 'split' | 'trim' | 'remove';
 
@@ -44,6 +45,9 @@ export function closingOutcome(
     descendants.push(node);
     stack.push(...node.children);
   }
+  // A window without any entry is kept only by what it is itself (a name, for one); the mark
+  // of its section alone keeps nothing, since nothing would open from it.
+  if (window.children.length === 0 && !isKeptWindow(window)) return 'remove';
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
   if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n))) {
     return archiveSize === 0 || window.children.length === 0 ? 'remove' : 'archive';

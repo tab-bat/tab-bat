@@ -322,6 +322,12 @@ describe('menuFor', () => {
       expect(sent).toEqual([{ type: 'unload', nodeIds: ['a'], others: true }]);
     });
 
+    it('an active tab that is unloaded already: no greyed "Unload tab"', () => {
+      const nodes = unloadTree();
+      nodes.set('a', { ...nodes.get('a')!, discarded: true } as TreeNode);
+      expect(labels(stubClient(nodes), 'a')).not.toContain(text.unloadTab);
+    });
+
     it('an unloaded or saved tab and a saved window: none of it', () => {
       const nodes = unloadTree();
       for (const id of ['c', 't', 's']) {
@@ -427,6 +433,16 @@ describe('menuFor', () => {
       expect(entry('b', text.openUnloaded, 'load', ['b', 'gt']).many).toEqual([
         [['b', 'gt'], { unloaded: true }],
       ]);
+    });
+
+    it('a selection offers "Open without loading" once, whatever the setting', () => {
+      for (const openLoad of ['load', 'unloaded'] as const) {
+        const client = new Proxy(stubClient(openTree(), ['s', 'b']), {
+          get: (target, key: string) => (key === 'openLoad' ? openLoad : target[key as never]),
+        });
+        const items = menuFor(client, { nodeId: 'b' }, options()).flat();
+        expect(items.filter((i) => i.label === text.openUnloaded)).toHaveLength(1);
+      }
     });
   });
 
