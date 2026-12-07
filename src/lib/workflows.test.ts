@@ -1,9 +1,11 @@
 /**
  * The shape of the workflows that decides how often a commit is checked (docs/RELEASING.md,
  * "What CI runs"): CI not on tags, the release on macOS with the same steps as CI's checks,
- * and every CI job but the publish check running everything when the scope is not known.
+ * and every CI job but the publish check running everything when the scope is not known. And
+ * what every workflow keeps to: actions pinned by a commit, no `pull_request_target`, nothing
+ * of the event in a `run:` body, and its permissions named.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (name: string) => readFileSync(`.github/workflows/${name}`, 'utf8');
@@ -138,6 +140,17 @@ describe('the workflows', () => {
     }
   });
 
+  it('audit the runtime packages of the extension, the server and the website', () => {
+    const audit = 'npm audit --omit=dev --audit-level=moderate';
+    const checks = steps(block(ci, '  checks'));
+    expect(checks).toContain(`      - run: ${audit}`);
+    // The server is published as an image with its runtime packages.
+    const server = checks.slice(checks.indexOf('      - name: Server'));
+    const end = server.findIndex((line, at) => at > 0 && line.startsWith('      - '));
+    expect(server.slice(0, end)).toContain(`          ${audit}`);
+    expect(steps(block(ci, '  website'))).toContain(`      - run: ${audit}`);
+  });
+
   it('check the website when the scope says so, or when the scope job failed', () => {
     const lines = block(ci, '  website');
     expect(lines).toContain('    needs: scope');
@@ -191,6 +204,92 @@ describe('the website’s deploy', () => {
     expect(block(website, '    permissions')).toEqual([
       '      contents: read',
       '      packages: write',
+    ]);
+  });
+});
+
+/**
+ * The bodies of the `run:` steps, one string each: a one-line `run: x`, or the lines of a
+ * `run: |` block (indented deeper than the key).
+ */
+function runBodies(text: string): string[] {
+  const lines = text.split('\n');
+  const bodies: string[] = [];
+  lines.forEach((line, at) => {
+    const match = /^(\s*)(?:- )?run:\s*(.*)$/.exec(line);
+    if (!match) return;
+    const [, indent = '', rest = ''] = match;
+    if (!/^[|>][-+]?\s*$/.test(rest)) {
+      bodies.push(rest);
+      return;
+    }
+    const body: string[] = [];
+    for (const next of lines.slice(at + 1)) {
+      if (next.trim() !== '' && (/^ */.exec(next)?.[0].length ?? 0) <= indent.length) break;
+      body.push(next);
+    }
+    bodies.push(body.join('\n'));
+  });
+  return bodies;
+}
+
+describe('every workflow', () => {
+  const names = readdirSync('.github/workflows').filter((name) => /\.ya?ml$/.test(name));
+  const all = names.map((name) => [name, read(name)] as const);
+
+  it('is read here, the server image’s too', () => {
+    for (const name of ['ci.yml', 'release.yml', 'server-image.yml', 'website.yml']) {
+      expect(names).toContain(name);
+    }
+  });
+
+  it('pins every action by a commit', () => {
+    for (const [name, text] of all) {
+      const uses = text
+        .split('\n')
+        .map((line) => /^\s*(?:- )?uses:\s*(\S+)/.exec(line)?.[1])
+        .filter((action) => action !== undefined);
+      expect(uses.length, name).toBeGreaterThan(0);
+      for (const action of uses) expect(action, name).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
+    }
+  });
+
+  it('has no pull_request_target trigger', () => {
+    for (const [name, text] of all) expect(text, name).not.toContain('pull_request_target');
+  });
+
+  it('puts nothing of the event into a run body, only into env', () => {
+    for (const [name, text] of all) {
+      const bodies = runBodies(text);
+      expect(bodies.length, name).toBeGreaterThan(0);
+      for (const body of bodies) {
+        expect(body, name).not.toMatch(/\$\{\{[^}]*github\.(event|head_ref)/);
+      }
+    }
+  });
+
+  it('names its permissions at the top', () => {
+    for (const [name, text] of all) expect(text.split('\n'), name).toContain('permissions:');
+  });
+});
+
+describe('runBodies', () => {
+  it('reads one-line and block bodies', () => {
+    const text = [
+      'jobs:',
+      '  a:',
+      '    steps:',
+      '      - run: npm ci',
+      '      - name: Two',
+      '        run: |',
+      '          echo ${{ github.event.issue.title }}',
+      '          npm test',
+      '        env:',
+      '          X: 1',
+    ].join('\n');
+    expect(runBodies(text)).toEqual([
+      'npm ci',
+      '          echo ${{ github.event.issue.title }}\n          npm test',
     ]);
   });
 });
