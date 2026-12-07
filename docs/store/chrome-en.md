@@ -29,6 +29,7 @@ WHAT IT DOES
 
 • The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
 • Close and keep: the windows you close are kept, named and favorite ones for good as saved windows, the others in the archive for a while. A click opens them again, as a whole or tab by tab.
+• Memory and start: unload tabs you do not need now, open a big saved window without loading its tabs, and mark windows or sections with "Open at start" to open them when the browser starts.
 • Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads.
 • Private windows show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).

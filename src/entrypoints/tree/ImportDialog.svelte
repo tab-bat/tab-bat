@@ -191,6 +191,8 @@
         'tabs-outliner': t.dialogs.importFromTabsOutliner,
         bookmarks: t.dialogs.importFromBookmarks,
         onetab: t.dialogs.importFromOneTab,
+        'onetab-html': t.dialogs.importFromOneTab,
+        addresses: t.dialogs.importAddresses,
         'session-buddy': t.dialogs.importFromSessionBuddy,
         'tab-bat': t.dialogs.importTitle,
       }[file.source]}
@@ -203,6 +205,8 @@
         {{
           bookmarks: t.dialogs.importSkippedBookmarks,
           onetab: t.dialogs.importSkippedLines,
+          addresses: t.dialogs.importSkippedLines,
+          'onetab-html': t.dialogs.importSkippedOneTabHtml,
           'session-buddy': t.dialogs.importSkippedSessionBuddy,
           'tabs-outliner': t.dialogs.importSkipped,
           'tab-bat': t.dialogs.importSkipped,

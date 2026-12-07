@@ -209,6 +209,13 @@ describe('OneTab text', () => {
     expect(file.backup.nodes.filter((n) => n.type === 'tab')).toHaveLength(5);
   });
 
+  it('reads a plain list of addresses the same way, but not as OneTab', () => {
+    const file = readImportFile('https://a.example/\nhttps://b.example/\njavascript:x');
+    expect(file.source).toBe('addresses');
+    expect(file.skipped).toBe(1);
+    expect(file.backup.nodes.filter((n) => n.type === 'tab')).toHaveLength(2);
+  });
+
   it('pastes as windows; a plain list of addresses still pastes as before', () => {
     const { items, skipped } = oneTabItems(EXPORT);
     expect(skipped).toBe(1);

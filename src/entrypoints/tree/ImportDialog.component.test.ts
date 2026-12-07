@@ -143,9 +143,16 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('First page')).toBeTruthy();
     expect(screen.getByText('Second page')).toBeTruthy();
     expect(document.body.textContent).toContain(
-      '1 line without an address or with a special address is skipped.',
+      '1 line is skipped that Tab-Bat does not import (without an address or with a special address, for example).',
     );
     expect(imports(sent)).toEqual([]);
+  });
+
+  it('a plain list of addresses is not called OneTab', async () => {
+    const { open } = shown();
+    await open(new File(['https://a.example/\nhttps://b.example/'], 'links.txt'));
+    expect(screen.getByRole('heading', { name: 'Import addresses' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Import from OneTab' })).toBeNull();
   });
 
   it("Session Buddy's JSON export: its windows by name, private ones left out", async () => {
@@ -171,7 +178,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('Dogs')).toBeTruthy();
     expect(screen.queryByText('Hidden')).toBeNull();
     expect(document.body.textContent).toContain(
-      '1 tab from a private window or with a special address is skipped.',
+      '1 tab is skipped that Tab-Bat does not import (from private windows, with a special address or of the Tab-Bat window, for example).',
     );
   });
 });
