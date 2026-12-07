@@ -632,6 +632,33 @@ describe('a window that is there already', () => {
     expect(copied).toMatchObject({ name: 'Reading', favoriteAt: 3, locked: true });
   });
 
+  it('an open window of open tabs only is "there already" in a section marked "Open at start"', () => {
+    const openHere = (marked: boolean) => {
+      const tree = Tree.empty();
+      tree.insert({ id: 's', type: 'separator', openAtStart: marked }, ROOT_ID);
+      tree.insert({ id: 'w', type: 'window', chromeWindowId: 1, createdAt: 0 }, ROOT_ID);
+      tree.insert(
+        {
+          id: 't',
+          type: 'tab',
+          chromeTabId: 10,
+          url: 'https://a',
+          title: 'A',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+      return tree;
+    };
+    const file = window();
+    file.update<WindowNode>('w', { name: undefined });
+    // Kept when closed, it has a place of its own: the import fills it in.
+    expect(importBackup(openHere(true), createBackup(file.all(), 1), newId).merged).toBe(1);
+    // Without the mark the import's window takes its place instead (`adoptOpenWindows`).
+    expect(importBackup(openHere(false), createBackup(file.all(), 1), newId).merged).toBe(0);
+  });
+
   it('a private window is never "there already": taking it over saves it', () => {
     const here = window();
     here.update<WindowNode>('w', { listId: listId('private') });

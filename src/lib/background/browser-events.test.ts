@@ -191,6 +191,31 @@ describe('a window that works through its tabs', () => {
     expect(opening).toEqual([[{ windowId: w, tabId: 'next' }], []]);
   });
 
+  it('the window failing to open again: the views stop showing that it opens again', async () => {
+    const failures: unknown[] = [];
+    const t = await testBackground({ onError: (error) => failures.push(error) });
+    fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    await nextOnClose(t, w, 'next');
+    // Something on the way fails.
+    const finish = t.state.sync.finishClosingOf.bind(t.state.sync);
+    vi.spyOn(t.state.sync, 'finishClosingOf').mockImplementation((id) => {
+      if (id === w) throw new Error('Failed on the way');
+      finish(id);
+    });
+    closeTab(t, 1, 10, false);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await vi.waitFor(async () => {
+      await t.settle();
+      const opening = t.views.flatMap((m) => (m.type === 'next-opening' ? [m.windows] : []));
+      expect(opening).toEqual([[{ windowId: w, tabId: 'next' }], []]);
+    });
+    expect(t.state.nextOpening.size).toBe(0);
+    expect(failures).toEqual([new Error('Failed on the way')]);
+  });
+
   it('the browser closing the window with its tabs opens nothing in it', async () => {
     const t = await testBackground();
     const { createdTabs } = fakeChrome(t);

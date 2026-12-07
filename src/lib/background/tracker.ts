@@ -64,7 +64,6 @@ import {
 import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
-import { nextOpenings } from '../tree/next-tab';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
@@ -122,6 +121,7 @@ import {
   upgradeCopiesOf,
 } from './update-backup';
 import { createViewMessages } from './view-messages';
+import { goingOnNow } from './view-greeting';
 import { createDevMenu } from './dev-menu';
 import { isDevMenuMessage } from '../dev-menu';
 import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
@@ -1094,20 +1094,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (failing) port.postMessage({ type: 'notice', message: failing } satisfies ToViewMessage);
       // A view that opens wants the others' trees fresh.
       state.syncEngine?.refresh();
-      if (allRemotes().length > 0) {
-        port.postMessage({ type: 'remotes', remotes: allRemotes() } satisfies ToViewMessage);
-      }
-      if (state.openOnOthers.size > 0) {
-        port.postMessage({
-          type: 'presence',
-          open: Object.fromEntries(state.openOnOthers),
-        } satisfies ToViewMessage);
-      }
-      if (state.nextOpening.size > 0) {
-        port.postMessage({
-          type: 'next-opening',
-          windows: nextOpenings(state.nextOpening),
-        } satisfies ToViewMessage);
+      const { openOnOthers, nextOpening } = state;
+      for (const message of goingOnNow({ remotes: allRemotes(), openOnOthers, nextOpening })) {
+        port.postMessage(message);
       }
       port.postMessage(commit.undoState());
       const active = await actions.activeTab();

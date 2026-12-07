@@ -98,6 +98,23 @@ describe('TreeSync', () => {
     ]);
   });
 
+  it('a forgotten window of open tabs only stays saved in a section marked "Open at start"', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(win(2, [20]));
+    sync.tree.insert({ id: 'section', type: 'separator', openAtStart: true }, ROOT_ID, 0);
+    sync.tree.insert({ id: 'other', type: 'separator' }, ROOT_ID, 2);
+    sync.forgetWindow(1);
+    sync.forgetWindow(2);
+    // The one in the marked section is to open at the next start; the other one goes.
+    expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual([
+      'section',
+      expect.any(String),
+      'other',
+    ]);
+    expect(shape(sync)[1]).toEqual([null, [null]]);
+  });
+
   it('adds new tabs and follows reordering', () => {
     const sync = newSync();
     sync.syncWindow(win(1, [10, 11]));
