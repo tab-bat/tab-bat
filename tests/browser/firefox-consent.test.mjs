@@ -144,6 +144,7 @@ test(
       // Counted from here: a round of the step before may still have been under way.
       const davRequests = dav.state.requests;
       const serverRequests = line.state.requests;
+      const serverUpgrades = line.state.upgrades;
       await saved(held);
       // Rounds that end (a newer failure time) without sending: the positive sign that one ran.
       for (let i = 0; i < 2; i++) {
@@ -160,6 +161,9 @@ test(
       assert.equal(errors.server, 'no-consent');
       assert.equal(dav.state.requests, davRequests, 'no request to WebDAV');
       assert.equal(line.state.requests, serverRequests, 'no request to the server');
+      // Nor over the live connection: none opened again, and none left open.
+      assert.equal(line.state.upgrades, serverUpgrades, 'no live connection opened');
+      assert.equal(line.live(), 0, 'no live connection open');
       assert.ok(!folderText().includes(held), 'the new window is not in the folder');
       assert.ok(!serverText().includes(held), 'nor on the server');
       assert.ok(folderText().includes(before1), 'nothing was deleted in the folder');
@@ -197,6 +201,8 @@ test(
       assert.equal(errors.webdav, undefined, 'no problem left with WebDAV');
       assert.equal(errors.server, undefined, 'nor with the server');
     });
+
+    assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
   },
 );
 
@@ -284,6 +290,7 @@ test(
       );
       assert.ok(synced, `the window arrives (status: ${JSON.stringify(await statusOf())})`);
       assert.equal((await statusOf()).errors?.webdav, undefined, 'no problem left');
+      assert.deepEqual(await other.pageErrors(), [], 'no errors in the pages');
     } finally {
       await other.close();
       await folder.close();

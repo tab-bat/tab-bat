@@ -170,6 +170,10 @@ export async function tabBatServer() {
     if (ok) break;
     if (child.exitCode !== null) throw new Error(`server does not start: ${output}`);
     await sleep(100);
+    if (i === 99) {
+      child.kill();
+      throw new Error(`server does not answer at ${url}/v1/health: ${output}`);
+    }
   }
   return {
     url,
@@ -287,10 +291,13 @@ export async function davFolder() {
 /**
  * A slow line to a server: forwards everything (WebSocket too), each HTTP request after
  * `delay` milliseconds. Makes a sync round last long enough to act in the middle of it.
+ * Counts HTTP requests (`requests`) and WebSocket connections (`upgrades`) apart; `live()`
+ * gives how many WebSocket connections are open now.
  */
 export async function slowProxy(target) {
   const to = new URL(target);
-  const state = { delay: 0, requests: 0 };
+  const state = { delay: 0, requests: 0, upgrades: 0 };
+  const live = new Set();
   const sockets = new Set();
   const server = createServer((request, response) => {
     state.requests++;
@@ -313,6 +320,9 @@ export async function slowProxy(target) {
     }, state.delay);
   });
   server.on('upgrade', (request, socket, head) => {
+    state.upgrades++;
+    live.add(socket);
+    socket.on('close', () => live.delete(socket));
     const upstream = connect(Number(to.port), to.hostname, () => {
       const lines = [`${request.method} ${request.url} HTTP/1.1`];
       for (let i = 0; i < request.rawHeaders.length; i += 2)
@@ -336,6 +346,7 @@ export async function slowProxy(target) {
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     state,
+    live: () => live.size,
     close: () => {
       for (const s of sockets) s.destroy();
       const closed = new Promise((r) => server.close(r));
@@ -1002,7 +1013,7 @@ export function backupOf(windows) {
         parentId: w.id,
         chromeTabId: null,
         pinned: false,
-        active: false,
+        active: Boolean(t.active),
         ...(t.container ? { container: t.container } : {}),
       });
     }

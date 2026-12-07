@@ -123,6 +123,7 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
       await click(out, 'Copy setup code');
       code = await waitFor(() => out.evaluate(() => window.__code));
       assert.match(code ?? '', /^TBS1-/, 'a setup code');
+      assert.deepEqual(await a.pageErrors(), [], 'no errors in the pages of A');
     } finally {
       await a.close();
     }
@@ -216,4 +217,6 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
     assert.ok(!shortcuts.includes('chrome://extensions'));
     await keys.close();
   });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });

@@ -107,4 +107,6 @@ test('Firefox: the sidebar', { timeout: 120000, skip }, async (t) => {
     );
     await tree.close();
   });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });

@@ -1,7 +1,8 @@
 // The browser start in the test Firefox: a window marked "Open at start" opens after a
-// restart, once, and the empty start window (Firefox's home page) closes. Firefox installs
-// the temporary add-on anew after each start (firefox.mjs), with `onInstalled` "install",
-// which counts as a browser start, as in the test Chrome. Skipped
+// restart, once, the empty start window (Firefox's home page) closes, and a window the user
+// opens later stays. Firefox installs the temporary add-on anew after each start
+// (firefox.mjs), with `onInstalled` "install", which counts as a browser start, as in the
+// test Chrome. Skipped
 // without a test Firefox on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,10 +57,26 @@ test(
     await s.close();
 
     s = await launchFirefox({ profile, extension, startPage: 'about:home' });
-    // Waits on purpose, without a page of the test's: reading opens an extension page as a
-    // tab, and a start window with a second tab is no longer empty and stays.
-    await sleep(12000);
+    // Waits without a page of the test's: reading opens an extension page as a tab, and a
+    // start window with a second tab is no longer empty and stays. WebDriver BiDi lists the
+    // tabs without opening one: until the marked window is open and the start window gone.
+    const tabs = async () => {
+      const { result } = await s.browser.connection.send('browsingContext.getTree', {
+        maxDepth: 0,
+      });
+      return result.contexts.map((c) => c.url);
+    };
+    const started = await waitFor(
+      async () => {
+        const now = await tabs();
+        return now.includes(daily) && !now.includes('about:home');
+      },
+      { timeout: 30000, every: 500, soft: true },
+    );
+    // A moment more, in which nothing may open twice.
+    await sleep(3000);
     const all = await windows();
+    assert.ok(started, `started as marked (tabs: ${(await tabs()).join(', ')})`);
     assert.equal(all.filter((w) => w.tabs.includes(daily)).length, 1, 'opened once');
     assert.deepEqual(
       all.filter((w) => w.tabs.includes('about:home')),
@@ -74,5 +91,21 @@ test(
       'no other window left',
     );
     assert.notEqual((await windowOf()).chromeWindowId, null, 'linked to its entry');
+    const hint = await waitFor(
+      async () => (await s.storage('startWindowHintShown')).startWindowHintShown,
+      { timeout: 20000, soft: true },
+    );
+    assert.equal(hint, true, 'the tree was told once');
+
+    // A window the user opens after the start, with only a new tab: nothing closes it.
+    const later = await s.run(() => browser.windows.create({}).then((w) => w.id));
+    // Waits on purpose: the test asserts that nothing closes it.
+    await sleep(3000);
+    assert.ok(
+      (await s.run(() => browser.windows.getAll())).some((w) => w.id === later),
+      'a window opened later stays',
+    );
+    await s.run((id) => browser.windows.remove(id), later);
+    assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
   },
 );
