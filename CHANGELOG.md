@@ -4,6 +4,12 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
+- Import: a CSV file (a header line such as `url,title`, then `address,title` lines) is refused instead of read as a list of addresses with the rest of each line glued to the address.
+- A Tab-Bat server on this computer (`localhost`, `127.0.0.1`) keeps its live connection while the computer is offline, and coming back online connects to a server at once instead of at the next round.
+- Session Buddy import: at the import's size limit, a tab whose tab group no longer fits goes into its window instead of into the tab group before it.
+
 ## 1.2.0 – 2026-12-07
 
 - Tab by tab: when closing the last open tab takes the window along, the window's row and its sticky head show "Opening the next tab …" with a small turning ring (standing still with reduced motion), and the next tab's row shows "Opens in a moment", until the window opens again with the next tab. Following the active tab brings that next tab into view and stays with it meanwhile instead of jumping to another window.

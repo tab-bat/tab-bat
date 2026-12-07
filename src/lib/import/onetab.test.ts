@@ -237,6 +237,21 @@ describe('OneTab text', () => {
     expect(tabs + skipped).toBe(MAX_BACKUP_NODES + 50);
   });
 
+  it('a CSV file with a header is not taken for a list of addresses', () => {
+    const csv = 'url,title\nhttps://a.example,A\nhttps://b.example,B\n';
+    expect(isOneTabText(csv)).toBe(false);
+    expect(isOneTabText('"url","title"\r\nhttps://a.example,A\r\n')).toBe(false);
+    expect(() => readImportFile(csv)).toThrow();
+    // A first line with a comma, but no address with one: a window's name, as before.
+    const named = parseOneTab('Work, part 2\nhttps://a.example/\nhttps://b.example/');
+    expect(named.groups.map((group) => group.name)).toEqual(['Work, part 2']);
+    expect(isOneTabText('Work, part 2\nhttps://a.example/\nhttps://b.example/')).toBe(true);
+    // Addresses with a comma in them, without such a header, stay a list.
+    expect(isOneTabText('https://maps.example/@48.1,11.5,15z\nhttps://b.example/')).toBe(true);
+    // With titles it is OneTab's text, whatever its head.
+    expect(isOneTabText('Links, mine\nhttps://a.example/a,b | A')).toBe(true);
+  });
+
   it('reads a single line with a huge title or many spaces in one pass', () => {
     const title = `${' '.repeat(100_000)}x${' '.repeat(100_000)}|`;
     const started = Date.now();

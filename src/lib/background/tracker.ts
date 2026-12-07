@@ -169,6 +169,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     if (state.syncEngine) state.syncEngine.alarm(alarm.name);
     else earlyAlarms.add(alarm.name);
   });
+  // Online again: the live connection, not tried while offline, at once.
+  globalThis.addEventListener?.('online', () => state.syncEngine?.online());
   const views = new Set<Browser.runtime.Port>();
   // How often to back up and how many backups to keep, from the settings.
   let backupIntervalMs = 60 * 60 * 1000;

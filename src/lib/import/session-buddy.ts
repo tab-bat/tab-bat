@@ -127,7 +127,10 @@ export function convertSessionBuddy(
       for (const link of pages) {
         const groupId = typeof link.groupId === 'number' && link.groupId >= 0 ? link.groupId : -1;
         if (groupId < 0) group = undefined;
-        else if (group?.chromeId !== groupId && fits(2)) {
+        else if (group?.chromeId !== groupId && !fits(2)) {
+          // No room for the new group: the tab goes into the window, not the group before.
+          group = undefined;
+        } else if (group?.chromeId !== groupId) {
           group = { id: `sb-${++next}`, chromeId: groupId };
           add({
             id: group.id,

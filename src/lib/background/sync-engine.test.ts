@@ -663,14 +663,17 @@ describe('live with the server', () => {
     ]);
   });
 
-  it('offline: no connection is tried, and the next round online connects', async () => {
-    await withServer();
-    const online = (onLine: boolean) =>
-      Object.defineProperty(navigator, 'onLine', { value: onLine, configurable: true });
-    online(false);
+  /** Whether the browser says it is online, for this test. */
+  function online(onLine: boolean) {
+    Object.defineProperty(navigator, 'onLine', { value: onLine, configurable: true });
     onTestFinished(() => {
       Reflect.deleteProperty(navigator, 'onLine');
     });
+  }
+
+  it('offline: no connection is tried, and the next round online connects', async () => {
+    await withServer();
+    online(false);
     const engine = start();
     await settle();
     expect(rounds()).toEqual(['full']);
@@ -679,6 +682,34 @@ describe('live with the server', () => {
     await engine.now();
     await settle();
     expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it('online again: a quick round connects at once, not at the next round', async () => {
+    await withServer();
+    online(false);
+    const engine = start();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(0);
+    online(true);
+    engine.online();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick']);
+    expect(FakeSocket.all).toHaveLength(1);
+    // Connected already: coming online again starts nothing.
+    engine.online();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick']);
+  });
+
+  it('offline, a server on this computer is still connected', async () => {
+    await serverSetting.setValue({
+      server: { url: 'http://127.0.0.1:8787', token: 'secret-token', enabled: true },
+    });
+    online(false);
+    start();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.all[0]!.url).toBe('ws://127.0.0.1:8787/v1/live');
   });
 
   it('a connection that held starts over at 5 seconds', async () => {

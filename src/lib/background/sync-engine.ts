@@ -39,6 +39,7 @@ import { UNKNOWN, unknownOnError } from '../unknown';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
 import { within, type SyncStore } from '../sync/store';
+import { onThisComputer } from '../sync/insecure';
 import type { OpenedLocation } from '../sync/location-backups';
 import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
@@ -114,6 +115,8 @@ export interface SyncEngine {
   alarm(name: string): void;
   /** A round right now (the "sync now" button, a view that opened). */
   now(): Promise<void>;
+  /** The browser is online again: the live connection to the server, at once. */
+  online(): void;
   /** The other computers as last read. */
   remotes(): RemoteTree[];
   /** Tab-Bat came to the front: read the others again, unless that was just now. */
@@ -499,8 +502,9 @@ export function startSyncEngine({
       return;
     }
     // Offline for sure: a connection could only fail, and the browser logs every failed one
-    // as an error of the extension, which no code can catch. The next round connects.
-    if (navigator.onLine === false) return;
+    // as an error of the extension, which no code can catch. Coming online connects
+    // (`online`). A server on this computer is reached without a network.
+    if (navigator.onLine === false && !onThisComputer(api.liveUrl())) return;
     socketFor = key;
     open(api, rooms);
   }
@@ -643,6 +647,11 @@ export function startSyncEngine({
       void browser.alarms?.create(SOON_ALARM, { when: Date.now() + SOON_MS });
     },
     now,
+    online: () => {
+      // No live connection (none tried while offline): a quick round connects; it does
+      // nothing without a server.
+      if (!socket) void now(true);
+    },
     remotes: () => remotes,
     refresh: () => {
       if (Date.now() - lastRound >= REFRESH_MS) void now();

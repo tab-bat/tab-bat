@@ -66,6 +66,14 @@ describe('the access asked for an address', () => {
     expect(() => accessOriginOf('not an address')).toThrow();
   });
 
+  it('none for a scheme other than http and https', () => {
+    expect(() => accessOriginOf('file:///x')).toThrow();
+    expect(() => accessOriginOf('file:///C:/x')).toThrow();
+    expect(() => accessOriginOf('ftp://h/x')).toThrow();
+    expect(() => accessFormsOf('ftp://h/x')).toThrow();
+    expect(neededOrigins('file:///x', 'ftp://h/x', false)).toEqual([]);
+  });
+
   it('the forms it may be held in: with the port too, once without one of its own', () => {
     expect(accessFormsOf('http://127.0.0.1:20915/dav')).toEqual([
       'http://127.0.0.1/*',

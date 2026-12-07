@@ -8,10 +8,14 @@
  * What the browser is asked for to reach an address (a WebDAV or Tab-Bat server location):
  * its scheme and host, without a port. Firefox grants a pattern with a port and lists it, but
  * lets no request through with it; a pattern without one matches every port of that host, in
- * both browsers. Throws for what is not an address.
+ * both browsers. Throws for what is not an address, and for any scheme but `http:` and
+ * `https:` (a `file:` or `ftp:` pattern is nothing a storage location needs).
  */
 export function accessOriginOf(url: string): string {
   const { protocol, hostname } = new URL(url);
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    throw new TypeError(`Not a web address: ${protocol}`);
+  }
   return `${protocol}//${hostname}/*`;
 }
 
