@@ -84,9 +84,13 @@ export default defineMessages({
     everythingDeleted: 'Everything deleted',
 
     // Notices
-    noWindowMatches: 'No open window matches a saved one.',
-    windowsLinked: (count: number) =>
-      `${count} ${count === 1 ? 'open window' : 'open windows'} linked to saved ones.`,
+    windowsLinked: (linked: number, unclear: number) => {
+      const windows = (count: number) => (count === 1 ? '1 open window' : `${count} open windows`);
+      const done =
+        linked === 0 ? 'No open window linked.' : `${windows(linked)} linked to saved ones.`;
+      if (unclear === 0) return linked === 0 ? 'No open window matches a saved one.' : done;
+      return `${done} ${windows(unclear)} left without a clear match; ${unclear === 1 ? 'it stays' : 'they stay'} as ${unclear === 1 ? 'it is' : 'they are'}.`;
+    },
     itemsPasted: (count: number) => (count === 1 ? '1 entry pasted.' : `${count} entries pasted.`),
     backupSaved: (count: number) => `Backup saved (${count} in total).`,
     backupGone: 'This backup no longer exists.',
@@ -308,9 +312,18 @@ export default defineMessages({
     windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
     everythingDeleted: 'Alles gelöscht',
 
-    noWindowMatches: 'Kein offenes Fenster passt zu einem gespeicherten.',
-    windowsLinked: (count: number) =>
-      `${count} ${count === 1 ? 'offenes Fenster' : 'offene Fenster'} mit gespeicherten verknüpft.`,
+    windowsLinked: (linked: number, unclear: number) => {
+      const windows = (count: number) =>
+        count === 1 ? '1 offenes Fenster' : `${count} offene Fenster`;
+      const done =
+        linked === 0
+          ? 'Kein offenes Fenster verknüpft.'
+          : `${windows(linked)} mit gespeicherten verknüpft.`;
+      if (unclear === 0) {
+        return linked === 0 ? 'Kein offenes Fenster passt zu einem gespeicherten.' : done;
+      }
+      return `${done} ${windows(unclear)} ohne eindeutige Entsprechung, ${unclear === 1 ? 'bleibt' : 'bleiben'} wie ${unclear === 1 ? 'es ist' : 'sie sind'}.`;
+    },
     itemsPasted: (count: number) =>
       count === 1 ? '1 Eintrag eingefügt.' : `${count} Einträge eingefügt.`,
     backupSaved: (count: number) => `Backup gespeichert (${count} vorhanden).`,

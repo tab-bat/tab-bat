@@ -107,7 +107,7 @@ export default defineMessages({
     autoBackupsMenu: 'Automatic backups …',
     backupNow: 'Back up now',
     linkOpenWindowsTitle:
-      'Open windows whose tabs match a saved window become that window (for example after an import)',
+      'Open windows whose tabs clearly match a saved window (at least half of the pages) become that window, for example after an import; when in doubt they stay as they are',
     linkOpenWindows: 'Link open windows to saved ones',
     saveDiagnostics: 'Save diagnostic log …',
     settingsMenu: 'Settings …',
@@ -339,7 +339,7 @@ export default defineMessages({
     autoBackupsMenu: 'Automatische Backups …',
     backupNow: 'Jetzt sichern',
     linkOpenWindowsTitle:
-      'Offene Fenster, deren Tabs zu einem gespeicherten Fenster passen, werden zu diesem (zum Beispiel nach einem Import)',
+      'Offene Fenster, deren Tabs eindeutig zu einem gespeicherten Fenster passen (mindestens die Hälfte der Seiten), werden zu diesem, zum Beispiel nach einem Import; im Zweifel bleiben sie, wie sie sind',
     linkOpenWindows: 'Offene Fenster mit gespeicherten verknüpfen',
     saveDiagnostics: 'Diagnose-Protokoll speichern …',
     settingsMenu: 'Einstellungen …',

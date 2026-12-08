@@ -23,11 +23,6 @@ export interface MatchWindow<K> {
 }
 
 export interface MatchOptions<O, S> {
-  /**
-   * One page in common is enough (the menu action the user starts); otherwise at least half
-   * of the pages of the larger window have to be in the other one.
-   */
-  loose?: boolean;
   /** Whether the two may be linked at all (never across a private list). */
   mayPair?: (open: O, saved: S) => boolean;
   /** Saved windows that win a tie against others that are not preferred. */
@@ -52,12 +47,13 @@ interface Pair<O, S> {
 
 /**
  * The pairs of open and saved windows to link, best first. Every window is in one pair at
- * most; windows without a clear match are in none.
+ * most; windows without a clear match are in none. A pair needs at least half of the pages
+ * of the larger window in the other one (or all addresses the same).
  */
 export function pairWindows<O, S>(
   open: readonly MatchWindow<O>[],
   saved: readonly MatchWindow<S>[],
-  { loose = false, mayPair = () => true, preferred = () => false }: MatchOptions<O, S> = {},
+  { mayPair = () => true, preferred = () => false }: MatchOptions<O, S> = {},
 ): { open: O; saved: S }[] {
   const weight = rarity(open, saved);
   const known = new Map<MatchWindow<unknown>, { telling: string[]; pages: string }>();
@@ -74,8 +70,7 @@ export function pairWindows<O, S>(
       const identical = o.urls.length > 0 && sameAddresses(o.urls, s.urls);
       const enough =
         identical ||
-        (shared.length > 0 &&
-          (loose || shared.length * 2 >= Math.max(oTelling.length, sTelling.length)));
+        (shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sTelling.length));
       if (!enough || !mayPair(o.key, s.key)) continue;
       const both = sum(shared, weight);
       const all = sum(oTelling, weight) + sum(sTelling, weight) - both;
@@ -131,6 +126,29 @@ export function pairWindows<O, S>(
     }
   }
   return linked;
+}
+
+/**
+ * The open windows left without a clear match: not in `pairs`, but sharing a page with a
+ * saved window they may be linked to.
+ */
+export function unclearWindows<O, S>(
+  open: readonly MatchWindow<O>[],
+  saved: readonly MatchWindow<S>[],
+  pairs: readonly { open: O }[],
+  { mayPair = () => true }: Pick<MatchOptions<O, S>, 'mayPair'> = {},
+): O[] {
+  const linked = new Set(pairs.map((p) => p.open));
+  const savedTelling = saved.map((s) => ({ key: s.key, telling: telling(s.urls) }));
+  return open
+    .filter((o) => !linked.has(o.key))
+    .filter((o) => {
+      const oTelling = telling(o.urls);
+      return savedTelling.some(
+        (s) => common(oTelling, s.telling).length > 0 && mayPair(o.key, s.key),
+      );
+    })
+    .map((o) => o.key);
 }
 
 /** Whether `rival` (sharing a window with `pair`) leaves it in doubt. */
