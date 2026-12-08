@@ -12,12 +12,12 @@
     "branches": 76.67
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 68.37,
-    "branches": 68.36
+    "lines": 74.14,
+    "branches": 72.26
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 78.93,
-    "branches": 69.15
+    "lines": 79.18,
+    "branches": 69.17
   },
   "src/lib/background/browser-io.ts": {
     "lines": 75,
@@ -32,8 +32,8 @@
     "branches": 79.16
   },
   "src/lib/background/view-messages.ts": {
-    "lines": 88.56,
-    "branches": 69.52
+    "lines": 88.8,
+    "branches": 70.95
   },
   "src/lib/favicon.ts": {
     "lines": 56.96,
