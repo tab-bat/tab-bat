@@ -336,6 +336,91 @@ describe('tabs put on a list head between private and normal', () => {
     ).toEqual([tabs[1]]);
     expect(t.commit.latest('undo')?.label).toBeDefined();
   });
+
+  it('saved tabs between a list that opens privately and a normal one: with both yes they move', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'v', VAULT);
+    await savedWindow(t, 'w', WORK);
+    const fake = fakeChrome(t);
+    // Without the yes to reopen nothing changes and no window is made.
+    await t.fromView({ type: 'move-to-list', nodeIds: ['v-1'], listId: WORK, leave: true });
+    expect(topLevelIn(tree(t).map, WORK)).toEqual(['w']);
+    expect(t.commit.latest('undo')).toBeUndefined();
+
+    const yes = { leave: true, reopen: true };
+    await t.fromView({ type: 'move-to-list', nodeIds: ['v-1'], listId: WORK, ...yes });
+    const [, made] = topLevelIn(tree(t).map, WORK);
+    expect(
+      tree(t)
+        .childrenOf(made!)
+        .map((n) => n.id),
+    ).toEqual(['v-1']);
+    expect(listOf(tree(t).map, 'v-1')).toBe(WORK);
+    expect((await t.store.loadNodes()).find((n) => n.id === 'v-1')?.parentId).toBe(made);
+
+    // And the other way, into the list that opens privately.
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w-1'], listId: VAULT, ...yes });
+    const [, intoVault] = topLevelIn(tree(t).map, VAULT);
+    expect(
+      tree(t)
+        .childrenOf(intoVault!)
+        .map((n) => n.id),
+    ).toEqual(['w-1']);
+    expect(listOf(tree(t).map, 'w-1')).toBe(VAULT);
+    // Saved tabs stay saved: nothing opens or closes.
+    expect(fake.created).toEqual([]);
+    expect(fake.removed).toEqual([]);
+  });
+});
+
+describe('redo of tabs put on a list head', () => {
+  it('brings the tabs into the new window again; undo takes them back again', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'w', MAIN_LIST);
+    fakeChrome(t);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['w-1'], listId: WORK });
+    const [made] = topLevelIn(tree(t).map, WORK);
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(tree(t).map, WORK)).toEqual([]);
+
+    await t.fromView({ type: 'redo' });
+    expect(topLevelIn(tree(t).map, WORK)).toEqual([made]);
+    expect(tree(t).get('w-1')?.parentId).toBe(made);
+    expect(
+      tree(t)
+        .childrenOf('w')
+        .map((n) => n.id),
+    ).toEqual(['w-2']);
+    expect((await t.store.loadNodes()).find((n) => n.id === 'w-1')?.parentId).toBe(made);
+
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(tree(t).map, WORK)).toEqual([]);
+    expect(
+      tree(t)
+        .childrenOf('w')
+        .map((n) => n.id),
+    ).toEqual(['w-1', 'w-2']);
+  });
+
+  it('out of a private list only with the yes, and the history names the list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 's', SEALED);
+    fakeChrome(t);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['s-1'], listId: WORK, leave: true });
+    const [made] = topLevelIn(tree(t).map, WORK);
+    await t.fromView({ type: 'undo' });
+    expect(listOf(tree(t).map, 's-1')).toBe(SEALED);
+
+    // The redo takes the tab out of the private list again: it asks.
+    expect(t.commit.leavesOf('redo')).toEqual([SEALED]);
+    await t.fromView({ type: 'redo' });
+    expect(listOf(tree(t).map, 's-1')).toBe(SEALED);
+    expect(tree(t).get('s-1')?.parentId).toBe('s');
+
+    await t.fromView({ type: 'redo', leave: [SEALED] });
+    expect(tree(t).get('s-1')?.parentId).toBe(made);
+    expect(listOf(tree(t).map, 's-1')).toBe(WORK);
+  });
 });
 
 describe('a text pasted with a list head focused', () => {

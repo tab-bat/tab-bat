@@ -289,6 +289,28 @@ describe('a damaged tree is healed, nothing thrown away', () => {
     expect(allReachable(tree)).toBe(true);
   });
 
+  it('the record of a restore has a list for every node it moves out of a window it removes', () => {
+    const tree = Tree.empty();
+    tree.insert({ ...windowNode('old'), listId: listId('main') }, ROOT_ID);
+    tree.insert(tab('a'), 'old');
+    tree.insert(tab('b'), 'old');
+    tree.takeChanges();
+    // The step: a new window in another list, and "a" moved into it.
+    tree.insert({ ...windowNode('new'), listId: listId('work') }, ROOT_ID);
+    tree.move('a', 'new');
+    const step = tree.takeChanges();
+    tree.restore(step.previous, step.lists);
+    expect(tree.get('a')!.parentId).toBe('old');
+    const undone = tree.takeChanges();
+    // What redo needs: where each was before the undo, also "a", whose window it removed.
+    expect(undone.lists.get('a')).toBe('work');
+    expect(undone.lists.get('new')).toBe('work');
+    expect(undone.lists.get('old')).toBe('main');
+    // Only nodes that changed are in the record.
+    expect(undone.lists.has('b')).toBe(false);
+    expect([...undone.lists.keys()].every((id) => undone.previous.has(id))).toBe(true);
+  });
+
   it('a stray goes to its old ancestor only while that is in the same list', () => {
     const tree = Tree.fromNodes([
       node({ id: ROOT_ID, type: 'root', parentId: null, children: ['w'] }),

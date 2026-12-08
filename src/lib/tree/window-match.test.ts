@@ -102,8 +102,19 @@ describe('pairWindows', () => {
     // Unloaded tabs without an address count as nothing.
     expect(paired([w('o', ['', '', 'x'])], [w('s', ['x', 'a', 'b'])])).toEqual([]);
     expect(paired([w('o', ['', '', 'x', 'a'])], [w('s', ['x', 'a', 'b'])])).toEqual(['o=s']);
-    // A window of only a new tab is linked to one that is exactly that.
-    expect(paired([w('o', ['chrome://newtab/'])], [w('s', ['chrome://newtab/'])])).toEqual(['o=s']);
+    // A window of only a new tab is not linked to one that is exactly that: a new window
+    // would take on a saved window that showed only a new tab.
+    expect(paired([w('o', ['chrome://newtab/'])], [w('s', ['chrome://newtab/'])])).toEqual([]);
+    expect(
+      paired([w('o', ['about:newtab', 'about:blank'])], [w('s', ['about:newtab', 'about:blank'])]),
+    ).toEqual([]);
+    // With one telling page, the blank ones count for being the same window.
+    expect(
+      paired(
+        [w('o', ['chrome://newtab/', 'x'])],
+        [w('s1', ['chrome://newtab/', 'x']), w('s2', ['x'])],
+      ),
+    ).toEqual(['o=s1']);
   });
 
   it('counts the same address twice in a window twice', () => {

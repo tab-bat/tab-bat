@@ -112,6 +112,39 @@ test(
   },
 );
 
+test(
+  'Firefox: a new window with only a new tab does not take on a saved window with only a new tab',
+  { timeout: 120000, skip: firefoxSkip() },
+  async () => {
+    requireFirefox();
+    await s?.close();
+    s = await launchFirefox({ profile: firefoxProfile(), extension: firefoxExtensionCopy() });
+    // The page a new window shows here (the test Firefox shows about:blank, not about:newtab):
+    // the saved window holds the same.
+    const blank = await s.run(async () => {
+      const w = await browser.windows.create({});
+      await browser.windows.remove(w.id);
+      return w.tabs[0].url;
+    });
+    await s.send({
+      type: 'import',
+      data: backupOf([{ id: 'scratch', name: 'Scratch', tabs: [{ id: 'n1', url: blank }] }]),
+    });
+    const scratch = async () =>
+      (await s.nodes()).find((n) => n.type === 'window' && n.name === 'Scratch');
+    await waitFor(scratch);
+    // As Ctrl+N: a window with one new tab.
+    const id = await s.run(() => browser.windows.create({}).then((w) => w.id));
+    const entry = await waitFor(async () =>
+      (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+    );
+    assert.notEqual(entry.name, 'Scratch', 'the new window has an entry of its own');
+    assert.equal((await scratch()).chromeWindowId, null, 'the saved window stays saved');
+    await s.close();
+    s = undefined;
+  },
+);
+
 // Firefox brings the last session back itself ("Open previous windows and tabs") before the
 // temporary add-on is installed again: the marked window is among the restored ones, and
 // Tab-Bat's start must neither open it a second time nor close a restored window.

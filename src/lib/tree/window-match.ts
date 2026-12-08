@@ -7,7 +7,7 @@
  * the addresses both have, weighted by how rare they are (a page open in many windows says
  * little about which one it is), against all the addresses of the two. Pages that every
  * window may have (`isBlankPage`) say nothing and count only when two windows are
- * identical. The best pairs are taken first, and a window is only linked when its match is
+ * identical; two windows of blank pages only never pair. The best pairs are taken first, and a window is only linked when its match is
  * clearly better than the next one; when in doubt, no link: the saved window stays saved and
  * the open one is added, so nothing is lost either way.
  */
@@ -38,7 +38,7 @@ export const CLEAR_MARGIN = 1.5;
 interface Pair<O, S> {
   open: MatchWindow<O>;
   saved: MatchWindow<S>;
-  /** All addresses the same, blank pages included. */
+  /** All addresses the same, blank pages included, and at least one not blank. */
   identical: boolean;
   similarity: number;
   preferred: boolean;
@@ -67,7 +67,9 @@ export function pairWindows<O, S>(
     for (const s of saved) {
       const sTelling = known.get(s)!.telling;
       const shared = common(oTelling, sTelling);
-      const identical = o.urls.length > 0 && sameAddresses(o.urls, s.urls);
+      // Windows of blank pages only are alike without being the same window: a new
+      // window (only a new tab) must not take on a saved window that showed one.
+      const identical = oTelling.length > 0 && sameAddresses(o.urls, s.urls);
       const enough =
         identical ||
         (shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sTelling.length));

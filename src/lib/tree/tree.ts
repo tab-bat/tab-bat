@@ -255,6 +255,21 @@ export class Tree {
     previous: Map<NodeId, TreeNode | null>,
     lists: ReadonlyMap<NodeId, ListId> = new Map(),
   ): void {
+    // The lists of what this may change, told from the tree as it is now: once a window
+    // goes, the nodes that were in it cannot tell their list any more, and the record of
+    // this change (what redo puts back) needs it.
+    const noted = new Set<NodeId>();
+    for (const [id, node] of previous) {
+      if (!this.nodes.has(id)) continue;
+      const touched = node === null ? [id, ...this.descendantsOf(id).map((n) => n.id)] : [id];
+      for (const one of touched) {
+        if (this.previous.has(one) || this.previousLists.has(one)) continue;
+        const list = this.listOfNode(one);
+        if (list === undefined) continue;
+        this.previousLists.set(one, list);
+        noted.add(one);
+      }
+    }
     // Where the nodes that go now hung, so that what is left below them finds a place.
     const lost = new Map<NodeId, NodeId | null>();
     for (const [id, node] of previous) {
@@ -270,6 +285,8 @@ export class Tree {
       }
     }
     this.repair(lost, lists);
+    // Only the lists of nodes that did change are part of the record.
+    for (const id of noted) if (!this.previous.has(id)) this.previousLists.delete(id);
   }
 
   /**
@@ -424,6 +441,8 @@ export class Tree {
   private remember(id: NodeId): void {
     if (this.previous.has(id)) return;
     this.previous.set(id, this.nodes.get(id) ?? null);
+    // Noted already by `restore`, from before any of its changes.
+    if (this.previousLists.has(id)) return;
     const list = this.listOfNode(id);
     if (list !== undefined) this.previousLists.set(id, list);
   }
