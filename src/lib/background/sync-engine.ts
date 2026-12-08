@@ -51,6 +51,7 @@ import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
 import {
   cleanLocationBackups,
+  laterRun,
   runCleanupJobs,
   type BackupCleanup,
   type CleanupRunDeps,
@@ -146,8 +147,9 @@ export interface SyncEngine {
   /**
    * The lists to be taken out of older backups (`backup-cleanup.ts`), between rounds: this
    * device's automatic backups and its daily backups in the storage locations that still wait.
-   * With `only`, that list's job alone. Gives what each list's run did. After every full round
-   * the jobs that still wait run by themselves.
+   * With `only`, that list's job alone. Gives what each list's run did. Each storage
+   * location's part also runs by itself as soon as its part of a round worked, and what still
+   * waits after every full round.
    */
   cleanBackups(only?: ListId): Promise<Map<ListId, BackupCleanup>>;
 }
@@ -294,6 +296,10 @@ export function startSyncEngine({
   const forgotten = new Set<ForgetPlace>();
   /** The storage locations the round running now goes to (a quick one: the server). */
   let roundGoesTo: readonly ForgetPlace[] = [];
+  /** While a round runs: the storage locations whose own part of it has worked. */
+  let readyInRound: Set<LocationKind> | undefined;
+  /** The cleanup run going on, or the last one: the next one starts after it. */
+  let cleaning: Promise<unknown> = Promise.resolve();
 
   /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
@@ -391,6 +397,15 @@ export function startSyncEngine({
     },
     log,
     now: Date.now,
+    // A storage location's own part of the round worked: its part of the cleanup jobs now,
+    // not held back by a place that is slow or away (it waits on its own).
+    placeReady: (place) => {
+      readyInRound?.add(place);
+      return runCleanups(undefined, [place]).then(
+        () => undefined,
+        (error: unknown) => log('backups-clean-error', { message: errorForLog(error) }),
+      );
+    },
   };
 
   async function round(settings: SyncSettings, quick = false): Promise<void> {
@@ -602,6 +617,7 @@ export function startSyncEngine({
   /** A round now; none runs. */
   function start(quick: boolean): Promise<void> {
     running = (async () => {
+      readyInRound = new Set();
       try {
         const settings = await syncSetting.getValue();
         const places = quick ? [] : await roundPlaces(settings);
@@ -618,6 +634,7 @@ export function startSyncEngine({
         // ignore: a mark left behind is not believed after a while (`SYNCING_STALE_MS`).
         await notSyncing().catch(() => undefined);
         roundGoesTo = [];
+        readyInRound = undefined;
       }
       // Lists to be taken out of older backups: what still waits, after each full round and
       // before the next one starts. A failure waits for the next round.
@@ -653,14 +670,32 @@ export function startSyncEngine({
   });
   void now();
 
-  /** The cleanup jobs that wait (all, or `only` that list's), as `runCleanupJobs` runs them. */
-  async function runCleanups(only?: ListId): Promise<Map<ListId, BackupCleanup>> {
+  /**
+   * The cleanup jobs that wait (all, or `only` that list's; in every storage location, or
+   * `at` those), as `runCleanupJobs` runs them.
+   */
+  function runCleanups(
+    only?: ListId,
+    at?: readonly LocationKind[],
+  ): Promise<Map<ListId, BackupCleanup>> {
+    // One run after the other: two never write the same backup at once.
+    const run = cleaning.then(() => cleanupRun(only, at));
+    // ignore: the caller gets the failure; the next run starts all the same.
+    cleaning = run.catch(() => undefined);
+    return run;
+  }
+
+  async function cleanupRun(
+    only?: ListId,
+    at?: readonly LocationKind[],
+  ): Promise<Map<ListId, BackupCleanup>> {
     if (!cleanups) return new Map();
     const settings = await syncSetting.getValue();
     return runCleanupJobs({
       ...cleanups,
       places: await placesOn(settings),
       ...(only !== undefined ? { only } : {}),
+      ...(at !== undefined ? { at } : {}),
       log,
       locations: async (edit, places) =>
         cleanLocationBackups({
@@ -730,9 +765,14 @@ export function startSyncEngine({
       );
       void now();
     },
-    cleanBackups: (only) =>
-      // Between rounds: a round running now may still write a backup made before the list
-      // became private; the next one makes its backup with the list sealed.
-      betweenRounds(() => runCleanups(only)),
+    cleanBackups: async (only) => {
+      // A round runs: the storage locations whose own part of it worked are cleaned now; the
+      // round wrote its backup there already. The others after their part of it, or between
+      // rounds: until then, the round may still write a backup made before the list became
+      // private; the next one makes its backup with the list sealed.
+      const early = readyInRound ? await runCleanups(only, [...readyInRound]) : new Map();
+      const later = await betweenRounds(() => runCleanups(only));
+      return laterRun(early, later);
+    },
   };
 }

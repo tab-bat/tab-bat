@@ -5,13 +5,16 @@
 // list's window is still in every one of them, and the daily backup keeps its file name.
 // A second list is made private while the WebDAV server is away: the automatic backups lose
 // it at once, the daily backup once the server is back, with a later round; until then the job
-// waits for WebDAV.
+// waits for WebDAV. A third list is made private while a Tab-Bat server is set up that takes
+// connections and never answers: WebDAV is cleaned and leaves the job at once, without waiting
+// for the server, which alone waits.
 //
 // The access to the address is in the manifest of the test copy: headless Chrome cannot
 // answer the browser's question.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
 import { gunzipSync } from 'node:zlib';
 import {
   backupOf,
@@ -28,6 +31,7 @@ import {
 const TRIP = 'https://trip.example.com/';
 const DIARY = 'https://diary.example.com/';
 const KEPT = 'https://kept.example.com/';
+const NOTES = 'https://notes.example.com/';
 
 let dav;
 let s;
@@ -56,6 +60,10 @@ before(async () => {
     type: 'lists-edit',
     edit: { kind: 'create', id: 'diary', name: 'Dear diary', archiveSize: 50 },
   });
+  await s.ask({
+    type: 'lists-edit',
+    edit: { kind: 'create', id: 'notes', name: 'Loose notes', archiveSize: 50 },
+  });
   await s.send({
     type: 'import',
     target: 'keep',
@@ -64,10 +72,12 @@ before(async () => {
         { id: 'k', name: 'Kept', tabs: [{ id: 'k1', url: KEPT }] },
         { id: 'p', name: 'Trip', listId: 'plans', tabs: [{ id: 'p1', url: TRIP }] },
         { id: 'd', name: 'Diary', listId: 'diary', tabs: [{ id: 'd1', url: DIARY }] },
+        { id: 'n', name: 'Notes', listId: 'notes', tabs: [{ id: 'n1', url: NOTES }] },
       ]),
       lists: [
         { id: 'plans', name: 'Holiday plans' },
         { id: 'diary', name: 'Dear diary' },
+        { id: 'notes', name: 'Loose notes' },
       ],
     },
   });
@@ -189,5 +199,67 @@ test(
     }
     const log = JSON.stringify(await s.diagnostics());
     assert.ok(!log.includes(DIARY) && !log.includes('Dear diary'), 'nothing of it in the log');
+  },
+);
+
+test(
+  'one storage location that does not answer: the others are cleaned at once, only it waits',
+  { timeout: 180000 },
+  async () => {
+    // A Tab-Bat server that takes connections and never answers, until it goes away.
+    const sockets = new Set();
+    const silent = createNetServer((socket) => sockets.add(socket));
+    await new Promise((r) => silent.listen(0, '127.0.0.1', r));
+    const away = () => {
+      for (const socket of sockets) socket.destroy();
+      return new Promise((r) => silent.close(r));
+    };
+    try {
+      assert.ok(
+        dailyBackups().every(({ text }) => text.includes(NOTES)),
+        'the daily backup holds the third list in the clear',
+      );
+      await s.setStorage({
+        rooms: {
+          server: {
+            url: `http://127.0.0.1:${silent.address().port}`,
+            token: 'token',
+            enabled: true,
+          },
+        },
+      });
+      await s.ask({ type: 'lists-private', listId: 'notes', private: true });
+      // Not waited for: the server's part hangs until the request gives up.
+      const asked = s.ask({ type: 'lists-clean-backups', listId: 'notes' });
+      assert.ok(
+        await waitFor(
+          async () => {
+            const job = (await s.storage('backupCleanups')).backupCleanups.notes;
+            return job?.waiting?.join() === 'server';
+          },
+          { timeout: 20000 },
+        ),
+        'WebDAV left the job while the server still did not answer',
+      );
+      for (const { text } of dailyBackups()) {
+        assert.ok(!text.includes(NOTES), 'the daily backup in WebDAV lost the list');
+        assert.ok(text.includes(KEPT), 'the other list is still in it');
+      }
+      // Away for good: the server's part fails and waits, WebDAV stays done.
+      await away();
+      const done = await asked;
+      assert.deepEqual(
+        done.notReached.map((where) => where.place),
+        ['server'],
+        'only the server waits',
+      );
+      assert.deepEqual(
+        (await s.storage('backupCleanups')).backupCleanups.notes.waiting,
+        ['server'],
+        'the job waits for the server alone',
+      );
+    } finally {
+      await away();
+    }
   },
 );

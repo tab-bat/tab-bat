@@ -205,6 +205,22 @@ describe('sync round: places, backups and status', () => {
     expect(t.status().errors?.server).toBe('offline');
   });
 
+  it('each place whose own part worked is said at once, before the lists; one away is not', async () => {
+    const t = setup({ server: true });
+    t.unreachable.add('webdav');
+    const ready: string[] = [];
+    t.deps.placeReady = (place) => {
+      ready.push(`${place}:${t.lists.rounds.length}:${t.backupFiles(t.stores[place]).length}`);
+      // A failure here stops nothing.
+      return place === 'local' ? Promise.reject(new Error('busy')) : Promise.resolve();
+    };
+    await syncRound(t.deps, settings());
+    // After its backup, before the lists' round; WebDAV away is not said.
+    expect(ready).toEqual(['local:0:1', 'server:0:1']);
+    expect(t.lists.rounds).toHaveLength(1);
+    expect(t.status().errors).toEqual({ webdav: 'no-access' });
+  });
+
   it('a quick round goes to the server only, and does nothing without one', async () => {
     const t = setup();
     expect(await syncRound(t.deps, settings(), true)).toBe('skipped');
