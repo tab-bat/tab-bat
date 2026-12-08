@@ -909,6 +909,43 @@ describe('TreeSync', () => {
       expect((windowNodeOf(second, 7) as WindowNode).closingSince).toBeUndefined();
     });
 
+    // Was a bug (#284): blank windows never paired, also not at a start, so a window of only
+    // a new tab open when the browser ended stayed behind as a saved one, one more each time.
+    it('a window of only a new tab comes back as itself at every start, none left behind', () => {
+      const newTab = (id: number, windowId: number) =>
+        tab(id, windowId, { url: 'chrome://newtab/', title: 'New Tab' });
+      let sync = newSync();
+      sync.reconcile([win(1, [10, 11]), { id: 2, tabs: [newTab(20, 2)] }]);
+      const blank = windowNodeOf(sync, 2).id;
+      for (const base of [3, 5, 7]) {
+        const next = newSync(sync.tree);
+        next.reconcile(
+          [
+            {
+              id: base,
+              tabs: [
+                tab(base * 10, base, { url: 'https://example.com/10' }),
+                tab(base * 10 + 1, base, { url: 'https://example.com/11' }),
+              ],
+            },
+            { id: base + 1, tabs: [newTab((base + 1) * 10, base + 1)] },
+          ],
+          { newSession: true },
+        );
+        sync = next;
+        expect(shape(sync)).toEqual([
+          [base, [base * 10, base * 10 + 1]],
+          [base + 1, [(base + 1) * 10]],
+        ]);
+        expect(windowNodeOf(sync, base + 1).id).toBe(blank);
+      }
+      // A new window of only a new tab still never takes on a saved one that showed one.
+      sync.tree.update<WindowNode>(blank, { name: 'Scratch' });
+      sync.windowRemoved(8);
+      sync.syncWindow({ id: 9, tabs: [newTab(90, 9)] });
+      expect(windowNodeOf(sync, 9).id).not.toBe(blank);
+    });
+
     it('an unloaded tab without an address stays the entry it was, after an undo or a restart', () => {
       const sync = newSync();
       sync.reconcile([win(1, [10, 11, 12])]);

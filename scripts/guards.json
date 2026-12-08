@@ -784,5 +784,13 @@
     "pattern": "return facts.changedFiles === undefined || facts.changedFiles.some(isWebsiteInput);",
     "mutation": "return facts.changedFiles?.some(isWebsiteInput) ?? false;",
     "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
+    "id": "restart-blank-window-pairs",
+    "what": "a window of only a new tab open when the browser ended comes back as itself at the next start, not left behind as a saved one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.matchRestoredWindows(windows, wereOpen, used, { blankPairs: true });",
+    "mutation": "this.matchRestoredWindows(windows, wereOpen, used);",
+    "tests": ["src/lib/tree/sync.test.ts"]
   }
 ]

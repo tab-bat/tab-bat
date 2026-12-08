@@ -714,7 +714,8 @@ export class TreeSync {
     this.unlinkAll();
 
     const used = { windows: new Set<number>(), nodes: new Set<NodeId>() };
-    this.matchRestoredWindows(windows, wereOpen, used);
+    // Those may pair also when they held only a new tab: the same window coming back (#284).
+    this.matchRestoredWindows(windows, wereOpen, used, { blankPairs: true });
 
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
@@ -1269,6 +1270,7 @@ export class TreeSync {
     windows: BrowserWindow[],
     candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
+    { blankPairs = false } = {},
   ): void {
     const free = windows.filter((browserWindow) => !used.windows.has(browserWindow.id));
     const pairs = pairWindows(
@@ -1285,6 +1287,7 @@ export class TreeSync {
       {
         mayPair: (browserWindow, candidate) =>
           Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
+        blankPairs,
       },
     );
 
