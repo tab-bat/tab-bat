@@ -3,12 +3,15 @@
  * its own next to the data file (`backups/`, in the Docker image `/data/backups/`). Each is a
  * consistent copy made like `tab-bat-server backup` (`Store.backup`), named by its time in UTC:
  * `tab-bat-2026-12-08-0300.sqlite`. The newest ones are kept; older ones are deleted, and only
- * files with exactly that name in that folder: whatever else lies there stays.
+ * files with exactly that name in that folder: whatever else lies there stays. A backup named
+ * later than now (the clock was ahead when it was written) is neither counted nor deleted, and
+ * the schedule says so in the log: the order and the next time come from the backups that are
+ * known to be older.
  *
  * A backup that fails is written to the log and tried again at the next time; it never stops
  * the server. The time is passed in (`BackupClock`), so that the tests need not wait.
  */
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Store } from './store.ts';
 
@@ -51,18 +54,33 @@ export function ownBackups(names: string[]): string[] {
   return names.filter((name) => backupTime(name) !== undefined).sort();
 }
 
-/** The backups to delete so that the newest `keep` remain. */
-export function toPrune(names: string[], keep: number): string[] {
-  const own = ownBackups(names);
-  return own.slice(0, Math.max(0, own.length - keep));
+/** The server's backups named later than `now` (the clock was ahead), the oldest first. */
+export function futureBackups(names: string[], now: number): string[] {
+  return ownBackups(names).filter((name) => backupTime(name)! > now);
+}
+
+/** The server's backups named `now` or earlier, the oldest first. */
+function pastBackups(names: string[], now: number): string[] {
+  return ownBackups(names).filter((name) => backupTime(name)! <= now);
 }
 
 /**
- * When the next backup is due: at once without a backup, else one interval after the newest.
- * A newest one in the future (the clock went back) waits one interval from now, not longer.
+ * The backups to delete so that the newest `keep` named up to `now` remain. One named later
+ * than `now` is not counted and not deleted: it is not known to be older. So a backup just
+ * written (named `now`, to the minute) is always among those kept.
+ */
+export function toPrune(names: string[], keep: number, now: number): string[] {
+  const past = pastBackups(names, now);
+  return past.slice(0, Math.max(0, past.length - keep));
+}
+
+/**
+ * When the next backup is due: at once without a backup, else one interval after the newest
+ * named up to now. Backups named later than now (the clock was ahead) do not count, and
+ * nothing waits longer than one interval from now.
  */
 export function nextBackupAt(names: string[], now: number, everyMs: number): number {
-  const newest = ownBackups(names).at(-1);
+  const newest = pastBackups(names, now).at(-1);
   if (newest === undefined) return now;
   const due = backupTime(newest)! + everyMs;
   return Math.min(Math.max(now, due), now + everyMs);
@@ -84,15 +102,22 @@ export interface BackupDone {
   bytes?: number;
   /** The older backups deleted. */
   pruned: string[];
+  /** What could not be removed (an older backup, a leftover `.partial`), with the reason. */
+  notRemoved: { name: string; reason: string }[];
+  /** The server's backups named later than the backup's time (the clock was ahead). */
+  future: string[];
 }
 
 /**
  * Writes a backup into the folder and deletes the oldest beyond `keep`. It is written under a
  * name of its own first and renamed when complete, so that a backup cut short is never taken
- * for one. Throws when the backup cannot be written; then nothing is deleted.
+ * for one. Throws when the backup cannot be written; then nothing is deleted. Once it is
+ * written, a file that cannot be removed afterwards is named in `notRemoved`, not thrown: the
+ * backup is there. Only the server's user can read the folder and the backups (on systems with
+ * such rights): with encryption "none" a backup holds everything.
  */
 export function backUp(store: Store, folder: string, keep: number, at: number): BackupDone {
-  mkdirSync(folder, { recursive: true });
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
   const name = backupName(at);
   const target = join(folder, name);
   const before = namesIn(folder);
@@ -108,29 +133,50 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
       rmSync(partial, { force: true });
       throw error;
     }
+    chmodSync(partial, 0o600);
     renameSync(partial, target);
     written = name;
     bytes = statSync(target).size;
   }
   const names = namesIn(folder);
-  for (const leftover of names.filter((n) => PARTIAL.test(n))) {
-    rmSync(join(folder, leftover), { force: true });
-  }
-  const pruned = toPrune(names, keep);
-  for (const old of pruned) rmSync(join(folder, old), { force: true });
-  return { ...(written === undefined ? {} : { written, bytes }), pruned };
+  const notRemoved: BackupDone['notRemoved'] = [];
+  const remove = (old: string) => {
+    try {
+      rmSync(join(folder, old), { force: true });
+      return true;
+    } catch (cause) {
+      notRemoved.push({ name: old, reason: message(cause) });
+      return false;
+    }
+  };
+  for (const leftover of names.filter((n) => PARTIAL.test(n))) remove(leftover);
+  const pruned = toPrune(names, keep, at).filter(remove);
+  const future = futureBackups(names, at);
+  return { ...(written === undefined ? {} : { written, bytes }), pruned, notRemoved, future };
 }
 
 /** The server's backups in a folder, the newest first, for the overview (`stats`). */
 export function listBackups(folder: string): { name: string; bytes: number; at: number }[] {
   return ownBackups(namesIn(folder))
     .reverse()
-    .map((name) => ({ name, bytes: statSync(join(folder, name)).size, at: backupTime(name)! }));
+    .flatMap((name) => {
+      // Pruned by the running server between the listing and here: gone, not an error.
+      const stat = statSync(join(folder, name), { throwIfNoEntry: false });
+      return stat ? [{ name, bytes: stat.size, at: backupTime(name)! }] : [];
+    });
 }
 
-/** The lines `stats` prints about the server's backups in a folder: how many, the newest. */
+/**
+ * The lines `stats` prints about the server's backups in a folder: how many, the newest. A
+ * folder that cannot be read is said in the line, as the last part of `stats`.
+ */
 export function backupSummary(folder: string): string[] {
-  const own = listBackups(folder);
+  let own: ReturnType<typeof listBackups>;
+  try {
+    own = listBackups(folder);
+  } catch (cause) {
+    return [`The server's backups: cannot be read (${message(cause)})`];
+  }
   const lines = [`The server's backups (${own.length} in ${folder}):`];
   if (own[0]) {
     const total = own.reduce((all, b) => all + b.bytes, 0);
@@ -158,6 +204,8 @@ const realClock: BackupClock = {
 export interface BackupSchedule {
   /** When the next backup is due. */
   readonly due: number;
+  /** Whether `stop` was called. */
+  readonly stopped: boolean;
   /** No more backups; one running ends first (it runs at once, without waiting). */
   stop(): void;
 }
@@ -187,15 +235,35 @@ export function scheduleBackups(options: {
   let due = Math.max(nextBackupAt(names, start, everyMs), start + FIRST_AFTER_MS);
   let cancel: (() => void) | undefined;
   let stopped = false;
+  // The future names already said, so that the log names them once, not at every backup.
+  const saidFuture = new Set<string>();
+  const sayFuture = (future: string[]) => {
+    if (future.every((name) => saidFuture.has(name))) return;
+    for (const name of future) saidFuture.add(name);
+    const count = future.length === 1 ? '1 backup is' : `${future.length} backups are`;
+    error(
+      `Backup: ${count} named in the future (the clock was ahead?), ${future[0]} to ` +
+        `${future.at(-1)}. Until that time they are not counted among the ${keep} kept and ` +
+        `not removed; remove them from ${folder} if they are not wanted.`,
+    );
+  };
+  sayFuture(futureBackups(names, start));
 
+  // What the clock should say when the timer runs.
+  let expected = start;
   const plan = () => {
     if (stopped) return;
-    const wait = Math.min(Math.max(0, due - clock.now()), LONGEST_WAIT_MS);
+    const now = clock.now();
+    const wait = Math.min(Math.max(0, due - now), LONGEST_WAIT_MS);
+    expected = now + wait;
     cancel = clock.wait(wait, tick);
   };
   const tick = () => {
     if (stopped) return;
     const at = clock.now();
+    // The clock went back while the timer ran: the next backup moves back with it, so that it
+    // still comes one interval after the last one, not when the clock reaches its old time.
+    if (at < expected) due -= expected - at;
     if (at >= due) {
       try {
         const done = backUp(store, folder, keep, at);
@@ -205,6 +273,10 @@ export function scheduleBackups(options: {
         } else if (removed) {
           log(`Backup: ${done.pruned.length} older removed`);
         }
+        for (const { name, reason } of done.notRemoved) {
+          error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
+        }
+        sayFuture(done.future);
       } catch (cause) {
         // The next time tries again; the server goes on.
         error(`Backup failed, next try in ${options.everyHours} h: ${message(cause)}`);
@@ -217,6 +289,9 @@ export function scheduleBackups(options: {
   return {
     get due() {
       return due;
+    },
+    get stopped() {
+      return stopped;
     },
     stop() {
       stopped = true;

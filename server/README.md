@@ -137,7 +137,11 @@ comes a minute after the start, unless the newest one there is younger than the 
 a restart the server goes on from the newest one. It keeps the newest seven and deletes older
 ones, only files it wrote itself (exactly that name, in that folder): whatever else you put
 there stays. A backup that fails (a full disk) is written to the log and tried again at the
-next time; the server goes on.
+next time; the server goes on. Backups named in the future (written while the machine's clock
+was ahead) are neither counted among those kept nor deleted until that time comes, and the log
+names them once: remove them by hand if they are not wanted. The folder and the backups can be
+read by the server's user only; the data file has the system's usual rights, so on a machine
+with other users (without Docker) limit them to the server's user as well.
 
 | Variable             | Meaning                                                                     |
 | -------------------- | --------------------------------------------------------------------------- |
