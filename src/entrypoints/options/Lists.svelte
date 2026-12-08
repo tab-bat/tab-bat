@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { explainError } from '@/lib/errors';
   import { intlLocale, t } from '@/lib/i18n';
   import { agoText } from '@/lib/relative-time';
@@ -55,7 +56,10 @@
   listKeyWrongSetting.watch((at) => {
     if (at) message = { text: t.options.listKeyWrong, error: true };
   });
-  /** Private lists whose key here no longer fits. */
+  /**
+   * Lists locked here: private ones whose key here no longer fits, and public ones made
+   * private elsewhere that no key here opens (`list.private` tells them apart).
+   */
   let locked = $state<string[]>([]);
   void lockedListsSetting.getValue().then((value) => (locked = value));
   lockedListsSetting.watch((value) => (locked = value));
@@ -305,6 +309,23 @@
   /** The list whose private settings are open, and a key shown to write down. */
   let privateOpen = $state<string | undefined>();
   let keyShown = $state<{ listId: string; code: string; fresh: boolean } | undefined>();
+  let keyPanel = $state<HTMLElement | undefined>();
+  /**
+   * A list whose new key is to take the focus: the button that asked is gone, and the key is
+   * what comes next, at the end of the list's panel, below the fold. Once the page shows the
+   * list as private: that adds lines above the key, which would push it out of view again.
+   */
+  let focusKey = $state<string | undefined>();
+  $effect(() => {
+    const id = focusKey;
+    if (!id || !keyPanel || !lists.find((list) => list.id === id)?.private) return;
+    focusKey = undefined;
+    keyPanel.focus({ preventScroll: true });
+    keyPanel.scrollIntoView({ block: 'nearest' });
+  });
+  /** How taking a list just made private out of older backups goes, next to its new key. */
+  let cleaned = $state<{ listId: string; text: string; error?: boolean } | undefined>();
+  let cleanedLine = $state<HTMLElement | undefined>();
   let enteredKey = $state('');
 
   async function makePrivate(list: ListInfo, on: boolean) {
@@ -345,10 +366,12 @@
       });
       keyShown = code ? { listId: list.id, code, fresh: true } : undefined;
       privateOpen = list.id;
+      cleaned = undefined;
     } catch (error) {
       fail(error);
       return;
     }
+    if (keyShown) focusKey = list.id;
     if (clean) await cleanBackups(list);
   }
 
@@ -376,16 +399,23 @@
 
   /** Takes a list just made private out of this device's older backups, and says how it went. */
   async function cleanBackups(list: ListInfo) {
-    message = { text: t.options.listCleaning(label(list)) };
+    // Said in the section's live region, and next to the new key, where the user looks.
+    const say = async (said: { text: string; error?: boolean }) => {
+      message = said;
+      cleaned = { listId: list.id, ...said };
+      await tick();
+      cleanedLine?.scrollIntoView({ block: 'nearest' });
+    };
+    await say({ text: t.options.listCleaning(label(list)) });
     try {
       const done = await ask<BackupCleanup>({ type: 'lists-clean-backups', listId: list.id });
       const notReached = done.notReached.map(placeLabel);
-      message = {
+      await say({
         text: t.options.listCleaned(label(list), done.changed, done.failed, notReached),
         error: done.failed > 0 || notReached.length > 0,
-      };
+      });
     } catch (error) {
-      fail(error);
+      await say({ text: explainError(error), error: true });
     }
   }
 
@@ -596,6 +626,8 @@
           onclick={() => {
             privateOpen = privateOpen === list.id ? undefined : list.id;
             keyShown = undefined;
+            cleaned = undefined;
+            focusKey = undefined;
           }}
         >
           {t.options.listMore}
@@ -622,8 +654,15 @@
           </div>
         </li>
       {/if}
-      {#if locked.includes(list.id)}
-        <!-- Its key no longer fits here: kept, but not synced; what to do next. -->
+      {#if locked.includes(list.id) && !list.private}
+        <!-- Public here, made private elsewhere: it never had a key here, and this device's
+             backups hold it as it is here, readable. -->
+        <li class="panel">
+          <p class="message error">{t.options.listLockedMadePrivate}</p>
+          <p class="hint">{t.options.listLockedMadePrivateBackups}</p>
+        </li>
+      {:else if locked.includes(list.id)}
+        <!-- Private here, its key no longer fits: kept, but not synced; what to do next. -->
         <li class="panel">
           <p class="message error">{t.options.listLocked}</p>
           {#if !keyless.includes(list.id)}
@@ -779,8 +818,17 @@
             </div>
           {/if}
           {#if keyShown?.listId === list.id}
-            <div class="key">
-              {#if keyShown.fresh}<p><strong>{t.options.listKeyWriteDown}</strong></p>{/if}
+            <!-- Takes the focus when the key is new: the button that asked for it is gone. -->
+            <div
+              class="key"
+              role="group"
+              aria-labelledby={keyShown.fresh ? `key-warning-${list.id}` : undefined}
+              tabindex="-1"
+              bind:this={keyPanel}
+            >
+              {#if keyShown.fresh}
+                <p id="key-warning-{list.id}"><strong>{t.options.listKeyWriteDown}</strong></p>
+              {/if}
               <code>{keyShown.code}</code>
               <button
                 class="btn"
@@ -790,6 +838,12 @@
                 {t.options.listCopyKey}
               </button>
             </div>
+          {/if}
+          {#if cleaned?.listId === list.id}
+            <!-- In view, unlike the section's live region at its end, which says it too. -->
+            <p class="message cleaned" class:error={cleaned.error} bind:this={cleanedLine}>
+              {cleaned.text}
+            </p>
           {/if}
         </li>
       {/if}
@@ -990,7 +1044,9 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .lists strong {
+  /* A list's name on one line, cut with "…"; not other text in the lists (the key's warning). */
+  .lists .name strong,
+  .tucked li > strong {
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -1057,6 +1113,12 @@
     margin: 0;
   }
 
+  /* Brought into view after "Make private" with some room below, not flush with the edge. */
+  .key,
+  .cleaned {
+    scroll-margin-block: var(--space-3);
+  }
+
   .key {
     margin-top: 0.5rem;
     padding: 0.5rem 0.6rem;
@@ -1119,5 +1181,9 @@
 
   .message.error {
     color: var(--danger, #c0392b);
+  }
+
+  .cleaned {
+    margin: 0.5rem 0 0;
   }
 </style>

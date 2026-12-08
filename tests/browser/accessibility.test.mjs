@@ -417,3 +417,81 @@ test('small windows: nothing to scroll sideways, the setup keeps Next in view', 
   }
   assert.deepEqual(s.errors, []);
 });
+
+// After "Make private" in Settings → Lists the new key is what comes next: in view, with the
+// focus (the button that asked is gone), and its warning wraps instead of being cut off on one
+// line by the rule for the lists' names; nothing to scroll sideways. German and English.
+test(
+  'settings, Make private: the new key in view with the focus, its warning wraps',
+  { timeout: 90000 },
+  async () => {
+    const labels = {
+      en: { more: 'More …', make: 'Make private' },
+      de: { more: 'Mehr …', make: 'Privat machen' },
+    };
+    try {
+      for (const language of ['en', 'de']) {
+        await s.setStorage({ language });
+        const name = `Plans ${language}`;
+        await s.ask({
+          type: 'lists-edit',
+          edit: { kind: 'create', id: `plans-${language}`, name, archiveSize: 50 },
+        });
+        const options = await s.browser.newPage();
+        options.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
+        await options.setViewport({ width: 640, height: 700 });
+        await options.goto(`${s.base}/options.html#lists`);
+        const clickText = (scope, text) =>
+          options.waitForFunction(
+            (scope, text) => {
+              const button = [...document.querySelectorAll(`${scope} button`)].find(
+                (b) => b.textContent.trim() === text,
+              );
+              button?.click();
+              return Boolean(button);
+            },
+            {},
+            scope,
+            text,
+          );
+        await options.waitForFunction(
+          (name) =>
+            [...document.querySelectorAll('#lists li.row .name strong')].some((s) =>
+              s.textContent.includes(name),
+            ),
+          {},
+          name,
+        );
+        await options.evaluate(
+          (name, more) =>
+            [...document.querySelectorAll('#lists li.row')]
+              .find((row) => row.querySelector('.name strong').textContent.includes(name))
+              .querySelectorAll('button')
+              .forEach((b) => b.textContent.trim() === more && b.click()),
+          name,
+          labels[language].more,
+        );
+        await clickText('#lists li.panel', labels[language].make);
+        await options.waitForSelector('dialog[open]');
+        await clickText('dialog[open]', labels[language].make);
+        await options.waitForFunction(() => document.activeElement?.matches('.key[tabindex="-1"]'));
+        const seen = await options.evaluate(() => {
+          const key = document.activeElement;
+          const box = key.getBoundingClientRect();
+          return {
+            inView: box.top >= 0 && box.bottom <= window.innerHeight + 1,
+            lines: key.querySelector('strong').getClientRects().length,
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        assert.ok(seen.inView, `the key is in view (${language})`);
+        assert.ok(seen.lines > 1, `the warning wraps (${language}): ${seen.lines} line(s)`);
+        assert.ok(seen.sideways <= 0, `nothing sideways (${language}): ${seen.sideways} px`);
+        await options.close();
+      }
+    } finally {
+      await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);

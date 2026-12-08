@@ -241,6 +241,8 @@ describe('a private list goes only by its own key', () => {
     expect(a.deleted).toEqual([]);
     expect(a.lists().map((l) => l.id)).toEqual([LIST]);
     expect(await lockedListsSetting.getValue()).toEqual([LIST]);
+    // The round says it, so that the sync shows it outside the settings too.
+    expect(a.sync.locked()).toEqual([LIST]);
   });
 
   it('its key here, sealed in the form before 0.41: not locked, and written anew', async () => {

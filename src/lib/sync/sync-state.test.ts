@@ -16,6 +16,7 @@ import {
   triesAgain,
   type SyncState,
 } from './sync-state';
+import { LIST_LOCKED } from './badge';
 
 /** 10:45 on a day, local time; 10:42 the same day. */
 const NOW = new Date(2026, 11, 2, 10, 45).getTime();
@@ -113,6 +114,7 @@ describe('the states, as a function of the stored status', () => {
     }
     expect(triesAgain('key-changed')).toBe(false);
     expect(triesAgain('place-encrypted')).toBe(false);
+    expect(triesAgain(LIST_LOCKED)).toBe(false);
     expect(triesAgain('offline')).toBe(true);
   });
 
@@ -308,6 +310,29 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     expect(
       syncProblemLines({ error: 'timeout', failedAt: AT_1042 }, webdav, {}, NOW, 'en'),
     ).toEqual([syncStateLine({ kind: 'failed', error: 'timeout', failedAt: AT_1042 }, NOW, 'en')]);
+  });
+
+  // Was a bug (#262): a locked list was said nowhere but in Settings → Lists.
+  it('a locked list needs attention, said as what to do, not as an attempt that failed', () => {
+    const locked: SyncStatus = {
+      error: LIST_LOCKED,
+      errors: { lists: LIST_LOCKED },
+      failedAt: AT_1042,
+      places: { webdav: { lastSync: AT_1042 } },
+    };
+    expect(syncNeedsAttention(locked, webdav, {}, NOW)).toBe(true);
+    expect(syncProblemLines(locked, webdav, {}, NOW, 'en')).toEqual([
+      `Lists: ${t.options.syncListLocked}`,
+    ]);
+    // Also while a round runs: it is not tried again.
+    const running = { ...locked, syncing: { since: NOW - 1000, places: ['webdav' as const] } };
+    expect(syncProblemLines(running, webdav, {}, NOW, 'en')).toEqual([
+      `Lists: ${t.options.syncListLocked}`,
+    ]);
+    setLocale('de');
+    expect(syncProblemLines(locked, webdav, {}, NOW, 'de')).toEqual([
+      `Listen: ${t.options.syncListLocked}`,
+    ]);
   });
 
   it('names the places as the settings do, in German too', () => {
