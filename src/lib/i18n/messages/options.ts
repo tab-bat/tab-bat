@@ -302,7 +302,7 @@ export default defineMessages({
     syncPlaceEncrypted:
       'This storage location is encrypted, but this device is set to encrypt nothing (“None”), so nothing goes there. Under “Key that encrypts the storage location”, choose the kind of key it uses and enter that key; a device that encrypts it shows the key there with “Show key”.',
     syncListLocked:
-      'A list is locked on this device: it is not synced until you enter its key in Settings → Lists.',
+      'A list is locked on this device: it is not synced until you enter its key in Settings → Lists, or set it to “Not loaded” there if you do not need it here.',
     placeEncryptedNone:
       'This storage location is encrypted, so this device cannot use it without encryption.',
     noEncryptionTitle: 'Stop encrypting on this device?',
@@ -559,11 +559,11 @@ export default defineMessages({
     listHidePrivateHint:
       'Hidden, the list and its key stay on this device, just out of sight. To remove them from here: “Leave …”.',
     listLocked:
-      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”.',
+      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”. Set to “Not loaded” (or hidden), it stays here without the sync warning about it.',
     listLockedBackups:
       'Backups and exports made on this device keep it sealed with the key it had before: that key opens them, the new one does not.',
     listLockedMadePrivate:
-      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”.',
+      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”. Not needed on this device? Set it to “Not loaded” (or hide it): it stays here as it is, and the sync no longer warns about it.',
     listLockedMadePrivateBackups:
       'Backups and exports made on this device hold it readable without its key, as it is here: it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
     listWithoutKey:
@@ -1136,7 +1136,7 @@ export default defineMessages({
     syncPlaceEncrypted:
       'Dieser Speicherort ist verschlüsselt, aber dieses Gerät ist auf keine Verschlüsselung („Keine“) eingestellt, daher geht nichts dorthin. Wähle unter „Schlüssel, der den Speicherort verschlüsselt“ die Art von Schlüssel, die er nutzt, und gib diesen Schlüssel ein; ein Gerät, das ihn verschlüsselt, zeigt den Schlüssel dort mit „Schlüssel zeigen“.',
     syncListLocked:
-      'Eine Liste ist auf diesem Gerät gesperrt: Sie wird erst wieder abgeglichen, wenn du ihren Schlüssel unter Einstellungen → Listen eingibst.',
+      'Eine Liste ist auf diesem Gerät gesperrt: Sie wird erst wieder abgeglichen, wenn du ihren Schlüssel unter Einstellungen → Listen eingibst, oder stelle sie dort auf „Nicht geladen“, wenn du sie hier nicht brauchst.',
     placeEncryptedNone:
       'Dieser Speicherort ist verschlüsselt, daher kann dieses Gerät ihn nicht ohne Verschlüsselung nutzen.',
     noEncryptionTitle: 'Auf diesem Gerät nicht mehr verschlüsseln?',
@@ -1393,11 +1393,11 @@ export default defineMessages({
     listHidePrivateHint:
       'Ausgeblendet bleiben Liste und Schlüssel auf diesem Gerät, nur nicht sichtbar. Zum Entfernen von hier: „Verlassen …“.',
     listLocked:
-      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“.',
+      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“. Auf „Nicht geladen“ gestellt (oder ausgeblendet), bleibt sie hier, ohne dass der Abgleich wegen ihr warnt.',
     listLockedBackups:
       'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
     listLockedMadePrivate:
-      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein.',
+      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein. Brauchst du sie auf diesem Gerät nicht? Stelle sie auf „Nicht geladen“ (oder blende sie aus): Sie bleibt hier, wie sie ist, und der Abgleich warnt nicht mehr wegen ihr.',
     listLockedMadePrivateBackups:
       'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist: Hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
     listWithoutKey:

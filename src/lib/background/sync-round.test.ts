@@ -44,6 +44,7 @@ function fakeLists() {
   const rounds: { places: string[]; configured?: readonly string[] }[] = [];
   let waiting: string[] = [];
   let locked: string[] = [];
+  let lockedLoaded: string[] | undefined;
   let placeErrors = new Map<string, string>();
   let listErrors = new Map<string, string>();
   let fails: Error | undefined;
@@ -59,6 +60,7 @@ function fakeLists() {
     },
     waiting: () => waiting,
     locked: () => locked,
+    lockedLoaded: () => lockedLoaded ?? locked,
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,
     passive: () => [],
@@ -68,6 +70,7 @@ function fakeLists() {
     rounds,
     setWaiting: (ids: string[]) => (waiting = ids),
     setLocked: (ids: string[]) => (locked = ids),
+    setLockedLoaded: (ids: string[]) => (lockedLoaded = ids),
     setPlaceErrors: (errors: Map<string, string>) => (placeErrors = errors),
     setListErrors: (errors: Map<string, string>) => (listErrors = errors),
     failWith: (error: Error) => (fails = error),
@@ -401,6 +404,17 @@ describe('sync round: places, backups and status', () => {
     t.lists.setWaiting([]);
     await syncRound(t.deps, settings());
     expect(t.status().errors?.lists).toBeUndefined();
+  });
+
+  // Was a bug (#282): a list made private elsewhere, never private here, kept the warning
+  // for good; "Not loaded" (also by hiding it) is how the user does without it here.
+  it('a locked list set to "Not loaded" here is no problem of the sync', async () => {
+    const t = setup();
+    t.lists.setLocked(['list-1']);
+    t.lists.setLockedLoaded([]);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBeUndefined();
+    expect(t.status().error).toBeUndefined();
   });
 
   it('a list that failed is said; the round read the others', async () => {
