@@ -3,7 +3,7 @@ import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection'
 import { nextSelectAll, selectAllSteps, type SelectAllStart } from '@/lib/tree/select-all';
 import { isMac } from '@/lib/platform';
 import { composing } from '@/lib/ui/composing';
-import { ROOT_ID, type NodeId } from '@/lib/tree/types';
+import { ROOT_ID, type ListId, type NodeId } from '@/lib/tree/types';
 import { closesKept } from '@/lib/tree/tree-actions';
 import type { TreeClient } from './tree-client.svelte';
 
@@ -76,6 +76,13 @@ export function routeKey(
 /** Whether Ctrl+V belongs to its target or a dialog rather than to the list. */
 export function ownsPaste(target: KeyTarget, dialogOpen: boolean): boolean {
   return Boolean(target?.closest(TEXT_FIELDS)) || dialogOpen;
+}
+
+/** The list whose head a key or a paste went to; undefined elsewhere. */
+export function listHeadAt(target: KeyTarget): ListId | undefined {
+  // The head carries the list's own id (see ListHead.svelte).
+  const id = target?.closest('[data-list-head]')?.getAttribute('data-list-head');
+  return id ? (id as ListId) : undefined;
 }
 
 /**

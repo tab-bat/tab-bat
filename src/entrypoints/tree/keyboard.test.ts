@@ -4,7 +4,7 @@ import { othersClosedKept } from '@/lib/tree/tree-actions';
 import { PRIVATE_LIST } from '@/lib/tree/types';
 import type { FromViewMessage } from '@/lib/messages';
 import type { NodeId } from '@/lib/tree/types';
-import { handleTreeKey, ownsKey, ownsPaste, routeKey } from './keyboard';
+import { handleTreeKey, listHeadAt, ownsKey, ownsPaste, routeKey } from './keyboard';
 import type { TreeClient } from './tree-client.svelte';
 
 /** Whether the keys are read as on a Mac (in the extension a constant of the machine). */
@@ -439,5 +439,18 @@ describe('which keys the tree takes', () => {
     expect(ownsPaste(null, false)).toBe(false);
     // A button with the focus does not keep it: the list pastes below its row.
     expect(ownsPaste(inside('button'), false)).toBe(false);
+  });
+
+  it("a list's head names its list, for Ctrl+V while entries are on the move", () => {
+    const head = (id: string) => ({
+      closest: (selector: string) =>
+        selector === '[data-list-head]'
+          ? { getAttribute: (name: string) => (name === 'data-list-head' ? id : null) }
+          : null,
+    });
+    expect(listHeadAt(head('work') as never)).toBe('work');
+    expect(listHeadAt(head('') as never)).toBeUndefined();
+    expect(listHeadAt(row as never)).toBeUndefined();
+    expect(listHeadAt(null)).toBeUndefined();
   });
 });

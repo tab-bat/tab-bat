@@ -123,7 +123,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 ### Moving without dragging
 
-- Ctrl+X or context menu → "Move › With a click (instead of dragging)" picks up the selected entries. A click (or a chosen row and Enter or Ctrl+V) puts them next to a row; Esc cancels. A notice shows how many entries are moving.
+- Ctrl+X or context menu → "Move › With a click (instead of dragging)" picks up the selected entries. A click (or a chosen row and Enter or Ctrl+V) puts them next to a row; a click on a list's head (or the head focused and Enter or Ctrl+V) puts them at the end of that list, as dropping them there does, also into an empty list. Esc cancels. A notice shows how many entries are moving.
 - Alt+↑/↓ moves the entry up or down (sections as a whole); Alt+Shift+Home/End (context menu "Move › To the top / To the bottom") moves it to the top or bottom (windows in the list, tabs in the window).
 - "Move to new window" puts selected tabs into a new window.
 - Open tabs moved into a closed window: by default the window opens with just these tabs. Settings → New and moved tabs → "Open tabs moved into a closed window" can instead open all its tabs, or close the moved tabs so the window stays closed.

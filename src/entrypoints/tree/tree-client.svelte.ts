@@ -1375,6 +1375,16 @@ export class TreeClient {
     if (target && ids.length > 0) this.moveMany(ids, target.id, target.position);
   }
 
+  /**
+   * Places the moving entries at the end of a list (a click on its head, or Ctrl+V with
+   * its head focused), as dropping them on the head does: also into an empty list.
+   */
+  finishMovingIntoList(listId: ListId): void {
+    const ids = this.moveIds;
+    this.cancelMoving();
+    if (ids.length > 0) this.moveToList(ids, listId);
+  }
+
   /** Collapses or expands all windows or all sections, as one undo step. */
   collapseAll(scope: CollapseScope, collapsed: boolean): void {
     this.send({ type: 'collapse-all', scope, collapsed });

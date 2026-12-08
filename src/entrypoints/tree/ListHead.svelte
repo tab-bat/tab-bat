@@ -8,7 +8,8 @@
 
   /**
    * The head of a list in the tree, when several lists are shown: folds the list, takes
-   * dropped entries into it, and has a context menu of its own.
+   * dropped entries into it (and entries moved with Ctrl+X, placed with a click or Ctrl+V:
+   * the only place to put them into an empty list), and has a context menu of its own.
    */
   let {
     client,
@@ -26,8 +27,25 @@
     measure: Attachment<HTMLElement>;
   } = $props();
 
-  /** A drag is over the head. */
-  let drop = $state(false);
+  /** A drag, or the pointer while entries are on the move, is over the head. */
+  let over = $state(false);
+  const drop = $derived(over && client.dragIds.length > 0);
+
+  /** While moving without dragging: the head is the mark, not a row the pointer left. */
+  function onMovePointer() {
+    if (client.moveIds.length === 0) return;
+    over = true;
+    client.dropTarget = undefined;
+  }
+
+  /** While moving without dragging, a click (or Enter) places the entries in the list. */
+  function onClickWhileMoving(event: MouseEvent) {
+    if (client.moveIds.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    over = false;
+    client.finishMovingIntoList(list.id);
+  }
 </script>
 
 <li
@@ -39,9 +57,12 @@
   ondragover={(event) => {
     if (client.dragIds.length === 0) return;
     event.preventDefault();
-    drop = true;
+    over = true;
   }}
-  ondragleave={() => (drop = false)}
+  ondragleave={() => (over = false)}
+  onpointermove={onMovePointer}
+  onpointerleave={() => (over = false)}
+  onclickcapture={onClickWhileMoving}
   oncontextmenu={(event) => {
     event.preventDefault();
     client.contextMenu = {
@@ -53,7 +74,7 @@
   }}
   ondrop={(event) => {
     event.preventDefault();
-    drop = false;
+    over = false;
     // Ctrl (⌥ on a Mac) copies, as on rows.
     client.moveToList(client.dragIds, list.id, isMac ? event.altKey : event.ctrlKey);
   }}
