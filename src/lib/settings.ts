@@ -11,6 +11,7 @@ import type { IncomingJoin, OutgoingJoin } from './background/list-join';
 import type { DeviceId } from './guards';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 import type { LabChoices } from './labs';
+import type { CleanupJobs } from './lists/backup-cleanups';
 
 export { UNLIMITED_ARCHIVE };
 
@@ -660,6 +661,15 @@ export const defaultListSetting = storage.defineItem<ListId>('local:defaultList'
 /** Lists whose key changed here and whose old events still have to leave the places. */
 export const listsRekeyedSetting = storage.defineItem<ListId[]>('local:listsRekeyed', {
   fallback: [],
+});
+
+/**
+ * Lists made private still to be taken out of this device's older backups, per list: which
+ * storage locations still wait, and the request for the other devices (ids only, see
+ * `src/lib/lists/backup-cleanups.ts`). Changed only by edits.
+ */
+export const backupCleanupsSetting = storage.defineItem<CleanupJobs>('local:backupCleanups', {
+  fallback: {},
 });
 
 /** Requests to join private lists: this device's own, and those of other devices. */

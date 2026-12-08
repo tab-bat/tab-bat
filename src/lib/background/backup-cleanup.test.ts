@@ -1,12 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createBackup, type BackupData } from '../backup';
 import { MemoryStore } from '../lists/event-log';
+import { afterRun, requested, type CleanupJobs } from '../lists/backup-cleanups';
 import { withoutListInClear } from '../lists/sealed-backup';
+import { backupCleanupsSetting } from '../settings';
 import { decodeEnvelope, generateKey, type OwnMachine } from '../sync/format';
-import { openLocationBackup, type OpenedLocation } from '../sync/location-backups';
+import {
+  openLocationBackup,
+  type LocationKind,
+  type OpenedLocation,
+} from '../sync/location-backups';
 import { MAIN_LIST } from '../tree/types';
 import { deviceId, listId, TestTree } from '../tree/test-tree';
-import { addCleanups, cleanLocationBackups } from './backup-cleanup';
+import {
+  addCleanups,
+  cleanLocationBackups,
+  runCleanupJobs,
+  storedCleanups,
+} from './backup-cleanup';
 import { uploadBackup } from './sync-round';
 
 const DAY = 86_400_000;
@@ -66,7 +78,7 @@ describe("this device's daily backups in the storage locations", () => {
       edit,
     });
 
-    expect(done).toEqual({ changed: 2, failed: 0, notReached: [] });
+    expect(done).toEqual({ changed: 2, failed: 0, notReached: [], done: ['webdav'] });
     expect([...store.files.keys()].filter((path) => path.includes(SELF)).sort()).toEqual(ours);
     for (const path of ours) {
       const { backup } = await decodeEnvelope(store.files.get(path)!, key);
@@ -76,7 +88,7 @@ describe("this device's daily backups in the storage locations", () => {
     expect([...store.files].filter(([path]) => path.includes(OTHER))).toEqual(theirs);
   });
 
-  it('one in parts: read with its parts, written again in new parts; one missing a part is counted', async () => {
+  it('one in parts: read with its parts, written again in new parts; one missing a part waits', async () => {
     const { key } = await generateKey();
     // A place that takes few bytes a file: every backup goes in parts.
     const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
@@ -100,7 +112,8 @@ describe("this device's daily backups in the storage locations", () => {
       edit,
     });
 
-    expect(done).toEqual({ changed: 1, failed: 1, notReached: [] });
+    // Tried again with the next round: the storage location is not done.
+    expect(done).toEqual({ changed: 1, failed: 0, notReached: [{ place: 'webdav' }], done: [] });
     // New parts; the old ones went once the backup naming the new ones was written (a part
     // with the same content has the same name, and stays).
     const after = partsOf(1);
@@ -135,7 +148,7 @@ describe("this device's daily backups in the storage locations", () => {
     expect(holdsPlans((await decodeEnvelope(text!)).backup)).toBe(false);
   });
 
-  it('one sealed with another key, or one that cannot be written: left as it was, counted', async () => {
+  it('one sealed with another key: left as it was, counted; one that cannot be written waits', async () => {
     const { key } = await generateKey();
     const { key: old } = await generateKey();
     const store = await storeWith({ [SELF]: [1] }, old);
@@ -153,7 +166,7 @@ describe("this device's daily backups in the storage locations", () => {
       edit: () => undefined,
     });
     // The one with the key of before cannot be opened; the other holds nothing to take.
-    expect(sealed).toEqual({ changed: 0, failed: 1, notReached: [] });
+    expect(sealed).toEqual({ changed: 0, failed: 1, notReached: [], done: ['webdav'] });
 
     const full = await cleanLocationBackups({
       locations: [{ place: 'server', store: failing }],
@@ -162,7 +175,8 @@ describe("this device's daily backups in the storage locations", () => {
       machine: machine(SELF),
       edit,
     });
-    expect(full).toEqual({ changed: 0, failed: 2, notReached: [] });
+    // The one sealed with the key of before cannot be changed; the other waits for a write.
+    expect(full).toEqual({ changed: 0, failed: 1, notReached: [{ place: 'server' }], done: [] });
     expect(store.files).toEqual(before);
   });
 
@@ -183,6 +197,7 @@ describe("this device's daily backups in the storage locations", () => {
       changed: 0,
       failed: 0,
       notReached: [{ place: 'webdav', name: 'dav.example' }],
+      done: ['local'],
     });
     expect(
       addCleanups(done, { changed: 2, failed: 1, notReached: [{ place: 'browser' }] }),
@@ -191,5 +206,164 @@ describe("this device's daily backups in the storage locations", () => {
       failed: 1,
       notReached: [{ place: 'webdav', name: 'dav.example' }, { place: 'browser' }],
     });
+  });
+});
+
+describe('the cleanup jobs, run after every round until done', () => {
+  /** The jobs in memory, and a run with storage locations that answer or not. */
+  function harness(jobs: CleanupJobs, reachable: Set<LocationKind>) {
+    let stored = jobs;
+    const logged: unknown[] = [];
+    const browserEdits: string[] = [];
+    let browserFails = false;
+    const deps = (places: LocationKind[], lists = [{ id: PLANS, private: true }]) => ({
+      jobs: () => Promise.resolve(stored),
+      editJobs: (change: (now: CleanupJobs) => CleanupJobs) => {
+        stored = change(stored);
+        return Promise.resolve();
+      },
+      lists: () => lists,
+      places,
+      browser: () => {
+        browserEdits.push('run');
+        return browserFails
+          ? Promise.reject(new Error('closed'))
+          : Promise.resolve({ changed: 2, failed: 0 });
+      },
+      locations: (_edit: unknown, only: readonly LocationKind[]) =>
+        Promise.resolve({
+          changed: only.filter((p) => reachable.has(p)).length,
+          failed: 0,
+          notReached: only.filter((p) => !reachable.has(p)).map((place) => ({ place })),
+          done: only.filter((p) => reachable.has(p)),
+        }),
+      log: (kind: string, data?: Record<string, unknown>) => logged.push({ kind, data }),
+    });
+    return {
+      deps,
+      jobs: () => stored,
+      logged,
+      browserEdits,
+      failBrowser: (on: boolean) => (browserFails = on),
+    };
+  }
+
+  it('a storage location offline waits; online at a later round, the job is done', async () => {
+    const reachable = new Set<LocationKind>(['local']);
+    const h = harness(requested({}, PLANS, ['local', 'webdav'], 5), reachable);
+    const first = await runCleanupJobs(h.deps(['local', 'webdav']));
+    expect(first.get(PLANS)).toEqual({
+      changed: 3,
+      failed: 0,
+      notReached: [{ place: 'webdav' }],
+    });
+    expect(h.jobs()[PLANS]).toEqual({ waiting: ['webdav'], send: 5 });
+    reachable.add('webdav');
+    await runCleanupJobs(h.deps(['local', 'webdav']));
+    expect(h.jobs()[PLANS]).toEqual({ send: 5 });
+    // Nothing waits: the next round does nothing.
+    const again = await runCleanupJobs(h.deps(['local', 'webdav']));
+    expect(again.size).toBe(0);
+    expect(h.browserEdits).toHaveLength(1);
+    // Counts only.
+    expect(JSON.stringify(h.logged)).not.toMatch(/list-plans/);
+  });
+
+  it("the browser's backups not readable: they wait for the next round", async () => {
+    const h = harness(requested({}, PLANS, [], 5), new Set());
+    h.failBrowser(true);
+    await runCleanupJobs(h.deps([]));
+    expect(h.jobs()[PLANS]?.browser).toBe(true);
+    h.failBrowser(false);
+    await runCleanupJobs(h.deps([]));
+    expect(h.jobs()[PLANS]?.browser).toBeUndefined();
+  });
+
+  it('a storage location switched off drops out; a list made public drops its job', async () => {
+    const h = harness(requested({}, PLANS, ['local', 'webdav'], 5), new Set());
+    await runCleanupJobs(h.deps(['local']));
+    expect(h.jobs()[PLANS]?.waiting).toEqual(['local']);
+    await runCleanupJobs(h.deps(['local'], [{ id: PLANS, private: false }]));
+    expect(h.jobs()).toEqual({});
+  });
+
+  it('the storage locations cannot be looked at all: every one of them waits', async () => {
+    const h = harness(requested({}, PLANS, ['server'], 5), new Set());
+    const deps = { ...h.deps(['server']), locations: () => Promise.reject(new Error('no id')) };
+    const done = await runCleanupJobs(deps);
+    expect(done.get(PLANS)?.notReached).toEqual([{ place: 'server' }]);
+    expect(h.jobs()[PLANS]?.waiting).toEqual(['server']);
+  });
+
+  it('only one list: the others wait for their round', async () => {
+    const other = listId('list-other');
+    const h = harness({ ...requested({}, PLANS, [], 5), [other]: { browser: true } }, new Set());
+    const lists = [
+      { id: PLANS, private: true },
+      { id: other, private: true },
+    ];
+    const done = await runCleanupJobs({ ...h.deps([], lists), only: PLANS });
+    expect([...done.keys()]).toEqual([PLANS]);
+    expect(h.jobs()[other]).toEqual({ browser: true });
+  });
+
+  it('only the storage locations asked for are looked at', async () => {
+    const local = await storeWith({ [SELF]: [1] });
+    const dav = await storeWith({ [SELF]: [1] });
+    const done = await cleanLocationBackups({
+      locations: [
+        { place: 'local', store: local },
+        { place: 'webdav', store: dav },
+      ],
+      only: ['webdav'],
+      self: SELF,
+      key: undefined,
+      machine: machine(SELF),
+      edit,
+    });
+    expect(done).toEqual({ changed: 1, failed: 0, notReached: [], done: ['webdav'] });
+    const [text] = local.files.values();
+    expect(holdsPlans((await decodeEnvelope(text!)).backup)).toBe(true);
+  });
+});
+
+describe('the jobs in the browser’s storage', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('asked for, sent, and a request from elsewhere taken up once; only for a private list', async () => {
+    const lists = [{ id: PLANS, private: true }];
+    const stored = storedCleanups({
+      places: () => Promise.resolve(['server' as const]),
+      lists: () => lists,
+    });
+    await stored.request(PLANS, 5);
+    expect(await stored.toSend(PLANS)).toBe(5);
+    await stored.sent(PLANS, 5, 'h1');
+    expect(await stored.toSend(PLANS)).toBeUndefined();
+    // Its own request, read back: not taken up again.
+    await stored.edit((now) => afterRun(now, PLANS, { browser: true, places: ['server'] }));
+    await stored.seen(PLANS, 'h1');
+    expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h1' } });
+    await stored.seen(PLANS, 'h2');
+    expect((await stored.jobs())[PLANS]).toEqual({
+      waiting: ['server'],
+      browser: true,
+      seen: 'h2',
+    });
+    // A list that is not private here takes nothing up and sends nothing.
+    const other = listId('list-other');
+    await stored.seen(other, 'h3');
+    expect((await stored.jobs())[other]).toBeUndefined();
+    lists[0] = { id: PLANS, private: false };
+    await stored.request(PLANS, 9);
+    expect(await stored.toSend(PLANS)).toBeUndefined();
+  });
+
+  it('a change that changes nothing writes nothing', async () => {
+    const stored = storedCleanups({ places: () => Promise.resolve([]), lists: () => [] });
+    await stored.request(PLANS, 5);
+    const before = await backupCleanupsSetting.getValue();
+    await stored.edit((now) => ({ ...now }));
+    expect(await backupCleanupsSetting.getValue()).toBe(before);
   });
 });

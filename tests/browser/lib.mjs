@@ -198,7 +198,8 @@ export async function tabBatServer() {
  */
 export async function davFolder() {
   const folder = tempDir('folder');
-  const state = { requests: 0, delay: 0 };
+  /** `down`: every request is answered 503, as by a server that is away. */
+  const state = { requests: 0, delay: 0, down: false };
   const fileOf = (pathname) => {
     const parts = decodeURIComponent(pathname).split('/').filter(Boolean);
     if (parts.some((p) => p === '..' || p.includes('\\'))) throw new Error('bad path');
@@ -220,6 +221,7 @@ export async function davFolder() {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     if (state.delay) await sleep(state.delay);
+    if (state.down) return response.writeHead(503).end();
     const url = new URL(request.url, 'http://x');
     let path;
     try {

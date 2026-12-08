@@ -1,14 +1,32 @@
 /**
- * A list made private, taken out of this device's older backups on the user's request: the
- * automatic ones in the browser's database (pinned ones too) and this device's own daily
- * backups in the storage locations. Other devices' backups are not touched, and neither is
- * the download folder. Each backup is read and written with the functions that make and
- * read them (`uploadBackup`, `openLocationBackup`), never as a format of its own here (a
- * backup in parts is read with its parts and written as `uploadBackup` writes it); one that cannot be read, opened or written again stays as it was and is
- * counted, so that the user learns it.
+ * A list made private, taken out of this device's older backups: the automatic ones in the
+ * browser's database (pinned ones too) and this device's own daily backups in the storage
+ * locations. Other devices' backups are not touched, and neither is the download folder. Each
+ * backup is read and written with the functions that make and read them (`uploadBackup`,
+ * `openLocationBackup`), never as a format of its own here (a backup in parts is read with its
+ * parts and written as `uploadBackup` writes it); one that cannot be read, opened or written
+ * again stays as it was.
+ *
+ * The work is a job per list (`src/lib/lists/backup-cleanups.ts`), run between sync rounds and
+ * again after every round until each part is done (`runCleanupJobs`): a storage location that
+ * cannot be reached, or a backup that could not be written, waits for the next round.
  */
 import type { BackupData } from '../backup';
-import type { DeviceId } from '../guards';
+import { own, type DeviceId } from '../guards';
+import {
+  afterRun,
+  cleanupJobsOf,
+  isPending,
+  requested,
+  requestSent,
+  seenRequest,
+  tidiedJobs,
+  type CleanupJob,
+  type CleanupJobs,
+} from '../lists/backup-cleanups';
+import { backupCleanupsSetting, editValue } from '../settings';
+import type { Hlc } from '../shared/crdt';
+import { withoutListInClear } from '../lists/sealed-backup';
 import type { MachineInfo } from '../sync/format';
 import {
   backupFileTime,
@@ -17,11 +35,13 @@ import {
   type LocationKind,
   type OpenedLocation,
 } from '../sync/location-backups';
+import type { ListId } from '../tree/types';
 import { uploadBackup } from './sync-round';
 
 /**
- * Where backups could not be looked at all: the browser's database, a storage location, or the
- * storage locations as a whole (this device's id or its key not readable).
+ * Where backups could not be looked at all, or not all of them could be written yet: the
+ * browser's database, a storage location, or the storage locations as a whole (this device's
+ * id or its key not readable). Tried again with the next round.
  */
 export interface NotReached {
   place: LocationKind | 'browser' | 'locations';
@@ -32,8 +52,9 @@ export interface NotReached {
 /** What a cleanup did: backups written without the list, and those it could not change. */
 export interface BackupCleanup {
   changed: number;
+  /** Backups that cannot be changed here (sealed with a key this device does not have). */
   failed: number;
-  /** Places not looked at all: their backups may still hold the list. */
+  /** Places not done: their backups may still hold the list; tried again. */
   notReached: NotReached[];
 }
 
@@ -48,9 +69,16 @@ export function addCleanups(a: BackupCleanup, b: BackupCleanup): BackupCleanup {
   };
 }
 
+/** A cleanup of the storage locations, with the places that are done. */
+export interface LocationCleanup extends BackupCleanup {
+  done: LocationKind[];
+}
+
 export interface LocationCleanupDeps {
   /** The storage locations this device syncs with, opened (`openLocations`). */
   locations: readonly OpenedLocation[];
+  /** Only these of them; all without. */
+  only?: readonly LocationKind[];
   /** This device: only its own folder of backups is changed. */
   self: DeviceId;
   /** The storage key the backups are sealed with; undefined without encryption. */
@@ -62,30 +90,37 @@ export interface LocationCleanupDeps {
 }
 
 /**
- * This device's daily backups in every storage location, each read, changed and written back
- * under its own name. A storage location that cannot be listed is named in `notReached`.
+ * This device's daily backups in the storage locations, each read, changed and written back
+ * under its own name. A storage location is done when every backup of this device there was
+ * looked at: changed, holding nothing of the list, or one that cannot be changed here at all
+ * (sealed with a key this device does not have, counted in `failed`). One that cannot be
+ * listed, or with a backup that failed to be read or written, is not done (`notReached`).
  */
 export async function cleanLocationBackups({
   locations,
+  only,
   self,
   key,
   machine,
   edit,
-}: LocationCleanupDeps): Promise<BackupCleanup> {
-  const result: BackupCleanup = { changed: 0, failed: 0, notReached: [] };
-  const listed = await listLocationBackups(locations, { self, names: new Map() });
+}: LocationCleanupDeps): Promise<LocationCleanup> {
+  const result: LocationCleanup = { changed: 0, failed: 0, notReached: [], done: [] };
+  const chosen = only ? locations.filter((each) => only.includes(each.place)) : locations;
+  const listed = await listLocationBackups(chosen, { self, names: new Map() });
   for (const place of listed) {
     const own = place.devices.find((device) => device.self);
-    const location = locations.find((each) => each.place === place.place);
+    const location = chosen.find((each) => each.place === place.place);
+    const head = { place: place.place, ...(place.name ? { name: place.name } : {}) };
     if (!location || !('store' in location) || (!own && place.error !== undefined)) {
-      result.notReached.push({ place: place.place, ...(place.name ? { name: place.name } : {}) });
+      result.notReached.push(head);
       continue;
     }
+    let retry = false;
     for (const backup of own?.backups ?? []) {
       try {
-        // With its parts, if it is in parts: all of them, or it is not opened (counted).
+        // With its parts, if it is in parts: all of them, or it is not opened (tried again).
         const opened = await openLocationBackup(
-          locations,
+          chosen,
           { place: place.place, device: self, file: backup.file },
           undefined,
           () => Promise.resolve(key),
@@ -106,10 +141,138 @@ export async function cleanLocationBackups({
         await uploadBackup(location.store, `backups/${self}`, next, machine, key);
         result.changed++;
       } catch {
-        // ignore: counted; a backup that was not written again stays as it was.
-        result.failed++;
+        // ignore: tried again with the next round; a backup not written again stays as it was.
+        retry = true;
       }
     }
+    if (retry) result.notReached.push(head);
+    else result.done.push(place.place);
   }
   return result;
+}
+
+/** The jobs as stored on this device, changed only by edits. */
+export interface StoredCleanups {
+  jobs(): Promise<CleanupJobs>;
+  edit(change: (now: CleanupJobs) => CleanupJobs): Promise<unknown>;
+  /** Asked for here now: this device's backups, and the request for the other devices. */
+  request(listId: ListId, at: number): Promise<unknown>;
+  toSend(listId: ListId): Promise<number | undefined>;
+  sent(listId: ListId, at: number, hlc: Hlc): Promise<unknown>;
+  /** The newest request in a list's events: taken up once, for a list private here. */
+  seen(listId: ListId, newest: Hlc): Promise<unknown>;
+}
+
+/**
+ * The jobs in the extension's storage (`backupCleanupsSetting`). `places` gives the storage
+ * locations switched on now: a job waits for those.
+ */
+export function storedCleanups({
+  places,
+  lists,
+}: {
+  places: () => Promise<readonly LocationKind[]>;
+  lists: () => readonly { id: ListId; private?: boolean }[];
+}): StoredCleanups {
+  const isPrivate = (listId: ListId) => lists().some((list) => list.id === listId && list.private);
+  const jobs = async () => cleanupJobsOf(await backupCleanupsSetting.getValue());
+  // A change that gives the jobs as they were writes nothing.
+  const edit = (change: (now: CleanupJobs) => CleanupJobs) =>
+    editValue(backupCleanupsSetting, (stored) => {
+      const next = change(cleanupJobsOf(stored));
+      return JSON.stringify(next) === JSON.stringify(stored) ? stored : next;
+    });
+  return {
+    jobs,
+    edit,
+    request: async (listId, at) => {
+      const on = await places();
+      return edit((now) => requested(now, listId, on, at));
+    },
+    // Only for a list private here: made public again meanwhile, nothing goes out.
+    toSend: async (listId) => (isPrivate(listId) ? own(await jobs(), listId)?.send : undefined),
+    sent: (listId, at, hlc) => edit((now) => requestSent(now, listId, at, hlc)),
+    seen: async (listId, newest) => {
+      if (!isPrivate(listId)) return;
+      const on = await places();
+      return edit((now) => seenRequest(now, listId, newest, on));
+    },
+  };
+}
+
+/** What the job runner needs. */
+export interface CleanupRunDeps {
+  jobs(): Promise<CleanupJobs>;
+  /** Changes the stored jobs as they are then. */
+  editJobs(change: (now: CleanupJobs) => CleanupJobs): Promise<unknown>;
+  /** The lists here now: only a private one is cleaned. */
+  lists(): readonly { id: ListId; private?: boolean }[];
+  /** The storage locations switched on here now. */
+  places: readonly LocationKind[];
+  /** The browser's automatic backups changed by `edit`; rejects when they cannot be read. */
+  browser(edit: (data: BackupData) => BackupData | undefined): Promise<{
+    changed: number;
+    failed: number;
+  }>;
+  /** This device's daily backups in `places` changed by `edit`. */
+  locations(
+    edit: (data: BackupData) => BackupData | undefined,
+    places: readonly LocationKind[],
+  ): Promise<LocationCleanup>;
+  log(kind: string, data?: Record<string, unknown>): void;
+  /** Only this list's job; all without. */
+  only?: ListId;
+}
+
+/**
+ * The jobs that wait, each list's backups once: the browser's (when they wait) and those in
+ * the storage locations that wait. What is done leaves the job; what is not stays for the next
+ * round. A job of a list gone or no longer private goes, and a storage location switched off
+ * drops out. Gives what each list's run did; the diagnostic log gets counts only.
+ */
+export async function runCleanupJobs(deps: CleanupRunDeps): Promise<Map<ListId, BackupCleanup>> {
+  const results = new Map<ListId, BackupCleanup>();
+  await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.places));
+  const jobs = await deps.jobs();
+  for (const [listId, job] of Object.entries(jobs) as [ListId, CleanupJob][]) {
+    if (deps.only !== undefined && listId !== deps.only) continue;
+    if (!isPending(job)) continue;
+    const edit = (data: BackupData) => withoutListInClear(data, listId);
+    let browserDone = !job.browser;
+    let result: BackupCleanup = NOTHING_CLEANED;
+    if (job.browser) {
+      const inBrowser = await deps.browser(edit).then(
+        (done) => done,
+        () => undefined,
+      );
+      browserDone = inBrowser !== undefined && inBrowser.failed === 0;
+      result = addCleanups(result, {
+        changed: inBrowser?.changed ?? 0,
+        failed: 0,
+        notReached: browserDone ? [] : [{ place: 'browser' }],
+      });
+    }
+    const waiting = job.waiting ?? [];
+    let placesDone: readonly LocationKind[] = [];
+    if (waiting.length > 0) {
+      // Not able to look at all (this device's id or the key not readable): all wait.
+      const inLocations = await deps.locations(edit, waiting).catch((): LocationCleanup => ({
+        ...NOTHING_CLEANED,
+        notReached: waiting.map((place) => ({ place })),
+        done: [],
+      }));
+      placesDone = inLocations.done;
+      result = addCleanups(result, inLocations);
+    }
+    await deps.editJobs((now) =>
+      afterRun(now, listId, { browser: browserDone, places: placesDone }),
+    );
+    results.set(listId, result);
+    deps.log('backups-clean-run', {
+      changed: result.changed,
+      failed: result.failed,
+      waiting: result.notReached.length,
+    });
+  }
+  return results;
 }

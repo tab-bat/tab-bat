@@ -7,6 +7,7 @@
   import type { DeletionAsk } from '@/lib/lists/registry';
   import type { SettingsAnswer } from '@/lib/messages';
   import {
+    backupCleanupsSetting,
     defaultListSetting,
     lastArchiveSizeSetting,
     MAX_ARCHIVE_SIZE,
@@ -31,9 +32,10 @@
   import { downloadJson } from '@/lib/download';
   import { leaveCopyFileName, leaveWithCopy } from '@/lib/lists/leave';
   import type { BackupData } from '@/lib/backup';
-  import type { BackupCleanup } from '@/lib/background/backup-cleanup';
+  import type { BackupCleanup, NotReached } from '@/lib/background/backup-cleanup';
   import { inviteCode, type IncomingJoin, type OutgoingJoin } from '@/lib/background/list-join';
   import { privateListsWithoutKey } from '@/lib/lists/sealed-backup';
+  import { cleanupJobsOf, waitingFor, type CleanupJobs } from '@/lib/lists/backup-cleanups';
   import { loadListKey } from '@/lib/sync/keystore';
 
   /**
@@ -350,22 +352,34 @@
     if (clean) await cleanBackups(list);
   }
 
+  /** What a cleanup waits for, as the user knows it. */
+  const placeLabel = (where: NotReached) =>
+    where.place === 'browser'
+      ? t.options.listCleanBrowser
+      : where.place === 'locations'
+        ? t.options.listCleanLocations
+        : where.place === 'webdav'
+          ? t.options.lineWebdav(where.name)
+          : where.place === 'local'
+            ? t.options.lineLocal(where.name)
+            : t.options.lineServer(where.name);
+
+  /** Lists still to be taken out of older backups here: what each one waits for. */
+  let cleanups = $state<CleanupJobs>({});
+  void backupCleanupsSetting.getValue().then((value) => (cleanups = cleanupJobsOf(value)));
+  backupCleanupsSetting.watch((value) => (cleanups = cleanupJobsOf(value)));
+  function cleanupWaiting(listId: ListId): string | undefined {
+    const places = waitingFor(cleanups[listId]);
+    if (places.length === 0) return undefined;
+    return t.options.listCleanWaiting(places.map((place) => placeLabel({ place })));
+  }
+
   /** Takes a list just made private out of this device's older backups, and says how it went. */
   async function cleanBackups(list: ListInfo) {
     message = { text: t.options.listCleaning(label(list)) };
     try {
       const done = await ask<BackupCleanup>({ type: 'lists-clean-backups', listId: list.id });
-      const notReached = done.notReached.map((where) =>
-        where.place === 'browser'
-          ? t.options.listCleanBrowser
-          : where.place === 'locations'
-            ? t.options.listCleanLocations
-            : where.place === 'webdav'
-              ? t.options.lineWebdav(where.name)
-              : where.place === 'local'
-                ? t.options.lineLocal(where.name)
-                : t.options.lineServer(where.name),
-      );
+      const notReached = done.notReached.map(placeLabel);
       message = {
         text: t.options.listCleaned(label(list), done.changed, done.failed, notReached),
         error: done.failed > 0 || notReached.length > 0,
@@ -621,6 +635,12 @@
         <!-- Never in the clear: without its key here, backups and exports go without it. -->
         <li class="panel">
           <p class="message error">{t.options.listWithoutKey}</p>
+        </li>
+      {/if}
+      {#if cleanupWaiting(list.id)}
+        <!-- Made private and to be taken out of older backups: what still waits, until done. -->
+        <li class="panel">
+          <p class="hint cleanup-waiting">{cleanupWaiting(list.id)}</p>
         </li>
       {/if}
       {#if privateOpen === list.id}

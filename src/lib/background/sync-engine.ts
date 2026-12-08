@@ -40,7 +40,7 @@ import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
 import { within, type SyncStore } from '../sync/store';
 import { onThisComputer } from '../sync/insecure';
-import type { OpenedLocation } from '../sync/location-backups';
+import type { LocationKind, OpenedLocation } from '../sync/location-backups';
 import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
@@ -49,9 +49,14 @@ import { placesSetUp, withoutPlaces, type ForgetPlace } from '../sync/forget';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
-import { cleanLocationBackups, type BackupCleanup } from './backup-cleanup';
+import {
+  cleanLocationBackups,
+  runCleanupJobs,
+  type BackupCleanup,
+  type CleanupRunDeps,
+} from './backup-cleanup';
 import { WebDav } from '../sync/webdav';
-import type { TreeNode } from '../tree/types';
+import type { ListId, TreeNode } from '../tree/types';
 
 const ALARM = 'tab-bat-sync';
 /** Shortly after a change: sooner than the next round, but not for every single change. */
@@ -139,10 +144,12 @@ export interface SyncEngine {
    */
   forgotten(places: readonly ForgetPlace[]): Promise<void>;
   /**
-   * A list made private taken out of this device's daily backups in the storage locations
-   * (`edit` gives a backup without it), between rounds.
+   * The lists to be taken out of older backups (`backup-cleanup.ts`), between rounds: this
+   * device's automatic backups and its daily backups in the storage locations that still wait.
+   * With `only`, that list's job alone. Gives what each list's run did. After every full round
+   * the jobs that still wait run by themselves.
    */
-  cleanBackups(edit: (data: BackupData) => BackupData | undefined): Promise<BackupCleanup>;
+  cleanBackups(only?: ListId): Promise<Map<ListId, BackupCleanup>>;
 }
 
 /** What a place made to fail says: the browser's words for no network. */
@@ -188,6 +195,20 @@ async function openServer(): Promise<TabBatServer | undefined> {
   if (missing) throw new Error(missing);
   if (!(await mayCarryOut())) throw new Error('no-consent');
   return new TabBatServer(server.url, server.token);
+}
+
+/** The storage locations a full round goes to: those set up and switched on, the server last. */
+async function placesOn(settings: SyncSettings): Promise<LocationKind[]> {
+  const server = (await serverSetting.getValue()).server;
+  return [
+    ...syncTargets(settings),
+    ...(server && server.enabled !== false ? (['server'] as const) : []),
+  ];
+}
+
+/** The storage locations set up and switched on now. */
+export async function locationsOn(): Promise<LocationKind[]> {
+  return placesOn(await syncSetting.getValue());
 }
 
 /**
@@ -240,9 +261,15 @@ export function startSyncEngine({
   onRemotes,
   onNotice,
   log,
+  cleanups,
 }: {
   /** A backup of everything, private lists sealed. */
   backup: () => Promise<BackupData>;
+  /**
+   * The lists to be taken out of older backups: the stored jobs, the lists, and the browser's
+   * automatic backups. Without it, nothing is cleaned.
+   */
+  cleanups?: Pick<CleanupRunDeps, 'jobs' | 'editJobs' | 'lists' | 'browser'>;
   /** The lists in the places: what each round brings together. */
   lists: ListSync;
   onRemotes: (remotes: RemoteTree[]) => void;
@@ -295,13 +322,7 @@ export function startSyncEngine({
    * (the server, after each change) are not marked: they take a moment and follow every
    * change, so the status would blink with each one.
    */
-  async function roundPlaces(settings: SyncSettings): Promise<(SyncTarget | 'server')[]> {
-    const server = (await serverSetting.getValue()).server;
-    return [
-      ...syncTargets(settings),
-      ...(server && server.enabled !== false ? (['server'] as const) : []),
-    ];
-  }
+  const roundPlaces = placesOn;
 
   async function machineId(): Promise<DeviceId> {
     const stored = await machineIdSetting.getValue();
@@ -598,6 +619,13 @@ export function startSyncEngine({
         await notSyncing().catch(() => undefined);
         roundGoesTo = [];
       }
+      // Lists to be taken out of older backups: what still waits, after each full round and
+      // before the next one starts. A failure waits for the next round.
+      if (!quick) {
+        await runCleanups().catch((error: unknown) => {
+          log('backups-clean-error', { message: errorForLog(error) });
+        });
+      }
     })().finally(() => (running = undefined));
     return running;
   }
@@ -624,6 +652,27 @@ export function startSyncEngine({
     void now();
   });
   void now();
+
+  /** The cleanup jobs that wait (all, or `only` that list's), as `runCleanupJobs` runs them. */
+  async function runCleanups(only?: ListId): Promise<Map<ListId, BackupCleanup>> {
+    if (!cleanups) return new Map();
+    const settings = await syncSetting.getValue();
+    return runCleanupJobs({
+      ...cleanups,
+      places: await placesOn(settings),
+      ...(only !== undefined ? { only } : {}),
+      log,
+      locations: async (edit, places) =>
+        cleanLocationBackups({
+          locations: await openLocations(),
+          only: places,
+          self: await machineId(),
+          key: settings.encryption === 'none' ? undefined : await loadSyncKey(),
+          machine: await roundDeps.machine(settings),
+          edit,
+        }),
+    });
+  }
 
   /** Runs `work` between rounds: after the one running, before the next one starts. */
   async function betweenRounds<T>(work: () => Promise<T>): Promise<T> {
@@ -681,18 +730,9 @@ export function startSyncEngine({
       );
       void now();
     },
-    cleanBackups: (edit) =>
+    cleanBackups: (only) =>
       // Between rounds: a round running now may still write a backup made before the list
       // became private; the next one makes its backup with the list sealed.
-      betweenRounds(async () => {
-        const settings = await syncSetting.getValue();
-        return cleanLocationBackups({
-          locations: await openLocations(),
-          self: await machineId(),
-          key: settings.encryption === 'none' ? undefined : await loadSyncKey(),
-          machine: await roundDeps.machine(settings),
-          edit,
-        });
-      }),
+      betweenRounds(() => runCleanups(only)),
   };
 }
