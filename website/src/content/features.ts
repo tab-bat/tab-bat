@@ -105,7 +105,7 @@ export const features: Record<Language, FeaturesText> = {
           'A window opened from the archive shows “From archive” and goes back there with all its tabs when you close it; a name, a favorite mark, a note, another tab or “Keep in the list” keep it in the list',
           'Just after a window closes, a short mark says what becomes of it, for example “Going to the archive” or “Stays in the list”',
           'A single tab you close in the browser goes, unless it has a note or a favorite mark; “Close and keep” in Tab-Bat keeps it',
-          'Ctrl+Z takes back almost every change, up to 30 steps, even deleting everything; the automatic backups go back further',
+          'Ctrl+Z takes back almost every change, up to 30 steps, even deleting everything; the history beside Undo and Redo lists the steps with how long ago and goes back several at once; the automatic backups go back further',
           'When the browser quits, its windows are not archived: at the next start Tab-Bat links them to their entries again',
         ],
         pictures: {
@@ -151,7 +151,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'With its tabs, groups, pinned tabs and window position, on the screen it was on',
           '“Open the N tabs open last” opens only the tabs that were open when the window closed',
-          '“Tab by tab ›”, for a window full of tabs to work through: closing a tab can open the next one or a random one; when the last open tab took the window along, its row shows “Opening the next tab …” until it opens again',
+          '“Tab by tab ›”, for a window full of tabs to work through: closing the last open tab opens the next one or a random one, and pinned tabs stay; when the last open tab took the window along, its row shows “Opening the next tab …” until it opens again',
           'A window set to “Open tabs one by one only” never opens as a whole, only tab by tab or as a selection',
           '“Open in a private window” opens a saved window or tab privately',
           'Before more than 50 tabs open at once, Tab-Bat asks; the number is a setting',
@@ -202,6 +202,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Each device chooses how it shows a list: active in the tree, read only at the bottom, or not loaded',
           'Move windows between lists by dragging them onto a list’s head, in the quick list, or with “Move ›” and “Copy into list ›”; a list’s head moves or copies all its windows at once',
+          'Tabs and windows dropped on a list’s head, or moved there with Ctrl+X, go to the end of that list, also of an empty one; the arrow keys stop on the heads',
           'Windows opened from a window of a list stay in that list',
           'With a storage location, the lists of your other devices show up, read only at first: open a window from there, or copy it into your own list',
           'A window open on two devices follows along: tabs opened, closed or moved on one do the same on the other',
@@ -229,6 +230,7 @@ export const features: Record<Language, FeaturesText> = {
           'A private list has a key of its own: only devices with that key see it, others not even its name',
           'Another device joins a private list with an invitation, confirmed on both devices with the same comparison code',
           'A private list can open its windows as private windows; those are saved in the list, sealed with its key',
+          '“Make private and remove from older backups” also takes the list out of the older backups of each of your devices, in the browser and in the storage locations; backups of older Tab-Bat versions, files in the download folder and a Tab-Bat server’s own backups keep it until they are replaced',
           'Private windows show only if you allow Tab-Bat in them in the browser’s extension settings',
         ],
         pictures: {
@@ -248,6 +250,7 @@ export const features: Record<Language, FeaturesText> = {
           'A new device gets the key when you enter it there, or by joining: both devices show the same comparison code, and you confirm on both',
           '“Create a new key for all devices …”, for example after removing a device that should no longer read along',
           'Each storage location shows when it last synced; a problem says whether Tab-Bat tries again or what you can do',
+          'The toolbar icon shows “!” when the sync needs attention, also with the Tab-Bat window closed; its tooltip says what',
           'Your settings can sync too, section by section; passwords and keys never go along',
           'Never synced: private windows, private lists to devices without their key, which lists a device shows, window positions, and the text of pages for the search',
         ],
@@ -274,6 +277,7 @@ export const features: Record<Language, FeaturesText> = {
           'With a key set in Tab-Bat, your lists arrive encrypted: the server cannot read tabs, titles or list names',
           'One token protects it; from outside, access goes through a reverse proxy with HTTPS',
           'It keeps one backup per device and day, and Tab-Bat brings them back from there',
+          'It backs up its own database by itself, once a day by default, and keeps the newest seven',
           'Open source like Tab-Bat, with a version of its own that changes only when the server changes',
         ],
         pictures: {
@@ -293,7 +297,7 @@ export const features: Record<Language, FeaturesText> = {
           '⋯ → “Automatic backups …” lists them; “Add” brings a backup’s windows back as saved windows and overwrites nothing',
           'If you like, a daily or weekly backup into the download folder, which stays when Tab-Bat is removed',
           'Each storage location keeps one backup per device and day; ⋯ → “Backup from a storage location …” brings one back, also from a Tab-Bat server',
-          'Import Tab-Bat files, Tabs Outliner exports, bookmark files, OneTab’s list (as a text file or pasted into the tree) and its HTML export and Session Buddy’s JSON export. An import adds and overwrites nothing, unless you choose to replace everything',
+          'Import Tab-Bat files, Tabs Outliner exports, bookmark files, OneTab’s list (as a text file or pasted into the tree) and its HTML export and Session Buddy’s JSON export. An import adds and overwrites nothing, unless you choose to replace everything. A Tab-Bat backup shows its windows under the list they come from, each list with a checkbox',
           'Export all lists as a file, or as bookmarks for moving to another program',
           'Take your settings along as a file or a setup code',
         ],
@@ -468,7 +472,7 @@ export const features: Record<Language, FeaturesText> = {
           'Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und geht beim Schließen mit allen Tabs dorthin zurück; ein Name, eine Favoritenmarke, eine Notiz, ein weiterer Tab oder „In der Liste behalten“ halten es in der Liste',
           'Gleich nach dem Schließen sagt eine kurze Markierung, was aus dem Fenster wird, etwa „Geht ins Archiv“ oder „Bleibt in der Liste“',
           'Ein einzelner Tab, den du im Browser schließt, geht, außer er hat eine Notiz oder Favoritenmarke; „Schließen und behalten“ in Tab-Bat behält ihn',
-          'Strg+Z nimmt fast jede Änderung zurück, bis zu 30 Schritte, sogar das Löschen von allem; die automatischen Backups reichen weiter zurück',
+          'Strg+Z nimmt fast jede Änderung zurück, bis zu 30 Schritte, sogar das Löschen von allem; der Verlauf der Schritte neben Rückgängig und Wiederholen zeigt sie mit der Zeit, die seitdem vergangen ist, und geht mehrere auf einmal zurück; die automatischen Backups reichen weiter zurück',
           'Wenn der Browser beendet wird, kommen seine Fenster nicht ins Archiv: Beim nächsten Start verknüpft Tab-Bat sie wieder mit ihren Einträgen',
         ],
         pictures: {
@@ -515,7 +519,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Mit seinen Tabs, Gruppen, angehefteten Tabs und seiner Fensterposition, auf dem Bildschirm, auf dem es war',
           '„Die N zuletzt offenen Tabs öffnen“ öffnet nur die Tabs, die beim Schließen des Fensters offen waren',
-          '„Tab für Tab ›“, für ein Fenster voller Tabs zum Abarbeiten: Schließt du einen Tab, kann der nächste oder ein zufälliger aufgehen; nahm der letzte offene Tab das Fenster mit, zeigt seine Zeile „Nächster Tab geht auf …“, bis es wieder offen ist',
+          '„Tab für Tab ›“, für ein Fenster voller Tabs zum Abarbeiten: Schließt du den letzten offenen Tab, geht der nächste oder ein zufälliger auf, und angeheftete Tabs bleiben; nahm der letzte offene Tab das Fenster mit, zeigt seine Zeile „Nächster Tab geht auf …“, bis es wieder offen ist',
           'Ein Fenster auf „Nur einzeln öffnen“ öffnet sich nie als Ganzes, nur Tab für Tab oder als Auswahl',
           '„Privat öffnen“ öffnet ein gespeichertes Fenster oder einen Tab in einem privaten Fenster',
           'Bevor mehr als 50 Tabs auf einmal aufgehen, fragt Tab-Bat nach; die Zahl ist einstellbar',
@@ -566,6 +570,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Jedes Gerät wählt, wie es eine Liste zeigt: aktiv im Baum, nur lesend unten oder nicht geladen',
           'Fenster wechseln die Liste, wenn du sie auf den Kopf einer Liste ziehst, in der Schnellwahl oder mit „Verschieben ›“ und „In Liste kopieren ›“; der Kopf einer Liste verschiebt oder kopiert alle ihre Fenster auf einmal',
+          'Tabs und Fenster, die du auf den Kopf einer Liste ziehst oder mit Strg+X dorthin verschiebst, kommen ans Ende dieser Liste, auch einer leeren; die Pfeiltasten halten auf den Köpfen',
           'Fenster, die aus einem Fenster einer Liste geöffnet werden, bleiben in dieser Liste',
           'Mit einem Speicherort erscheinen die Listen deiner anderen Geräte, zuerst nur lesend: Öffne ein Fenster von dort oder übernimm es in deine eigene Liste',
           'Ein Fenster, das auf zwei Geräten offen ist, geht mit: Tabs, die auf einem geöffnet, geschlossen oder verschoben werden, tun das auf dem anderen auch',
@@ -593,6 +598,7 @@ export const features: Record<Language, FeaturesText> = {
           'Eine private Liste hat einen eigenen Schlüssel: Nur Geräte mit diesem Schlüssel sehen sie, andere nicht einmal ihren Namen',
           'Ein anderes Gerät tritt einer privaten Liste mit einer Einladung bei, bestätigt auf beiden Geräten mit demselben Vergleichscode',
           'Eine private Liste kann ihre Fenster als private Fenster öffnen; die sind dann in der Liste gespeichert, versiegelt mit ihrem Schlüssel',
+          '„Privat machen und aus älteren Backups entfernen“ nimmt die Liste auch aus den älteren Backups jedes deiner Geräte, im Browser und in den Speicherorten; Backups älterer Tab-Bat-Versionen, Dateien im Download-Ordner und die eigenen Backups eines Tab-Bat-Servers behalten sie, bis sie ersetzt werden',
           'Private Fenster erscheinen nur, wenn du Tab-Bat in den Erweiterungs-Einstellungen des Browsers dafür zulässt',
         ],
         pictures: {
@@ -612,6 +618,7 @@ export const features: Record<Language, FeaturesText> = {
           'Ein neues Gerät bekommt den Schlüssel, wenn du ihn dort eingibst, oder indem es beitritt: Beide Geräte zeigen denselben Vergleichscode, und du bestätigst auf beiden',
           '„Neuen Schlüssel für alle Geräte erzeugen …“, zum Beispiel, nachdem du ein Gerät entfernt hast, das nicht mehr mitlesen soll',
           'Jeder Speicherort zeigt, wann er zuletzt abgeglichen hat; ein Problem sagt, ob Tab-Bat es noch einmal versucht oder was du tun kannst',
+          'Das Symbol in der Symbolleiste zeigt „!“, wenn beim Abgleich etwas schiefging, auch bei geschlossenem Tab-Bat-Fenster; sein Tooltip sagt, was',
           'Auch deine Einstellungen können abgeglichen werden, Abschnitt für Abschnitt; Passwörter und Schlüssel gehen nie mit',
           'Nie abgeglichen: private Fenster, private Listen an Geräte ohne ihren Schlüssel, welche Listen ein Gerät zeigt, Fensterpositionen und der Text der Seiten für die Suche',
         ],
@@ -638,6 +645,7 @@ export const features: Record<Language, FeaturesText> = {
           'Mit einem Schlüssel in Tab-Bat kommen deine Listen verschlüsselt an: Der Server kann Tabs, Titel und Listennamen nicht lesen',
           'Ein Token schützt ihn; von außen geht der Zugriff über einen Reverse Proxy mit HTTPS',
           'Er hält ein Backup je Gerät und Tag, und Tab-Bat holt sie von dort zurück',
+          'Er sichert seine eigene Datenbank von selbst, standardmäßig einmal am Tag, und behält die neuesten sieben',
           'Open Source wie Tab-Bat, mit einer eigenen Version, die sich nur ändert, wenn sich der Server ändert',
         ],
         pictures: {
@@ -657,7 +665,7 @@ export const features: Record<Language, FeaturesText> = {
           '⋯ → „Automatische Backups …“ zeigt sie; „Hinzufügen“ holt die Fenster eines Backups als gespeicherte Fenster zurück und überschreibt nichts',
           'Auf Wunsch täglich oder wöchentlich ein Backup in den Download-Ordner, das bleibt, wenn Tab-Bat entfernt wird',
           'Jeder Speicherort hält ein Backup je Gerät und Tag; ⋯ → „Backup aus einem Speicherort …“ holt eines zurück, auch von einem Tab-Bat-Server',
-          'Tab-Bat-Dateien, Exporte von Tabs Outliner, Lesezeichen-Dateien, die Liste von OneTab (als Textdatei oder in den Baum eingefügt) und ihren HTML-Export und den JSON-Export von Session Buddy importieren. Ein Import fügt hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen',
+          'Tab-Bat-Dateien, Exporte von Tabs Outliner, Lesezeichen-Dateien, die Liste von OneTab (als Textdatei oder in den Baum eingefügt) und ihren HTML-Export und den JSON-Export von Session Buddy importieren. Ein Import fügt hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen. Ein Backup von Tab-Bat zeigt seine Fenster unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen',
           'Alle Listen als Datei exportieren, oder als Lesezeichen für den Umzug in ein anderes Programm',
           'Deine Einstellungen als Datei oder Einrichtungscode mitnehmen',
         ],

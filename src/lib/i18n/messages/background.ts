@@ -332,7 +332,7 @@ export default defineMessages({
       if (unclear === 0) {
         return linked === 0 ? 'Kein offenes Fenster passt zu einem gespeicherten.' : done;
       }
-      return `${done} ${windows(unclear)} ohne eindeutige Entsprechung, ${unclear === 1 ? 'bleibt' : 'bleiben'} wie ${unclear === 1 ? 'es ist' : 'sie sind'}.`;
+      return `${done} ${windows(unclear)} ohne eindeutige Entsprechung, ${unclear === 1 ? 'bleibt' : 'bleiben'}, wie ${unclear === 1 ? 'es ist' : 'sie sind'}.`;
     },
     itemsPasted: (count: number) =>
       count === 1 ? '1 Eintrag eingefügt.' : `${count} Einträge eingefügt.`,
@@ -358,8 +358,8 @@ export default defineMessages({
     redoneSteps: (count: number) => `Wiederholt: ${count} Schritte`,
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
       kind === 'undo'
-        ? 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: mach ihn einzeln rückgängig, dann wirst du vorher gefragt.'
-        : 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: wiederhole ihn einzeln, dann wirst du vorher gefragt.',
+        ? 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: Mach ihn einzeln rückgängig, dann wirst du vorher gefragt.'
+        : 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: Wiederhole ihn einzeln, dann wirst du vorher gefragt.',
     tabNotOpened: (title: string) =>
       `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',

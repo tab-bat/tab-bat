@@ -72,7 +72,7 @@ export default defineMessages({
     mainList: 'My list',
     privateList: 'Private windows',
     lockSuggestNext:
-      'Opens one by one only. Work through it tab by tab: after closing a tab, open the next one?',
+      'Opens one by one only. Work through it tab by tab: after its last open tab, open the next one?',
     lockSuggestNextButton: 'Yes, tab by tab',
     privateWindowsHint: 'Private windows: kept in memory only, never saved',
     privateListHint: 'Private list: only devices with its key see it',
@@ -209,7 +209,7 @@ export default defineMessages({
     mainList: 'Meine Liste',
     privateList: 'Private Fenster',
     lockSuggestNext:
-      'Öffnet sich nur einzeln. Tab für Tab durcharbeiten: nach dem Schließen eines Tabs den nächsten öffnen?',
+      'Öffnet sich nur einzeln. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
     lockSuggestNextButton: 'Ja, Tab für Tab',
     privateWindowsHint: 'Private Fenster: nur im Arbeitsspeicher, werden nie gespeichert',
     privateListHint: 'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie',
