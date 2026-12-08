@@ -68,14 +68,15 @@ export interface StepRow {
 }
 
 /**
- * The rows of the menu, top to bottom: the steps to undo, the one undo takes next first; the
- * line "Now"; the steps to redo, the one redo takes next first. `count` is how many steps a
+ * The rows of the menu, top to bottom, as a timeline: the steps to undo, the oldest first and
+ * the one undo takes next last, right above the line "Now"; below it the steps to redo, the
+ * one redo takes next first. So what Ctrl+Z and Ctrl+Y would do stands next to the line. `count` is how many steps a
  * click on the row takes back: every step of its side from the one taken next up to and
  * including it.
  */
 export function historyRows(history: UndoHistory): HistoryRow[] {
   return [
-    ...history.undo.map((step, i) => ({ kind: 'undo' as const, step, count: i + 1 })),
+    ...history.undo.map((step, i) => ({ kind: 'undo' as const, step, count: i + 1 })).reverse(),
     { kind: 'now' as const },
     ...history.redo.map((step, i) => ({ kind: 'redo' as const, step, count: i + 1 })),
   ];

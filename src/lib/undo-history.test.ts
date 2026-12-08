@@ -32,7 +32,7 @@ describe('the undo history', () => {
     expect(leavesUpTo(steps, 10)).toEqual([VAULT, DIARY]);
   });
 
-  it('rows: undo next first, the line, redo next first, each with how many it takes', () => {
+  it('rows as a timeline: undo oldest first, the line, redo next first, each with how many it takes', () => {
     const rows = historyRows({
       undo: [
         { label: 'u1', at: 3 },
@@ -42,7 +42,7 @@ describe('the undo history', () => {
     });
     expect(
       rows.map((row) => (row.kind === 'now' ? 'now' : `${row.step.label}:${row.count}`)),
-    ).toEqual(['u1:1', 'u2:2', 'now', 'r1:1']);
+    ).toEqual(['u2:2', 'u1:1', 'now', 'r1:1']);
     expect(historyRows({ undo: [], redo: [] })).toEqual([{ kind: 'now' }]);
   });
 

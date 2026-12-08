@@ -36,6 +36,14 @@
     if (!(event.target as Element).closest('.history')) open = false;
   }
 
+  /**
+   * Opened, the focus goes to the step Undo takes next (right above "Now"), else to the one
+   * Redo takes next: where one is, not the oldest step at the top.
+   */
+  function focusNow(menu: HTMLElement) {
+    queueMicrotask(() => menu.querySelector<HTMLElement>('[data-next]')?.focus());
+  }
+
   // Nothing left to show (the steps were forgotten meanwhile): closed.
   $effect(() => {
     if (empty) open = false;
@@ -63,7 +71,8 @@
         role="menu"
         aria-label={t.tree.history}
         aria-describedby="undo-history-kept"
-        use:menuKeys={{ onClose: () => (open = false) }}
+        use:menuKeys={{ onClose: () => (open = false), focusFirst: false }}
+        use:focusNow
       >
         {#if undoRows.length > 0}
           <div role="group" aria-label={t.tree.historyUndo}>
@@ -71,6 +80,7 @@
               <button
                 type="button"
                 role="menuitem"
+                data-next={row.count === 1 ? '' : undefined}
                 title={t.tree.historyUndoTo(row.step.label, row.count)}
                 onclick={() => choose('undo', row.count)}
               >
@@ -90,6 +100,7 @@
                 type="button"
                 role="menuitem"
                 class="redo"
+                data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
                 title={t.tree.historyRedoTo(row.step.label, row.count)}
                 onclick={() => choose('redo', row.count)}
               >

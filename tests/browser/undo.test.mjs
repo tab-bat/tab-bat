@@ -289,15 +289,20 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
       await waitFor(async () => !(await w.stripNow()).some((x) => x.startsWith(name)));
     }
     assert.deepEqual(await w.treeNow(), ['a', '  b', '[Group/green]', '  g2']);
-    // Opened with a click, then the keys: the newest step has the focus, two down, Enter.
+    // Opened with a click, then the keys: the step Undo takes next (right above "Now") has the
+    // focus, two up to the oldest of the three, Enter.
     await tree.waitForSelector('.history-button:not([disabled])');
     await tree.click('.history-button');
     await tree.waitForSelector('[role="menu"] [role="menuitem"]');
     await waitFor(() =>
       tree.evaluate(() => document.activeElement?.getAttribute('role') === 'menuitem'),
     );
-    await tree.keyboard.press('ArrowDown');
-    await tree.keyboard.press('ArrowDown');
+    assert.equal(
+      await tree.evaluate(() => document.activeElement?.querySelector('.label')?.textContent),
+      await tree.$eval('[role="menuitem"]:not(.redo):last-of-type .label', (e) => e.textContent),
+    );
+    await tree.keyboard.press('ArrowUp');
+    await tree.keyboard.press('ArrowUp');
     await tree.keyboard.press('Enter');
     await asBefore(w);
     // Each went onto the redo side as a step of its own: three below the line.
