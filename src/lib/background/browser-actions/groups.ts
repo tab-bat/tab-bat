@@ -56,10 +56,10 @@ export function createGroupActions(
     if (plan.ungroup.length + plan.join.length + plan.create.length === 0) return;
     log('apply-groups', {
       window: windowId,
-      ungroup: plan.ungroup,
-      join: plan.join,
+      ungroupTabs: plan.ungroup,
+      join: plan.join.map(({ groupId, tabIds }) => ({ group: groupId, tabs: tabIds })),
       // Without titles: the log holds no names.
-      create: plan.create.map(({ groupNodeId, tabIds }) => ({ groupNodeId, tabIds })),
+      create: plan.create.map(({ groupNodeId, tabIds }) => ({ node: groupNodeId, tabs: tabIds })),
     });
     try {
       if (plan.ungroup.length > 0)

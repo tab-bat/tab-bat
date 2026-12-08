@@ -1134,7 +1134,7 @@ export class ListsController {
       }),
     );
     this.deps.changed?.();
-    this.log('archive-size-kept', { lists: still.size });
+    this.log('archive-size-kept', { listCount: still.size });
   }
 
   /** Which lists are loaded here changed in the settings. */

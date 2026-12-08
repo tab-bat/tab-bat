@@ -778,7 +778,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       healed,
     } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
     if (healed > 0) {
-      log('tree-healed', { nodes: healed });
+      log('tree-healed', { nodeCount: healed });
       startNotices.push(t.background.treeHealed(healed));
     }
     const sync = new TreeSync(loaded, {
@@ -861,9 +861,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     log('start', {
       newSession,
-      browserWindows: windows
+      windows: windows
         .filter((w) => !w.incognito)
-        .map((w) => ({ id: w.id, tabs: w.tabs.map((t) => t.id) })),
+        .map((w) => ({ window: w.id, tabs: w.tabs.map((t) => t.id) })),
       links: windowLinks(),
     });
     // The data kept before an upgrade of the database: into the backups, now that the lists

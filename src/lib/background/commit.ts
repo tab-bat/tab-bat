@@ -777,7 +777,7 @@ export class Commit {
     if (now === this.missingSaid) return;
     this.missingSaid = now;
     if (missing.length === 0) return;
-    this.deps.log('backup-missing', { lists: missing.length });
+    this.deps.log('backup-missing', { listCount: missing.length });
     this.notify(t.background.backupMissingLists(missing.length));
   }
 

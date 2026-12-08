@@ -257,7 +257,7 @@ export function createPrivateWindowsController(
       0,
       tabs.findIndex((tab) => tab.active),
     );
-    log('open-private', { nodes: nodeIds.length, tabs: tabs.length });
+    log('open-private', { nodeCount: nodeIds.length, tabCount: tabs.length });
     let created: Browser.windows.Window | undefined;
     try {
       created = await createWindowAt(undefined, {

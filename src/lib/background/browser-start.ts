@@ -251,7 +251,7 @@ async function openMarkedWindows(
     }
     // Decided on the tree as it is in this step: what the start matched is open by now.
     const ids = windowsToOpenAtStart(deps.nodes());
-    if (ids.length > 0) deps.log('start-open-marked', { windows: ids.length });
+    if (ids.length > 0) deps.log('start-open-marked', { windowCount: ids.length });
     return ids;
   });
   for (const id of chosen) {

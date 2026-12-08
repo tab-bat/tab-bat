@@ -233,7 +233,10 @@ export function createOpeningActions(
     log('restore', {
       node: nodeId,
       plan: plan?.kind,
-      window: plan?.kind === 'tab' ? plan.chromeWindowId : plan?.windowNodeId,
+      // The browser window a tab opens in, or the node of the window that opens.
+      ...(plan?.kind === 'tab'
+        ? { window: plan.chromeWindowId }
+        : { windowNode: plan?.windowNodeId }),
     });
     if (!plan) return;
 

@@ -35,6 +35,25 @@ export function diagnosticsFileName(createdAt: number): string {
 /**
  * The latest events and actions of the background script, for bug reports about things that
  * are hard to reproduce. Holds ids, never titles, addresses or anything derived from them.
+ *
+ * Ids in the log: always the full id, never a shortened one, so that one entry matches
+ * another, and the tree in the saved file, without guessing. A field is named after the kind
+ * of id it holds, one name per kind:
+ * - `node` / `nodes`: nodes of the tree (also windows and groups as nodes)
+ * - `list` / `lists`: lists
+ * - `member`: a member of a list (a device as the list knows it)
+ * - `device`: a device
+ * - `place` / `places`: storage locations
+ * - `window` / `windows`: browser windows
+ * - `tab` / `tabs`: browser tabs
+ * - `group`: browser tab groups
+ * Where an entry needs a role, the role comes first and the kind last (`openerTab`,
+ * `windowNode`, `reopenNodes`). The plural names hold ids, never a number: a count is
+ * `<kind>Count` (`tabCount`) or `count`. `links` maps window nodes to browser windows.
+ * `view` entries are the view's message with the allowed fields only (`describeMessage`), so
+ * they keep the message's names (`nodeId`, `listId`, `nodeIds`). Ids of private nodes, windows
+ * and tabs are replaced (`scrubPrivate`). Lint checks the names and that no id is shortened
+ * (`tab-bat/log-ids`).
  */
 export class DiagnosticLog {
   private entries: DiagnosticEntry[] = [];
@@ -233,7 +252,7 @@ export function scrubPrivate(
 ): Record<string, unknown> | undefined {
   if (!data) return data;
   // Numbers only where the field names an id: a count of 3 is no tab 3.
-  const idField = (key: string) => /(id|ids|window|windows|tab|group|node)$/i.test(key);
+  const idField = (key: string) => /(ids?|windows?|tabs?|groups?|nodes?)$/i.test(key);
   const scrub = (value: unknown, key: string): unknown => {
     if (typeof value === 'string' && isPrivate(value)) return PRIVATE_MARK;
     if (typeof value === 'number' && idField(key) && isPrivate(value)) return PRIVATE_MARK;

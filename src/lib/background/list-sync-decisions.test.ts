@@ -793,7 +793,7 @@ describe('snapshots', () => {
     withTab(a);
     await a.round([place]);
     expect(a.log).toHaveBeenCalledWith('list-snapshot-error', {
-      list: LIST.slice(0, 8),
+      list: LIST,
       place: 'folder',
       message: 'TypeError',
     });
@@ -1405,6 +1405,6 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     await a.round([server, dav]);
     expect(a.lists()[0]?.private).toBe(true);
     expect((await described(server)).private).toBe(true);
-    expect(a.log).toHaveBeenCalledWith('list-rekeyed', { list: LIST.slice(0, 8), here: true });
+    expect(a.log).toHaveBeenCalledWith('list-rekeyed', { list: LIST, here: true });
   });
 });

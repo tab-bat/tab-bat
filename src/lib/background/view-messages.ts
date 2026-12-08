@@ -344,7 +344,7 @@ export function createViewMessages(
     'private-update': async (message) => {
       const done = state.sync.updateSavedWindow(message.nodeId, message.window.tabs);
       if (!done) return;
-      log('private-update', { node: message.nodeId, tabs: message.window.tabs.length });
+      log('private-update', { node: message.nodeId, tabCount: message.window.tabs.length });
       return { label: t.background.privateUpdated(titleOf(message.nodeId)) };
     },
     'sync-now': async () => {

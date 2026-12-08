@@ -315,6 +315,30 @@ describe('a private window of a saved list that opens privately', () => {
   });
 });
 
+describe('updating a saved window from the private window it was opened as', () => {
+  it('takes its tabs, and the log has the node and how many tabs, nothing of them', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a']);
+    await t.fromView({
+      type: 'private-update',
+      nodeId: 'w',
+      window: {
+        id: 9,
+        focused: false,
+        tabs: [
+          { id: 90, url: 'https://example.com/a', title: 'Secret A', active: true },
+          { id: 91, url: 'https://example.com/b', title: 'Secret B', active: false },
+        ],
+      },
+    });
+    await t.settle();
+    expect(t.state.sync.tree.descendantsOf('w')).toHaveLength(2);
+    expect(t.logged.filter((entry) => entry.kind === 'private-update')).toEqual([
+      { kind: 'private-update', data: { node: 'w', tabCount: 2 } },
+    ]);
+  });
+});
+
 describe('closing private windows from a view', () => {
   it('closes only a private window or tab, never a normal one a view names by mistake', async () => {
     const t = await testBackground();

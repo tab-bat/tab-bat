@@ -88,7 +88,7 @@ export async function backupUpgradeCopies(deps: UpgradeCopiesDeps): Promise<void
       const createdAt = isStamp(copy.createdAt) ? copy.createdAt : deps.now();
       const data = await deps.backupOf(nodesOfCopy(copy), createdAt);
       await deps.keep(id, data);
-      deps.log('upgrade-backup', { from: Number(copy.fromVersion), nodes: data.nodes.length });
+      deps.log('upgrade-backup', { from: Number(copy.fromVersion), nodeCount: data.nodes.length });
     } catch (error) {
       // The copy stays: tried again with the next start.
       deps.log('upgrade-backup-error', { message: errorForLog(error) });
