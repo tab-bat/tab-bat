@@ -40,6 +40,16 @@ export default defineMessages({
           text: 'The button beside Undo and Redo lists the steps with how long ago; a click goes back to any of them at once.',
           help: 'safety',
         },
+        {
+          title: 'Private, also in older backups',
+          text: 'Making a list private can take its readable copies out of the older backups too, on every device: the internal ones and those in the storage locations, also one that is offline then.',
+          help: 'private',
+        },
+        {
+          title: 'Tab by tab, one at a time',
+          text: 'Only closing the last open tab opens the next one; pinned tabs stay. When the active tab closes, the first remaining tab (or a random one) comes to the front.',
+          help: 'tab-by-tab',
+        },
       ),
       '1.2': news(
         {
@@ -179,6 +189,16 @@ export default defineMessages({
           title: 'Verlauf der Schritte',
           text: 'Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte mit wie lange her; ein Klick geht auf einmal zu jedem davon zurück.',
           help: 'safety',
+        },
+        {
+          title: 'Privat, auch in älteren Backups',
+          text: 'Wird eine Liste privat, kann Tab-Bat ihre lesbaren Kopien auch aus älteren Backups entfernen, auf jedem Gerät: aus den internen und aus denen in den Speicherorten, auch wenn einer gerade nicht erreichbar ist.',
+          help: 'private',
+        },
+        {
+          title: 'Tab für Tab, einer nach dem anderen',
+          text: 'Erst das Schließen des letzten offenen Tabs öffnet den nächsten; angepinnte Tabs bleiben. Schließt der aktive Tab, kommt der erste der übrigen (oder ein zufälliger) nach vorn.',
+          help: 'tab-by-tab',
         },
       ),
       '1.2': news(
