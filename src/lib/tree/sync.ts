@@ -245,22 +245,55 @@ export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'disca
   return tab.url === nodeUrl || (tab.discarded === true && tab.url === '');
 }
 
+/** Decodes percent escapes where they are valid; the text as it is where not. */
+function decoded(text: string): string {
+  try {
+    return decodeURI(text);
+  } catch {
+    // ignore: a broken escape is compared as it is.
+    return text;
+  }
+}
+
 /**
- * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
- * nothing new about them when the browser has none (a tab opened without loading never
- * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
- * times not even the address), so the entry keeps what it had. Also its title when the
- * address the browser reports differs from the entry's (a redirect, or an address the browser
- * writes another way): a tab unloaded before its page came in has no title of its own.
+ * Whether a tab's title only shows its address: what the browser puts in place of a title a
+ * page has not brought (yet). Chrome writes the address without `http://`, without the slash
+ * after a bare host and with escapes decoded, and only the file's name for a `file:` address;
+ * Firefox writes the address as it is.
+ */
+export function isAddressTitle(title: string, url: string): boolean {
+  if (!title || !url) return false;
+  const forms = new Set<string>();
+  const withoutScheme = url.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
+  for (const form of [url, withoutScheme]) {
+    forms.add(form);
+    forms.add(form.replace(/\/$/, ''));
+  }
+  if (/^file:/i.test(url)) forms.add(url.replace(/[?#].*$/, '').replace(/^.*\//, ''));
+  for (const form of [...forms]) forms.add(decoded(form));
+  return forms.has(title) || forms.has(decoded(title));
+}
+
+/**
+ * The address, title and icon an open tab shows in the tree. A title that only shows the
+ * address (see `isAddressTitle`), or none at all, is not the page's own: the entry keeps its
+ * title while the tab shows the entry's address (a page still loading or without a title, or
+ * unloaded before its page came in). A tab that is unloaded tells nothing new when the browser
+ * has nothing (a tab opened without loading never loaded its page: Chrome reports an empty
+ * title, turned into the address, no icon, and at times not even the address), so the entry
+ * keeps what it had; its title also when the address the browser reports differs from the
+ * entry's (a redirect, or an address the browser writes another way). A loaded tab at another
+ * address shows another page: its title counts, even a bare address.
  */
 export function tabLook(
   node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
   tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
 ): { url: string; title: string; favIconUrl?: string } {
-  if (!tab.discarded) return { url: tab.url, title: tab.title, favIconUrl: tab.favIconUrl };
-  const url = tab.url || node.url;
-  const title = tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title;
-  if (node.url !== url) return { url, title, favIconUrl: tab.favIconUrl };
+  const url = tab.discarded ? tab.url || node.url : tab.url;
+  const ownTitle = tab.title !== '' && !isAddressTitle(tab.title, url);
+  const keepTitle = !ownTitle && (tab.discarded === true || node.url === url);
+  const title = keepTitle ? node.title || tab.title : tab.title;
+  if (!tab.discarded || node.url !== url) return { url, title, favIconUrl: tab.favIconUrl };
   return { url, title, favIconUrl: tab.favIconUrl ?? node.favIconUrl };
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fieldsUndone,
   showsEntry,
+  isAddressTitle,
   tabLook,
   TreeSync,
   UNLIMITED_ARCHIVE,
@@ -407,6 +408,52 @@ describe('TreeSync', () => {
     expect(
       tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url })),
     ).toMatchObject({ title: node.url });
+  });
+
+  it("tabLook: Chrome's placeholder title (the address) never replaces the entry's own", () => {
+    const node = { url: 'http://127.0.0.1:8080/asleep-c', title: 'Saved c' };
+    const placeholder = '127.0.0.1:8080/asleep-c';
+    // Unloaded before its page brought a title, or still loading, or a page without a title.
+    expect(tabLook(node, { url: node.url, title: placeholder, discarded: true })).toMatchObject({
+      title: 'Saved c',
+    });
+    expect(tabLook(node, { url: node.url, title: placeholder })).toMatchObject({
+      title: 'Saved c',
+    });
+    expect(tabLook(node, { url: node.url, title: node.url })).toMatchObject({ title: 'Saved c' });
+    expect(tabLook(node, { url: node.url, title: '' })).toMatchObject({ title: 'Saved c' });
+    // The page's own title counts, loaded or not.
+    expect(tabLook(node, { url: node.url, title: 'asleep-c' })).toMatchObject({
+      title: 'asleep-c',
+    });
+    expect(tabLook(node, { url: node.url, title: 'asleep-c', discarded: true })).toMatchObject({
+      title: 'asleep-c',
+    });
+    // An entry without a title of its own takes the placeholder.
+    expect(tabLook({ ...node, title: '' }, { url: node.url, title: placeholder })).toMatchObject({
+      title: placeholder,
+    });
+    // Loaded at another address: another page, whose placeholder counts.
+    expect(
+      tabLook(node, { url: 'http://127.0.0.1:8080/other', title: '127.0.0.1:8080/other' }),
+    ).toMatchObject({ title: '127.0.0.1:8080/other' });
+  });
+
+  it('isAddressTitle: the forms in which browsers show an address as a title', () => {
+    expect(isAddressTitle('127.0.0.1:8080/a', 'http://127.0.0.1:8080/a')).toBe(true);
+    expect(isAddressTitle('http://127.0.0.1:8080/a', 'http://127.0.0.1:8080/a')).toBe(true);
+    expect(isAddressTitle('example.com', 'http://example.com/')).toBe(true);
+    expect(isAddressTitle('example.com/a b', 'https://example.com/a%20b')).toBe(true);
+    expect(isAddressTitle('example.com/a', 'https://example.com/a')).toBe(true);
+    expect(isAddressTitle('notes.txt', 'file:///C:/docs/notes.txt')).toBe(true);
+    expect(isAddressTitle('about:blank', 'about:blank')).toBe(true);
+    // A title of its own, or nothing to compare.
+    expect(isAddressTitle('Example', 'https://example.com/')).toBe(false);
+    expect(isAddressTitle('example.com/b', 'https://example.com/a')).toBe(false);
+    expect(isAddressTitle('', 'https://example.com/')).toBe(false);
+    expect(isAddressTitle('x', '')).toBe(false);
+    // A broken escape is compared as it is.
+    expect(isAddressTitle('example.com/%E0', 'https://example.com/%E0')).toBe(true);
   });
 
   it('removes closed tabs and windows', () => {
