@@ -817,6 +817,11 @@ function snapshotContext(listId: ListId, file: SnapshotFile): string {
 export const SNAPSHOT_AFTER_PACKS = 50;
 export const SNAPSHOT_EVERY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * A snapshot as this device writes and reads it (format 1). One too large for a place is
+ * stored in parts and read back whole by the log (`event-log.ts`, format 2); here it is
+ * always the whole.
+ */
 export interface SnapshotFile {
   v: 1;
   at: number;

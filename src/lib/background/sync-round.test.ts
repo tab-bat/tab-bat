@@ -552,6 +552,41 @@ describe('uploadBackup', () => {
     expect(names[0]).toContain(new Date(3 * DAY).toISOString().slice(0, 10));
   });
 
+  it('one too large for the place goes in parts beside it, its own file last; parts go with it', async () => {
+    const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    const order: string[] = [];
+    const put = store.put.bind(store);
+    store.put = (path, text) => {
+      order.push(path);
+      return put(path, text);
+    };
+    const { key } = await generateKey();
+    await uploadBackup(store, 'b', createBackup(ROOT, DAY), machine, key);
+    const head = `b/${new Date(DAY).toISOString().replace(/[:.]/g, '-')}.json`;
+    expect(order.at(-1)).toBe(head);
+    const parts = order.slice(0, -1);
+    expect(parts.length).toBeGreaterThan(1);
+    parts.forEach((path, index) =>
+      expect(path).toBe(head.replace(/\.json$/, `.part${index + 1}.json`)),
+    );
+    // An older version says "newer" for it, and never takes a part for a backup.
+    await expect(decodeEnvelope(store.files.get(head)!, key)).rejects.toThrow('newer');
+    await expect(decodeEnvelope(store.files.get(parts[0]!)!, key)).rejects.toThrow('damaged');
+    // Parts left by a stop before the backup's own file was written: gone with the next one.
+    store.files.set('b/1970-01-01T00-00-00-000Z.part1.json', 'left over');
+    for (let day = 2; day < BACKUPS_KEPT + 3; day++) {
+      await uploadBackup(store, 'b', createBackup(ROOT, day * DAY), machine, key);
+    }
+    const names = [...store.files.keys()];
+    expect(names.filter((name) => !name.includes('.part'))).toHaveLength(BACKUPS_KEPT);
+    // The oldest went with their parts; every part left belongs to a backup kept.
+    expect(names.some((name) => name.startsWith(head.replace(/\.json$/, '')))).toBe(false);
+    expect(names).not.toContain('b/1970-01-01T00-00-00-000Z.part1.json');
+    for (const name of names.filter((each) => each.includes('.part'))) {
+      expect(names).toContain(name.replace(/\.part\d+\.json$/, '.json'));
+    }
+  });
+
   it('seals the backup with the key', async () => {
     const store = new MemoryStore();
     const { key } = await generateKey();

@@ -15,6 +15,7 @@ import * as portableValues from './portable-values';
 import * as portableSettings from './portable-settings';
 import * as format from './sync/format';
 import * as locationBackups from './sync/location-backups';
+import * as split from './sync/split';
 import { t } from './i18n';
 import { PORTABLE_GROUP_IDS, portableKeys } from './portable-settings';
 import {
@@ -332,6 +333,17 @@ const ROWS: Record<string, Record<string, Row>> = {
       },
       allowed: isSyncError,
     },
+    envelopeParts: {
+      sample: {
+        format: 'tab-bat-sync',
+        version: 3,
+        kind: 'backup',
+        parts: ['a'.repeat(64), 'b'.repeat(64)],
+      },
+      json: true,
+      fields: { format: [], version: [], kind: [], parts: [] },
+      takes: (text) => format.envelopeParts(text as string) !== undefined,
+    },
     keyFromCode: {
       sample: `TBK-${'0000-'.repeat(13).slice(0, -1)}`,
       fields: { '': [] },
@@ -353,6 +365,13 @@ const ROWS: Record<string, Record<string, Row>> = {
         return true;
       },
       allowed: (error) => error instanceof Error && error.message === 'not-a-list-id',
+    },
+  },
+  split: {
+    isPartList: {
+      sample: ['a'.repeat(64), 'b'.repeat(64)],
+      fields: { '': [], '0': [], '1': [] },
+      takes: guard(split.isPartList),
     },
   },
   devMenu: {
@@ -434,6 +453,18 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     makeKeyCheck: 'writes',
     keyMatches: 'tries a key against a check read by isKeyCheck (connect.ts); never throws',
     sealText: 'writes',
+    splitEnvelopeText: 'writes',
+  },
+  split: {
+    utf8Length: 'counts own text',
+    splitText: 'cuts own text',
+    digestOf: 'hashes a text; any text',
+    refusedAsTooLarge: 'looks at the status of an error a place gave',
+    partChars: 'a size from a limit already checked by parseHealth',
+    putFitting: 'writes',
+    joinParts: 'checks each part by its digest from isPartList, bounded (split.test.ts)',
+    partsByDigest: 'hashes texts already bounded by pickedParts',
+    PartsUnreadable: 'an error class',
   },
   eventLog: {
     FileLog: 'reads listings: names checked by isDeviceId and parsePackName (event-log.test.ts)',
@@ -468,6 +499,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   format,
   eventLog,
   locationBackups,
+  split,
   devMenu,
 };
 

@@ -14,6 +14,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - A window opened from the archive: "Close and keep" on a tab group of it now keeps it in the list, like every other "Close and keep", instead of sending it back to the archive when the group held its open tabs. Worked through tab by tab, it is a normal window: a closed tab goes, as in any such window, instead of staying to be opened again.
 - Chrome: a tab opened without loading whose page answers at another address (a redirect) keeps the title of its entry instead of showing the bare address until it loads.
 - "Close the browser's empty start window" leaves the window open when Tab-Bat's window or the first marked window takes more than five seconds after the start: the new tab may be in use by then.
+- Very large lists sync and back up to every storage location: a snapshot or a daily backup larger than a storage location takes in one file (a Tab-Bat server takes 4 MiB per file by default; a WebDAV server may refuse large files) is stored in parts instead of failing there. Only such a file is split; what fits stays one file in the format before, so devices on older versions keep syncing with it (they skip a split one, which they could not store or read before either). A part missing or damaged makes the whole snapshot or backup count as not there, never half of it. "Backup from a storage location …" reads the parts along; "Import …" takes such a backup picked together with its parts (`<time>.part1.json`, `.part2.json` …).
 
 ## 1.2.0 – 2026-12-07
 

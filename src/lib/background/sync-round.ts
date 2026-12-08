@@ -17,7 +17,15 @@ import {
   type SyncTarget,
 } from '../settings';
 import { keyCheckThere } from '../sync/connect';
-import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
+import { backupOfPart, backupPartName } from '../sync/backup-envelope';
+import {
+  encodeEnvelope,
+  keyMatches,
+  splitEnvelopeText,
+  type MachineInfo,
+  type OwnMachine,
+} from '../sync/format';
+import { putFitting } from '../sync/split';
 import { within, type SyncStore } from '../sync/store';
 import { BACKUPS_KEPT } from '../limits';
 import type { ListPlace, ListSync } from './list-sync';
@@ -70,7 +78,11 @@ export async function placeKeyProblem(
   return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
 }
 
-/** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */
+/**
+ * A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go, with
+ * their parts. One too large for the place goes in parts beside it (`sync/split.ts`), the
+ * file of its name last; parts that belong to no backup kept (left by a stop) go too.
+ */
 export async function uploadBackup(
   dav: SyncStore,
   dir: string,
@@ -79,16 +91,28 @@ export async function uploadBackup(
   key: CryptoKey | undefined,
 ): Promise<void> {
   await dav.makeFolders(dir);
-  const name = new Date(backup.createdAt).toISOString().replace(/[:.]/g, '-');
-  await dav.put(
-    `${dir}/${name}.json`,
+  const file = `${new Date(backup.createdAt).toISOString().replace(/[:.]/g, '-')}.json`;
+  await putFitting(
+    dav,
+    `${dir}/${file}`,
     await encodeEnvelope(backup, { kind: 'backup', machine, key }),
+    {
+      partPath: (index) => `${dir}/${backupPartName(file, index)}`,
+      head: splitEnvelopeText,
+    },
   );
-  const old = (await dav.list(dir))
+  const names = (await dav.list(dir))
     .filter((entry) => !entry.folder && entry.name.endsWith('.json'))
-    .map((entry) => entry.name)
-    .sort()
-    .slice(0, -BACKUPS_KEPT);
+    .map((entry) => entry.name);
+  const backups = names.filter((name) => backupOfPart(name) === undefined).sort();
+  const kept = new Set(backups.slice(-BACKUPS_KEPT));
+  const old = [
+    ...backups.slice(0, -BACKUPS_KEPT),
+    ...names.filter((name) => {
+      const of = backupOfPart(name);
+      return of !== undefined && !kept.has(of);
+    }),
+  ];
   for (const name of old) await dav.delete(`${dir}/${name}`);
 }
 

@@ -11,6 +11,7 @@
   } from '@/lib/backup';
   import type { SettingsAnswer } from '@/lib/messages';
   import { isStorageFile } from '@/lib/sync/backup-envelope';
+  import { envelopeParts } from '@/lib/sync/format';
   import { importOptions } from '@/lib/tree-window';
   import type { ListId } from '@/lib/tree/types';
   import { t } from '@/lib/i18n';
@@ -110,20 +111,32 @@
     windows.filter((w) => selected.has(w.id)).reduce((sum, w) => sum + w.tabs, 0),
   );
 
-  /** A storage location's daily backup, opened by the background; the key asked for if needed. */
-  async function openStorageFile(text: string): Promise<ImportFile | undefined> {
+  /**
+   * A storage location's daily backup, opened by the background; the key asked for if needed.
+   * One in parts goes with the files picked along with it (`others`), its parts among them.
+   */
+  async function openStorageFile(text: string, others: File[]): Promise<ImportFile | undefined> {
+    const parts = envelopeParts(text) ? await Promise.all(others.map(readPickedFile)) : [];
     const backup = await openAskingKey((code) =>
-      browser.runtime.sendMessage({ type: 'import-envelope', text, ...(code ? { code } : {}) }),
+      browser.runtime.sendMessage({
+        type: 'import-envelope',
+        text,
+        ...(code ? { code } : {}),
+        ...(parts.length > 0 ? { parts } : {}),
+      }),
     );
     return backup && { backup, source: 'tab-bat', skipped: 0 };
   }
 
-  /** Reads a file and shows its windows for selection. Errors appear as a notice. */
-  export async function open(chosen: File) {
+  /**
+   * Reads a file and shows its windows for selection. Errors appear as a notice. `others`:
+   * files picked along with it, read only as the parts of a backup in parts.
+   */
+  export async function open(chosen: File, others: File[] = []) {
     try {
       const text = await readPickedFile(chosen);
       const read = isStorageFile(text)
-        ? await openStorageFile(text)
+        ? await openStorageFile(text, others)
         : readImportFile(text, importOptions());
       // The key was asked for and not given: nothing is opened.
       if (!read) return;

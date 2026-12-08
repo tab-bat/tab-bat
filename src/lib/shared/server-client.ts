@@ -3,7 +3,7 @@
  * joining with a confirmation works the same as with WebDAV), events of rooms, and the
  * WebSocket address for "there is something new". See `server/src/server.ts`.
  */
-import { MAX_DOWNLOAD_BYTES, REQUEST_TIMEOUT_MS } from '../limits';
+import { MAX_DOWNLOAD_BYTES, REQUEST_TIMEOUT_MS, SERVER_FILE_BYTES } from '../limits';
 import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
 import {
   boundedJson,
@@ -122,6 +122,14 @@ export class TabBatServer implements SyncStore {
    */
   async bodyLimit(): Promise<number | undefined> {
     return (await this.health()).body;
+  }
+
+  /**
+   * The largest file the server takes, in bytes, as it says; one that says nothing (an
+   * older server) takes what every server takes by default.
+   */
+  async fileLimit(): Promise<number> {
+    return (await this.health()).file ?? SERVER_FILE_BYTES;
   }
 
   // --- Files ------------------------------------------------------------------------------
@@ -271,6 +279,8 @@ interface Health {
   features: string[];
   /** Characters one request may carry (`limits.body`), when said. */
   body?: number;
+  /** Bytes one file may have (`limits.file`), when said. */
+  file?: number;
 }
 
 /** The health answer, checked; throws for a protocol version this installation does not know. */
@@ -283,11 +293,14 @@ export function parseHealth(body: unknown): Health {
     ? answer.features.filter((item): item is string => typeof item === 'string').slice(0, 100)
     : [];
   const limits = isRecord(answer.limits) ? answer.limits : {};
-  const limit = limits.body;
   // Only a sensible size: at least 64 KiB, at most what one download may be.
-  const sensible =
+  const sensible = (limit: unknown): limit is number =>
     Number.isSafeInteger(limit) && (limit as number) >= 65_536 && (limit as number) <= 2 ** 31;
-  return { features, ...(sensible ? { body: limit as number } : {}) };
+  return {
+    features,
+    ...(sensible(limits.body) ? { body: limits.body } : {}),
+    ...(sensible(limits.file) ? { file: limits.file } : {}),
+  };
 }
 
 /**

@@ -7,6 +7,7 @@
   import { readBackup } from '@/lib/storage/read';
   import { backupLabel } from '@/lib/storage/backup-label';
   import { backupIntervalSetting } from '@/lib/settings';
+  import { pickedMain } from '@/lib/sync/backup-envelope';
   import ImportDialog from './ImportDialog.svelte';
   import LocationBackups from './LocationBackups.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -71,9 +72,10 @@
   }
 
   async function importFile() {
-    const file = fileInput.files?.[0];
+    // Several at once only for a backup in parts: the backup, and its parts beside it.
+    const picked = pickedMain([...(fileInput.files ?? [])]);
     fileInput.value = '';
-    if (file) await importDialog.open(file);
+    if (picked) await importDialog.open(...picked);
   }
 
   function showBackups() {
@@ -231,6 +233,7 @@
   bind:this={fileInput}
   type="file"
   accept=".json,application/json,.html,.htm,text/html"
+  multiple
   hidden
   onchange={importFile}
 />

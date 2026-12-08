@@ -892,6 +892,72 @@ describe('packs are read without gaps', () => {
   });
 });
 
+describe('snapshots too large for a place', () => {
+  /** A place that refuses a snapshot file above a few hundred characters (413). */
+  function smallSnapshots() {
+    const store = new MemoryStore();
+    const put = store.put.bind(store);
+    store.put = (path, text) =>
+      /\/snapshots\/[^/]+\.json$/.test(path) && text.length > 300
+        ? Promise.reject(Object.assign(new Error('PUT: 413'), { status: 413 }))
+        : put(path, text);
+    return store;
+  }
+
+  it('in parts: tidying up follows them, and a device back after it gets everything', async () => {
+    const store = smallSnapshots();
+    const places = [{ id: placeId('dav'), log: new FileLog(store) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    const x = new Device('x', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await b.round();
+    await x.round();
+    for (let i = 0; i < 5; i++) {
+      a.tree.insert(tab(`t${i}`, `A tab with a somewhat longer title ${i}`), 'w');
+      await a.round();
+      await b.round();
+    }
+    expect(await writeSnapshots(a.record, places, plain, 10)).toHaveLength(1);
+    expect(await writeSnapshots(b.record, places, plain, 11)).toHaveLength(1);
+    expect([...store.files.keys()].some((path) => path.endsWith('.part'))).toBe(true);
+    const events = () => [...store.files.keys()].filter((k) => k.includes('/events/')).length;
+    const before = events();
+    await pruneCovered(listId('s'), places, [deviceId('a'), deviceId('b')]);
+    expect(events()).toBeLessThan(before);
+    await x.round();
+    expect(shape(listView(x.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
+  });
+
+  it('a part missing: nothing is tidied by it, and a device back waits instead of taking half', async () => {
+    const store = smallSnapshots();
+    const places = [{ id: placeId('dav'), log: new FileLog(store) }];
+    const a = new Device('a', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    for (let i = 0; i < 5; i++) {
+      a.tree.insert(tab(`t${i}`, `A tab with a somewhat longer title ${i}`), 'w');
+      await a.round();
+    }
+    await writeSnapshots(a.record, places, plain, 10);
+    const part = [...store.files.keys()].find((path) => path.endsWith('.part'))!;
+    store.files.delete(part);
+    const before = [...store.files.keys()].filter((k) => k.includes('/events/')).length;
+    await pruneCovered(listId('s'), places, [deviceId('a')], plain);
+    expect([...store.files.keys()].filter((k) => k.includes('/events/'))).toHaveLength(before);
+    // A new device does not start from it: it reads the events, all of them.
+    const c = new Device('c', places);
+    await c.round();
+    expect(shape(listView(c.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
+  });
+});
+
 describe('snapshots bound to their reach', () => {
   it('a snapshot whose cursor was changed is not used, nor counted for tidying up', async () => {
     const { generateKey, openText, sealText } = await import('../sync/format');

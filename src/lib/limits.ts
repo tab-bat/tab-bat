@@ -60,6 +60,22 @@ export const MAX_PACK_CHARS = 1 * MIB;
  */
 export const MAX_POST_CHARS = 4 * MIB;
 
+/**
+ * Bytes of one file on a Tab-Bat server that does not say what it takes (older servers):
+ * the default of every server (`MAX_FILE_MB`).
+ */
+export const SERVER_FILE_BYTES = 4 * MIB;
+
+/**
+ * Characters of one part of a snapshot or a backup too large for a place (`sync/split.ts`):
+ * as a pack, below what any place takes for one file.
+ */
+export const MAX_PART_CHARS = 1 * MIB;
+
+/** Parts of one file at most, and characters of the whole they make: read whole. */
+export const MAX_PARTS = 256;
+export const MAX_JOINED_CHARS = 256 * MIB;
+
 /** Bytes a backup or device file may unpack to: a few kilobytes can unpack to gigabytes. */
 export const MAX_UNPACKED_BYTES = 512 * MIB;
 

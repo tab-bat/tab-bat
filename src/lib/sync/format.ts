@@ -9,10 +9,11 @@
  * Tab-Bat older than 0.48.12" for anything below (decision 0007). The backup inside is
  * checked the same way (`parseBackup`).
  */
-import { MAX_CODE_BYTES, MAX_UNPACKED_BYTES } from '../limits';
+import { MAX_CODE_BYTES, MAX_PARTS, MAX_UNPACKED_BYTES } from '../limits';
 import { parseBackup, type BackupData } from '../backup';
 import { t } from '../i18n';
 import { isRecord, isSealedBox, isStamp, isText, parseAs, type DeviceId } from '../guards';
+import { isPartList } from './split';
 
 /** Bytes in an ordinary ArrayBuffer, as WebCrypto and Blob want them. */
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -21,6 +22,12 @@ export const SYNC_FORMAT = 'tab-bat-sync';
 /** 2: an encrypted envelope binds what lies outside its ciphertext (`envelopeContext`). */
 export const SYNC_VERSION = 2;
 export const KEY_CHECK_FORMAT = 'tab-bat-key';
+/**
+ * 3: a daily backup too large for its place, in parts (`split.ts`). Such a file only lists
+ * the parts; joined, they are an envelope of `SYNC_VERSION`. Older versions say "newer" for
+ * it and never read a part as a backup. A later envelope format takes the next free number.
+ */
+export const SPLIT_SYNC_VERSION = 3;
 
 export interface MachineInfo {
   /** Stays the same when the computer is renamed. */
@@ -185,6 +192,37 @@ function isEnvelope(
     (value.iv === undefined || (typeof value.iv === 'string' && value.iv.length <= 64)) &&
     typeof value.data === 'string'
   );
+}
+
+/** The file that lists the parts of a backup too large for its place. */
+export function splitEnvelopeText(parts: string[]): string {
+  return JSON.stringify({
+    format: SYNC_FORMAT,
+    version: SPLIT_SYNC_VERSION,
+    kind: 'backup',
+    parts,
+  });
+}
+
+/** Characters of a list of parts at most: digests of 64 characters, and a little around. */
+const MAX_SPLIT_HEAD = MAX_PARTS * 70 + 200;
+
+/**
+ * The parts a storage location's file lists, in order, when it is a backup in parts;
+ * undefined for any other file (a whole envelope, something else).
+ */
+export function envelopeParts(text: string): string[] | undefined {
+  if (text.length > MAX_SPLIT_HEAD) return undefined;
+  const value = parseAs(
+    text,
+    (value: unknown): value is { parts: string[] } =>
+      isRecord(value) &&
+      value.format === SYNC_FORMAT &&
+      value.version === SPLIT_SYNC_VERSION &&
+      value.kind === 'backup' &&
+      isPartList(value.parts),
+  );
+  return value?.parts;
 }
 
 /** Reads an envelope: who wrote it, when, and the tree. Throws a `SyncError` if it cannot. */

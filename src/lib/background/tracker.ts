@@ -99,7 +99,8 @@ import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
 import { keepOwnSettings, takeWaitingSettings } from './settings-sync';
 import { picksOf } from '../settings-waiting';
-import { openBackupEnvelope } from '../sync/backup-envelope';
+import { openBackupEnvelope, pickedParts } from '../sync/backup-envelope';
+import { partsByDigest } from '../sync/split';
 import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
 import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -1019,7 +1020,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     // Needs neither the tree nor the sync: the file, and the storage key on this device.
     if (message?.type === 'import-envelope') {
-      return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
+      return answer(async () =>
+        openBackupEnvelope(message.text, message.code, loadSyncKey, undefined, {
+          get: await partsByDigest(pickedParts(message.parts)),
+          unreadable: t.background.backupPartsPick,
+        }),
+      );
     }
     // The daily backups in the storage locations: read there, the names of the devices
     // as their notes say; one opened like a picked file. Nothing of them is kept here.

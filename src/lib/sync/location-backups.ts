@@ -12,7 +12,7 @@ import { isDeviceId, type DeviceId } from '../guards';
 import { MAX_BACKUP_DEVICES, MAX_BACKUPS_LISTED, MAX_STAMP } from '../limits';
 import type { SyncTarget } from '../settings';
 import { t } from '../i18n';
-import { openBackupEnvelope, type OpenedEnvelope } from './backup-envelope';
+import { backupPartName, openBackupEnvelope, type OpenedEnvelope } from './backup-envelope';
 import { KEY_CHECK, parseKeyCheck } from './connect';
 import { fromBase64, keyFromCode, keyFromPassphrase } from './format';
 import type { SyncStore } from './store';
@@ -173,7 +173,8 @@ export async function readLocationBackup(
  * One backup of a storage location opened, as a picked file is (`openBackupEnvelope`): with
  * the key typed in (`code`), else with the storage key on this device. What is typed may
  * also be the passphrase of a storage location that uses one: its key is made with the salt
- * and rounds of that location's key check, as connecting does.
+ * and rounds of that location's key check, as connecting does. A backup in parts is read
+ * with its parts beside it, all of them or none.
  */
 export async function openLocationBackup(
   locations: readonly OpenedLocation[],
@@ -193,5 +194,13 @@ export async function openLocationBackup(
     if (check?.kind !== 'passphrase' || check.salt === undefined) return undefined;
     return keyFromPassphrase(typed, fromBase64(check.salt), check.rounds);
   };
-  return openBackupEnvelope(text, code, loadKey, typedKey);
+  const parts = {
+    get: (index: number) => {
+      if (!location || !('store' in location)) return Promise.resolve(undefined);
+      const file = backupPartName(String(request.file), index);
+      return location.store.get(`backups/${String(request.device)}/${file}`);
+    },
+    unreadable: t.background.backupPartsMissing,
+  };
+  return openBackupEnvelope(text, code, loadKey, typedKey, parts);
 }
