@@ -309,11 +309,13 @@ test(
           syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
         });
         await badgeIs('!');
-        // The tooltip says what needs attention (the place by its kind, unless the round the
-        // setup starts has written a problem of no place): no address, nothing private.
+        // The tooltip says what the sync icon in the Tab-Bat window says: the place by its
+        // kind, what failed, since when (unless the round the setup starts has written a
+        // problem of no place first); no address, nothing private, no hint about the click.
         const title = () => s.run(() => chrome.action.getTitle({}));
         const problemTitle = await title();
-        assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)/);
+        assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)\.\n\S/);
+        assert.doesNotMatch(problemTitle, /click|klick/i);
         assert.ok(!problemTitle.includes('127.0.0.1'), problemTitle);
         assert.ok(!problemTitle.includes(secret), problemTitle);
         await s.setStorage({ sync: { ...sync, target: 'off', connected: [] }, badgeTabs: false });

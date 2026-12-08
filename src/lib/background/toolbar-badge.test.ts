@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { setLocale } from '../i18n';
+import { setLocale, t } from '../i18n';
 import {
   badgeSyncSetting,
   badgeTabsSetting,
@@ -196,7 +196,7 @@ describe('the toolbar badge in the background', () => {
     expect(state.titles).toEqual([undefined]);
   });
 
-  it('the tooltip names the place with the problem, written only when it changes', async () => {
+  it('the tooltip says the problem of each place, written only when it changes', async () => {
     const { state, deps, runTimers } = fakes();
     state.tabs = 3;
     const badge = ready(deps);
@@ -212,17 +212,24 @@ describe('the toolbar badge in the background', () => {
     badge.syncChanged({ settings: webdav, status: failing });
     await settle();
     expect(state.titles).toHaveLength(2);
-    expect(state.titles.at(-1)).toContain('Sync problem: WebDAV.');
-    // The same problem again, another round: not written again.
-    badge.syncChanged({ status: { ...failing, failedAt: 999 } });
+    expect(state.titles.at(-1)).toBe(
+      `Sync problem.\nWebDAV: Last attempt failed: ${t.options.syncNoAccess}`,
+    );
+    // The same problem again: not written again.
+    badge.syncChanged({ status: { ...failing } });
     await settle();
     expect(state.titles).toHaveLength(2);
+    // Since when it fails is part of it.
+    badge.syncChanged({ status: { ...failing, failedAt: 999 } });
+    await settle();
+    expect(state.titles).toHaveLength(3);
+    expect(state.titles.at(-1)).toMatch(/^Sync problem\.\nWebDAV: Last attempt failed at /);
 
     // A failed save on top: the "!" stays, only the tooltip changes.
     const before = state.written.length;
     await badge.saveFailing(true);
     expect(state.written).toHaveLength(before);
-    expect(state.titles.at(-1)).toMatch(/^Saving failed\..*\nSync problem: WebDAV\./s);
+    expect(state.titles.at(-1)).toMatch(/^Saving failed\..*\nSync problem\.\nWebDAV: /s);
 
     await badge.saveFailing(false);
     badge.syncChanged({ status: {} });
@@ -273,6 +280,6 @@ describe('the badge fed from storage', () => {
     await syncStatusSetting.setValue({ error: 'x', errors: { server: 'x' } });
     await languageSetting.setValue('de');
     await settle();
-    expect(state.titles.at(-1)).toContain('Problem beim Abgleich: Tab-Bat-Server.');
+    expect(state.titles.at(-1)).toMatch(/^Problem beim Abgleich\.\nTab-Bat-Server: /);
   });
 });

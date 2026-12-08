@@ -10,6 +10,8 @@ import {
   syncStateLine,
   syncStateShort,
   syncNeedsAttention,
+  problemPlaceName,
+  syncProblemLines,
   syncProblemPlaces,
   triesAgain,
   type SyncState,
@@ -277,5 +279,45 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     ).toEqual(['webdav']);
     expect(syncProblemPlaces({ error: 'x' }, webdav, server)).toEqual([]);
     expect(syncProblemPlaces({}, webdav, server)).toEqual([]);
+  });
+
+  it('says the problem of each place on a line: its kind, what failed, since when', () => {
+    const at = clockText(AT_1042, NOW, 'en');
+    const both: SyncSettings = { ...webdav, connected: ['local', 'webdav'] };
+    const two: SyncStatus = {
+      error: 'timeout',
+      errors: { webdav: 'timeout', server: 'no-key' },
+      failedAt: AT_1042,
+      places: { webdav: { failedAt: AT_1042 } },
+      syncing: { since: NOW - 1000, places: ['server'] },
+    };
+    expect(syncProblemLines(two, both, server, NOW, 'en')).toEqual([
+      `WebDAV: Last attempt failed at ${at}: ${t.errors.timeout} Tab-Bat tries again on its own.`,
+      `Tab-Bat server: Trying again … Last attempt failed at ${at}: ${t.options.syncNoKey}`,
+    ]);
+    // Never the address of a place, only its kind.
+    expect(syncProblemLines(two, both, server, NOW, 'en').join('\n')).not.toMatch(/example/);
+  });
+
+  it('a problem of the round no place has comes first; none named: the state of all', () => {
+    const round: SyncStatus = { ...failed, error: 'lists: boom' };
+    const lines = syncProblemLines(round, webdav, {}, NOW, 'en');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^Last attempt failed at .*boom/);
+    expect(lines[1]).toMatch(/^WebDAV: /);
+    expect(
+      syncProblemLines({ error: 'timeout', failedAt: AT_1042 }, webdav, {}, NOW, 'en'),
+    ).toEqual([syncStateLine({ kind: 'failed', error: 'timeout', failedAt: AT_1042 }, NOW, 'en')]);
+  });
+
+  it('names the places as the settings do, in German too', () => {
+    expect(['webdav', 'local', 'server', 'lists'].map((p) => problemPlaceName(p as never))).toEqual(
+      ['WebDAV', 'Local folder', 'Tab-Bat server', 'Lists'],
+    );
+    setLocale('de');
+    expect(syncProblemLines(failed, webdav, {}, NOW, 'de')[0]).toMatch(
+      /^WebDAV: Letzter Versuch um .* fehlgeschlagen: /,
+    );
+    expect(problemPlaceName('local')).toBe('Lokaler Ordner');
   });
 });

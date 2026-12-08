@@ -7,7 +7,7 @@
  * browser's memory only.
  */
 import { errorForLog } from '../diagnostics';
-import { applyLanguageChoice } from '../i18n/locale';
+import { applyLanguageChoice, intlLocale } from '../i18n/locale';
 import {
   badgeSyncSetting,
   badgeTabsSetting,
@@ -19,7 +19,7 @@ import {
   type SyncSettings,
   type SyncStatus,
 } from '../settings';
-import { syncNeedsAttention, syncProblemPlaces } from '../sync/sync-state';
+import { syncNeedsAttention, syncProblemLines } from '../sync/sync-state';
 import { badgeOf, type Badge } from '../toolbar-badge';
 
 /** How long tree changes gather before the open tabs are counted again. */
@@ -74,13 +74,17 @@ export function createToolbarBadge(deps: ToolbarBadgeDeps): ToolbarBadge {
   let writes: Promise<void> = Promise.resolve();
 
   /** Whether the sync needs attention and where, or nothing while not all of it is read. */
-  const syncInputs = () =>
-    sync.status && sync.settings && sync.server
+  const syncInputs = () => {
+    if (!sync.status || !sync.settings || !sync.server) return { syncProblem: undefined };
+    const now = deps.now();
+    const syncProblem = syncNeedsAttention(sync.status, sync.settings, sync.server, now);
+    return syncProblem
       ? {
-          syncProblem: syncNeedsAttention(sync.status, sync.settings, sync.server, deps.now()),
-          syncPlaces: syncProblemPlaces(sync.status, sync.settings, sync.server),
+          syncProblem,
+          syncLines: syncProblemLines(sync.status, sync.settings, sync.server, now, intlLocale()),
         }
-      : { syncProblem: undefined };
+      : { syncProblem };
+  };
 
   function render(): Promise<void> {
     const badge = badgeOf({

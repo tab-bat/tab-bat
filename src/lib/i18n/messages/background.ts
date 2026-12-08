@@ -184,8 +184,7 @@ export default defineMessages({
 
     // The toolbar icon's tooltip while it shows "!"
     toolbarSaveFailed: 'Saving failed. Tab-Bat keeps the changes and tries again.',
-    toolbarSyncProblem: (places: string[]) =>
-      `${places.length > 0 ? `Sync problem: ${places.join(', ')}.` : 'Sync problem.'} The sync icon in the Tab-Bat window says more.`,
+    toolbarSyncProblem: (lines: readonly string[]) => ['Sync problem.', ...lines].join('\n'),
     privateNotKept:
       'The browser has no room left to remember the private windows’ entries until it is closed. While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
     saveLostBefore:
@@ -427,8 +426,8 @@ export default defineMessages({
 
     toolbarSaveFailed:
       'Speichern fehlgeschlagen. Tab-Bat behält die Änderungen und versucht es wieder.',
-    toolbarSyncProblem: (places: string[]) =>
-      `${places.length > 0 ? `Problem beim Abgleich: ${places.join(', ')}.` : 'Problem beim Abgleich.'} Mehr sagt das Abgleich-Symbol im Tab-Bat-Fenster.`,
+    toolbarSyncProblem: (lines: readonly string[]) =>
+      ['Problem beim Abgleich.', ...lines].join('\n'),
     privateNotKept:
       'Der Browser hat keinen Platz mehr, um sich die Einträge der privaten Fenster zu merken, bis er geschlossen wird. Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
     saveLostBefore:

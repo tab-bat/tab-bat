@@ -9,7 +9,8 @@ export default defineMessages({
     syncOk: (time: string) => `Last synced ${time}. Click: storage location settings`,
     syncRunning: 'Syncing … Click: storage location settings',
     syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
-    syncError: (line: string) => `Sync problem. ${line} Click: storage location settings`,
+    syncError: (lines: readonly string[]) =>
+      ['Sync problem.', ...lines, 'Click: storage location settings'].join('\n'),
     redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
@@ -130,7 +131,8 @@ export default defineMessages({
     syncRunning: 'Wird abgeglichen … Klick: Speicherort-Einstellungen',
     syncOkNever:
       'Abgleich eingerichtet, noch nicht durchgelaufen. Klick: Speicherort-Einstellungen',
-    syncError: (line: string) => `Problem beim Abgleich. ${line} Klick: Speicherort-Einstellungen`,
+    syncError: (lines: readonly string[]) =>
+      ['Problem beim Abgleich.', ...lines, 'Klick: Speicherort-Einstellungen'].join('\n'),
     redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',

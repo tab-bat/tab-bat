@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
    * The sync's state in the tree window's head: a small dot, green when it went
-   * through (with when), a ring while a round runs, a red "!" with the problem (also while it
-   * is tried again); a click opens the storage settings. Nothing when no place is set up. A
-   * problem that comes or goes is said to screen readers, a round that only ran is not.
+   * through (with when), a ring while a round runs, a red "!" with the problem of each storage
+   * location (also while it is tried again); a click opens the storage settings. Nothing when
+   * no place is set up. A problem that comes or goes is said to screen readers, a round that
+   * only ran is not.
    */
   import { intlLocale, t } from '@/lib/i18n';
   import { openOptions } from '@/lib/options-link';
@@ -20,6 +21,7 @@
     hasPlaces,
     syncAnnouncement,
     syncNeedsAttention,
+    syncProblemLines,
     syncState,
     syncStateLine,
     type SyncState,
@@ -69,7 +71,8 @@
       case 'syncing':
         return t.tree.syncRunning;
       default:
-        return t.tree.syncError(syncStateLine(shown, at, intlLocale()));
+        // The toolbar icon's tooltip says the same lines.
+        return t.tree.syncError(syncProblemLines(status, known, rooms, at, intlLocale()));
     }
   });
 

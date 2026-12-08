@@ -2,11 +2,11 @@
  * The badge on the toolbar icon, as one text: a "!" when saving fails (always) or when the
  * sync needs attention (if so set), otherwise the number of open tabs (if so set), otherwise
  * nothing. The badge holds one text, so the "!" wins. While it shows "!", the icon's tooltip
- * says why: a failed save, the storage locations with a problem (by their kind, never an
- * address). Pure; the background applies it (`src/lib/background/toolbar-badge.ts`).
+ * says why: a failed save, and the sync's problem as the sync badge in the Tab-Bat window
+ * says it (`syncProblemLines`: each storage location by its kind, never an address). Pure;
+ * the background applies it (`src/lib/background/toolbar-badge.ts`).
  */
 import { t } from './i18n';
-import type { ProblemPlace } from './sync/sync-state';
 import type { TreeNode } from './tree/types';
 
 /** The red of a problem, with white text above 4.5:1. */
@@ -28,8 +28,8 @@ export interface BadgeInputs {
   saveFailing: boolean;
   /** The sync needs attention (`syncNeedsAttention`). */
   syncProblem: boolean | undefined;
-  /** The places with a problem (`syncProblemPlaces`), for the tooltip; none: not named. */
-  syncPlaces?: readonly ProblemPlace[];
+  /** The sync's problem in words (`syncProblemLines`), for the tooltip; none: not said. */
+  syncLines?: readonly string[];
   /** The settings: a "!" for the sync, the number of open tabs. */
   showSync: boolean | undefined;
   showTabs: boolean | undefined;
@@ -39,27 +39,13 @@ export interface BadgeInputs {
 
 const NONE: Badge = { text: '' };
 
-/** A place as the settings call it. */
-function placeName(place: ProblemPlace): string {
-  switch (place) {
-    case 'webdav':
-      return 'WebDAV';
-    case 'local':
-      return t.options.syncLocalShort;
-    case 'server':
-      return t.options.server;
-    case 'lists':
-      return t.options.storageListsShort;
-  }
-}
-
 /** The "!" with its tooltip: what failed, one line each. */
 function problem(inputs: BadgeInputs): Badge {
   const lines = [
     ...(inputs.saveFailing ? [t.background.toolbarSaveFailed] : []),
     // Only when it is known: a failed save does not wait for the sync's state.
     ...(inputs.showSync === true && inputs.syncProblem === true
-      ? [t.background.toolbarSyncProblem((inputs.syncPlaces ?? []).map(placeName))]
+      ? [t.background.toolbarSyncProblem(inputs.syncLines ?? [])]
       : []),
   ];
   return { text: '!', color: BADGE_PROBLEM_COLOR, title: lines.join('\n') };
