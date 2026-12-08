@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { TestTree } from '../../tree/test-tree';
 import { ROOT_ID, type WindowNode } from '../../tree/types';
 import {
+  LEFT_FRONT_MS,
   NEXT_TOGETHER_MS,
+  closedInFront,
+  frontAfterClosing,
   nextAfterClosing,
   nextBeforeDeleting,
   windowToReopen,
@@ -71,6 +74,149 @@ describe('the next tab when a tab is closed in the browser', () => {
   it('nothing for another window, or right after one opened', () => {
     expect(nextAfterClosing(sample(), 'd', new Map(), NOW)).toBeUndefined();
     expect(nextAfterClosing(sample(), 'a', new Map([['w', NOW]]), NOW)).toBeUndefined();
+  });
+});
+
+describe('only the last open tab of the window brings the next one', () => {
+  /** The window's only open tab a opened b beside it (as a page does); c and d are saved. */
+  function opened(withB = true) {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    if (withB) tree.tab('b', 'w', { chromeTabId: 2 });
+    tree.tab('c', 'w');
+    tree.tab('d', 'w');
+    return tree;
+  }
+
+  it('closing one of two open tabs opens nothing; closing the other then opens the next', () => {
+    expect(nextAfterClosing(opened().nodes, 'b', new Map(), NOW)).toBeUndefined();
+    expect(nextAfterClosing(opened().nodes, 'a', new Map(), NOW)).toBeUndefined();
+    // b went from the list when it closed: a is the last open tab now.
+    expect(nextAfterClosing(opened(false).nodes, 'a', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'c',
+    });
+  });
+
+  it('an open tab in a group or below another tab counts too', () => {
+    const grouped = new TestTree();
+    grouped.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    grouped.tab('a', 'w', { chromeTabId: 1 });
+    grouped.group('g', 'w');
+    grouped.tab('in', 'g', { chromeTabId: 2 });
+    grouped.tab('c', 'w');
+    expect(nextAfterClosing(grouped.nodes, 'a', new Map(), NOW)).toBeUndefined();
+    expect(nextAfterClosing(grouped.nodes, 'in', new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(grouped.nodes, ['in'], new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(grouped.nodes, ['a', 'in'], new Map(), NOW)?.next).toBe('c');
+    const nested = new TestTree();
+    nested.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    nested.tab('a', 'w', { chromeTabId: 1 });
+    nested.tab('below', 'a', { chromeTabId: 2 });
+    nested.tab('c', 'w');
+    expect(nextAfterClosing(nested.nodes, 'a', new Map(), NOW)).toBeUndefined();
+  });
+
+  it('deleting in Tab-Bat: only when the tabs deleted are all the open ones', () => {
+    expect(nextBeforeDeleting(opened().nodes, ['b'], new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(opened().nodes, ['a', 'b'], new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'c',
+      mode: 'order',
+    });
+  });
+});
+
+describe('pinned tabs stay where they are', () => {
+  /** p pinned and a open; b and c saved. */
+  function pinned() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('p', 'w', { chromeTabId: 1, pinned: true });
+    tree.tab('a', 'w', { chromeTabId: 2 });
+    tree.tab('b', 'w');
+    tree.tab('c', 'w');
+    return tree;
+  }
+
+  it('the last unpinned tab closed: the next opens in the window, which stays', () => {
+    expect(nextAfterClosing(pinned().nodes, 'a', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+      stays: true,
+    });
+    expect(nextBeforeDeleting(pinned().nodes, ['a'], new Map(), NOW)?.next).toBe('b');
+  });
+
+  it('a pinned tab closed beside an unpinned one or another pinned one brings nothing', () => {
+    expect(nextAfterClosing(pinned().nodes, 'p', new Map(), NOW)).toBeUndefined();
+    const two = pinned();
+    two.tab('q', 'w', { chromeTabId: 3, pinned: true });
+    expect(nextAfterClosing(two.nodes, 'p', new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(two.nodes, ['p', 'a'], new Map(), NOW)?.next).toBe('b');
+  });
+
+  it('the last tab of all, pinned too, takes the window along', () => {
+    const alone = new TestTree();
+    alone.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    alone.tab('p', 'w', { chromeTabId: 1, pinned: true });
+    alone.tab('b', 'w');
+    expect(nextAfterClosing(alone.nodes, 'p', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+    });
+  });
+});
+
+describe('the tab in front closed beside several open ones', () => {
+  /** a, b, c open (p pinned before them), d saved. */
+  function several(window: Partial<WindowNode> = {}) {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order', ...window });
+    tree.tab('p', 'w', { chromeTabId: 9, pinned: true });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w', { chromeTabId: 2 });
+    tree.tab('c', 'w', { chromeTabId: 3 });
+    tree.tab('d', 'w');
+    return tree;
+  }
+
+  it('in order: the first open unpinned tab of the window', () => {
+    expect(frontAfterClosing(several().nodes, 'c')).toBe('a');
+    expect(frontAfterClosing(several().nodes, 'a')).toBe('b');
+  });
+
+  it('at random: one of the open unpinned tabs left, never a pinned one', () => {
+    const nodes = several({ nextOnClose: 'random' }).nodes;
+    expect(frontAfterClosing(nodes, 'b', () => 0)).toBe('a');
+    expect(frontAfterClosing(nodes, 'b', () => 0.99)).toBe('c');
+    expect(frontAfterClosing(nodes, 'b', () => 1)).toBe('c');
+  });
+
+  it('nothing with one unpinned tab left, nor for a plain or saved window', () => {
+    expect(frontAfterClosing(opened2().nodes, 'a')).toBeUndefined();
+    expect(frontAfterClosing(several({ nextOnClose: undefined }).nodes, 'a')).toBeUndefined();
+    expect(frontAfterClosing(several({ chromeWindowId: null }).nodes, 'a')).toBeUndefined();
+    expect(frontAfterClosing(several().nodes, 'gone')).toBeUndefined();
+  });
+
+  /** a and b open, p pinned. */
+  function opened2() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('p', 'w', { chromeTabId: 9, pinned: true });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w', { chromeTabId: 2 });
+    return tree;
+  }
+
+  it('was in front: as the events said, or it left the front just before', () => {
+    expect(closedInFront(1, 1, undefined, NOW)).toBe(true);
+    expect(closedInFront(1, 2, undefined, NOW)).toBe(false);
+    expect(closedInFront(1, 2, { tabId: 1, at: NOW - LEFT_FRONT_MS }, NOW)).toBe(true);
+    expect(closedInFront(1, 2, { tabId: 1, at: NOW - LEFT_FRONT_MS - 1 }, NOW)).toBe(false);
+    expect(closedInFront(1, 2, { tabId: 3, at: NOW }, NOW)).toBe(false);
   });
 });
 

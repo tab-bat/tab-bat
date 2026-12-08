@@ -1,7 +1,8 @@
 /* global chrome -- code run in the extension pages and its worker */
 // Tab by tab: closing the last open tab of a window takes the browser window along, and the
 // window opens again with the next saved tab. Meanwhile its row in the tree says so with a
-// turning ring, and so does the next tab's row, until the window is open again.
+// turning ring, and so does the next tab's row, until the window is open again. A tab the
+// page opened beside the open one just closes: the next opens only with the last open tab.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,6 +11,7 @@ import {
   launch,
   pageServer,
   removeTempDirs,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -198,5 +200,140 @@ test('tab by tab, following the active tab: the list shows the next tab of a lon
   assert.equal(seen.inView, true, 'in view while it showed');
   // Then following selects it as the active tab.
   assert.ok(await waitFor(() => selected(next)), 'following selects it');
+  assert.deepEqual(s.errors, []);
+});
+
+// The page in the only open tab opens a second tab in the window. Closing that one opens
+// nothing; closing the first then, the last open tab, brings the next.
+test('tab by tab: a tab the page opened just closes; the last open one brings the next', async () => {
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      {
+        id: 'beside',
+        name: 'Opened beside',
+        tabs: ['b1', 'b2', 'b3'].map((name) => ({ id: name, url: pages.url(`beside-${name}`) })),
+      },
+    ]),
+  });
+  await waitFor(async () => (await s.nodes()).some((n) => n.name === 'Opened beside'));
+  const nodes = await s.nodes();
+  const windowId = nodes.find((n) => n.name === 'Opened beside').id;
+  const [b1, b2, b3] = ['b1', 'b2', 'b3'].map(
+    (name) => nodes.find((n) => n.url === pages.url(`beside-${name}`)).id,
+  );
+  await s.send({ type: 'restore', nodeId: b1 });
+  assert.ok(await waitFor(async () => (await node(b1))?.chromeTabId != null));
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
+  const browserWindow = (await node(windowId)).chromeWindowId;
+
+  // The page opens a second tab on its own (the first one its opener), which stays open.
+  const page = await waitFor(async () =>
+    (await s.browser.pages()).find((p) => p.url() === pages.url('beside-b1')),
+  );
+  await page.evaluate((url) => void window.open(url, '_blank'), pages.url('opened-by-page'));
+  const opened = await waitFor(async () =>
+    (await s.nodes()).find(
+      (n) => n.type === 'tab' && n.url === pages.url('opened-by-page') && n.chromeTabId != null,
+    ),
+  );
+
+  // The user closes the tab the page opened: nothing opens, the first tab stays alone.
+  await s.run(async (id) => chrome.tabs.remove(id), opened.chromeTabId);
+  assert.ok(await waitFor(async () => !(await s.nodes()).some((n) => n.id === opened.id)));
+  await sleep(1500);
+  assert.equal((await node(b2)).chromeTabId, null, 'the next tab stays saved');
+  assert.equal((await node(b3)).chromeTabId, null);
+  assert.equal((await node(windowId)).chromeWindowId, browserWindow);
+  const tabsOpen = await s.run(
+    async (id) => (await chrome.tabs.query({ windowId: id })).length,
+    browserWindow,
+  );
+  assert.equal(tabsOpen, 1, 'one tab open, not two');
+
+  // Now the first tab is the last open one: closing it brings the next, and only it.
+  await s.run(async (id) => chrome.tabs.remove(id), (await node(b1)).chromeTabId);
+  assert.ok(
+    await waitFor(async () => (await node(b2))?.chromeTabId != null, { timeout: 15000 }),
+    'the window is open again with the next tab',
+  );
+  await sleep(1000);
+  assert.equal((await node(b3)).chromeTabId, null, 'only one next tab');
+  assert.deepEqual(s.errors, []);
+});
+
+/** Imports a window with tabs named `names`; gives the ids of the window and the tabs. */
+async function importWindow(name, names) {
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      { id: name, name, tabs: names.map((tab) => ({ id: tab, url: pages.url(tab) })) },
+    ]),
+  });
+  await waitFor(async () => (await s.nodes()).some((n) => n.name === name));
+  const nodes = await s.nodes();
+  return {
+    windowId: nodes.find((n) => n.name === name).id,
+    tabs: names.map((tab) => nodes.find((n) => n.url === pages.url(tab)).id),
+  };
+}
+
+/** Opens saved tabs one after another; gives the browser window they are in. */
+async function openTabs(windowId, tabIds) {
+  for (const id of tabIds) {
+    await s.send({ type: 'restore', nodeId: id });
+    assert.ok(await waitFor(async () => (await node(id))?.chromeTabId != null));
+  }
+  return (await node(windowId)).chromeWindowId;
+}
+
+// A pinned tab stays where it is: closing the last other tab keeps the window open, and the
+// next tab opens in it.
+test('tab by tab: beside a pinned tab, the next opens in the same window', async () => {
+  const { windowId, tabs } = await importWindow('Pinned beside', ['pin-p', 'pin-a', 'pin-b']);
+  const [p, a, b] = tabs;
+  const browserWindow = await openTabs(windowId, [p, a]);
+  await s.run(async (id) => chrome.tabs.update(id, { pinned: true }), (await node(p)).chromeTabId);
+  assert.ok(await waitFor(async () => (await node(p))?.pinned === true));
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
+
+  await s.run(async (id) => chrome.tabs.remove(id), (await node(a)).chromeTabId);
+  assert.ok(await waitFor(async () => (await node(b))?.chromeTabId != null), 'the next tab opened');
+  assert.equal((await node(windowId)).chromeWindowId, browserWindow, 'in the same window');
+  const pinned = await s.run(
+    async (id) => (await chrome.tabs.query({ windowId: id })).map((tab) => tab.pinned),
+    browserWindow,
+  );
+  assert.deepEqual(pinned, [true, false]);
+  assert.deepEqual(s.errors, []);
+});
+
+// In order, the tab in front closed beside two others: the first (leftmost) comes to the
+// front, not the neighbour the browser picks.
+test('tab by tab in order: closing the tab in front of three brings the leftmost', async () => {
+  const { windowId, tabs } = await importWindow('Three open', ['o-1', 'o-2', 'o-3', 'o-4']);
+  const browserWindow = await openTabs(windowId, tabs.slice(0, 3));
+  const strip = await s.run(
+    async (id) => (await chrome.tabs.query({ windowId: id })).map((tab) => tab.id),
+    browserWindow,
+  );
+  const open = [];
+  for (const id of tabs.slice(0, 3)) open.push((await node(id)).chromeTabId);
+  assert.deepEqual(strip, open, 'the tabs in the order of the list');
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
+  // The third is in front; the browser would bring the second when it closes.
+  await s.run(async (id) => chrome.tabs.update(id, { active: true }), strip[2]);
+  await sleep(300);
+  await s.run(async (id) => chrome.tabs.remove(id), strip[2]);
+  const inFront = (id) => s.run(async (tab) => (await chrome.tabs.get(tab)).active, id);
+  assert.ok(await waitFor(() => inFront(strip[0])), 'the leftmost tab is in front');
+  await sleep(500);
+  assert.equal(await inFront(strip[0]), true);
+  assert.equal((await node(tabs[3])).chromeTabId, null, 'no next tab opened');
   assert.deepEqual(s.errors, []);
 });

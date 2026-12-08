@@ -7,6 +7,7 @@
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
 import { ROOT_ID, type WindowNode } from '../tree/types';
+import { closedInFront } from './browser-actions/next-plan';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
@@ -51,6 +52,8 @@ export function createBrowserEvents(
     whenKnown(() => {
       if (!isPrivate(windowId)) log(kind, data);
     });
+  /** Per browser window, the tab that left the front last, and when. */
+  const leftFront = new Map<number, { tabId: number; at: number }>();
 
   function tabCreated(tab: Tab): void {
     // Private tabs: in the private list, never in the diagnostic log.
@@ -118,19 +121,39 @@ export function createBrowserEvents(
       window: windowId,
       windowClosing: isWindowClosing,
     });
+    // Whether it was in front, as the events said up to now: the browser may already have
+    // said which tab it brings to the front instead.
+    const wasInFront = closedInFront(
+      tabId,
+      state.inFront.get(windowId),
+      leftFront.get(windowId),
+      Date.now(),
+    );
     enqueue(() => {
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
-      // The tab goes from the list: done with it, the next one opens at once. Its
-      // window's last tab takes the window along; then it opens again with the next.
-      const plan = node && !state.quietTabs.delete(tabId) ? actions.nextFor(node.id) : undefined;
-      // The last open tab takes the window along (the browser does not always say so).
-      const last = plan !== undefined && node !== undefined && actions.onlyOpenTab(node.id);
-      if (plan && !last && !isWindowClosing) enqueue(() => actions.openNext(plan));
-      else if (plan && node && last) {
+      // The tab goes from the list: done with it. Only the window's last open unpinned tab
+      // brings the next one. With pinned tabs left, the window stays and the next opens in it;
+      // else the tab takes the window along (the browser does not always say so), which then
+      // opens again with the next.
+      const quiet = node !== undefined && state.quietTabs.delete(tabId);
+      const plan = node && !quiet ? actions.nextFor(node.id) : undefined;
+      if (plan?.stays) {
+        if (!isWindowClosing) enqueue(() => actions.openNext(plan));
+      } else if (plan && node) {
         const closedId = node.id;
         actions.awaitReopen(plan);
         setTimeout(() => enqueue(() => actions.reopenWithNext(plan, closedId)), 200);
+      }
+      // The tab in front closed beside several other open tabs: the window's rule, not the
+      // browser, picks the one that comes to the front, right after the browser's own choice.
+      const front =
+        node && !quiet && !plan && wasInFront && !isWindowClosing
+          ? actions.frontFor(node.id)
+          : undefined;
+      if (front !== undefined) {
+        logUnlessPrivate(windowId, 'next-front', { window: windowId });
+        enqueue(() => actions.bringToFront(front));
       }
       sync.tabRemoved(tabId, { isWindowClosing });
       if (node && !isWindowClosing) {
@@ -178,6 +201,10 @@ export function createBrowserEvents(
   }
 
   function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
+    const before = state.inFront.get(windowId);
+    if (before !== undefined && before !== tabId) {
+      leftFront.set(windowId, { tabId: before, at: Date.now() });
+    }
     state.inFront.set(windowId, tabId);
     enqueue(async () => {
       const sync = state.sync;
@@ -250,6 +277,7 @@ export function createBrowserEvents(
   }
 
   function windowRemoved(windowId: number): void {
+    leftFront.delete(windowId);
     // A private window that closes while the background sleeps: still known as private.
     whenKnown(() => windowGone(windowId));
   }
