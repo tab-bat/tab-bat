@@ -458,6 +458,8 @@ describe('hardening', () => {
           file: './data/tab-bat.sqlite',
           maxFileBytes: 4 * 1024 * 1024,
           maxBodyBytes: 8 * 1024 * 1024,
+          backupEveryHours: 24,
+          backupKeep: 7,
         },
       });
       const set = readEnv({ ...base, PORT: '9000', DATA: '/d/x.sqlite', MAX_DATA_MB: '2' });
@@ -470,6 +472,8 @@ describe('hardening', () => {
           file: '/d/x.sqlite',
           maxFileBytes: 4 * 1024 * 1024,
           maxBodyBytes: 8 * 1024 * 1024,
+          backupEveryHours: 24,
+          backupKeep: 7,
           maxDataBytes: 2 * 1024 * 1024,
         },
       });

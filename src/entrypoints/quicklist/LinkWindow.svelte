@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { t } from '@/lib/i18n';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import { confirmAction } from '@/lib/ui/ask.svelte';
@@ -29,6 +30,9 @@
   const waiting = $derived(client.linkWaiting?.token === token ? client.linkWaiting : undefined);
   const link = $derived(waiting?.link);
   let finished = false;
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  // Nothing runs after the window's content is gone (as at the end of a test).
+  onDestroy(() => clearTimeout(closing));
 
   /** Done: the link went in, or the user does not want it. */
   function close(cancel: boolean): void {
@@ -36,7 +40,7 @@
     finished = true;
     if (cancel) client.send({ type: 'link-cancel', token });
     // A moment for the message to leave before the window goes.
-    setTimeout(() => window.close(), 100);
+    closing = setTimeout(() => window.close(), 100);
   }
 
   $effect(() => {

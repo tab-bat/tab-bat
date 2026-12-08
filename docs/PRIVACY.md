@@ -42,7 +42,7 @@ The encryption hides the content: list names, windows, tabs, addresses, titles, 
 - **When a list is viewed, through icons:** anyone with the key of the storage location, or another device using a list, can add an entry whose icon comes from a site they watch; that site then sees when the list is shown on your device (see "Icons of tabs" above).
 - **A passphrase** instead of the generated key can be guessed offline by whoever can read the storage location; the generated key cannot.
 
-Changing the key protects what is written from then on; older backups sealed with the old key stay readable for whoever has that key until they are replaced.
+Changing the key protects what is written from then on; older backups sealed with the old key stay readable for whoever has that key until they are replaced. Making a list private does the same: older backups keep it as it was, sealed only with the key of the storage location, until they are replaced. "Make private and remove from older backups" takes it out of this device's automatic backups and this device's daily backups in the storage locations at once; the backups of your other devices there, and files in your download folder, keep it.
 
 ## The diagnostic log
 

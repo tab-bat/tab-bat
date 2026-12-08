@@ -184,7 +184,8 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     // Chrome opens each tab and unloads it once it knows its address; these pages answer at
     // once, so they bring their titles first, which the entries then take (FEATURES.md: "unless
     // in Chrome a page brought its own before it was unloaded"). A title of neither kind would
-    // be a mix-up of entries. Firefox, which opens them unloaded at once, keeps the entries'
+    // be a mix-up of entries; Chrome's stand-in, the address, never replaces the entry's own
+    // (a tab unloaded before its page answered). Firefox, which opens them unloaded at once, keeps the entries'
     // own titles (`firefox-unload.test.mjs`).
     (await tree(w.id)).forEach((tab, i) => {
       const name = ['a', 'b', 'c'][i];

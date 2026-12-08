@@ -1,4 +1,4 @@
-/* global chrome, gBrowser, PrivateBrowsingUtils, SidebarController -- code run in the extension pages and in Firefox's own windows */
+/* global chrome, Ci, gBrowser, PrivateBrowsingUtils, Services, SidebarController -- code run in the extension pages and in Firefox's own windows */
 // The test Firefox from `.browsers/firefox`, headless, driven by puppeteer over WebDriver
 // BiDi, with the Firefox build of the extension loaded as a temporary add-on. Everything a
 // test reads goes through an extension page, as in Chrome (`Session` in lib.mjs).
@@ -260,6 +260,26 @@ class FirefoxSession extends Session {
     this.page = undefined;
     const stored = await this.storage('language');
     if (stored.language !== values.language) throw new Error('the language was not stored');
+  }
+
+  /**
+   * Quits Firefox as the user does, from its own window, so that it keeps its windows for the
+   * next start ("Open previous windows and tabs"). `close()` quits over WebDriver BiDi, which
+   * closes every window first: Firefox then has nothing to restore.
+   */
+  async quit() {
+    const [context] = await this.chromeWindows();
+    const process = this.browser.process();
+    const exited = new Promise((resolve) => process.once('exit', resolve));
+    // ignore: the connection ends with Firefox, before the script could answer.
+    this.inChrome(context, () => {
+      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
+    }).catch(() => undefined);
+    const hang = new Promise((resolve) => setTimeout(() => resolve('hang'), 30000).unref());
+    if ((await Promise.race([exited, hang])) === 'hang') {
+      process.kill();
+      throw new Error('Firefox did not quit');
+    }
   }
 
   /** Firefox's own windows (`browser.xhtml`), as BiDi browsing contexts. */

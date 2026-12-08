@@ -25,12 +25,13 @@ import {
   type TreeNode,
   type WindowNode,
 } from '../tree/types';
-import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
+import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import {
   listSettings,
   ListsController,
+  type ListsDeps,
   withId,
   withoutId,
   type ListSettings,
@@ -64,7 +65,7 @@ function addWindow(tree: Tree, id: string, listId: ListId, open: number | null) 
  * The lists controller around a real tree, queue and database, with the settings in memory.
  * Writing a setting tells the controller a moment later, as the browser's storage does.
  */
-async function setup(lists: ListInfo[]) {
+async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
   run++;
   const namespace = `lists-${run}`;
   const store = await TreeStore.open(`lists-controller-${run}`);
@@ -159,6 +160,7 @@ async function setup(lists: ListInfo[]) {
       closed.push(windowId);
       return Promise.resolve();
     },
+    ...extra,
   });
   await ctl.load();
   sync = new TreeSync(Tree.empty(), ctl.treeOptions());
@@ -1536,5 +1538,95 @@ describe('lists controller: a status chosen on the settings page', () => {
     expect(gone.ok).toBe(false);
     expect(none.ok).toBe(false);
     expect(t.values.status).toEqual({});
+  });
+});
+
+describe('lists controller: a list made private taken out of older backups', () => {
+  const PLANS = listId('list-plans');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: PLANS, name: 'Holiday plans', archiveSize: 50 },
+  ];
+  const inClear = (data: { nodes: TreeNode[]; lists?: ListInfo[] }) =>
+    data.nodes.some((n) => n.listId === PLANS) || (data.lists ?? []).some((l) => l.id === PLANS);
+
+  it("this device's backups, pinned ones too, lose the list; the rest and the sealed copy stay", async () => {
+    const logged: { kind: string; data?: Record<string, unknown> }[] = [];
+    const edits: ((data: BackupData) => BackupData | undefined)[] = [];
+    const t = await setup(lists, {
+      log: (kind, data) => logged.push({ kind, ...(data ? { data } : {}) }),
+      cleanLocationBackups: (edit) => {
+        edits.push(edit);
+        return Promise.resolve({ changed: 1, failed: 1, notReached: [{ place: 'webdav' }] });
+      },
+    });
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'mine', MAIN_LIST, null);
+      addWindow(t.sync().tree, 'trip', PLANS, null);
+    });
+    await t.commit.backup();
+    await t.commit.backup({ pinned: true });
+    await t.ctl.makePrivate(PLANS, true);
+    await t.commit.backup();
+    const before = await t.store.listBackups();
+    const held: boolean[] = [];
+    for (const info of before) held.push(inClear((await t.store.getBackup(info.id))!));
+    // The ones before it became private (one made with the first change too), not the last.
+    expect(held.filter(Boolean)).toHaveLength(before.length - 1);
+    const sealedId = before[held.indexOf(false)]!.id;
+
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+
+    expect(answer).toEqual({
+      ok: true,
+      value: { changed: before.length, failed: 1, notReached: [{ place: 'webdav' }] },
+    });
+    const after = await t.store.listBackups();
+    const pins = (infos: typeof before) =>
+      Object.fromEntries(infos.map((b) => [b.id, b.pinnedUntil ?? null]));
+    expect(pins(after)).toEqual(pins(before));
+    expect(Object.values(pins(after)).filter(Boolean)).toHaveLength(1);
+    for (const info of after) {
+      const data = (await t.store.getBackup(info.id))!;
+      expect(inClear(data)).toBe(false);
+      expect(data.nodes.some((n) => n.id === 'mine')).toBe(true);
+    }
+    // The newest held it sealed with its key already, and still does.
+    const newest = (await t.store.getBackup(sealedId))!;
+    expect(newest.sealed?.map((s) => s.listId)).toEqual([PLANS]);
+    // The storage locations got the same change.
+    expect(edits).toHaveLength(1);
+    // Counts only in the diagnostic log: nothing of the list.
+    const entry = logged.find((l) => l.kind === 'backups-cleaned');
+    expect(entry?.data).toEqual({ changed: before.length, failed: 1, notReached: 1 });
+    expect(JSON.stringify(logged)).not.toMatch(/Holiday|trip|example\.com|list-plans/);
+  });
+
+  it("the storage locations cannot be looked at: the browser's backups are cleaned all the same, and that is said", async () => {
+    const t = await setup(lists, {
+      log: () => undefined,
+      cleanLocationBackups: () => Promise.reject(new Error('no device id')),
+    });
+    await t.step(async () => addWindow(t.sync().tree, 'trip', PLANS, null));
+    await t.commit.backup();
+    await t.ctl.makePrivate(PLANS, true);
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer.ok && answer.value).toMatchObject({
+      failed: 0,
+      notReached: [{ place: 'locations' }],
+    });
+    for (const info of await t.store.listBackups()) {
+      expect(inClear((await t.store.getBackup(info.id))!)).toBe(false);
+    }
+  });
+
+  it('a list that is not private: its backups are not touched', async () => {
+    const t = await setup(lists, { log: () => undefined });
+    await t.step(async () => addWindow(t.sync().tree, 'trip', PLANS, null));
+    await t.commit.backup();
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer.ok).toBe(false);
+    const [info] = await t.store.listBackups();
+    expect(inClear((await t.store.getBackup(info!.id))!)).toBe(true);
   });
 });

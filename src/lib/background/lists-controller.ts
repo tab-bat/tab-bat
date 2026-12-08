@@ -11,7 +11,12 @@ import { planImportLists } from '../lists/import-lists';
 import { asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
-import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
+import {
+  onlyList,
+  sealPrivateLists,
+  sealWithPassphrase,
+  withoutListInClear,
+} from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
 import {
   editValue,
@@ -64,6 +69,7 @@ import {
   type NodeId,
   type TreeNode,
 } from '../tree/types';
+import { addCleanups, NOTHING_CLEANED, type BackupCleanup } from './backup-cleanup';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
@@ -161,6 +167,13 @@ export interface ListsDeps {
   joins?: () => ListSync | undefined;
   /** A sync round right now. */
   syncNow?: () => void;
+  /**
+   * This device's daily backups in the storage locations changed by `edit` (a list made
+   * private taken out); none while the sync does not run.
+   */
+  cleanLocationBackups?: (
+    edit: (data: BackupData) => BackupData | undefined,
+  ) => Promise<BackupCleanup>;
 }
 
 /**
@@ -1166,6 +1179,38 @@ export class ListsController {
     return code;
   }
 
+  /**
+   * Takes a list made private out of this device's older backups, on the user's request: the
+   * automatic ones in the browser (pinned ones too) and this device's daily backups in the
+   * storage locations. Only a list private now: the backups made since hold it sealed with
+   * its key, the older ones in the clear. What could not be changed is counted, for the user;
+   * the diagnostic log gets the counts only.
+   */
+  async cleanBackups(listId: ListId): Promise<BackupCleanup> {
+    const list = this.lists.find((l) => l.id === listId);
+    if (!list) throw new Error(t.background.listGone);
+    if (!list.private) throw new Error(t.background.listNotPrivate);
+    const edit = (data: BackupData) => withoutListInClear(data, listId);
+    const inBrowser = await this.deps
+      .store()
+      .editBackups(edit)
+      .then(
+        (done): BackupCleanup => ({ ...done, notReached: [] }),
+        (): BackupCleanup => ({ ...NOTHING_CLEANED, notReached: [{ place: 'browser' }] }),
+      );
+    // Not able to look at all (this device's id or the key not readable): said as such.
+    const inLocations = await Promise.resolve(
+      this.deps.cleanLocationBackups?.(edit) ?? NOTHING_CLEANED,
+    ).catch((): BackupCleanup => ({ ...NOTHING_CLEANED, notReached: [{ place: 'locations' }] }));
+    const done = addCleanups(inBrowser, inLocations);
+    this.log('backups-cleaned', {
+      changed: done.changed,
+      failed: done.failed,
+      notReached: done.notReached.length,
+    });
+    return done;
+  }
+
   /** Saves a list's open windows in it and closes them in the browser. */
   private closePrivateWindowsSaved(listId: ListId): void {
     const closing: number[] = [];
@@ -1241,6 +1286,9 @@ export class ListsController {
         return answer(() =>
           commit.inQueueAsync(() => this.makePrivate(message.listId, message.private)),
         );
+      case 'lists-clean-backups':
+        // Outside the queue: it reads and writes many backups, the storage locations too.
+        return answer(() => this.cleanBackups(message.listId));
       case 'lists-key':
         return answer(async () => {
           const raw = await this.keys

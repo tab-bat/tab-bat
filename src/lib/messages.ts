@@ -357,6 +357,8 @@ export type SettingsSyncMessage =
    * its key as a code, and entering the key of a list from elsewhere.
    */
   | { type: 'lists-private'; listId: ListId; private: boolean }
+  /** A list made private taken out of this device's older backups (internal, storage locations). */
+  | { type: 'lists-clean-backups'; listId: ListId }
   | { type: 'lists-key'; listId: ListId }
   | { type: 'lists-enter-key'; code: string }
   /** Joining a private list with an invitation code, and answering such requests. */
