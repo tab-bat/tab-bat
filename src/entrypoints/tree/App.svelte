@@ -26,7 +26,7 @@
   import ShowActiveButton from './ShowActiveButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
   import VirtualTree from './VirtualTree.svelte';
-  import { handleTreeKey, ownsPaste, routeKey } from './keyboard';
+  import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
   import { TreeClient } from './tree-client.svelte';
   import { ContainerOffer } from './container-offer';
 
@@ -111,9 +111,12 @@
   function onPaste(event: ClipboardEvent) {
     if (ownsPaste(event.target as Element | null, dialogOpen())) return;
     if (client.moveIds.length > 0) {
-      // While moving: Ctrl+V puts the entries next to the focus, as Enter does.
+      // While moving: Ctrl+V puts the entries next to the focus, as Enter does; on a list's
+      // head (also of an empty list), at the end of that list.
       event.preventDefault();
-      client.finishMoving('focus');
+      const listId = listHeadAt(event.target as Element | null);
+      if (listId !== undefined) client.finishMovingIntoList(listId);
+      else client.finishMoving('focus');
       return;
     }
     const text = event.clipboardData?.getData('text/plain') ?? '';
