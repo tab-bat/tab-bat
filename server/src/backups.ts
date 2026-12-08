@@ -128,6 +128,17 @@ export function listBackups(folder: string): { name: string; bytes: number; at: 
     .map((name) => ({ name, bytes: statSync(join(folder, name)).size, at: backupTime(name)! }));
 }
 
+/** The lines `stats` prints about the server's backups in a folder: how many, the newest. */
+export function backupSummary(folder: string): string[] {
+  const own = listBackups(folder);
+  const lines = [`The server's backups (${own.length} in ${folder}):`];
+  if (own[0]) {
+    const total = own.reduce((all, b) => all + b.bytes, 0);
+    lines.push(`  newest ${own[0].name} (${kb(own[0].bytes)}), all ${kb(total)}`);
+  }
+  return lines;
+}
+
 /** The time and a timer, passed in so that the tests need not wait. */
 export interface BackupClock {
   now(): number;

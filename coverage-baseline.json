@@ -1,7 +1,7 @@
 {
   "server/src/cli.ts": {
-    "lines": 80,
-    "branches": 46.15
+    "lines": 91.54,
+    "branches": 50
   },
   "src/entrypoints/options/time.ts": {
     "lines": 28.57,
@@ -12,12 +12,12 @@
     "branches": 76.67
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 67.13,
-    "branches": 67.89
+    "lines": 68.37,
+    "branches": 68.36
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 78.83,
-    "branches": 68.48
+    "lines": 78.93,
+    "branches": 69.15
   },
   "src/lib/background/browser-io.ts": {
     "lines": 75,
@@ -74,10 +74,6 @@
   "src/lib/tree/remote-copy.ts": {
     "lines": 100,
     "branches": 78.57
-  },
-  "src/lib/ui/ask.svelte.ts": {
-    "lines": 80,
-    "branches": 33.33
   },
   "src/lib/ui/menu-keys.ts": {
     "lines": 84.84,

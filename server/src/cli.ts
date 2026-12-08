@@ -13,7 +13,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { deleteDevice, deleteList, stats } from './admin.ts';
-import { backupFolder, listBackups } from './backups.ts';
+import { backupFolder, backupSummary } from './backups.ts';
 import { restoreReport } from './restore.ts';
 import { Store, StoreError } from './store.ts';
 
@@ -93,13 +93,7 @@ try {
       for (const b of s.backups) {
         console.log(`  ${b.device}  ${b.files} files (${kb(b.bytes)}), last ${time(b.last)}`);
       }
-      const folder = backupFolder(file);
-      const own = listBackups(folder);
-      console.log(`\nThe server's backups (${own.length} in ${folder}):`);
-      if (own[0]) {
-        const total = own.reduce((all, b) => all + b.bytes, 0);
-        console.log(`  newest ${own[0].name} (${kb(own[0].bytes)}), all ${kb(total)}`);
-      }
+      console.log(`\n${backupSummary(backupFolder(file)).join('\n')}`);
       break;
     }
     case 'delete-list': {

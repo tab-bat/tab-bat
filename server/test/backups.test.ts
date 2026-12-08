@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import {
   backupFolder,
   backupName,
+  backupSummary,
   backupTime,
   backUp,
   FIRST_AFTER_MS,
@@ -377,6 +378,27 @@ describe('the backups of a started server', () => {
     assert.match(off.lines.join('\n'), /Automatic backups are off/);
   });
 
+  it('the summary for stats: how many, the newest and all together', () => {
+    const data = dir();
+    const file = join(data, 'tab-bat.sqlite');
+    const store = new Store(file);
+    try {
+      const folder = backupFolder(file);
+      assert.deepEqual(backupSummary(folder), [`The server's backups (0 in ${folder}):`]);
+      backUp(store, folder, 7, AT - HOUR);
+      backUp(store, folder, 7, AT);
+      const [head, newest, ...rest] = backupSummary(folder);
+      assert.equal(head, `The server's backups (2 in ${folder}):`);
+      assert.match(
+        newest!,
+        /^ {2}newest tab-bat-2026-12-08-0300\.sqlite \(\d+\.\d KB\), all \d+\.\d KB$/,
+      );
+      assert.deepEqual(rest, []);
+    } finally {
+      store.close();
+    }
+  });
+
   it('stats names the newest', () => {
     const data = dir();
     const file = join(data, 'tab-bat.sqlite');
@@ -389,10 +411,18 @@ describe('the backups of a started server', () => {
       });
     try {
       assert.match(stats().stdout, /The server's backups \(0 in .*backups\):\n*$/);
+      // A list, a device and a device's backup, so that every part of the overview runs.
+      store.addEvents('l1', 'a', [{ seq: 1, data: 'x' }]);
+      store.put('devices/d1.json', '{}');
+      store.put('backups/d1/one.json', '{}');
       backUp(store, backupFolder(file), 7, AT - HOUR);
       backUp(store, backupFolder(file), 7, AT);
       const run = stats();
       assert.equal(run.status, 0, run.stderr);
+      assert.match(
+        run.stdout,
+        /Lists \(1\):\n {2}l1 .*\n\nDevices \(1\):\n {2}d1 .*\n\nThe devices' backups \(1 devices\):\n {2}d1 {2}1 files/,
+      );
       assert.match(
         run.stdout,
         /The server's backups \(2 in .*\):\n {2}newest tab-bat-2026-12-08-0300\.sqlite \(\d+\.\d KB\), all \d+\.\d KB/,
