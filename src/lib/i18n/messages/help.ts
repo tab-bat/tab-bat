@@ -271,7 +271,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('Y'),
-      ' redoes it. The last steps are kept until the browser closes.',
+      ' redoes it. The button beside them opens the history: the steps to undo above the line “Now”, those to redo below it, each with how long ago; a click goes back (or forward) to that step, taking every step up to it at once. The last 30 steps each way are kept until the browser closes.',
     ] as HelpPart[],
     backupsText:
       'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake, also against an update that goes wrong: one is made before every update of Tab-Bat (“before the update to …”). A backup into the download folder also survives a new browser, a storage location also the loss of the device: each one keeps a backup of every device a day, the last 14. ⋯ → Backup from a storage location lists them for every storage location (folder, WebDAV and Tab-Bat server) and device; “Add” brings the windows of one back, each into its list, and asks for the key of the storage location if this device does not have it. Settings → Data and devices → Where your backups are shows what you are protected against.',
@@ -608,7 +608,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('Y'),
-      ' stellt sie wieder her. Die letzten Schritte bleiben, bis der Browser schließt.',
+      ' stellt sie wieder her. Der Knopf daneben öffnet den Verlauf: die Schritte zum Rückgängigmachen über der Linie „Jetzt“, die zum Wiederholen darunter, jeweils mit wie lange her; ein Klick geht zu diesem Schritt zurück (oder vor) und nimmt dabei alle Schritte bis dorthin auf einmal. Die letzten 30 Schritte in jede Richtung bleiben, bis der Browser schließt.',
     ],
     backupsText:
       'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen, auch gegen ein Update, das schiefgeht: Vor jedem Update von Tab-Bat entsteht eins („vor dem Update auf …“). Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts: Jeder hält von jedem Gerät ein Backup am Tag, die letzten 14. ⋯ → Backup aus einem Speicherort zeigt sie für jeden Speicherort (Ordner, WebDAV und Tab-Bat-Server) und jedes Gerät; „Hinzufügen“ holt die Fenster eines davon zurück, jedes in seine Liste, und fragt nach dem Schlüssel des Speicherorts, wenn er auf diesem Gerät nicht liegt. Einstellungen → Daten und Geräte → Wo deine Backups liegen zeigt, wogegen du geschützt bist.',

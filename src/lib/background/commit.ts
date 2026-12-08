@@ -16,6 +16,7 @@ import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
+import { historyOf, UNDO_STEPS_KEPT } from '../undo-history';
 import { undoForSession, undoFromSession, type StoredUndo } from './undo-session';
 
 /** A step that `undo` can take back, as returned by a task. */
@@ -33,6 +34,8 @@ export interface Undoable {
 }
 
 export interface UndoStep extends Undoable {
+  /** When it was made (an undo or redo: when it was taken back), for the history. */
+  at: number;
   previous: TreeChanges['previous'];
   /** The list of each node, so that undo puts nothing into another list. */
   lists: TreeChanges['lists'];
@@ -79,7 +82,6 @@ const privateKey = (kept: ReadonlySet<ListId>): string => [...kept].sort().join(
 
 export type Task = () => Promise<Undoable | void> | Undoable | void;
 
-export const UNDO_STEPS_KEPT = 30;
 /** How often the guard of a save puts entries back before it saves what is left as it is. */
 const MAX_PUT_BACK_ROUNDS = 10;
 /** A failed automatic backup is tried again after this long, not with every change. */
@@ -662,6 +664,7 @@ export class Commit {
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
       steps.push({
         ...rest,
+        at: this.deps.now(),
         previous: changes.previous,
         lists: changes.lists,
         listsAfter: new Map(
@@ -798,17 +801,20 @@ export class Commit {
     return this.afterBackups;
   }
 
-  /** What `undo` would take back next and `redo` would do again. */
-  undoState(): ToViewMessage {
-    this.undoStatePrivateSeen = privateKey(this.keptPrivateNow());
-    const undoLeaves = this.leavesOf('undo');
-    const redoLeaves = this.leavesOf('redo');
+  /**
+   * What `undo` would take back next and `redo` would do again, with the steps behind them:
+   * labels, times and the private lists each would take entries out of.
+   */
+  undoState(): Extract<ToViewMessage, { type: 'undo-state' }> {
+    const kept = this.keptPrivateNow();
+    this.undoStatePrivateSeen = privateKey(kept);
+    const sync = this.deps.sync();
+    const leaves = (step: UndoStep) =>
+      sync ? privateListsUndoLeaves((id) => kept.has(id), step, sync.tree.map) : [];
     return {
       type: 'undo-state',
-      label: this.undoSteps.at(-1)?.label,
-      redoLabel: this.redoSteps.at(-1)?.label,
-      ...(undoLeaves.length > 0 ? { undoLeaves } : {}),
-      ...(redoLeaves.length > 0 ? { redoLeaves } : {}),
+      undo: historyOf(this.undoSteps, leaves),
+      redo: historyOf(this.redoSteps, leaves),
     };
   }
 

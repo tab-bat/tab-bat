@@ -108,6 +108,12 @@ export default defineMessages({
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
     undone: (label: string) => `Undone: ${label}`,
     redone: (label: string) => `Redone: ${label}`,
+    undoneSteps: (count: number) => `Undone: ${count} steps`,
+    redoneSteps: (count: number) => `Redone: ${count} steps`,
+    stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'Stopped before a step that would take entries out of a private list: undo it on its own to be asked first.'
+        : 'Stopped before a step that would take entries out of a private list: redo it on its own to be asked first.',
     tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
     windowNotRemembered:
@@ -348,6 +354,12 @@ export default defineMessages({
       'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
     undone: (label: string) => `Rückgängig: ${label}`,
     redone: (label: string) => `Wiederholt: ${label}`,
+    undoneSteps: (count: number) => `Rückgängig: ${count} Schritte`,
+    redoneSteps: (count: number) => `Wiederholt: ${count} Schritte`,
+    stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: mach ihn einzeln rückgängig, dann wirst du vorher gefragt.'
+        : 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: wiederhole ihn einzeln, dann wirst du vorher gefragt.',
     tabNotOpened: (title: string) =>
       `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',

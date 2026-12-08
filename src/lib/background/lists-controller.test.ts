@@ -627,8 +627,8 @@ describe('lists controller: undo after leaving a private list', () => {
     expect(t.messages.at(-1)).toBeDefined();
     expect(t.messages.filter((m) => m.type === 'undo-state').at(-1)).toEqual({
       type: 'undo-state',
-      label: undefined,
-      redoLabel: undefined,
+      undo: [],
+      redo: [],
     });
     // Nothing of the list anywhere in the tree or the database.
     expect(t.sync().tree.get('saved')).toBeUndefined();

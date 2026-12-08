@@ -4,6 +4,7 @@
  * can take back. Requests that would open many tabs at once are asked about first.
  */
 import { type Undoable } from './commit';
+import { stepCount, UNDO_STEPS_KEPT } from '../undo-history';
 import { nextTab } from '../tree/next-tab';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
@@ -485,8 +486,16 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async (message) => takeBack('undo', { leave: agreedLists(message.leave) }),
-    redo: async (message) => takeBack('redo', { leave: agreedLists(message.leave) }),
+    undo: async (message) =>
+      takeBack('undo', {
+        leave: agreedLists(message.leave),
+        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
+      }),
+    redo: async (message) =>
+      takeBack('redo', {
+        leave: agreedLists(message.leave),
+        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
+      }),
     move: async (message) => {
       const to = listAt(state.sync.tree.map, message.targetId);
       if (!message.leave && leavesPrivate([message.nodeId], to)) return;
@@ -600,7 +609,11 @@ export function createViewMessages(
     messages: FromViewMessage[],
     port: Browser.runtime.Port,
   ): Promise<Undoable | void> {
-    const parts = messages.filter((message) => message.type !== 'batch');
+    // Undo and redo are steps of their own (several of them save each one as it goes), never
+    // part of another.
+    const parts = messages.filter(
+      (message) => message.type !== 'batch' && message.type !== 'undo' && message.type !== 'redo',
+    );
     const steps: (Undoable | void)[] = [];
     for (const message of parts) steps.push(await handleViewMessage(message, port));
     // A part that could not be undone keeps the batch from being a step; a delete of an

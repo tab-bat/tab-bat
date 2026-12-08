@@ -1,0 +1,130 @@
+/**
+ * The history of undo and redo beside the two buttons: a menu with the steps to undo above
+ * the line "Now" and those to redo below it, each with how long ago; a click takes back every
+ * step of its side up to and including it, as one message, and asks first for the private
+ * lists any of them would take entries out of.
+ */
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { listId } from '@/lib/tree/test-tree';
+import type { UndoHistory as History } from '@/lib/undo-history';
+import { connectedView } from '@/test/view';
+import UndoHistory from './UndoHistory.svelte';
+
+const VAULT = listId('vault');
+const NOW = new Date('2026-12-08T12:00:00').getTime();
+const MINUTE = 60_000;
+
+const HISTORY: History = {
+  undo: [
+    { label: 'Rename', at: NOW - 2 * MINUTE },
+    { label: 'Move', at: NOW - 5 * MINUTE },
+    { label: 'Delete', at: NOW - 120 * MINUTE },
+  ],
+  redo: [{ label: 'Close', at: NOW - MINUTE }],
+};
+
+async function show(history: History = HISTORY) {
+  const view = connectedView(new Map());
+  view.receive({ type: 'undo-state', ...history });
+  render(UndoHistory, { client: view.client });
+  await tick();
+  return { ...view, button: screen.getByRole('button', { name: 'Undo history' }) };
+}
+
+const items = () => screen.queryAllByRole('menuitem');
+
+describe('the undo history', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    localStorage.clear();
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  });
+
+  it('cannot be opened with nothing to undo or redo', async () => {
+    const { button } = await show({ undo: [], redo: [] });
+    expect(button).toHaveProperty('disabled', true);
+  });
+
+  it('lists undo next first above "Now", redo below it, each with how long ago', async () => {
+    const { button } = await show();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    const menu = screen.getByRole('menu', { name: 'Undo history' });
+    const order = [...menu.querySelectorAll('[role="menuitem"] .label, [role="separator"]')].map(
+      (el) => el.getAttribute('aria-label') ?? el.textContent,
+    );
+    expect(order).toEqual(['Rename', 'Move', 'Delete', 'Now', 'Close']);
+    expect(items()[0]!.textContent).toContain('2 minutes ago');
+    expect(items()[2]!.textContent).toContain('2 hours ago');
+    // Grouped for a screen reader, the redo side greyed.
+    expect(screen.getByRole('group', { name: 'Steps to undo' })).toBeTruthy();
+    expect(
+      screen.getByRole('group', { name: 'Steps to redo' }).querySelector('.redo'),
+    ).toBeTruthy();
+    expect(items()[1]!.title).toBe('Undo 2 steps, up to: Move');
+    // How many are kept.
+    expect(menu.getAttribute('aria-describedby')).toBe('undo-history-kept');
+    expect(document.getElementById('undo-history-kept')?.textContent).toContain('30 steps');
+  });
+
+  it('a click takes back every step up to it as one message, and closes', async () => {
+    const { button, sent } = await show();
+    await fireEvent.click(button);
+    await fireEvent.click(items()[2]!);
+    expect(sent).toEqual([{ type: 'undo', steps: 3 }]);
+    expect(screen.queryByRole('menu')).toBeNull();
+    await fireEvent.click(button);
+    await fireEvent.click(items()[3]!);
+    expect(sent.at(-1)).toEqual({ type: 'redo' });
+  });
+
+  it('keys: the first step has the focus, arrows move, Enter takes, Escape closes', async () => {
+    const { button, sent } = await show();
+    button.focus();
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(document.activeElement).toBe(items()[0]));
+    const menu = screen.getByRole('menu');
+    await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(items()[1]);
+    await fireEvent.keyDown(menu, { key: 'End' });
+    expect(document.activeElement).toBe(items()[3]);
+    await fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(sent).toEqual([]);
+  });
+
+  it('asks once for the private lists of every step taken back; the yes names them', async () => {
+    const { button, sent, client } = await show({
+      undo: [
+        { label: 'Rename', at: NOW },
+        { label: 'Move', at: NOW, leaves: [VAULT] },
+      ],
+      redo: [],
+    });
+    await fireEvent.click(button);
+    // The first alone leaves nothing: no question.
+    await fireEvent.click(items()[0]!);
+    expect(client.confirmAcross).toBeUndefined();
+    expect(sent).toEqual([{ type: 'undo' }]);
+    await fireEvent.click(button);
+    await fireEvent.click(items()[1]!);
+    expect(client.confirmAcross?.verb).toBe('undo');
+    expect(sent).toHaveLength(1);
+    client.confirmAcross?.run();
+    expect(sent.at(-1)).toEqual({ type: 'undo', leave: [VAULT], steps: 2 });
+  });
+
+  it('closes when the steps are forgotten meanwhile', async () => {
+    const { button, receive } = await show();
+    await fireEvent.click(button);
+    expect(screen.getByRole('menu')).toBeTruthy();
+    receive({ type: 'undo-state', undo: [], redo: [] });
+    await tick();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});

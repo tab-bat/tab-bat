@@ -16,6 +16,7 @@ import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
 import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
+import type { UndoHistory } from './undo-history';
 
 /** Name of the port that tree views open to the background script. */
 export const TREE_VIEW_PORT = 'tree-view';
@@ -28,16 +29,10 @@ export type ToViewMessage =
   | { type: 'notice'; message: string; transient?: boolean }
   | { type: 'backups'; backups: BackupInfo[] }
   /**
-   * What `undo` would take back next and `redo` would do again; no label if nothing. With the
+   * The steps undo and redo can take back, the next one first; empty if none. With the
    * private lists each would take entries out of (`privateListsUndoLeaves`): the view asks.
    */
-  | {
-      type: 'undo-state';
-      label?: string;
-      redoLabel?: string;
-      undoLeaves?: ListId[];
-      redoLeaves?: ListId[];
-    }
+  | ({ type: 'undo-state' } & UndoHistory)
   /** The active tab of the browser window used last (not the tree window), if known. */
   /** The other computers' trees, read-only. */
   | { type: 'remotes'; remotes: RemoteTree[] }
@@ -271,13 +266,14 @@ export type FromViewMessage =
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
   /**
-   * Takes back the latest step. `leave`: the private lists the user agreed to take entries
-   * out of, as the question named them (`undoLeaves`, see `privateListsUndoLeaves`); a step
-   * that would leave any other is not taken back.
+   * Takes back the latest step, or the latest `steps` one after another (the history).
+   * `leave`: the private lists the user agreed to take entries out of, as the question named
+   * them (the steps' `leaves`, see `privateListsUndoLeaves`); a step that would leave any
+   * other is not taken back, nor any after it.
    */
-  | { type: 'undo'; leave?: ListId[] }
-  /** Does the latest step taken back again; `leave` as for `undo` (`redoLeaves`). */
-  | { type: 'redo'; leave?: ListId[] }
+  | { type: 'undo'; leave?: ListId[]; steps?: number }
+  /** Does the latest step taken back again, or the latest `steps`; `leave` as for `undo`. */
+  | { type: 'redo'; leave?: ListId[]; steps?: number }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
