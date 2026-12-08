@@ -17,7 +17,8 @@ export interface LabelCandidate {
 /**
  * Runs in the page (given to `scripting.executeScript`, so it uses nothing from outside):
  * the labels of every link with exactly this address, in the page's order. Ranks: the
- * link's `title`, its visible text (first line), its `aria-label`, the `alt` of an image in it.
+ * link's `title`, its visible text (first line), its `aria-label`, the `alt` of an image in
+ * it; 0 to 3 for the link under the pointer, 4 to 7 for the others, 8 to 11 for related ones.
  */
 export function linkLabelsInPage(url: string): LabelCandidate[] {
   const found: LabelCandidate[] = [];
@@ -46,11 +47,22 @@ export function linkLabelsInPage(url: string): LabelCandidate[] {
       mine.length <= theirs.length ? [mine, other.searchParams] : [theirs, wanted.searchParams];
     return fewer.length > 0 && fewer.every(([key, value]) => more.getAll(key).includes(value));
   };
+  // The link the menu was opened on is still under the pointer (`:hover`) right after the
+  // click, as a rule: it comes first. Chrome says nothing else about which one it was.
+  const hovered = (link: Element): boolean => {
+    try {
+      return link.matches(':hover');
+    } catch {
+      // ignore: the page cannot tell: no link counts as the one clicked.
+      return false;
+    }
+  };
   const links = document.querySelectorAll('a[href]');
   for (let i = 0; i < links.length && found.length < 40; i++) {
     const link = links[i] as HTMLAnchorElement;
-    const offset = link.href === url ? 0 : related(link.href) ? 4 : -1;
-    if (offset < 0) continue;
+    const exact = link.href === url;
+    if (!exact && !related(link.href)) continue;
+    const offset = exact && hovered(link) ? 0 : exact ? 4 : 8;
     const text = (link.innerText || '').split('\n').find((line) => line.trim() !== '') ?? '';
     const alt = link.querySelector('img[alt]')?.getAttribute('alt') ?? '';
     const labels = [link.title, text, link.getAttribute('aria-label') ?? '', alt];

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chooseLinkLabel, linkLabelsInPage } from './link-label';
 
 describe('the label of a link', () => {
@@ -47,6 +47,23 @@ describe('the label of a link', () => {
     // A page without parameters is not related to every link to it with some.
     document.body.innerHTML = `<a href="https://v.example/">Home</a><a href="https://v.example/?a=1">A</a>`;
     expect(linkLabelsInPage('https://v.example/?b=2')).toEqual([]);
+  });
+
+  it('puts the link under the pointer first, the one the menu was opened on', () => {
+    document.body.innerHTML = `
+      <a href="https://a.example/x">First</a>
+      <a href="https://a.example/x" id="clicked">Clicked</a>`;
+    const clicked = document.getElementById('clicked')!;
+    const matches = Element.prototype.matches;
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+      this: Element,
+      selector: string,
+    ) {
+      return selector === ':hover' ? this === clicked : matches.call(this, selector);
+    });
+    expect(chooseLinkLabel(linkLabelsInPage('https://a.example/x'), 1000)).toBe('Clicked');
+    spy.mockRestore();
+    expect(chooseLinkLabel(linkLabelsInPage('https://a.example/x'), 1000)).toBe('First');
   });
 
   it("prefers a link's title, and falls back to an image's alt", () => {
