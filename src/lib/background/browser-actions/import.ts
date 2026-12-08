@@ -185,19 +185,22 @@ export function createImportActions(
    * The private lists of an import file opened for choosing its windows: the opened file,
    * how many stayed locked, and each opened list's key as a code, which the import then
    * gives back so the list keeps it (a list taken along by passphrase keeps the new one).
-   * What nothing opened stays sealed in the file (`openedForChoosing`).
+   * What nothing opened stays sealed in the file (`openedForChoosing`), to be opened in a
+   * later round; that round gets the keys of the earlier ones (`listKeys`), so that a list
+   * opened once keeps the key that opened it, whatever the later rounds bring.
    */
   async function unsealForImport(
     data: BackupData,
     codes: string[],
+    listKeys: Record<string, string> = {},
   ): Promise<{ data: BackupData; locked: number; listKeys: Record<string, string> }> {
-    const opened = await openPrivateLists(data, codes);
-    const listKeys: Record<string, string> = {};
+    const opened = await openPrivateLists(data, codes, listKeys);
+    const keys: Record<string, string> = {};
     for (const [listId, key] of opened.keys) {
       const raw = await exportRaw(key);
-      if (raw) listKeys[listId] = codeFromBytes(raw);
+      if (raw) keys[listId] = codeFromBytes(raw);
     }
-    return { data: openedForChoosing(data, opened), locked: opened.locked, listKeys };
+    return { data: openedForChoosing(data, opened), locked: opened.locked, listKeys: keys };
   }
 
   /**

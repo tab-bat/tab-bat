@@ -368,8 +368,16 @@ export type SettingsSyncMessage =
   | { type: 'lists-join-reject'; id: string }
   /** Everything as a backup file: all lists, also those not loaded here. */
   | { type: 'export-all' }
-  /** The private lists of an import file opened, to choose their windows. */
-  | { type: 'import-unseal'; data: BackupData; keys: string[] }
+  /**
+   * The private lists of an import file opened, to choose their windows. `listKeys`: the
+   * keys (codes) of the lists opened in an earlier round, which they keep.
+   */
+  | {
+      type: 'import-unseal';
+      data: BackupData;
+      keys: string[];
+      listKeys?: Record<string, string>;
+    }
   /**
    * A storage location's daily backup picked for import (an envelope): opened with the
    * storage key on this device, or with the key typed in (`code`). `parts`: the files picked
