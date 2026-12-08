@@ -1295,3 +1295,116 @@ describe('joining a private list through the list sync', () => {
     await expect(b.as(() => b.sync.join(inviteCode(LIST)))).resolves.toBeUndefined();
   });
 });
+
+describe('a list made private elsewhere, one place still holding it as it was', () => {
+  // Was a bug: any place whose description of the list opened kept a device without the new
+  // key on the list as it was, also when it was older than the private one another place held.
+  // The device stayed public and read the list's new packs with the wrong key in every round.
+  const places = () => ({
+    server: placeOn(new MemoryStore(), placeId('server')),
+    dav: placeOn(new MemoryStore(), placeId('webdav')),
+  });
+  const lockedOn = (d: ReturnType<typeof device>) => d.as(() => lockedListsSetting.getValue());
+  const described = async (place: ListPlace) =>
+    JSON.parse(
+      await openText(undefined, (await place.store.get(meta()))!, { context: `meta|${LIST}` }),
+    ) as { name: string; private?: boolean; updatedAt: number };
+  /** A public list of A on both places, B following it. */
+  async function publicOnBoth() {
+    const { server, dav } = places();
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([server, dav]);
+    const b = device('B');
+    await b.round([server, dav]);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    return { server, dav, a, b };
+  }
+  /** A makes the list private (or public), with a new key, the round reaching only `reached`. */
+  async function makePrivate(
+    a: ReturnType<typeof device>,
+    on: boolean,
+    at: number,
+    reached: ListPlace[],
+    all: ListPlace[],
+  ) {
+    if (on) await a.keys.saveListKey(LIST, (await generateKey()).key);
+    a.setLists([{ id: LIST, name: 'Holiday', updatedAt: at, ...(on ? { private: true } : {}) }]);
+    a.rekeyed.add(LIST);
+    await a.as(() =>
+      a.sync.round(
+        reached,
+        undefined,
+        a.self,
+        all.map((p) => p.id),
+      ),
+    );
+  }
+
+  it('made private while a place was away: locked here, its packs not read, nothing written over it', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    // The server is away while A makes the list private: it keeps the public description.
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    expect((await described(server)).private).toBeUndefined();
+    expect((await described(dav)).private).toBe(true);
+    b.log.mockClear();
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    // Kept, as it was: locked is not deleted.
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    expect(b.deleted).toEqual([]);
+    // Nothing of the list read with the wrong key, and nothing public written over the private one.
+    expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
+    expect((await described(dav)).private).toBe(true);
+    // Back, the server gets the private description too; B stays locked.
+    await a.round([server, dav]);
+    await b.round([server, dav]);
+    expect((await described(server)).private).toBe(true);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    // Made public again, B follows.
+    await makePrivate(a, false, Date.now() + 1000, [server, dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+  });
+
+  it('a place only this device uses keeps the list public: locked all the same', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    // B alone also syncs with a folder of its own, which got the list's public description.
+    const own = placeOn(new MemoryStore(), placeId('own'));
+    await b.round([server, dav, own]);
+    expect((await described(own)).private).toBeUndefined();
+    await makePrivate(a, true, Date.now(), [server, dav], [server, dav]);
+    b.log.mockClear();
+    await b.round([server, dav, own]);
+    await b.round([server, dav, own]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
+    for (const place of [server, dav]) expect((await described(place)).private).toBe(true);
+  });
+
+  it('private, public and private again, the server away at the end: locked here', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    const at = Date.now();
+    await makePrivate(a, true, at, [server, dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    await makePrivate(a, false, at + 1000, [server, dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([]);
+    // Private again with a new key; the server keeps the public description and its mark.
+    await makePrivate(a, true, at + 2000, [dav], [server, dav]);
+    expect((await described(server)).private).toBeUndefined();
+    b.log.mockClear();
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
+    // A with the key is not misled by the older public description: it stays private and puts
+    // the private description back there.
+    await a.round([server, dav]);
+    expect(a.lists()[0]?.private).toBe(true);
+    expect((await described(server)).private).toBe(true);
+    expect(a.log).toHaveBeenCalledWith('list-rekeyed', { list: LIST.slice(0, 8), here: true });
+  });
+});

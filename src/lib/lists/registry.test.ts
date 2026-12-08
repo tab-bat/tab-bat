@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_AHEAD_MS } from '../limits';
-import { asksStill, boundedMeta, listsAfterRound, mergeLists, type ListMeta } from './registry';
+import {
+  asksStill,
+  boundedMeta,
+  listsAfterRound,
+  mergeLists,
+  unopenedLists,
+  type ListMeta,
+} from './registry';
 import { listId } from '../tree/test-tree';
 import type { ListId } from '../tree/types';
 
@@ -22,6 +29,25 @@ describe('a description from far ahead', () => {
     expect(boundedMeta(renamed, NOW)).toEqual({ id: renamed.id, name: 'A', updatedAt: NOW });
     const [, deletedFar] = meta(listId('a'), 'A', NOW, NOW + 3 * MAX_AHEAD_MS);
     expect(boundedMeta(deletedFar, NOW)?.deletedAt).toBe(NOW);
+  });
+});
+
+describe('descriptions no key here opens', () => {
+  it('count when nothing opened or when newer than what opened; as old or older, they do not', () => {
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id) => listId(id)) as [
+      ListId,
+      ListId,
+      ListId,
+      ListId,
+    ];
+    const opened = new Map([meta(b, 'B', 10), meta(c, 'C', 10), meta(d, 'D', 10)]);
+    const sealedAt = new Map([
+      [a, 5],
+      [b, 11],
+      [c, 10],
+    ]);
+    expect(unopenedLists(opened, sealedAt)).toEqual(new Set([a, b]));
+    expect(unopenedLists(opened, new Map())).toEqual(new Set());
   });
 });
 
