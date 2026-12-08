@@ -111,7 +111,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 - A tab dropped on the middle of a tab becomes its child tab. A window dropped on the middle of a window merges the two ("Merge windows" and "Merge with ›" in the context menu do the same).
 - **Copy**: hold Ctrl while dropping (⌥ on a Mac) to copy instead of move; copies are saved entries.
 - **Alone**: hold Shift (also ⌘ on a Mac) to move only a section heading without its windows.
-- Drop windows onto a list head to move them into that list (Ctrl copies). From a read-only list, dragging always copies. Between a private and a normal list, see [Moving between private and normal](#moving-between-private-and-normal).
+- Drop windows onto a list head to move them into that list (Ctrl copies). Tabs dropped there go into a new saved window at the end of that list; open ones open that window with them, or close and stay saved there, as Settings → New and moved tabs says. From a read-only list, dragging always copies. Between a private and a normal list, see [Moving between private and normal](#moving-between-private-and-normal).
 
 ### Moving windows to another list
 
@@ -123,14 +123,14 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 ### Moving without dragging
 
-- Ctrl+X or context menu → "Move › With a click (instead of dragging)" picks up the selected entries. A click (or a chosen row and Enter or Ctrl+V) puts them next to a row; a click on a list's head (or the head focused and Enter or Ctrl+V) puts them at the end of that list, as dropping them there does, also into an empty list. Esc cancels. A notice shows how many entries are moving.
+- Ctrl+X or context menu → "Move › With a click (instead of dragging)" picks up the selected entries. A click (or a chosen row and Enter or Ctrl+V) puts them next to a row; a click on a list's head (or the head focused and Enter or Ctrl+V) puts them at the end of that list, as dropping them there does, also into an empty list (tabs in a new saved window there). Esc cancels. A notice shows how many entries are moving.
 - Alt+↑/↓ moves the entry up or down (sections as a whole); Alt+Shift+Home/End (context menu "Move › To the top / To the bottom") moves it to the top or bottom (windows in the list, tabs in the window).
 - "Move to new window" puts selected tabs into a new window.
 - Open tabs moved into a closed window: by default the window opens with just these tabs. Settings → New and moved tabs → "Open tabs moved into a closed window" can instead open all its tabs, or close the moved tabs so the window stays closed.
 
 ### Copy and paste
 
-- Ctrl+C copies the selected entries as Markdown: sections as headings, windows as subheadings, tabs as links, notes as text. Paste it into note-taking apps, and back with Ctrl+V below the current entry. Plain lists of addresses can be pasted too; tabs without a window get a new one. OneTab's list pasted keeps its groups as saved windows and the titles. Favicons, pinning and colors are not copied. Pasting into another list what was copied out of a private list in the same tree asks first, as copying out of it does ([Moving between private and normal](#moving-between-private-and-normal)); the clipboard itself carries no mark, so text copied elsewhere pastes without a question.
+- Ctrl+C copies the selected entries as Markdown: sections as headings, windows as subheadings, tabs as links, notes as text. Paste it into note-taking apps, and back with Ctrl+V below the current entry, or with a list's head focused at the end of that list. Plain lists of addresses can be pasted too; tabs without a window get a new one. OneTab's list pasted keeps its groups as saved windows and the titles. Favicons, pinning and colors are not copied. Pasting into another list what was copied out of a private list in the same tree asks first, as copying out of it does ([Moving between private and normal](#moving-between-private-and-normal)); the clipboard itself carries no mark, so text copied elsewhere pastes without a question.
 - "Copy with structure" copies entries as one line of text that only Tab-Bat reads. Pasted into Tab-Bat (here or on another device) they come back with windows, child tabs, notes, groups, colors and pinning. The text is not encrypted: whoever has it sees the addresses.
 - "Copy address" / "Copy addresses" copies only the addresses.
 
@@ -183,7 +183,7 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 
 | Keys                        | Action                                                                  |
 | --------------------------- | ----------------------------------------------------------------------- |
-| ↑ / ↓                       | Previous / next entry                                                   |
+| ↑ / ↓                       | Previous / next entry or list head                                      |
 | ← / →                       | Collapse (sections too) or go to the parent entry / expand              |
 | Home / End                  | First / last entry of the list (again: of the next list or the archive) |
 | Alt+Home / Alt+End          | Window row / last tab of the window                                     |

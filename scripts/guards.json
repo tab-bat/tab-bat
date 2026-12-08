@@ -702,13 +702,14 @@
     "id": "mixed-move-needs-reload-yes",
     "what": "a move into a list that must open private pages again needs the yes to that",
     "file": "src/lib/background/view-messages.ts",
-    "pattern": "if (moves.some((entry) => entry.reopen) && !message.reopen) return;",
+    "pattern": "if ([...moves, ...loose].some((entry) => entry.reopen) && !message.reopen) return;",
     "mutation": "",
     "tests": [
       "src/lib/background/move-across-undo.test.ts",
       "src/lib/background/crossing-guard.test.ts",
       "src/lib/background/move-all-windows.test.ts",
-      "src/lib/background/private-sink-table.test.ts"
+      "src/lib/background/private-sink-table.test.ts",
+      "src/lib/background/tabs-onto-list.test.ts"
     ]
   },
   {

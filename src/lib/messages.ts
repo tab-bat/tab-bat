@@ -248,6 +248,8 @@ export type FromViewMessage =
       items: PastedItem[];
       rowId?: NodeId;
       position?: DropPosition;
+      /** Instead of below a row: at the end of this list (pasted on its head). */
+      listId?: ListId;
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
       /** Lines of OneTab's list left out, to say so with what was pasted. */

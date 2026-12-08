@@ -15,7 +15,7 @@ import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
 import { listAt, listOf } from '../tree/lists';
-import { movesIntoList, neverStored } from '../tree/private-list';
+import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
 import {
   isListId,
   type ListId,
@@ -81,6 +81,7 @@ export function createViewMessages(
     leavesPrivate,
     allowUserMove,
     moveAcross,
+    intoNewWindow,
     splitTabs,
     move,
     takeBack,
@@ -281,7 +282,15 @@ export function createViewMessages(
     paste: async (message) => {
       const before = new Set(state.sync.tree.map.keys());
       // Checked again here: the background does not take a view's word for the shape.
-      const added = state.sync.paste(cleanItems(message.items), message.rowId, message.position);
+      // On a list's head: at the end of that list (a list no longer here goes where new
+      // windows go, as anything of a list that is not in the tree).
+      const endOf = isListId(message.listId) ? message.listId : undefined;
+      const added = state.sync.paste(
+        cleanItems(message.items),
+        message.rowId,
+        message.position,
+        endOf,
+      );
       if (added === 0) return;
       // Links dropped on a window open in the browser open there.
       const opened = message.open
@@ -519,20 +528,31 @@ export function createViewMessages(
       if (message.copy) {
         // Copies as saved entries at the end of that list; also out of the private
         // windows into a normal list.
+        // Tabs and what else is inside windows go into a new saved window there.
+        const loose = looseIntoList(
+          state.sync.tree.map,
+          message.nodeIds,
+          message.listId,
+          privately,
+        );
         let copied = 0;
         for (const id of message.nodeIds) {
           // Only entries of the top level; the list may be empty, the entry the only one.
           if (state.sync.copyToList(id, message.listId) !== undefined) copied++;
         }
+        const ids = loose.map((entry) => entry.id);
+        if (ids.length > 0 && state.sync.copyIntoNewWindow(ids, message.listId)) copied++;
         if (copied === 0) return;
         return { label: t.background.copied };
       }
       // Only what changes between private and normal windows closes and opens again; the
       // rest moves as it is, open windows stay open, and what is in that list already stays.
+      // Tabs and what else is inside windows go into one new saved window at its end.
       const moves = movesIntoList(state.sync.tree.map, message.nodeIds, message.listId, privately);
-      if (moves.some((entry) => entry.reopen) && !message.reopen) return;
+      const loose = looseIntoList(state.sync.tree.map, message.nodeIds, message.listId, privately);
+      if ([...moves, ...loose].some((entry) => entry.reopen) && !message.reopen) return;
       allowUserMove(
-        moves.filter((entry) => !entry.reopen).map((entry) => entry.id),
+        [...moves, ...loose].filter((entry) => !entry.reopen).map((entry) => entry.id),
         message.listId,
       );
       // At the end of that list: last on the top level, then grouped in.
@@ -546,6 +566,7 @@ export function createViewMessages(
         if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));
         else toEnd(entry.id);
       }
+      if (loose.length > 0) across.push(await intoNewWindow(loose, message.listId));
       // Nothing moved: no step either, `Commit.flush` adds none without changes.
       return { label: t.background.move, ...acrossUndo(across) };
     },

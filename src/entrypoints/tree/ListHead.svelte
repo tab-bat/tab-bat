@@ -9,7 +9,9 @@
   /**
    * The head of a list in the tree, when several lists are shown: folds the list, takes
    * dropped entries into it (and entries moved with Ctrl+X, placed with a click or Ctrl+V:
-   * the only place to put them into an empty list), and has a context menu of its own.
+   * the only place to put them into an empty list), and has a context menu of its own. The
+   * arrow keys stop on it as on rows (see `treeStops` in keyboard.ts); Ctrl+V of a text with
+   * it focused pastes at the end of its list. Tabs put on it go into a new saved window there.
    */
   let {
     client,

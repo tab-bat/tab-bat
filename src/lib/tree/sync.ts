@@ -960,17 +960,21 @@ export class TreeSync {
    * Adds pasted items (see `parseMarkdown`) as saved entries below a row. Windows and
    * sections go to the top level after the row's window (or entry); anything else goes
    * directly below the row (see `placeBelow`). Tabs that would end up outside a window get a
-   * new window. Returns how many entries were added.
+   * new window. With `endOf` (pasted on a list's head) and no row, all of it goes to the end
+   * of that list instead. Returns how many entries were added.
    */
-  paste(items: PastedItem[], rowId: NodeId | undefined, position?: DropPosition): number {
-    const added = this.pasteInto(items, rowId, position);
-    // What landed on the top level belongs to the list of the row.
-    settleLists(
-      this.tree,
-      rowId !== undefined && this.tree.get(rowId)
-        ? listOf(this.tree.map, rowId)
-        : this.listForNewWindow(),
-    );
+  paste(
+    items: PastedItem[],
+    rowId: NodeId | undefined,
+    position?: DropPosition,
+    endOf?: ListId,
+  ): number {
+    const atEnd = rowId === undefined ? endOf : undefined;
+    const added = this.pasteInto(items, rowId, position, atEnd !== undefined);
+    // What landed on the top level belongs to the list of the row (or the one given).
+    const rowList =
+      rowId !== undefined && this.tree.get(rowId) ? listOf(this.tree.map, rowId) : undefined;
+    settleLists(this.tree, atEnd ?? rowList ?? this.listForNewWindow());
     return added;
   }
 
@@ -1001,15 +1005,20 @@ export class TreeSync {
     return id;
   }
 
-  /** `position`: at a drop mark on the row, instead of below it. */
+  /**
+   * `position`: at a drop mark on the row, instead of below it. `atEnd`: without a row, on
+   * the top level after everything (the list is given by the caller).
+   */
   private pasteInto(
     items: PastedItem[],
     rowId: NodeId | undefined,
     position?: DropPosition,
+    atEnd = false,
   ): number {
     let added = 0;
     const topIndexAfter = (id: NodeId | undefined) => {
       const topId = id === undefined ? undefined : topLevelOf(this.tree.map, id)?.id;
+      if (topId === undefined && atEnd) return this.tree.root.children.length;
       if (topId === undefined) {
         return newWindowIndex(this.tree.map, this.listForNewWindow(), this.listOrder());
       }
@@ -1107,7 +1116,9 @@ export class TreeSync {
 
     const { parentId, index } =
       (position && rowId !== undefined ? placeAt(this.tree.map, rowId, position) : undefined) ??
-      placeBelow(this.tree.map, rowId);
+      (atEnd && rowId === undefined
+        ? { parentId: ROOT_ID, index: this.tree.root.children.length }
+        : placeBelow(this.tree.map, rowId));
     const fits = items.every((item) =>
       canContain(this.tree.map, parentId, {
         id: '',
@@ -2097,6 +2108,59 @@ export class TreeSync {
       .descendantsOf(windowNodeId)
       .flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : []));
     return { windowNodeId, openTabIds };
+  }
+
+  /**
+   * Moves entries from inside windows (see `looseIntoList`) into a new saved window at the
+   * end of a list: put on the list's head. What is open of them opens that window with them
+   * (`keepOpen`) or closes and stays saved there, as moving tabs into a saved window does.
+   * Undefined unless all of them are inside a window.
+   */
+  newWindowInList(
+    nodeIds: readonly NodeId[],
+    listId: ListId,
+    { keepOpen = false }: { keepOpen?: boolean } = {},
+  ): { windowNodeId: NodeId; result: MoveResult } | undefined {
+    const windowNodeId = this.windowAtEnd(nodeIds, listId);
+    if (windowNodeId === undefined) return undefined;
+    for (const id of nodeIds) this.tree.move(id, windowNodeId);
+    const moved = this.tree.descendantsOf(windowNodeId);
+    const tabIds = moved.flatMap((n) =>
+      n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : [],
+    );
+    if (tabIds.length === 0) return { windowNodeId, result: { kind: 'none' } };
+    if (keepOpen) return { windowNodeId, result: { kind: 'open-window', windowNodeId, tabIds } };
+    for (const n of moved) if (n.type === 'tab' && n.chromeTabId !== null) this.unlinkTab(n.id);
+    for (const n of moved) if (n.type === 'group') this.unlinkGroup(n.id);
+    return { windowNodeId, result: { kind: 'close-tabs', tabIds } };
+  }
+
+  /**
+   * Copies entries from inside windows (see `looseIntoList`) with everything below them into
+   * a new saved window at the end of a list, as saved entries. Gives the window's id.
+   */
+  copyIntoNewWindow(nodeIds: readonly NodeId[], listId: ListId): NodeId | undefined {
+    const windowNodeId = this.windowAtEnd(nodeIds, listId);
+    if (windowNodeId === undefined) return undefined;
+    for (const id of nodeIds) {
+      this.tree.move(this.cloneBeside(id, this.tree.require(id).parentId!), windowNodeId);
+    }
+    return windowNodeId;
+  }
+
+  /** A new saved window at the end of a list, if all the entries are inside windows. */
+  private windowAtEnd(nodeIds: readonly NodeId[], listId: ListId): NodeId | undefined {
+    const inside = (id: NodeId) => {
+      const node = this.tree.get(id);
+      return node !== undefined && node.type !== 'window' && this.windowOf(id) !== undefined;
+    };
+    if (nodeIds.length === 0 || !nodeIds.every(inside)) return undefined;
+    const windowNodeId = this.newId();
+    this.tree.insert(
+      { id: windowNodeId, type: 'window', chromeWindowId: null, createdAt: this.now(), listId },
+      ROOT_ID,
+    );
+    return windowNodeId;
   }
 
   private placeNode(nodeId: NodeId, targetId: NodeId, position: DropPosition): void {

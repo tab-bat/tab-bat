@@ -120,7 +120,8 @@
       return;
     }
     const text = event.clipboardData?.getData('text/plain') ?? '';
-    if (client.paste(text)) event.preventDefault();
+    // On a list's head: at the end of that list.
+    if (client.paste(text, listHeadAt(event.target as Element | null))) event.preventDefault();
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
@@ -570,7 +571,10 @@
       onfocusin={(event) => {
         // Came by keyboard (Tab): the focus shows at once, not only after an arrow key.
         const target = event.target as HTMLElement;
-        if (target.matches(':focus-visible')) client.showFocus = true;
+        // A list's head shows its own focus: the keyboard's row keeps no mark meanwhile.
+        if (target.matches(':focus-visible') && !target.closest('[data-list-head]')) {
+          client.showFocus = true;
+        }
         // The row Tab reached becomes the keyboard's row, so that the keys act on it.
         const rowId = target.matches('.main')
           ? target.closest<HTMLElement>('.row')?.dataset.id

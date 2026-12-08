@@ -97,7 +97,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('V'),
-      ' on the chosen row) puts them next to a row, on a list’s head at the end of that list (also of an empty one), ',
+      ' on the chosen row) puts them next to a row, on a list’s head at the end of that list (also of an empty one; tabs in a new saved window there), ',
       kbd('Esc'),
       ' cancels. Open tabs moved into a closed window open the window with just these tabs; Settings → New and moved tabs can open all its tabs or close the moved ones instead.',
     ] as HelpPart[],
@@ -237,7 +237,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('V'),
-      ', below the current entry. Plain lists of addresses can be pasted too; tabs without a window get a new one. Favicons, pinning and colors are not copied.',
+      ', below the current entry, or with a list’s head focused (the arrow keys stop there) at the end of that list. Plain lists of addresses can be pasted too; tabs without a window get a new one. Favicons, pinning and colors are not copied.',
     ] as HelpPart[],
     copyStructure:
       '“Copy with structure” in the context menu copies the entries as one line of text that only Tab-Bat reads: pasted into Tab-Bat (here or on another device), they come back with windows, child tabs, notes, groups, colors and pinning. It is not encrypted: whoever has the text sees the addresses.',
@@ -248,7 +248,7 @@ export default defineMessages({
 
     listsHeading: 'Lists and devices',
     listsText:
-      'Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Active lists show in the tree, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved but out of the way. New windows the browser opens on its own go to the list with the dot; windows opened from a window of a list stay in that list. Drag windows onto a list head to move them there (Ctrl copies), or use “Move ›” and “Copy into list ›” in their context menu. The context menu of a list head moves or copies all its windows at once (“Move all windows to ›”, “Copy all windows to ›”); open windows stay open, the archive stays with its list. Before deleting a list, this keeps its windows.',
+      'Tab-Bat can keep several lists of windows, for example Work and Home (Settings → Lists). Active lists show in the tree, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved but out of the way. New windows the browser opens on its own go to the list with the dot; windows opened from a window of a list stay in that list. Drag windows onto a list head to move them there (Ctrl copies); tabs dragged there go into a new saved window at the end of that list. Or use “Move ›” and “Copy into list ›” in their context menu. The context menu of a list head moves or copies all its windows at once (“Move all windows to ›”, “Copy all windows to ›”); open windows stay open, the archive stays with its list. Before deleting a list, this keeps its windows.',
     listsSettingsText:
       'In the settings each list has a name, its status and “More …” with rename, move up, archive size, private, hide or leave, and delete. Leaving a private list offers to take a copy along as a file, best sealed with a passphrase: importing it later needs only that. With a storage location, each list also shows the devices seen from here that have it active, and when and where it was changed last.',
     listsDeleteText:
@@ -435,7 +435,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('V'),
-      ' auf der gewählten Zeile) setzt sie neben eine Zeile, auf dem Kopf einer Liste ans Ende dieser Liste (auch einer leeren), ',
+      ' auf der gewählten Zeile) setzt sie neben eine Zeile, auf dem Kopf einer Liste ans Ende dieser Liste (auch einer leeren; Tabs in ein neues gespeichertes Fenster dort), ',
       kbd('Esc'),
       ' bricht ab. Offene Tabs, die in ein geschlossenes Fenster kommen, öffnen das Fenster nur mit diesen Tabs; unter Einstellungen → Neue und verschobene Tabs lassen sich stattdessen alle seine Tabs öffnen oder die verschobenen schließen.',
     ],
@@ -574,7 +574,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('V'),
-      ' wieder einfügen, unter dem aktuellen Eintrag. Auch einfache Listen von Adressen lassen sich einfügen; Tabs ohne Fenster bekommen ein neues. Favicons, Anheften und Farben kommen nicht mit.',
+      ' wieder einfügen, unter dem aktuellen Eintrag, oder mit dem Fokus auf dem Kopf einer Liste (die Pfeiltasten halten dort) ans Ende dieser Liste. Auch einfache Listen von Adressen lassen sich einfügen; Tabs ohne Fenster bekommen ein neues. Favicons, Anheften und Farben kommen nicht mit.',
     ],
     copyStructure:
       '„Mit Struktur kopieren“ im Kontextmenü kopiert die Einträge als eine Zeile Text, die nur Tab-Bat liest: In Tab-Bat eingefügt (hier oder auf einem anderen Gerät), kommen sie mit Fenstern, Unter-Tabs, Notizen, Gruppen, Farben und Anheften zurück. Der Text ist nicht verschlüsselt: Wer ihn hat, sieht die Adressen.',
@@ -585,7 +585,7 @@ export default defineMessages({
 
     listsHeading: 'Listen und Geräte',
     listsText:
-      'Tab-Bat kann mehrere Listen von Fenstern führen, zum Beispiel Arbeit und Zuhause (Einstellungen → Listen). Aktive Listen stehen im Baum, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Neue Fenster, die der Browser von sich aus öffnet, kommen in die Liste mit dem Punkt; Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste. Fenster auf den Kopf einer Liste ziehen verschiebt sie dorthin (mit Strg kopiert es), ebenso „Verschieben ›“ und „In Liste kopieren ›“ in ihrem Kontextmenü. Das Kontextmenü des Kopfs einer Liste verschiebt oder kopiert alle ihre Fenster auf einmal („Alle Fenster verschieben nach ›“, „Alle Fenster kopieren nach ›“); offene Fenster bleiben offen, das Archiv bleibt bei seiner Liste. Vor dem Löschen einer Liste behältst du so ihre Fenster.',
+      'Tab-Bat kann mehrere Listen von Fenstern führen, zum Beispiel Arbeit und Zuhause (Einstellungen → Listen). Aktive Listen stehen im Baum, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Neue Fenster, die der Browser von sich aus öffnet, kommen in die Liste mit dem Punkt; Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste. Fenster auf den Kopf einer Liste ziehen verschiebt sie dorthin (mit Strg kopiert es); dorthin gezogene Tabs kommen in ein neues gespeichertes Fenster am Ende dieser Liste. Ebenso „Verschieben ›“ und „In Liste kopieren ›“ in ihrem Kontextmenü. Das Kontextmenü des Kopfs einer Liste verschiebt oder kopiert alle ihre Fenster auf einmal („Alle Fenster verschieben nach ›“, „Alle Fenster kopieren nach ›“); offene Fenster bleiben offen, das Archiv bleibt bei seiner Liste. Vor dem Löschen einer Liste behältst du so ihre Fenster.',
     listsSettingsText:
       'In den Einstellungen hat jede Liste Name, Status und „Mehr …“ mit Umbenennen, Nach oben, Archivgröße, Privat, Ausblenden oder Verlassen und Löschen. Beim Verlassen einer privaten Liste lässt sich eine Kopie als Datei mitnehmen, am besten mit einer Passphrase versiegelt: Zum späteren Import reicht dann diese. Mit einem Speicherort zeigt jede Liste auch, welche von hier sichtbaren Geräte sie aktiv haben und wann und wo sie zuletzt geändert wurde.',
     listsDeleteText:

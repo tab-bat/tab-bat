@@ -1,7 +1,8 @@
 // The question before entries leave a private list opens on "Cancel": a held or repeated
 // Enter, the key that placed the entries, does not answer it with yes. Moved by keyboard
 // (Ctrl+X, arrows, Enter) from a private list to a normal one, with Enter pressed twice.
-// Entries cut with Ctrl+X also go into an empty list through its head, and undo brings them back.
+// Entries cut with Ctrl+X also go into an empty list through its head, and undo brings them back;
+// a tab goes there by the arrow keys, into a new saved window of that list.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -135,6 +136,66 @@ test(
     await tree.click(head);
     await waitFor(async () => (await listOf()) === 'work');
     assert.equal(await tree.$('.row.dragging'), null, 'nothing is on the move any more');
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'a tab cut with Ctrl+X goes by the arrow keys onto an empty list head, into a new window there',
+  { timeout: 60000 },
+  async () => {
+    const press = async (key, ctrl = false) => {
+      if (ctrl) await tree.keyboard.down('Control');
+      await tree.keyboard.press(key);
+      if (ctrl) await tree.keyboard.up('Control');
+    };
+    // The window of the test before back in the main list: Work is empty again.
+    await press('z', true);
+    await waitFor(
+      async () => ((await s.nodes()).find((n) => n.id === normalId)?.listId ?? 'main') === 'main',
+    );
+    const tab = (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url('normal'));
+    assert.equal(tab.parentId, normalId);
+    const windowRow = await tree.waitForSelector(`.row[data-id="${normalId}"] .main`);
+    await windowRow.focus();
+    if (!(await tree.$(`.row[data-id="${tab.id}"]`))) await press('ArrowRight');
+    const row = await tree.waitForSelector(`.row[data-id="${tab.id}"] .main`);
+    await row.focus();
+    await press('x', true);
+    await tree.waitForSelector('.row.dragging');
+
+    // Down from the tab: past the other lists, the arrow keys stop on Work's head.
+    const onWorkHead = () =>
+      tree.evaluate(() => document.activeElement?.closest('[data-list-head]')?.dataset.listHead);
+    for (let i = 0; i < 60 && (await onWorkHead()) !== 'work'; i++) await press('ArrowDown');
+    assert.equal(await onWorkHead(), 'work');
+    assert.equal(
+      await tree.evaluate(() => document.activeElement?.getAttribute('aria-expanded')),
+      'true',
+    );
+    await press('Enter');
+
+    // In a new saved window of Work; the window it came from stays where it is.
+    const placed = async () => {
+      const nodes = await s.nodes();
+      const parent = nodes.find((n) => n.id === nodes.find((m) => m.id === tab.id)?.parentId);
+      return parent?.type === 'window' && parent.listId === 'work' ? parent : undefined;
+    };
+    const made = await waitFor(placed);
+    assert.notEqual(made.id, normalId);
+    assert.equal(made.chromeWindowId, null);
+    assert.equal(
+      (await s.nodes()).find((n) => n.id === normalId)?.listId ?? 'main',
+      'main',
+      'the window it came from stays in its list',
+    );
+
+    // One undo puts the tab back.
+    await press('z', true);
+    await waitFor(
+      async () => (await s.nodes()).find((n) => n.id === tab.id)?.parentId === normalId,
+    );
+    assert.equal(await placed(), undefined);
     assert.deepEqual(s.errors, []);
   },
 );

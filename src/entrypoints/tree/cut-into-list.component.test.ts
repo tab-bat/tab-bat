@@ -78,6 +78,16 @@ async function pasteOn(element: HTMLElement) {
   return event;
 }
 
+/** Ctrl+V of a text with the focus on an element. */
+async function pasteText(element: HTMLElement, text: string) {
+  element.focus();
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+  element.dispatchEvent(event);
+  await tick();
+  return event;
+}
+
 beforeEach(async () => {
   fakeBrowser.reset();
   vi.spyOn(fakeBrowser.runtime, 'getManifest').mockReturnValue({
@@ -144,5 +154,64 @@ describe('entries cut with Ctrl+X go into a list through its head', () => {
     expect(workHead().getAttribute('aria-expanded')).toBe('false');
     await pasteOn(workHead());
     expect(moves(sent)).toEqual([]);
+  });
+});
+
+describe("the lists' heads by keyboard", () => {
+  /** A key pressed on an element, as the browser sends it. */
+  async function keyOn(element: HTMLElement, key: string) {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    await tick();
+    // The focus moves in a microtask.
+    await Promise.resolve();
+    await tick();
+  }
+  const vaultHead = () =>
+    document.querySelector('[data-list-head="vault"] button.list-toggle') as HTMLButtonElement;
+
+  it('↓ from the last row stops on the head of the empty list, then goes on to the next', async () => {
+    await treeView();
+    await fireEvent.click(rowOf('a'));
+    await keyOn(rowOf('a'), 'ArrowDown');
+    expect(document.activeElement).toBe(workHead());
+    // A button that says whether its list is open.
+    expect(workHead().getAttribute('aria-expanded')).toBe('true');
+    await keyOn(workHead(), 'ArrowDown');
+    expect(document.activeElement).toBe(vaultHead());
+    await keyOn(vaultHead(), 'ArrowDown');
+    expect(document.activeElement).toBe(rowOf('v'));
+    await keyOn(rowOf('v'), 'ArrowUp');
+    await keyOn(vaultHead(), 'ArrowUp');
+    await keyOn(workHead(), 'ArrowUp');
+    expect(document.activeElement).toBe(rowOf('a'));
+  });
+
+  it('← on a head folds its list, → unfolds it', async () => {
+    await treeView();
+    await keyOn(vaultHead(), 'ArrowLeft');
+    expect(vaultHead().getAttribute('aria-expanded')).toBe('false');
+    expect(rowOf('v')).toBe(null);
+    await keyOn(vaultHead(), 'ArrowRight');
+    expect(vaultHead().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a pasted text with a head focused goes to the end of that list', async () => {
+    const { sent } = await treeView();
+    const event = await pasteText(workHead(), 'https://example.com/new');
+    expect(event.defaultPrevented).toBe(true);
+    expect(sent.filter((m) => m.type === 'paste')).toEqual([
+      {
+        type: 'paste',
+        items: [expect.objectContaining({ kind: 'tab', url: 'https://example.com/new' })],
+        listId: WORK,
+      },
+    ]);
+  });
+
+  it('a tab cut with Ctrl+X and pasted on a head is moved into that list', async () => {
+    const { sent } = await treeView();
+    await cut('a');
+    await pasteOn(workHead());
+    expect(moves(sent)).toEqual([{ type: 'move-to-list', nodeIds: ['a'], listId: WORK }]);
   });
 });
