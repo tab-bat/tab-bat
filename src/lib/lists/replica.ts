@@ -612,6 +612,16 @@ export async function sealOwn(record: ListRecord, events: RoomEvent[], seal: Sea
 }
 
 /**
+ * Events made here that are no change of the tree (a request beside the list's entries, see
+ * `src/lib/lists/backup-cleanups.ts`): into the state, so that snapshots carry them on, and
+ * sealed into the record's packs like the tree's changes.
+ */
+export async function addOwn(record: ListRecord, events: RoomEvent[], seal: Seal): Promise<void> {
+  if (applyEvents(record.state, events)) changedInPlace(record);
+  await sealOwn(record, events, seal);
+}
+
+/**
  * Seals new events as a pack (`sealOwn`; none when they were sealed already) and sends every
  * place what it does not have yet. A pack is kept until every place set up (`configured`,
  * also those not in this round) has it. A place behind a gap (packs it lacks are gone here)
@@ -817,6 +827,11 @@ function snapshotContext(listId: ListId, file: SnapshotFile): string {
 export const SNAPSHOT_AFTER_PACKS = 50;
 export const SNAPSHOT_EVERY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * A snapshot as this device writes and reads it (format 1). One too large for a place is
+ * stored in parts and read back whole by the log (`event-log.ts`, format 2); here it is
+ * always the whole.
+ */
 export interface SnapshotFile {
   v: 1;
   at: number;

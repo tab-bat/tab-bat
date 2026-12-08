@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
    * The sync's state in the tree window's head: a small dot, green when it went
-   * through (with when), a ring while a round runs, a red "!" with the problem (also while it
-   * is tried again); a click opens the storage settings. Nothing when no place is set up. A
-   * problem that comes or goes is said to screen readers, a round that only ran is not.
+   * through (with when), a ring while a round runs, a red "!" with the problem of each storage
+   * location (also while it is tried again); a click opens the storage settings. Nothing when
+   * no place is set up. A problem that comes or goes is said to screen readers, a round that
+   * only ran is not.
    */
   import { intlLocale, t } from '@/lib/i18n';
   import { openOptions } from '@/lib/options-link';
@@ -12,13 +13,15 @@
     serverSetting,
     syncSetting,
     syncStatusSetting,
-    syncTargets,
     type ServerConfig,
     type SyncSettings,
     type SyncStatus,
   } from '@/lib/settings';
   import {
+    hasPlaces,
     syncAnnouncement,
+    syncNeedsAttention,
+    syncProblemLines,
     syncState,
     syncStateLine,
     type SyncState,
@@ -50,13 +53,13 @@
   void serverSetting.getValue().then((value) => (rooms = value));
   serverSetting.watch((value) => (rooms = value));
 
-  const places = $derived(
-    (settings !== undefined && syncTargets(settings).length > 0) ||
-      (rooms.server !== undefined && rooms.server.enabled !== false),
-  );
+  // Before the sync setting is read, only a server counts.
+  const known = $derived(settings ?? syncSetting.fallback);
+  const places = $derived(hasPlaces(known, rooms));
 
   const shown = $derived(syncState(status, 'all', now));
-  const problem = $derived(shown.kind === 'failed' || shown.kind === 'retrying');
+  // The toolbar icon's "!" asks the same (src/lib/toolbar-badge.ts).
+  const problem = $derived(syncNeedsAttention(status, known, rooms, now));
 
   const title = $derived.by(() => {
     const at = Date.now();
@@ -68,7 +71,8 @@
       case 'syncing':
         return t.tree.syncRunning;
       default:
-        return t.tree.syncError(syncStateLine(shown, at, intlLocale()));
+        // The toolbar icon's tooltip says the same lines.
+        return t.tree.syncError(syncProblemLines(status, known, rooms, at, intlLocale()));
     }
   });
 

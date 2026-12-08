@@ -49,19 +49,34 @@ async function treePage() {
   return tree;
 }
 
-/** A window with three pages, closed in the browser: it goes to the archive. */
-async function archivedWindow(prefix) {
+/**
+ * A window with three pages, closed in the browser: it goes to the archive. `group`: its
+ * second tab is in a tab group.
+ */
+async function archivedWindow(prefix, { group = false } = {}) {
   const urls = ['a', 'b', 'c'].map((n) => pages.url(`${prefix}-${n}`));
   const windowId = await s.run(
-    async (url) => (await chrome.windows.create({ url, focused: false })).id,
+    async (url, grouped) => {
+      const window = await chrome.windows.create({ url, focused: false });
+      if (grouped) {
+        const createProperties = { windowId: window.id };
+        await chrome.tabs.group({ tabIds: [window.tabs[1].id], createProperties });
+      }
+      return window.id;
+    },
     urls,
+    group,
   );
-  // All three tabs in the tree. (No `settled`: the tree view's own tab in the start window
-  // is no entry of the tree, by design.)
+  // All three tabs in the tree, and the group. (No `settled`: the tree view's own tab in the
+  // start window is no entry of the tree, by design.)
   await waitFor(async () => {
     const nodes = await s.nodes();
     const node = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
-    return node && tabsIn(nodes, node.id).filter((n) => n.chromeTabId !== null).length === 3;
+    if (!node) return false;
+    const grouped = descendants(nodes, node.id).some((n) => n.type === 'group');
+    return (
+      tabsIn(nodes, node.id).filter((n) => n.chromeTabId !== null).length === 3 && grouped === group
+    );
   });
   const nodeId = (await s.nodes()).find(
     (n) => n.type === 'window' && n.chromeWindowId === windowId,
@@ -118,16 +133,30 @@ test('a window opened from the archive', async (t) => {
       'the dashed frame',
     );
 
+    // The mark is there only for the grace period: noted as soon as it shows, so that a slow
+    // runner that looks late still sees what it said.
+    await tree.evaluate((id) => {
+      const note = () => {
+        const mark = document.querySelector(`.row[data-id="${id}"] .closing-mark`);
+        if (!mark || window.__closingMark) return;
+        window.__closingMark = {
+          text: mark.textContent.trim(),
+          label: mark.getAttribute('aria-label'),
+        };
+      };
+      new MutationObserver(note).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        characterData: true,
+      });
+    }, nodeId);
     await s.run((id) => chrome.windows.remove(id), windowId);
     // During the grace period it keeps its look and says where it is going.
-    const closing = await tree.waitForSelector(`.row[data-id="${nodeId}"] .closing-mark`, {
-      timeout: 2000,
+    const closing = await waitFor(() => tree.evaluate(() => window.__closingMark), {
+      timeout: 10000,
     });
-    assert.equal(await closing.evaluate((m) => m.textContent.trim()), 'Going to the archive');
-    assert.equal(
-      await closing.evaluate((m) => m.getAttribute('aria-label')),
-      'Going to the archive',
-    );
+    assert.deepEqual(closing, { text: 'Going to the archive', label: 'Going to the archive' });
     const back = await waitFor(
       async () => {
         const n = (await s.nodes()).find((x) => x.id === nodeId);
@@ -151,7 +180,25 @@ test('a window opened from the archive', async (t) => {
     const { nodeId } = await archivedWindow('kept');
     const windowId = await openOneTab(nodeId);
     const mark = await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`);
-    await mark.click();
+    // A small mark, but a target at least 24 px high: 11 px above or below its middle hit it.
+    const box = await mark.boundingBox();
+    assert.ok(box.height < 24, `the mark itself is small (${box.height} px)`);
+    const x = box.x + box.width / 2;
+    const middle = box.y + box.height / 2;
+    for (const y of [middle - 11.5, middle + 11.5]) {
+      assert.equal(
+        await tree.evaluate(
+          (px, py, id) =>
+            document.elementFromPoint(px, py)?.closest(`.row[data-id="${id}"] .ghost-mark`) != null,
+          x,
+          y,
+          nodeId,
+        ),
+        true,
+        `a click ${Math.round(y - middle)} px from the middle hits the mark`,
+      );
+    }
+    await tree.mouse.click(x, middle - 11.5);
     // Kept: no longer a window from the archive, but one to keep whole when it closes.
     await waitFor(
       async () => (await s.nodes()).find((n) => n.id === nodeId).fromArchive === 'kept',
@@ -183,6 +230,35 @@ test('a window opened from the archive', async (t) => {
           descendants(nodes, n.id).some((t) => t.url?.includes('kept-')),
       ),
       'nothing of it in the archive',
+    );
+    assert.deepEqual(s.errors, []);
+  });
+
+  await t.test('“Close and keep” on its group keeps it in the list', async () => {
+    const { nodeId } = await archivedWindow('group', { group: true });
+    await openOneTab(nodeId);
+    // The opened tab is in its group again, in the browser too.
+    const groupId = await waitFor(async () => {
+      const nodes = await s.nodes();
+      const group = descendants(nodes, nodeId).find((n) => n.type === 'group');
+      return group?.chromeGroupId ? group.id : undefined;
+    });
+    assert.notEqual((await s.nodes()).find((n) => n.id === nodeId).fromArchive, 'kept');
+
+    await s.send({ type: 'save-close', nodeId: groupId });
+    // Its only open tab closed, the window closes with it: kept whole, not archived.
+    await waitFor(
+      async () => (await s.nodes()).find((x) => x.id === nodeId)?.chromeWindowId === null,
+      { timeout: 10000 },
+    );
+    // Past the grace period of a closed window, in which it could still go to the archive.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const nodes = await s.nodes();
+    assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
+    assert.deepEqual(
+      tabsIn(nodes, nodeId).map((n) => n.chromeTabId),
+      [null, null, null],
+      'with all its tabs, saved',
     );
     assert.deepEqual(s.errors, []);
   });

@@ -702,13 +702,14 @@
     "id": "mixed-move-needs-reload-yes",
     "what": "a move into a list that must open private pages again needs the yes to that",
     "file": "src/lib/background/view-messages.ts",
-    "pattern": "if (moves.some((entry) => entry.reopen) && !message.reopen) return;",
+    "pattern": "if ([...moves, ...loose].some((entry) => entry.reopen) && !message.reopen) return;",
     "mutation": "",
     "tests": [
       "src/lib/background/move-across-undo.test.ts",
       "src/lib/background/crossing-guard.test.ts",
       "src/lib/background/move-all-windows.test.ts",
-      "src/lib/background/private-sink-table.test.ts"
+      "src/lib/background/private-sink-table.test.ts",
+      "src/lib/background/tabs-onto-list.test.ts"
     ]
   },
   {
@@ -759,5 +760,37 @@
     "pattern": "'--no-renames', ",
     "mutation": "",
     "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
+    "id": "website-scope-files-tested-here",
+    "what": "a change of a website file that tests of the extension read runs those tests",
+    "file": "src/lib/ci-scope.ts",
+    "pattern": "return path.startsWith('website/') && !WEBSITE_FILES_TESTED_HERE.includes(path);",
+    "mutation": "return path.startsWith('website/');",
+    "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
+    "id": "website-scope-not-markdown",
+    "what": "a change of the website's Markdown still runs the documentation tests",
+    "file": "src/lib/ci-scope.ts",
+    "pattern": "files.every((file) => isWebsiteFile(file) && !isDocsFile(file))",
+    "mutation": "files.every((file) => isWebsiteFile(file))",
+    "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
+    "id": "ci-website-when-unknown",
+    "what": "CI runs the website's checks when the changed files are not known",
+    "file": "src/lib/ci-scope.ts",
+    "pattern": "return facts.changedFiles === undefined || facts.changedFiles.some(isWebsiteInput);",
+    "mutation": "return facts.changedFiles?.some(isWebsiteInput) ?? false;",
+    "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
+    "id": "restart-blank-window-pairs",
+    "what": "a window of only a new tab open when the browser ended comes back as itself at the next start, not left behind as a saved one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.matchRestoredWindows(windows, wereOpen, used, { blankPairs: true });",
+    "mutation": "this.matchRestoredWindows(windows, wereOpen, used);",
+    "tests": ["src/lib/tree/sync.test.ts"]
   }
 ]

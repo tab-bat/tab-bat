@@ -11,7 +11,12 @@ import { planImportLists } from '../lists/import-lists';
 import { asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
-import { onlyList, sealPrivateLists, sealWithPassphrase } from '../lists/sealed-backup';
+import {
+  onlyList,
+  sealPrivateLists,
+  sealWithPassphrase,
+  withoutListInClear,
+} from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
 import {
   editValue,
@@ -37,6 +42,7 @@ import {
   listOf,
   parkList,
   shrunkArchives,
+  stampAfter,
   topLevelIn,
   unfinishedDeletions,
   validArchiveSize,
@@ -64,6 +70,15 @@ import {
   type NodeId,
   type TreeNode,
 } from '../tree/types';
+import {
+  addCleanups,
+  NOTHING_CLEANED,
+  storedCleanups,
+  type BackupCleanup,
+  type StoredCleanups,
+} from './backup-cleanup';
+import { afterRun, waitingFor } from '../lists/backup-cleanups';
+import { own } from '../guards';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
@@ -161,6 +176,17 @@ export interface ListsDeps {
   joins?: () => ListSync | undefined;
   /** A sync round right now. */
   syncNow?: () => void;
+  /**
+   * The lists to be taken out of older backups, stored on this device; without it, in the
+   * extension's storage, waiting for no storage location.
+   */
+  cleanups?: StoredCleanups;
+  /**
+   * Runs a list's cleanup job between sync rounds (the browser's backups if they still wait,
+   * and this device's daily backups in the storage locations); none while the sync does not
+   * run, and the job waits.
+   */
+  runCleanups?: (listId: ListId) => Promise<Map<ListId, BackupCleanup>>;
 }
 
 /**
@@ -218,12 +244,15 @@ export class ListsController {
   private readonly settings: ListSettings;
   private readonly keys: NonNullable<ListsDeps['keys']>;
   private readonly records: NonNullable<ListsDeps['records']>;
+  private readonly cleanups: StoredCleanups;
   private readonly now: () => number;
 
   constructor(private readonly deps: ListsDeps) {
     this.settings = deps.settings ?? listSettings;
     this.keys = deps.keys ?? keyStore();
     this.records = deps.records ?? recordStore();
+    this.cleanups =
+      deps.cleanups ?? storedCleanups({ places: async () => [], lists: () => this.lists });
     this.now = deps.now ?? Date.now;
   }
 
@@ -844,7 +873,11 @@ export class ListsController {
     await this.changeLists((now) =>
       now.map((list) =>
         list.id === from
-          ? { id: to, name: plain(list.name) ? name : list.name, updatedAt: at }
+          ? {
+              id: to,
+              name: plain(list.name) ? name : list.name,
+              updatedAt: stampAfter(at, list.updatedAt),
+            }
           : list,
       ),
     );
@@ -865,7 +898,9 @@ export class ListsController {
     const at = this.now();
     await this.changeLists((now) =>
       now.map((list) =>
-        list.archiveSize !== undefined ? list : { ...list, archiveSize: size, updatedAt: at },
+        list.archiveSize !== undefined
+          ? list
+          : { ...list, archiveSize: size, updatedAt: stampAfter(at, list.updatedAt) },
       ),
     );
     this.deps.changed?.();
@@ -1101,12 +1136,12 @@ export class ListsController {
           ...list,
           archiveSize: old?.archiveSize ?? UNLIMITED_ARCHIVE,
           // Newer than the change it answers, also when that came from a clock ahead.
-          updatedAt: Math.max(at, (list.updatedAt ?? 0) + 1),
+          updatedAt: stampAfter(at, list.updatedAt),
         };
       }),
     );
     this.deps.changed?.();
-    this.log('archive-size-kept', { lists: still.size });
+    this.log('archive-size-kept', { listCount: still.size });
   }
 
   /** Which lists are loaded here changed in the settings. */
@@ -1144,7 +1179,10 @@ export class ListsController {
       await this.changeLists((now) =>
         now.map((l) => {
           if (l.id !== listId) return l;
-          const next: ListInfo = { ...l, updatedAt: at };
+          // Newer than the description before, also one from a clock ahead: else a place that
+          // missed this change would not lock the list on a device without the new key, and
+          // the older private description would take a list made public back.
+          const next: ListInfo = { ...l, updatedAt: stampAfter(at, l.updatedAt) };
           if (on) next.private = true;
           else {
             delete next.private;
@@ -1164,6 +1202,58 @@ export class ListsController {
     this.log('list-private', { on });
     this.deps.changed?.();
     return code;
+  }
+
+  /**
+   * Takes a list made private out of older backups, on the user's request: a job (ids only)
+   * for this device's automatic backups in the browser (pinned ones too) and its daily backups
+   * in the storage locations switched on, with the request for the other devices, which goes
+   * out with the list's events. The browser's backups at once; the storage locations between
+   * sync rounds, and again after every round until each one is done. Only a list private now:
+   * the backups made since hold it sealed with its key, the older ones in the clear. Gives
+   * what was done now; what waits is in the stored job. The diagnostic log gets counts only.
+   */
+  async cleanBackups(listId: ListId): Promise<BackupCleanup> {
+    const list = this.lists.find((l) => l.id === listId);
+    if (!list) throw new Error(t.background.listGone);
+    if (!list.private) throw new Error(t.background.listNotPrivate);
+    // The job first: a stop or a failure after it only does the work later.
+    await this.cleanups.request(listId, this.now());
+    const edit = (data: BackupData) => withoutListInClear(data, listId);
+    const inBrowser = await this.deps
+      .store()
+      .editBackups(edit)
+      .then(
+        (done) => done,
+        () => undefined,
+      );
+    // A backup that failed: the browser's wait too, and are tried again.
+    if (inBrowser?.failed === 0) {
+      await this.cleanups.edit((now) => afterRun(now, listId, { browser: true, places: [] }));
+    }
+    const inLocations = this.deps.runCleanups
+      ? await this.deps.runCleanups(listId).then((done) => done.get(listId))
+      : undefined;
+    const waiting = own(await this.cleanups.jobs(), listId);
+    const done = addCleanups(
+      { changed: inBrowser?.changed ?? 0, failed: 0, notReached: [] },
+      inLocations
+        ? {
+            ...inLocations,
+            notReached: inLocations.notReached.filter((n) => n.place !== 'browser'),
+          }
+        : NOTHING_CLEANED,
+    );
+    // What still waits, as the job has it now.
+    const notReached = waitingFor(waiting).map(
+      (place) => done.notReached.find((n) => n.place === place) ?? { place },
+    );
+    this.log('backups-cleaned', {
+      changed: done.changed,
+      failed: done.failed,
+      waiting: notReached.length,
+    });
+    return { ...done, notReached };
   }
 
   /** Saves a list's open windows in it and closes them in the browser. */
@@ -1231,7 +1321,11 @@ export class ListsController {
           );
           const at = keptAfter(this.now(), ask?.deletedAt);
           await this.editLists((now) =>
-            now.map((list) => (list.id === message.listId ? { ...list, updatedAt: at } : list)),
+            now.map((list) =>
+              list.id === message.listId
+                ? { ...list, updatedAt: stampAfter(at, list.updatedAt) }
+                : list,
+            ),
           );
           await this.dropDeletionAsk(message.listId);
           this.deps.syncNow?.();
@@ -1241,6 +1335,9 @@ export class ListsController {
         return answer(() =>
           commit.inQueueAsync(() => this.makePrivate(message.listId, message.private)),
         );
+      case 'lists-clean-backups':
+        // Outside the queue: it reads and writes many backups, the storage locations too.
+        return answer(() => this.cleanBackups(message.listId));
       case 'lists-key':
         return answer(async () => {
           const raw = await this.keys

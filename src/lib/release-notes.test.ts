@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { headingVersions, releaseNotes, tagVersion } from './release-notes.ts';
@@ -69,6 +70,19 @@ describe('release notes from the changelog', () => {
     expect(tagVersion('1.0.0')).toBeUndefined();
     expect(tagVersion('v1.0')).toBeUndefined();
     expect(tagVersion('v1.0.0-rc1')).toBeUndefined();
+    expect(tagVersion('v1.0.0/../..')).toBeUndefined();
+    expect(tagVersion('v1.0.0" & echo')).toBeUndefined();
+    expect(tagVersion('v1.0.0\n')).toBeUndefined();
+  });
+
+  it('is what the statistics backfill checks every tag by, before it removes or runs anything', () => {
+    // The tag names a folder that is removed and goes to git: anything else is refused first.
+    const output = spawnSync(process.execPath, ['scripts/stats-backfill.mjs', 'x/../..'], {
+      encoding: 'utf8',
+    });
+    expect(output.status).toBe(1);
+    expect(output.stderr).toContain('Not a release tag (v1.2.3): x/../..');
+    expect(output.stdout).toBe('');
   });
 
   it('finds the notes of the current version in CHANGELOG.md', () => {

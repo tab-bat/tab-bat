@@ -12,7 +12,7 @@ import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
 import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
+import { MAIN_LIST, PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { addVirtualRows, TreeClient } from './tree-client.svelte';
 import { listId } from '../../lib/tree/test-tree';
 
@@ -123,6 +123,50 @@ describe('TreeClient', () => {
       ],
     });
     expect(background.sent[0]).not.toHaveProperty('skipped');
+  });
+
+  it("a paste of OneTab's list leaves out Tab-Bat's own tree page, whatever its title", () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.focusId = 'a';
+    background.sent.length = 0;
+    const own = browser.runtime.getURL('/tree.html');
+    expect(client.paste(['https://x.example/ | X', `${own} | My tree`].join('\n'))).toBe(true);
+    expect(background.sent).toEqual([
+      {
+        type: 'paste',
+        rowId: 'a',
+        skipped: 1,
+        items: [
+          {
+            kind: 'window',
+            children: [{ kind: 'tab', url: 'https://x.example/', text: 'X', children: [] }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("what a closing window's mark says follows its list: its archive size, never stored", () => {
+    const { client, background, tree } = connectedView();
+    const kept = listId('kept');
+    tree.window('c', { chromeWindowId: 4, closingSince: 1000 });
+    tree.tab('c1', 'c', { chromeTabId: 40 });
+    tree.window('k', { chromeWindowId: 2, closingSince: 1000, listId: kept });
+    tree.tab('k1', 'k', { chromeTabId: 20 });
+    tree.window('p', { chromeWindowId: 3, closingSince: 1000, listId: PRIVATE_LIST });
+    tree.tab('p1', 'p', { chromeTabId: 30 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: kept, name: 'Kept', archiveSize: 0 },
+      { id: PRIVATE_LIST, name: 'Private', archiveSize: 50 },
+    ];
+    // A list with an archive keeps the window there; one without none.
+    expect(client.closingOutcome('c')).toBe('archive');
+    expect(client.closingOutcome('k')).toBe('remove');
+    // The private windows: nothing of them stays, whatever the size.
+    expect(client.closingOutcome('p')).toBe('remove');
   });
 
   it('takes the tree from the snapshot and patches', () => {
@@ -359,6 +403,58 @@ describe('TreeClient', () => {
     background.drop();
     vi.advanceTimersByTime(1000);
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it('the background gone while a window opens again: nothing shown as opening, following goes on', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    tree.tab('b', 'w', { chromeTabId: 11 });
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.opensNext('n')).toBe(true);
+    background.drop();
+    expect(client.nextOpening).toEqual([]);
+    expect(client.opensNext('n')).toBe(false);
+    // The background back: the next active tab is followed, nothing waits any more.
+    vi.advanceTimersByTime(5000);
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    expect([...client.selection]).toEqual(['b']);
+  });
+
+  it('asked to show the active tab while a window opens again with its next tab, it is shown', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: null, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.selection.size).toBe(0);
+    // The button "show the active tab": not held by the wait.
+    background.receive({ type: 'active-tab', nodeId: 'a', reveal: true });
+    expect([...client.selection]).toEqual(['a']);
+  });
+
+  it('an entry only brought into view leaves the focus where it is', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    // The rows are in the page and shown.
+    const row = {
+      getBoundingClientRect: () => ({ top: 100, bottom: 120, height: 20 }),
+      closest: () => null,
+      querySelector: () => ({ focus: () => undefined }),
+    };
+    vi.stubGlobal('document', { querySelector: () => row, querySelectorAll: () => [] });
+    vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollBy: () => undefined });
+    client.focusRow('a');
+    client.reveal('b', { select: false, remember: false });
+    vi.advanceTimersByTime(2000);
+    expect(client.focusId).toBe('a');
+    expect(client.selection.size).toBe(0);
   });
 
   it('asked to show the active tab, one that is not here is said', () => {

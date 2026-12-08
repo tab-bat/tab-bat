@@ -5,8 +5,14 @@
  */
 import { t } from '../i18n';
 import { clockText } from '../relative-time';
-import type { SyncStatus, SyncTarget } from '../settings';
-import { syncErrorText } from './badge';
+import {
+  syncTargets,
+  type ServerConfig,
+  type SyncSettings,
+  type SyncStatus,
+  type SyncTarget,
+} from '../settings';
+import { LIST_LOCKED, syncErrorText } from './badge';
 
 /** A storage location as the status keeps it. */
 export type PlaceKey = SyncTarget | 'server';
@@ -36,6 +42,7 @@ const NEEDS_THE_USER = new Set([
   'no-folder',
   'key-changed',
   'place-encrypted',
+  LIST_LOCKED,
 ]);
 
 /**
@@ -100,6 +107,54 @@ export function syncState(status: SyncStatus, place: StateOf, now: number): Sync
   return withLast({ kind: busy ? 'syncing' : 'idle' } as const);
 }
 
+/** Whether a storage location is set up: a file location, or a Tab-Bat server switched on. */
+export function hasPlaces(settings: SyncSettings, server: ServerConfig): boolean {
+  return (
+    syncTargets(settings).length > 0 ||
+    (server.server !== undefined && server.server.enabled !== false)
+  );
+}
+
+/**
+ * Whether the sync needs attention: a storage location is set up and the state of all of
+ * them shows a problem (also while it is tried again). The tree window's sync badge shows a
+ * "!" then, and so does the toolbar icon.
+ */
+export function syncNeedsAttention(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+  now: number,
+): boolean {
+  if (!hasPlaces(settings, server)) return false;
+  const kind = syncState(status, 'all', now).kind;
+  return kind === 'failed' || kind === 'retrying';
+}
+
+/** Where a problem of the sync can be: a storage location, or the lists in all of them. */
+export type ProblemPlace = PlaceKey | 'lists';
+
+/**
+ * The storage locations set up that have a problem now, and the lists if they have one of
+ * their own, in the order the settings show them. Empty when the problem is named by no
+ * place (or there is none): ask `syncNeedsAttention` whether there is one.
+ */
+export function syncProblemPlaces(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+): ProblemPlace[] {
+  const errors = status.errors ?? {};
+  const targets = syncTargets(settings);
+  const serverOn = server.server !== undefined && server.server.enabled !== false;
+  const order: ProblemPlace[] = ['webdav', 'local', 'server', 'lists'];
+  return order.filter(
+    (place) =>
+      Boolean(errors[place]) &&
+      (place === 'lists' || (place === 'server' ? serverOn : targets.includes(place))),
+  );
+}
+
 /** A text as a sentence: ends with a full stop unless it ends with one of its own. */
 function sentence(text: string): string {
   return /[.!?…]$/.test(text) ? text : `${text}.`;
@@ -117,8 +172,15 @@ function failedLine(
   return t.options.syncFailedAt(time, what, again && triesAgain(state.error));
 }
 
-/** The state as a line: "Last synced 10:45", "Syncing …", the problem with its time. */
+/**
+ * The state as a line: "Last synced 10:45", "Syncing …", the problem with its time. A locked
+ * list is no attempt that failed and is not tried again: its words alone, also while a round
+ * runs.
+ */
 export function syncStateLine(state: SyncState, now: number, locale: string): string {
+  if ((state.kind === 'failed' || state.kind === 'retrying') && state.error === LIST_LOCKED) {
+    return sentence(syncErrorText(state.error) ?? state.error);
+  }
   switch (state.kind) {
     case 'idle':
       return state.lastSync === undefined
@@ -131,6 +193,46 @@ export function syncStateLine(state: SyncState, now: number, locale: string): st
     case 'failed':
       return failedLine(state, now, locale, true);
   }
+}
+
+/** A place with a problem as the settings call it: its kind, never its address. */
+export function problemPlaceName(place: ProblemPlace): string {
+  switch (place) {
+    case 'webdav':
+      return 'WebDAV';
+    case 'local':
+      return t.options.syncLocalShort;
+    case 'server':
+      return t.options.server;
+    case 'lists':
+      return t.options.storageListsShort;
+  }
+}
+
+/**
+ * The sync's problem as lines: one per storage location with a problem, with its kind
+ * ("WebDAV: Last attempt failed at 10:42: …"), and before them a problem of the whole round
+ * that no place has. Without any place named, the state of all of them. The tree window's
+ * sync badge and the toolbar icon's tooltip both show these, so they say the same. Ask
+ * `syncNeedsAttention` first whether there is a problem.
+ */
+export function syncProblemLines(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+  now: number,
+  locale: string,
+): string[] {
+  const places = syncProblemPlaces(status, settings, server);
+  const lines = places.map(
+    (place) =>
+      `${problemPlaceName(place)}: ${syncStateLine(syncState(status, place, now), now, locale)}`,
+  );
+  const ownError = places.some((place) => status.errors?.[place] === status.error);
+  if (lines.length === 0 || (status.error && !ownError)) {
+    lines.unshift(syncStateLine(syncState(status, 'all', now), now, locale));
+  }
+  return lines;
 }
 
 /** The state in a few words, for a section's heading; `error` marks a problem. */

@@ -90,6 +90,7 @@ import {
   type ListStatus,
 } from '@/lib/settings';
 import { waitingNotice } from '@/lib/settings-waiting';
+import { leavesUpTo, NO_HISTORY, type UndoHistory } from '@/lib/undo-history';
 import { openOptions } from '@/lib/options-link';
 import {
   closeOrDeleteMessages,
@@ -224,12 +225,14 @@ export class TreeClient {
    */
   renamingId = $state<NodeId | undefined>();
   renameDraft = $state('');
+  /**
+   * The steps undo and redo can take back, the next one first, with the private lists each
+   * would take entries out of (asked first).
+   */
+  history = $state.raw<UndoHistory>(NO_HISTORY);
   /** What undo would take back next, and redo would do again; undefined if nothing. */
-  undoLabel = $state<string | undefined>();
-  redoLabel = $state<string | undefined>();
-  /** The private lists that undo, or redo, would take entries out of: asked first. */
-  private undoLeaves: ListId[] = [];
-  private redoLeaves: ListId[] = [];
+  readonly undoLabel = $derived(this.history.undo[0]?.label);
+  readonly redoLabel = $derived(this.history.redo[0]?.label);
   /**
    * The last copy out of a list kept private (see `PrivateCopy`): in this view's memory only,
    * never stored, sent or logged. A paste of the same text out of that list asks first.
@@ -605,13 +608,20 @@ export class TreeClient {
    * Takes back the latest step, or does the one taken back again; first asks when that takes
    * entries out of a private list, as any move out of it (the background refuses it otherwise).
    */
-  takeBack(kind: 'undo' | 'redo'): void {
-    if (!(kind === 'undo' ? this.undoLabel : this.redoLabel)) return;
-    // The yes counts for the lists the question named: the background goes on only if the
-    // step leaves no other (another step may be the latest by the time it gets there).
-    const left = kind === 'undo' ? this.undoLeaves : this.redoLeaves;
+  takeBack(kind: 'undo' | 'redo', count = 1): void {
+    const steps = this.history[kind];
+    if (steps.length === 0) return;
+    const take = Math.min(count, steps.length);
+    // One question for the lists all of them leave. The yes counts for the lists it named:
+    // the background goes on only while a step leaves no other (another step may be the
+    // latest by the time it gets there), and stops at the first that does.
+    const left = leavesUpTo(steps, take);
     this.leaveOrNot(left, kind, (leave) =>
-      this.send({ type: kind, ...(leave ? { leave: [...left] } : {}) }),
+      this.send({
+        type: kind,
+        ...(leave ? { leave: [...left] } : {}),
+        ...(take > 1 ? { steps: take } : {}),
+      }),
     );
   }
   /** The browser window used last (not the tree window), from its active tab. */
@@ -953,6 +963,15 @@ export class TreeClient {
     this.focusId = id;
     this.showFocus = show;
     queueMicrotask(() => rowElement(id)?.querySelector<HTMLElement>('.main')?.focus());
+  }
+
+  /**
+   * Puts the browser's focus on a list's head (the arrow keys stop there as on rows). The
+   * keyboard's row stays what it was, without its mark while the head has the focus.
+   */
+  focusListHead(listId: ListId): void {
+    this.showFocus = false;
+    queueMicrotask(() => listHeadElement(listId)?.focus());
   }
 
   // --- Actions on rows --------------------------------------------------------------------
@@ -1375,6 +1394,16 @@ export class TreeClient {
     if (target && ids.length > 0) this.moveMany(ids, target.id, target.position);
   }
 
+  /**
+   * Places the moving entries at the end of a list (a click on its head, or Ctrl+V with
+   * its head focused), as dropping them on the head does: also into an empty list.
+   */
+  finishMovingIntoList(listId: ListId): void {
+    const ids = this.moveIds;
+    this.cancelMoving();
+    if (ids.length > 0) this.moveToList(ids, listId);
+  }
+
   /** Collapses or expands all windows or all sections, as one undo step. */
   collapseAll(scope: CollapseScope, collapsed: boolean): void {
     this.send({ type: 'collapse-all', scope, collapsed });
@@ -1562,18 +1591,22 @@ export class TreeClient {
   }
 
   /**
-   * Pastes a code, Markdown, OneTab's export or a list of addresses below the current row. Text copied here
-   * out of a private list asks first when it would leave it, as a copy does.
+   * Pastes a code, Markdown, OneTab's export or a list of addresses below the current row,
+   * or at the end of the list `intoList` (pasted on its head). Text copied here out of a
+   * private list asks first when it would leave it, as a copy does.
    */
-  paste(text: string): boolean {
-    const rowId = this.focusId ?? this.anchorId;
-    const to = rowId !== undefined && this.nodes.has(rowId) ? listOf(this.nodes, rowId) : undefined;
+  paste(text: string, intoList?: ListId): boolean {
+    const rowId = intoList === undefined ? (this.focusId ?? this.anchorId) : undefined;
+    const to =
+      intoList ??
+      (rowId !== undefined && this.nodes.has(rowId) ? listOf(this.nodes, rowId) : undefined);
     const left = privateListsPasteLeaves(this.lists, this.privateCopy, text, to);
+    const where = intoList === undefined ? { rowId } : { listId: intoList };
     if (isShareCode(text)) {
       this.leaveOrNot(left, 'paste', () => {
         void decodeShareCode(text).then((items) => {
           if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
-          else this.send({ type: 'paste', items, rowId });
+          else this.send({ type: 'paste', items, ...where });
         });
       });
       return true;
@@ -1584,7 +1617,7 @@ export class TreeClient {
       : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
     this.leaveOrNot(left, 'paste', () =>
-      this.send({ type: 'paste', items, rowId, ...(skipped > 0 ? { skipped } : {}) }),
+      this.send({ type: 'paste', items, ...where, ...(skipped > 0 ? { skipped } : {}) }),
     );
     return true;
   }
@@ -1623,10 +1656,7 @@ export class TreeClient {
         this.backups = message.backups;
         break;
       case 'undo-state':
-        this.undoLabel = message.label;
-        this.redoLabel = message.redoLabel;
-        this.undoLeaves = message.undoLeaves ?? [];
-        this.redoLeaves = message.redoLeaves ?? [];
+        this.history = { undo: message.undo, redo: message.redo };
         break;
       case 'reveal':
         this.quickListOpen = false;
@@ -1797,6 +1827,16 @@ function rowElement(id: NodeId): HTMLElement | null {
   const row = findRow(id);
   if (row || !materialize(id)) return row;
   return findRow(id);
+}
+
+/** The button of a list's head in the page; the virtual tree puts it there first if needed. */
+function listHeadElement(listId: ListId): HTMLElement | null {
+  const find = () =>
+    document.querySelector<HTMLElement>(`[data-list-head="${CSS.escape(listId)}"] .list-toggle`);
+  const head = find();
+  // The virtual tree knows a head by its row's key (see `flatRows`).
+  if (head || !materialize(`list:${listId}`)) return head;
+  return find();
 }
 
 /** The row of a match in the other devices' trees; put into the page first if needed. */

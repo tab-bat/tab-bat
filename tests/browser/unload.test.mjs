@@ -31,7 +31,13 @@ before(async () => {
   slow = createServer((request, response) => {
     setTimeout(() => {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      response.end(`<!doctype html><title>${request.url.slice(1)}</title>`);
+      // The path as the title, as text: what the test asks for, never markup.
+      const title = request.url
+        .slice(1)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      response.end(`<!doctype html><title>${title}</title>`);
     }, SLOW_MS);
   });
   await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve));
@@ -112,7 +118,8 @@ async function opened(w, count) {
   return windowId;
 }
 
-test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
+// Six cases, each waiting for the background to settle (a second each) a few times.
+test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
   await t.test(
     '"Unload tabs" of a window: all but the active one, marked in the tree',
     async () => {
@@ -148,8 +155,25 @@ test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
   );
 
   await t.test('a saved window opened without loading: only its active tab loads', async () => {
-    const w = await makeWindow('asleep');
-    await closeKept(w);
+    // Saved, with titles of their own (not those of the pages), b in front.
+    await s.send({
+      type: 'import',
+      data: backupOf([
+        {
+          id: 'asleep',
+          name: 'Asleep',
+          tabs: ['a', 'b', 'c'].map((n) => ({
+            id: `asleep-${n}`,
+            url: pages.url(`asleep-${n}`),
+            title: `Saved ${n}`,
+            active: n === 'b',
+          })),
+        },
+      ]),
+    });
+    const w = await waitFor(async () =>
+      (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Asleep'),
+    );
     await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
     const windowId = await opened(w, 3);
     assert.ok(
@@ -163,11 +187,16 @@ test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
       ),
       `marked: ${JSON.stringify(await tree(w.id))} ${JSON.stringify((await s.viewNodes()).filter((n) => n.type === 'tab'))}`,
     );
-    // Never loaded, the unloaded tabs keep the titles of their entries.
-    assert.deepEqual(
-      (await tree(w.id)).map((tab) => tab.title),
-      ['asleep-a', 'asleep-b', 'asleep-c'],
-    );
+    // Chrome opens each tab and unloads it once it knows its address; these pages answer at
+    // once, so they bring their titles first, which the entries then take (FEATURES.md: "unless
+    // in Chrome a page brought its own before it was unloaded"). A title of neither kind would
+    // be a mix-up of entries; Chrome's stand-in, the address, never replaces the entry's own
+    // (a tab unloaded before its page answered). Firefox, which opens them unloaded at once, keeps the entries'
+    // own titles (`firefox-unload.test.mjs`).
+    (await tree(w.id)).forEach((tab, i) => {
+      const name = ['a', 'b', 'c'][i];
+      assert.ok([`Saved ${name}`, `asleep-${name}`].includes(tab.title), `title: ${tab.title}`);
+    });
   });
 
   await t.test(
@@ -262,8 +291,9 @@ test('unloaded tabs in Chrome', { timeout: 180000 }, async (t) => {
         `all but the first unloaded: ${(await strip(windowId)).join()}`,
       );
       const took = Date.now() - started;
-      // One after the other it would take at least count - 1 slow answers.
-      assert.ok(took < (count - 1) * SLOW_MS * 0.5, `took ${took} ms`);
+      // One after the other it would take at least count - 1 slow answers; together, about
+      // one. The point is "together", not "fast": a slow machine may take several.
+      assert.ok(took < (count - 1) * SLOW_MS, `took ${took} ms`);
       assert.deepEqual(await settled(s), []);
       // The entries keep their addresses, and their titles unless the page brought its own
       // before it was unloaded.

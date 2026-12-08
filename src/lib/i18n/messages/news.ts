@@ -23,6 +23,44 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.3': news(
+        {
+          title: 'Links keep their title',
+          text: '“Add link to” saves a link with its label from the page, as Firefox does, instead of its bare address.',
+          help: 'controls',
+          only: 'chrome',
+        },
+        {
+          title: 'Sync problems on the icon',
+          text: 'The toolbar icon shows “!” when the sync needs attention, also with the Tab-Bat window closed. It can show the number of open tabs, too (settings, The Tab-Bat window).',
+          help: 'lists',
+        },
+        {
+          title: 'Undo history',
+          text: 'The button beside Undo and Redo lists the steps with how long ago; a click goes back to any of them at once.',
+          help: 'safety',
+        },
+        {
+          title: 'Private, also in older backups',
+          text: 'Making a list private can take its readable copies out of the older backups too, on every device: the internal ones and those in the storage locations, also one that is offline then.',
+          help: 'private',
+        },
+        {
+          title: 'Tab by tab, one at a time',
+          text: 'Only closing the last open tab opens the next one; pinned tabs stay. When the active tab closes, the first remaining tab (or a random one) comes to the front.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Import by list',
+          text: 'The import lists a backup’s windows under the list they come from, each list with a checkbox. A private list shows as “Private list” until its key opens it.',
+          help: 'safety',
+        },
+        {
+          title: 'Onto a list’s head',
+          text: 'Drop tabs and windows on a list’s head, or move them there with Ctrl+X, to put them at the end of that list, also of an empty one. The arrow keys stop on the heads.',
+          help: 'controls',
+        },
+      ),
       '1.2': news(
         {
           title: 'Coming from OneTab or Session Buddy',
@@ -145,6 +183,44 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.3': news(
+        {
+          title: 'Links behalten ihren Titel',
+          text: '„Link hinzufügen zu“ speichert einen Link mit seiner Beschriftung von der Seite, wie in Firefox, statt nur mit seiner Adresse.',
+          help: 'controls',
+          only: 'chrome',
+        },
+        {
+          title: 'Abgleich-Probleme am Symbol',
+          text: 'Das Symbol in der Symbolleiste zeigt „!“, wenn beim Abgleich etwas schiefging, auch bei geschlossenem Tab-Bat-Fenster. Es kann auch die Anzahl der offenen Tabs zeigen (Einstellungen, Das Tab-Bat-Fenster).',
+          help: 'lists',
+        },
+        {
+          title: 'Verlauf der Schritte',
+          text: 'Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte und wie lange sie her sind; ein Klick geht auf einmal zu jedem davon zurück.',
+          help: 'safety',
+        },
+        {
+          title: 'Privat, auch in älteren Backups',
+          text: 'Wird eine Liste privat, kann Tab-Bat ihre lesbaren Kopien auch aus älteren Backups entfernen, auf jedem Gerät: aus den internen und aus denen in den Speicherorten, auch wenn einer gerade nicht erreichbar ist.',
+          help: 'private',
+        },
+        {
+          title: 'Tab für Tab, einer nach dem anderen',
+          text: 'Erst das Schließen des letzten offenen Tabs öffnet den nächsten; angeheftete Tabs bleiben. Schließt der aktive Tab, kommt der erste der übrigen (oder ein zufälliger) nach vorn.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Import nach Listen',
+          text: 'Der Import zeigt die Fenster eines Backups unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen. Eine private Liste steht als „Private Liste“ da, bis ihr Schlüssel sie öffnet.',
+          help: 'safety',
+        },
+        {
+          title: 'Auf den Kopf einer Liste',
+          text: 'Leg Tabs und Fenster auf den Kopf einer Liste, mit der Maus oder mit Strg+X, um sie ans Ende dieser Liste zu setzen, auch einer leeren. Die Pfeiltasten halten auf den Köpfen.',
+          help: 'controls',
+        },
+      ),
       '1.2': news(
         {
           title: 'Umzug von OneTab oder Session Buddy',

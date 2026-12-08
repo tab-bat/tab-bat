@@ -137,7 +137,7 @@ describe('a paste from a view', () => {
     await t.fromView({ type: 'paste', items: [tab] });
     const notices = t.views.flatMap((m) => (m.type === 'notice' ? [m.message] : []));
     expect(notices).toEqual([
-      '2 entries pasted. 2 lines without an address or with a special address are skipped.',
+      '2 entries pasted. 2 lines are skipped that Tab-Bat does not import (without an address or with a special address, for example).',
       // Without lines left out, as before (the lone tab gets a window of its own).
       '2 entries pasted.',
     ]);
@@ -315,6 +315,30 @@ describe('a private window of a saved list that opens privately', () => {
   });
 });
 
+describe('updating a saved window from the private window it was opened as', () => {
+  it('takes its tabs, and the log has the node and how many tabs, nothing of them', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a']);
+    await t.fromView({
+      type: 'private-update',
+      nodeId: 'w',
+      window: {
+        id: 9,
+        focused: false,
+        tabs: [
+          { id: 90, url: 'https://example.com/a', title: 'Secret A', active: true },
+          { id: 91, url: 'https://example.com/b', title: 'Secret B', active: false },
+        ],
+      },
+    });
+    await t.settle();
+    expect(t.state.sync.tree.descendantsOf('w')).toHaveLength(2);
+    expect(t.logged.filter((entry) => entry.kind === 'private-update')).toEqual([
+      { kind: 'private-update', data: { node: 'w', tabCount: 2 } },
+    ]);
+  });
+});
+
 describe('closing private windows from a view', () => {
   it('closes only a private window or tab, never a normal one a view names by mistake', async () => {
     const t = await testBackground();
@@ -400,6 +424,38 @@ describe('unloading tabs', () => {
     discard.mockClear();
     await t.fromView({ type: 'unload', nodeIds: ['gone'] });
     expect(discard).not.toHaveBeenCalled();
+  });
+
+  it('follows a tab Chrome replaces to unload it at once: an update of the new tab first makes no second entry', async () => {
+    const t = await testBackground();
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    for (const id of [10, 11]) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    const entry = t.state.sync.nodeOfTab(11)!.id;
+    vi.spyOn(browser.tabs, 'discard').mockImplementation(((id: number) => {
+      // As Chrome: the tab goes, a new one with a new id takes its place, unloaded.
+      const window = t.browserModel.windows.get(1)!;
+      const index = window.tabs.findIndex((tab) => tab.id === id);
+      window.tabs[index] = { ...window.tabs[index]!, id: 111 };
+      return Promise.resolve({ ...t.browserModel.tab(111)!, discarded: true });
+    }) as never);
+
+    await t.fromView({ type: 'unload', nodeIds: [entry] });
+    expect(t.state.sync.nodeOfTab(111)?.id).toBe(entry);
+    // The browser's events come after: an update of the new tab, then the replacement.
+    t.events.tabUpdated(111, { discarded: true }, t.browserModel.tab(111)!);
+    vi.spyOn(browser.tabs, 'get').mockImplementation((() =>
+      Promise.resolve(t.browserModel.tab(111)!)) as never);
+    t.events.tabReplaced(111, 11);
+    await t.settle();
+    const tabs = [...t.state.sync.tree.all()].filter((node) => node.type === 'tab');
+    expect(tabs.map((tab) => tab.type === 'tab' && [tab.id, tab.chromeTabId])).toEqual([
+      [t.state.sync.nodeOfTab(10)!.id, 10],
+      [entry, 111],
+    ]);
   });
 
   it('the notice: how many, what the browser refused, and that sound stays', () => {

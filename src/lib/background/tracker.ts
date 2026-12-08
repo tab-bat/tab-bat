@@ -64,7 +64,6 @@ import {
 import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
-import { nextOpenings } from '../tree/next-tab';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
@@ -89,7 +88,8 @@ import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
 import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
-import { DEFAULT_LINK_RECENT, parseLinkRecent } from '../tree/link-targets';
+import { DEFAULT_LINK_RECENT, LINK_TITLE_MAX, parseLinkRecent } from '../tree/link-targets';
+import { chooseLinkLabel, LINK_LABEL_WAIT_MS, linkLabelsInPage } from '../link-label';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
@@ -99,20 +99,26 @@ import { createListSync, type ListSync } from './list-sync';
 import { answer, isListsMessage, ListsController } from './lists-controller';
 import { keepOwnSettings, takeWaitingSettings } from './settings-sync';
 import { picksOf } from '../settings-waiting';
-import { openBackupEnvelope } from '../sync/backup-envelope';
+import { openBackupEnvelope, pickedParts } from '../sync/backup-envelope';
+import { partsByDigest } from '../sync/split';
 import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
 import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
+import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
+import { openTabCount } from '../toolbar-badge';
 import { matchSession } from './session-start';
 import {
   atBrowserStart,
   browserStarted,
+  START_WINDOW_CLOSE_MS,
+  treeStartDeps,
   waitUntil,
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
-import { openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { locationsOn, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { storedCleanups } from './backup-cleanup';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
@@ -122,6 +128,7 @@ import {
   upgradeCopiesOf,
 } from './update-backup';
 import { createViewMessages } from './view-messages';
+import { goingOnNow } from './view-greeting';
 import { createDevMenu } from './dev-menu';
 import { isDevMenuMessage } from '../dev-menu';
 import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
@@ -169,6 +176,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     if (state.syncEngine) state.syncEngine.alarm(alarm.name);
     else earlyAlarms.add(alarm.name);
   });
+  // Online again: the live connection, not tried while offline, at once.
+  globalThis.addEventListener?.('online', () => state.syncEngine?.online());
   const views = new Set<Browser.runtime.Port>();
   // How often to back up and how many backups to keep, from the settings.
   let backupIntervalMs = 60 * 60 * 1000;
@@ -220,14 +229,32 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /** Which browser window each open window node is linked to, for the log. */
   const windowLinks = () => windowLinksOf(state.sync.tree);
 
+  /**
+   * The toolbar icon's badge: a failed save, the sync needing attention, the open tabs. The
+   * tree's open tabs only: those of private windows when Tab-Bat shows them, never stored.
+   */
+  const toolbarBadge = createToolbarBadge({
+    apply: async ({ text, color }) => {
+      if (color) await browser.action.setBadgeBackgroundColor({ color });
+      await browser.action.setBadgeText({ text });
+    },
+    applyTitle: (title) =>
+      browser.action.setTitle({ title: title ?? browser.i18n.getMessage('actionTitle') }),
+    openTabs: () => {
+      const sync = state.sync as TreeSync | undefined;
+      return sync ? openTabCount(sync.tree.all()) : undefined;
+    },
+    later: (run, ms) => void setTimeout(run, ms),
+    now: Date.now,
+    log,
+  });
+  followBadgeSettings(toolbarBadge);
+
   /** A failed save, marked where it outlasts the background, and on the toolbar button. */
   const saveMarker = saveMark({
     read: () => saveFailedItem.getValue(),
     write: (at) => saveFailedItem.setValue(at),
-    badge: async (on) => {
-      await browser.action.setBadgeText({ text: on ? '!' : '' });
-      if (on) await browser.action.setBadgeBackgroundColor({ color: '#c5221f' });
-    },
+    badge: (on) => toolbarBadge.saveFailing(on),
     now: Date.now,
     log,
   });
@@ -302,6 +329,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   }
 
   function broadcast(message: ToViewMessage): void {
+    // Every change of the tree goes to the views as a patch.
+    if (message.type === 'patch') toolbarBadge.treeChanged();
     for (const port of views) {
       try {
         port.postMessage(message);
@@ -348,6 +377,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- Lists -----------------------------------------------------------------------
 
+  /** Lists to be taken out of older backups, on this device and on the others. */
+  const backupCleanups = storedCleanups({
+    places: locationsOn,
+    lists: () => listsCtl.lists,
+  });
   const listsCtl = new ListsController({
     commit,
     sync: () => state.sync,
@@ -365,6 +399,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       ids: () => recordStore().ids(),
     },
     syncNow: () => void state.syncEngine?.now(),
+    cleanups: backupCleanups,
+    runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
@@ -412,6 +448,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
     windowIncognito: async (windowId) => (await browser.windows.get(windowId)).incognito,
+    // Chrome: the link's label from the page (activeTab, granted by the click, and scripting);
+    // a page that refuses scripts or takes too long leaves the address as the title.
+    ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
     openWindow: async (token) => {
@@ -578,6 +617,37 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     });
   }
 
+  // --- The label of a link for "Add link to" (Chrome) ---------------------------------
+
+  async function readLinkLabel(tabId: number, url: string): Promise<string | undefined> {
+    const scripting = browser.scripting as typeof browser.scripting | undefined;
+    if (!scripting) return undefined;
+    let done = false;
+    const read = scripting
+      .executeScript({ target: { tabId }, func: linkLabelsInPage, args: [url] })
+      .then(([result]) => {
+        const found = Array.isArray(result?.result) ? result.result.length : 0;
+        const label = chooseLinkLabel(result?.result, LINK_TITLE_MAX);
+        // Counts only: never the label or the address.
+        log('link-label', { found, taken: label !== undefined, late: done });
+        return label;
+      })
+      .catch((error: unknown) => {
+        // ignore: no label: the address stays the title; said in the log.
+        log('link-label-error', { message: errorForLog(error) });
+        return undefined;
+      })
+      .finally(() => (done = true));
+    const late = new Promise<undefined>((resolve) =>
+      setTimeout(() => {
+        if (!done) log('link-label-late', {});
+        done = true;
+        resolve(undefined);
+      }, LINK_LABEL_WAIT_MS),
+    );
+    return Promise.race([read, late]);
+  }
+
   // --- Page texts for the search ---------------------------------------------------
 
   // Only while switched on and allowed; never of private tabs or tabs of private lists.
@@ -638,8 +708,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
     // Firefox: the consent to send browsing activity goes with the last location that sends.
     granted: async () =>
-      // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
-      grantedAccess(await browser.permissions.getAll().catch(() => ({ origins: [] }))),
+      grantedAccess(
+        // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
+        await browser.permissions.getAll().catch(() => ({ origins: [] })),
+        browser.runtime.getManifest().permissions ?? [],
+      ),
     remove: (entry) =>
       // ignore: not removed: the access stays, and it is tried again with the next change.
       browser.permissions.remove(removalOf(entry)).catch(() => false),
@@ -705,7 +778,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       healed,
     } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
     if (healed > 0) {
-      log('tree-healed', { nodes: healed });
+      log('tree-healed', { nodeCount: healed });
       startNotices.push(t.background.treeHealed(healed));
     }
     const sync = new TreeSync(loaded, {
@@ -714,6 +787,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
+    // The open tabs, counted once the tree is there (and again with each change).
+    toolbarBadge.treeChanged();
     try {
       await startWith(store, sync);
     } catch (error) {
@@ -786,9 +861,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     log('start', {
       newSession,
-      browserWindows: windows
+      windows: windows
         .filter((w) => !w.incognito)
-        .map((w) => ({ id: w.id, tabs: w.tabs.map((t) => t.id) })),
+        .map((w) => ({ window: w.id, tabs: w.tabs.map((t) => t.id) })),
       links: windowLinks(),
     });
     // The data kept before an upgrade of the database: into the backups, now that the lists
@@ -838,6 +913,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         );
       },
       onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
+      cleanups: backupCleanups,
       onSharedId: () => {
         void machineIdSetting.setValue(newDeviceId());
         log('sync-new-id', {});
@@ -858,6 +934,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       onRemotes: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
       onNotice: (text) => notify(text),
       log,
+      cleanups: {
+        jobs: backupCleanups.jobs,
+        editJobs: backupCleanups.edit,
+        lists: () => listsCtl.lists,
+        browser: (edit) => state.store.editBackups(edit),
+      },
     });
     state.syncEngine = syncEngine;
     for (const name of earlyAlarms) syncEngine.alarm(name);
@@ -870,31 +952,19 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   function browserStartDeps(): BrowserStartDeps {
     const treeViewOpen = () => [...views].some(isTreeView);
     return {
+      ...treeStartDeps(bg, actions),
       settings: async () => ({
         closeEmpty: await closeStartWindowSetting.getValue(),
         hintShown: await startWindowHintShownSetting.getValue(),
       }),
       browserStarted,
-      inQueue: (step) => commit.inQueueAsync(step),
-      nodes: () => state.sync.tree.map,
-      adopt: (ids) => {
-        // Silent, as the start's own matching: the windows came back as they were.
-        if (state.sync.adoptOpenWindows(ids) > 0) log('start-adopted', { nodes: ids });
-        state.sync.takeAdopted();
-      },
-      detach: async (windowId) => {
-        state.sync.forgetWindow(windowId);
-        const window = await browserWindows.window(windowId);
-        if (window) state.sync.syncWindow(window);
-      },
-      open: (id) => actions.restore(id),
       treeWindow: async () => {
         // Without autostart no tree window is coming; with it, its page connects soon.
         if (!(await autostartSetting.getValue())) return getTreeWindowId();
         return waitUntil(
           async () =>
             (await getTreeWindowId()) !== null && treeViewOpen() ? getTreeWindowId() : null,
-          { timeoutMs: 10_000, everyMs: 200 },
+          { timeoutMs: START_WINDOW_CLOSE_MS, everyMs: 200 },
         ).then((id) => id ?? getTreeWindowId());
       },
       treeWindowNow: () => getTreeWindowId(),
@@ -904,13 +974,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           return window ? [window] : [];
         }),
       closeWindow: (id) => browser.windows.remove(id),
-      forgetWindow: (id) => state.sync.forgetWindow(id),
       tellClosed: () => {
         for (const port of [...views].filter(isTreeView))
           port.postMessage({ type: 'start-window-closed' } satisfies ToViewMessage);
       },
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      log,
+      now: Date.now,
     };
   }
 
@@ -985,12 +1054,21 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     if (message?.type === 'import-unseal') {
       return answer(() =>
-        actions.unsealForImport(parseBackup(JSON.stringify(message.data)), message.keys),
+        actions.unsealForImport(
+          parseBackup(JSON.stringify(message.data)),
+          message.keys,
+          message.listKeys,
+        ),
       );
     }
     // Needs neither the tree nor the sync: the file, and the storage key on this device.
     if (message?.type === 'import-envelope') {
-      return answer(() => openBackupEnvelope(message.text, message.code, loadSyncKey));
+      return answer(async () =>
+        openBackupEnvelope(message.text, message.code, loadSyncKey, undefined, {
+          get: await partsByDigest(pickedParts(message.parts)),
+          unreadable: t.background.backupPartsPick,
+        }),
+      );
     }
     // The daily backups in the storage locations: read there, the names of the devices
     // as their notes say; one opened like a picked file. Nothing of them is kept here.
@@ -1031,6 +1109,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
                 .getAll()
                 // ignore: unknown counts as nothing granted; the next session's sweep gives it back.
                 .catch(() => ({ origins: [] })),
+              browser.runtime.getManifest().permissions ?? [],
             ),
           remove: (entry) => browser.permissions.remove(removalOf(entry)),
           fixed: browser.runtime.getManifest().host_permissions ?? [],
@@ -1094,20 +1173,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (failing) port.postMessage({ type: 'notice', message: failing } satisfies ToViewMessage);
       // A view that opens wants the others' trees fresh.
       state.syncEngine?.refresh();
-      if (allRemotes().length > 0) {
-        port.postMessage({ type: 'remotes', remotes: allRemotes() } satisfies ToViewMessage);
-      }
-      if (state.openOnOthers.size > 0) {
-        port.postMessage({
-          type: 'presence',
-          open: Object.fromEntries(state.openOnOthers),
-        } satisfies ToViewMessage);
-      }
-      if (state.nextOpening.size > 0) {
-        port.postMessage({
-          type: 'next-opening',
-          windows: nextOpenings(state.nextOpening),
-        } satisfies ToViewMessage);
+      const { openOnOthers, nextOpening } = state;
+      for (const message of goingOnNow({ remotes: allRemotes(), openOnOthers, nextOpening })) {
+        port.postMessage(message);
       }
       port.postMessage(commit.undoState());
       const active = await actions.activeTab();

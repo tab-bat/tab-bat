@@ -16,6 +16,7 @@ import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
 import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
+import type { UndoHistory } from './undo-history';
 
 /** Name of the port that tree views open to the background script. */
 export const TREE_VIEW_PORT = 'tree-view';
@@ -28,16 +29,10 @@ export type ToViewMessage =
   | { type: 'notice'; message: string; transient?: boolean }
   | { type: 'backups'; backups: BackupInfo[] }
   /**
-   * What `undo` would take back next and `redo` would do again; no label if nothing. With the
+   * The steps undo and redo can take back, the next one first; empty if none. With the
    * private lists each would take entries out of (`privateListsUndoLeaves`): the view asks.
    */
-  | {
-      type: 'undo-state';
-      label?: string;
-      redoLabel?: string;
-      undoLeaves?: ListId[];
-      redoLeaves?: ListId[];
-    }
+  | ({ type: 'undo-state' } & UndoHistory)
   /** The active tab of the browser window used last (not the tree window), if known. */
   /** The other computers' trees, read-only. */
   | { type: 'remotes'; remotes: RemoteTree[] }
@@ -248,6 +243,8 @@ export type FromViewMessage =
       items: PastedItem[];
       rowId?: NodeId;
       position?: DropPosition;
+      /** Instead of below a row: at the end of this list (pasted on its head). */
+      listId?: ListId;
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
       /** Lines of OneTab's list left out, to say so with what was pasted. */
@@ -269,13 +266,14 @@ export type FromViewMessage =
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
   /**
-   * Takes back the latest step. `leave`: the private lists the user agreed to take entries
-   * out of, as the question named them (`undoLeaves`, see `privateListsUndoLeaves`); a step
-   * that would leave any other is not taken back.
+   * Takes back the latest step, or the latest `steps` one after another (the history).
+   * `leave`: the private lists the user agreed to take entries out of, as the question named
+   * them (the steps' `leaves`, see `privateListsUndoLeaves`); a step that would leave any
+   * other is not taken back, nor any after it.
    */
-  | { type: 'undo'; leave?: ListId[] }
-  /** Does the latest step taken back again; `leave` as for `undo` (`redoLeaves`). */
-  | { type: 'redo'; leave?: ListId[] }
+  | { type: 'undo'; leave?: ListId[]; steps?: number }
+  /** Does the latest step taken back again, or the latest `steps`; `leave` as for `undo`. */
+  | { type: 'redo'; leave?: ListId[]; steps?: number }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
@@ -357,6 +355,8 @@ export type SettingsSyncMessage =
    * its key as a code, and entering the key of a list from elsewhere.
    */
   | { type: 'lists-private'; listId: ListId; private: boolean }
+  /** A list made private taken out of this device's older backups (internal, storage locations). */
+  | { type: 'lists-clean-backups'; listId: ListId }
   | { type: 'lists-key'; listId: ListId }
   | { type: 'lists-enter-key'; code: string }
   /** Joining a private list with an invitation code, and answering such requests. */
@@ -368,13 +368,22 @@ export type SettingsSyncMessage =
   | { type: 'lists-join-reject'; id: string }
   /** Everything as a backup file: all lists, also those not loaded here. */
   | { type: 'export-all' }
-  /** The private lists of an import file opened, to choose their windows. */
-  | { type: 'import-unseal'; data: BackupData; keys: string[] }
+  /**
+   * The private lists of an import file opened, to choose their windows. `listKeys`: the
+   * keys (codes) of the lists opened in an earlier round, which they keep.
+   */
+  | {
+      type: 'import-unseal';
+      data: BackupData;
+      keys: string[];
+      listKeys?: Record<string, string>;
+    }
   /**
    * A storage location's daily backup picked for import (an envelope): opened with the
-   * storage key on this device, or with the key typed in (`code`).
+   * storage key on this device, or with the key typed in (`code`). `parts`: the files picked
+   * with it, for a backup in parts.
    */
-  | { type: 'import-envelope'; text: string; code?: string }
+  | { type: 'import-envelope'; text: string; code?: string; parts?: string[] }
   /** The daily backups in the storage locations, per storage location and device. */
   | { type: 'location-backups' }
   /**

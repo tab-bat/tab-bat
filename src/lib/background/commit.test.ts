@@ -8,7 +8,8 @@ import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
-import { BACKUP_RETRY_MS, Commit, SAVE_RETRY_MS, treeFromStore, UNDO_STEPS_KEPT } from './commit';
+import { UNDO_STEPS_KEPT } from '../undo-history';
+import { BACKUP_RETRY_MS, Commit, SAVE_RETRY_MS, treeFromStore } from './commit';
 import { listId } from '../tree/test-tree';
 import { UNKNOWN } from '../unknown';
 
@@ -425,13 +426,14 @@ describe('Commit: undo and redo', () => {
       sync.syncWindow(window(1, [10]));
       return { label: 'opened' };
     });
-    expect(commit.undoState()).toEqual({
+    const state = {
       type: 'undo-state',
-      label: 'opened',
-      redoLabel: undefined,
-    });
+      undo: [{ label: 'opened', at: expect.any(Number) }],
+      redo: [],
+    };
+    expect(commit.undoState()).toEqual(state);
     expect(commit.latest('undo')!.previous.size).toBeGreaterThan(0);
-    expect(messages).toContainEqual({ type: 'undo-state', label: 'opened', redoLabel: undefined });
+    expect(messages).toContainEqual(state);
   });
 
   it('does not make a step of a task that changed nothing', async () => {
@@ -488,11 +490,7 @@ describe('Commit: undo and redo', () => {
       return { label: 'step' };
     });
     commit.forgetSteps();
-    expect(commit.undoState()).toEqual({
-      type: 'undo-state',
-      label: undefined,
-      redoLabel: undefined,
-    });
+    expect(commit.undoState()).toEqual({ type: 'undo-state', undo: [], redo: [] });
   });
 });
 

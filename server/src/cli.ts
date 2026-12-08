@@ -1,7 +1,7 @@
 /**
  * Looking after a Tab-Bat server from the command line, next to the running server:
  *
- *   tab-bat-server stats                 lists, devices, backups
+ *   tab-bat-server stats                 lists, devices, backups, the newest backup of the server
  *   tab-bat-server delete-list <id>      a list with its events
  *   tab-bat-server delete-device <id>    a device's note and its backups
  *   tab-bat-server compact               gives the space of deleted data back to the disk
@@ -13,6 +13,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { deleteDevice, deleteList, stats } from './admin.ts';
+import { backupFolder, backupSummary } from './backups.ts';
 import { restoreReport } from './restore.ts';
 import { Store, StoreError } from './store.ts';
 
@@ -36,7 +37,7 @@ async function confirm(question: string): Promise<boolean> {
 function usage(): never {
   console.log(`Tab-Bat server: administration
 
-  stats                 Lists, devices and backups
+  stats                 Lists, devices, backups and the server's newest backup
   delete-list <id>      Delete a list with its events
   delete-device <id>    Delete a device's note and backups
   compact               Give the space of deleted data back to the disk
@@ -88,10 +89,11 @@ try {
       }
       console.log(`\nDevices (${s.devices.length}):`);
       for (const device of s.devices) console.log(`  ${device.id}  last ${time(device.lastWrite)}`);
-      console.log(`\nBackups (${s.backups.length} devices):`);
+      console.log(`\nThe devices' backups (${s.backups.length} devices):`);
       for (const b of s.backups) {
         console.log(`  ${b.device}  ${b.files} files (${kb(b.bytes)}), last ${time(b.last)}`);
       }
+      console.log(`\n${backupSummary(backupFolder(file)).join('\n')}`);
       break;
     }
     case 'delete-list': {

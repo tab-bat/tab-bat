@@ -29,6 +29,7 @@ WHAT IT DOES
 
 • The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
 • Close and keep: the windows you close are kept, named and favorite ones for good as saved windows, the others in the archive for a while. A click opens them again, as a whole or tab by tab.
+• Memory and start: unload tabs you do not need now, open a big saved window without loading its tabs, and mark windows or sections with "Open at start" to open them when the browser starts.
 • Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads.
 • Private windows show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).
@@ -148,10 +149,16 @@ Adds "Tab-Bat: Add link to" to the browser's right-click menu on links, so that 
 Optional, asked for when the user switches on the backup into the download folder (off by default): writes a backup file into Downloads/Tab-Bat daily or weekly and removes the oldest of those files. Given back when the user switches it off.
 ```
 
+#### `activeTab`
+
+```text
+When the user picks "Tab-Bat: Add link to" in the menu on a link, the extension reads the label of that link (its title or visible text, or that of another link to the same address beside it, such as a video title next to its thumbnail) in the tab where the menu was used, to save the link with a readable title instead of its bare address. Chrome gives no link text with the menu click. Only that tab, only right after the user's click, never in private windows. The label becomes the saved entry's title, like a tab's title (and syncs with the list, end-to-end encrypted by default, where the user set up a storage location); nothing else is kept or sent.
+```
+
 #### `scripting`
 
 ```text
-Optional, asked for in one prompt together with access to all pages when the user switches on "Also search the text of pages" (off by default). It reads a short part of each page the user loads (description, headings, or else its beginning) so that the local search finds pages by their text. The text stays on the device and is never sent anywhere; pages in private windows and in private lists are never read. Given back when the search is switched off.
+Two uses. (1) With activeTab: when the user picks "Tab-Bat: Add link to" in the menu on a link, it reads the label of that link (its title or text, or that of another link to the same address beside it) in that one tab, as the title of the saved entry, because Chrome gives no link text with the click. (2) Only with access to all pages, which is optional and asked for when the user switches on "Also search the text of pages" (off by default): it reads a short part of each page the user loads (description, headings, or else its beginning) so that the local search finds pages by their text. The label becomes the saved entry's title, like any title; the page text for the search stays on the device and is never sent anywhere. Pages in private windows are never read, nor pages in private lists for the search.
 ```
 
 #### `<all_urls>`
@@ -173,7 +180,7 @@ No, I am not using remote code. All code is in the package; nothing is fetched o
 What Tab-Bat handles, for the checkboxes "What user data do you plan to collect from users now or in the future?". Nothing reaches the developer; data leaves the browser only to a storage location the user sets up, encrypted by default. Tick:
 
 - **Web history:** yes. The addresses and titles of the user's tabs are the content of the tree; with a WebDAV or Tab-Bat server as storage location they are sent there, end-to-end encrypted unless the user chose no encryption.
-- **Website content:** yes, if the form counts data that stays on the device: with "Also search the text of pages" switched on (off by default), a short part of each page's text is stored locally for the search. It never leaves the device.
+- **Website content:** yes, if the form counts data that stays on the device: with "Also search the text of pages" switched on (off by default), a short part of each page's text is stored locally for the search. It never leaves the device. And, for "Tab-Bat: Add link to", the label of the link the user picked, stored as the saved entry's title (covered under Web history: it syncs like every title).
 - **Authentication information:** yes: the WebDAV password or the Tab-Bat server token the user enters is stored in the browser and sent only to that server, as its login.
 - Personally identifiable information, health, financial and payment information, personal communications, location, user activity: no.
 

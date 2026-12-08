@@ -13,7 +13,7 @@ import {
 } from '../../backup';
 import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
-import { openPrivateLists as openLists } from '../../lists/open-private-lists';
+import { openedForChoosing, openPrivateLists as openLists } from '../../lists/open-private-lists';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { codeFromBytes, exportRaw } from '../../sync/format';
 import { loadListKey } from '../../sync/keystore';
@@ -162,7 +162,7 @@ export function createImportActions(
       notify(t.background.replaceFailed(reason));
       return false;
     }
-    const linked = await linkOpenWindows(added.windowIds, added.wasOpen);
+    const { linked } = await linkOpenWindows(added.windowIds, added.wasOpen);
     // Lists made for it: a fresh install's own empty first list may give its place to one.
     await listsCtl.giveFirstListPlace(into.made);
     notify(importNotice(added, { linked, locked, keptSaved, repaired }));
@@ -185,35 +185,45 @@ export function createImportActions(
    * The private lists of an import file opened for choosing its windows: the opened file,
    * how many stayed locked, and each opened list's key as a code, which the import then
    * gives back so the list keeps it (a list taken along by passphrase keeps the new one).
+   * What nothing opened stays sealed in the file (`openedForChoosing`), to be opened in a
+   * later round; that round gets the keys of the earlier ones (`listKeys`), so that a list
+   * opened once keeps the key that opened it, whatever the later rounds bring.
    */
   async function unsealForImport(
     data: BackupData,
     codes: string[],
+    listKeys: Record<string, string> = {},
   ): Promise<{ data: BackupData; locked: number; listKeys: Record<string, string> }> {
-    const opened = await openPrivateLists(data, codes);
-    const listKeys: Record<string, string> = {};
+    const opened = await openPrivateLists(data, codes, listKeys);
+    const keys: Record<string, string> = {};
     for (const [listId, key] of opened.keys) {
       const raw = await exportRaw(key);
-      if (raw) listKeys[listId] = codeFromBytes(raw);
+      if (raw) keys[listId] = codeFromBytes(raw);
     }
-    return { data: opened.data, locked: opened.locked, listKeys };
+    return { data: openedForChoosing(data, opened), locked: opened.locked, listKeys: keys };
   }
 
   /**
    * Lets saved windows take over open windows with the same tabs (see
    * `TreeSync.adoptOpenWindows`), then brings order and links in line with the browser.
+   * Returns how many were linked and how many were left without a clear match.
    */
   async function linkOpenWindows(
     candidateIds: string[],
     preferred: ReadonlySet<string> = new Set(),
-    { loose = false }: { loose?: boolean } = {},
-  ): Promise<number> {
-    const linked = state.sync.adoptOpenWindows(candidateIds, preferred, { loose });
+  ): Promise<{ linked: number; unclear: number }> {
+    const result = state.sync.adoptOpenWindows(candidateIds, preferred);
+    const { linked, unclear } = result;
     // Reported by the caller; not a step of its own.
     state.sync.takeAdopted();
-    log('link-open-windows', { candidates: candidateIds.length, linked, links: bg.windowLinks() });
+    log('link-open-windows', {
+      candidates: candidateIds.length,
+      linked,
+      unclear,
+      links: bg.windowLinks(),
+    });
     if (linked > 0) state.sync.reconcile(await bg.read.allWindows());
-    return linked;
+    return result;
   }
 
   return {

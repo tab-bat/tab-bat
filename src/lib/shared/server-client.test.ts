@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPackNumber } from '../guards';
-import { MAX_DOWNLOAD_BYTES } from '../limits';
+import { MAX_DOWNLOAD_BYTES, SERVER_FILE_BYTES } from '../limits';
 import { isEntryName } from '../sync/store';
 import { HOSTILE } from '../test/hostile';
 import { pageLimit, parseHealth, ServerError, TabBatServer } from './server-client';
@@ -288,6 +288,8 @@ describe('the server client: requests and failures', () => {
     expect(calls[0]!.headers.Authorization).toBeUndefined();
     serve(() => ({ status: 200, body: 'kein json' }));
     expect(await s.features(true)).toEqual([]);
+    // A server that says nothing of its files takes what every server takes by default.
+    expect(await s.fileLimit()).toBe(SERVER_FILE_BYTES);
   });
 
   it('health: the limit of a request, if sensible; a protocol version not known here is refused', async () => {
@@ -297,8 +299,11 @@ describe('the server client: requests and failures', () => {
     }));
     const s = server();
     expect(await s.bodyLimit()).toBe(8_388_608);
+    expect(await s.fileLimit()).toBe(4_194_304);
     expect(await s.features()).toEqual(['limits']);
     expect(parseHealth({ limits: { body: 10 } }).body).toBeUndefined();
+    expect(parseHealth({ limits: { file: 10 } }).file).toBeUndefined();
+    expect(parseHealth({ limits: { file: 2_097_152 } }).file).toBe(2_097_152);
     expect(parseHealth({ limits: { body: 1e300 } }).body).toBeUndefined();
     expect(parseHealth({ limits: 'lots' })).toEqual({ features: [] });
     expect(parseHealth({ version: 1 }).features).toEqual([]);

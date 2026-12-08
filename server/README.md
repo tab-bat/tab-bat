@@ -99,9 +99,11 @@ same file works like this: `docker run --env-file .env …`.
 | `MAX_FILE_MB`   | One file (snapshot, backup) or one pack at most, default `4`                                    |
 | `MAX_BODY_MB`   | One request at most, default `8` (not below `MAX_FILE_MB`)                                      |
 
-A value that does not fit (`MAX_DATA_MB=500MB`, a `PORT` that is not a number) stops the server
-with a message. The limit counts the data in use: what devices tidy up or you delete makes room
-again at once; `compact` (below) also gives the space back to the disk.
+The automatic backups have settings of their own (see "Backing up").
+
+A value that does not fit (`MAX_DATA_MB=500MB`, a `PORT` that is not a number, `BACKUP_KEEP=0`)
+stops the server with a message. The limit counts the data in use: what devices tidy up or you
+delete makes room again at once; `compact` (below) also gives the space back to the disk.
 
 What is larger than `MAX_FILE_MB` or `MAX_BODY_MB` is refused (413, with the limit); raise them
 if Tab-Bat reports a list or backup too large for the server (up to 256 each). A page of events
@@ -128,12 +130,50 @@ does not end up in a proxy's access log.
 
 ## Backing up
 
-Everything is in one SQLite file (`/data/tab-bat.sqlite`). For a backup while it is running:
+Everything is in one SQLite file (`/data/tab-bat.sqlite`). The server backs it up by itself,
+once a day by default: a complete copy in `/data/backups/` (without Docker: `backups/` next to
+the data file), named by its time in UTC, such as `tab-bat-2026-12-08-0300.sqlite`. The first
+comes a minute after the start, unless the newest one there is younger than the interval; after
+a restart the server goes on from the newest one. It keeps the newest seven and deletes older
+ones, only files it wrote itself (exactly that name, in that folder): whatever else you put
+there stays. A backup that fails (a full disk) is written to the log and tried again at the
+next time; the server goes on. Backups named in the future (written while the machine's clock
+was ahead) are neither counted among those kept nor deleted until that time comes, and the log
+names them once: remove them by hand if they are not wanted. The folder and the backups can be
+read by the server's user only; the data file has the system's usual rights, so on a machine
+with other users (without Docker) limit them to the server's user as well.
+
+| Variable             | Meaning                                                                     |
+| -------------------- | --------------------------------------------------------------------------- |
+| `BACKUP_EVERY_HOURS` | Hours between two backups, default `24`; `0` switches them off (up to 8760) |
+| `BACKUP_KEEP`        | How many are kept, default `7` (1 to 1000)                                  |
+
+The backups take about the size of the database times `BACKUP_KEEP` (`stats` shows both), on
+the same disk. They do not count against `MAX_DATA_MB`: that limit is for what the devices
+store, and a backup never makes their sync fail for lack of space. Keep enough room on the disk
+for them.
+
+They lie in the same volume as the data, so they help when the database is damaged or a wrong
+`restore` or `delete-list` went through, not when the disk is lost. To keep copies elsewhere,
+copy `/data/backups/` from time to time (a finished backup does not change any more; one still
+being written ends in `.partial`), for example with
+`docker cp tab-bat:/data/backups ./tab-bat-backups`.
+
+What a backup holds: everything as it was at that time, including lists deleted or made private
+since (as they were then, sealed only with the storage key, or readable without encryption) and
+the devices' daily backups from before Tab-Bat's "Make private and remove from older backups"
+cleaned them. Such old states go as the backups are replaced, after about `BACKUP_KEEP` times
+`BACKUP_EVERY_HOURS` (a week by default), and copies made elsewhere keep them as long as those
+copies exist. To be rid of them at once, delete the files in `backups/`; the server writes a new
+one at the next time.
+
+A backup at any other time, also while the server runs:
 `docker exec tab-bat tab-bat-server backup /data/backup-2026-01-01.sqlite` (without Docker:
-`npm run admin -- backup <file>`). Copying the `.sqlite` file alone is not enough while the
+`npm run admin -- backup <file>`). Copying the `.sqlite` file itself is not enough while the
 server runs: the newest writes are still in the `-wal` file next to it. If the server is
 lost, the devices upload again what they hold: every list loaded on at least one device.
-Lists no device loads, and the server's daily backups, are lost without a backup of the server.
+Lists no device loads, and the devices' daily backups on the server, are lost without a backup
+of the server.
 
 The daily backups the devices keep on the server (one per device and day) are put back one at
 a time in Tab-Bat itself: ⋯ → "Backup from a storage location …" → "Add". That adds the windows
@@ -143,11 +183,12 @@ whole server.
 ### Putting a backup back
 
 If the data file is damaged, the server does not start and says so. Put the last backup in
-its place with `restore`, while the server is stopped (with the same image as the server):
+its place with `restore`, while the server is stopped (with the same image as the server);
+`stats` names the newest automatic one:
 
 ```sh
 docker stop tab-bat
-docker run --rm -it -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:1   tab-bat-server restore /data/backup-2026-01-01.sqlite
+docker run --rm -it -v tab-bat-data:/data ghcr.io/tab-bat/tab-bat-server:1   tab-bat-server restore /data/backups/tab-bat-2026-12-08-0300.sqlite
 docker start tab-bat
 ```
 
@@ -184,7 +225,8 @@ docker exec -it tab-bat tab-bat-server backup <file>
 
 and, with the server stopped, `restore <file>` (see "Putting a backup back").
 
-- `stats`: lists with events and size, devices with their last write, backups per device
+- `stats`: lists with events and size, devices with their last write, the devices' backups,
+  and the server's own backups with the newest and their size
 - `delete-list`: a list with its events. Devices that still have it write it back at the next
   sync; deleting it for good is done in Tab-Bat (Settings, Lists)
 - `delete-device`: a device's note and backups (its part of the lists stays, it is their

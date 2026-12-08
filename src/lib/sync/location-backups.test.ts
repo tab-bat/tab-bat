@@ -188,6 +188,44 @@ describe('the backups of the storage locations, listed', () => {
   });
 });
 
+describe('one backup in parts read back', () => {
+  async function inParts() {
+    const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    await uploadBackup(store, `backups/${A}`, backupAt(1), machine(A), undefined);
+    return store;
+  }
+
+  it('is listed once, and opens with its parts', async () => {
+    const store = await inParts();
+    const parts = [...store.files.keys()].filter((name) => name.includes('.part'));
+    expect(parts.length).toBeGreaterThan(1);
+    const locations: OpenedLocation[] = [{ place: 'local', store }];
+    const [listed] = await listLocationBackups(locations, known);
+    expect(listed?.devices[0]?.backups).toEqual([{ file: nameAt(1), writtenAt: DAY }]);
+    const opened = await openLocationBackup(
+      locations,
+      { place: 'local', device: A, file: nameAt(1) },
+      undefined,
+      noKey,
+    );
+    expect('data' in opened && opened.data).toEqual(backupAt(1));
+  });
+
+  it('a part not there (yet): not opened at all, and said so', async () => {
+    const store = await inParts();
+    const second = [...store.files.keys()].find((name) => name.includes('.part2-'))!;
+    store.files.delete(second);
+    await expect(
+      openLocationBackup(
+        [{ place: 'local', store }],
+        { place: 'local', device: A, file: nameAt(1) },
+        undefined,
+        noKey,
+      ),
+    ).rejects.toThrow(t.background.backupPartsMissing);
+  });
+});
+
 describe('one backup read back', () => {
   it('opens as the import opens a picked file, with or without a key', async () => {
     const store = await location({ 'dev-a': [1] });

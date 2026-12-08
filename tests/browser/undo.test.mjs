@@ -274,5 +274,49 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     );
   });
 
+  await t.test('three steps undone at once through the history, redone one by one', async () => {
+    // The tree view first: a tab it opens or closes later would be a step of its own.
+    // In a window of its own, so that the tree has no tab of it (as Tab-Bat's own window).
+    const url = `${s.base}/tree.html`;
+    await s.run((u) => chrome.windows.create({ url: u, focused: false }), url);
+    const target = await s.browser.waitForTarget((x) => x.url().startsWith(url));
+    const tree = await target.page();
+    tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+    await tree.waitForSelector('.tree .row');
+    const w = await makeWindow('history');
+    for (const name of ['c', 'd', 'g1']) {
+      await s.send({ type: 'delete', nodeId: w.tab(name).id });
+      await waitFor(async () => !(await w.stripNow()).some((x) => x.startsWith(name)));
+    }
+    assert.deepEqual(await w.treeNow(), ['a', '  b', '[Group/green]', '  g2']);
+    // Opened with a click, then the keys: the step Undo takes next (right above "Now") has the
+    // focus, two up to the oldest of the three, Enter.
+    await tree.waitForSelector('.history-button:not([disabled])');
+    await tree.click('.history-button');
+    await tree.waitForSelector('[role="menu"] [role="menuitem"]');
+    await waitFor(() =>
+      tree.evaluate(() => document.activeElement?.getAttribute('role') === 'menuitem'),
+    );
+    assert.equal(
+      await tree.evaluate(() => document.activeElement?.querySelector('.label')?.textContent),
+      await tree.$eval('[role="menuitem"]:not(.redo):last-of-type .label', (e) => e.textContent),
+    );
+    await tree.keyboard.press('ArrowUp');
+    await tree.keyboard.press('ArrowUp');
+    await tree.keyboard.press('Enter');
+    await asBefore(w);
+    // Each went onto the redo side as a step of its own: three below the line.
+    await tree.waitForSelector('.history-button:not([disabled])');
+    await tree.click('.history-button');
+    await tree.waitForSelector('[role="menu"] [role="menuitem"]');
+    assert.equal(await tree.$$eval('[role="menuitem"].redo', (items) => items.length), 3);
+    await tree.keyboard.press('Escape');
+    // Redo takes the one undone last again, the oldest of the three: c goes, alone.
+    await s.send({ type: 'redo' });
+    await waitFor(async () => !(await w.stripNow()).includes('c'));
+    assert.deepEqual(await settled(s), []);
+    assert.deepEqual(await w.treeNow(), ['a', '  b', '[Group/green]', '  g1', '  g2', 'd']);
+  });
+
   assert.deepEqual(s.errors, []);
 });

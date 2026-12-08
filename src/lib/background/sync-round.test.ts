@@ -14,6 +14,7 @@ import {
   type RoundDeps,
 } from './sync-round';
 import { BACKUPS_KEPT } from '../limits';
+import { LIST_LOCKED } from '../sync/badge';
 import { deviceId, placeId } from '../tree/test-tree';
 
 const DAY = BACKUP_EVERY_MS;
@@ -42,6 +43,8 @@ const settings = (change: Partial<SyncSettings> = {}): SyncSettings => ({
 function fakeLists() {
   const rounds: { places: string[]; configured?: readonly string[] }[] = [];
   let waiting: string[] = [];
+  let locked: string[] = [];
+  let lockedLoaded: string[] | undefined;
   let placeErrors = new Map<string, string>();
   let listErrors = new Map<string, string>();
   let fails: Error | undefined;
@@ -56,6 +59,8 @@ function fakeLists() {
       return fails ? Promise.reject(fails) : Promise.resolve(true);
     },
     waiting: () => waiting,
+    locked: () => locked,
+    lockedLoaded: () => lockedLoaded ?? locked,
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,
     passive: () => [],
@@ -64,6 +69,8 @@ function fakeLists() {
     lists,
     rounds,
     setWaiting: (ids: string[]) => (waiting = ids),
+    setLocked: (ids: string[]) => (locked = ids),
+    setLockedLoaded: (ids: string[]) => (lockedLoaded = ids),
     setPlaceErrors: (errors: Map<string, string>) => (placeErrors = errors),
     setListErrors: (errors: Map<string, string>) => (listErrors = errors),
     failWith: (error: Error) => (fails = error),
@@ -203,6 +210,22 @@ describe('sync round: places, backups and status', () => {
       configured: ['local', 'webdav', 'server'],
     });
     expect(t.status().errors?.server).toBe('offline');
+  });
+
+  it('each place whose own part worked is said at once, before the lists; one away is not', async () => {
+    const t = setup({ server: true });
+    t.unreachable.add('webdav');
+    const ready: string[] = [];
+    t.deps.placeReady = (place) => {
+      ready.push(`${place}:${t.lists.rounds.length}:${t.backupFiles(t.stores[place]).length}`);
+      // A failure here stops nothing.
+      return place === 'local' ? Promise.reject(new Error('busy')) : Promise.resolve();
+    };
+    await syncRound(t.deps, settings());
+    // After its backup, before the lists' round; WebDAV away is not said.
+    expect(ready).toEqual(['local:0:1', 'server:0:1']);
+    expect(t.lists.rounds).toHaveLength(1);
+    expect(t.status().errors).toEqual({ webdav: 'no-access' });
   });
 
   it('a quick round goes to the server only, and does nothing without one', async () => {
@@ -364,6 +387,34 @@ describe('sync round: places, backups and status', () => {
     t.clock.now += 60_000;
     await syncRound(t.deps, settings());
     expect(t.status().places?.local?.lastSync).toBe(t.clock.now);
+  });
+
+  // Was a bug (#262): a locked list was skipped without a word, and the sync showed green.
+  it('a locked list is said as a problem of the lists, before packs that wait', async () => {
+    const t = setup();
+    t.lists.setLocked(['list-1']);
+    t.lists.setWaiting(['list-2']);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBe(LIST_LOCKED);
+    expect(t.status().error).toBe(LIST_LOCKED);
+    // The round itself went through.
+    expect(t.status().lastFetch).toBeDefined();
+    // Its key entered: gone with the next round.
+    t.lists.setLocked([]);
+    t.lists.setWaiting([]);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBeUndefined();
+  });
+
+  // Was a bug (#282): a list made private elsewhere, never private here, kept the warning
+  // for good; "Not loaded" (also by hiding it) is how the user does without it here.
+  it('a locked list set to "Not loaded" here is no problem of the sync', async () => {
+    const t = setup();
+    t.lists.setLocked(['list-1']);
+    t.lists.setLockedLoaded([]);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBeUndefined();
+    expect(t.status().error).toBeUndefined();
   });
 
   it('a list that failed is said; the round read the others', async () => {
@@ -550,6 +601,43 @@ describe('uploadBackup', () => {
     const names = [...store.files.keys()].sort();
     expect(names).toHaveLength(BACKUPS_KEPT);
     expect(names[0]).toContain(new Date(3 * DAY).toISOString().slice(0, 10));
+  });
+
+  it('one too large for the place goes in parts beside it, its own file last; parts go with it', async () => {
+    const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    const order: string[] = [];
+    const put = store.put.bind(store);
+    store.put = (path, text) => {
+      order.push(path);
+      return put(path, text);
+    };
+    const { key } = await generateKey();
+    await uploadBackup(store, 'b', createBackup(ROOT, DAY), machine, key);
+    const head = `b/${new Date(DAY).toISOString().replace(/[:.]/g, '-')}.json`;
+    expect(order.at(-1)).toBe(head);
+    const parts = order.slice(0, -1);
+    expect(parts.length).toBeGreaterThan(1);
+    parts.forEach((path, index) =>
+      expect(path).toMatch(
+        new RegExp(`^${head.replace(/\.json$/, '')}\\.part${index + 1}-[0-9a-f]{12}\\.json$`),
+      ),
+    );
+    // An older version says "newer" for it, and never takes a part for a backup.
+    await expect(decodeEnvelope(store.files.get(head)!, key)).rejects.toThrow('newer');
+    await expect(decodeEnvelope(store.files.get(parts[0]!)!, key)).rejects.toThrow('damaged');
+    // Parts left by a stop before the backup's own file was written: gone with the next one.
+    store.files.set('b/1970-01-01T00-00-00-000Z.part1-0123456789ab.json', 'left over');
+    for (let day = 2; day < BACKUPS_KEPT + 3; day++) {
+      await uploadBackup(store, 'b', createBackup(ROOT, day * DAY), machine, key);
+    }
+    const names = [...store.files.keys()];
+    expect(names.filter((name) => !name.includes('.part'))).toHaveLength(BACKUPS_KEPT);
+    // The oldest went with their parts; every part left belongs to a backup kept.
+    expect(names.some((name) => name.startsWith(head.replace(/\.json$/, '')))).toBe(false);
+    expect(names).not.toContain('b/1970-01-01T00-00-00-000Z.part1-0123456789ab.json');
+    for (const name of names.filter((each) => each.includes('.part'))) {
+      expect(names).toContain(name.replace(/\.part\d+-[0-9a-f]{12}\.json$/, '.json'));
+    }
   });
 
   it('seals the backup with the key', async () => {

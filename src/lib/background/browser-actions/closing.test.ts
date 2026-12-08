@@ -67,19 +67,14 @@ const restored = (t: { logged: { kind: string; data?: Record<string, unknown> }[
   t.logged.filter((entry) => entry.kind === 'restore').map((entry) => entry.data?.node);
 
 describe('open tabs of an entry', () => {
-  it("with what is below it or alone, and whether a tab is its window's only one", async () => {
+  it('with what is below it or alone', async () => {
     const t = await withTree((tree) => {
       working(tree);
       tree.tab('below', 'a', { chromeTabId: 2 });
-      tree.window('one', { chromeWindowId: 2 });
-      tree.tab('only', 'one', { chromeTabId: 3 });
     });
     expect(t.actions.openTabIdsOf('w')).toEqual(['a', 'below']);
     expect(t.actions.openTabIdsOf('a', false)).toEqual(['a']);
     expect(t.actions.openTabIdsOf('gone')).toEqual([]);
-    expect(t.actions.onlyOpenTab('only')).toBe(true);
-    expect(t.actions.onlyOpenTab('a')).toBe(false);
-    expect(t.actions.onlyOpenTab('gone')).toBe(false);
   });
 });
 
@@ -89,9 +84,21 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     opensTabs();
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
-    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { window: 'w', mode: 'order' } });
+    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { node: 'w', mode: 'order' } });
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
+  });
+
+  it('none while the window keeps another tab open', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('beside', 'w', { chromeTabId: 2 });
+    });
+    opensTabs();
+    await t.actions.openNextFirst(['beside']);
+    expect(restored(t)).toEqual([]);
+    await t.actions.openNextFirst(['a', 'beside']);
+    expect(restored(t)).toEqual(['c']);
   });
 
   it('none left: said; none for a plain window', async () => {
@@ -112,24 +119,37 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
 });
 
 describe('the next tab when a tab is closed in the browser', () => {
-  it('is worked out at once, and opens while the window is still open', async () => {
+  it('is worked out at once for the last open tab; tabs closed together plan only one', async () => {
     const t = await withTree(working);
-    opensTabs();
-    const plan = t.actions.nextFor('a');
-    expect(plan).toEqual({ windowId: 'w', next: 'b' });
-    // Closed together: only one.
+    expect(t.actions.nextFor('a')).toEqual({ windowId: 'w', next: 'b' });
     expect(t.actions.nextFor('a')).toBeUndefined();
-    await t.actions.openNext(plan!);
-    expect(restored(t)).toEqual(['b']);
   });
 
-  it('nothing for a window that stopped working through, a tab open by now, or none left', async () => {
+  it('with only pinned tabs left: the next opens in the window, which stays', async () => {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+      tree.tab('p', 'w', { chromeTabId: 2, pinned: true });
+      tree.tab('a', 'w', { chromeTabId: 1 });
+      tree.tab('b', 'w');
+    });
+    opensTabs();
+    const plan = t.actions.nextFor('a');
+    expect(plan).toEqual({ windowId: 'w', next: 'b', stays: true });
+    await t.actions.openNext(plan!);
+    expect(restored(t)).toEqual(['b']);
+    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { node: 'w', mode: 'order' } });
+  });
+
+  it('opens nothing for a window that stopped working through or closed, a tab open by now, or none left', async () => {
     const t = await withTree((tree) => {
       working(tree);
       tree.window('plain', { chromeWindowId: 2 });
+      tree.window('closed', { chromeWindowId: null, nextOnClose: 'order' });
+      tree.tab('s', 'closed');
     });
     await t.actions.openNext({ windowId: 'plain', next: 'b' });
     await t.actions.openNext({ windowId: 'gone', next: 'b' });
+    await t.actions.openNext({ windowId: 'closed', next: 's' });
     await t.actions.openNext({ windowId: 'w', next: 'a' });
     await t.actions.openNext({ windowId: 'w', next: 'gone' });
     expect(restored(t)).toEqual([]);
@@ -138,6 +158,32 @@ describe('the next tab when a tab is closed in the browser', () => {
       type: 'notice',
       message: texts.background.nextTabDone,
     });
+  });
+
+  it('the tab in front closed beside several: the first open one comes to the front', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('x', 'w', { chromeTabId: 2 });
+      tree.tab('y', 'w', { chromeTabId: 3 });
+    });
+    const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+    const front = t.actions.frontFor('y');
+    expect(front).toBe('a');
+    await t.actions.bringToFront(front!);
+    expect(update).toHaveBeenCalledWith(1, { active: true });
+    // Saved or gone by now: nothing.
+    await t.actions.bringToFront('b');
+    await t.actions.bringToFront('gone');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('none while another tab of the window is open', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('beside', 'w', { chromeTabId: 2 });
+    });
+    expect(t.actions.nextFor('beside')).toBeUndefined();
+    expect(t.actions.nextFor('a')).toBeUndefined();
   });
 });
 
@@ -157,7 +203,7 @@ describe('a window that went with its last tab', () => {
     expect(save).toHaveBeenCalledWith('a');
     expect(restored(t)).toEqual(['b']);
     expect(t.state.sync.tree.get('a')).toBeUndefined();
-    expect(t.commit.undoState()).toMatchObject({ label: texts.background.tabClosed('a') });
+    expect(t.commit.undoState().undo[0]).toMatchObject({ label: texts.background.tabClosed('a') });
   });
 
   it('not when other windows close with it, nor when it is not closing, nor without windows', async () => {
@@ -344,7 +390,9 @@ describe('closing saved', () => {
       vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
       vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
       await t.fromView({ type: 'save-close-others', nodeIds: ['a'] });
-      expect(t.commit.undoState()).toMatchObject({ label: texts.background.othersClosed(2) });
+      expect(t.commit.undoState().undo[0]).toMatchObject({
+        label: texts.background.othersClosed(2),
+      });
       expect(t.commit.latest('undo')?.reopen).toEqual(['b', 'd']);
     });
 

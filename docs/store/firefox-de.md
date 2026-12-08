@@ -27,8 +27,9 @@ Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem e
 
 WAS ES KANN
 
-• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trennlinien und Abschnitte, und die Tabgruppen des Browsers.
+• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trenner und Abschnitte, und die Tabgruppen des Browsers.
 • Schließen und behalten: Geschlossene Fenster werden aufgehoben, benannte und favorisierte dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
+• Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden, und markiere Fenster oder Abschnitte mit „Beim Start öffnen“, damit sie sich öffnen, wenn der Browser startet.
 • Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt.
 • Private Fenster stehen im Baum, solange sie offen sind, und werden nie gespeichert, außer du übernimmst eines in eine Liste. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube ihm, in privaten Fenstern zu laufen.)
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, auch im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät).
@@ -75,13 +76,14 @@ AMO keeps one set of screenshots for all languages; only their captions are per 
 The German release notes of the version, added after the upload (see [README](README.md)); same source and rules as in [firefox-en.md](firefox-en.md#version-notes).
 
 ```text
-Neu in 1.2:
-• Umzug von OneTab oder Session Buddy: Füge die Liste aus OneTab in den Baum ein oder importiere ihren Text- oder HTML-Export oder den JSON-Export von Session Buddy; jede Gruppe wird ein gespeichertes Fenster mit ihrem Namen.
-• „Beim Start öffnen“ für Fenster und Abschnitte: Sie öffnen sich beim Start von Firefox, nie doppelt. Das leere Startfenster von Firefox kann sich von selbst schließen.
-• Tabs entladen über das Kontextmenü (ein Mond markiert sie), und gespeicherte Fenster öffnen, ohne ihre Tabs zu laden.
-• Ein Fenster aus dem Archiv geht beim Schließen mit allen Tabs dorthin zurück; ein Fenster beim Schließen zeigt, was aus ihm wird.
-• „Tab für Tab“-Fenster zeigen, dass der nächste Tab gleich aufgeht.
-• WebDAV und ein Tab-Bat-Server an einer Adresse mit Port gleichen jetzt in Firefox ab, dazu Fehlerbehebungen.
+Neu in 1.3:
+• Wird eine Liste privat, kann Tab-Bat ihre lesbaren Kopien auch aus älteren Backups entfernen, auf jedem Gerät: aus den automatischen und aus denen in den Speicherorten, auch wenn einer gerade nicht erreichbar ist.
+• Das Symbol in der Symbolleiste zeigt „!“, wenn beim Abgleich etwas schiefging, mit einem Tooltip, der sagt, was; es kann auch die Anzahl der offenen Tabs zeigen.
+• Verlauf der Schritte: Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte und wie lange sie her sind; ein Klick geht auf einmal zu jedem davon zurück.
+• Der Import zeigt die Fenster eines Backups unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen.
+• Tabs und Fenster auf den Kopf einer Liste legen, mit der Maus oder mit Strg+X, auch bei einer leeren Liste; die Pfeiltasten halten auf den Köpfen.
+• Tab für Tab: Erst das Schließen des letzten offenen Tabs öffnet den nächsten; angeheftete Tabs bleiben.
+• Offene Fenster werden strenger mit gespeicherten verknüpft, sehr große Listen gleichen mit jedem Speicherort ab, dazu Fehlerbehebungen.
 ```
 
 ## Privacy policy

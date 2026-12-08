@@ -249,7 +249,10 @@ describe('nothing private in the log, not even as an id', () => {
         nodeIds: ['mine', 'private-node'],
         windowId: 77,
         tab: 78,
-        tabs: 77,
+        tabs: [1, 78],
+        windows: [{ window: 77, tabs: [78] }],
+        openerTab: 78,
+        tabCount: 77,
         nested: { targetId: 'private-node', group: 5 },
         mode: 'order',
       },
@@ -260,8 +263,11 @@ describe('nothing private in the log, not even as an id', () => {
       nodeIds: ['mine', '(private)'],
       windowId: '(private)',
       tab: '(private)',
+      tabs: [1, '(private)'],
+      windows: [{ window: '(private)', tabs: ['(private)'] }],
+      openerTab: '(private)',
       // A count is no id, also when the number happens to be the same.
-      tabs: 77,
+      tabCount: 77,
       nested: { targetId: '(private)', group: 5 },
       mode: 'order',
     });
@@ -297,6 +303,42 @@ describe('nothing private in the log, not even as an id', () => {
       (windowId) => windowId === 9,
     );
     expect([9, 7, 'pw'].map(early)).toEqual([true, false, false]);
+  });
+
+  it('entries of a private list keep their random ids, those of private windows do not', async () => {
+    // The privacy texts say so: change them together with this.
+    const { privateIdTest } = await import('./diagnostics');
+    const { PrivateFilter } = await import('./tree/private-list');
+    const { Tree } = await import('./tree/tree');
+    const { PRIVATE_LIST, ROOT_ID } = await import('./tree/types');
+    const tree = Tree.empty();
+    const tab = (id: string, chromeTabId: number) => ({
+      id,
+      type: 'tab' as const,
+      chromeTabId,
+      url: `https://${id}`,
+      title: id,
+      pinned: false,
+      active: false,
+    });
+    tree.insert(
+      { id: 'vw', type: 'window', chromeWindowId: 1, createdAt: 0, listId: listId('vault') },
+      ROOT_ID,
+    );
+    tree.insert(tab('vt', 10), 'vw');
+    tree.insert(
+      { id: 'pw', type: 'window', chromeWindowId: 2, createdAt: 0, listId: PRIVATE_LIST },
+      ROOT_ID,
+    );
+    tree.insert(tab('pt', 20), 'pw');
+    const filter = new PrivateFilter();
+    const isPrivate = privateIdTest(
+      () => tree,
+      (id) => filter.isHeld(tree, id),
+      () => false,
+    );
+    expect(['vw', 'vt', 1, 10].map(isPrivate)).toEqual([false, false, false, false]);
+    expect(['pw', 'pt', 2, 20].map(isPrivate)).toEqual([true, true, true, true]);
   });
 
   it('a group id the view chose is not logged: it cannot be told private yet', () => {

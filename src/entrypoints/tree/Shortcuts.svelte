@@ -81,6 +81,14 @@
 </div>
 
 <style>
+  /*
+   * The browser's address for its shortcuts does not break by itself: in a narrow help with
+   * wider letters (the fonts on Linux) it pushed the help sideways.
+   */
+  .note {
+    overflow-wrap: anywhere;
+  }
+
   /* The room the list has, not the window's: the help dialog is narrower than its window. */
   .fit {
     container-type: inline-size;

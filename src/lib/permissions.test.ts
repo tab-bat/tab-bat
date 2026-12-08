@@ -66,6 +66,14 @@ describe('the access asked for an address', () => {
     expect(() => accessOriginOf('not an address')).toThrow();
   });
 
+  it('none for a scheme other than http and https', () => {
+    expect(() => accessOriginOf('file:///x')).toThrow();
+    expect(() => accessOriginOf('file:///C:/x')).toThrow();
+    expect(() => accessOriginOf('ftp://h/x')).toThrow();
+    expect(() => accessFormsOf('ftp://h/x')).toThrow();
+    expect(neededOrigins('file:///x', 'ftp://h/x', false)).toEqual([]);
+  });
+
   it('the forms it may be held in: with the port too, once without one of its own', () => {
     expect(accessFormsOf('http://127.0.0.1:20915/dav')).toEqual([
       'http://127.0.0.1/*',
@@ -472,5 +480,20 @@ describe('a storage location forgotten (#172): the access given back', () => {
     expect(accessToGiveBack([], [CONSENT], [], true)).toEqual([CONSENT]);
     // Chrome has no such consent: never asked to give it back.
     expect(accessToGiveBack([DAV], granted, [], false)).toEqual([DAV]);
+  });
+});
+
+// Chrome holds `scripting` from the install for the link's label: it cannot be given back,
+// and asking to would keep the access to all pages too.
+describe('scripting held by the manifest', () => {
+  it('is left out of what the page search asks for and gives back', () => {
+    expect(pageTextAccess()).toEqual({ origins: ['<all_urls>'], permissions: ['scripting'] });
+    expect(pageTextAccess(['tabs', 'activeTab', 'scripting'])).toEqual({ origins: ['<all_urls>'] });
+  });
+
+  it('is not counted as access the keeper may give back', () => {
+    const all = { origins: ['<all_urls>'], permissions: ['tabs', 'scripting'] };
+    expect(grantedAccess(all)).toEqual(['<all_urls>', 'permission:scripting']);
+    expect(grantedAccess(all, ['tabs', 'scripting'])).toEqual(['<all_urls>']);
   });
 });

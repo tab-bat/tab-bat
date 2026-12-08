@@ -9,10 +9,23 @@ export default defineMessages({
     syncOk: (time: string) => `Last synced ${time}. Click: storage location settings`,
     syncRunning: 'Syncing … Click: storage location settings',
     syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
-    syncError: (line: string) => `Sync problem. ${line} Click: storage location settings`,
+    syncError: (lines: readonly string[]) =>
+      ['Sync problem.', ...lines, 'Click: storage location settings'].join('\n'),
     redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
+    history: 'Undo history',
+    historyTitle: 'Undo history: take back several steps at once',
+    historyNow: 'Now',
+    historyOlder: 'Older',
+    historyUndo: 'Steps to undo',
+    historyRedo: 'Steps to redo',
+    historyUndoTo: (label: string, count: number) =>
+      count === 1 ? `Undo: ${label}` : `Undo ${count} steps, up to: ${label}`,
+    historyRedoTo: (label: string, count: number) =>
+      count === 1 ? `Redo: ${label}` : `Redo ${count} steps, up to: ${label}`,
+    historyKept: (max: number) =>
+      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
     showActiveTitle:
       'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
@@ -59,7 +72,7 @@ export default defineMessages({
     mainList: 'My list',
     privateList: 'Private windows',
     lockSuggestNext:
-      'Opens one by one only. Work through it tab by tab: after closing a tab, open the next one?',
+      'Opens one by one only. Work through it tab by tab: after its last open tab, open the next one?',
     lockSuggestNextButton: 'Yes, tab by tab',
     privateWindowsHint: 'Private windows: kept in memory only, never saved',
     privateListHint: 'Private list: only devices with its key see it',
@@ -130,10 +143,23 @@ export default defineMessages({
     syncRunning: 'Wird abgeglichen … Klick: Speicherort-Einstellungen',
     syncOkNever:
       'Abgleich eingerichtet, noch nicht durchgelaufen. Klick: Speicherort-Einstellungen',
-    syncError: (line: string) => `Problem beim Abgleich. ${line} Klick: Speicherort-Einstellungen`,
+    syncError: (lines: readonly string[]) =>
+      ['Problem beim Abgleich.', ...lines, 'Klick: Speicherort-Einstellungen'].join('\n'),
     redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',
+    history: 'Verlauf der Schritte',
+    historyTitle: 'Verlauf der Schritte: mehrere auf einmal zurücknehmen',
+    historyNow: 'Jetzt',
+    historyOlder: 'Älter',
+    historyUndo: 'Schritte zum Rückgängigmachen',
+    historyRedo: 'Schritte zum Wiederholen',
+    historyUndoTo: (label: string, count: number) =>
+      count === 1 ? `Rückgängig: ${label}` : `${count} Schritte rückgängig, bis: ${label}`,
+    historyRedoTo: (label: string, count: number) =>
+      count === 1 ? `Wiederholen: ${label}` : `${count} Schritte wiederholen, bis: ${label}`,
+    historyKept: (max: number) =>
+      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',
@@ -183,7 +209,7 @@ export default defineMessages({
     mainList: 'Meine Liste',
     privateList: 'Private Fenster',
     lockSuggestNext:
-      'Öffnet sich nur einzeln. Tab für Tab durcharbeiten: nach dem Schließen eines Tabs den nächsten öffnen?',
+      'Öffnet sich nur einzeln. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
     lockSuggestNextButton: 'Ja, Tab für Tab',
     privateWindowsHint: 'Private Fenster: nur im Arbeitsspeicher, werden nie gespeichert',
     privateListHint: 'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie',

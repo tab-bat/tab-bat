@@ -151,3 +151,30 @@ test(
     );
   },
 );
+
+test(
+  'a new window with only a new tab does not take on a saved window with only a new tab',
+  { timeout: 120000 },
+  async () => {
+    await s?.close();
+    s = await launch({ profile: tempDir('profile'), extension });
+    await s.send({
+      type: 'import',
+      data: backupOf([
+        { id: 'scratch', name: 'Scratch', tabs: [{ id: 'n1', url: 'chrome://newtab/' }] },
+      ]),
+    });
+    const scratch = async () =>
+      (await s.nodes()).find((n) => n.type === 'window' && n.name === 'Scratch');
+    await waitFor(scratch);
+    // As Ctrl+N: a window with one new tab.
+    const id = await s.inWorker(() => chrome.windows.create({}).then((w) => w.id));
+    const entry = await waitFor(async () =>
+      (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+    );
+    assert.notEqual(entry.name, 'Scratch', 'the new window has an entry of its own');
+    assert.equal((await scratch()).chromeWindowId, null, 'the saved window stays saved');
+    await s.close();
+    s = undefined;
+  },
+);

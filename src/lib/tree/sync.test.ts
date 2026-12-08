@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fieldsUndone,
   showsEntry,
+  isAddressTitle,
   tabLook,
   TreeSync,
   UNLIMITED_ARCHIVE,
@@ -96,6 +97,23 @@ describe('TreeSync', () => {
       [null, [null]],
       [null, [null]],
     ]);
+  });
+
+  it('a forgotten window of open tabs only stays saved in a section marked "Open at start"', () => {
+    const sync = newSync();
+    sync.syncWindow(win(1, [10]));
+    sync.syncWindow(win(2, [20]));
+    sync.tree.insert({ id: 'section', type: 'separator', openAtStart: true }, ROOT_ID, 0);
+    sync.tree.insert({ id: 'other', type: 'separator' }, ROOT_ID, 2);
+    sync.forgetWindow(1);
+    sync.forgetWindow(2);
+    // The one in the marked section is to open at the next start; the other one goes.
+    expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual([
+      'section',
+      expect.any(String),
+      'other',
+    ]);
+    expect(shape(sync)[1]).toEqual([null, [null]]);
   });
 
   it('adds new tabs and follows reordering', () => {
@@ -344,7 +362,7 @@ describe('TreeSync', () => {
     expect((sync.tree.require(node.id) as TabNode).discarded).toBeUndefined();
   });
 
-  it("tabLook: the browser's title and icon, unless an unloaded tab of the same address has none", () => {
+  it("tabLook: the browser's title and icon, unless an unloaded tab has none", () => {
     const node = { url: 'https://a.example/', title: 'A', favIconUrl: 'https://a.example/i' };
     const tabOf = (extra: Partial<BrowserTab>) => ({ ...node, title: 'B', ...extra });
     expect(tabLook(node, tabOf({ favIconUrl: undefined }))).toEqual({ url: node.url, title: 'B' });
@@ -361,10 +379,23 @@ describe('TreeSync', () => {
     expect(tabLook(node, tabOf({ discarded: true, title: node.url }))).toMatchObject({
       title: 'A',
     });
-    // Another address: nothing of the old page is kept.
+    // Another address (a redirect, or written another way) without a title of its own: the
+    // entry keeps its title, not its icon; with a title of its own, nothing old is kept.
     expect(
       tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', discarded: true }),
-    ).toEqual({ url: 'https://b.example/', title: 'https://b.example/' });
+    ).toEqual({ url: 'https://b.example/', title: 'A' });
+    expect(tabLook(node, { url: 'https://b.example/', title: '', discarded: true })).toEqual({
+      url: 'https://b.example/',
+      title: 'A',
+    });
+    expect(tabLook(node, { url: 'https://b.example/', title: 'B', discarded: true })).toEqual({
+      url: 'https://b.example/',
+      title: 'B',
+    });
+    // Loaded at another address, the tab's own title, even the bare address.
+    expect(
+      tabLook(node, { url: 'https://b.example/', title: 'https://b.example/', favIconUrl: 'y' }),
+    ).toEqual({ url: 'https://b.example/', title: 'https://b.example/', favIconUrl: 'y' });
     // Chrome at times reports no address for a tab it unloaded right after opening it.
     expect(tabLook(node, { url: '', title: '', discarded: true })).toEqual({
       url: node.url,
@@ -377,6 +408,52 @@ describe('TreeSync', () => {
     expect(
       tabLook({ ...node, title: '' }, tabOf({ discarded: true, title: node.url })),
     ).toMatchObject({ title: node.url });
+  });
+
+  it("tabLook: Chrome's placeholder title (the address) never replaces the entry's own", () => {
+    const node = { url: 'http://127.0.0.1:8080/asleep-c', title: 'Saved c' };
+    const placeholder = '127.0.0.1:8080/asleep-c';
+    // Unloaded before its page brought a title, or still loading, or a page without a title.
+    expect(tabLook(node, { url: node.url, title: placeholder, discarded: true })).toMatchObject({
+      title: 'Saved c',
+    });
+    expect(tabLook(node, { url: node.url, title: placeholder })).toMatchObject({
+      title: 'Saved c',
+    });
+    expect(tabLook(node, { url: node.url, title: node.url })).toMatchObject({ title: 'Saved c' });
+    expect(tabLook(node, { url: node.url, title: '' })).toMatchObject({ title: 'Saved c' });
+    // The page's own title counts, loaded or not.
+    expect(tabLook(node, { url: node.url, title: 'asleep-c' })).toMatchObject({
+      title: 'asleep-c',
+    });
+    expect(tabLook(node, { url: node.url, title: 'asleep-c', discarded: true })).toMatchObject({
+      title: 'asleep-c',
+    });
+    // An entry without a title of its own takes the placeholder.
+    expect(tabLook({ ...node, title: '' }, { url: node.url, title: placeholder })).toMatchObject({
+      title: placeholder,
+    });
+    // Loaded at another address: another page, whose placeholder counts.
+    expect(
+      tabLook(node, { url: 'http://127.0.0.1:8080/other', title: '127.0.0.1:8080/other' }),
+    ).toMatchObject({ title: '127.0.0.1:8080/other' });
+  });
+
+  it('isAddressTitle: the forms in which browsers show an address as a title', () => {
+    expect(isAddressTitle('127.0.0.1:8080/a', 'http://127.0.0.1:8080/a')).toBe(true);
+    expect(isAddressTitle('http://127.0.0.1:8080/a', 'http://127.0.0.1:8080/a')).toBe(true);
+    expect(isAddressTitle('example.com', 'http://example.com/')).toBe(true);
+    expect(isAddressTitle('example.com/a b', 'https://example.com/a%20b')).toBe(true);
+    expect(isAddressTitle('example.com/a', 'https://example.com/a')).toBe(true);
+    expect(isAddressTitle('notes.txt', 'file:///C:/docs/notes.txt')).toBe(true);
+    expect(isAddressTitle('about:blank', 'about:blank')).toBe(true);
+    // A title of its own, or nothing to compare.
+    expect(isAddressTitle('Example', 'https://example.com/')).toBe(false);
+    expect(isAddressTitle('example.com/b', 'https://example.com/a')).toBe(false);
+    expect(isAddressTitle('', 'https://example.com/')).toBe(false);
+    expect(isAddressTitle('x', '')).toBe(false);
+    // A broken escape is compared as it is.
+    expect(isAddressTitle('example.com/%E0', 'https://example.com/%E0')).toBe(true);
   });
 
   it('removes closed tabs and windows', () => {
@@ -832,6 +909,43 @@ describe('TreeSync', () => {
       expect((windowNodeOf(second, 7) as WindowNode).closingSince).toBeUndefined();
     });
 
+    // Was a bug (#284): blank windows never paired, also not at a start, so a window of only
+    // a new tab open when the browser ended stayed behind as a saved one, one more each time.
+    it('a window of only a new tab comes back as itself at every start, none left behind', () => {
+      const newTab = (id: number, windowId: number) =>
+        tab(id, windowId, { url: 'chrome://newtab/', title: 'New Tab' });
+      let sync = newSync();
+      sync.reconcile([win(1, [10, 11]), { id: 2, tabs: [newTab(20, 2)] }]);
+      const blank = windowNodeOf(sync, 2).id;
+      for (const base of [3, 5, 7]) {
+        const next = newSync(sync.tree);
+        next.reconcile(
+          [
+            {
+              id: base,
+              tabs: [
+                tab(base * 10, base, { url: 'https://example.com/10' }),
+                tab(base * 10 + 1, base, { url: 'https://example.com/11' }),
+              ],
+            },
+            { id: base + 1, tabs: [newTab((base + 1) * 10, base + 1)] },
+          ],
+          { newSession: true },
+        );
+        sync = next;
+        expect(shape(sync)).toEqual([
+          [base, [base * 10, base * 10 + 1]],
+          [base + 1, [(base + 1) * 10]],
+        ]);
+        expect(windowNodeOf(sync, base + 1).id).toBe(blank);
+      }
+      // A new window of only a new tab still never takes on a saved one that showed one.
+      sync.tree.update<WindowNode>(blank, { name: 'Scratch' });
+      sync.windowRemoved(8);
+      sync.syncWindow({ id: 9, tabs: [newTab(90, 9)] });
+      expect(windowNodeOf(sync, 9).id).not.toBe(blank);
+    });
+
     it('an unloaded tab without an address stays the entry it was, after an undo or a restart', () => {
       const sync = newSync();
       sync.reconcile([win(1, [10, 11, 12])]);
@@ -1066,6 +1180,169 @@ describe('TreeSync', () => {
         [null, [null, null, null, null]],
         [5, [50]],
       ]);
+    });
+
+    it('after a restart, a small window sharing a page with a larger one keeps to its own', () => {
+      const first = newSync();
+      // "small": a new tab and page 1; "large": page 1 and page 2.
+      first.reconcile([
+        { id: 1, tabs: [tab(10, 1, { url: 'chrome://newtab/' }), tab(11, 1)] },
+        { id: 2, tabs: [tab(20, 2, { url: 'https://example.com/11' }), tab(21, 2)] },
+      ]);
+      first.rename(windowNodeOf(first, 1).id, 'small');
+      first.rename(windowNodeOf(first, 2).id, 'large');
+      first.windowRemoved(1);
+      first.windowRemoved(2);
+
+      // The browser restores them in the other order, the new tab as another new tab page.
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          {
+            id: 7,
+            tabs: [
+              tab(70, 7, { url: 'https://example.com/11' }),
+              tab(71, 7, { url: 'https://example.com/21' }),
+            ],
+          },
+          {
+            id: 8,
+            tabs: [
+              tab(80, 8, { url: 'chrome://new-tab-page/' }),
+              tab(81, 8, { url: 'https://example.com/11' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+
+      expect((windowNodeOf(second, 7) as WindowNode).name).toBe('large');
+      expect((windowNodeOf(second, 8) as WindowNode).name).toBe('small');
+      // Tabs are linked by their address: the new tab of before stays a saved entry.
+      expect(shape(second)).toEqual([
+        [8, [null, 80, 81]],
+        [7, [70, 71]],
+      ]);
+
+      // Only the small one comes back, where the large one was on the screen: it is still
+      // the small one.
+      const bounds = (left: number) => ({ left, top: 0, width: 800, height: 600 });
+      const before = newSync();
+      before.reconcile([
+        {
+          id: 1,
+          state: 'normal',
+          bounds: bounds(0),
+          tabs: [tab(10, 1, { url: 'chrome://newtab/' }), tab(11, 1)],
+        },
+        {
+          id: 2,
+          state: 'normal',
+          bounds: bounds(900),
+          tabs: [tab(20, 2, { url: 'https://example.com/11' }), tab(21, 2)],
+        },
+      ]);
+      before.rename(windowNodeOf(before, 1).id, 'small');
+      before.rename(windowNodeOf(before, 2).id, 'large');
+      before.windowRemoved(1);
+      before.windowRemoved(2);
+      const after = newSync(before.tree);
+      after.reconcile(
+        [
+          {
+            id: 8,
+            state: 'normal',
+            bounds: bounds(900),
+            tabs: [
+              tab(80, 8, { url: 'chrome://new-tab-page/' }),
+              tab(81, 8, { url: 'https://example.com/11' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      expect((windowNodeOf(after, 8) as WindowNode).name).toBe('small');
+    });
+
+    it('after a restart, two saved windows that match as well: neither is linked', () => {
+      const first = newSync();
+      first.reconcile([win(1, [10, 11, 12]), win(2, [20])]);
+      first.rename(windowNodeOf(first, 1).id, 'one');
+      // The second window has pages 10 and 11 as well, and one of its own.
+      first.syncWindow({
+        id: 2,
+        tabs: [
+          tab(20, 2, { url: 'https://example.com/10' }),
+          tab(21, 2, { url: 'https://example.com/11' }),
+          tab(22, 2),
+        ],
+      });
+      first.rename(windowNodeOf(first, 2).id, 'two');
+      first.windowRemoved(1);
+      first.windowRemoved(2);
+
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          {
+            id: 5,
+            tabs: [
+              tab(50, 5, { url: 'https://example.com/10' }),
+              tab(51, 5, { url: 'https://example.com/11' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+
+      // Both stay saved with all their tabs; the open window is added. Nothing is lost.
+      const names = second.tree
+        .childrenOf(ROOT_ID)
+        .map((n) => [(n as WindowNode).name, (n as WindowNode).chromeWindowId]);
+      expect(names).toEqual([
+        ['one', null],
+        ['two', null],
+        [undefined, 5],
+      ]);
+      expect([...second.tree.all()].filter((n) => n.type === 'tab')).toHaveLength(8);
+    });
+
+    it('after a restart, an entry linked before never takes a tab by its reused id', () => {
+      const first = newSync();
+      first.reconcile([win(31, [4, 5])]);
+      const kept = windowNodeOf(first, 31);
+      first.rename(kept.id, 'Daily');
+      const entries = first.tree.descendantsOf(kept.id).map((n) => ({ ...n }));
+      first.windowRemoved(31);
+
+      // The new session hands out the same small ids for other pages.
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          {
+            id: 31,
+            tabs: [
+              tab(4, 31, { url: 'moz-extension://test/options.html' }),
+              tab(5, 31, { url: 'about:blank' }),
+            ],
+          },
+        ],
+        { newSession: true },
+      );
+      // And the pages change on.
+      second.tabUpdated(tab(4, 31, { url: 'https://other.example/', title: 'Other' }));
+
+      // "Daily" is saved with its pages as they were; the new tabs are entries of their own.
+      expect(second.tree.require(kept.id)).toMatchObject({ chromeWindowId: null });
+      for (const entry of entries) {
+        expect(second.tree.require(entry.id)).toMatchObject({
+          chromeTabId: null,
+          url: (entry as TabNode).url,
+          title: (entry as TabNode).title,
+        });
+      }
+      expect(second.nodeOfTab(4)?.id).not.toBe(entries[0]!.id);
+      expect(second.nodeOfTab(4)).toMatchObject({ url: 'https://other.example/' });
     });
 
     it('finishes pending closings when the service worker restarts in the same session', () => {

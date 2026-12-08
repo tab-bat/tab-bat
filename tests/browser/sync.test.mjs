@@ -1,3 +1,4 @@
+/* global chrome -- code run in the extension worker */
 // Flow 4: two profiles (two devices) against the Tab-Bat server from `server/`, on
 // this computer with a test token and its database in a temp folder. Changes, deleting and
 // renaming arrive on the other device; a private list does not reach the device without its
@@ -536,6 +537,46 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       ),
     );
   });
+
+  // Last: the lock stays on B.
+  await t.test(
+    'a list made private on A is locked on B, and B says so outside the settings',
+    async () => {
+      await b.setStorage({ language: 'en' });
+      const work = crypto.randomUUID();
+      await a.ask({
+        type: 'lists-edit',
+        edit: { kind: 'create', id: work, name: 'Work list', archiveSize: 50 },
+      });
+      const seen = await waitFor(
+        async () => {
+          await bothRounds();
+          return ((await b.storage('lists')).lists ?? []).some((l) => l.id === work);
+        },
+        { timeout: 30000, every: 600 },
+      );
+      assert.ok(seen, 'B has the list');
+      await a.ask({ type: 'lists-private', listId: work, private: true });
+      const status = async () => (await b.storage('syncStatus')).syncStatus;
+      const locked = await waitFor(
+        async () => {
+          await bothRounds();
+          return (await status())?.errors?.lists === 'list-locked';
+        },
+        { timeout: 30000, every: 600 },
+      );
+      assert.ok(locked, `B says a list is locked (${JSON.stringify(await status())})`);
+      assert.deepEqual((await b.storage('lockedLists')).lockedLists, [work]);
+      // The toolbar icon: "!" and the line, never the list's name.
+      const title = await waitFor(async () => {
+        const text = await b.inWorker(() => chrome.action.getTitle({}));
+        return text.includes('Lists: A list is locked on this device') ? text : undefined;
+      });
+      assert.ok(title, 'the tooltip says it');
+      assert.ok(!title.includes('Work list'), 'without the name of the list');
+      assert.equal(await b.inWorker(() => chrome.action.getBadgeText({})), '!');
+    },
+  );
 
   assert.deepEqual([...a.errors, ...b.errors], []);
 });

@@ -31,8 +31,9 @@ export async function givePageTextBack(origins: readonly string[]): Promise<void
   await requestQuietly((access) => browser.permissions.request(access), {
     origins: [...origins],
   });
+  const fixed = browser.runtime.getManifest().permissions ?? [];
   // ignore: not removed: the access stays until it is switched off again.
-  await browser.permissions.remove(pageTextAccess()).catch(() => false);
+  await browser.permissions.remove(pageTextAccess(fixed)).catch(() => false);
 }
 
 /** The right to downloads goes back, once the backup into the download folder is off. */

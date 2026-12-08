@@ -30,13 +30,13 @@ export function createUndoActions(
    * to close (saved where it is first) and what was open before to open again: they go back
    * into their list and open in their old kind of window.
    */
-  async function takeBack(
+  async function takeOne(
     kind: 'undo' | 'redo',
-    { leave = [] }: { leave?: readonly ListId[] } = {},
-  ): Promise<Undoable | void> {
+    leave: readonly ListId[],
+  ): Promise<Undoable | 'refused' | undefined> {
     // Off the list only once taken back in the tree: a step that fails before stays.
     const step = commit.latest(kind);
-    if (!step) return;
+    if (!step) return undefined;
     // Out of a private list only with the user's yes, as any move (decision 0002), and only
     // out of the lists the question named. The view asked on what it was told last (another
     // step may be the latest by now, or a list private since): it is told again what the
@@ -44,7 +44,7 @@ export function createUndoActions(
     const leaves = commit.leavesOf(kind);
     if (leaves.some((listId) => !leave.includes(listId))) {
       broadcast(commit.undoState());
-      return;
+      return 'refused';
     }
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
@@ -54,8 +54,8 @@ export function createUndoActions(
       neverStored(step.lists.get(id) ?? listOf(state.sync.tree.map, id)) ? PRIVATE_MARK : id;
     log(kind, {
       nodes: [...step.previous.keys()].map(shown),
-      reopen: (step.reopen ?? []).map(shown),
-      close: (step.close ?? []).map(shown),
+      reopenNodes: (step.reopen ?? []).map(shown),
+      closeNodes: (step.close ?? []).map(shown),
     });
     // A step that crossed between private and normal with leave may cross back, and one the
     // user agreed to take out of a private list (the question and this mark decided by
@@ -75,10 +75,59 @@ export function createUndoActions(
     // Bring order and links in line with the browser again after the restore.
     state.sync.reconcile(await bg.read.allWindows());
     for (const nodeId of step.reopen ?? []) await restore(nodeId);
-    notify(kind === 'undo' ? t.background.undone(step.label) : t.background.redone(step.label), {
-      transient: true,
-    });
     return { label: step.label, reopen: step.close, close: step.reopen, kind };
+  }
+
+  /**
+   * Takes back the latest step of a list (see `takeOne`), or the latest `steps` one after
+   * another (the history): each is saved as a step of its own, so that it can be redone (or
+   * undone) on its own again, with one notice for all. Each step asks as it would alone: one
+   * that would take entries out of a private list not in `leave` stops there, and the notice
+   * says so.
+   */
+  async function takeBack(
+    kind: 'undo' | 'redo',
+    { leave = [], steps = 1 }: { leave?: readonly ListId[]; steps?: number } = {},
+  ): Promise<Undoable | void> {
+    if (steps <= 1) {
+      const taken = await takeOne(kind, leave);
+      if (taken === undefined || taken === 'refused') return;
+      say(kind, [taken.label], false);
+      return taken;
+    }
+    const labels: string[] = [];
+    let refused = false;
+    try {
+      while (labels.length < steps) {
+        const taken = await takeOne(kind, leave);
+        if (taken === undefined) break;
+        if (taken === 'refused') {
+          refused = true;
+          break;
+        }
+        labels.push(taken.label);
+        // Saved as its own step before the next is taken back.
+        await commit.flush(taken);
+      }
+    } finally {
+      // Also when one fails on the way: what was taken back is said.
+      if (labels.length > 0) say(kind, labels, refused);
+    }
+  }
+
+  /** One notice for what was taken back; `refused`: a step was left as it is, asked alone. */
+  function say(kind: 'undo' | 'redo', labels: readonly string[], refused: boolean): void {
+    const text =
+      labels.length === 1
+        ? kind === 'undo'
+          ? t.background.undone(labels[0]!)
+          : t.background.redone(labels[0]!)
+        : kind === 'undo'
+          ? t.background.undoneSteps(labels.length)
+          : t.background.redoneSteps(labels.length);
+    notify(refused ? `${text} ${t.background.stoppedAtPrivate(kind)}` : text, {
+      transient: !refused,
+    });
   }
 
   return { takeBack };

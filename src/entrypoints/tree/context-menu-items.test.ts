@@ -144,6 +144,39 @@ describe('menuFor', () => {
     expect(kept).toEqual([['w']]);
   });
 
+  it('a selection with windows opened from the archive keeps those, not the others', () => {
+    const tree = new TestTree();
+    for (const id of ['g', 'h', 'n']) {
+      tree.window(id, { chromeWindowId: id.charCodeAt(0) });
+      tree.tab(`${id}1`, id, { chromeTabId: id.charCodeAt(0) });
+      tree.tab(`${id}2`, id);
+    }
+    const kept: NodeId[][] = [];
+    const ghostIn = (selected: NodeId[]) =>
+      new Proxy(stubClient(tree.nodes, selected), {
+        get: (target, key: string) =>
+          key === 'isGhost'
+            ? (id: NodeId) => isGhost((n) => tree.nodes.get(n), id)
+            : key === 'keepFromArchive'
+              ? (ids: NodeId[]) => kept.push(ids)
+              : target[key as never],
+      }) as MenuClient;
+    expect(labels(ghostIn(['g', 'n']), 'g')).not.toContain(text.keepFromArchive);
+
+    for (const id of ['g', 'h']) {
+      tree.nodes.set(id, {
+        ...tree.nodes.get(id)!,
+        fromArchive: ghostPrint((n) => tree.nodes.get(n), id),
+      } as TreeNode);
+    }
+    const keep = menuFor(ghostIn(['g', 'n', 'h']), { nodeId: 'n' }, options())
+      .flat()
+      .find((item) => item.label === text.keepFromArchive);
+    expect(keep).toBeDefined();
+    keep!.run();
+    expect(kept).toEqual([['g', 'h']]);
+  });
+
   it('a partly open window offers opening all its tabs', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1 });
@@ -289,6 +322,12 @@ describe('menuFor', () => {
       expect(sent).toEqual([{ type: 'unload', nodeIds: ['a'], others: true }]);
     });
 
+    it('an active tab that is unloaded already: no greyed "Unload tab"', () => {
+      const nodes = unloadTree();
+      nodes.set('a', { ...nodes.get('a')!, discarded: true } as TreeNode);
+      expect(labels(stubClient(nodes), 'a')).not.toContain(text.unloadTab);
+    });
+
     it('an unloaded or saved tab and a saved window: none of it', () => {
       const nodes = unloadTree();
       for (const id of ['c', 't', 's']) {
@@ -394,6 +433,16 @@ describe('menuFor', () => {
       expect(entry('b', text.openUnloaded, 'load', ['b', 'gt']).many).toEqual([
         [['b', 'gt'], { unloaded: true }],
       ]);
+    });
+
+    it('a selection offers "Open without loading" once, whatever the setting', () => {
+      for (const openLoad of ['load', 'unloaded'] as const) {
+        const client = new Proxy(stubClient(openTree(), ['s', 'b']), {
+          get: (target, key: string) => (key === 'openLoad' ? openLoad : target[key as never]),
+        });
+        const items = menuFor(client, { nodeId: 'b' }, options()).flat();
+        expect(items.filter((i) => i.label === text.openUnloaded)).toHaveLength(1);
+      }
     });
   });
 

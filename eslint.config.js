@@ -64,6 +64,7 @@ export default ts.config(
     },
     plugins: { 'tab-bat': tabBat },
     rules: {
+      'tab-bat/log-ids': 'error',
       'tab-bat/no-silent-catch': 'error',
       'tab-bat/no-string-key-lookup': 'error',
       'no-restricted-syntax': ['error', JSON_PARSE_CAST, SHARED_SET_VALUE],

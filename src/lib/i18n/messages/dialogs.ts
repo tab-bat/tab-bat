@@ -107,7 +107,7 @@ export default defineMessages({
     autoBackupsMenu: 'Automatic backups …',
     backupNow: 'Back up now',
     linkOpenWindowsTitle:
-      'Open windows whose tabs match a saved window become that window (for example after an import)',
+      'Open windows whose tabs clearly match a saved window (at least half of the pages) become that window, for example after an import; when in doubt they stay as they are',
     linkOpenWindows: 'Link open windows to saved ones',
     saveDiagnostics: 'Save diagnostic log …',
     settingsMenu: 'Settings …',
@@ -178,10 +178,14 @@ export default defineMessages({
     importFromBookmarks: 'Import bookmarks',
     importFromOneTab: 'Import from OneTab',
     importFromSessionBuddy: 'Import from Session Buddy',
+    /** A text file with only addresses, one per line, from no program in particular. */
+    importAddresses: 'Import addresses',
     importSkippedLines: (count: number) =>
-      `${plural(count, 'line without an address or with a special address is', 'lines without an address or with a special address are')} skipped.`,
+      `${plural(count, 'line is', 'lines are')} skipped that Tab-Bat does not import (without an address or with a special address, for example).`,
+    importSkippedOneTabHtml: (count: number) =>
+      `${plural(count, 'entry is', 'entries are')} skipped that Tab-Bat does not import (tabs with a special address or of the Tab-Bat window, for example).`,
     importSkippedSessionBuddy: (count: number) =>
-      `${plural(count, 'tab from a private window or with a special address is', 'tabs from private windows or with special addresses are')} skipped.`,
+      `${plural(count, 'tab is', 'tabs are')} skipped that Tab-Bat does not import (from private windows, with a special address or of the Tab-Bat window, for example).`,
     importSkippedBookmarks: (count: number) =>
       `${plural(count, 'bookmarklet or special address is', 'bookmarklets or special addresses are')} skipped.`,
     importExplain: (fileName: string, windows: number) =>
@@ -225,6 +229,8 @@ export default defineMessages({
       count === 1
         ? '1 private list could not be opened with what was entered.'
         : `${count} private lists could not be opened with what was entered.`,
+    importPrivateList: 'Private list',
+    importLockedList: 'Encrypted: its windows show once its key opens it below.',
     importInto: 'Import into',
     replaceTitle: 'Replace everything with the import?',
     replaceAction: 'Replace everything',
@@ -335,7 +341,7 @@ export default defineMessages({
     autoBackupsMenu: 'Automatische Backups …',
     backupNow: 'Jetzt sichern',
     linkOpenWindowsTitle:
-      'Offene Fenster, deren Tabs zu einem gespeicherten Fenster passen, werden zu diesem (zum Beispiel nach einem Import)',
+      'Offene Fenster, deren Tabs eindeutig zu einem gespeicherten Fenster passen (mindestens die Hälfte der Seiten), werden zu diesem, zum Beispiel nach einem Import; im Zweifel bleiben sie, wie sie sind',
     linkOpenWindows: 'Offene Fenster mit gespeicherten verknüpfen',
     saveDiagnostics: 'Diagnose-Protokoll speichern …',
     settingsMenu: 'Einstellungen …',
@@ -411,10 +417,13 @@ export default defineMessages({
     importFromBookmarks: 'Lesezeichen importieren',
     importFromOneTab: 'Aus OneTab importieren',
     importFromSessionBuddy: 'Aus Session Buddy importieren',
+    importAddresses: 'Adressen importieren',
     importSkippedLines: (count: number) =>
-      `${count} ${count === 1 ? 'Zeile ohne Adresse oder mit besonderer Adresse wird' : 'Zeilen ohne Adresse oder mit besonderer Adresse werden'} übersprungen.`,
+      `${count} ${count === 1 ? 'Zeile, die Tab-Bat nicht importiert, wird' : 'Zeilen, die Tab-Bat nicht importiert, werden'} übersprungen (zum Beispiel ohne Adresse oder mit besonderer Adresse).`,
+    importSkippedOneTabHtml: (count: number) =>
+      `${count} ${count === 1 ? 'Eintrag, den Tab-Bat nicht importiert, wird' : 'Einträge, die Tab-Bat nicht importiert, werden'} übersprungen (zum Beispiel Tabs mit besonderer Adresse oder des Tab-Bat-Fensters).`,
     importSkippedSessionBuddy: (count: number) =>
-      `${count} ${count === 1 ? 'Tab aus einem privaten Fenster oder mit besonderer Adresse wird' : 'Tabs aus privaten Fenstern oder mit besonderen Adressen werden'} übersprungen.`,
+      `${count} ${count === 1 ? 'Tab, den Tab-Bat nicht importiert, wird' : 'Tabs, die Tab-Bat nicht importiert, werden'} übersprungen (zum Beispiel aus privaten Fenstern, mit besonderer Adresse oder des Tab-Bat-Fensters).`,
     importSkippedBookmarks: (count: number) =>
       `${count} ${count === 1 ? 'Bookmarklet oder besondere Adresse wird' : 'Bookmarklets oder besondere Adressen werden'} übersprungen.`,
     importExplain: (fileName: string, windows: number) =>
@@ -458,6 +467,9 @@ export default defineMessages({
       count === 1
         ? '1 private Liste ließ sich mit dem Eingegebenen nicht öffnen.'
         : `${count} private Listen ließen sich mit dem Eingegebenen nicht öffnen.`,
+    importPrivateList: 'Private Liste',
+    importLockedList:
+      'Verschlüsselt: Die Fenster erscheinen, sobald ihr Schlüssel die Liste unten öffnet.',
     importInto: 'Importieren in',
     replaceTitle: 'Alles durch den Import ersetzen?',
     replaceAction: 'Alles ersetzen',

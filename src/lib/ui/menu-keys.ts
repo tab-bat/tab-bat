@@ -15,11 +15,14 @@ export interface MenuKeysOptions {
 
 const ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 
-/** The entries one can go to, in order. */
+/**
+ * The entries one can go to, in order. An entry marked `aria-disabled` stays one: the keys
+ * reach it, so that a screen reader reads why it cannot be used; choosing it does nothing.
+ * Only a natively disabled button is skipped.
+ */
 export function menuItems(menu: HTMLElement): HTMLElement[] {
   return [...menu.querySelectorAll<HTMLElement>(ITEMS)].filter(
-    (item) =>
-      !(item as HTMLButtonElement).disabled && item.getAttribute('aria-disabled') !== 'true',
+    (item) => !(item as HTMLButtonElement).disabled,
   );
 }
 

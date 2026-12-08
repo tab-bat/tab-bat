@@ -1,16 +1,22 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale, t } from '../i18n';
 import { clockText } from '../relative-time';
-import type { SyncStatus } from '../settings';
+import { syncSetting, type SyncSettings, type SyncStatus } from '../settings';
 import {
+  hasPlaces,
   SYNCING_STALE_MS,
   syncAnnouncement,
   syncState,
   syncStateLine,
   syncStateShort,
+  syncNeedsAttention,
+  problemPlaceName,
+  syncProblemLines,
+  syncProblemPlaces,
   triesAgain,
   type SyncState,
 } from './sync-state';
+import { LIST_LOCKED } from './badge';
 
 /** 10:45 on a day, local time; 10:42 the same day. */
 const NOW = new Date(2026, 11, 2, 10, 45).getTime();
@@ -108,6 +114,7 @@ describe('the states, as a function of the stored status', () => {
     }
     expect(triesAgain('key-changed')).toBe(false);
     expect(triesAgain('place-encrypted')).toBe(false);
+    expect(triesAgain(LIST_LOCKED)).toBe(false);
     expect(triesAgain('offline')).toBe(true);
   });
 
@@ -231,5 +238,111 @@ describe('what a screen reader hears', () => {
     expect(syncAnnouncement(failed, retrying, true)).toBe(retrying);
     expect(syncAnnouncement(retrying, failed, true)).toEqual(failed);
     expect(syncAnnouncement(idle, idle, true)).toBeUndefined();
+  });
+});
+
+describe('whether the sync needs attention (the "!" in the tree window and on the toolbar icon)', () => {
+  const none = syncSetting.fallback;
+  const webdav: SyncSettings = { ...none, target: 'webdav', url: 'https://dav.example.com/' };
+  const server = { server: { url: 'https://tb.example.com', token: 't' } };
+  const failed: SyncStatus = { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: 5 };
+
+  it('needs a storage location set up: a file location, or a server switched on', () => {
+    expect(hasPlaces(none, {})).toBe(false);
+    expect(hasPlaces(webdav, {})).toBe(true);
+    expect(hasPlaces({ ...webdav, webdav: false }, {})).toBe(false);
+    expect(hasPlaces(none, server)).toBe(true);
+    expect(hasPlaces(none, { server: { ...server.server, enabled: false } })).toBe(false);
+  });
+
+  it('a problem, also while tried again; not a round that only runs or went through', () => {
+    expect(syncNeedsAttention(failed, webdav, {}, NOW)).toBe(true);
+    const retrying: SyncStatus = { ...failed, syncing: { since: NOW - 1000, places: ['webdav'] } };
+    expect(syncNeedsAttention(retrying, webdav, {}, NOW)).toBe(true);
+    const running: SyncStatus = { syncing: { since: NOW - 1000, places: ['webdav'] } };
+    expect(syncNeedsAttention(running, webdav, {}, NOW)).toBe(false);
+    expect(syncNeedsAttention({ lastFetch: NOW }, webdav, {}, NOW)).toBe(false);
+    // A problem left from a location no longer set up is no reason for a "!".
+    expect(syncNeedsAttention(failed, none, {}, NOW)).toBe(false);
+  });
+
+  it('names the places set up that have a problem, in the settings’ order', () => {
+    const all: SyncStatus = {
+      error: 'x',
+      errors: { lists: 'l', server: 's', local: 'f', webdav: 'w' },
+    };
+    const both: SyncSettings = { ...webdav, connected: ['local', 'webdav'] };
+    expect(syncProblemPlaces(all, both, server)).toEqual(['webdav', 'local', 'server', 'lists']);
+    // Places not set up (any more) are not named; the lists always are.
+    expect(syncProblemPlaces(all, none, {})).toEqual(['lists']);
+    expect(syncProblemPlaces(all, { ...both, webdav: false }, {})).toEqual(['local', 'lists']);
+    expect(
+      syncProblemPlaces(failed, webdav, { server: { ...server.server, enabled: false } }),
+    ).toEqual(['webdav']);
+    expect(syncProblemPlaces({ error: 'x' }, webdav, server)).toEqual([]);
+    expect(syncProblemPlaces({}, webdav, server)).toEqual([]);
+  });
+
+  it('says the problem of each place on a line: its kind, what failed, since when', () => {
+    const at = clockText(AT_1042, NOW, 'en');
+    const both: SyncSettings = { ...webdav, connected: ['local', 'webdav'] };
+    const two: SyncStatus = {
+      error: 'timeout',
+      errors: { webdav: 'timeout', server: 'no-key' },
+      failedAt: AT_1042,
+      places: { webdav: { failedAt: AT_1042 } },
+      syncing: { since: NOW - 1000, places: ['server'] },
+    };
+    expect(syncProblemLines(two, both, server, NOW, 'en')).toEqual([
+      `WebDAV: Last attempt failed at ${at}: ${t.errors.timeout} Tab-Bat tries again on its own.`,
+      `Tab-Bat server: Trying again … Last attempt failed at ${at}: ${t.options.syncNoKey}`,
+    ]);
+    // Never the address of a place, only its kind.
+    expect(syncProblemLines(two, both, server, NOW, 'en').join('\n')).not.toMatch(/example/);
+  });
+
+  it('a problem of the round no place has comes first; none named: the state of all', () => {
+    const round: SyncStatus = { ...failed, error: 'lists: boom' };
+    const lines = syncProblemLines(round, webdav, {}, NOW, 'en');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^Last attempt failed at .*boom/);
+    expect(lines[1]).toMatch(/^WebDAV: /);
+    expect(
+      syncProblemLines({ error: 'timeout', failedAt: AT_1042 }, webdav, {}, NOW, 'en'),
+    ).toEqual([syncStateLine({ kind: 'failed', error: 'timeout', failedAt: AT_1042 }, NOW, 'en')]);
+  });
+
+  // Was a bug (#262): a locked list was said nowhere but in Settings → Lists.
+  it('a locked list needs attention, said as what to do, not as an attempt that failed', () => {
+    const locked: SyncStatus = {
+      error: LIST_LOCKED,
+      errors: { lists: LIST_LOCKED },
+      failedAt: AT_1042,
+      places: { webdav: { lastSync: AT_1042 } },
+    };
+    expect(syncNeedsAttention(locked, webdav, {}, NOW)).toBe(true);
+    expect(syncProblemLines(locked, webdav, {}, NOW, 'en')).toEqual([
+      `Lists: ${t.options.syncListLocked}`,
+    ]);
+    // Also while a round runs: it is not tried again.
+    const running = { ...locked, syncing: { since: NOW - 1000, places: ['webdav' as const] } };
+    expect(syncProblemLines(running, webdav, {}, NOW, 'en')).toEqual([
+      `Lists: ${t.options.syncListLocked}`,
+    ]);
+    setLocale('de');
+    expect(syncProblemLines(locked, webdav, {}, NOW, 'de')).toEqual([
+      `Listen: ${t.options.syncListLocked}`,
+    ]);
+  });
+
+  it('names the places as the settings do, in German too', () => {
+    expect(['webdav', 'local', 'server', 'lists'].map((p) => problemPlaceName(p as never))).toEqual(
+      ['WebDAV', 'Local folder', 'Tab-Bat server', 'Lists'],
+    );
+    setLocale('de');
+    expect(syncProblemLines(failed, webdav, {}, NOW, 'de')[0]).toMatch(
+      /^WebDAV: Letzter Versuch um .* fehlgeschlagen: /,
+    );
+    expect(problemPlaceName('local')).toBe('Lokaler Ordner');
   });
 });

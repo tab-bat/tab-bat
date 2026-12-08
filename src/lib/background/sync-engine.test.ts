@@ -20,6 +20,8 @@ import {
   type RemoteTree,
 } from './sync-engine';
 import { WebDav } from '../sync/webdav';
+import type { CleanupJobs } from '../lists/backup-cleanups';
+import type { ListId } from '../tree/types';
 
 /** The round itself has its own tests (sync-round.test.ts): here only when rounds run. */
 const syncRound = vi.hoisted(() =>
@@ -663,14 +665,17 @@ describe('live with the server', () => {
     ]);
   });
 
-  it('offline: no connection is tried, and the next round online connects', async () => {
-    await withServer();
-    const online = (onLine: boolean) =>
-      Object.defineProperty(navigator, 'onLine', { value: onLine, configurable: true });
-    online(false);
+  /** Whether the browser says it is online, for this test. */
+  function online(onLine: boolean) {
+    Object.defineProperty(navigator, 'onLine', { value: onLine, configurable: true });
     onTestFinished(() => {
       Reflect.deleteProperty(navigator, 'onLine');
     });
+  }
+
+  it('offline: no connection is tried, and the next round online connects', async () => {
+    await withServer();
+    online(false);
     const engine = start();
     await settle();
     expect(rounds()).toEqual(['full']);
@@ -679,6 +684,34 @@ describe('live with the server', () => {
     await engine.now();
     await settle();
     expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it('online again: a quick round connects at once, not at the next round', async () => {
+    await withServer();
+    online(false);
+    const engine = start();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(0);
+    online(true);
+    engine.online();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick']);
+    expect(FakeSocket.all).toHaveLength(1);
+    // Connected already: coming online again starts nothing.
+    engine.online();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick']);
+  });
+
+  it('offline, a server on this computer is still connected', async () => {
+    await serverSetting.setValue({
+      server: { url: 'http://127.0.0.1:8787', token: 'secret-token', enabled: true },
+    });
+    online(false);
+    start();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(FakeSocket.all[0]!.url).toBe('ws://127.0.0.1:8787/v1/live');
   });
 
   it('a connection that held starts over at 5 seconds', async () => {
@@ -1113,5 +1146,54 @@ describe('a storage location forgotten (#172)', () => {
     await settle(120_000);
     expect(FakeSocket.all.at(-1)).toBe(socket);
     expect(await syncStatusSetting.getValue()).toEqual({});
+  });
+});
+
+describe('lists to be taken out of older backups', () => {
+  const PLANS = 'list-plans' as ListId;
+
+  it('wait while the storage location is offline, and are done after the round it is back', async () => {
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'webdav',
+      url: 'https://dav.example.com/files/me',
+    });
+    const list = vi.spyOn(WebDav.prototype, 'list').mockRejectedValue(new TypeError('offline'));
+    let jobs: CleanupJobs = { [PLANS]: { waiting: ['webdav'], browser: true } };
+    const browser = vi.fn(() => Promise.resolve({ changed: 1, failed: 0 }));
+    const engine = startSyncEngine({
+      backup: () => Promise.reject(new Error('not in these tests')),
+      lists,
+      onRemotes,
+      onNotice,
+      log,
+      cleanups: {
+        jobs: () => Promise.resolve(jobs),
+        editJobs: (change) => {
+          jobs = change(jobs);
+          return Promise.resolve();
+        },
+        lists: () => [{ id: PLANS, private: true }],
+        browser,
+      },
+    });
+    await settle();
+    // After the first round: the browser's backups done, the storage location waits.
+    expect(rounds()).toEqual(['full']);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(jobs).toEqual({ [PLANS]: { waiting: ['webdav'] } });
+    // A quick round does not run the jobs.
+    engine.online();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick']);
+    expect(list.mock.calls.filter(([path]) => String(path).endsWith('backups'))).toHaveLength(1);
+    // Back online: the next full round finishes it.
+    list.mockResolvedValue([]);
+    await engine.now();
+    await settle();
+    expect(jobs).toEqual({});
+    // Asked for one list between rounds: nothing waits, nothing to do.
+    expect((await engine.cleanBackups(PLANS)).size).toBe(0);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(PLANS);
   });
 });

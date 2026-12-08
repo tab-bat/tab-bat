@@ -32,12 +32,13 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
 
 /**
  * Whether a window opens at start because the section it stands in is marked so, as
- * `markedAtStart` counts it (which walks the whole top level at once).
+ * `markedAtStart` counts it (which walks the whole top level at once). The section heading
+ * stands on the top level of the window's own list, so it can carry the mark whenever the
+ * window can.
  */
 export function inMarkedSection(nodes: Nodes, id: NodeId): boolean {
   if (nodes.get(id)?.type !== 'window' || !canOpenAtStart(nodes, id)) return false;
-  const section = sectionOf(nodes, id);
-  return Boolean(section?.openAtStart) && canOpenAtStart(nodes, section!.id);
+  return Boolean(sectionOf(nodes, id)?.openAtStart);
 }
 
 /**

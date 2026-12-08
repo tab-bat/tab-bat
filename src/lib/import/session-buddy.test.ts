@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBackup, readImportFile } from '../backup';
+import { MAX_BACKUP_NODES } from '../limits';
 import type { TreeNode } from '../tree/types';
 import { TestTree } from '../tree/test-tree';
 import { convertSessionBuddy, isSessionBuddyExport } from './session-buddy';
@@ -127,6 +128,23 @@ describe('Session Buddy', () => {
     const file = readImportFile(JSON.stringify(EXPORT, null, 2));
     expect(file.source).toBe('session-buddy');
     expect(file.backup.nodes.filter((n) => n.type === 'window')).toHaveLength(3);
+  });
+
+  it('at the limit, a tab whose new group no longer fits goes into the window', () => {
+    // Root, window and group A, then tabs of A up to one node below the limit.
+    const inA = MAX_BACKUP_NODES - 4;
+    const links = [
+      ...Array.from({ length: inA }, (_, i) => ({ url: `https://a.example/${i}`, groupId: 1 })),
+      { title: 'B', url: 'https://b.example/', groupId: 2 },
+    ];
+    const { backup, skipped } = convertSessionBuddy({ collections: [{ folders: [{ links }] }] });
+    expect(backup.nodes).toHaveLength(MAX_BACKUP_NODES);
+    expect(skipped).toBe(0);
+    const window = backup.nodes.find((node) => node.type === 'window')!;
+    const last = backup.nodes.at(-1)!;
+    expect(last.type === 'tab' && last.url).toBe('https://b.example/');
+    expect(last.parentId).toBe(window.id);
+    expect(backup.nodes.filter((node) => node.type === 'group')).toHaveLength(1);
   });
 
   it("leaves out Tab-Bat's tree window, this one's and another Tab-Bat's, and counts it", () => {

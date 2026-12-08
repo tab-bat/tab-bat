@@ -16,6 +16,10 @@ export interface ServerEnv {
   maxFileBytes: number;
   /** One request body at most, and about one page of events (MAX_BODY_MB). */
   maxBodyBytes: number;
+  /** Hours between the automatic backups of the database; 0: none (BACKUP_EVERY_HOURS). */
+  backupEveryHours: number;
+  /** How many automatic backups are kept (BACKUP_KEEP). */
+  backupKeep: number;
 }
 
 /** The defaults of the size limits, in MB. */
@@ -26,6 +30,12 @@ export const DEFAULT_BODY_MB = 8;
  * limit, and V8's strings end at about 512 MB.
  */
 const MAX_LIMIT_MB = 256;
+/** The defaults of the automatic backups: one a day, the last week's kept. */
+export const DEFAULT_BACKUP_EVERY_HOURS = 24;
+export const DEFAULT_BACKUP_KEEP = 7;
+/** At most a year between backups, at most a thousand kept. */
+const MAX_BACKUP_EVERY_HOURS = 8760;
+const MAX_BACKUP_KEEP = 1000;
 const MB = 1024 * 1024;
 
 /** A number of megabytes from a setting: the number, undefined if empty, NaN if no number. */
@@ -80,6 +90,30 @@ export function readEnv(
   if (limitsFit && maxBodyBytes < maxFileBytes) {
     errors.push('MAX_BODY_MB must not be smaller than MAX_FILE_MB.');
   }
+  const whole = (
+    name: 'BACKUP_EVERY_HOURS' | 'BACKUP_KEEP',
+    fallback: number,
+    min: number,
+    max: number,
+    what: string,
+  ) => {
+    const text = env[name]?.trim() ?? '';
+    const value = text === '' ? fallback : /^\d+$/.test(text) ? Number(text) : NaN;
+    if (!(value >= min && value <= max)) {
+      errors.push(
+        `${name} must be a whole number from ${min} to ${max}${what}, not "${env[name]}".`,
+      );
+    }
+    return value;
+  };
+  const backupEveryHours = whole(
+    'BACKUP_EVERY_HOURS',
+    DEFAULT_BACKUP_EVERY_HOURS,
+    0,
+    MAX_BACKUP_EVERY_HOURS,
+    ' (hours; 0: no automatic backups)',
+  );
+  const backupKeep = whole('BACKUP_KEEP', DEFAULT_BACKUP_KEEP, 1, MAX_BACKUP_KEEP, '');
   if (errors.length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -90,6 +124,8 @@ export function readEnv(
       file: env.DATA || './data/tab-bat.sqlite',
       maxFileBytes,
       maxBodyBytes,
+      backupEveryHours,
+      backupKeep,
       ...(maxDataBytes === undefined ? {} : { maxDataBytes }),
     },
   };

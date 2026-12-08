@@ -8,7 +8,7 @@ import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { placeForOpening, workAreas } from '../../screen';
 import { listOf } from '../../tree/lists';
-import { privateListsLeft } from '../../tree/private-list';
+import { privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { windowOf } from '../../tree/rules';
 import type { DropPosition, MoveResult } from '../../tree/sync';
 import type { ListId, NodeId } from '../../tree/types';
@@ -120,7 +120,7 @@ export function createMoveActions(
       n.type === 'tab' && n.chromeTabId !== null ? [{ id: n.id, tabId: n.chromeTabId }] : [],
     );
     const windowId = node.type === 'window' ? node.chromeWindowId : null;
-    log('move-across', { node: nodeId, tabs: openTabs.length });
+    log('move-across', { node: nodeId, tabCount: openTabs.length });
     commit.allowCrossing('confirmed-move');
     if (windowId !== null) {
       state.sync.saveWindow(nodeId);
@@ -152,6 +152,65 @@ export function createMoveActions(
   }
 
   /**
+   * Moves entries from inside windows (see `looseIntoList`) into a new saved window at the
+   * end of a list: put on the list's head. Open tabs open that window with them or close and
+   * stay saved there, as the setting for moving into a saved window says. Those that change
+   * between private and normal windows (agreed by the user) close first and open again in
+   * it, as the browser cannot move them there. Gives what undo closes and opens again: the
+   * window if it opened, and every tab that was open before, back where it was.
+   */
+  async function intoNewWindow(
+    entries: readonly MoveIntoList[],
+    listId: ListId,
+  ): Promise<AcrossUndo> {
+    const ids = entries.map((entry) => entry.id);
+    const map = state.sync.tree.map;
+    const sources = [...new Set(ids.flatMap((id) => windowOf(map, id)?.id ?? []))];
+    const openTabsOf = (id: NodeId) =>
+      [state.sync.tree.get(id), ...state.sync.tree.descendantsOf(id)].flatMap((n) =>
+        n?.type === 'tab' && n.chromeTabId !== null ? [{ id: n.id, tabId: n.chromeTabId }] : [],
+      );
+    const wereOpen = ids.flatMap((id) => openTabsOf(id).map((tab) => tab.id));
+    await keepSplits(ids);
+    const crossing = entries.filter((entry) => entry.reopen);
+    // The move the user agreed to (the handler checked `reopen`), saved tabs too: as in
+    // `moveAcross`, the mark does not depend on what is open.
+    if (crossing.length > 0) commit.allowCrossing('confirmed-move');
+    const across = crossing.flatMap((entry) => openTabsOf(entry.id));
+    if (across.length > 0) {
+      log('move-across', { tabCount: across.length });
+      for (const tab of across) state.sync.saveTab(tab.id);
+      await ignoreGone(browser.tabs.remove(across.map((tab) => tab.tabId)));
+    }
+    const keepOpen = state.moveIntoSaved !== 'close';
+    const made = state.sync.newWindowInList(ids, listId, { keepOpen });
+    if (!made) return { close: [], reopen: wereOpen };
+    const { windowNodeId, result } = made;
+    log('move-into-new-window', { node: windowNodeId, tabCount: wereOpen.length });
+    if (result.kind === 'close-tabs') await ignoreGone(browser.tabs.remove(result.tabIds));
+    if (result.kind === 'open-window') {
+      for (const id of sources) {
+        const source = state.sync.tree.get(id);
+        if (
+          source?.type === 'window' &&
+          source.chromeWindowId !== null &&
+          openTabIdsOf(id).length === 0
+        ) {
+          state.movedAway.set(source.chromeWindowId, id);
+        }
+      }
+      await openWindowWith(windowNodeId, result.tabIds);
+    }
+    // Those closed to change between private and normal windows open again in it.
+    if (keepOpen) for (const tab of across) await restore(tab.id);
+    if (keepOpen && state.moveIntoSaved === 'open-all') await openAllTabs(windowNodeId);
+    for (const id of sources) await applyGroups(id);
+    const window = state.sync.tree.get(windowNodeId);
+    const opened = window?.type === 'window' && window.chromeWindowId !== null;
+    return { close: opened ? [windowNodeId] : [], reopen: wereOpen };
+  }
+
+  /**
    * Shows two tabs side by side: both open, next to each other in one window, then
    * Chrome's split view. The second comes to the first.
    */
@@ -175,7 +234,7 @@ export function createMoveActions(
       if (below === undefined) await move(secondId, firstId, 'after');
       else if (below !== secondId) await move(secondId, below, 'before');
     }
-    log('split', { tabs: 2 });
+    log('split', { tabCount: 2 });
     await browser.tabs
       .createSplit([first.chromeTabId, second.chromeTabId])
       .catch(() => notify(t.background.splitRefused));
@@ -269,7 +328,7 @@ export function createMoveActions(
       return;
     }
     state.sync.linkWindow(windowNodeId, created.id);
-    log('open-window-with', { node: windowNodeId, tabs: tabIds.length });
+    log('open-window-with', { node: windowNodeId, tabCount: tabIds.length });
     broadcast({ type: 'window-opened', windowId: created.id });
     fitAfterAction(created.id);
     if (windowNode.state === 'maximized') {
@@ -317,6 +376,7 @@ export function createMoveActions(
     leavesPrivate,
     allowUserMove,
     moveAcross,
+    intoNewWindow,
     splitTabs,
     move,
     openWindowWith,

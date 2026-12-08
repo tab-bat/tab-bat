@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insecureUrl } from './insecure';
+import { insecureUrl, onThisComputer } from './insecure';
 
 describe('unencrypted connections over a network others may read', () => {
   it.each([
@@ -20,5 +20,23 @@ describe('unencrypted connections over a network others may read', () => {
     ['not an address', false],
   ])('%s → %s', (url, insecure) => {
     expect(insecureUrl(url)).toBe(insecure);
+  });
+});
+
+describe('an address on this computer', () => {
+  it.each([
+    ['http://localhost:8787', true],
+    ['ws://LOCALHOST:8787/v1/live', true],
+    ['wss://tab-bat.localhost/v1/live', true],
+    ['http://127.0.0.1:8787', true],
+    ['ws://127.1.2.3:8787', true],
+    ['http://[::1]:8787', true],
+    ['http://192.168.1.10/dav', false],
+    ['http://nas/dav', false],
+    ['https://tab-bat.example', false],
+    ['http://127.0.0.1.example/', false],
+    ['not an address', false],
+  ])('%s → %s', (url, here) => {
+    expect(onThisComputer(url)).toBe(here);
   });
 });

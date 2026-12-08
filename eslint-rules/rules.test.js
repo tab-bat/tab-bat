@@ -59,6 +59,48 @@ tester.run('no-silent-catch', plugin.rules['no-silent-catch'], {
   ],
 });
 
+const logIds = (messageId, count = 1) => Array.from({ length: count }, () => ({ messageId }));
+
+tester.run('log-ids', plugin.rules['log-ids'], {
+  valid: [
+    "log('list-error', { list: list.id, message: 'TypeError' });",
+    "deps.log('list-pack-waiting', { list: list.id, place, member: blocked.member });",
+    "this.deps.log('restore', { node: nodeId, window: 3, windowNode: 'w' });",
+    "logUnlessPrivate(windowId, 'tab-moved', { tab: tabId, window: windowId });",
+    "log('tab-created', { tab: tab.id, openerTab: tab.openerTabId });",
+    // Counts under a count's name; ids under the plural.
+    "log('save-close-others', { tabCount: closed.length, nodes: closed });",
+    "log('list-events-ahead', { list: list.id, count: held.length });",
+    // A parameter's pattern names what it reads.
+    "log('apply-groups', { create: plan.map(({ groupNodeId, tabIds }) => ({ node: groupNodeId, tabs: tabIds })) });",
+    // Not the diagnostic log.
+    "console.log('x', { nodeId: id.slice(0, 8) });",
+    "notify('x', { nodeId: id.slice(0, 8) });",
+    // A slice that does not shorten an id.
+    "log('windows-closed', { nodes: closed.slice(1) });",
+  ],
+  invalid: [
+    { code: "log('list-error', { list: list.id.slice(0, 8) });", errors: logIds('short') },
+    { code: "deps.log('x', { member: m.substring(0, 8) });", errors: logIds('short') },
+    {
+      code: "this.log('x', { listId: id, nodeIds: ids, windowId: 3 });",
+      errors: logIds('name', 3),
+    },
+    {
+      code: "log('x', { ...(a ? { groupNodeId: g } : {}) });",
+      errors: logIds('name'),
+    },
+    {
+      code: "log('x', { create: plan.map((p) => ({ tabIds: p.tabs })) });",
+      errors: logIds('name'),
+    },
+    {
+      code: "log('x', { tabs: closed.length, windows: set.size, nodes: 2 });",
+      errors: logIds('count', 3),
+    },
+  ],
+});
+
 const restricted = builtinRules.get('no-restricted-syntax');
 tester.run('JSON.parse cast', restricted, {
   valid: [
@@ -97,6 +139,7 @@ tester.run('shared state written whole', restricted, {
     'listsSetting',
     'listStatusSetting',
     'listsRekeyedSetting',
+    'backupCleanupsSetting',
     'listJoinsSetting',
     'listRequestsSetting',
     'removedDevicesSetting',

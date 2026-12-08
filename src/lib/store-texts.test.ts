@@ -105,6 +105,20 @@ describe('store texts and the manifest', () => {
     }
   });
 
+  it('describes the access to a storage location server as the privacy policy does', () => {
+    // Tab-Bat asks for the server name with its scheme on any port, not for one address.
+    const texts = {
+      privacy: read('docs/PRIVACY.md'),
+      chrome: read('docs/store/chrome-en.md'),
+      firefox: textBlock(section(read('docs/store/firefox-en.md'), '## Notes for reviewers')),
+    };
+    for (const [name, text] of Object.entries(texts)) {
+      expect(text, name).toMatch(/server name/);
+      expect(text, name).toMatch(/on any (of its )?ports?\b/);
+      expect(text, name).not.toMatch(/one (address|origin)\b/);
+    }
+  });
+
   it('keeps the notes for reviewers within the 3000 characters AMO takes', () => {
     const notes = textBlock(section(read('docs/store/firefox-en.md'), '## Notes for reviewers'));
     expect(notes?.length).toBeLessThanOrEqual(3000);

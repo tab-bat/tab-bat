@@ -39,7 +39,8 @@ import { UNKNOWN, unknownOnError } from '../unknown';
 import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
 import { within, type SyncStore } from '../sync/store';
-import type { OpenedLocation } from '../sync/location-backups';
+import { onThisComputer } from '../sync/insecure';
+import type { LocationKind, OpenedLocation } from '../sync/location-backups';
 import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
@@ -48,8 +49,15 @@ import { placesSetUp, withoutPlaces, type ForgetPlace } from '../sync/forget';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
+import {
+  cleanLocationBackups,
+  laterRun,
+  runCleanupJobs,
+  type BackupCleanup,
+  type CleanupRunDeps,
+} from './backup-cleanup';
 import { WebDav } from '../sync/webdav';
-import type { TreeNode } from '../tree/types';
+import type { ListId, TreeNode } from '../tree/types';
 
 const ALARM = 'tab-bat-sync';
 /** Shortly after a change: sooner than the next round, but not for every single change. */
@@ -114,6 +122,8 @@ export interface SyncEngine {
   alarm(name: string): void;
   /** A round right now (the "sync now" button, a view that opened). */
   now(): Promise<void>;
+  /** The browser is online again: the live connection to the server, at once. */
+  online(): void;
   /** The other computers as last read. */
   remotes(): RemoteTree[];
   /** Tab-Bat came to the front: read the others again, unless that was just now. */
@@ -134,6 +144,14 @@ export interface SyncEngine {
    * of them is forgotten, before the next round starts; then a round, without them.
    */
   forgotten(places: readonly ForgetPlace[]): Promise<void>;
+  /**
+   * The lists to be taken out of older backups (`backup-cleanup.ts`), between rounds: this
+   * device's automatic backups and its daily backups in the storage locations that still wait.
+   * With `only`, that list's job alone. Gives what each list's run did. Each storage
+   * location's part also runs by itself as soon as its part of a round worked, and what still
+   * waits after every full round.
+   */
+  cleanBackups(only?: ListId): Promise<Map<ListId, BackupCleanup>>;
 }
 
 /** What a place made to fail says: the browser's words for no network. */
@@ -179,6 +197,20 @@ async function openServer(): Promise<TabBatServer | undefined> {
   if (missing) throw new Error(missing);
   if (!(await mayCarryOut())) throw new Error('no-consent');
   return new TabBatServer(server.url, server.token);
+}
+
+/** The storage locations a full round goes to: those set up and switched on, the server last. */
+async function placesOn(settings: SyncSettings): Promise<LocationKind[]> {
+  const server = (await serverSetting.getValue()).server;
+  return [
+    ...syncTargets(settings),
+    ...(server && server.enabled !== false ? (['server'] as const) : []),
+  ];
+}
+
+/** The storage locations set up and switched on now. */
+export async function locationsOn(): Promise<LocationKind[]> {
+  return placesOn(await syncSetting.getValue());
 }
 
 /**
@@ -231,9 +263,15 @@ export function startSyncEngine({
   onRemotes,
   onNotice,
   log,
+  cleanups,
 }: {
   /** A backup of everything, private lists sealed. */
   backup: () => Promise<BackupData>;
+  /**
+   * The lists to be taken out of older backups: the stored jobs, the lists, and the browser's
+   * automatic backups. Without it, nothing is cleaned.
+   */
+  cleanups?: Pick<CleanupRunDeps, 'jobs' | 'editJobs' | 'lists' | 'browser'>;
   /** The lists in the places: what each round brings together. */
   lists: ListSync;
   onRemotes: (remotes: RemoteTree[]) => void;
@@ -258,6 +296,10 @@ export function startSyncEngine({
   const forgotten = new Set<ForgetPlace>();
   /** The storage locations the round running now goes to (a quick one: the server). */
   let roundGoesTo: readonly ForgetPlace[] = [];
+  /** While a round runs: the storage locations whose own part of it has worked. */
+  let readyInRound: Set<LocationKind> | undefined;
+  /** The cleanup run going on, or the last one: the next one starts after it. */
+  let cleaning: Promise<unknown> = Promise.resolve();
 
   /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
@@ -286,13 +328,7 @@ export function startSyncEngine({
    * (the server, after each change) are not marked: they take a moment and follow every
    * change, so the status would blink with each one.
    */
-  async function roundPlaces(settings: SyncSettings): Promise<(SyncTarget | 'server')[]> {
-    const server = (await serverSetting.getValue()).server;
-    return [
-      ...syncTargets(settings),
-      ...(server && server.enabled !== false ? (['server'] as const) : []),
-    ];
-  }
+  const roundPlaces = placesOn;
 
   async function machineId(): Promise<DeviceId> {
     const stored = await machineIdSetting.getValue();
@@ -361,6 +397,15 @@ export function startSyncEngine({
     },
     log,
     now: Date.now,
+    // A storage location's own part of the round worked: its part of the cleanup jobs now,
+    // not held back by a place that is slow or away (it waits on its own).
+    placeReady: (place) => {
+      readyInRound?.add(place);
+      return runCleanups(undefined, [place]).then(
+        () => undefined,
+        (error: unknown) => log('backups-clean-error', { message: errorForLog(error) }),
+      );
+    },
   };
 
   async function round(settings: SyncSettings, quick = false): Promise<void> {
@@ -499,8 +544,9 @@ export function startSyncEngine({
       return;
     }
     // Offline for sure: a connection could only fail, and the browser logs every failed one
-    // as an error of the extension, which no code can catch. The next round connects.
-    if (navigator.onLine === false) return;
+    // as an error of the extension, which no code can catch. Coming online connects
+    // (`online`). A server on this computer is reached without a network.
+    if (navigator.onLine === false && !onThisComputer(api.liveUrl())) return;
     socketFor = key;
     open(api, rooms);
   }
@@ -571,6 +617,7 @@ export function startSyncEngine({
   /** A round now; none runs. */
   function start(quick: boolean): Promise<void> {
     running = (async () => {
+      readyInRound = new Set();
       try {
         const settings = await syncSetting.getValue();
         const places = quick ? [] : await roundPlaces(settings);
@@ -587,6 +634,14 @@ export function startSyncEngine({
         // ignore: a mark left behind is not believed after a while (`SYNCING_STALE_MS`).
         await notSyncing().catch(() => undefined);
         roundGoesTo = [];
+        readyInRound = undefined;
+      }
+      // Lists to be taken out of older backups: what still waits, after each full round and
+      // before the next one starts. A failure waits for the next round.
+      if (!quick) {
+        await runCleanups().catch((error: unknown) => {
+          log('backups-clean-error', { message: errorForLog(error) });
+        });
       }
     })().finally(() => (running = undefined));
     return running;
@@ -615,18 +670,57 @@ export function startSyncEngine({
   });
   void now();
 
+  /**
+   * The cleanup jobs that wait (all, or `only` that list's; in every storage location, or
+   * `at` those), as `runCleanupJobs` runs them.
+   */
+  function runCleanups(
+    only?: ListId,
+    at?: readonly LocationKind[],
+  ): Promise<Map<ListId, BackupCleanup>> {
+    // One run after the other: two never write the same backup at once.
+    const run = cleaning.then(() => cleanupRun(only, at));
+    // ignore: the caller gets the failure; the next run starts all the same.
+    cleaning = run.catch(() => undefined);
+    return run;
+  }
+
+  async function cleanupRun(
+    only?: ListId,
+    at?: readonly LocationKind[],
+  ): Promise<Map<ListId, BackupCleanup>> {
+    if (!cleanups) return new Map();
+    const settings = await syncSetting.getValue();
+    return runCleanupJobs({
+      ...cleanups,
+      places: await placesOn(settings),
+      ...(only !== undefined ? { only } : {}),
+      ...(at !== undefined ? { at } : {}),
+      log,
+      locations: async (edit, places) =>
+        cleanLocationBackups({
+          locations: await openLocations(),
+          only: places,
+          self: await machineId(),
+          key: settings.encryption === 'none' ? undefined : await loadSyncKey(),
+          machine: await roundDeps.machine(settings),
+          edit,
+        }),
+    });
+  }
+
   /** Runs `work` between rounds: after the one running, before the next one starts. */
-  async function betweenRounds(work: () => Promise<void>): Promise<void> {
+  async function betweenRounds<T>(work: () => Promise<T>): Promise<T> {
     while (running !== undefined) await running;
     // As a round: one asked for meanwhile waits for it (`now`), and it never fails that one.
-    running = work()
-      .catch((error: unknown) => {
-        // ignore: logged; what was not forgotten only makes a storage location connected again
-        // read from where this device was there before.
-        log('sync-forget-error', { message: errorForLog(error) });
-      })
+    const done = work();
+    running = done
+      .then(
+        () => undefined,
+        () => undefined,
+      )
       .finally(() => (running = undefined));
-    await running;
+    return done;
   }
 
   return {
@@ -643,6 +737,11 @@ export function startSyncEngine({
       void browser.alarms?.create(SOON_ALARM, { when: Date.now() + SOON_MS });
     },
     now,
+    online: () => {
+      // No live connection (none tried while offline): a quick round connects; it does
+      // nothing without a server.
+      if (!socket) void now(true);
+    },
     remotes: () => remotes,
     refresh: () => {
       if (Date.now() - lastRound >= REFRESH_MS) void now();
@@ -657,8 +756,23 @@ export function startSyncEngine({
       if (places.includes('server')) closeSocket();
     },
     forgotten: async (places) => {
-      await betweenRounds(() => lists.forgetPlaces(places.map(placeIdOf)));
+      await betweenRounds(() => lists.forgetPlaces(places.map(placeIdOf))).catch(
+        (error: unknown) => {
+          // ignore: logged; what was not forgotten only makes a storage location connected
+          // again read from where this device was there before.
+          log('sync-forget-error', { message: errorForLog(error) });
+        },
+      );
       void now();
+    },
+    cleanBackups: async (only) => {
+      // A round runs: the storage locations whose own part of it worked are cleaned now; the
+      // round wrote its backup there already. The others after their part of it, or between
+      // rounds: until then, the round may still write a backup made before the list became
+      // private; the next one makes its backup with the list sealed.
+      const early = readyInRound ? await runCleanups(only, [...readyInRound]) : new Map();
+      const later = await betweenRounds(() => runCleanups(only));
+      return laterRun(early, later);
     },
   };
 }

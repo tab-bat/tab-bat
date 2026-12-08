@@ -16,8 +16,17 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
+import { LIST_LOCKED } from '../sync/badge';
 import { keyCheckThere } from '../sync/connect';
-import { encodeEnvelope, keyMatches, type MachineInfo, type OwnMachine } from '../sync/format';
+import { backupOfPart, backupPartName } from '../sync/backup-envelope';
+import {
+  encodeEnvelope,
+  keyMatches,
+  splitEnvelopeText,
+  type MachineInfo,
+  type OwnMachine,
+} from '../sync/format';
+import { putFitting } from '../sync/split';
 import { within, type SyncStore } from '../sync/store';
 import { BACKUPS_KEPT } from '../limits';
 import type { ListPlace, ListSync } from './list-sync';
@@ -70,7 +79,12 @@ export async function placeKeyProblem(
   return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
 }
 
-/** A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go. */
+/**
+ * A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go, with
+ * their parts. One too large for the place goes in parts beside it (`sync/split.ts`), the
+ * file of its name last. Then go the parts it no longer names (it was written again under its
+ * name), and parts that belong to no backup kept (left by a stop).
+ */
 export async function uploadBackup(
   dav: SyncStore,
   dir: string,
@@ -79,16 +93,31 @@ export async function uploadBackup(
   key: CryptoKey | undefined,
 ): Promise<void> {
   await dav.makeFolders(dir);
-  const name = new Date(backup.createdAt).toISOString().replace(/[:.]/g, '-');
-  await dav.put(
-    `${dir}/${name}.json`,
+  const file = `${new Date(backup.createdAt).toISOString().replace(/[:.]/g, '-')}.json`;
+  const digests = await putFitting(
+    dav,
+    `${dir}/${file}`,
     await encodeEnvelope(backup, { kind: 'backup', machine, key }),
+    {
+      partPath: (index, digest) => `${dir}/${backupPartName(file, index, digest)}`,
+      head: splitEnvelopeText,
+    },
   );
-  const old = (await dav.list(dir))
+  const named = new Set(
+    (digests ?? []).map((digest, index) => backupPartName(file, index, digest)),
+  );
+  const names = (await dav.list(dir))
     .filter((entry) => !entry.folder && entry.name.endsWith('.json'))
-    .map((entry) => entry.name)
-    .sort()
-    .slice(0, -BACKUPS_KEPT);
+    .map((entry) => entry.name);
+  const backups = names.filter((name) => backupOfPart(name) === undefined).sort();
+  const kept = new Set(backups.slice(-BACKUPS_KEPT));
+  const old = [
+    ...backups.slice(0, -BACKUPS_KEPT),
+    ...names.filter((name) => {
+      const of = backupOfPart(name);
+      return of !== undefined && (!kept.has(of) || (of === file && !named.has(name)));
+    }),
+  ];
   for (const name of old) await dav.delete(`${dir}/${name}`);
 }
 
@@ -125,6 +154,11 @@ export interface RoundDeps {
   onRemotes(remotes: RemoteTree[]): void;
   log(kind: string, data?: Record<string, unknown>): void;
   now(): number;
+  /**
+   * A place's own part of the round worked (opened, its key fits, its backup step done):
+   * what waits for it alone may run now, before the other places. Must not throw.
+   */
+  placeReady?(place: SyncTarget | 'server'): Promise<void>;
 }
 
 /** How a round ended: done, nothing to do, or sync is off (no place at all). */
@@ -185,7 +219,10 @@ export async function syncRound(
     if ('error' in opened) {
       errors[target] = opened.error;
       // A reason this code gave (`no-folder`) or the kind of an error, never its text.
-      log('sync-place-error', { target, message: 'kind' in opened ? opened.kind : opened.error });
+      log('sync-place-error', {
+        place: target,
+        message: 'kind' in opened ? opened.kind : opened.error,
+      });
     } else stores.push({ target, ...opened });
   }
 
@@ -231,6 +268,11 @@ export async function syncRound(
       log('sync-step-error', { place, step, message: errorForLog(error) });
     }
   };
+  /** A place's own part worked: what waits for it alone runs, also when a later one is slow. */
+  const ready = async (place: SyncTarget | 'server'): Promise<void> => {
+    // ignore: what waits for it is tried again after the round and with the next one.
+    await deps.placeReady?.(place).catch(() => undefined);
+  };
   for (const { target, store, folder } of stores) {
     progress.stage = target;
     try {
@@ -262,6 +304,7 @@ export async function syncRound(
     );
     const inside = within(store, folder);
     places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
+    await ready(target);
   }
   if (server) {
     let fits = false;
@@ -282,6 +325,7 @@ export async function syncRound(
         });
       }
       places.push(server);
+      await ready('server');
     }
   }
   let read = false;
@@ -296,8 +340,12 @@ export async function syncRound(
     ].map(placeIdOf);
     await lists.round(places, key, machine, configured);
     read = places.length > 0;
+    // A locked list is skipped without an error of its own: said, since only the user gets
+    // past it (its key entered), and before packs that wait, which pass by themselves. Not
+    // for one set to "Not loaded" here: the user chose to do without it on this device.
+    if (lists.lockedLoaded().length > 0) errors.lists = LIST_LOCKED;
     // Packs that wait (a gap, one that does not open): said, not hidden.
-    if (lists.waiting().length > 0) errors.lists = t.background.listPacksWaiting;
+    if (lists.waiting().length > 0) errors.lists ??= t.background.listPacksWaiting;
     // A list that failed: said; the others went on.
     const [failed] = lists.listErrors().values();
     if (failed !== undefined) errors.lists ??= failed;

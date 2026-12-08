@@ -6,14 +6,19 @@ import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { nextOpenings } from '../../tree/next-tab';
-import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
-import { nextAfterClosing, nextBeforeDeleting, windowToReopen, type NextPlan } from './next-plan';
+import {
+  frontAfterClosing,
+  nextAfterClosing,
+  nextBeforeDeleting,
+  windowToReopen,
+  type NextPlan,
+} from './next-plan';
 import type { OpeningActions } from './opening';
 import type { TabActions } from './tabs';
 
@@ -35,29 +40,25 @@ export function createClosingActions(
     return all.flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.id] : []));
   }
 
-  /** Whether a tab is the only open one of its window. */
-  function onlyOpenTab(tabId: NodeId): boolean {
-    const window = windowOf(state.sync.tree.map, tabId);
-    return window !== undefined && openTabIdsOf(window.id).length === 1;
-  }
-
   /**
-   * Deleting tabs in Tab-Bat: in a window that works through its tabs, the next one
-   * opens before they go, so that the window stays even when they were its last ones.
+   * Deleting tabs in Tab-Bat: in a window that works through its tabs, when they are its
+   * last open ones, the next one opens before they go, so that the window stays.
    */
   async function openNextFirst(tabIds: NodeId[]): Promise<void> {
     const plan = nextBeforeDeleting(state.sync.tree.map, tabIds, nextOpenedAt, Date.now());
     if (!plan) return;
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     nextOpenedAt.set(plan.windowId, Date.now());
-    log('next-tab', { window: plan.windowId, mode: plan.mode });
+    log('next-tab', { node: plan.windowId, mode: plan.mode });
     await restore(plan.next);
   }
 
   /**
    * The next tab for a tab the user closed, worked out while the tab is still in
-   * its place. Nothing when its window does not work through its tabs, or when it opened
-   * one just now: tabs closed together open only one.
+   * its place. Nothing when its window does not work through its tabs, keeps another unpinned
+   * tab open, or opened one just now: tabs closed together open only one. A plan means the tab
+   * was the window's last open unpinned one: it stays with pinned tabs (`openNext`), else the
+   * tab takes the window along (`awaitReopen`).
    */
   function nextFor(tabId: NodeId): NextPlan | undefined {
     const plan = nextAfterClosing(state.sync.tree.map, tabId, nextOpenedAt, Date.now());
@@ -65,14 +66,30 @@ export function createClosingActions(
     return plan;
   }
 
-  /** Opens the next tab in its window, which is still open. */
+  /**
+   * The tab in front closed beside several other open tabs of a window that works through
+   * its tabs: the one its rule brings to the front instead (`frontAfterClosing`), worked out
+   * while the closed tab is still in its place.
+   */
+  function frontFor(tabId: NodeId): NodeId | undefined {
+    return frontAfterClosing(state.sync.tree.map, tabId);
+  }
+
+  /** Brings a tab to the front of its window, if it is still open. */
+  async function bringToFront(nodeId: NodeId): Promise<void> {
+    const tab = state.sync.tree.get(nodeId);
+    if (tab?.type !== 'tab' || tab.chromeTabId === null) return;
+    await ignoreGone(browser.tabs.update(tab.chromeTabId, { active: true }));
+  }
+
+  /** Opens the next tab in its window, which stays open with its pinned tabs. */
   async function openNext(plan: NextPlan): Promise<void> {
     const window = state.sync.tree.get(plan.windowId);
-    if (window?.type !== 'window' || !window.nextOnClose) return;
+    if (window?.type !== 'window' || !window.nextOnClose || window.chromeWindowId === null) return;
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     const next = state.sync.tree.get(plan.next);
     if (next?.type !== 'tab' || next.chromeTabId !== null) return;
-    log('next-tab', { window: plan.windowId, mode: window.nextOnClose });
+    log('next-tab', { node: plan.windowId, mode: window.nextOnClose });
     await restore(plan.next);
   }
 
@@ -118,7 +135,7 @@ export function createClosingActions(
     // Kept as saved for a moment, so that closing the window keeps it and undo finds it.
     if (closed?.type === 'tab' && closed.chromeTabId !== null) state.sync.saveTab(closedId);
     state.sync.finishClosingOf(window.id);
-    log('next-tab', { window: window.id, mode: window.nextOnClose ?? 'order' });
+    log('next-tab', { node: window.id, mode: window.nextOnClose ?? 'order' });
     await restore(plan.next);
     commit.enqueue(() => {
       const tab = state.sync.tree.get(closedId);
@@ -178,7 +195,7 @@ export function createClosingActions(
       closed.push(id);
     }
     if (closed.length === 0) return;
-    log('save-close-others', { tabs: closed.length });
+    log('save-close-others', { tabCount: closed.length });
     return { label: t.background.othersClosed(closed.length), reopen: closed };
   }
 
@@ -226,7 +243,7 @@ export function createClosingActions(
    */
   async function saveCloseQuit(): Promise<Undoable> {
     const reopen = await saveAndCloseAll();
-    log('save-close-quit', { windows: reopen.length });
+    log('save-close-quit', { windowCount: reopen.length });
     // Next in the queue: after this step's changes are written.
     commit.enqueue(async () => {
       // ignore: windows unknown: none closed, the browser stays open; the windows are saved.
@@ -282,16 +299,17 @@ export function createClosingActions(
    */
   async function clearAll(): Promise<void> {
     await commit.backup({ pinned: true });
-    log('clear-all', { nodes: state.sync.tree.map.size });
+    log('clear-all', { nodeCount: state.sync.tree.map.size });
     state.sync.clearAll();
     state.sync.reconcile(await bg.read.allWindows());
   }
 
   return {
     openTabIdsOf,
-    onlyOpenTab,
     openNextFirst,
     nextFor,
+    frontFor,
+    bringToFront,
     openNext,
     awaitReopen,
     reopenWithNext,

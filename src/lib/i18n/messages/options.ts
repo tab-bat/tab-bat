@@ -301,6 +301,8 @@ export default defineMessages({
       'The key in the storage location was changed on another device. Enter the new one, or let this device join with a confirmation.',
     syncPlaceEncrypted:
       'This storage location is encrypted, but this device is set to encrypt nothing (“None”), so nothing goes there. Under “Key that encrypts the storage location”, choose the kind of key it uses and enter that key; a device that encrypts it shows the key there with “Show key”.',
+    syncListLocked:
+      'A list is locked on this device: it is not synced until you enter its key in Settings → Lists, or set it to “Not loaded” there if you do not need it here.',
     placeEncryptedNone:
       'This storage location is encrypted, so this device cannot use it without encryption.',
     noEncryptionTitle: 'Stop encrypting on this device?',
@@ -437,6 +439,12 @@ export default defineMessages({
       `On: a click on the toolbar icon${quick ? ` and ${quick} open` : ' opens'} the quick list of open and named windows and favorites as a small window at the icon.${tree ? ` Tab-Bat itself opens with ${tree}.` : ''}`,
     quickListPopupOff: (quick: string) =>
       `Off: a click on the toolbar icon opens Tab-Bat.${quick ? ` ${quick} opens Tab-Bat with the quick list in it.` : ''}`,
+    badgeSync: 'Show “!” on the toolbar icon when the sync needs attention',
+    badgeSyncHint:
+      'When a storage location could not be synced, also while Tab-Bat tries again, so that you see it with the Tab-Bat window closed. Pointing at the icon says what the sync icon in Tab-Bat says: the storage location, what went wrong and since when. A failed save shows “!” in any case.',
+    badgeTabs: 'Show the number of open tabs on the toolbar icon',
+    badgeTabsHint:
+      'Tabs of private windows count only when Tab-Bat shows them. When there is a “!” to show, it comes first.',
     shortcutsLink: 'Keyboard shortcuts',
 
     archive: 'Archive',
@@ -551,9 +559,13 @@ export default defineMessages({
     listHidePrivateHint:
       'Hidden, the list and its key stay on this device, just out of sight. To remove them from here: “Leave …”.',
     listLocked:
-      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”.',
+      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”. Set to “Not loaded” (or hidden), it stays here without the sync warning about it.',
     listLockedBackups:
       'Backups and exports made on this device keep it sealed with the key it had before: that key opens them, the new one does not.',
+    listLockedMadePrivate:
+      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”. Not needed on this device? Set it to “Not loaded” (or hide it): it stays here as it is, and the sync no longer warns about it.',
+    listLockedMadePrivateBackups:
+      'Backups and exports made on this device hold it readable without its key, as it is here: it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
     listWithoutKey:
       'The key of this list is not on this device: backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
     listLeaveConfirm: (name: string) =>
@@ -570,7 +582,33 @@ export default defineMessages({
     listKeyWriteDown:
       'Write this key down and keep it safe. Without it the list is lost once no device has it any more.',
     listPrivateConfirm: (name: string) =>
-      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there. Older backups (here and in the storage locations) still hold it as it was until now.`,
+      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there. Older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups” also takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations; the rest of each backup stays. A storage location that cannot be reached now is tried again with every sync until it is done. Your other devices that have the list do the same with their own backups when they next sync, a device without its key only once its key is entered there (devices with an older Tab-Bat keep it in theirs until they are replaced). This cannot be undone. Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
+    listMakePrivateClean: 'Make private and remove from older backups',
+    listCleaning: (name: string) => `Removing “${name}” from this device’s older backups …`,
+    listCleanBrowser: 'the automatic backups in the browser',
+    listCleanLocations: 'the storage locations',
+    listCleanWaiting: (places: string[]) =>
+      `Removing from older backups: waiting for ${places.join(', ')}.`,
+    listCleaned: (name: string, changed: number, failed: number, notReached: string[]) =>
+      [
+        changed === 0
+          ? notReached.length > 0
+            ? `No backup looked at so far held “${name}”.`
+            : `No older backup of this device held “${name}” any more.`
+          : changed === 1
+            ? `“${name}” removed from 1 older backup.`
+            : `“${name}” removed from ${changed} older backups.`,
+        failed === 1
+          ? '1 backup could not be changed and still holds it.'
+          : failed > 1
+            ? `${failed} backups could not be changed and still hold it.`
+            : '',
+        notReached.length > 0
+          ? `Still waiting for: ${notReached.join(', ')}. Tried again with every sync until it is done.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     listNewKeyConfirm: (name: string) =>
       `Give “${name}” a new key? On devices without the new key it is locked: their copy stays there, but nothing new reaches them. Older backups still hold it with the old key, and this device forgets that key: write it down first (“Show key”) to open them later.`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
@@ -912,7 +950,7 @@ export default defineMessages({
     openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
     openUnloaded: 'Nur den aktiven Tab laden',
     openUnloadedHint:
-      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: Große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
       'In Chrome laden die Tabs trotzdem kurz an: Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
@@ -1073,7 +1111,7 @@ export default defineMessages({
     syncBadUrl: 'Das ist keine Webadresse. Prüfe sie auf Tippfehler.',
     syncNoAccess: 'Tab-Bat darf auf diese Adresse nicht zugreifen. Verbinde erneut und erlaube es.',
     syncNoAccessPort:
-      'Firefox lässt keine Anfrage an diese Adresse durch: eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
+      'Firefox lässt keine Anfrage an diese Adresse durch: Eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
     syncNoAccessFirefox:
       'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse, und Firefox fragt nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen. Verbinde erneut und erlaube beides.',
     syncNoConsent:
@@ -1097,6 +1135,8 @@ export default defineMessages({
       'Der Schlüssel im Speicherort wurde auf einem anderen Gerät gewechselt. Gib den neuen ein oder lass dieses Gerät mit Bestätigung beitreten.',
     syncPlaceEncrypted:
       'Dieser Speicherort ist verschlüsselt, aber dieses Gerät ist auf keine Verschlüsselung („Keine“) eingestellt, daher geht nichts dorthin. Wähle unter „Schlüssel, der den Speicherort verschlüsselt“ die Art von Schlüssel, die er nutzt, und gib diesen Schlüssel ein; ein Gerät, das ihn verschlüsselt, zeigt den Schlüssel dort mit „Schlüssel zeigen“.',
+    syncListLocked:
+      'Eine Liste ist auf diesem Gerät gesperrt: Sie wird erst wieder abgeglichen, wenn du ihren Schlüssel unter Einstellungen → Listen eingibst, oder stelle sie dort auf „Nicht geladen“, wenn du sie hier nicht brauchst.',
     placeEncryptedNone:
       'Dieser Speicherort ist verschlüsselt, daher kann dieses Gerät ihn nicht ohne Verschlüsselung nutzen.',
     noEncryptionTitle: 'Auf diesem Gerät nicht mehr verschlüsseln?',
@@ -1232,6 +1272,12 @@ export default defineMessages({
       `An: Ein Klick auf das Symbol in der Symbolleiste${quick ? ` und ${quick} öffnen` : ' öffnet'} die Schnellwahl der offenen und benannten Fenster und Favoriten als kleines Fenster am Symbol.${tree ? ` Tab-Bat selbst öffnet ${tree}.` : ''}`,
     quickListPopupOff: (quick: string) =>
       `Aus: Ein Klick auf das Symbol in der Symbolleiste öffnet Tab-Bat.${quick ? ` ${quick} öffnet Tab-Bat mit der Schnellwahl darin.` : ''}`,
+    badgeSync: '„!“ am Symbol in der Symbolleiste zeigen, wenn beim Abgleich etwas schiefging',
+    badgeSyncHint:
+      'Wenn ein Speicherort nicht abgeglichen werden konnte, auch während Tab-Bat es erneut versucht, damit du es auch bei geschlossenem Tab-Bat-Fenster siehst. Zeigst du mit der Maus auf das Symbol, sagt es dasselbe wie das Abgleich-Symbol in Tab-Bat: den Speicherort, was schiefging und seit wann. Ein fehlgeschlagenes Speichern zeigt „!“ in jedem Fall.',
+    badgeTabs: 'Anzahl der offenen Tabs am Symbol in der Symbolleiste zeigen',
+    badgeTabsHint:
+      'Tabs privater Fenster zählen nur, wenn Tab-Bat sie zeigt. Gibt es ein „!“ zu zeigen, geht es vor.',
     shortcutsLink: 'Tastenkürzel',
 
     archive: 'Archiv',
@@ -1347,9 +1393,13 @@ export default defineMessages({
     listHidePrivateHint:
       'Ausgeblendet bleiben Liste und Schlüssel auf diesem Gerät, nur nicht sichtbar. Zum Entfernen von hier: „Verlassen …“.',
     listLocked:
-      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“.',
+      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“. Auf „Nicht geladen“ gestellt (oder ausgeblendet), bleibt sie hier, ohne dass der Abgleich wegen ihr warnt.',
     listLockedBackups:
       'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
+    listLockedMadePrivate:
+      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein. Brauchst du sie auf diesem Gerät nicht? Stelle sie auf „Nicht geladen“ (oder blende sie aus): Sie bleibt hier, wie sie ist, und der Abgleich warnt nicht mehr wegen ihr.',
+    listLockedMadePrivateBackups:
+      'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist: Hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
     listWithoutKey:
       'Der Schlüssel dieser Liste ist nicht auf diesem Gerät: Backups und Exporte von hier lassen die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>
@@ -1366,7 +1416,34 @@ export default defineMessages({
     listKeyWriteDown:
       'Schreib dir diesen Schlüssel auf und bewahre ihn sicher auf. Ohne ihn ist die Liste verloren, sobald kein Gerät sie mehr hat.',
     listPrivateConfirm: (name: string) =>
-      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.`,
+      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“ nimmt sie außerdem aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten; der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar ist, wird bei jedem Abgleich erneut versucht, bis es erledigt ist. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups, bei ihrem nächsten Abgleich, ein Gerät ohne ihren Schlüssel erst, wenn dort ihr Schlüssel eingegeben ist (Geräte mit einem älteren Tab-Bat behalten sie in ihren, bis sie ersetzt werden). Das lässt sich nicht rückgängig machen. Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
+    listMakePrivateClean: 'Privat machen und aus älteren Backups entfernen',
+    listCleaning: (name: string) =>
+      `„${name}“ wird aus den älteren Backups dieses Geräts entfernt …`,
+    listCleanBrowser: 'die automatischen Backups im Browser',
+    listCleanLocations: 'die Speicherorte',
+    listCleanWaiting: (places: string[]) =>
+      `Entfernen aus älteren Backups: wartet auf ${places.join(', ')}.`,
+    listCleaned: (name: string, changed: number, failed: number, notReached: string[]) =>
+      [
+        changed === 0
+          ? notReached.length > 0
+            ? `Keines der bisher geprüften Backups enthielt „${name}“.`
+            : `Kein älteres Backup dieses Geräts enthielt „${name}“ mehr.`
+          : changed === 1
+            ? `„${name}“ aus einem älteren Backup entfernt.`
+            : `„${name}“ aus ${changed} älteren Backups entfernt.`,
+        failed === 1
+          ? 'Ein Backup ließ sich nicht ändern und enthält sie noch.'
+          : failed > 1
+            ? `${failed} Backups ließen sich nicht ändern und enthalten sie noch.`
+            : '',
+        notReached.length > 0
+          ? `Wartet noch auf: ${notReached.join(', ')}. Wird bei jedem Abgleich erneut versucht, bis es erledigt ist.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     listNewKeyConfirm: (name: string) =>
       `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Die Kopie dort bleibt, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>

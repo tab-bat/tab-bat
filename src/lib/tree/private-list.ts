@@ -152,6 +152,51 @@ export function movesIntoList(
 }
 
 /**
+ * The entries of `ids` from inside windows (tabs with what is below them, groups, notes) that
+ * a move or copy to the list `to` puts into one new saved window at the end of that list, in
+ * their order: each once, none that goes along with another of `ids` already (below it), and
+ * also those already in `to` (put on its head, they want a window of their own there). Each
+ * with whether it changes between private and normal windows (see `movesIntoList`).
+ */
+export function looseIntoList(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  ids: readonly NodeId[],
+  to: ListId,
+  opensPrivately: (listId: ListId) => boolean,
+): MoveIntoList[] {
+  const toPrivate = opensPrivately(to);
+  const all = new Set(ids);
+  const seen = new Set<NodeId>();
+  const loose: MoveIntoList[] = [];
+  for (const id of ids) {
+    const node = nodes.get(id);
+    if (seen.has(id) || !node || node.parentId === null || node.parentId === ROOT_ID) continue;
+    if (node.type === 'root' || node.type === 'window' || !inWindow(nodes, id, all)) continue;
+    seen.add(id);
+    loose.push({ id, reopen: opensPrivately(listOf(nodes, id)) !== toPrivate });
+  }
+  return loose;
+}
+
+/**
+ * Whether an entry is inside a window, and none of the entries above it is in `others`
+ * (then it goes along with that one). A damaged tree whose parents go round has no window.
+ */
+function inWindow(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  id: NodeId,
+  others: ReadonlySet<NodeId>,
+): boolean {
+  let node = nodes.get(nodes.get(id)?.parentId ?? '');
+  for (let steps = 0; node && steps <= nodes.size; steps++) {
+    if (others.has(node.id)) return false;
+    if (node.type === 'window') return true;
+    node = node.parentId === null ? undefined : nodes.get(node.parentId);
+  }
+  return false;
+}
+
+/**
  * The text of the last copy out of a list kept private, with the lists it came from: kept by
  * the tree view in memory only, never stored, sent or logged. The clipboard carries no mark of
  * where its text came from (decision 0016), so a paste is matched by its text.

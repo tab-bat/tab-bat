@@ -151,4 +151,6 @@ test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip },
     assert.equal(index, 1, 'and right after it in the browser');
     assert.equal(tabs.length, normalUrls.length + 1);
   });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });

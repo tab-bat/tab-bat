@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import type { WindowBounds } from '../screen';
+import { pairWindows, unclearWindows, type MatchOptions, type MatchWindow } from './window-match';
+
+const page = (name: string) => (name.includes(':') ? name : `https://example.com/${name}`);
+
+/** A window `key` whose tabs show the given pages (example.com/<name>, or a full address). */
+function w(key: string, pages: string[], bounds?: WindowBounds): MatchWindow<string> {
+  return { key, urls: pages.map(page), ...(bounds ? { bounds } : {}) };
+}
+
+/** The pairs as `open=saved`, sorted. */
+function paired(
+  open: MatchWindow<string>[],
+  saved: MatchWindow<string>[],
+  options?: MatchOptions<string, string>,
+): string[] {
+  return pairWindows(open, saved, options)
+    .map((p) => `${p.open}=${p.saved}`)
+    .sort();
+}
+
+const at = (left: number): WindowBounds => ({ left, top: 0, width: 800, height: 600 });
+
+describe('pairWindows', () => {
+  it('links windows with the same tabs', () => {
+    expect(paired([w('o', ['a', 'b'])], [w('s', ['a', 'b'])])).toEqual(['o=s']);
+  });
+
+  it('a small window that shares its page with a larger one is not taken for it', () => {
+    // A new tab and one page, that page also open in a larger window.
+    const small = ['chrome://newtab/', 'x'];
+    const large = ['x', 'a', 'b'];
+    expect(
+      paired([w('oSmall', small), w('oLarge', large)], [w('sLarge', large), w('sSmall', small)]),
+    ).toEqual(['oLarge=sLarge', 'oSmall=sSmall']);
+    // The browser shows another new tab page after the start: still no swap.
+    expect(
+      paired(
+        [w('oSmall', ['chrome://new-tab-page/', 'x']), w('oLarge', ['x', 'a'])],
+        [w('sLarge', ['x', 'a']), w('sSmall', small)],
+      ),
+    ).toEqual(['oLarge=sLarge', 'oSmall=sSmall']);
+    // Only the small one is open: it is the small saved window, not the large one.
+    expect(paired([w('oSmall', small)], [w('sLarge', ['x', 'a']), w('sSmall', small)])).toEqual([
+      'oSmall=sSmall',
+    ]);
+  });
+
+  it('when in doubt, no link: two saved windows match as well', () => {
+    expect(
+      paired([w('o', ['a', 'b'])], [w('s1', ['a', 'b', 'p']), w('s2', ['a', 'b', 'q'])]),
+    ).toEqual([]);
+    // Two open windows for one saved window, as well each.
+    expect(
+      paired([w('o1', ['a', 'b', 'p']), w('o2', ['a', 'b', 'q'])], [w('s', ['a', 'b'])]),
+    ).toEqual([]);
+  });
+
+  it('a clearly better match wins over the next one', () => {
+    expect(
+      paired(
+        [w('o', ['a', 'b', 'c', 'd'])],
+        [w('s1', ['a', 'b', 'c', 'd', 'e']), w('s2', ['a', 'b', 'q'])],
+      ),
+    ).toEqual(['o=s1']);
+  });
+
+  it('a pair in doubt is linked once its rival found a better match', () => {
+    // o2 is s2 exactly; with s2 taken, o1 has only s1 left.
+    expect(
+      paired(
+        [w('o1', ['a', 'b']), w('o2', ['a', 'b', 'q'])],
+        [w('s1', ['a', 'b', 'p']), w('s2', ['a', 'b', 'q'])],
+      ),
+    ).toEqual(['o1=s1', 'o2=s2']);
+  });
+
+  it('windows with the same tabs are told apart by their place on the screen', () => {
+    expect(
+      paired(
+        [w('o1', ['a'], at(0)), w('o2', ['a'], at(900))],
+        [w('s2', ['a'], at(910)), w('s1', ['a'], at(5))],
+      ),
+    ).toEqual(['o1=s1', 'o2=s2']);
+    // Without a place, twins still find one each.
+    expect(paired([w('o1', ['a']), w('o2', ['a'])], [w('s1', ['a']), w('s2', ['a'])])).toHaveLength(
+      2,
+    );
+  });
+
+  it('new tab pages and pages without an address say nothing about a window', () => {
+    // Shared new tab pages alone are no match.
+    expect(paired([w('o', ['about:newtab', 'x'])], [w('s', ['about:newtab', 'y'])])).toEqual([]);
+    // They do not count against a match either.
+    expect(
+      paired(
+        [w('o', ['chrome://newtab/', 'chrome://newtab/', 'about:blank', 'x'])],
+        [w('s', ['x', 'y'])],
+      ),
+    ).toEqual(['o=s']);
+    // Unloaded tabs without an address count as nothing.
+    expect(paired([w('o', ['', '', 'x'])], [w('s', ['x', 'a', 'b'])])).toEqual([]);
+    expect(paired([w('o', ['', '', 'x', 'a'])], [w('s', ['x', 'a', 'b'])])).toEqual(['o=s']);
+    // A window of only a new tab is not linked to one that is exactly that: a new window
+    // would take on a saved window that showed only a new tab.
+    expect(paired([w('o', ['chrome://newtab/'])], [w('s', ['chrome://newtab/'])])).toEqual([]);
+    expect(
+      paired([w('o', ['about:newtab', 'about:blank'])], [w('s', ['about:newtab', 'about:blank'])]),
+    ).toEqual([]);
+    // Was a bug (#284): at a browser start, a window open before that held only a new tab
+    // is the same window coming back; left unpaired, one more stayed saved at every start.
+    expect(
+      paired([w('o', ['chrome://newtab/'])], [w('s', ['chrome://newtab/'])], { blankPairs: true }),
+    ).toEqual(['o=s']);
+    expect(
+      paired([w('o', ['chrome://newtab/'])], [w('s', ['about:blank'])], { blankPairs: true }),
+    ).toEqual([]);
+    // With one telling page, the blank ones count for being the same window.
+    expect(
+      paired(
+        [w('o', ['chrome://newtab/', 'x'])],
+        [w('s1', ['chrome://newtab/', 'x']), w('s2', ['x'])],
+      ),
+    ).toEqual(['o=s1']);
+  });
+
+  it('counts the same address twice in a window twice', () => {
+    expect(
+      paired([w('o', ['x', 'x', 'y'])], [w('s1', ['x', 'y']), w('s2', ['x', 'x', 'y'])]),
+    ).toEqual(['o=s2']);
+  });
+
+  it('links windows that differ by one or two tabs, not those that share too few', () => {
+    expect(
+      paired([w('o', ['a', 'b', 'c', 'd', 'e'])], [w('s', ['a', 'b', 'c', 'd', 'f'])]),
+    ).toEqual(['o=s']);
+    expect(paired([w('o', ['a', 'b', 'c', 'd'])], [w('s', ['a', 'b', 'e', 'f'])])).toEqual(['o=s']);
+    expect(paired([w('o', ['a', 'p', 'q', 'r'])], [w('s', ['a', 'b', 'c'])])).toEqual([]);
+  });
+
+  it('rare pages weigh more than pages open in many windows', () => {
+    // "x" is in every window; "r" only in o and s2.
+    expect(
+      paired(
+        [w('o', ['x', 'r']), w('o2', ['x', 'k'])],
+        [w('s1', ['x', 'm']), w('s2', ['x', 'r']), w('s3', ['x', 'n'])],
+      ),
+    ).toEqual(['o=s2']);
+  });
+
+  it('a new window with two pages of a saved window of nine is not linked to it', () => {
+    const favorites = w('favorites', ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9']);
+    const open = [w('o', ['f2', 'f7'])];
+    expect(paired(open, [favorites])).toEqual([]);
+    // It is left without a clear match.
+    expect(unclearWindows(open, [favorites], [])).toEqual(['o']);
+  });
+
+  it('one page in common is too few for a larger window', () => {
+    const saved = [w('vacation', ['a', 'b', 'c', 'd']), w('work', ['a', 'x'])];
+    expect(paired([w('o', ['c'])], saved)).toEqual([]);
+    // Half of the pages of "work" is enough, and "vacation" is far behind.
+    expect(paired([w('o', ['a'])], saved)).toEqual(['o=work']);
+  });
+
+  it('never pairs what may not be paired', () => {
+    expect(paired([w('o', ['a'])], [w('s', ['a'])], { mayPair: () => false })).toEqual([]);
+    expect(
+      paired([w('o', ['a'])], [w('s1', ['a']), w('s2', ['a'])], { mayPair: (_, s) => s === 's2' }),
+    ).toEqual(['o=s2']);
+  });
+
+  it('a preferred saved window wins a tie', () => {
+    const saved = [w('s1', ['a', 'b', 'p']), w('s2', ['a', 'b', 'q'])];
+    expect(paired([w('o', ['a', 'b'])], saved, { preferred: (s) => s === 's2' })).toEqual(['o=s2']);
+  });
+
+  it('every window is in one pair at most', () => {
+    const pairs = pairWindows(
+      [w('o1', ['a', 'b']), w('o2', ['a', 'b']), w('o3', ['c'])],
+      [w('s1', ['a', 'b']), w('s2', ['c']), w('s3', ['a', 'b', 'c'])],
+    );
+    expect(new Set(pairs.map((p) => p.open)).size).toBe(pairs.length);
+    expect(new Set(pairs.map((p) => p.saved)).size).toBe(pairs.length);
+  });
+});
+
+describe('unclearWindows', () => {
+  it('names the open windows not linked that share a page with a saved window', () => {
+    const open = [w('linked', ['a', 'b']), w('doubt', ['p', 'q']), w('other', ['z'])];
+    const saved = [w('s', ['a', 'b']), w('s1', ['p', 'q', 'r']), w('s2', ['p', 'q', 't'])];
+    const pairs = pairWindows(open, saved);
+    expect(pairs).toEqual([{ open: 'linked', saved: 's' }]);
+    // "other" shares nothing: it has no match at all, not an unclear one.
+    expect(unclearWindows(open, saved, pairs)).toEqual(['doubt']);
+  });
+
+  it('pages that tell nothing and windows that may not be paired do not count', () => {
+    const open = [w('o', ['chrome://newtab/', 'x'])];
+    expect(unclearWindows(open, [w('s', ['chrome://newtab/', 'y'])], [])).toEqual([]);
+    expect(unclearWindows(open, [w('s', ['x', 'y', 'z'])], [], { mayPair: () => false })).toEqual(
+      [],
+    );
+  });
+});

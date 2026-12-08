@@ -13,6 +13,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
+import { pairWindows, unclearWindows } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -245,25 +246,56 @@ export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'disca
   return tab.url === nodeUrl || (tab.discarded === true && tab.url === '');
 }
 
+/** Decodes percent escapes where they are valid; the text as it is where not. */
+function decoded(text: string): string {
+  try {
+    return decodeURI(text);
+  } catch {
+    // ignore: a broken escape is compared as it is.
+    return text;
+  }
+}
+
 /**
- * The address, title and icon an open tab shows in the tree. A tab that is unloaded tells
- * nothing new about them when the browser has none (a tab opened without loading never
- * loaded its page: Chrome reports an empty title, turned into the address, no icon, and at
- * times not even the address), so the entry keeps what it had.
+ * Whether a tab's title only shows its address: what the browser puts in place of a title a
+ * page has not brought (yet). Chrome writes the address without `http://`, without the slash
+ * after a bare host and with escapes decoded, and only the file's name for a `file:` address;
+ * Firefox writes the address as it is.
+ */
+export function isAddressTitle(title: string, url: string): boolean {
+  if (!title || !url) return false;
+  const forms = new Set<string>();
+  const withoutScheme = url.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
+  for (const form of [url, withoutScheme]) {
+    forms.add(form);
+    forms.add(form.replace(/\/$/, ''));
+  }
+  if (/^file:/i.test(url)) forms.add(url.replace(/[?#].*$/, '').replace(/^.*\//, ''));
+  for (const form of [...forms]) forms.add(decoded(form));
+  return forms.has(title) || forms.has(decoded(title));
+}
+
+/**
+ * The address, title and icon an open tab shows in the tree. A title that only shows the
+ * address (see `isAddressTitle`), or none at all, is not the page's own: the entry keeps its
+ * title while the tab shows the entry's address (a page still loading or without a title, or
+ * unloaded before its page came in). A tab that is unloaded tells nothing new when the browser
+ * has nothing (a tab opened without loading never loaded its page: Chrome reports an empty
+ * title, turned into the address, no icon, and at times not even the address), so the entry
+ * keeps what it had; its title also when the address the browser reports differs from the
+ * entry's (a redirect, or an address the browser writes another way). A loaded tab at another
+ * address shows another page: its title counts, even a bare address.
  */
 export function tabLook(
   node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
   tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
 ): { url: string; title: string; favIconUrl?: string } {
-  const url = tab.discarded && !tab.url ? node.url : tab.url;
-  if (!tab.discarded || node.url !== url) {
-    return { url, title: tab.title, favIconUrl: tab.favIconUrl };
-  }
-  return {
-    url,
-    title: tab.title && tab.title !== tab.url ? tab.title : node.title || tab.title,
-    favIconUrl: tab.favIconUrl ?? node.favIconUrl,
-  };
+  const url = tab.discarded ? tab.url || node.url : tab.url;
+  const ownTitle = tab.title !== '' && !isAddressTitle(tab.title, url);
+  const keepTitle = !ownTitle && (tab.discarded === true || node.url === url);
+  const title = keepTitle ? node.title || tab.title : tab.title;
+  if (!tab.discarded || node.url !== url) return { url, title, favIconUrl: tab.favIconUrl };
+  return { url, title, favIconUrl: tab.favIconUrl ?? node.favIconUrl };
 }
 
 /**
@@ -682,7 +714,8 @@ export class TreeSync {
     this.unlinkAll();
 
     const used = { windows: new Set<number>(), nodes: new Set<NodeId>() };
-    this.matchRestoredWindows(windows, wereOpen, used);
+    // Those may pair also when they held only a new tab: the same window coming back (#284).
+    this.matchRestoredWindows(windows, wereOpen, used, { blankPairs: true });
 
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
@@ -710,19 +743,18 @@ export class TreeSync {
   /**
    * Lets saved windows take over open windows with (mostly) the same tabs, for example after
    * importing a Tabs Outliner export while those windows are open. A saved window that
-   * matches (see `matchRestoredWindows`) becomes the open window: it keeps its name, place
-   * and saved entries, its tabs get linked by URL, and open tabs it does not have move into
-   * it. The node that stood for the open window before goes away; a name it had stays if
-   * the saved window has none. `preferred` windows win ties. With `loose`, a single tab in
-   * common is enough (for the menu action the user starts): identical windows first, then
-   * the most tabs in common. Only unnamed open windows with nothing but open tabs take
-   * part; others belong to the tree already. Returns how many were linked.
+   * matches (see `pairWindows`) becomes the open window: it keeps its name, place and saved
+   * entries, its tabs get linked by URL, and open tabs it does not have move into it. The
+   * node that stood for the open window before goes away; a name it had stays if the saved
+   * window has none. `preferred` windows win ties. Only unnamed open windows with nothing but
+   * open tabs take part; others belong to the tree already. Returns how many were linked and
+   * how many that share a page with a candidate were left without a clear match.
    */
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    { openIds, loose = false }: { openIds?: NodeId[]; loose?: boolean } = {},
-  ): number {
+    { openIds }: { openIds?: NodeId[] } = {},
+  ): { linked: number; unclear: number } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
       // Only windows that are nothing but open tabs, as the browser or another program just
@@ -743,49 +775,29 @@ export class TreeSync {
         node: n,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
-    // Pages like the new tab page say nothing about which window it is.
-    const telling = (tabs: TabNode[]) => tabs.map((t) => t.url).filter((url) => !isBlankPage(url));
-    const pairs = open
-      .flatMap((o) =>
-        candidates.map((c) => ({
-          o,
-          c,
-          score: matchingUrls(telling(o.tabs), telling(c.tabs)),
-          identical:
-            matchingUrls(
-              o.tabs.map((t) => t.url),
-              c.tabs.map((t) => t.url),
-            ) === Math.max(o.tabs.length, c.tabs.length),
-        })),
-      )
-      .filter(
-        ({ o, c, score }) =>
-          score > 0 &&
-          (loose || score * 2 >= Math.max(o.tabs.length, c.tabs.length)) &&
-          // A private window never takes a normal saved window, nor the other way, and a
-          // private list's window none of another list.
-          this.mayJoin(o.nodeId, c.node.id),
-      )
-      // Identical windows first, then the most tabs in common, then the larger share of the
-      // saved window (the more specific match).
-      .sort(
-        (a, b) =>
-          Number(b.identical) - Number(a.identical) ||
-          b.score - a.score ||
-          b.score / b.c.tabs.length - a.score / a.c.tabs.length ||
-          Number(preferred.has(b.c.node.id)) - Number(preferred.has(a.c.node.id)),
-      );
-
-    const usedOpen = new Set<NodeId>();
-    const usedCandidates = new Set<NodeId>();
-    for (const { o, c } of pairs) {
-      if (usedOpen.has(o.nodeId) || usedCandidates.has(c.node.id)) continue;
-      usedOpen.add(o.nodeId);
-      usedCandidates.add(c.node.id);
-      this.takeOverWindow(o.nodeId, c.node.id);
-      this.adopted.push(c.node.id);
+    const openWindows = open.map((o) => ({
+      key: o.nodeId,
+      urls: o.tabs.map((t) => t.url),
+      bounds: (this.tree.get(o.nodeId) as WindowNode | undefined)?.bounds,
+    }));
+    const savedWindows = candidates.map((c) => ({
+      key: c.node.id,
+      urls: c.tabs.map((t) => t.url),
+      bounds: c.node.bounds,
+    }));
+    // A private window never takes a normal saved window, nor the other way, and a private
+    // list's window none of another list.
+    const mayPair = (openId: NodeId, savedId: NodeId) => this.mayJoin(openId, savedId);
+    const pairs = pairWindows(openWindows, savedWindows, {
+      mayPair,
+      preferred: (savedId) => preferred.has(savedId),
+    });
+    const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
+    for (const { open: openId, saved: savedId } of pairs) {
+      this.takeOverWindow(openId, savedId);
+      this.adopted.push(savedId);
     }
-    return usedOpen.size;
+    return { linked: pairs.length, unclear };
   }
 
   /** An open window without a name that holds only open tabs. */
@@ -949,17 +961,21 @@ export class TreeSync {
    * Adds pasted items (see `parseMarkdown`) as saved entries below a row. Windows and
    * sections go to the top level after the row's window (or entry); anything else goes
    * directly below the row (see `placeBelow`). Tabs that would end up outside a window get a
-   * new window. Returns how many entries were added.
+   * new window. With `endOf` (pasted on a list's head) and no row, all of it goes to the end
+   * of that list instead. Returns how many entries were added.
    */
-  paste(items: PastedItem[], rowId: NodeId | undefined, position?: DropPosition): number {
-    const added = this.pasteInto(items, rowId, position);
-    // What landed on the top level belongs to the list of the row.
-    settleLists(
-      this.tree,
-      rowId !== undefined && this.tree.get(rowId)
-        ? listOf(this.tree.map, rowId)
-        : this.listForNewWindow(),
-    );
+  paste(
+    items: PastedItem[],
+    rowId: NodeId | undefined,
+    position?: DropPosition,
+    endOf?: ListId,
+  ): number {
+    const atEnd = rowId === undefined ? endOf : undefined;
+    const added = this.pasteInto(items, rowId, position, atEnd !== undefined);
+    // What landed on the top level belongs to the list of the row (or the one given).
+    const rowList =
+      rowId !== undefined && this.tree.get(rowId) ? listOf(this.tree.map, rowId) : undefined;
+    settleLists(this.tree, atEnd ?? rowList ?? this.listForNewWindow());
     return added;
   }
 
@@ -990,15 +1006,20 @@ export class TreeSync {
     return id;
   }
 
-  /** `position`: at a drop mark on the row, instead of below it. */
+  /**
+   * `position`: at a drop mark on the row, instead of below it. `atEnd`: without a row, on
+   * the top level after everything (the list is given by the caller).
+   */
   private pasteInto(
     items: PastedItem[],
     rowId: NodeId | undefined,
     position?: DropPosition,
+    atEnd = false,
   ): number {
     let added = 0;
     const topIndexAfter = (id: NodeId | undefined) => {
       const topId = id === undefined ? undefined : topLevelOf(this.tree.map, id)?.id;
+      if (topId === undefined && atEnd) return this.tree.root.children.length;
       if (topId === undefined) {
         return newWindowIndex(this.tree.map, this.listForNewWindow(), this.listOrder());
       }
@@ -1096,7 +1117,9 @@ export class TreeSync {
 
     const { parentId, index } =
       (position && rowId !== undefined ? placeAt(this.tree.map, rowId, position) : undefined) ??
-      placeBelow(this.tree.map, rowId);
+      (atEnd && rowId === undefined
+        ? { parentId: ROOT_ID, index: this.tree.root.children.length }
+        : placeBelow(this.tree.map, rowId));
     const fits = items.every((item) =>
       canContain(this.tree.map, parentId, {
         id: '',
@@ -1206,7 +1229,9 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }) === 0) return;
+    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }).linked === 0) {
+      return;
+    }
     // The window is still filling in (another program opens its tabs one by one): its other
     // saved tabs take the tabs that come with their addresses, while the window is new.
     const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);
@@ -1238,42 +1263,36 @@ export class TreeSync {
   }
 
   /**
-   * Links restored browser windows to window nodes whose tabs share at least half of the
-   * URLs (of the larger of the two), best matches first. Tabs are linked by URL.
+   * Links restored browser windows to window nodes with (mostly) the same tabs, by the rule
+   * of `pairWindows`: windows without a clear match stay apart. Tabs are linked by URL.
    */
   private matchRestoredWindows(
     windows: BrowserWindow[],
     candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
+    { blankPairs = false } = {},
   ): void {
-    const pairs = windows
-      .filter((browserWindow) => !used.windows.has(browserWindow.id))
-      .flatMap((browserWindow) =>
-        candidates.map((candidate) => ({
-          browserWindow,
-          candidate,
-          score: matchingUrls(
-            browserWindow.tabs.map((t) => t.url),
-            candidate.tabs.map((t) => t.url),
-          ),
-        })),
-      )
-      .filter(
-        ({ browserWindow, candidate, score }) =>
-          score > 0 &&
-          score * 2 >= Math.max(browserWindow.tabs.length, candidate.tabs.length) &&
+    const free = windows.filter((browserWindow) => !used.windows.has(browserWindow.id));
+    const pairs = pairWindows(
+      free.map((browserWindow) => ({
+        key: browserWindow,
+        urls: browserWindow.tabs.map((t) => t.url),
+        bounds: browserWindow.bounds,
+      })),
+      candidates.map((candidate) => ({
+        key: candidate,
+        urls: candidate.tabs.map((t) => t.url),
+        bounds: (this.tree.get(candidate.windowNodeId) as WindowNode | undefined)?.bounds,
+      })),
+      {
+        mayPair: (browserWindow, candidate) =>
           Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
-      )
-      // Windows with the same tabs are told apart by where they were on the screen.
-      .sort(
-        (a, b) =>
-          b.score - a.score ||
-          this.boundsDistance(a.candidate.windowNodeId, a.browserWindow) -
-            this.boundsDistance(b.candidate.windowNodeId, b.browserWindow),
-      );
+        blankPairs,
+      },
+    );
 
-    for (const { browserWindow, candidate } of pairs) {
-      if (used.windows.has(browserWindow.id) || used.nodes.has(candidate.windowNodeId)) continue;
+    for (const { open: browserWindow, saved: candidate } of pairs) {
+      if (used.nodes.has(candidate.windowNodeId)) continue;
       used.windows.add(browserWindow.id);
       used.nodes.add(candidate.windowNodeId);
       this.linkWindow(candidate.windowNodeId, browserWindow.id);
@@ -1303,19 +1322,6 @@ export class TreeSync {
         unknown.forEach((tab, i) => this.linkTab(leftOpen[i]!.id, tab));
       }
     }
-  }
-
-  /** How far a window node's last known position is from a browser window's. */
-  private boundsDistance(windowNodeId: NodeId, browserWindow: BrowserWindow): number {
-    const a = (this.tree.get(windowNodeId) as WindowNode | undefined)?.bounds;
-    const b = browserWindow.bounds;
-    if (!a || !b) return Number.MAX_SAFE_INTEGER;
-    return (
-      Math.abs(a.left - b.left) +
-      Math.abs(a.top - b.top) +
-      Math.abs(a.width - b.width) +
-      Math.abs(a.height - b.height)
-    );
   }
 
   /**
@@ -1569,10 +1575,15 @@ export class TreeSync {
     return false;
   }
 
-  /** Turns an open group and its tabs into saved ones. The caller then closes the tabs. */
+  /**
+   * Turns an open group and its tabs into saved ones. The caller then closes the tabs. "Close
+   * and keep" counts as "Keep in the list" for a window opened from the archive, as `saveTab`.
+   */
   saveGroup(nodeId: NodeId): number[] {
     const node = this.tree.get(nodeId);
     if (node?.type !== 'group') return [];
+    const windowId = this.windowOf(nodeId);
+    if (windowId !== undefined && this.isGhost(windowId)) this.keepFromArchive([windowId]);
     const tabIds: number[] = [];
     for (const n of this.tree.descendantsOf(nodeId)) {
       if (n.type === 'tab' && n.chromeTabId !== null) {
@@ -2100,6 +2111,59 @@ export class TreeSync {
       .descendantsOf(windowNodeId)
       .flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : []));
     return { windowNodeId, openTabIds };
+  }
+
+  /**
+   * Moves entries from inside windows (see `looseIntoList`) into a new saved window at the
+   * end of a list: put on the list's head. What is open of them opens that window with them
+   * (`keepOpen`) or closes and stays saved there, as moving tabs into a saved window does.
+   * Undefined unless all of them are inside a window.
+   */
+  newWindowInList(
+    nodeIds: readonly NodeId[],
+    listId: ListId,
+    { keepOpen = false }: { keepOpen?: boolean } = {},
+  ): { windowNodeId: NodeId; result: MoveResult } | undefined {
+    const windowNodeId = this.windowAtEnd(nodeIds, listId);
+    if (windowNodeId === undefined) return undefined;
+    for (const id of nodeIds) this.tree.move(id, windowNodeId);
+    const moved = this.tree.descendantsOf(windowNodeId);
+    const tabIds = moved.flatMap((n) =>
+      n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : [],
+    );
+    if (tabIds.length === 0) return { windowNodeId, result: { kind: 'none' } };
+    if (keepOpen) return { windowNodeId, result: { kind: 'open-window', windowNodeId, tabIds } };
+    for (const n of moved) if (n.type === 'tab' && n.chromeTabId !== null) this.unlinkTab(n.id);
+    for (const n of moved) if (n.type === 'group') this.unlinkGroup(n.id);
+    return { windowNodeId, result: { kind: 'close-tabs', tabIds } };
+  }
+
+  /**
+   * Copies entries from inside windows (see `looseIntoList`) with everything below them into
+   * a new saved window at the end of a list, as saved entries. Gives the window's id.
+   */
+  copyIntoNewWindow(nodeIds: readonly NodeId[], listId: ListId): NodeId | undefined {
+    const windowNodeId = this.windowAtEnd(nodeIds, listId);
+    if (windowNodeId === undefined) return undefined;
+    for (const id of nodeIds) {
+      this.tree.move(this.cloneBeside(id, this.tree.require(id).parentId!), windowNodeId);
+    }
+    return windowNodeId;
+  }
+
+  /** A new saved window at the end of a list, if all the entries are inside windows. */
+  private windowAtEnd(nodeIds: readonly NodeId[], listId: ListId): NodeId | undefined {
+    const inside = (id: NodeId) => {
+      const node = this.tree.get(id);
+      return node !== undefined && node.type !== 'window' && this.windowOf(id) !== undefined;
+    };
+    if (nodeIds.length === 0 || !nodeIds.every(inside)) return undefined;
+    const windowNodeId = this.newId();
+    this.tree.insert(
+      { id: windowNodeId, type: 'window', chromeWindowId: null, createdAt: this.now(), listId },
+      ROOT_ID,
+    );
+    return windowNodeId;
   }
 
   private placeNode(nodeId: NodeId, targetId: NodeId, position: DropPosition): void {
@@ -2958,21 +3022,6 @@ export class TreeSync {
 /** The first colour no other group of the window uses, as Chrome picks them. */
 function nextColor(used: Set<SectionColor>): SectionColor {
   return SECTION_COLORS.find((color) => !used.has(color)) ?? 'grey';
-}
-
-/** How many URLs both lists have in common, counting duplicates. */
-function matchingUrls(a: string[], b: string[]): number {
-  const remaining = new Map<string, number>();
-  for (const url of b) remaining.set(url, (remaining.get(url) ?? 0) + 1);
-  let matches = 0;
-  for (const url of a) {
-    const count = remaining.get(url) ?? 0;
-    if (count > 0) {
-      matches++;
-      remaining.set(url, count - 1);
-    }
-  }
-  return matches;
 }
 
 /** Whether a note's text is only a line of dashes, equals signs or dots. */

@@ -25,8 +25,9 @@
   import StickyWindow from './StickyWindow.svelte';
   import ShowActiveButton from './ShowActiveButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
+  import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
-  import { handleTreeKey, ownsPaste, routeKey } from './keyboard';
+  import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
   import { TreeClient } from './tree-client.svelte';
   import { ContainerOffer } from './container-offer';
 
@@ -111,13 +112,17 @@
   function onPaste(event: ClipboardEvent) {
     if (ownsPaste(event.target as Element | null, dialogOpen())) return;
     if (client.moveIds.length > 0) {
-      // While moving: Ctrl+V puts the entries next to the focus, as Enter does.
+      // While moving: Ctrl+V puts the entries next to the focus, as Enter does; on a list's
+      // head (also of an empty list), at the end of that list.
       event.preventDefault();
-      client.finishMoving('focus');
+      const listId = listHeadAt(event.target as Element | null);
+      if (listId !== undefined) client.finishMovingIntoList(listId);
+      else client.finishMoving('focus');
       return;
     }
     const text = event.clipboardData?.getData('text/plain') ?? '';
-    if (client.paste(text)) event.preventDefault();
+    // On a list's head: at the end of that list.
+    if (client.paste(text, listHeadAt(event.target as Element | null))) event.preventDefault();
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
@@ -357,6 +362,8 @@
     >
       <Icon name="redo" />
     </button>
+    <!-- Several steps at once: the history of undo and redo. -->
+    <UndoHistory {client} />
     <button
       type="button"
       class="undo quick-button"
@@ -567,7 +574,10 @@
       onfocusin={(event) => {
         // Came by keyboard (Tab): the focus shows at once, not only after an arrow key.
         const target = event.target as HTMLElement;
-        if (target.matches(':focus-visible')) client.showFocus = true;
+        // A list's head shows its own focus: the keyboard's row keeps no mark meanwhile.
+        if (target.matches(':focus-visible') && !target.closest('[data-list-head]')) {
+          client.showFocus = true;
+        }
         // The row Tab reached becomes the keyboard's row, so that the keys act on it.
         const rowId = target.matches('.main')
           ? target.closest<HTMLElement>('.row')?.dataset.id

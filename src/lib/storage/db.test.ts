@@ -48,6 +48,42 @@ describe('TreeStore', () => {
     store.close();
   });
 
+  it('edits backups one by one: pin and name kept, a failing one left as it was', async () => {
+    const store = await TreeStore.open('test-edit-backups');
+    const tree = Tree.empty();
+    tree.insert({ id: 'w1', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    tree.insert({ id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    await store.addBackup(createBackup(tree.all(), 1), 10, { pinned: true });
+    await store.addBackup(createBackup(tree.all(), 2), 10, { beforeUpdate: '9.9.9' });
+    await store.addBackup(createBackup(tree.all(), 3), 10);
+    const before = await store.listBackups();
+    const dropW2 = (data: ReturnType<typeof createBackup>) => ({
+      ...data,
+      nodes: data.nodes
+        .filter((n) => n.id !== 'w2')
+        .map((n) => (n.id === ROOT_ID ? { ...n, children: ['w1'] } : n)),
+    });
+
+    const result = await store.editBackups((data) => {
+      if (data.createdAt === 3) throw new Error('cannot');
+      return data.createdAt === 2 ? undefined : dropW2(data);
+    });
+
+    expect(result).toEqual({ changed: 1, failed: 1 });
+    const after = await store.listBackups();
+    const at = (time: number) => after.find((b) => b.createdAt === time)!;
+    // Changed: its counts follow, its pin stays.
+    expect(at(1)).toMatchObject({
+      windows: 1,
+      pinnedUntil: before.find((b) => b.createdAt === 1)!.pinnedUntil,
+    });
+    expect((await store.getBackup(at(1).id))?.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w1']);
+    // Left alone, and the one that failed: as they were.
+    expect(at(2)).toEqual(before.find((b) => b.createdAt === 2));
+    expect(at(3)).toEqual(before.find((b) => b.createdAt === 3));
+    expect((await store.getBackup(at(3).id))?.nodes).toHaveLength(3);
+    store.close();
+  });
   it('backups of an older version are listed after the update, content not read', async () => {
     const name = 'test-backups-v3';
     const old = await openDB(name, 3, {

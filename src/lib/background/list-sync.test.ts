@@ -241,6 +241,16 @@ describe('a private list goes only by its own key', () => {
     expect(a.deleted).toEqual([]);
     expect(a.lists().map((l) => l.id)).toEqual([LIST]);
     expect(await lockedListsSetting.getValue()).toEqual([LIST]);
+    // The round says it, so that the sync shows it outside the settings too.
+    expect(a.sync.locked()).toEqual([LIST]);
+    expect(a.sync.lockedLoaded()).toEqual([LIST]);
+    // Was a bug (#282): set to "Not loaded" here (also by hiding it), a locked list kept the
+    // sync's warning for good, with no way out on a device where it was never private.
+    a.status.set(LIST, 'unloaded');
+    expect(a.sync.locked()).toEqual([LIST]);
+    expect(a.sync.lockedLoaded()).toEqual([]);
+    a.status.set(LIST, 'passive');
+    expect(a.sync.lockedLoaded()).toEqual([LIST]);
   });
 
   it('its key here, sealed in the form before 0.41: not locked, and written anew', async () => {

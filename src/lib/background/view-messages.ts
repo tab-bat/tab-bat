@@ -4,6 +4,7 @@
  * can take back. Requests that would open many tabs at once are asked about first.
  */
 import { type Undoable } from './commit';
+import { stepCount, UNDO_STEPS_KEPT } from '../undo-history';
 import { nextTab } from '../tree/next-tab';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
@@ -15,7 +16,7 @@ import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
 import { listAt, listOf } from '../tree/lists';
-import { movesIntoList, neverStored } from '../tree/private-list';
+import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
 import {
   isListId,
   type ListId,
@@ -81,6 +82,7 @@ export function createViewMessages(
     leavesPrivate,
     allowUserMove,
     moveAcross,
+    intoNewWindow,
     splitTabs,
     move,
     takeBack,
@@ -238,10 +240,10 @@ export function createViewMessages(
       const saved = state.sync.tree
         .childrenOf(ROOT_ID)
         .flatMap((n) => (n.type === 'window' && n.chromeWindowId === null ? [n.id] : []));
-      // Started by the user on purpose: one tab in common is enough.
-      const linked = await linkOpenWindows(saved, new Set(), { loose: true });
-      notify(linked === 0 ? t.background.noWindowMatches : t.background.windowsLinked(linked), {
-        transient: linked > 0,
+      // The same rule as at a browser start: when in doubt, no link.
+      const { linked, unclear } = await linkOpenWindows(saved);
+      notify(t.background.windowsLinked(linked, unclear), {
+        transient: linked > 0 && unclear === 0,
       });
       if (linked > 0) return { label: t.background.linkOpenWindows };
       return;
@@ -281,7 +283,15 @@ export function createViewMessages(
     paste: async (message) => {
       const before = new Set(state.sync.tree.map.keys());
       // Checked again here: the background does not take a view's word for the shape.
-      const added = state.sync.paste(cleanItems(message.items), message.rowId, message.position);
+      // On a list's head: at the end of that list (a list no longer here goes where new
+      // windows go, as anything of a list that is not in the tree).
+      const endOf = isListId(message.listId) ? message.listId : undefined;
+      const added = state.sync.paste(
+        cleanItems(message.items),
+        message.rowId,
+        message.position,
+        endOf,
+      );
       if (added === 0) return;
       // Links dropped on a window open in the browser open there.
       const opened = message.open
@@ -334,7 +344,7 @@ export function createViewMessages(
     'private-update': async (message) => {
       const done = state.sync.updateSavedWindow(message.nodeId, message.window.tabs);
       if (!done) return;
-      log('private-update', { node: message.nodeId, tabs: message.window.tabs.length });
+      log('private-update', { node: message.nodeId, tabCount: message.window.tabs.length });
       return { label: t.background.privateUpdated(titleOf(message.nodeId)) };
     },
     'sync-now': async () => {
@@ -376,7 +386,8 @@ export function createViewMessages(
       return;
     },
     unload: async (message) => {
-      // Decided on the tree as it is now; the tree follows the browser's events.
+      // Decided on the tree as it is now; a tab the browser replaces to unload it is followed
+      // at once (`unloadTab`), the rest by the browser's events.
       const choice = tabsToUnload(state.sync.tree.map, message.nodeIds, {
         others: message.others,
       });
@@ -384,7 +395,7 @@ export function createViewMessages(
       for (const tab of choice.tabs) {
         if (tab.chromeTabId === null) continue;
         try {
-          await browser.tabs.discard(tab.chromeTabId);
+          await actions.unloadTab(tab.chromeTabId);
           unloaded++;
         } catch {
           // ignore: closed meanwhile, or refused by the browser: the tab stays as it is, and
@@ -475,8 +486,16 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async (message) => takeBack('undo', { leave: agreedLists(message.leave) }),
-    redo: async (message) => takeBack('redo', { leave: agreedLists(message.leave) }),
+    undo: async (message) =>
+      takeBack('undo', {
+        leave: agreedLists(message.leave),
+        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
+      }),
+    redo: async (message) =>
+      takeBack('redo', {
+        leave: agreedLists(message.leave),
+        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
+      }),
     move: async (message) => {
       const to = listAt(state.sync.tree.map, message.targetId);
       if (!message.leave && leavesPrivate([message.nodeId], to)) return;
@@ -518,20 +537,31 @@ export function createViewMessages(
       if (message.copy) {
         // Copies as saved entries at the end of that list; also out of the private
         // windows into a normal list.
+        // Tabs and what else is inside windows go into a new saved window there.
+        const loose = looseIntoList(
+          state.sync.tree.map,
+          message.nodeIds,
+          message.listId,
+          privately,
+        );
         let copied = 0;
         for (const id of message.nodeIds) {
           // Only entries of the top level; the list may be empty, the entry the only one.
           if (state.sync.copyToList(id, message.listId) !== undefined) copied++;
         }
+        const ids = loose.map((entry) => entry.id);
+        if (ids.length > 0 && state.sync.copyIntoNewWindow(ids, message.listId)) copied++;
         if (copied === 0) return;
         return { label: t.background.copied };
       }
       // Only what changes between private and normal windows closes and opens again; the
       // rest moves as it is, open windows stay open, and what is in that list already stays.
+      // Tabs and what else is inside windows go into one new saved window at its end.
       const moves = movesIntoList(state.sync.tree.map, message.nodeIds, message.listId, privately);
-      if (moves.some((entry) => entry.reopen) && !message.reopen) return;
+      const loose = looseIntoList(state.sync.tree.map, message.nodeIds, message.listId, privately);
+      if ([...moves, ...loose].some((entry) => entry.reopen) && !message.reopen) return;
       allowUserMove(
-        moves.filter((entry) => !entry.reopen).map((entry) => entry.id),
+        [...moves, ...loose].filter((entry) => !entry.reopen).map((entry) => entry.id),
         message.listId,
       );
       // At the end of that list: last on the top level, then grouped in.
@@ -545,6 +575,7 @@ export function createViewMessages(
         if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));
         else toEnd(entry.id);
       }
+      if (loose.length > 0) across.push(await intoNewWindow(loose, message.listId));
       // Nothing moved: no step either, `Commit.flush` adds none without changes.
       return { label: t.background.move, ...acrossUndo(across) };
     },
@@ -578,7 +609,11 @@ export function createViewMessages(
     messages: FromViewMessage[],
     port: Browser.runtime.Port,
   ): Promise<Undoable | void> {
-    const parts = messages.filter((message) => message.type !== 'batch');
+    // Undo and redo are steps of their own (several of them save each one as it goes), never
+    // part of another.
+    const parts = messages.filter(
+      (message) => message.type !== 'batch' && message.type !== 'undo' && message.type !== 'redo',
+    );
     const steps: (Undoable | void)[] = [];
     for (const message of parts) steps.push(await handleViewMessage(message, port));
     // A part that could not be undone keeps the batch from being a step; a delete of an

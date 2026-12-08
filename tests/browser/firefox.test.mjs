@@ -249,6 +249,7 @@ test(
       assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
       assert.equal(closed.y, at, 'the list stays while the menu closes');
       await tree.close();
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
     await t.test('a private window is shown, but stored nowhere', async () => {
@@ -269,6 +270,60 @@ test(
       assert.ok(placesWith(places, plain).includes('tab-bat/nodes'));
       assert.deepEqual(placesWith(places, secret), [], 'the private address is nowhere');
     });
+
+    await t.test(
+      'the toolbar badge: the open tabs when switched on, "!" for the sync',
+      async () => {
+        const badge = () => s.run(() => chrome.action.getBadgeText({}));
+        const badgeIs = async (wanted) => {
+          const shown = await waitFor(async () => (await badge()) === wanted, { soft: true });
+          assert.equal(shown ? wanted : await badge(), wanted);
+        };
+        await badgeIs('');
+        await s.setStorage({ badgeTabs: true });
+        const start = Number(
+          await waitFor(async () => (/^\d+$/.test(await badge()) ? badge() : undefined)),
+        );
+        assert.ok(start > 0, `the open tabs are counted (${start})`);
+        // A tab of a private window counts, as Tab-Bat shows it.
+        const privateId = await s.run(
+          (url) => chrome.windows.create({ url, incognito: true }).then((w) => w.id),
+          pages.url(`badge${secret}`),
+        );
+        await badgeIs(String(start + 1));
+        await s.run((id) => chrome.windows.remove(id), privateId);
+        await badgeIs(String(start));
+        // A storage location that cannot be reached, its problem in the status: "!" first.
+        const sync = {
+          target: 'webdav',
+          connected: ['webdav'],
+          url: 'http://127.0.0.1:9/',
+          user: '',
+          password: '',
+          folder: 'Tab-Bat',
+          machineName: '',
+          encryption: 'key',
+        };
+        await s.setStorage({
+          sync,
+          syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
+        });
+        await badgeIs('!');
+        // The tooltip says what the sync icon in the Tab-Bat window says: the place by its
+        // kind, what failed, since when (unless the round the setup starts has written a
+        // problem of no place first); no address, nothing private, no hint about the click.
+        const title = () => s.run(() => chrome.action.getTitle({}));
+        const problemTitle = await title();
+        assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)\.\n\S/);
+        assert.doesNotMatch(problemTitle, /click|klick/i);
+        assert.ok(!problemTitle.includes('127.0.0.1'), problemTitle);
+        assert.ok(!problemTitle.includes(secret), problemTitle);
+        await s.setStorage({ sync: { ...sync, target: 'off', connected: [] }, badgeTabs: false });
+        await badgeIs('');
+        const usual = await s.run(() => chrome.i18n.getMessage('actionTitle'));
+        assert.ok(await waitFor(async () => (await title()) === usual, { soft: true }));
+      },
+    );
 
     // The prompt itself cannot be answered headless; here: Firefox knows the consent, it is
     // not given at install, and the request the settings make (address and consent in one)
@@ -315,6 +370,7 @@ test(
     );
 
     await t.test('after a restart the tree is still there, the private window not', async () => {
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages before the restart');
       await s.close();
       s = await launchFirefox({ profile, extension });
       const kept = await waitFor(async () =>
@@ -325,6 +381,7 @@ test(
       await s.send({ type: 'ping' });
       assert.ok(await viewSaw(plain), 'and in the tree view');
       assert.deepEqual(placesWith(await everything(), secret), []);
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages after the restart');
     });
   },
 );

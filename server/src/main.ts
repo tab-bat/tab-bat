@@ -10,6 +10,9 @@
  *                   empty or 0: no limit
  *   MAX_FILE_MB     one file or event at most (default 4)
  *   MAX_BODY_MB     one request at most, and about one page of events (default 8)
+ *   BACKUP_EVERY_HOURS  hours between the automatic backups into `backups/` next to DATA
+ *                   (default 24; 0: none)
+ *   BACKUP_KEEP     how many automatic backups are kept (default 7)
  *
  * A value that does not fit stops the server with a message (`env.ts`); starting and stopping
  * are in `start.ts`.

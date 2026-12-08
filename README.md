@@ -6,7 +6,7 @@ An open-source browser extension for Chrome and Firefox that manages windows and
 - **Lists:** windows belong to lists ("Work", "Home"); each device chooses which lists it loads.
 - **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own and can open its windows privately; those are stored in it, sealed with its key.
 - **Sync without an account:** a storage location you choose (a folder your cloud syncs (Chrome), WebDAV, or a [Tab-Bat server](server/README.md) you run yourself) keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted by default.
-- **Safety net:** automatic backups, export and import, and an import from Tabs Outliner and bookmark files.
+- **Safety net:** automatic backups, export and import, and an import from Tabs Outliner, OneTab, Session Buddy and bookmark files.
 
 Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics. Details: [Privacy](docs/PRIVACY.md).
 
@@ -21,7 +21,7 @@ Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-
 <!-- The line of key numbers is written at each release by `node scripts/stats.mjs --release` (docs/RELEASING.md). -->
 <!-- stats:start -->
 
-**1.2.0 in numbers:** 4,274 tests (3,665 unit, 299 component, 180 browser, 130 server) · 95.4 % of lines and 89.5 % of branches covered · 89 of 89 guards caught · 1.09 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
+**1.3.0 in numbers:** 4,650 tests (3,952 unit, 336 component, 205 browser, 157 server) · 95.6 % of lines and 89.9 % of branches covered · 93 of 93 guards caught · 1.14 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
 <!-- stats:end -->
 
 ## Thanks to Tabs Outliner

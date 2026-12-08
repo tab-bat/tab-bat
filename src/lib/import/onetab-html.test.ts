@@ -86,7 +86,7 @@ describe('OneTab HTML', () => {
 
   it('reads each group as a saved window, named unless its title is only its count', () => {
     const file = readImportFile(EXPORT, { ownTreePage: 'chrome-extension://own/tree.html' });
-    expect(file.source).toBe('onetab');
+    expect(file.source).toBe('onetab-html');
     // The bookmarklet and Tab-Bat's own tree page.
     expect(file.skipped).toBe(2);
     const nodes = file.backup.nodes;

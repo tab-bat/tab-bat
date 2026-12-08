@@ -17,6 +17,7 @@
   import BrowserStart from '../parts/BrowserStart.svelte';
   import Dock, { canDock } from '../parts/Dock.svelte';
   import QuickListPopup from '../parts/QuickListPopup.svelte';
+  import ToolbarBadge from '../parts/ToolbarBadge.svelte';
   import Colors from '../parts/Colors.svelte';
   import WindowLabel from '../parts/WindowLabel.svelte';
   import Motion from '../parts/Motion.svelte';
@@ -58,6 +59,7 @@
   <Autostart />
   <BrowserStart />
   <QuickListPopup />
+  <ToolbarBadge />
   {#if canDock()}
     <Section id="dock" level={3} title={t.options.dockHeading}>
       <Dock />

@@ -1,0 +1,237 @@
+/**
+ * The one rule by which open windows are matched to saved windows: at a browser start (the
+ * restored windows), when an import or the menu links open windows, and when a window the
+ * browser just opened takes on a saved one.
+ *
+ * A window is known by the addresses of its tabs. Each pair of windows gets a similarity:
+ * the addresses both have, weighted by how rare they are (a page open in many windows says
+ * little about which one it is), against all the addresses of the two. Pages that every
+ * window may have (`isBlankPage`) say nothing and count only when two windows are
+ * identical; two windows of blank pages only pair only where that is asked for (`blankPairs`:
+ * the windows open when the browser ended, at its next start). The best pairs are taken first,
+ * and a window is only linked when its match is clearly better than the next one; when in doubt, no link: the saved window stays saved and
+ * the open one is added, so nothing is lost either way.
+ */
+import type { WindowBounds } from '../screen';
+import { isBlankPage } from './new-tab';
+
+export interface MatchWindow<K> {
+  key: K;
+  /** The addresses of its tabs, in order, blank pages included. */
+  urls: readonly string[];
+  /** Where it is (or was) on the screen: tells windows with the same tabs apart. */
+  bounds?: WindowBounds;
+}
+
+export interface MatchOptions<O, S> {
+  /** Whether the two may be linked at all (never across a private list). */
+  mayPair?: (open: O, saved: S) => boolean;
+  /** Saved windows that win a tie against others that are not preferred. */
+  preferred?: (saved: S) => boolean;
+  /**
+   * Whether two windows of the same blank pages only may pair. Only for the windows that were
+   * open when the browser ended, matched at its next start: there one of only a new tab is
+   * the same window coming back, and left unpaired it would stay behind as a saved window,
+   * one more at every start. Anywhere else a new window would take on a saved one.
+   */
+  blankPairs?: boolean;
+}
+
+/**
+ * How much better than the next one a match has to be to count as clear: its similarity at
+ * least this many times the other's.
+ */
+export const CLEAR_MARGIN = 1.5;
+
+interface Pair<O, S> {
+  open: MatchWindow<O>;
+  saved: MatchWindow<S>;
+  /** All addresses the same, blank pages included, and at least one not blank. */
+  identical: boolean;
+  similarity: number;
+  preferred: boolean;
+  distance: number;
+}
+
+/**
+ * The pairs of open and saved windows to link, best first. Every window is in one pair at
+ * most; windows without a clear match are in none. A pair needs at least half of the pages
+ * of the larger window in the other one (or all addresses the same).
+ */
+export function pairWindows<O, S>(
+  open: readonly MatchWindow<O>[],
+  saved: readonly MatchWindow<S>[],
+  { mayPair = () => true, preferred = () => false, blankPairs = false }: MatchOptions<O, S> = {},
+): { open: O; saved: S }[] {
+  const weight = rarity(open, saved);
+  const known = new Map<MatchWindow<unknown>, { telling: string[]; pages: string }>();
+  for (const w of [...open, ...saved]) {
+    const tellingUrls = telling(w.urls);
+    known.set(w, { telling: tellingUrls, pages: JSON.stringify([...tellingUrls].sort()) });
+  }
+  const pairs: Pair<O, S>[] = [];
+  for (const o of open) {
+    const oTelling = known.get(o)!.telling;
+    for (const s of saved) {
+      const sTelling = known.get(s)!.telling;
+      const shared = common(oTelling, sTelling);
+      // Windows of blank pages only are alike without being the same window: a new
+      // window (only a new tab) must not take on a saved window that showed one. At a
+      // start, the windows open before may (`blankPairs`).
+      const identical =
+        (blankPairs ? o.urls.length > 0 : oTelling.length > 0) && sameAddresses(o.urls, s.urls);
+      const enough =
+        identical ||
+        (shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sTelling.length));
+      if (!enough || !mayPair(o.key, s.key)) continue;
+      const both = sum(shared, weight);
+      const all = sum(oTelling, weight) + sum(sTelling, weight) - both;
+      pairs.push({
+        open: o,
+        saved: s,
+        identical,
+        similarity: all > 0 ? both / all : 1,
+        preferred: preferred(s.key),
+        distance: boundsDistance(o.bounds, s.bounds),
+      });
+    }
+  }
+  // The pairs each window is in, to find a pair's rivals.
+  const byWindow = new Map<MatchWindow<unknown>, Pair<O, S>[]>();
+  for (const pair of pairs) {
+    for (const w of [pair.open, pair.saved]) {
+      const list = byWindow.get(w);
+      if (list) list.push(pair);
+      else byWindow.set(w, [pair]);
+    }
+  }
+  const samePages = (a: MatchWindow<unknown>, b: MatchWindow<unknown>) =>
+    known.get(a)!.pages === known.get(b)!.pages;
+  pairs.sort(
+    (a, b) =>
+      Number(b.identical) - Number(a.identical) ||
+      b.similarity - a.similarity ||
+      Number(b.preferred) - Number(a.preferred) ||
+      a.distance - b.distance,
+  );
+
+  const usedOpen = new Set<MatchWindow<O>>();
+  const usedSaved = new Set<MatchWindow<S>>();
+  const linked: { open: O; saved: S }[] = [];
+  const free = (p: Pair<O, S>) => !usedOpen.has(p.open) && !usedSaved.has(p.saved);
+  // A pair in doubt may become clear once its rival is taken by a better match: again until
+  // a round links nothing more.
+  for (let found = true; found;) {
+    found = false;
+    for (const pair of pairs) {
+      if (!free(pair)) continue;
+      const doubt = [pair.open, pair.saved].some((w) =>
+        byWindow
+          .get(w)!
+          .some((rival) => rival !== pair && free(rival) && rivals(pair, rival, samePages)),
+      );
+      if (doubt) continue;
+      usedOpen.add(pair.open);
+      usedSaved.add(pair.saved);
+      linked.push({ open: pair.open.key, saved: pair.saved.key });
+      found = true;
+    }
+  }
+  return linked;
+}
+
+/**
+ * The open windows left without a clear match: not in `pairs`, but sharing a page with a
+ * saved window they may be linked to.
+ */
+export function unclearWindows<O, S>(
+  open: readonly MatchWindow<O>[],
+  saved: readonly MatchWindow<S>[],
+  pairs: readonly { open: O }[],
+  { mayPair = () => true }: Pick<MatchOptions<O, S>, 'mayPair'> = {},
+): O[] {
+  const linked = new Set(pairs.map((p) => p.open));
+  const savedTelling = saved.map((s) => ({ key: s.key, telling: telling(s.urls) }));
+  return open
+    .filter((o) => !linked.has(o.key))
+    .filter((o) => {
+      const oTelling = telling(o.urls);
+      return savedTelling.some(
+        (s) => common(oTelling, s.telling).length > 0 && mayPair(o.key, s.key),
+      );
+    })
+    .map((o) => o.key);
+}
+
+/** Whether `rival` (sharing a window with `pair`) leaves it in doubt. */
+function rivals<O, S>(
+  pair: Pair<O, S>,
+  rival: Pair<O, S>,
+  samePages: (a: MatchWindow<unknown>, b: MatchWindow<unknown>) => boolean,
+): boolean {
+  // The other window has the same pages as this one: either is as good for the tabs, and
+  // the order (identical, preferred, then the place on the screen) picks one.
+  const twins =
+    rival.open === pair.open
+      ? samePages(rival.saved, pair.saved)
+      : samePages(rival.open, pair.open);
+  if (twins) return false;
+  if (pair.identical && !rival.identical) return false;
+  if (pair.preferred && !rival.preferred && rival.similarity <= pair.similarity) return false;
+  return rival.similarity * CLEAR_MARGIN > pair.similarity;
+}
+
+/** The addresses that tell a window apart: all but blank pages. */
+function telling(urls: readonly string[]): string[] {
+  return urls.filter((url) => !isBlankPage(url));
+}
+
+/** The addresses both lists have, counting one that is there twice twice. */
+function common(a: readonly string[], b: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const url of b) left.set(url, (left.get(url) ?? 0) + 1);
+  return a.filter((url) => {
+    const count = left.get(url) ?? 0;
+    if (count > 0) left.set(url, count - 1);
+    return count > 0;
+  });
+}
+
+function sameAddresses(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && common(a, b).length === a.length;
+}
+
+/**
+ * Each address weighs one over the number of windows that have it, on the side where most
+ * have it: a page in every window weighs little, one in a single window a whole.
+ */
+function rarity(
+  open: readonly MatchWindow<unknown>[],
+  saved: readonly MatchWindow<unknown>[],
+): (url: string) => number {
+  const count = (windows: readonly MatchWindow<unknown>[]) => {
+    const counts = new Map<string, number>();
+    for (const w of windows) {
+      for (const url of new Set(w.urls)) counts.set(url, (counts.get(url) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const inOpen = count(open);
+  const inSaved = count(saved);
+  return (url) => 1 / Math.max(1, inOpen.get(url) ?? 0, inSaved.get(url) ?? 0);
+}
+
+function sum(urls: readonly string[], weight: (url: string) => number): number {
+  return urls.reduce((total, url) => total + weight(url), 0);
+}
+
+/** How far apart two windows are on the screen; unknown is farthest. */
+function boundsDistance(a: WindowBounds | undefined, b: WindowBounds | undefined): number {
+  if (!a || !b) return Number.MAX_SAFE_INTEGER;
+  return (
+    Math.abs(a.left - b.left) +
+    Math.abs(a.top - b.top) +
+    Math.abs(a.width - b.width) +
+    Math.abs(a.height - b.height)
+  );
+}

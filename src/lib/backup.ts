@@ -155,7 +155,18 @@ export function summarize(nodes: TreeNode[]): BackupSummary {
 
 export interface ImportFile {
   backup: BackupData;
-  source: 'tab-bat' | 'tabs-outliner' | 'bookmarks' | 'onetab' | 'session-buddy';
+  /**
+   * What the file is: `onetab` is OneTab's text (addresses with titles), `addresses` a plain
+   * list of addresses read the same way, `onetab-html` OneTab's HTML export.
+   */
+  source:
+    | 'tab-bat'
+    | 'tabs-outliner'
+    | 'bookmarks'
+    | 'onetab'
+    | 'onetab-html'
+    | 'addresses'
+    | 'session-buddy';
   /** Nodes that could not be imported, for example groups from Tabs Outliner. */
   skipped: number;
 }
@@ -195,7 +206,7 @@ export function readImportFile(text: string, options: ImportOptions = {}): Impor
     // OneTab's page first: it is told apart for sure, and holds no bookmark file's marks.
     if (isOneTabHtml(text)) {
       const { backup, skipped } = convertOneTabHtml(text, Date.now(), options);
-      return { backup, source: 'onetab', skipped };
+      return { backup, source: 'onetab-html', skipped };
     }
     // The browsers' bookmark file. Only text that is not JSON can be one: an export whose
     // notes hold bookmark HTML must still be read as the export it is.
@@ -205,7 +216,8 @@ export function readImportFile(text: string, options: ImportOptions = {}): Impor
     }
     if (isOneTabText(text)) {
       const { backup, skipped } = convertOneTab(text, Date.now(), options);
-      return { backup, source: 'onetab', skipped };
+      const source = isOneTabText(text, { titles: true }) ? 'onetab' : 'addresses';
+      return { backup, source, skipped };
     }
   }
   const data = parseJson(text);

@@ -6,6 +6,7 @@ import {
   keptPrivate,
   keptPrivateIds,
   listPrivacy,
+  looseIntoList,
   movesIntoList,
   neverStored,
   opensPrivately,
@@ -366,6 +367,59 @@ describe('movesIntoList: what a move to the end of a list closes and opens again
   it('leaves out what is in that list already, gone, below the top level, or named twice', () => {
     expect(movesIntoList(tree(), ['c1', 'gone', 'a1t', 'a1', 'a1'], C, privately)).toEqual([
       { id: 'a1', reopen: false },
+    ]);
+  });
+});
+
+describe('looseIntoList: what goes into a new window at the end of a list', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const lists: ListInfo[] = [
+    { id: A, name: 'A' },
+    { id: B, name: 'B', private: true, openPrivately: true },
+  ];
+  const privately = (id: ReturnType<typeof listId>) => opensPrivately(lists, id);
+
+  /** A: a1 (t1 (t1c), group g (gt), note n); B: b1 (bt); a top-level note top. */
+  function tree() {
+    const t = Tree.empty();
+    t.insert({ id: 'a1', type: 'window', chromeWindowId: 1, createdAt: 0, listId: A }, ROOT_ID);
+    t.insert(tab('t1'), 'a1');
+    t.insert(tab('t1c'), 't1');
+    t.insert({ id: 'g', type: 'group', chromeGroupId: null, title: '', color: 'blue' }, 'a1');
+    t.insert(tab('gt'), 'g');
+    t.insert({ id: 'n', type: 'note', text: 'Note' }, 'a1');
+    t.insert({ id: 'b1', type: 'window', chromeWindowId: 2, createdAt: 0, listId: B }, ROOT_ID);
+    t.insert(tab('bt'), 'b1');
+    t.insert({ id: 'top', type: 'note', text: 'Top', listId: A }, ROOT_ID);
+    return t.map;
+  }
+
+  it('tabs, groups and notes from inside windows, in their order, with whether they reopen', () => {
+    expect(looseIntoList(tree(), ['bt', 't1', 'g', 'n'], A, privately)).toEqual([
+      { id: 'bt', reopen: true },
+      { id: 't1', reopen: false },
+      { id: 'g', reopen: false },
+      { id: 'n', reopen: false },
+    ]);
+    // Into their own list too: put on its head, they get a window of their own there.
+    expect(looseIntoList(tree(), ['t1'], A, privately)).toEqual([{ id: 't1', reopen: false }]);
+  });
+
+  it('leaves out the top level, what goes along with another, the gone and the twice named', () => {
+    expect(
+      looseIntoList(
+        tree(),
+        ['a1', 't1', 'top', 't1c', 'gt', 'g', 'gone', 'bt', 'bt'],
+        B,
+        privately,
+      ),
+    ).toEqual([
+      // t1, t1c, g and gt go along with their window a1.
+      { id: 'bt', reopen: false },
+    ]);
+    expect(looseIntoList(tree(), ['t1c', 't1'], A, privately)).toEqual([
+      { id: 't1', reopen: false },
     ]);
   });
 });

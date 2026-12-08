@@ -41,7 +41,11 @@ async function unlockCode(access: SyncAccess, settings: Record<string, unknown> 
     target: { value: 'pass-wort' },
   });
   await fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-  await screen.findByText(/Access to the storage locations unlocked/);
+  // Unlocking derives the key from the password, slow on purpose: on a busy machine it takes
+  // longer than the usual second the search waits.
+  await screen.findByText(/Access to the storage locations unlocked/, undefined, {
+    timeout: 10_000,
+  });
 }
 
 const davAndServer: SyncAccess = {

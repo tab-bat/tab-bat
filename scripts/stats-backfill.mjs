@@ -16,11 +16,12 @@
 // What a tag cannot give stays missing in its entry: the browser tests without --browser,
 // the guards caught without --mutate, and every report whose check failed to run there. A
 // failing test is counted as failed, not left out.
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, rmdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tagVersion } from '../src/lib/release-notes.ts';
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -30,6 +31,12 @@ const readme = args.includes('--readme');
 const mutate = args.includes('--mutate');
 if (tags.length === 0) {
   console.error('Name the tags: node scripts/stats-backfill.mjs v1.0.0 v1.1.0');
+  process.exit(1);
+}
+// Before anything else: a tag names a folder that is removed, and goes to git.
+const wrong = tags.filter((tag) => tagVersion(tag) === undefined);
+if (wrong.length > 0) {
+  console.error(`Not a release tag (v1.2.3): ${wrong.join(', ')}`);
   process.exit(1);
 }
 
@@ -64,8 +71,8 @@ for (const [index, tag] of tags.entries()) {
   const tree = path.join(tmpdir(), `tab-bat-stats-${tag}`);
   if (!unlinkBrowsers(tree)) process.exit(1);
   rmSync(tree, { recursive: true, force: true });
-  execSync(`git worktree prune`, { cwd: here });
-  execSync(`git worktree add --detach "${tree}" "${tag}"`, { cwd: here, stdio: 'inherit' });
+  execFileSync('git', ['worktree', 'prune'], { cwd: here });
+  execFileSync('git', ['worktree', 'add', '--detach', tree, tag], { cwd: here, stdio: 'inherit' });
   try {
     run('npm ci --no-audit --no-fund', tree);
     run(
@@ -99,15 +106,21 @@ for (const [index, tag] of tags.entries()) {
       run(`node "${path.join(here, 'scripts/mutate.mjs')}" --report .stats/mutate.json`, tree);
     }
     const last = index === tags.length - 1;
-    execSync(
-      `node "${path.join(here, 'scripts/stats.mjs')}" --root "${tree}" ` +
-        `--history "${path.join(here, 'docs/stats/history.json')}"` +
-        (readme && last ? ` --readme "${path.join(here, 'README.md')}"` : ''),
+    execFileSync(
+      process.execPath,
+      [
+        path.join(here, 'scripts/stats.mjs'),
+        '--root',
+        tree,
+        '--history',
+        path.join(here, 'docs/stats/history.json'),
+        ...(readme && last ? ['--readme', path.join(here, 'README.md')] : []),
+      ],
       { cwd: here, stdio: 'inherit' },
     );
   } finally {
     if (unlinkBrowsers(tree)) {
-      execSync(`git worktree remove --force "${tree}"`, { cwd: here, stdio: 'inherit' });
+      execFileSync('git', ['worktree', 'remove', '--force', tree], { cwd: here, stdio: 'inherit' });
     }
   }
 }

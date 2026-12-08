@@ -55,7 +55,11 @@ interface UnloadLater {
 
 export function createOpeningActions(
   bg: Background,
-  { applyGroups, titleOf }: Pick<GroupActions, 'applyGroups'> & Pick<TabActions, 'titleOf'>,
+  {
+    applyGroups,
+    titleOf,
+    unloadTab,
+  }: Pick<GroupActions, 'applyGroups'> & Pick<TabActions, 'titleOf' | 'unloadTab'>,
 ) {
   const { state, commit, lists: listsCtl, log, notify, broadcast, toTreeWindow } = bg;
   const privately = (id: ListId) => listsCtl.privately(id);
@@ -229,7 +233,10 @@ export function createOpeningActions(
     log('restore', {
       node: nodeId,
       plan: plan?.kind,
-      window: plan?.kind === 'tab' ? plan.chromeWindowId : plan?.windowNodeId,
+      // The browser window a tab opens in, or the node of the window that opens.
+      ...(plan?.kind === 'tab'
+        ? { window: plan.chromeWindowId }
+        : { windowNode: plan?.windowNodeId }),
     });
     if (!plan) return;
 
@@ -548,11 +555,7 @@ export function createOpeningActions(
               ready.map(async (id) => {
                 waiting.delete(id);
                 // ignore: refused: the tab loads, as if opened normally.
-                const unloaded = await browser.tabs.discard(id).catch(() => undefined);
-                // Chrome may unload a tab by replacing it, with a new id: the entry follows
-                // the new tab at once, before any event about it can make another one.
-                const replacing = unloaded && toBrowserTab(unloaded);
-                if (replacing && replacing.id !== id) state.sync.tabReplaced(replacing, id);
+                const unloaded = await unloadTab(id).catch(() => undefined);
                 show(unloaded ?? open.get(id));
               }),
             );

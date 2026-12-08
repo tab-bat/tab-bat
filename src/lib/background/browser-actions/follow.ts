@@ -52,7 +52,7 @@ export function createFollowActions(
       const count = inWindows + close.tabs.length;
       if (count > followLimit(state.openWarning)) {
         notify(t.background.syncedCloseKept(count));
-        log('sync-close-kept', { windows: close.windows.length, tabs: count });
+        log('sync-close-kept', { windowCount: close.windows.length, tabCount: count });
         return;
       }
       await commit.backup({ pinned: true });

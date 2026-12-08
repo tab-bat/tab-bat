@@ -9,7 +9,8 @@
  * the top of the window (windows have no note of their own).
  *
  * A plain list of addresses (without ` | title`) reads the same way, as a file: each block of
- * lines a window. Pasted, such a list stays with the usual paste, which reads it as tabs.
+ * lines a window. Pasted, such a list stays with the usual paste, which reads it as tabs. A
+ * CSV file with a header line is not taken for such a list (see `isOneTabText`).
  *
  * Other lines that are no address (an address with a space in it, a third line at the head)
  * and addresses that run code or show made-up content (`javascript:`, `data:`, see
@@ -180,6 +181,10 @@ const HEAD_LINES = 2;
  * when it is read. A group's title and note (up to two lines without an address right before
  * its first address) do not count against it. `titles`: at least one line must have a title,
  * so that a plain list of addresses is not taken for one (for the paste).
+ *
+ * Not a CSV file (decision 0005: not read): a text without any title whose first line is no
+ * address but holds a comma (a header such as `url,title`), with an address followed by a
+ * comma, would otherwise come in with the rest of each line glued to its address.
  */
 export function isOneTabText(text: string, { titles = false } = {}): boolean {
   if (/^\s*[[{<]/.test(text)) return false;
@@ -187,6 +192,9 @@ export function isOneTabText(text: string, { titles = false } = {}): boolean {
   let readable = 0;
   let pages = 0;
   let titled = false;
+  /** The first line that is not empty: undefined before it, else whether it looks like a CSV header. */
+  let csvHeader: boolean | undefined;
+  let commaInAddress = false;
   /** Lines without an address at the head of the group so far, and whether one followed. */
   let head = 0;
   let addressed = false;
@@ -199,6 +207,7 @@ export function isOneTabText(text: string, { titles = false } = {}): boolean {
       continue;
     }
     const link = readLine(line);
+    csvHeader ??= !link && line.includes(',');
     if (!link) {
       if (!addressed && head < HEAD_LINES) head++;
       else lines++;
@@ -209,8 +218,10 @@ export function isOneTabText(text: string, { titles = false } = {}): boolean {
     readable++;
     if (bookmarkableUrl(link.url)) pages++;
     if (link.titled) titled = true;
+    if (link.url.includes(',')) commaInAddress = true;
   }
   if (!addressed) lines += head;
+  if (!titled && csvHeader && commaInAddress) return false;
   return pages > 0 && readable * 2 > lines && (titled || !titles);
 }
 

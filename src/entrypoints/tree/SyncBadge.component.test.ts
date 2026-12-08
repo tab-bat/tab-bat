@@ -63,13 +63,16 @@ describe('the sync mark in the tree', () => {
     await setStatus(problem);
     const line = t.options.syncFailedAt(at(failed), t.errors.timeout, true);
     await waitFor(() => expect(live().textContent).toBe(line));
-    expect((await badge()).getAttribute('title')).toBe(t.tree.syncError(line));
+    // Which place, what failed, since when: the toolbar icon's tooltip says the same.
+    expect((await badge()).getAttribute('title')).toBe(t.tree.syncError([`WebDAV: ${line}`]));
     expect((await badge()).textContent).toContain('!');
 
     // Tried again: the title says so.
     await setStatus({ ...problem, syncing: { since: Date.now(), places: ['webdav'] } });
     await waitFor(async () =>
-      expect((await badge()).getAttribute('title')).toMatch(/^Sync problem\. Trying again … /),
+      expect((await badge()).getAttribute('title')).toMatch(
+        /^Sync problem\.\nWebDAV: Trying again … /,
+      ),
     );
 
     // Through: the problem goes, and that is said.

@@ -84,14 +84,22 @@ export default defineMessages({
     everythingDeleted: 'Everything deleted',
 
     // Notices
-    noWindowMatches: 'No open window matches a saved one.',
-    windowsLinked: (count: number) =>
-      `${count} ${count === 1 ? 'open window' : 'open windows'} linked to saved ones.`,
+    windowsLinked: (linked: number, unclear: number) => {
+      const windows = (count: number) => (count === 1 ? '1 open window' : `${count} open windows`);
+      const done =
+        linked === 0 ? 'No open window linked.' : `${windows(linked)} linked to saved ones.`;
+      if (unclear === 0) return linked === 0 ? 'No open window matches a saved one.' : done;
+      return `${done} ${windows(unclear)} left without a clear match; ${unclear === 1 ? 'it stays' : 'they stay'} as ${unclear === 1 ? 'it is' : 'they are'}.`;
+    },
     itemsPasted: (count: number) => (count === 1 ? '1 entry pasted.' : `${count} entries pasted.`),
     backupSaved: (count: number) => `Backup saved (${count} in total).`,
     backupGone: 'This backup no longer exists.',
     locationBackupGone:
       'This backup is no longer in the storage location: a newer one has taken its place. Open “Backup from a storage location …” again and choose another one.',
+    backupPartsPick:
+      'This backup was too large for one file and is in several: pick it together with its parts (the files of the same name with .part1-…, .part2-… and so on), or add it with ⋯ → “Backup from a storage location …”.',
+    backupPartsMissing:
+      'Not every part of this backup could be read (it is in several files). Try again in a while, or choose another one.',
     groupingRefused: 'The browser refused to group the tabs (for example pinned tabs).',
     omniboxDefault: 'Search Tab-Bat: saved and open tabs and windows',
     omniboxOpen: 'open',
@@ -100,6 +108,12 @@ export default defineMessages({
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
     undone: (label: string) => `Undone: ${label}`,
     redone: (label: string) => `Redone: ${label}`,
+    undoneSteps: (count: number) => `Undone: ${count} steps`,
+    redoneSteps: (count: number) => `Redone: ${count} steps`,
+    stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'Stopped before a step that would take entries out of a private list: undo it on its own to be asked first.'
+        : 'Stopped before a step that would take entries out of a private list: redo it on its own to be asked first.',
     tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
     windowNotRemembered:
@@ -124,6 +138,7 @@ export default defineMessages({
     listNoKey: 'The key of this list is not on this device.',
     listBadKey: 'That is not a key (TBK-…). Check it for typos.',
     listGone: 'This list no longer exists.',
+    listNotPrivate: 'This list is not private: its backups stay as they are.',
     nextOnCloseStep: 'Tab by tab',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
@@ -172,6 +187,10 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Saving failed (${reason}). Tab-Bat keeps the changes and tries again with the next one. Is the disk full?`,
     saveRecovered: 'Saving works again; nothing was lost.',
+
+    // The toolbar icon's tooltip while it shows "!"
+    toolbarSaveFailed: 'Saving failed. Tab-Bat keeps the changes and tries again.',
+    toolbarSyncProblem: (lines: readonly string[]) => ['Sync problem.', ...lines].join('\n'),
     privateNotKept:
       'The browser has no room left to remember the private windows’ entries until it is closed. While Tab-Bat runs nothing is lost, and it tries again; if it stops before that works, their nesting and notes are gone (the private windows themselves stay open).',
     saveLostBefore:
@@ -303,15 +322,28 @@ export default defineMessages({
     windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
     everythingDeleted: 'Alles gelöscht',
 
-    noWindowMatches: 'Kein offenes Fenster passt zu einem gespeicherten.',
-    windowsLinked: (count: number) =>
-      `${count} ${count === 1 ? 'offenes Fenster' : 'offene Fenster'} mit gespeicherten verknüpft.`,
+    windowsLinked: (linked: number, unclear: number) => {
+      const windows = (count: number) =>
+        count === 1 ? '1 offenes Fenster' : `${count} offene Fenster`;
+      const done =
+        linked === 0
+          ? 'Kein offenes Fenster verknüpft.'
+          : `${windows(linked)} mit gespeicherten verknüpft.`;
+      if (unclear === 0) {
+        return linked === 0 ? 'Kein offenes Fenster passt zu einem gespeicherten.' : done;
+      }
+      return `${done} ${windows(unclear)} ohne eindeutige Entsprechung, ${unclear === 1 ? 'bleibt' : 'bleiben'}, wie ${unclear === 1 ? 'es ist' : 'sie sind'}.`;
+    },
     itemsPasted: (count: number) =>
       count === 1 ? '1 Eintrag eingefügt.' : `${count} Einträge eingefügt.`,
     backupSaved: (count: number) => `Backup gespeichert (${count} vorhanden).`,
     backupGone: 'Dieses Backup gibt es nicht mehr.',
     locationBackupGone:
       'Dieses Backup ist nicht mehr im Speicherort: Ein neueres hat seinen Platz eingenommen. Öffne „Backup aus einem Speicherort …“ noch einmal und wähle ein anderes.',
+    backupPartsPick:
+      'Dieses Backup war für eine Datei zu groß und liegt in mehreren: Wähle es zusammen mit seinen Teilen aus (die Dateien gleichen Namens mit .part1-…, .part2-… usw.), oder füge es über ⋯ → „Backup aus einem Speicherort …“ hinzu.',
+    backupPartsMissing:
+      'Nicht alle Teile dieses Backups ließen sich lesen (es liegt in mehreren Dateien). Versuche es später noch einmal, oder wähle ein anderes.',
     groupingRefused:
       'Der Browser hat das Gruppieren abgelehnt (zum Beispiel bei angehefteten Tabs).',
     omniboxDefault: 'In Tab-Bat suchen: gespeicherte und offene Tabs und Fenster',
@@ -322,6 +354,12 @@ export default defineMessages({
       'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
     undone: (label: string) => `Rückgängig: ${label}`,
     redone: (label: string) => `Wiederholt: ${label}`,
+    undoneSteps: (count: number) => `Rückgängig: ${count} Schritte`,
+    redoneSteps: (count: number) => `Wiederholt: ${count} Schritte`,
+    stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: Mach ihn einzeln rückgängig, dann wirst du vorher gefragt.'
+        : 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde: Wiederhole ihn einzeln, dann wirst du vorher gefragt.',
     tabNotOpened: (title: string) =>
       `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
@@ -347,6 +385,7 @@ export default defineMessages({
     listNoKey: 'Der Schlüssel dieser Liste liegt nicht auf diesem Gerät.',
     listBadKey: 'Das ist kein Schlüssel (TBK-…). Bitte auf Tippfehler prüfen.',
     listGone: 'Diese Liste gibt es nicht mehr.',
+    listNotPrivate: 'Diese Liste ist nicht privat, ihre Backups bleiben, wie sie sind.',
     nextOnCloseStep: 'Tab für Tab',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
@@ -396,6 +435,11 @@ export default defineMessages({
     saveFailed: (reason: string) =>
       `Speichern fehlgeschlagen (${reason}). Tab-Bat behält die Änderungen und versucht es mit der nächsten wieder. Ist der Datenträger voll?`,
     saveRecovered: 'Speichern klappt wieder; nichts ist verloren gegangen.',
+
+    toolbarSaveFailed:
+      'Speichern fehlgeschlagen. Tab-Bat behält die Änderungen und versucht es wieder.',
+    toolbarSyncProblem: (lines: readonly string[]) =>
+      ['Problem beim Abgleich.', ...lines].join('\n'),
     privateNotKept:
       'Der Browser hat keinen Platz mehr, um sich die Einträge der privaten Fenster zu merken, bis er geschlossen wird. Solange Tab-Bat läuft, geht nichts verloren, und es versucht es wieder; hält es vorher an, sind ihre Verschachtelung und Notizen weg (die privaten Fenster selbst bleiben offen).',
     saveLostBefore:

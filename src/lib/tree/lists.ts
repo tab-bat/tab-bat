@@ -5,6 +5,7 @@
  *
  * Everything here is pure.
  */
+import { notFarAhead } from '../limits';
 import type { NewNode, Tree } from './tree';
 import {
   isArchivedWindow,
@@ -60,8 +61,19 @@ export type ListEdit =
   | { kind: 'move-up'; listId: ListId };
 
 /**
+ * The time of a change made here to something stamped `before` (a list's description, a
+ * deletion it answers): newer than it, also when `before` came from a clock ahead of this
+ * one. With only this device's now such a change was older than what it changed, and lost
+ * to it on every device. A `before` further ahead than the bound counts as now.
+ */
+export function stampAfter(now: number, before: number | undefined): number {
+  return before === undefined ? now : Math.max(now, notFarAhead(before, now) + 1);
+}
+
+/**
  * The lists after an edit, with the time of the change on the list it changed (the newest
- * wins across devices). A list that is gone, or an edit that does not fit, changes nothing.
+ * wins across devices; `stampAfter`). A list that is gone, or an edit that does not fit,
+ * changes nothing.
  */
 export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: number): ListInfo[] {
   if (edit.kind === 'create') {
@@ -84,16 +96,16 @@ export function editLists(lists: readonly ListInfo[], edit: ListEdit, now: numbe
     case 'rename': {
       const name = edit.name.trim();
       if (!name || name === list.name) return [...lists];
-      next = { ...list, name, updatedAt: now };
+      next = { ...list, name, updatedAt: stampAfter(now, list.updatedAt) };
       break;
     }
     case 'archive':
       // A number of windows, or -1: unlimited.
       if (validArchiveSize(edit.size) === undefined) return [...lists];
-      next = { ...list, archiveSize: edit.size, updatedAt: now };
+      next = { ...list, archiveSize: edit.size, updatedAt: stampAfter(now, list.updatedAt) };
       break;
     case 'open-privately':
-      next = { ...list, updatedAt: now };
+      next = { ...list, updatedAt: stampAfter(now, list.updatedAt) };
       // Only a private list opens privately.
       if (edit.on && list.private) next.openPrivately = true;
       else delete next.openPrivately;

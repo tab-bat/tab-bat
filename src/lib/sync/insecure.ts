@@ -1,19 +1,44 @@
+/** An address's host in lower case, without the brackets of IPv6; undefined if no address. */
+function partsOf(url: string): { protocol: string; host: string } | undefined {
+  try {
+    const parsed = new URL(url);
+    return {
+      protocol: parsed.protocol,
+      host: parsed.hostname.toLowerCase().replace(/^\[|\]$/g, ''),
+    };
+  } catch {
+    // ignore: not an address: refused where it is used.
+    return undefined;
+  }
+}
+
+/** Whether a host is this computer: `localhost` and its names, `127.x.x.x`, `::1`. */
+const isThisComputer = (host: string) =>
+  host === 'localhost' ||
+  host.endsWith('.localhost') ||
+  host === '::1' ||
+  /^127\.\d+\.\d+\.\d+$/.test(host);
+
+/**
+ * Whether an address is on this computer (a Tab-Bat server for two browsers on one computer):
+ * reachable without a network. False for what is no address.
+ */
+export function onThisComputer(url: string): boolean {
+  const parsed = partsOf(url);
+  return parsed !== undefined && isThisComputer(parsed.host);
+}
+
 /**
  * Whether an address of a storage or server goes unencrypted over a network that others
  * may read: `http:` to anywhere but this computer or the home network. The password
  * or token goes along in plain text then, and without a key the data too.
  */
 export function insecureUrl(url: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    // ignore: not an address: refused where it is used.
-    return false;
-  }
+  const parsed = partsOf(url);
+  if (!parsed) return false;
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'ws:') return false;
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return false;
+  const { host } = parsed;
+  if (isThisComputer(host)) return false;
   // Names only the home network knows.
   if (host.endsWith('.local') || host.endsWith('.lan') || host.endsWith('.home.arpa')) return false;
   if (!host.includes('.') && !host.includes(':')) return false;

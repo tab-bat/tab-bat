@@ -2,12 +2,17 @@
  * Tab-Bat's own lint rules (CONTRIBUTING.md, "Rules that follow"), used by `eslint.config.js`
  * and `server/eslint.config.js`.
  */
+import logIds from './log-ids.js';
 import noSilentCatch from './no-silent-catch.js';
 import noStringKeyLookup from './no-string-key-lookup.js';
 
 export default {
   meta: { name: 'tab-bat' },
-  rules: { 'no-silent-catch': noSilentCatch, 'no-string-key-lookup': noStringKeyLookup },
+  rules: {
+    'log-ids': logIds,
+    'no-silent-catch': noSilentCatch,
+    'no-string-key-lookup': noStringKeyLookup,
+  },
 };
 
 /**
@@ -27,7 +32,7 @@ export const JSON_PARSE_CAST = {
  */
 export const SHARED_SET_VALUE = {
   selector:
-    'CallExpression[callee.property.name="setValue"][callee.object.name=/^(listsSetting|listStatusSetting|listsRekeyedSetting|listJoinsSetting|listRequestsSetting|removedDevicesSetting|listDeletionAsksSetting|settingsTimes|settingsWaiting|settingsRefused|syncStatusSetting)$/]',
+    'CallExpression[callee.property.name="setValue"][callee.object.name=/^(listsSetting|listStatusSetting|listsRekeyedSetting|backupCleanupsSetting|listJoinsSetting|listRequestsSetting|removedDevicesSetting|listDeletionAsksSetting|settingsTimes|settingsWaiting|settingsRefused|syncStatusSetting)$/]',
   message:
     'Shared state is changed by an edit of the value as it is: editValue(item, (now) => next), or ask the background.',
 };

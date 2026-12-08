@@ -126,6 +126,26 @@ describe('windows and tabs opened by another program', () => {
     expect(shape(sync)).toEqual(['Vacation[a,b,c°,d°,c]']);
   });
 
+  it('a new window with only a new tab leaves a saved window with only a new tab saved', () => {
+    const clock = { now: 0 };
+    let counter = 0;
+    const sync = new TreeSync(Tree.empty(), { newId: () => `n${++counter}`, now: () => clock.now });
+    const newTab = (id: number, windowId: number) =>
+      tab(id, windowId, 'New tab', { url: 'chrome://newtab/' });
+    sync.reconcile([{ id: 1, tabs: [newTab(10, 1)] }]);
+    const scratch = sync.tree.root.children[0]!;
+    sync.rename(scratch, 'Scratch');
+    sync.saveWindow(scratch);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    clock.now = 60_000;
+
+    sync.syncWindow({ id: 2, tabs: [newTab(20, 2)] });
+
+    expect(shape(sync)).toEqual(['Scratch°[New tab°]', '-[New tab]']);
+    expect(sync.takeAdopted()).toEqual([]);
+  });
+
   it('can be undone', () => {
     const { sync } = setup();
     openOneByOne(sync, ['a', 'b', 'c', 'd']);
