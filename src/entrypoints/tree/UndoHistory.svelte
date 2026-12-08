@@ -262,8 +262,8 @@
     content: '';
   }
 
-  /* The arrow's head, at the line's end, pointing down to "Now". */
-  .past::after {
+  /* The arrow's head at the line's end, pointing down: to "Now", and below the steps to redo. */
+  .steps::after {
     position: absolute;
     bottom: 0;
     left: calc(var(--line) - 5px);
@@ -273,11 +273,14 @@
     content: '';
   }
 
+  /* From the dot of "Now" on, dashed: what Redo would do again, in its order. */
+  .undone {
+    padding-bottom: 0.6rem;
+  }
+
   .undone::before {
-    top: -0.3rem;
-    bottom: 1rem;
+    top: -0.55rem;
     border-left-style: dashed;
-    opacity: 0.6;
   }
 
   .steps [role='menuitem'] {
