@@ -186,6 +186,12 @@ export interface ListSync {
    * Skipped by every round until the key is entered.
    */
   locked(): ListId[];
+  /**
+   * Of those, the lists this device still loads: a sync problem only the user gets past.
+   * One set to "Not loaded" here (also by hiding it) is not: the user chose to do without
+   * it on this device, often the very reason it was made private elsewhere.
+   */
+  lockedLoaded(): ListId[];
   /** Places that failed in the last round, with why. */
   placeErrors(): ReadonlyMap<string, string>;
   /** Lists that failed in the last round (the others went on), with why. */
@@ -1433,6 +1439,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     forgetPlaces,
     waiting: () => [...allWaiting()],
     locked: () => [...lockedIds],
+    lockedLoaded: () => [...lockedIds].filter((id) => deps.statusOf(id) !== 'unloaded'),
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,
     passive: () => [...passive.values()],

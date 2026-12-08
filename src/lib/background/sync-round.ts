@@ -341,8 +341,9 @@ export async function syncRound(
     await lists.round(places, key, machine, configured);
     read = places.length > 0;
     // A locked list is skipped without an error of its own: said, since only the user gets
-    // past it (its key entered), and before packs that wait, which pass by themselves.
-    if (lists.locked().length > 0) errors.lists = LIST_LOCKED;
+    // past it (its key entered), and before packs that wait, which pass by themselves. Not
+    // for one set to "Not loaded" here: the user chose to do without it on this device.
+    if (lists.lockedLoaded().length > 0) errors.lists = LIST_LOCKED;
     // Packs that wait (a gap, one that does not open): said, not hidden.
     if (lists.waiting().length > 0) errors.lists ??= t.background.listPacksWaiting;
     // A list that failed: said; the others went on.
