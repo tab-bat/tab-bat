@@ -12,7 +12,7 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { syncErrorText } from './badge';
+import { LIST_LOCKED, syncErrorText } from './badge';
 
 /** A storage location as the status keeps it. */
 export type PlaceKey = SyncTarget | 'server';
@@ -42,6 +42,7 @@ const NEEDS_THE_USER = new Set([
   'no-folder',
   'key-changed',
   'place-encrypted',
+  LIST_LOCKED,
 ]);
 
 /**
@@ -171,8 +172,15 @@ function failedLine(
   return t.options.syncFailedAt(time, what, again && triesAgain(state.error));
 }
 
-/** The state as a line: "Last synced 10:45", "Syncing …", the problem with its time. */
+/**
+ * The state as a line: "Last synced 10:45", "Syncing …", the problem with its time. A locked
+ * list is no attempt that failed and is not tried again: its words alone, also while a round
+ * runs.
+ */
 export function syncStateLine(state: SyncState, now: number, locale: string): string {
+  if ((state.kind === 'failed' || state.kind === 'retrying') && state.error === LIST_LOCKED) {
+    return sentence(syncErrorText(state.error) ?? state.error);
+  }
   switch (state.kind) {
     case 'idle':
       return state.lastSync === undefined

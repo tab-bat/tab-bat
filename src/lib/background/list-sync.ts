@@ -180,6 +180,12 @@ export interface ListSync {
   ): Promise<boolean>;
   /** Lists whose packs wait in the last round (a gap, or one that does not open). */
   waiting(): ListId[];
+  /**
+   * Lists locked here as of the last round that read the lists' descriptions: their key
+   * here does not fit, or they were made private elsewhere and no key here opens them.
+   * Skipped by every round until the key is entered.
+   */
+  locked(): ListId[];
   /** Places that failed in the last round, with why. */
   placeErrors(): ReadonlyMap<string, string>;
   /** Lists that failed in the last round (the others went on), with why. */
@@ -1426,6 +1432,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     round,
     forgetPlaces,
     waiting: () => [...allWaiting()],
+    locked: () => [...lockedIds],
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,
     passive: () => [...passive.values()],

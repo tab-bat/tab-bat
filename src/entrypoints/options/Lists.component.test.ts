@@ -9,7 +9,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
-import { backupCleanupsSetting, editValue, listsSetting } from '@/lib/settings';
+import { backupCleanupsSetting, editValue, listsSetting, lockedListsSetting } from '@/lib/settings';
+import { generateKey } from '@/lib/sync/format';
+import { saveListKey } from '@/lib/sync/keystore';
 import { MAIN_LIST } from '@/lib/tree/types';
 import { listId } from '@/lib/tree/test-tree';
 import type { CleanupJobs } from '@/lib/lists/backup-cleanups';
@@ -25,7 +27,12 @@ function background() {
     listId?: string;
   }) => {
     asked.push(message);
-    if (message.type === 'lists-private') return Promise.resolve({ ok: true, value: 'TBK-KEY' });
+    if (message.type === 'lists-private') {
+      // As the background does: the list is private, then the key comes back.
+      return editValue(listsSetting, (lists) =>
+        lists.map((list) => (list.id === message.listId ? { ...list, private: true } : list)),
+      ).then(() => ({ ok: true, value: 'TBK-KEY' }));
+    }
     if (message.type === 'lists-clean-backups') {
       return Promise.resolve({
         ok: true,
@@ -102,12 +109,17 @@ describe('making a list private, with its older backups', () => {
     const said = t.options.listCleaned('Holiday plans', 3, 1, [
       t.options.lineWebdav('dav.example'),
     ]);
-    await vi.waitFor(() => expect(screen.getByText(said)).toBeTruthy());
+    // In the live region at the section's end, and next to the new key, in view.
+    await vi.waitFor(() => expect(screen.getAllByText(said)).toHaveLength(2));
+    const shown = document.querySelector('.cleaned')!;
+    expect(shown.textContent?.trim()).toBe(said);
+    expect(shown.classList.contains('error')).toBe(true);
     const types = asked.filter((m) => m.type.startsWith('lists-')).map((m) => m.type);
     expect(types.indexOf('lists-private')).toBeLessThan(types.indexOf('lists-clean-backups'));
     expect(asked.find((m) => m.type === 'lists-clean-backups')?.listId).toBe(PLANS);
-    // The new key is shown all the same.
+    // The new key is shown all the same, and it has the focus: the button that asked is gone.
     expect(screen.getByText('TBK-KEY')).toBeTruthy();
+    expect(document.activeElement?.closest('.key')?.textContent).toContain('TBK-KEY');
   });
 
   it('nothing changed yet: final only once every storage location was looked at', () => {
@@ -125,6 +137,10 @@ describe('making a list private, with its older backups', () => {
     const dialog = await openPlans();
     await fireEvent.click(within(dialog).getByRole('button', { name: t.options.listMakePrivate }));
     await vi.waitFor(() => expect(screen.getByText('TBK-KEY')).toBeTruthy());
+    // Was a bug (#273): the focus fell to the page, far from the key.
+    await vi.waitFor(() => expect(document.activeElement?.classList.contains('key')).toBe(true));
+    expect(document.activeElement?.getAttribute('aria-labelledby')).toBe(`key-warning-${PLANS}`);
+    expect(document.querySelector('.cleaned')).toBeNull();
     expect(asked.some((m) => m.type === 'lists-private')).toBe(true);
     expect(asked.some((m) => m.type === 'lists-clean-backups')).toBe(false);
   });
@@ -142,5 +158,33 @@ describe('making a list private, with its older backups', () => {
     await vi.waitFor(() => expect(screen.getByText(text)).toBeTruthy());
     await editValue(backupCleanupsSetting, () => ({ [PLANS]: { seen: 'h' } }));
     await vi.waitFor(() => expect(screen.queryByText(text)).toBeNull());
+  });
+
+  // Was a bug (#257): a list locked because it was made private elsewhere was said to have
+  // had its key changed, and its backups here to be sealed, though it was public here.
+  it('a public list locked here says it was made private elsewhere, and backups hold it readable', async () => {
+    background();
+    await lockedListsSetting.setValue([PLANS]);
+    render(App);
+    await vi.waitFor(() => expect(screen.getByText(t.options.listLockedMadePrivate)).toBeTruthy());
+    expect(screen.getByText(t.options.listLockedMadePrivateBackups)).toBeTruthy();
+    expect(screen.queryByText(t.options.listLocked)).toBeNull();
+    expect(screen.queryByText(t.options.listLockedBackups)).toBeNull();
+    expect(screen.queryByText(t.options.listWithoutKey)).toBeNull();
+  });
+
+  it('a private list locked here says its key was changed, and its backups are sealed', async () => {
+    background();
+    await listsSetting.setValue([
+      { id: MAIN_LIST, name: 'Main' },
+      { id: PLANS, name: 'Holiday plans', private: true },
+    ]);
+    await saveListKey(PLANS, (await generateKey()).key);
+    await lockedListsSetting.setValue([PLANS]);
+    render(App);
+    await vi.waitFor(() => expect(screen.getByText(t.options.listLocked)).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText(t.options.listLockedBackups)).toBeTruthy());
+    expect(screen.queryByText(t.options.listLockedMadePrivate)).toBeNull();
+    expect(screen.queryByText(t.options.listLockedMadePrivateBackups)).toBeNull();
   });
 });

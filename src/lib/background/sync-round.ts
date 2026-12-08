@@ -16,6 +16,7 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
+import { LIST_LOCKED } from '../sync/badge';
 import { keyCheckThere } from '../sync/connect';
 import { backupOfPart, backupPartName } from '../sync/backup-envelope';
 import {
@@ -339,8 +340,11 @@ export async function syncRound(
     ].map(placeIdOf);
     await lists.round(places, key, machine, configured);
     read = places.length > 0;
+    // A locked list is skipped without an error of its own: said, since only the user gets
+    // past it (its key entered), and before packs that wait, which pass by themselves.
+    if (lists.locked().length > 0) errors.lists = LIST_LOCKED;
     // Packs that wait (a gap, one that does not open): said, not hidden.
-    if (lists.waiting().length > 0) errors.lists = t.background.listPacksWaiting;
+    if (lists.waiting().length > 0) errors.lists ??= t.background.listPacksWaiting;
     // A list that failed: said; the others went on.
     const [failed] = lists.listErrors().values();
     if (failed !== undefined) errors.lists ??= failed;

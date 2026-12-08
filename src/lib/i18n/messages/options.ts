@@ -301,6 +301,8 @@ export default defineMessages({
       'The key in the storage location was changed on another device. Enter the new one, or let this device join with a confirmation.',
     syncPlaceEncrypted:
       'This storage location is encrypted, but this device is set to encrypt nothing (“None”), so nothing goes there. Under “Key that encrypts the storage location”, choose the kind of key it uses and enter that key; a device that encrypts it shows the key there with “Show key”.',
+    syncListLocked:
+      'A list is locked on this device: it is not synced until you enter its key in Settings → Lists.',
     placeEncryptedNone:
       'This storage location is encrypted, so this device cannot use it without encryption.',
     noEncryptionTitle: 'Stop encrypting on this device?',
@@ -560,6 +562,10 @@ export default defineMessages({
       'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”.',
     listLockedBackups:
       'Backups and exports made on this device keep it sealed with the key it had before: that key opens them, the new one does not.',
+    listLockedMadePrivate:
+      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”.',
+    listLockedMadePrivateBackups:
+      'Backups and exports made on this device hold it readable without its key, as it is here: it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
     listWithoutKey:
       'The key of this list is not on this device: backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
     listLeaveConfirm: (name: string) =>
@@ -1129,6 +1135,8 @@ export default defineMessages({
       'Der Schlüssel im Speicherort wurde auf einem anderen Gerät gewechselt. Gib den neuen ein oder lass dieses Gerät mit Bestätigung beitreten.',
     syncPlaceEncrypted:
       'Dieser Speicherort ist verschlüsselt, aber dieses Gerät ist auf keine Verschlüsselung („Keine“) eingestellt, daher geht nichts dorthin. Wähle unter „Schlüssel, der den Speicherort verschlüsselt“ die Art von Schlüssel, die er nutzt, und gib diesen Schlüssel ein; ein Gerät, das ihn verschlüsselt, zeigt den Schlüssel dort mit „Schlüssel zeigen“.',
+    syncListLocked:
+      'Eine Liste ist auf diesem Gerät gesperrt: Sie wird erst wieder abgeglichen, wenn du ihren Schlüssel unter Einstellungen → Listen eingibst.',
     placeEncryptedNone:
       'Dieser Speicherort ist verschlüsselt, daher kann dieses Gerät ihn nicht ohne Verschlüsselung nutzen.',
     noEncryptionTitle: 'Auf diesem Gerät nicht mehr verschlüsseln?',
@@ -1388,6 +1396,10 @@ export default defineMessages({
       'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“.',
     listLockedBackups:
       'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
+    listLockedMadePrivate:
+      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein.',
+    listLockedMadePrivateBackups:
+      'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist: Hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
     listWithoutKey:
       'Der Schlüssel dieser Liste ist nicht auf diesem Gerät: Backups und Exporte von hier lassen die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>

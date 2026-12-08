@@ -14,6 +14,7 @@ import {
   type RoundDeps,
 } from './sync-round';
 import { BACKUPS_KEPT } from '../limits';
+import { LIST_LOCKED } from '../sync/badge';
 import { deviceId, placeId } from '../tree/test-tree';
 
 const DAY = BACKUP_EVERY_MS;
@@ -42,6 +43,7 @@ const settings = (change: Partial<SyncSettings> = {}): SyncSettings => ({
 function fakeLists() {
   const rounds: { places: string[]; configured?: readonly string[] }[] = [];
   let waiting: string[] = [];
+  let locked: string[] = [];
   let placeErrors = new Map<string, string>();
   let listErrors = new Map<string, string>();
   let fails: Error | undefined;
@@ -56,6 +58,7 @@ function fakeLists() {
       return fails ? Promise.reject(fails) : Promise.resolve(true);
     },
     waiting: () => waiting,
+    locked: () => locked,
     placeErrors: () => placeErrors,
     listErrors: () => listErrors,
     passive: () => [],
@@ -64,6 +67,7 @@ function fakeLists() {
     lists,
     rounds,
     setWaiting: (ids: string[]) => (waiting = ids),
+    setLocked: (ids: string[]) => (locked = ids),
     setPlaceErrors: (errors: Map<string, string>) => (placeErrors = errors),
     setListErrors: (errors: Map<string, string>) => (listErrors = errors),
     failWith: (error: Error) => (fails = error),
@@ -380,6 +384,23 @@ describe('sync round: places, backups and status', () => {
     t.clock.now += 60_000;
     await syncRound(t.deps, settings());
     expect(t.status().places?.local?.lastSync).toBe(t.clock.now);
+  });
+
+  // Was a bug (#262): a locked list was skipped without a word, and the sync showed green.
+  it('a locked list is said as a problem of the lists, before packs that wait', async () => {
+    const t = setup();
+    t.lists.setLocked(['list-1']);
+    t.lists.setWaiting(['list-2']);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBe(LIST_LOCKED);
+    expect(t.status().error).toBe(LIST_LOCKED);
+    // The round itself went through.
+    expect(t.status().lastFetch).toBeDefined();
+    // Its key entered: gone with the next round.
+    t.lists.setLocked([]);
+    t.lists.setWaiting([]);
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.lists).toBeUndefined();
   });
 
   it('a list that failed is said; the round read the others', async () => {

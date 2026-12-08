@@ -10,6 +10,7 @@ import {
   syncStatusSetting,
   type SyncSettings,
 } from '../settings';
+import { LIST_LOCKED } from '../sync/badge';
 import { BADGE_COUNT_COLOR, BADGE_PROBLEM_COLOR, type Badge } from '../toolbar-badge';
 import {
   BADGE_COUNT_DELAY_MS,
@@ -236,6 +237,22 @@ describe('the toolbar badge in the background', () => {
     await settle();
     expect(state.titles.at(-1)).toBeUndefined();
     expect(last(state.written)).toEqual({ text: '3', color: BADGE_COUNT_COLOR });
+  });
+});
+
+describe('a locked list on the toolbar icon', () => {
+  // Was a bug (#262): a list locked here stopped syncing, and the icon showed nothing.
+  it('shows "!" and says to enter its key, naming no list', async () => {
+    const { state, deps } = fakes();
+    const badge = ready(deps);
+    badge.syncChanged({
+      settings: webdav,
+      status: { error: LIST_LOCKED, errors: { lists: LIST_LOCKED } },
+    });
+    await settle();
+    expect(last(state.written)).toEqual({ text: '!', color: BADGE_PROBLEM_COLOR });
+    expect(state.titles.at(-1)).toBe(`Sync problem.
+Lists: ${t.options.syncListLocked}`);
   });
 });
 
