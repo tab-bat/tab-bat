@@ -14,15 +14,18 @@ import { decodeEnvelope, envelopeParts, keyFromCode, SYNC_FORMAT, SyncError } fr
 import { joinParts, PartsUnreadable } from './split';
 
 /**
- * A part of a daily backup too large for its place: beside it, its name with `.part<n>`
- * (`2026-12-08T10-00-00-000Z.part1.json`), so that a backup and its parts can be picked
- * together from one folder. Older versions list and keep only names that end in `Z.json`.
+ * A part of a daily backup too large for its place: beside it, its name with `.part<n>` and
+ * the start of the part's digest (`2026-12-08T10-00-00-000Z.part1-0123456789ab.json`), so that
+ * a backup and its parts can be picked together from one folder. The digest makes the parts
+ * of a backup written again under its name (a list taken out of it) new files: the parts it
+ * had stay until the new ones are complete. Older versions list and keep only names that end
+ * in `Z.json`.
  */
-const BACKUP_PART = /^(.{1,200})\.part(\d{1,3})\.json$/;
+const BACKUP_PART = /^(.{1,200})\.part(\d{1,3})-[0-9a-f]{12}\.json$/;
 
 /** The name of a backup's part `index` (counted from 0; the name counts from 1). */
-export function backupPartName(file: string, index: number): string {
-  return `${file.replace(/\.json$/, '')}.part${index + 1}.json`;
+export function backupPartName(file: string, index: number, digest: string): string {
+  return `${file.replace(/\.json$/, '')}.part${index + 1}-${digest.slice(0, 12)}.json`;
 }
 
 /** The backup a part belongs to (`<time>.json`), or undefined for a name that is no part's. */

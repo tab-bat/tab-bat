@@ -81,7 +81,8 @@ export async function placeKeyProblem(
 /**
  * A backup into a place's folder for this device; the oldest beyond `BACKUPS_KEPT` go, with
  * their parts. One too large for the place goes in parts beside it (`sync/split.ts`), the
- * file of its name last; parts that belong to no backup kept (left by a stop) go too.
+ * file of its name last. Then go the parts it no longer names (it was written again under its
+ * name), and parts that belong to no backup kept (left by a stop).
  */
 export async function uploadBackup(
   dav: SyncStore,
@@ -92,14 +93,17 @@ export async function uploadBackup(
 ): Promise<void> {
   await dav.makeFolders(dir);
   const file = `${new Date(backup.createdAt).toISOString().replace(/[:.]/g, '-')}.json`;
-  await putFitting(
+  const digests = await putFitting(
     dav,
     `${dir}/${file}`,
     await encodeEnvelope(backup, { kind: 'backup', machine, key }),
     {
-      partPath: (index) => `${dir}/${backupPartName(file, index)}`,
+      partPath: (index, digest) => `${dir}/${backupPartName(file, index, digest)}`,
       head: splitEnvelopeText,
     },
+  );
+  const named = new Set(
+    (digests ?? []).map((digest, index) => backupPartName(file, index, digest)),
   );
   const names = (await dav.list(dir))
     .filter((entry) => !entry.folder && entry.name.endsWith('.json'))
@@ -110,7 +114,7 @@ export async function uploadBackup(
     ...backups.slice(0, -BACKUPS_KEPT),
     ...names.filter((name) => {
       const of = backupOfPart(name);
-      return of !== undefined && !kept.has(of);
+      return of !== undefined && (!kept.has(of) || (of === file && !named.has(name)));
     }),
   ];
   for (const name of old) await dav.delete(`${dir}/${name}`);

@@ -567,13 +567,15 @@ describe('uploadBackup', () => {
     const parts = order.slice(0, -1);
     expect(parts.length).toBeGreaterThan(1);
     parts.forEach((path, index) =>
-      expect(path).toBe(head.replace(/\.json$/, `.part${index + 1}.json`)),
+      expect(path).toMatch(
+        new RegExp(`^${head.replace(/\.json$/, '')}\\.part${index + 1}-[0-9a-f]{12}\\.json$`),
+      ),
     );
     // An older version says "newer" for it, and never takes a part for a backup.
     await expect(decodeEnvelope(store.files.get(head)!, key)).rejects.toThrow('newer');
     await expect(decodeEnvelope(store.files.get(parts[0]!)!, key)).rejects.toThrow('damaged');
     // Parts left by a stop before the backup's own file was written: gone with the next one.
-    store.files.set('b/1970-01-01T00-00-00-000Z.part1.json', 'left over');
+    store.files.set('b/1970-01-01T00-00-00-000Z.part1-0123456789ab.json', 'left over');
     for (let day = 2; day < BACKUPS_KEPT + 3; day++) {
       await uploadBackup(store, 'b', createBackup(ROOT, day * DAY), machine, key);
     }
@@ -581,9 +583,9 @@ describe('uploadBackup', () => {
     expect(names.filter((name) => !name.includes('.part'))).toHaveLength(BACKUPS_KEPT);
     // The oldest went with their parts; every part left belongs to a backup kept.
     expect(names.some((name) => name.startsWith(head.replace(/\.json$/, '')))).toBe(false);
-    expect(names).not.toContain('b/1970-01-01T00-00-00-000Z.part1.json');
+    expect(names).not.toContain('b/1970-01-01T00-00-00-000Z.part1-0123456789ab.json');
     for (const name of names.filter((each) => each.includes('.part'))) {
-      expect(names).toContain(name.replace(/\.part\d+\.json$/, '.json'));
+      expect(names).toContain(name.replace(/\.part\d+-[0-9a-f]{12}\.json$/, '.json'));
     }
   });
 

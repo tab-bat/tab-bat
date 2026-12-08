@@ -213,7 +213,8 @@ describe('one backup in parts read back', () => {
 
   it('a part not there (yet): not opened at all, and said so', async () => {
     const store = await inParts();
-    store.files.delete(`backups/${A}/${nameAt(1).replace(/\.json$/, '.part2.json')}`);
+    const second = [...store.files.keys()].find((name) => name.includes('.part2-'))!;
+    store.files.delete(second);
     await expect(
       openLocationBackup(
         [{ place: 'local', store }],

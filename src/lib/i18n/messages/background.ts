@@ -93,7 +93,7 @@ export default defineMessages({
     locationBackupGone:
       'This backup is no longer in the storage location: a newer one has taken its place. Open “Backup from a storage location …” again and choose another one.',
     backupPartsPick:
-      'This backup was too large for one file and is in several: pick it together with its parts (the files of the same name ending in .part1.json, .part2.json and so on), or add it with ⋯ → “Backup from a storage location …”.',
+      'This backup was too large for one file and is in several: pick it together with its parts (the files of the same name with .part1-…, .part2-… and so on), or add it with ⋯ → “Backup from a storage location …”.',
     backupPartsMissing:
       'Not every part of this backup could be read (it is in several files). Try again in a while, or choose another one.',
     groupingRefused: 'The browser refused to group the tabs (for example pinned tabs).',
@@ -318,7 +318,7 @@ export default defineMessages({
     locationBackupGone:
       'Dieses Backup ist nicht mehr im Speicherort: Ein neueres hat seinen Platz eingenommen. Öffne „Backup aus einem Speicherort …“ noch einmal und wähle ein anderes.',
     backupPartsPick:
-      'Dieses Backup war für eine Datei zu groß und liegt in mehreren: Wähle es zusammen mit seinen Teilen aus (die Dateien gleichen Namens mit .part1.json, .part2.json usw. am Ende), oder füge es über ⋯ → „Backup aus einem Speicherort …“ hinzu.',
+      'Dieses Backup war für eine Datei zu groß und liegt in mehreren: Wähle es zusammen mit seinen Teilen aus (die Dateien gleichen Namens mit .part1-…, .part2-… usw.), oder füge es über ⋯ → „Backup aus einem Speicherort …“ hinzu.',
     backupPartsMissing:
       'Nicht alle Teile dieses Backups ließen sich lesen (es liegt in mehreren Dateien). Versuche es später noch einmal, oder wähle ein anderes.',
     groupingRefused:

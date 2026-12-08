@@ -254,16 +254,22 @@ describe('a daily backup too large for its storage location, in parts', () => {
 
   it('a part is named after its backup, and the backup is told from its parts when picked', () => {
     const file = '2026-12-08T10-00-00-000Z.json';
-    expect(backupPartName(file, 0)).toBe('2026-12-08T10-00-00-000Z.part1.json');
-    expect(backupOfPart('2026-12-08T10-00-00-000Z.part12.json')).toBe(file);
+    const digest = `0123456789ab${'f'.repeat(52)}`;
+    expect(backupPartName(file, 0, digest)).toBe(
+      '2026-12-08T10-00-00-000Z.part1-0123456789ab.json',
+    );
+    expect(backupOfPart('2026-12-08T10-00-00-000Z.part12-0123456789ab.json')).toBe(file);
+    expect(backupOfPart('2026-12-08T10-00-00-000Z.part12.json')).toBeUndefined();
     expect(backupOfPart(file)).toBeUndefined();
     const named = (...names: string[]) => names.map((name) => ({ name }));
-    expect(pickedMain(named('x.part1.json', file, 'x.part2.json'))).toEqual([
-      { name: file },
-      named('x.part1.json', 'x.part2.json'),
-    ]);
+    expect(
+      pickedMain(named('x.part1-0123456789ab.json', file, 'x.part2-0123456789ab.json')),
+    ).toEqual([{ name: file }, named('x.part1-0123456789ab.json', 'x.part2-0123456789ab.json')]);
     expect(pickedMain(named(file))).toEqual([{ name: file }, []]);
-    expect(pickedMain(named('x.part1.json'))).toEqual([{ name: 'x.part1.json' }, []]);
+    expect(pickedMain(named('x.part1-0123456789ab.json'))).toEqual([
+      { name: 'x.part1-0123456789ab.json' },
+      [],
+    ]);
     expect(pickedMain([])).toBeUndefined();
   });
 

@@ -195,9 +195,9 @@ export async function openLocationBackup(
     return keyFromPassphrase(typed, fromBase64(check.salt), check.rounds);
   };
   const parts = {
-    get: (index: number) => {
+    get: (index: number, digest: string) => {
       if (!location || !('store' in location)) return Promise.resolve(undefined);
-      const file = backupPartName(String(request.file), index);
+      const file = backupPartName(String(request.file), index, digest);
       return location.store.get(`backups/${String(request.device)}/${file}`);
     },
     unreadable: t.background.backupPartsMissing,

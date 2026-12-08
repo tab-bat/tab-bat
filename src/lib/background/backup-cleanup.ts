@@ -3,18 +3,17 @@
  * automatic ones in the browser's database (pinned ones too) and this device's own daily
  * backups in the storage locations. Other devices' backups are not touched, and neither is
  * the download folder. Each backup is read and written with the functions that make and
- * read them (`uploadBackup`, `readLocationBackup`, `openBackupEnvelope`), never as a format
- * of its own here; one that cannot be read, opened or written again stays as it was and is
+ * read them (`uploadBackup`, `openLocationBackup`), never as a format of its own here (a
+ * backup in parts is read with its parts and written as `uploadBackup` writes it); one that cannot be read, opened or written again stays as it was and is
  * counted, so that the user learns it.
  */
 import type { BackupData } from '../backup';
 import type { DeviceId } from '../guards';
 import type { MachineInfo } from '../sync/format';
-import { openBackupEnvelope } from '../sync/backup-envelope';
 import {
   backupFileTime,
   listLocationBackups,
-  readLocationBackup,
+  openLocationBackup,
   type LocationKind,
   type OpenedLocation,
 } from '../sync/location-backups';
@@ -84,12 +83,13 @@ export async function cleanLocationBackups({
     }
     for (const backup of own?.backups ?? []) {
       try {
-        const text = await readLocationBackup(locations, {
-          place: place.place,
-          device: self,
-          file: backup.file,
-        });
-        const opened = await openBackupEnvelope(text, undefined, () => Promise.resolve(key));
+        // With its parts, if it is in parts: all of them, or it is not opened (counted).
+        const opened = await openLocationBackup(
+          locations,
+          { place: place.place, device: self, file: backup.file },
+          undefined,
+          () => Promise.resolve(key),
+        );
         // Sealed with a key this device does not have (any more): cannot be written again.
         if (!('data' in opened)) {
           result.failed++;
