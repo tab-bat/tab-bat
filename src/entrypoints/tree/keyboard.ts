@@ -3,7 +3,8 @@ import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection'
 import { nextSelectAll, selectAllSteps, type SelectAllStart } from '@/lib/tree/select-all';
 import { isMac } from '@/lib/platform';
 import { composing } from '@/lib/ui/composing';
-import { ROOT_ID, type ListId, type NodeId } from '@/lib/tree/types';
+import { topLevelOf } from '@/lib/tree/lists';
+import { isArchivedWindow, MAIN_LIST, ROOT_ID, type ListId, type NodeId } from '@/lib/tree/types';
 import { closesKept } from '@/lib/tree/tree-actions';
 import type { TreeClient } from './tree-client.svelte';
 
@@ -35,6 +36,7 @@ const TEXT_FIELDS = 'input, textarea';
 const CONTROLS = 'button, select, a, summary, [role="menu"]';
 /** The head of a list or of the archive: Ctrl+A there selects what is under it. */
 const HEADS = '[data-list-head], [data-archive-head]';
+const ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 /**
  * Whether a key belongs to its target or to what is open over the tree, not to the tree:
@@ -55,7 +57,8 @@ export function routeKey(
   event: Pick<
     KeyboardEvent,
     'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'isComposing' | 'keyCode'
-  >,
+  > &
+    Partial<Pick<KeyboardEvent, 'altKey'>>,
   target: KeyTarget,
   owners: KeyOwners,
 ): 'none' | 'search' | 'undo' | 'redo' | 'tree' {
@@ -69,6 +72,10 @@ export function routeKey(
   if (ctrl && key === 'a' && target?.closest(HEADS)) return 'tree';
   // A button does nothing with Esc; Enter stays its own (it presses the button).
   if (owners.moving && event.key === 'Escape') return 'tree';
+  // On a list's head the arrow keys go on to the rows and the other heads, as from a row.
+  if (!ctrl && !event.altKey && ARROWS.has(event.key) && target?.closest('[data-list-head]')) {
+    return 'tree';
+  }
   if (target?.closest(CONTROLS)) return 'none';
   return 'tree';
 }
@@ -83,6 +90,65 @@ export function listHeadAt(target: KeyTarget): ListId | undefined {
   // The head carries the list's own id (see ListHead.svelte).
   const id = target?.closest('[data-list-head]')?.getAttribute('data-list-head');
   return id ? (id as ListId) : undefined;
+}
+
+/** A place the arrow keys stop at: a row, or the head of a list. */
+export type Stop = { row: NodeId } | { head: ListId };
+
+/**
+ * The rows and the lists' heads in the order the tree shows them: each head (`heads`, in
+ * the order of the lists) right before the first row of its list, the heads of empty or
+ * folded lists among them; rows of no list's part (`listOfRow` undefined: the archive, shown
+ * below all lists) after the last head.
+ */
+export function treeStops(
+  order: readonly NodeId[],
+  heads: readonly ListId[],
+  listOfRow: (id: NodeId) => ListId | undefined,
+): Stop[] {
+  const stops: Stop[] = [];
+  let next = 0;
+  const headsUpTo = (end: number) => {
+    for (; next < end; next++) stops.push({ head: heads[next]! });
+  };
+  for (const id of order) {
+    const list = listOfRow(id);
+    if (list === undefined) headsUpTo(heads.length);
+    else {
+      const at = heads.indexOf(list, next);
+      if (at !== -1) headsUpTo(at + 1);
+    }
+    stops.push({ row: id });
+  }
+  headsUpTo(heads.length);
+  return stops;
+}
+
+/**
+ * The stop one step (`direction`) from `from`, kept within the first and last; undefined if
+ * `from` is not among the stops (or there are none).
+ */
+export function stepStop(stops: readonly Stop[], from: Stop, direction: 1 | -1): Stop | undefined {
+  const index = stops.findIndex((stop) =>
+    'head' in stop
+      ? 'head' in from && stop.head === from.head
+      : 'row' in from && stop.row === from.row,
+  );
+  if (index === -1) return undefined;
+  return stops[Math.max(0, Math.min(stops.length - 1, index + direction))];
+}
+
+/** The lists' heads the arrow keys stop at, with the rows: none while the tree shows none. */
+function stopsOf(client: TreeClient): Stop[] | undefined {
+  if (!client.showListHeads) return undefined;
+  return treeStops(
+    client.order,
+    client.shownLists.map((list) => list.id),
+    (id) => {
+      const top = topLevelOf(client.nodes, id);
+      return !top || isArchivedWindow(top) ? undefined : (top.listId ?? MAIN_LIST);
+    },
+  );
 }
 
 /**
@@ -163,6 +229,43 @@ export function handleTreeKey(
       return true;
     }
   }
+
+  /** Goes to a stop of the arrow keys: a row as `goTo` does, or a list's head. */
+  const goToStop = (stop: Stop) => {
+    if ('head' in stop) client.focusListHead(stop.head);
+    else goTo(stop.row);
+  };
+  /** The stop one step from `from`, with the lists' heads; undefined while none are shown. */
+  const stepFrom = (from: Stop, direction: 1 | -1) => {
+    const stops = stopsOf(client);
+    return stops && stepStop(stops, from, direction);
+  };
+
+  // On a list's head the arrow keys go on from there, as from a row; ← and → fold and unfold.
+  const target = event.target as Partial<Pick<Element, 'closest'>> | null;
+  const head = typeof target?.closest === 'function' ? listHeadAt(target as Element) : undefined;
+  if (head !== undefined && !ctrl && !event.altKey) {
+    const folded = client.collapsedLists.includes(head) && !client.filter;
+    const onward = (direction: 1 | -1) => {
+      const next = stepFrom({ head }, direction);
+      if (next) goToStop(next);
+      return true;
+    };
+    switch (event.key) {
+      case 'ArrowDown':
+        return onward(1);
+      case 'ArrowUp':
+        return onward(-1);
+      case 'ArrowLeft':
+        if (!folded && !client.filter) client.toggleList(head);
+        return true;
+      case 'ArrowRight':
+        if (folded) client.toggleList(head);
+        else onward(1);
+        return true;
+    }
+  }
+
   if (ctrl && !shift && !event.altKey && event.key.toLowerCase() === 'x') {
     client.startMoving(targets());
     return true;
@@ -250,7 +353,10 @@ export function handleTreeKey(
         }
         return true;
       }
-      goTo(step(direction));
+      // The lists' heads are stops too, except while Shift stretches the selection.
+      const next = focus !== undefined && !shift ? stepFrom({ row: focus }, direction) : undefined;
+      if (next) goToStop(next);
+      else goTo(step(direction));
       return true;
     }
     case 'Home':

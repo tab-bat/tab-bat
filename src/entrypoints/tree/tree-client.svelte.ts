@@ -955,6 +955,15 @@ export class TreeClient {
     queueMicrotask(() => rowElement(id)?.querySelector<HTMLElement>('.main')?.focus());
   }
 
+  /**
+   * Puts the browser's focus on a list's head (the arrow keys stop there as on rows). The
+   * keyboard's row stays what it was, without its mark while the head has the focus.
+   */
+  focusListHead(listId: ListId): void {
+    this.showFocus = false;
+    queueMicrotask(() => listHeadElement(listId)?.focus());
+  }
+
   // --- Actions on rows --------------------------------------------------------------------
 
   /** The windows of a section. */
@@ -1572,18 +1581,22 @@ export class TreeClient {
   }
 
   /**
-   * Pastes a code, Markdown, OneTab's export or a list of addresses below the current row. Text copied here
-   * out of a private list asks first when it would leave it, as a copy does.
+   * Pastes a code, Markdown, OneTab's export or a list of addresses below the current row,
+   * or at the end of the list `intoList` (pasted on its head). Text copied here out of a
+   * private list asks first when it would leave it, as a copy does.
    */
-  paste(text: string): boolean {
-    const rowId = this.focusId ?? this.anchorId;
-    const to = rowId !== undefined && this.nodes.has(rowId) ? listOf(this.nodes, rowId) : undefined;
+  paste(text: string, intoList?: ListId): boolean {
+    const rowId = intoList === undefined ? (this.focusId ?? this.anchorId) : undefined;
+    const to =
+      intoList ??
+      (rowId !== undefined && this.nodes.has(rowId) ? listOf(this.nodes, rowId) : undefined);
     const left = privateListsPasteLeaves(this.lists, this.privateCopy, text, to);
+    const where = intoList === undefined ? { rowId } : { listId: intoList };
     if (isShareCode(text)) {
       this.leaveOrNot(left, 'paste', () => {
         void decodeShareCode(text).then((items) => {
           if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
-          else this.send({ type: 'paste', items, rowId });
+          else this.send({ type: 'paste', items, ...where });
         });
       });
       return true;
@@ -1594,7 +1607,7 @@ export class TreeClient {
       : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
     this.leaveOrNot(left, 'paste', () =>
-      this.send({ type: 'paste', items, rowId, ...(skipped > 0 ? { skipped } : {}) }),
+      this.send({ type: 'paste', items, ...where, ...(skipped > 0 ? { skipped } : {}) }),
     );
     return true;
   }
@@ -1807,6 +1820,16 @@ function rowElement(id: NodeId): HTMLElement | null {
   const row = findRow(id);
   if (row || !materialize(id)) return row;
   return findRow(id);
+}
+
+/** The button of a list's head in the page; the virtual tree puts it there first if needed. */
+function listHeadElement(listId: ListId): HTMLElement | null {
+  const find = () =>
+    document.querySelector<HTMLElement>(`[data-list-head="${CSS.escape(listId)}"] .list-toggle`);
+  const head = find();
+  // The virtual tree knows a head by its row's key (see `flatRows`).
+  if (head || !materialize(`list:${listId}`)) return head;
+  return find();
 }
 
 /** The row of a match in the other devices' trees; put into the page first if needed. */

@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TestTree } from '@/lib/tree/test-tree';
 import { othersClosedKept } from '@/lib/tree/tree-actions';
-import { PRIVATE_LIST } from '@/lib/tree/types';
+import { MAIN_LIST, PRIVATE_LIST, type ListId } from '@/lib/tree/types';
 import type { FromViewMessage } from '@/lib/messages';
 import type { NodeId } from '@/lib/tree/types';
-import { handleTreeKey, listHeadAt, ownsKey, ownsPaste, routeKey } from './keyboard';
+import {
+  handleTreeKey,
+  listHeadAt,
+  ownsKey,
+  ownsPaste,
+  routeKey,
+  stepStop,
+  treeStops,
+} from './keyboard';
 import type { TreeClient } from './tree-client.svelte';
 
 /** Whether the keys are read as on a Mac (in the extension a constant of the machine). */
@@ -452,5 +460,137 @@ describe('which keys the tree takes', () => {
     expect(listHeadAt(head('') as never)).toBeUndefined();
     expect(listHeadAt(row as never)).toBeUndefined();
     expect(listHeadAt(null)).toBeUndefined();
+  });
+  it("the arrow keys on a list's head go to the tree; other keys and modifiers stay the button's", () => {
+    const head = inside('button', '[data-list-head]');
+    for (const arrow of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+      expect(routeKey(key(arrow), head, free)).toBe('tree');
+      expect(routeKey(key(arrow), inside('button'), free)).toBe('none');
+    }
+    expect(routeKey(key('ArrowDown', { ctrl: true }), head, free)).toBe('none');
+    expect(routeKey({ ...key('ArrowDown'), altKey: true }, head, free)).toBe('none');
+    expect(routeKey(key(' '), head, free)).toBe('none');
+  });
+});
+
+describe("the lists' heads among the rows", () => {
+  const WORK = 'work' as ListId;
+  const EMPTY = 'empty' as ListId;
+  const LAST = 'last' as ListId;
+
+  it('each head before the first row of its list; empty and folded ones in their place', () => {
+    const lists: Record<string, ListId | undefined> = { m1: MAIN_LIST, m2: MAIN_LIST, w1: WORK };
+    const stops = treeStops(['m1', 'm2', 'w1', 'old'], [MAIN_LIST, EMPTY, WORK, LAST], (id) =>
+      // The archive's rows (here "old") belong to no list's part: they come below all heads.
+      id === 'old' ? undefined : lists[id],
+    );
+    expect(stops).toEqual([
+      { head: MAIN_LIST },
+      { row: 'm1' },
+      { row: 'm2' },
+      { head: EMPTY },
+      { head: WORK },
+      { row: 'w1' },
+      { head: LAST },
+      { row: 'old' },
+    ]);
+    expect(treeStops([], [MAIN_LIST, WORK], () => MAIN_LIST)).toEqual([
+      { head: MAIN_LIST },
+      { head: WORK },
+    ]);
+  });
+
+  it('a step goes to the next stop, held at both ends; from a stop not there, nowhere', () => {
+    const stops = treeStops(['m1', 'w1'], [MAIN_LIST, EMPTY, WORK], (id) =>
+      id === 'm1' ? MAIN_LIST : WORK,
+    );
+    expect(stepStop(stops, { row: 'm1' }, 1)).toEqual({ head: EMPTY });
+    expect(stepStop(stops, { head: EMPTY }, 1)).toEqual({ head: WORK });
+    expect(stepStop(stops, { head: WORK }, -1)).toEqual({ head: EMPTY });
+    expect(stepStop(stops, { row: 'm1' }, -1)).toEqual({ head: MAIN_LIST });
+    expect(stepStop(stops, { head: MAIN_LIST }, -1)).toEqual({ head: MAIN_LIST });
+    expect(stepStop(stops, { row: 'w1' }, 1)).toEqual({ row: 'w1' });
+    expect(stepStop(stops, { row: 'gone' }, 1)).toBeUndefined();
+  });
+
+  /** w1 and w2 in the main list; Work (empty) and Later (w3) below them. */
+  function withHeads(focus?: NodeId) {
+    const LATER = 'later' as ListId;
+    const stub = stubClient({
+      focus,
+      more: (tree) => {
+        tree.window('w3', { listId: LATER });
+        tree.tab('e', 'w3');
+      },
+    });
+    const heads: ListId[] = [];
+    const toggled: ListId[] = [];
+    Object.assign(stub.client, {
+      order: ['w1', 'a', 'b', 'c', 'w2', 'd', 'w3', 'e'],
+      showListHeads: true,
+      shownLists: [{ id: MAIN_LIST }, { id: WORK }, { id: LATER }],
+      collapsedLists: [] as ListId[],
+      focusListHead: (id: ListId) => heads.push(id),
+      toggleList: (id: ListId) => toggled.push(id),
+    });
+    return { stub, heads, toggled, LATER };
+  }
+  /** A key pressed on a list's head. */
+  const onHead = (id: ListId, key: string, more: Partial<KeyboardEvent> = {}) =>
+    press(key, {
+      ...more,
+      target: {
+        closest: (selector: string) =>
+          selector === '[data-list-head]'
+            ? { getAttribute: (name: string) => (name === 'data-list-head' ? id : null) }
+            : null,
+      } as unknown as EventTarget,
+    });
+
+  it('from a row, ↓ and ↑ stop on the heads, also of an empty list; Shift goes past them', () => {
+    const { stub, heads } = withHeads('d');
+    expect(handle(stub, press('ArrowDown'))).toBe(true);
+    expect(heads).toEqual([WORK]);
+    // The keyboard's row stays: the head only has the browser's focus.
+    expect(stub.client.focusId).toBe('d');
+    const top = withHeads('w1');
+    handle(top.stub, press('ArrowUp'));
+    expect(top.heads).toEqual([MAIN_LIST]);
+    const shift = withHeads('d');
+    handle(shift.stub, press('ArrowDown', { shiftKey: true }));
+    expect(shift.heads).toEqual([]);
+    expect(shift.stub.client.focusId).toBe('w3');
+  });
+
+  it('from a head, ↓ and ↑ go on to the next head or row', () => {
+    const { stub, heads, LATER } = withHeads('d');
+    expect(handle(stub, onHead(WORK, 'ArrowDown'))).toBe(true);
+    expect(heads).toEqual([LATER]);
+    handle(stub, onHead(WORK, 'ArrowUp'));
+    expect(stub.client.focusId).toBe('d');
+    expect([...stub.client.selection]).toEqual(['d']);
+    handle(stub, onHead(LATER, 'ArrowDown'));
+    expect(stub.client.focusId).toBe('w3');
+  });
+
+  it('on a head ← folds its list and → unfolds it, or goes on when it is open', () => {
+    const { stub, heads, toggled } = withHeads('a');
+    handle(stub, onHead(WORK, 'ArrowLeft'));
+    expect(toggled).toEqual([WORK]);
+    handle(stub, onHead(MAIN_LIST, 'ArrowRight'));
+    expect(stub.client.focusId).toBe('w1');
+    (stub.client as unknown as { collapsedLists: ListId[] }).collapsedLists = [WORK];
+    handle(stub, onHead(WORK, 'ArrowRight'));
+    handle(stub, onHead(WORK, 'ArrowLeft'));
+    expect(toggled).toEqual([WORK, WORK]);
+    expect(heads).toEqual([]);
+  });
+
+  it('without heads shown, the arrows go from row to row as before', () => {
+    const { stub, heads } = withHeads('d');
+    (stub.client as unknown as { showListHeads: boolean }).showListHeads = false;
+    handle(stub, press('ArrowDown'));
+    expect(heads).toEqual([]);
+    expect(stub.client.focusId).toBe('w3');
   });
 });
