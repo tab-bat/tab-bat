@@ -42,7 +42,7 @@ Die Verschlüsselung verbirgt den Inhalt: Namen der Listen, Fenster, Tabs, Adres
 - **Wann eine Liste angezeigt wird, über Symbole:** Jeder mit dem Schlüssel des Speicherorts oder ein anderes Gerät, das eine Liste nutzt, kann einen Eintrag hinzufügen, dessen Symbol von einer Website kommt, die er beobachtet; diese Website sieht dann, wann die Liste auf deinem Gerät angezeigt wird (siehe „Symbole von Tabs“ oben).
 - **Eine Passphrase** statt des erzeugten Schlüssels kann jeder, der den Speicherort lesen kann, offline erraten; den erzeugten Schlüssel nicht.
 
-Ein neuer Schlüssel schützt, was ab dann geschrieben wird; ältere Backups, die mit dem alten Schlüssel versiegelt sind, bleiben für jeden lesbar, der diesen Schlüssel hat, bis sie ersetzt werden.
+Ein neuer Schlüssel schützt, was ab dann geschrieben wird; ältere Backups, die mit dem alten Schlüssel versiegelt sind, bleiben für jeden lesbar, der diesen Schlüssel hat, bis sie ersetzt werden. Ebenso, wenn eine Liste privat wird: Ältere Backups behalten sie, wie sie war, nur mit dem Schlüssel des Speicherorts versiegelt, bis sie ersetzt werden. „Privat machen und aus älteren Backups entfernen“ nimmt sie gleich aus den automatischen Backups dieses Geräts und aus seinen täglichen Backups in den Speicherorten; die Backups deiner anderen Geräte dort und Dateien in deinem Download-Ordner behalten sie.
 
 ## Das Diagnose-Protokoll
 

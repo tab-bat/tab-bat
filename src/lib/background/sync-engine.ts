@@ -49,6 +49,7 @@ import { placesSetUp, withoutPlaces, type ForgetPlace } from '../sync/forget';
 import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
+import { cleanLocationBackups, type BackupCleanup } from './backup-cleanup';
 import { WebDav } from '../sync/webdav';
 import type { TreeNode } from '../tree/types';
 
@@ -137,6 +138,11 @@ export interface SyncEngine {
    * of them is forgotten, before the next round starts; then a round, without them.
    */
   forgotten(places: readonly ForgetPlace[]): Promise<void>;
+  /**
+   * A list made private taken out of this device's daily backups in the storage locations
+   * (`edit` gives a backup without it), between rounds.
+   */
+  cleanBackups(edit: (data: BackupData) => BackupData | undefined): Promise<BackupCleanup>;
 }
 
 /** What a place made to fail says: the browser's words for no network. */
@@ -620,17 +626,17 @@ export function startSyncEngine({
   void now();
 
   /** Runs `work` between rounds: after the one running, before the next one starts. */
-  async function betweenRounds(work: () => Promise<void>): Promise<void> {
+  async function betweenRounds<T>(work: () => Promise<T>): Promise<T> {
     while (running !== undefined) await running;
     // As a round: one asked for meanwhile waits for it (`now`), and it never fails that one.
-    running = work()
-      .catch((error: unknown) => {
-        // ignore: logged; what was not forgotten only makes a storage location connected again
-        // read from where this device was there before.
-        log('sync-forget-error', { message: errorForLog(error) });
-      })
+    const done = work();
+    running = done
+      .then(
+        () => undefined,
+        () => undefined,
+      )
       .finally(() => (running = undefined));
-    await running;
+    return done;
   }
 
   return {
@@ -666,8 +672,27 @@ export function startSyncEngine({
       if (places.includes('server')) closeSocket();
     },
     forgotten: async (places) => {
-      await betweenRounds(() => lists.forgetPlaces(places.map(placeIdOf)));
+      await betweenRounds(() => lists.forgetPlaces(places.map(placeIdOf))).catch(
+        (error: unknown) => {
+          // ignore: logged; what was not forgotten only makes a storage location connected
+          // again read from where this device was there before.
+          log('sync-forget-error', { message: errorForLog(error) });
+        },
+      );
       void now();
     },
+    cleanBackups: (edit) =>
+      // Between rounds: a round running now may still write a backup made before the list
+      // became private; the next one makes its backup with the list sealed.
+      betweenRounds(async () => {
+        const settings = await syncSetting.getValue();
+        return cleanLocationBackups({
+          locations: await openLocations(),
+          self: await machineId(),
+          key: settings.encryption === 'none' ? undefined : await loadSyncKey(),
+          machine: await roundDeps.machine(settings),
+          edit,
+        });
+      }),
   };
 }

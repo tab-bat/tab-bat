@@ -124,6 +124,7 @@ export default defineMessages({
     listNoKey: 'The key of this list is not on this device.',
     listBadKey: 'That is not a key (TBK-…). Check it for typos.',
     listGone: 'This list no longer exists.',
+    listNotPrivate: 'This list is not private: its backups stay as they are.',
     nextOnCloseStep: 'Tab by tab',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
@@ -347,6 +348,7 @@ export default defineMessages({
     listNoKey: 'Der Schlüssel dieser Liste liegt nicht auf diesem Gerät.',
     listBadKey: 'Das ist kein Schlüssel (TBK-…). Bitte auf Tippfehler prüfen.',
     listGone: 'Diese Liste gibt es nicht mehr.',
+    listNotPrivate: 'Diese Liste ist nicht privat, ihre Backups bleiben, wie sie sind.',
     nextOnCloseStep: 'Tab für Tab',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
