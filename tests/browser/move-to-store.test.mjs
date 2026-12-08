@@ -247,12 +247,15 @@ async function move(fill) {
   const fileInput = await tree.waitForSelector('input[type="file"][hidden]');
   await fileInput.uploadFile(exportFile);
   await tree.waitForSelector('dialog[open]');
+  const groupsBefore = await groupHeads(tree);
   await clickText(tree, 'All', 'dialog button');
+  const byKeyboard = await firstGroupByKeyboard(tree);
   if (key) {
     await tree.type('dialog textarea', key);
     await clickText(tree, 'Open', 'dialog button');
     await waitFor(() => tree.evaluate(() => !document.querySelector('dialog textarea')?.value));
   }
+  const groupsAfter = await groupHeads(tree);
   await tree.evaluate(() => {
     const select = document.querySelector('dialog select');
     const option = [...(select?.options ?? [])].find((o) =>
@@ -273,7 +276,50 @@ async function move(fill) {
   };
   assert.ok(await waitFor(settledTree, { timeout: 20000, every: 100 }), 'the import settles');
   await tree.close();
-  return { old, store, before, exported, startLists, settingsAfterTakeOver, tookOver, pageSays };
+  return {
+    old,
+    store,
+    before,
+    exported,
+    startLists,
+    settingsAfterTakeOver,
+    tookOver,
+    pageSays,
+    groupsBefore,
+    groupsAfter,
+    byKeyboard,
+  };
+}
+
+/** The heads of the import dialog's groups (one per list of the file), as they read. */
+function groupHeads(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('dialog .list-name')].map((head) =>
+      head.textContent.replace(/\s+/g, ' ').trim(),
+    ),
+  );
+}
+
+/**
+ * Space on the first group's checkbox, twice, with the keyboard: what the group's and its
+ * windows' checkboxes show after each.
+ */
+async function firstGroupByKeyboard(page) {
+  const state = () =>
+    page.evaluate(() => {
+      const group = document.querySelector('dialog .group');
+      const box = group?.querySelector('.list-name input');
+      return {
+        checked: box?.checked,
+        mixed: box?.indeterminate,
+        windows: [...(group?.querySelectorAll('ul input') ?? [])].map((input) => input.checked),
+      };
+    });
+  await page.focus('dialog .group .list-name input');
+  await page.keyboard.press('Space');
+  const off = await state();
+  await page.keyboard.press('Space');
+  return { off, on: await state() };
 }
 
 test('everything arrives: lists, a private list, notes, a section, the archive, settings', async (t) => {
@@ -315,6 +361,24 @@ test('everything arrives: lists, a private list, notes, a section, the archive, 
 
   await t.test('every list, window, tab, note, section and archive entry arrived', () => {
     assert.deepEqual(after, before);
+  });
+  await t.test('the import showed the windows by list; the private one by name once opened', () => {
+    const { groupsBefore, groupsAfter, byKeyboard } = moved;
+    t.diagnostic(`groups: ${JSON.stringify({ groupsBefore, groupsAfter })}`);
+    const starts = (heads) => heads.map((head) => head.split(' ')[0]);
+    assert.deepEqual(starts(groupsBefore), ['Home', 'Work', 'Private']);
+    assert.ok(!groupsBefore.join().includes('Vault'), 'nothing of the sealed list before');
+    assert.deepEqual(starts(groupsAfter), ['Home', 'Work', 'Vault']);
+    // Space on a list's checkbox leaves all its windows, and then chooses them again.
+    assert.equal(byKeyboard.off.checked, false);
+    assert.ok(byKeyboard.off.windows.length > 1, 'the group has its windows');
+    assert.ok(
+      byKeyboard.off.windows.every((on) => !on),
+      'all left',
+    );
+    assert.equal(byKeyboard.on.checked, true);
+    assert.equal(byKeyboard.on.mixed, false);
+    assert.ok(byKeyboard.on.windows.every(Boolean), 'all chosen again');
   });
   await t.test('the private list is private and opens with its key', async () => {
     const lists = (await store.storage('lists')).lists;

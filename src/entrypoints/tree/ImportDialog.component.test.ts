@@ -1,21 +1,24 @@
 /**
  * The import dialog given a storage location's daily backup: the background opens it (here
  * the real function behind a fake message), the key is asked for when this device has none
- * that fits, and the windows then show for choosing as with any backup.
+ * that fits, and the windows then show for choosing as with any backup, grouped by the list
+ * they come from.
  */
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { createBackup } from '@/lib/backup';
+import { createBackup, type BackupData } from '@/lib/backup';
 import { uploadBackup } from '@/lib/background/sync-round';
 import { MemoryStore } from '@/lib/lists/event-log';
+import { openedForChoosing, openPrivateLists } from '@/lib/lists/open-private-lists';
+import { sealPrivateLists } from '@/lib/lists/sealed-backup';
 import type { FromViewMessage, SettingsAnswer } from '@/lib/messages';
 import { openBackupEnvelope, pickedParts, type OpenedEnvelope } from '@/lib/sync/backup-envelope';
 import { partsByDigest } from '@/lib/sync/split';
 import { t } from '@/lib/i18n';
 import { codeFromBytes, exportRaw, generateKey } from '@/lib/sync/format';
-import { deviceId, TestTree } from '@/lib/tree/test-tree';
+import { deviceId, listId, TestTree } from '@/lib/tree/test-tree';
 import { asking } from '@/lib/ui/ask.svelte';
 import { connectedView } from '@/test/view';
 import ImportDialog from './ImportDialog.svelte';
@@ -234,5 +237,163 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(document.body.textContent).toContain(
       '1 tab is skipped that Tab-Bat does not import (from private windows, with a special address or of the Tab-Bat window, for example).',
     );
+  });
+});
+
+describe('choosing windows by the list they come from', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    asking.current = undefined;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const home = listId('main');
+  const work = listId('work');
+  const vault = listId('vault');
+
+  /**
+   * A Tab-Bat backup with the lists "Home" and "Work", and "Vault" sealed with `key`: the
+   * file as an export writes it.
+   */
+  async function exportFile(key: CryptoKey): Promise<File> {
+    const tree = new TestTree();
+    tree.window('h1', { name: 'Home one' });
+    tree.tab('h1a', 'h1', { url: 'https://h1.example/' });
+    tree.window('w1', { name: 'Work one', listId: work });
+    tree.tab('w1a', 'w1', { url: 'https://w1.example/' });
+    tree.window('w2', { name: 'Work two', listId: work });
+    tree.tab('w2a', 'w2', { url: 'https://w2.example/' });
+    tree.window('v1', { name: 'Vault window', listId: vault });
+    tree.tab('v1a', 'v1', { url: 'https://v1.example/' });
+    const backup = await sealPrivateLists(
+      createBackup([...tree.nodes.values()], 1, [
+        { id: home, name: 'Home' },
+        { id: work, name: 'Work' },
+        { id: vault, name: 'Vault', private: true },
+      ]),
+      [vault],
+      () => Promise.resolve(key),
+    );
+    return new File([JSON.stringify(backup)], 'tab-bat-export.json');
+  }
+
+  /** The dialog, with a background that opens private lists with the keys typed in. */
+  function shownUnsealing() {
+    const { client, sent } = connectedView(new TestTree().nodes);
+    vi.spyOn(browser.runtime, 'sendMessage').mockImplementation((async (message: {
+      type: string;
+      data: BackupData;
+      keys: string[];
+    }) => {
+      // As the background does (`unsealForImport`), without keys on this device.
+      const opened = await openPrivateLists(message.data, message.keys, {}, () =>
+        Promise.resolve(undefined),
+      );
+      const listKeys: Record<string, string> = {};
+      for (const [id, key] of opened.keys) listKeys[id] = codeFromBytes((await exportRaw(key))!);
+      const data = openedForChoosing(message.data, opened);
+      return { ok: true, value: { data, locked: opened.locked, listKeys } };
+    }) as unknown as typeof browser.runtime.sendMessage);
+    const { component } = render(ImportDialog, { client });
+    return { client, sent, open: (file: File) => component.open(file) };
+  }
+
+  /** A checkbox by the start of its name: a group's by its list, a window's by its label. */
+  const box = (name: string) =>
+    screen.getByRole('checkbox', { name: new RegExp(`^${name}`) }) as HTMLInputElement;
+  /** The windows of a list's group, named by the list. */
+  const group = (name: string) => within(screen.getByRole('list', { name }));
+
+  it('each list a group with its windows; the sealed one nameless and empty', async () => {
+    const { key } = await generateKey();
+    const { open } = shownUnsealing();
+    await open(await exportFile(key));
+    expect(group('Home').getByText('Home one')).toBeTruthy();
+    expect(group('Work').getByText('Work one')).toBeTruthy();
+    expect(group('Work').getByText('Work two')).toBeTruthy();
+    expect(screen.getByText('Private list')).toBeTruthy();
+    expect(screen.getByText(t.dialogs.importLockedList)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Vault');
+    // Nothing to choose in it until it is opened: no checkbox of its own.
+    expect(screen.queryByRole('checkbox', { name: /^Private list/ })).toBeNull();
+  });
+
+  it("a group's checkbox chooses and leaves all its windows; mixed shows as mixed", async () => {
+    const { key } = await generateKey();
+    const { sent, open } = shownUnsealing();
+    await open(await exportFile(key));
+    const work = box('Work 2');
+    expect(work.checked).toBe(false);
+    expect(work.indeterminate).toBe(false);
+    await fireEvent.click(work);
+    expect(box('Work one').checked).toBe(true);
+    expect(box('Work two').checked).toBe(true);
+    expect(box('Home one').checked).toBe(false);
+    expect(work.checked).toBe(true);
+    await fireEvent.click(box('Work two'));
+    expect(work.checked).toBe(false);
+    expect(work.indeterminate).toBe(true);
+    // Clicked when mixed: all of it.
+    await fireEvent.click(work);
+    expect(work.indeterminate).toBe(false);
+    expect(box('Work two').checked).toBe(true);
+    await fireEvent.click(work);
+    expect(box('Work one').checked).toBe(false);
+    expect(box('Work two').checked).toBe(false);
+    await fireEvent.click(box('Home 1'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    const [sentImport] = imports(sent);
+    const nodes = sentImport?.type === 'import' ? sentImport.data.nodes : [];
+    expect(nodes.filter((n) => n.type === 'window').map((n) => n.id)).toEqual(['h1']);
+  });
+
+  it('with a filter, a group chooses only the windows that show', async () => {
+    const { key } = await generateKey();
+    const { open } = shownUnsealing();
+    await open(await exportFile(key));
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'two' } });
+    expect(screen.queryByText('Home one')).toBeNull();
+    expect(screen.queryByText('Private list')).toBeNull();
+    await fireEvent.click(box('Work 1'));
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: '' } });
+    expect(box('Work two').checked).toBe(true);
+    expect(box('Work one').checked).toBe(false);
+    expect(box('Work 2').indeterminate).toBe(true);
+    await fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'nothing' } });
+    expect(screen.getByText(t.dialogs.noWindowMatches)).toBeTruthy();
+  });
+
+  it('opened with its key: the private list shows its name and windows, chosen', async () => {
+    const { key } = await generateKey();
+    const { open } = shownUnsealing();
+    await open(await exportFile(key));
+    await fireEvent.input(screen.getByPlaceholderText('TBK-…'), {
+      target: { value: codeFromBytes((await exportRaw(key))!) },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(group('Vault').getByText('Vault window')).toBeTruthy());
+    expect(screen.queryByText('Private list')).toBeNull();
+    expect(box('Vault 1').checked).toBe(true);
+    expect(box('Vault window').checked).toBe(true);
+  });
+
+  it('a wrong key: the private list stays nameless', async () => {
+    const { key } = await generateKey();
+    const { open } = shownUnsealing();
+    await open(await exportFile(key));
+    const other = codeFromBytes((await exportRaw((await generateKey()).key))!);
+    await fireEvent.input(screen.getByPlaceholderText('TBK-…'), { target: { value: other } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(screen.getByText(t.dialogs.importStillLocked(1))).toBeTruthy());
+    expect(screen.getByText('Private list')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Vault');
+  });
+
+  it('a file without lists stays one flat list, without group checkboxes', async () => {
+    const { open } = shownUnsealing();
+    const text = ['https://a.example/ | A', '', 'https://b.example/ | B'].join('\n');
+    await open(new File([text], 'onetab.txt'));
+    expect(screen.getAllByRole('checkbox', { name: /^(A|B) / })).toHaveLength(2);
+    expect(document.querySelector('dialog .list-name')).toBeNull();
   });
 });

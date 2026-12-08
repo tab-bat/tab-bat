@@ -13,7 +13,7 @@ import {
 } from '../../backup';
 import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
-import { openPrivateLists as openLists } from '../../lists/open-private-lists';
+import { openedForChoosing, openPrivateLists as openLists } from '../../lists/open-private-lists';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { codeFromBytes, exportRaw } from '../../sync/format';
 import { loadListKey } from '../../sync/keystore';
@@ -185,6 +185,7 @@ export function createImportActions(
    * The private lists of an import file opened for choosing its windows: the opened file,
    * how many stayed locked, and each opened list's key as a code, which the import then
    * gives back so the list keeps it (a list taken along by passphrase keeps the new one).
+   * What nothing opened stays sealed in the file (`openedForChoosing`).
    */
   async function unsealForImport(
     data: BackupData,
@@ -196,7 +197,7 @@ export function createImportActions(
       const raw = await exportRaw(key);
       if (raw) listKeys[listId] = codeFromBytes(raw);
     }
-    return { data: opened.data, locked: opened.locked, listKeys };
+    return { data: openedForChoosing(data, opened), locked: opened.locked, listKeys };
   }
 
   /**

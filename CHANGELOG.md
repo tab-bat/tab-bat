@@ -7,6 +7,7 @@ Patch versions that only polished the preceding release are grouped under one he
 ## Unreleased
 
 - Chrome: "Tab-Bat: Add link to" saves the link with its label from the page (its title or text, or that of the link beside it with the same address, such as a video title next to its picture) instead of its bare address, as Firefox already did. Chrome holds two more permissions for it, `activeTab` and `scripting`, without an install warning.
+- Import: the windows of a Tab-Bat export or backup are listed under the list they come from, by its name, each list with a checkbox that chooses or leaves all its windows (mixed when only some are chosen); filtered, it takes the windows that show. An encrypted private list shows as "Private list" without anything from inside until its key opens it. A key that does not open a private list no longer drops that list from the import: it stays, to be opened with another key or left locked.
 - Import: a CSV file (a header line such as `url,title`, then `address,title` lines) is refused instead of read as a list of addresses with the rest of each line glued to the address.
 - A Tab-Bat server on this computer (`localhost`, `127.0.0.1`) keeps its live connection while the computer is offline, and coming back online connects to a server at once instead of at the next round.
 - Session Buddy import: at the import's size limit, a tab whose tab group no longer fits goes into its window instead of into the tab group before it.

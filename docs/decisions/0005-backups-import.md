@@ -30,6 +30,7 @@ Undo lives only for a while; a bug, a mistake noticed days later, a broken sync 
 - "Replace" is a separate, red, confirmed path that clears only after the file was read, opened and checked, and takes a backup first.
 - Every file is made sound before use (`normalizeNodes`): one root, unique ids, no cycles, tabs only in windows, checked fields, a node limit, deeper entries lifted ([0006](0006-data-from-outside.md)); orphans go to "Recovered". Import runs without recursion and rolls back on error.
 - Sealed private lists go only into their own private list, never into another one, and are opened by the import's own step.
+- Choosing windows (2026-12-08, #247): a file with lists shows its windows under the list they come from (`groupWindows` in `src/lib/import/window-groups.ts`), each list with a checkbox for its windows shown; files without lists stay one flat list, where a group would only repeat the file. A sealed private list shows as "Private list", without its name or anything else from inside, until a key opens it; a key that opens nothing leaves it sealed in the file (`openedForChoosing`), so that another key can be tried and a wrong one never drops it from the import.
 - Restoring any automatic backup, including the one before an update: ⋯ → "Automatic backups …" → "Add".
 
 ### OneTab and Session Buddy (2026-12-04, #209)

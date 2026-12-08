@@ -5,7 +5,8 @@ import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createBackup } from '../../backup';
 import { t as texts } from '../../i18n';
-import { keyFromCode } from '../../sync/format';
+import { sealPrivateLists } from '../../lists/sealed-backup';
+import { codeFromBytes, exportRaw, generateKey, keyFromCode } from '../../sync/format';
 import { listId, TestTree } from '../../tree/test-tree';
 import { MAIN_LIST } from '../../tree/types';
 import { testBackground } from '../test-background';
@@ -123,5 +124,30 @@ describe('the keys of an import file', () => {
     expect(opened.locked).toBe(0);
     expect(Object.keys(opened.listKeys)).toEqual([SECRET]);
     expect(await keyFromCode(opened.listKeys[SECRET]!)).toBeDefined();
+  });
+
+  it('a list no key opens stays sealed in the file, to be opened with another', async () => {
+    const t = await testBackground({ lists });
+    const tree = new TestTree();
+    tree.window('w', { listId: SECRET });
+    tree.tab('a', 'w', { url: 'https://secret.example/' });
+    const { key } = await generateKey();
+    const file = await sealPrivateLists(
+      createBackup(tree.nodes.values(), 1, [{ id: SECRET, name: 'Diary', private: true }]),
+      [SECRET],
+      () => Promise.resolve(key),
+    );
+    const other = codeFromBytes((await exportRaw((await generateKey()).key))!);
+    const opened = await t.actions.unsealForImport(file, [other]);
+    expect(opened.locked).toBe(1);
+    expect(opened.listKeys).toEqual({});
+    expect(opened.data.sealed).toEqual(file.sealed);
+    expect(JSON.stringify(opened.data)).not.toContain('Diary');
+    // Then the right key opens it.
+    const right = codeFromBytes((await exportRaw(key))!);
+    const again = await t.actions.unsealForImport(opened.data, [right]);
+    expect(again.locked).toBe(0);
+    expect(again.data.sealed).toBeUndefined();
+    expect(again.data.lists).toContainEqual(expect.objectContaining({ name: 'Diary' }));
   });
 });

@@ -229,6 +229,8 @@ export default defineMessages({
       count === 1
         ? '1 private list could not be opened with what was entered.'
         : `${count} private lists could not be opened with what was entered.`,
+    importPrivateList: 'Private list',
+    importLockedList: 'Encrypted: its windows show once its key opens it below.',
     importInto: 'Import into',
     replaceTitle: 'Replace everything with the import?',
     replaceAction: 'Replace everything',
@@ -465,6 +467,9 @@ export default defineMessages({
       count === 1
         ? '1 private Liste ließ sich mit dem Eingegebenen nicht öffnen.'
         : `${count} private Listen ließen sich mit dem Eingegebenen nicht öffnen.`,
+    importPrivateList: 'Private Liste',
+    importLockedList:
+      'Verschlüsselt: Die Fenster erscheinen, sobald ihr Schlüssel die Liste unten öffnet.',
     importInto: 'Importieren in',
     replaceTitle: 'Alles durch den Import ersetzen?',
     replaceAction: 'Alles ersetzen',
