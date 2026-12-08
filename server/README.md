@@ -155,6 +155,14 @@ copy `/data/backups/` from time to time (a finished backup does not change any m
 being written ends in `.partial`), for example with
 `docker cp tab-bat:/data/backups ./tab-bat-backups`.
 
+What a backup holds: everything as it was at that time, including lists deleted or made private
+since (as they were then, sealed only with the storage key, or readable without encryption) and
+the devices' daily backups from before Tab-Bat's "Make private and remove from older backups"
+cleaned them. Such old states go as the backups are replaced, after about `BACKUP_KEEP` times
+`BACKUP_EVERY_HOURS` (a week by default), and copies made elsewhere keep them as long as those
+copies exist. To be rid of them at once, delete the files in `backups/`; the server writes a new
+one at the next time.
+
 A backup at any other time, also while the server runs:
 `docker exec tab-bat tab-bat-server backup /data/backup-2026-01-01.sqlite` (without Docker:
 `npm run admin -- backup <file>`). Copying the `.sqlite` file itself is not enough while the

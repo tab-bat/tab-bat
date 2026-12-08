@@ -110,6 +110,15 @@ describe('making a list private, with its older backups', () => {
     expect(screen.getByText('TBK-KEY')).toBeTruthy();
   });
 
+  it('nothing changed yet: final only once every storage location was looked at', () => {
+    const waiting = t.options.listCleaned('Holiday plans', 0, 0, ['WebDAV']);
+    expect(waiting).toContain('No backup looked at so far held');
+    expect(waiting).not.toContain('any more');
+    expect(t.options.listCleaned('Holiday plans', 0, 0, [])).toBe(
+      'No older backup of this device held “Holiday plans” any more.',
+    );
+  });
+
   it('the plain way leaves the backups alone', async () => {
     const asked = background();
     render(App);

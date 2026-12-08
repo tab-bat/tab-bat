@@ -362,7 +362,7 @@ test(
       await panel.mouse.click(box.x + box.width - 4, box.y + box.height / 2, { button: 'right' });
       const item = await panel.waitForSelector('.context-menu ::-p-text(Tab für Tab ›)');
       await item.click();
-      await panel.waitForSelector('.context-menu ::-p-text(Nach dem Schließen eines Tabs)');
+      await panel.waitForSelector('.context-menu ::-p-text(Nach dem letzten offenen Tab)');
       const fits = () =>
         panel.$eval('.context-menu', (menu) => {
           const box = menu.getBoundingClientRect();

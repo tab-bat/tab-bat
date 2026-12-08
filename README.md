@@ -6,7 +6,7 @@ An open-source browser extension for Chrome and Firefox that manages windows and
 - **Lists:** windows belong to lists ("Work", "Home"); each device chooses which lists it loads.
 - **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own and can open its windows privately; those are stored in it, sealed with its key.
 - **Sync without an account:** a storage location you choose (a folder your cloud syncs (Chrome), WebDAV, or a [Tab-Bat server](server/README.md) you run yourself) keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted by default.
-- **Safety net:** automatic backups, export and import, and an import from Tabs Outliner and bookmark files.
+- **Safety net:** automatic backups, export and import, and an import from Tabs Outliner, OneTab, Session Buddy and bookmark files.
 
 Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics. Details: [Privacy](docs/PRIVACY.md).
 

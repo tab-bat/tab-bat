@@ -127,13 +127,14 @@ The full policy, with what a storage location can still see despite the encrypti
 Pasted into "Release notes" when the version is uploaded (AMO keeps them per version and per language; this one goes into the listing's default language, English). Written for each version from its news in `src/lib/i18n/messages/news.ts` and its changelog section, and replaced by the next version's; a patch version gets one line on what it fixes.
 
 ```text
-New in 1.2:
-• Coming from OneTab or Session Buddy: paste OneTab's list into the tree, or import its text or HTML export or Session Buddy's JSON export; each group becomes a saved window with its name.
-• "Open at start" for windows and sections: they open when Firefox starts, never twice. Firefox's empty start window can close by itself.
-• Unload tabs from the context menu (a moon marks them), and open saved windows without loading their tabs.
-• A window opened from the archive goes back there with all its tabs when you close it; a closing window shows what becomes of it.
-• "Tab by tab" windows show that the next tab opens in a moment.
-• WebDAV and a Tab-Bat server at an address with a port now sync in Firefox, plus fixes.
+New in 1.3:
+• Making a list private can also take its readable copies out of the older backups, on every device: the automatic ones and those in the storage locations, also one that is offline then.
+• The toolbar icon shows "!" when the sync needs attention, with a tooltip that says what; it can show the number of open tabs, too.
+• Undo history: the button beside Undo and Redo lists the steps with how long ago; a click goes back to any of them at once.
+• The import lists a backup's windows under the list they come from, each list with a checkbox.
+• Drop or move (Ctrl+X) tabs and windows onto a list's head, also of an empty list; the arrow keys stop on the heads.
+• Tab by tab: only closing the last open tab opens the next one; pinned tabs stay.
+• Matching open windows to saved ones is stricter, very large lists sync to every storage location, plus fixes.
 ```
 
 ## Notes for reviewers

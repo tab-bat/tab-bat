@@ -26,7 +26,7 @@ export default defineMessages({
       '1.3': news(
         {
           title: 'Links keep their title',
-          text: '“Add link to” saves a link with its label from the page, also in Chrome, instead of its bare address.',
+          text: '“Add link to” saves a link with its label from the page, as Firefox does, instead of its bare address.',
           help: 'controls',
           only: 'chrome',
         },
@@ -49,6 +49,16 @@ export default defineMessages({
           title: 'Tab by tab, one at a time',
           text: 'Only closing the last open tab opens the next one; pinned tabs stay. When the active tab closes, the first remaining tab (or a random one) comes to the front.',
           help: 'tab-by-tab',
+        },
+        {
+          title: 'Import by list',
+          text: 'The import lists a backup’s windows under the list they come from, each list with a checkbox. A private list shows as “Private list” until its key opens it.',
+          help: 'safety',
+        },
+        {
+          title: 'Onto a list’s head',
+          text: 'Drop tabs and windows on a list’s head, or move them there with Ctrl+X, to put them at the end of that list, also of an empty one. The arrow keys stop on the heads.',
+          help: 'controls',
         },
       ),
       '1.2': news(
@@ -176,7 +186,7 @@ export default defineMessages({
       '1.3': news(
         {
           title: 'Links behalten ihren Titel',
-          text: '„Link hinzufügen zu“ speichert einen Link mit seiner Beschriftung von der Seite, auch in Chrome, statt nur mit seiner Adresse.',
+          text: '„Link hinzufügen zu“ speichert einen Link mit seiner Beschriftung von der Seite, wie in Firefox, statt nur mit seiner Adresse.',
           help: 'controls',
           only: 'chrome',
         },
@@ -187,7 +197,7 @@ export default defineMessages({
         },
         {
           title: 'Verlauf der Schritte',
-          text: 'Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte mit wie lange her; ein Klick geht auf einmal zu jedem davon zurück.',
+          text: 'Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte und wie lange sie her sind; ein Klick geht auf einmal zu jedem davon zurück.',
           help: 'safety',
         },
         {
@@ -197,8 +207,18 @@ export default defineMessages({
         },
         {
           title: 'Tab für Tab, einer nach dem anderen',
-          text: 'Erst das Schließen des letzten offenen Tabs öffnet den nächsten; angepinnte Tabs bleiben. Schließt der aktive Tab, kommt der erste der übrigen (oder ein zufälliger) nach vorn.',
+          text: 'Erst das Schließen des letzten offenen Tabs öffnet den nächsten; angeheftete Tabs bleiben. Schließt der aktive Tab, kommt der erste der übrigen (oder ein zufälliger) nach vorn.',
           help: 'tab-by-tab',
+        },
+        {
+          title: 'Import nach Listen',
+          text: 'Der Import zeigt die Fenster eines Backups unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen. Eine private Liste steht als „Private Liste“ da, bis ihr Schlüssel sie öffnet.',
+          help: 'safety',
+        },
+        {
+          title: 'Auf den Kopf einer Liste',
+          text: 'Leg Tabs und Fenster auf den Kopf einer Liste, mit der Maus oder mit Strg+X, um sie ans Ende dieser Liste zu setzen, auch einer leeren. Die Pfeiltasten halten auf den Köpfen.',
+          help: 'controls',
         },
       ),
       '1.2': news(

@@ -56,6 +56,7 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 - A backup that fails is logged and tried again at the next time; it never stops the server, and a failed one deletes nothing.
 - The backups do not count against `MAX_DATA_MB`: the limit is for what the devices store, and a backup must never make their sync fail for lack of space. The README says how much space they take (about the database's size times `BACKUP_KEEP`).
 - They lie in the same volume as the data; the README says to copy the folder elsewhere for a lost disk.
+- 2026-12-08 (#276): a backup holds the database as it was, so also lists deleted or made private since and the devices' backups from before a cleanup ([0011](0011-private-lists.md)), until it rotates out. That is what a backup is for; the README, the privacy texts and the help say so where they list what keeps an old copy. Rejected: devices asking the server to drop or rewrite its backups (a token holder could then delete the server's safety net).
 
 ## Rejected alternatives
 
