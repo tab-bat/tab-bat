@@ -21,7 +21,7 @@ Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-
 <!-- The line of key numbers is written at each release by `node scripts/stats.mjs --release` (docs/RELEASING.md). -->
 <!-- stats:start -->
 
-**1.2.0 in numbers:** 4,274 tests (3,665 unit, 299 component, 180 browser, 130 server) · 95.4 % of lines and 89.5 % of branches covered · 89 of 89 guards caught · 1.09 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
+**1.3.0 in numbers:** 4,650 tests (3,952 unit, 336 component, 205 browser, 157 server) · 95.6 % of lines and 89.9 % of branches covered · 93 of 93 guards caught · 1.14 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
 <!-- stats:end -->
 
 ## Thanks to Tabs Outliner

@@ -4,7 +4,7 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
-## Unreleased
+## 1.3.0 – 2026-12-09
 
 - Diagnostic log: every entry writes ids in full (before, some entries shortened a list's or a device's id to its first 8 characters) and names each kind of id the same way (`node`, `list`, `member`, `place`, `window`, `tab`, `group`; counts as `tabCount` and the like), so that entries match each other and the tree in the saved file without guessing.
 - Undo history: a button beside Undo and Redo opens the steps that can be undone (above the line "Now") and redone (below it, grayed), each with its name and how long ago. A click undoes or redoes every step up to it at once, with one notice; Ctrl+Z and Ctrl+Y work as before.
