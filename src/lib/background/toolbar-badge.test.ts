@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { setLocale } from '../i18n';
 import {
   badgeSyncSetting,
   badgeTabsSetting,
+  languageSetting,
   serverSetting,
   syncSetting,
   syncStatusSetting,
@@ -26,6 +28,7 @@ const failing = { error: 'no-access', errors: { webdav: 'no-access' } };
 function fakes({ failApply = false } = {}) {
   const state = {
     written: [] as Badge[],
+    titles: [] as (string | undefined)[],
     timers: [] as { run: () => void; ms: number }[],
     tabs: undefined as number | undefined,
     counted: 0,
@@ -35,7 +38,13 @@ function fakes({ failApply = false } = {}) {
   const deps: ToolbarBadgeDeps = {
     apply: (badge) => {
       if (state.failApply) return Promise.reject(new Error('gone'));
-      state.written.push(badge);
+      // The tooltip goes its own way (applyTitle).
+      state.written.push({ text: badge.text, ...(badge.color ? { color: badge.color } : {}) });
+      return Promise.resolve();
+    },
+    applyTitle: (title) => {
+      if (state.failApply) return Promise.reject(new Error('gone'));
+      state.titles.push(title);
       return Promise.resolve();
     },
     openTabs: () => {
@@ -179,20 +188,58 @@ describe('the toolbar badge in the background', () => {
     const { state, deps } = fakes({ failApply: true });
     const badge = ready(deps);
     await settle();
-    expect(state.logged).toEqual(['badge-error']);
+    expect(state.logged).toEqual(['badge-error', 'badge-error']);
     state.failApply = false;
     badge.syncChanged({ status: {} });
     await settle();
     expect(state.written).toEqual([{ text: '' }]);
+    expect(state.titles).toEqual([undefined]);
+  });
+
+  it('the tooltip names the place with the problem, written only when it changes', async () => {
+    const { state, deps, runTimers } = fakes();
+    state.tabs = 3;
+    const badge = ready(deps);
+    await settle();
+    // The default tooltip, once.
+    expect(state.titles).toEqual([undefined]);
+    badge.settingsChanged({ showTabs: true });
+    badge.treeChanged();
+    runTimers();
+    await settle();
+    expect(state.titles).toEqual([undefined]);
+
+    badge.syncChanged({ settings: webdav, status: failing });
+    await settle();
+    expect(state.titles).toHaveLength(2);
+    expect(state.titles.at(-1)).toContain('Sync problem: WebDAV.');
+    // The same problem again, another round: not written again.
+    badge.syncChanged({ status: { ...failing, failedAt: 999 } });
+    await settle();
+    expect(state.titles).toHaveLength(2);
+
+    // A failed save on top: the "!" stays, only the tooltip changes.
+    const before = state.written.length;
+    await badge.saveFailing(true);
+    expect(state.written).toHaveLength(before);
+    expect(state.titles.at(-1)).toMatch(/^Saving failed\..*\nSync problem: WebDAV\./s);
+
+    await badge.saveFailing(false);
+    badge.syncChanged({ status: {} });
+    await settle();
+    expect(state.titles.at(-1)).toBeUndefined();
+    expect(last(state.written)).toEqual({ text: '3', color: BADGE_COUNT_COLOR });
   });
 });
 
 describe('the badge fed from storage', () => {
   beforeEach(() => fakeBrowser.reset());
+  afterEach(() => setLocale('en'));
 
   it('follows the sync and the two settings', async () => {
     const { state, deps, runTimers } = fakes();
     state.tabs = 9;
+    await languageSetting.setValue('en');
     followBadgeSettings(createToolbarBadge(deps));
     await settle();
     // The defaults: "!" on, the count off, no sync: nothing.
@@ -219,6 +266,13 @@ describe('the badge fed from storage', () => {
     await serverSetting.setValue({ server: { url: 'https://tb.example.com', token: 't' } });
     await settle();
     expect(last(state.written)).toEqual({ text: '!', color: BADGE_PROBLEM_COLOR });
+    expect(state.titles.at(-1)).toContain('Sync problem.');
     runTimers();
+
+    // The tooltip follows the language setting.
+    await syncStatusSetting.setValue({ error: 'x', errors: { server: 'x' } });
+    await languageSetting.setValue('de');
+    await settle();
+    expect(state.titles.at(-1)).toContain('Problem beim Abgleich: Tab-Bat-Server.');
   });
 });

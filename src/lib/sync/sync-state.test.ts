@@ -10,6 +10,7 @@ import {
   syncStateLine,
   syncStateShort,
   syncNeedsAttention,
+  syncProblemPlaces,
   triesAgain,
   type SyncState,
 } from './sync-state';
@@ -259,5 +260,22 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     expect(syncNeedsAttention({ lastFetch: NOW }, webdav, {}, NOW)).toBe(false);
     // A problem left from a location no longer set up is no reason for a "!".
     expect(syncNeedsAttention(failed, none, {}, NOW)).toBe(false);
+  });
+
+  it('names the places set up that have a problem, in the settings’ order', () => {
+    const all: SyncStatus = {
+      error: 'x',
+      errors: { lists: 'l', server: 's', local: 'f', webdav: 'w' },
+    };
+    const both: SyncSettings = { ...webdav, connected: ['local', 'webdav'] };
+    expect(syncProblemPlaces(all, both, server)).toEqual(['webdav', 'local', 'server', 'lists']);
+    // Places not set up (any more) are not named; the lists always are.
+    expect(syncProblemPlaces(all, none, {})).toEqual(['lists']);
+    expect(syncProblemPlaces(all, { ...both, webdav: false }, {})).toEqual(['local', 'lists']);
+    expect(
+      syncProblemPlaces(failed, webdav, { server: { ...server.server, enabled: false } }),
+    ).toEqual(['webdav']);
+    expect(syncProblemPlaces({ error: 'x' }, webdav, server)).toEqual([]);
+    expect(syncProblemPlaces({}, webdav, server)).toEqual([]);
   });
 });

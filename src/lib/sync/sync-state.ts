@@ -130,6 +130,30 @@ export function syncNeedsAttention(
   return kind === 'failed' || kind === 'retrying';
 }
 
+/** Where a problem of the sync can be: a storage location, or the lists in all of them. */
+export type ProblemPlace = PlaceKey | 'lists';
+
+/**
+ * The storage locations set up that have a problem now, and the lists if they have one of
+ * their own, in the order the settings show them. Empty when the problem is named by no
+ * place (or there is none): ask `syncNeedsAttention` whether there is one.
+ */
+export function syncProblemPlaces(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+): ProblemPlace[] {
+  const errors = status.errors ?? {};
+  const targets = syncTargets(settings);
+  const serverOn = server.server !== undefined && server.server.enabled !== false;
+  const order: ProblemPlace[] = ['webdav', 'local', 'server', 'lists'];
+  return order.filter(
+    (place) =>
+      Boolean(errors[place]) &&
+      (place === 'lists' || (place === 'server' ? serverOn : targets.includes(place))),
+  );
+}
+
 /** A text as a sentence: ends with a full stop unless it ends with one of its own. */
 function sentence(text: string): string {
   return /[.!?…]$/.test(text) ? text : `${text}.`;

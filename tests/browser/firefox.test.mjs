@@ -309,8 +309,17 @@ test(
           syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
         });
         await badgeIs('!');
+        // The tooltip says what needs attention (the place by its kind, unless the round the
+        // setup starts has written a problem of no place): no address, nothing private.
+        const title = () => s.run(() => chrome.action.getTitle({}));
+        const problemTitle = await title();
+        assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)/);
+        assert.ok(!problemTitle.includes('127.0.0.1'), problemTitle);
+        assert.ok(!problemTitle.includes(secret), problemTitle);
         await s.setStorage({ sync: { ...sync, target: 'off', connected: [] }, badgeTabs: false });
         await badgeIs('');
+        const usual = await s.run(() => chrome.i18n.getMessage('actionTitle'));
+        assert.ok(await waitFor(async () => (await title()) === usual, { soft: true }));
       },
     );
 
