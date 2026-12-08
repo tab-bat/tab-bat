@@ -23,6 +23,12 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.3': news({
+        title: 'Links keep their title',
+        text: '“Add link to” saves a link with its label from the page, also in Chrome, instead of its bare address.',
+        help: 'controls',
+        only: 'chrome',
+      }),
       '1.2': news(
         {
           title: 'Coming from OneTab or Session Buddy',
@@ -145,6 +151,12 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.3': news({
+        title: 'Links behalten ihren Titel',
+        text: '„Link hinzufügen zu“ speichert einen Link mit seiner Beschriftung von der Seite, auch in Chrome, statt nur mit seiner Adresse.',
+        help: 'controls',
+        only: 'chrome',
+      }),
       '1.2': news(
         {
           title: 'Umzug von OneTab oder Session Buddy',
