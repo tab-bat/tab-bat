@@ -9,6 +9,7 @@
       | 'chevron'
       | 'undo'
       | 'redo'
+      | 'history'
       | 'window'
       | 'window-named'
       | 'note'
@@ -167,6 +168,9 @@
     <path d="M10.5 3.5L13 6l-2.5 2.5M13 6H6.5a3.5 3.5 0 000 7H9" />
   {:else if name === 'undo'}
     <path d="M5.5 3.5L3 6l2.5 2.5M3 6h6.5a3.5 3.5 0 010 7H7" />
+  {:else if name === 'history'}
+    <!-- A clock turned back: the steps one can go back to. -->
+    <path d="M2.8 6.2A5.5 5.5 0 113 10M2.5 3v3.3h3.3M8 5v3.2l2.2 1.3" />
   {:else}
     <path d="M6 4l4 4-4 4" />
   {/if}

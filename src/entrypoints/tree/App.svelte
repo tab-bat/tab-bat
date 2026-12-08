@@ -25,6 +25,7 @@
   import StickyWindow from './StickyWindow.svelte';
   import ShowActiveButton from './ShowActiveButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
+  import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
   import { TreeClient } from './tree-client.svelte';
@@ -361,6 +362,8 @@
     >
       <Icon name="redo" />
     </button>
+    <!-- Several steps at once: the history of undo and redo. -->
+    <UndoHistory {client} />
     <button
       type="button"
       class="undo quick-button"

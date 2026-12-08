@@ -157,7 +157,7 @@ describe('a window that went with its last tab', () => {
     expect(save).toHaveBeenCalledWith('a');
     expect(restored(t)).toEqual(['b']);
     expect(t.state.sync.tree.get('a')).toBeUndefined();
-    expect(t.commit.undoState()).toMatchObject({ label: texts.background.tabClosed('a') });
+    expect(t.commit.undoState().undo[0]).toMatchObject({ label: texts.background.tabClosed('a') });
   });
 
   it('not when other windows close with it, nor when it is not closing, nor without windows', async () => {
@@ -344,7 +344,9 @@ describe('closing saved', () => {
       vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
       vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
       await t.fromView({ type: 'save-close-others', nodeIds: ['a'] });
-      expect(t.commit.undoState()).toMatchObject({ label: texts.background.othersClosed(2) });
+      expect(t.commit.undoState().undo[0]).toMatchObject({
+        label: texts.background.othersClosed(2),
+      });
       expect(t.commit.latest('undo')?.reopen).toEqual(['b', 'd']);
     });
 

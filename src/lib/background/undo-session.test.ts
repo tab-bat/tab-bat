@@ -22,6 +22,7 @@ const note = (id: NodeId, text: string): TreeNode => ({
 function step(label: string, list: ListId = MAIN_LIST, extra: Partial<UndoStep> = {}): UndoStep {
   return {
     label,
+    at: 1_000,
     previous: new Map([[`n-${label}`, note(`n-${label}`, 'before')]]),
     lists: new Map([[`n-${label}`, list]]),
     listsAfter: new Map([[`n-${label}`, list]]),
@@ -59,7 +60,7 @@ describe('the undo steps in the session’s memory', () => {
       step(label, MAIN_LIST, {
         previous: new Map([[`n-${label}`, note(`n-${label}`, 'x'.repeat(1000))]]),
       });
-    const stored = undoForSession([big('a'), big('b'), big('c')], [big('r')], isVault, 2500);
+    const stored = undoForSession([big('a'), big('b'), big('c')], [big('r')], isVault, 2540);
     expect(stored.undo.map((s) => s.label)).toEqual(['b', 'c']);
     expect(stored.redo).toEqual([]);
   });
@@ -74,6 +75,13 @@ describe('the undo steps in the session’s memory', () => {
     }
     const odd = { v: 1, undo: [{ ...stored.undo[0], label: 5 }], redo: [{ lists: [[1, 'x']] }] };
     expect(roundTrip(odd)).toEqual({ undo: [], redo: [] });
+    // A time Tab-Bat did not write: the history could not say when.
+    for (const at of [undefined, -1, 1.5, 'now', Number.MAX_VALUE]) {
+      expect(roundTrip({ v: 1, undo: [{ ...stored.undo[0], at }], redo: [] })).toEqual({
+        undo: [],
+        redo: [],
+      });
+    }
   });
 
   it('a step that names a list not usable here now goes, with every older one', () => {

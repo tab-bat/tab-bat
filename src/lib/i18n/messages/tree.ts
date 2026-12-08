@@ -13,6 +13,17 @@ export default defineMessages({
     redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
+    history: 'Undo history',
+    historyTitle: 'Undo history: take back several steps at once',
+    historyNow: 'Now',
+    historyUndo: 'Steps to undo',
+    historyRedo: 'Steps to redo',
+    historyUndoTo: (label: string, count: number) =>
+      count === 1 ? `Undo: ${label}` : `Undo ${count} steps, up to: ${label}`,
+    historyRedoTo: (label: string, count: number) =>
+      count === 1 ? `Redo: ${label}` : `Redo ${count} steps, up to: ${label}`,
+    historyKept: (max: number) =>
+      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
     showActiveTitle:
       'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
@@ -134,6 +145,17 @@ export default defineMessages({
     redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',
+    history: 'Verlauf der Schritte',
+    historyTitle: 'Verlauf der Schritte: mehrere auf einmal zurücknehmen',
+    historyNow: 'Jetzt',
+    historyUndo: 'Schritte zum Rückgängigmachen',
+    historyRedo: 'Schritte zum Wiederholen',
+    historyUndoTo: (label: string, count: number) =>
+      count === 1 ? `Rückgängig: ${label}` : `${count} Schritte rückgängig, bis: ${label}`,
+    historyRedoTo: (label: string, count: number) =>
+      count === 1 ? `Wiederholen: ${label}` : `${count} Schritte wiederholen, bis: ${label}`,
+    historyKept: (max: number) =>
+      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',

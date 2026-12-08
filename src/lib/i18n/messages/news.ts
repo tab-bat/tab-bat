@@ -35,6 +35,11 @@ export default defineMessages({
           text: 'The toolbar icon shows “!” when the sync needs attention, also with the Tab-Bat window closed. It can show the number of open tabs, too (settings, The Tab-Bat window).',
           help: 'lists',
         },
+        {
+          title: 'Undo history',
+          text: 'The button beside Undo and Redo lists the steps with how long ago; a click goes back to any of them at once.',
+          help: 'safety',
+        },
       ),
       '1.2': news(
         {
@@ -169,6 +174,11 @@ export default defineMessages({
           title: 'Abgleich-Probleme am Symbol',
           text: 'Das Symbol in der Symbolleiste zeigt „!“, wenn beim Abgleich etwas schiefging, auch bei geschlossenem Tab-Bat-Fenster. Es kann auch die Anzahl der offenen Tabs zeigen (Einstellungen, Das Tab-Bat-Fenster).',
           help: 'lists',
+        },
+        {
+          title: 'Verlauf der Schritte',
+          text: 'Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte mit wie lange her; ein Klick geht auf einmal zu jedem davon zurück.',
+          help: 'safety',
         },
       ),
       '1.2': news(

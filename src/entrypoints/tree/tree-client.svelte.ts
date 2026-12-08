@@ -90,6 +90,7 @@ import {
   type ListStatus,
 } from '@/lib/settings';
 import { waitingNotice } from '@/lib/settings-waiting';
+import { leavesUpTo, NO_HISTORY, type UndoHistory } from '@/lib/undo-history';
 import { openOptions } from '@/lib/options-link';
 import {
   closeOrDeleteMessages,
@@ -224,12 +225,14 @@ export class TreeClient {
    */
   renamingId = $state<NodeId | undefined>();
   renameDraft = $state('');
+  /**
+   * The steps undo and redo can take back, the next one first, with the private lists each
+   * would take entries out of (asked first).
+   */
+  history = $state.raw<UndoHistory>(NO_HISTORY);
   /** What undo would take back next, and redo would do again; undefined if nothing. */
-  undoLabel = $state<string | undefined>();
-  redoLabel = $state<string | undefined>();
-  /** The private lists that undo, or redo, would take entries out of: asked first. */
-  private undoLeaves: ListId[] = [];
-  private redoLeaves: ListId[] = [];
+  readonly undoLabel = $derived(this.history.undo[0]?.label);
+  readonly redoLabel = $derived(this.history.redo[0]?.label);
   /**
    * The last copy out of a list kept private (see `PrivateCopy`): in this view's memory only,
    * never stored, sent or logged. A paste of the same text out of that list asks first.
@@ -605,13 +608,20 @@ export class TreeClient {
    * Takes back the latest step, or does the one taken back again; first asks when that takes
    * entries out of a private list, as any move out of it (the background refuses it otherwise).
    */
-  takeBack(kind: 'undo' | 'redo'): void {
-    if (!(kind === 'undo' ? this.undoLabel : this.redoLabel)) return;
-    // The yes counts for the lists the question named: the background goes on only if the
-    // step leaves no other (another step may be the latest by the time it gets there).
-    const left = kind === 'undo' ? this.undoLeaves : this.redoLeaves;
+  takeBack(kind: 'undo' | 'redo', count = 1): void {
+    const steps = this.history[kind];
+    if (steps.length === 0) return;
+    const take = Math.min(count, steps.length);
+    // One question for the lists all of them leave. The yes counts for the lists it named:
+    // the background goes on only while a step leaves no other (another step may be the
+    // latest by the time it gets there), and stops at the first that does.
+    const left = leavesUpTo(steps, take);
     this.leaveOrNot(left, kind, (leave) =>
-      this.send({ type: kind, ...(leave ? { leave: [...left] } : {}) }),
+      this.send({
+        type: kind,
+        ...(leave ? { leave: [...left] } : {}),
+        ...(take > 1 ? { steps: take } : {}),
+      }),
     );
   }
   /** The browser window used last (not the tree window), from its active tab. */
@@ -1646,10 +1656,7 @@ export class TreeClient {
         this.backups = message.backups;
         break;
       case 'undo-state':
-        this.undoLabel = message.label;
-        this.redoLabel = message.redoLabel;
-        this.undoLeaves = message.undoLeaves ?? [];
-        this.redoLeaves = message.redoLeaves ?? [];
+        this.history = { undo: message.undo, redo: message.redo };
         break;
       case 'reveal':
         this.quickListOpen = false;

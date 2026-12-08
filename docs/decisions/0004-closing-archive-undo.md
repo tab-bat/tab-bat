@@ -36,7 +36,8 @@ What closing a window keeps, how the archive is bounded without deleting what th
 - Every tree change records the previous version of the nodes it touches and their version and list right after it. Undo restores them, repairs links and then reconciles with the browser. What a step closed is reopened at its place.
 - One user action is one step, also for batches, imports and "delete all"; side effects (a window that empties, a last tab closing) do not create their own steps. Actions that undo cannot cover need a confirmation and a backup first.
 - Undo never removes open nodes. An undo is itself a step that goes onto the redo stack; any new step clears redo.
-- At most the last 30 steps per stack (`UNDO_STEPS_KEPT` in `src/lib/background/commit.ts`).
+- At most the last 30 steps per stack (`UNDO_STEPS_KEPT` in `src/lib/undo-history.ts`).
+- 2026-12-08 (#248): several steps taken back at once from the history ([0016](0016-interface.md)) are taken back one after another in one queue step, each saved as a step of its own onto the other stack before the next; one that would leave a private list not agreed to stops the run there. A step remembers when it was made (`at`, also in the session's memory), for the history.
 - Changes that come in through sync have no undo step; undoing an own action is itself a change that syncs.
 
 ### Undo applies to the entries as they are

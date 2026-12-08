@@ -13,7 +13,7 @@
  * older one, and so does a step that names a list not usable here now (gone, not loaded, or
  * private since), so that undo never brings entries back into another list.
  */
-import { isNodeId, isRecord, isText } from '../guards';
+import { isNodeId, isRecord, isStamp, isText } from '../guards';
 import { MAX_BACKUP_NODES } from '../limits';
 import { FIELDS } from '../tree/field-checks';
 import { isListId, type ListId, type NodeId, type TreeNode } from '../tree/types';
@@ -31,6 +31,7 @@ export const MAX_UNDO_SESSION_BYTES = 2 * 1024 * 1024;
 /** One step as stored: its maps as lists of pairs. */
 interface StoredStep {
   label: string;
+  at: number;
   reopen?: string[];
   close?: string[];
   previous: [NodeId, TreeNode | null][];
@@ -54,6 +55,7 @@ function touchesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean):
 function toStored(step: UndoStep): StoredStep {
   return {
     label: step.label,
+    at: step.at,
     ...(step.reopen ? { reopen: step.reopen } : {}),
     ...(step.close ? { close: step.close } : {}),
     previous: [...step.previous],
@@ -140,6 +142,7 @@ function isStoredStep(value: unknown): value is StoredStep {
   return (
     isRecord(value) &&
     isText(value.label) &&
+    isStamp(value.at) &&
     (value.reopen === undefined || isIds(value.reopen)) &&
     (value.close === undefined || isIds(value.close)) &&
     pairs(value.previous, isNodeOrNull) &&
@@ -166,6 +169,7 @@ function readStack(
     if (![...stored.lists, ...stored.listsAfter].every(([, listId]) => usable(listId))) break;
     steps.unshift({
       label: stored.label,
+      at: stored.at,
       ...(stored.reopen ? { reopen: stored.reopen } : {}),
       ...(stored.close ? { close: stored.close } : {}),
       previous: new Map(stored.previous),
