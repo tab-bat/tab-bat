@@ -172,10 +172,13 @@ export function createMoveActions(
       );
     const wereOpen = ids.flatMap((id) => openTabsOf(id).map((tab) => tab.id));
     await keepSplits(ids);
-    const across = entries.filter((entry) => entry.reopen).flatMap((entry) => openTabsOf(entry.id));
+    const crossing = entries.filter((entry) => entry.reopen);
+    // The move the user agreed to (the handler checked `reopen`), saved tabs too: as in
+    // `moveAcross`, the mark does not depend on what is open.
+    if (crossing.length > 0) commit.allowCrossing('confirmed-move');
+    const across = crossing.flatMap((entry) => openTabsOf(entry.id));
     if (across.length > 0) {
       log('move-across', { tabCount: across.length });
-      commit.allowCrossing('confirmed-move');
       for (const tab of across) state.sync.saveTab(tab.id);
       await ignoreGone(browser.tabs.remove(across.map((tab) => tab.tabId)));
     }
