@@ -81,3 +81,13 @@ export async function openPrivateLists(
   delete rest.sealed;
   return { data: rest, keys, locked };
 }
+
+/**
+ * The file as the import's choosing step goes on with it: what the keys opened, opened, and
+ * what nothing opened still sealed, to be opened with another key. A wrong key is not a
+ * reason to leave a list out of the import.
+ */
+export function openedForChoosing(original: BackupData, opened: OpenedPrivateLists): BackupData {
+  const still = (original.sealed ?? []).filter((entry) => !opened.keys.has(entry.listId));
+  return still.length > 0 ? { ...opened.data, sealed: still } : opened.data;
+}
