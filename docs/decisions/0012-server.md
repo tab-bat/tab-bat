@@ -48,6 +48,15 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 - What is in place is moved aside with its `-wal`, not deleted (`<file>.replaced-<date>-<time>`): it holds what was written after the backup, and whoever runs the server decides when it goes ([0001](0001-foundations.md)).
 - The command asks first, like the ones that delete; `--yes` skips the question. With Docker it runs in a container of its own while the server's is stopped (`docker run --rm -it -v … tab-bat-server tab-bat-server restore …`).
 
+### Automatic backups (2026-12-08, #156)
+
+- The server backs up its database by itself on a schedule (`BACKUP_EVERY_HOURS`, default 24, `0` off) into `backups/` next to the data file, with the same consistent copy as `tab-bat-server backup`, and keeps the newest `BACKUP_KEEP` (default 7). Anyone running it gets backups without a cron job around `docker exec`.
+- A backup is named by its time in UTC to the minute (`tab-bat-2026-12-08-0300.sqlite`) and written under `.partial` first, renamed when complete. Pruning deletes only files with exactly that name in that folder; whatever else lies there stays ([0001](0001-foundations.md)).
+- The schedule goes on from the newest backup in the folder, so a restart neither repeats one nor skips one; the first comes a minute after the start at the earliest.
+- A backup that fails is logged and tried again at the next time; it never stops the server, and a failed one deletes nothing.
+- The backups do not count against `MAX_DATA_MB`: the limit is for what the devices store, and a backup must never make their sync fail for lack of space. The README says how much space they take (about the database's size times `BACKUP_KEEP`).
+- They lie in the same volume as the data; the README says to copy the folder elsewhere for a lost disk.
+
 ## Rejected alternatives
 
 - Docker Hub for the image: easier to find, but an account of its own and pull limits; it can mirror the GHCR image later if people ask.
@@ -61,3 +70,5 @@ Files in a folder or on WebDAV sync in rounds; people wanted changes to arrive w
 - Deleting what is in place on a restore: after the wrong backup, nothing of the newer state would be left.
 - Asking the running server over its port whether it runs: says nothing when the command runs in another container or the server listens elsewhere; the lock on the file is where the two meet.
 - The server restoring by itself when its file is damaged: which backup is the right one is not the server's to decide.
+- Counting the automatic backups against `MAX_DATA_MB`: a backup would then make the devices' writes fail for lack of space, which is worse than the disk filling with backups the README warns about.
+- Keeping backups by age (days) instead of by number: after the server was stopped for a while, pruning by age would delete all of them at the next start.
