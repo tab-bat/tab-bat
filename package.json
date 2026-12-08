@@ -68,6 +68,11 @@
   "dependencies": {
     "idb": "^8.0.4"
   },
+  "overrides": {
+    "multimatch": {
+      "minimatch": "^11.0.10"
+    }
+  },
   "license": "AGPL-3.0-or-later",
   "volta": {
     "node": "26.13.1"

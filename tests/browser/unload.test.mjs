@@ -31,7 +31,13 @@ before(async () => {
   slow = createServer((request, response) => {
     setTimeout(() => {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      response.end(`<!doctype html><title>${request.url.slice(1)}</title>`);
+      // The path as the title, as text: what the test asks for, never markup.
+      const title = request.url
+        .slice(1)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      response.end(`<!doctype html><title>${title}</title>`);
     }, SLOW_MS);
   });
   await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve));

@@ -305,12 +305,14 @@ class FirefoxSession extends Session {
 
   /**
    * Runs a function in one of Firefox's own windows (with its `gBrowser`, `document`, …) and
-   * returns its result through JSON. The arguments go in as JSON too.
+   * returns its result through JSON. The arguments go in as one string argument of JSON, not
+   * written into the code.
    */
   async inChrome(context, fn, ...args) {
-    const expression = `(async () => JSON.stringify(await (${fn})(...${JSON.stringify(args)}) ?? null))()`;
-    const { result } = await this.browser.connection.send('script.evaluate', {
-      expression,
+    const functionDeclaration = `async (json) => JSON.stringify(await (${fn})(...JSON.parse(json)) ?? null)`;
+    const { result } = await this.browser.connection.send('script.callFunction', {
+      functionDeclaration,
+      arguments: [{ type: 'string', value: JSON.stringify(args) }],
       target: { context },
       awaitPromise: true,
       resultOwnership: 'none',
