@@ -31,6 +31,7 @@
   import { downloadJson } from '@/lib/download';
   import { leaveCopyFileName, leaveWithCopy } from '@/lib/lists/leave';
   import type { BackupData } from '@/lib/backup';
+  import type { BackupCleanup } from '@/lib/background/backup-cleanup';
   import { inviteCode, type IncomingJoin, type OutgoingJoin } from '@/lib/background/list-join';
   import { privateListsWithoutKey } from '@/lib/lists/sealed-backup';
   import { loadListKey } from '@/lib/sync/keystore';
@@ -316,7 +317,24 @@
       : list.private
         ? t.options.listNewKey
         : t.options.listMakePrivate;
-    if (!(await confirmAction({ title: label(list), text: question, action, danger: !on }))) return;
+    // Made private: the second way also takes it out of this device's older backups, which
+    // cannot be undone; so that way is the red one, and the focus starts on cancel.
+    let clean = false;
+    if (on && !list.private) {
+      const choice = await chooseAction({
+        title: label(list),
+        text: question,
+        action: t.options.listMakePrivateClean,
+        alternative: action,
+        danger: true,
+      });
+      if (!choice) return;
+      clean = choice === 'action';
+    } else if (
+      !(await confirmAction({ title: label(list), text: question, action, danger: !on }))
+    ) {
+      return;
+    }
     try {
       const code = await ask<string | undefined>({
         type: 'lists-private',
@@ -325,6 +343,33 @@
       });
       keyShown = code ? { listId: list.id, code, fresh: true } : undefined;
       privateOpen = list.id;
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    if (clean) await cleanBackups(list);
+  }
+
+  /** Takes a list just made private out of this device's older backups, and says how it went. */
+  async function cleanBackups(list: ListInfo) {
+    message = { text: t.options.listCleaning(label(list)) };
+    try {
+      const done = await ask<BackupCleanup>({ type: 'lists-clean-backups', listId: list.id });
+      const notReached = done.notReached.map((where) =>
+        where.place === 'browser'
+          ? t.options.listCleanBrowser
+          : where.place === 'locations'
+            ? t.options.listCleanLocations
+            : where.place === 'webdav'
+              ? t.options.lineWebdav(where.name)
+              : where.place === 'local'
+                ? t.options.lineLocal(where.name)
+                : t.options.lineServer(where.name),
+      );
+      message = {
+        text: t.options.listCleaned(label(list), done.changed, done.failed, notReached),
+        error: done.failed > 0 || notReached.length > 0,
+      };
     } catch (error) {
       fail(error);
     }

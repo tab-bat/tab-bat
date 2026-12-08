@@ -188,6 +188,49 @@ export function onlyList(backup: BackupData, listId: ListId, newId: ListId): Bac
   return result;
 }
 
+/**
+ * The backup without what it holds of one list in the clear: its entries (everything below
+ * its windows too) and its name. The rest stays as it was, and so does the list sealed with
+ * a key (it is protected already). Undefined when the backup holds nothing of it in the
+ * clear, so that it need not be written again. Throws for a backup without a root: its
+ * lists cannot be told apart.
+ */
+export function withoutListInClear(backup: BackupData, listId: ListId): BackupData | undefined {
+  const root = backup.nodes.find((node) => node.id === ROOT_ID);
+  if (!root) throw new Error(t.background.damaged);
+  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  const gone = new Set<NodeId>();
+  // A loop, not recursion: a deep tree cannot overflow the stack.
+  const stack = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (gone.has(id) || id === ROOT_ID) continue;
+    gone.add(id);
+    stack.push(...(byId.get(id)?.children ?? []));
+  }
+  // Entries no parent lists but whose parent goes, in tree order (parents first).
+  for (const node of backup.nodes) {
+    if (node.parentId !== null && gone.has(node.parentId)) gone.add(node.id);
+  }
+  const named = backup.lists?.some((list) => list.id === listId) ?? false;
+  if (gone.size === 0 && !named) return undefined;
+  const result: BackupData = {
+    ...backup,
+    nodes: backup.nodes.flatMap((node) => {
+      if (gone.has(node.id)) return [];
+      if (node.id !== ROOT_ID) return [node];
+      return [{ ...node, children: node.children.filter((id) => !gone.has(id)) }];
+    }),
+  };
+  if (backup.lists) result.lists = backup.lists.filter((list) => list.id !== listId);
+  if (backup.wasOpen) {
+    const open = backup.wasOpen.filter((id) => !gone.has(id));
+    if (open.length > 0) result.wasOpen = open;
+    else delete result.wasOpen;
+  }
+  return result;
+}
+
 /** A backup's private list sealed with a passphrase: opening it needs only that. */
 export async function sealWithPassphrase(
   backup: BackupData,

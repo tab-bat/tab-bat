@@ -10,6 +10,7 @@ import {
   privateListsWithoutKey,
   sealPrivateLists,
   sealWithPassphrase,
+  withoutListInClear,
 } from './sealed-backup';
 import { listId } from '../tree/test-tree';
 
@@ -281,5 +282,74 @@ describe('the private lists backups and exports leave out here', () => {
           ? Promise.reject(new Error('store closed'))
           : Promise.resolve(undefined);
     expect(await privateListsWithoutKey(lists, keyOf)).toEqual(['keyless']);
+  });
+});
+
+describe('a list taken out of a backup in the clear', () => {
+  const work = listId('a');
+
+  it('takes its entries and its name, and leaves the rest as it was', () => {
+    const backup = { ...createBackup(nodes, 5, lists), wasOpen: ['w1', 'w2'] };
+    const cleaned = withoutListInClear(backup, work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    expect(cleaned.nodes.find((n) => n.id === ROOT_ID)?.children).toEqual(['w2']);
+    expect(cleaned.lists).toEqual([lists[1]]);
+    expect(cleaned.wasOpen).toEqual(['w2']);
+    expect(cleaned.createdAt).toBe(5);
+    // The backup it came from is not changed.
+    expect(backup.nodes).toHaveLength(5);
+    // What is left still reads as a sound backup.
+    expect(parseBackup(JSON.stringify(cleaned)).nodes).toHaveLength(3);
+  });
+
+  it('a backup without it in the clear is not written again', () => {
+    const without = createBackup(
+      nodes.filter((n) => n.id !== 'w1' && n.id !== 't1'),
+      1,
+      [lists[1]!],
+    );
+    without.nodes[0] = { ...without.nodes[0]!, children: ['w2'] };
+    expect(withoutListInClear(without, work)).toBeUndefined();
+  });
+
+  it('an empty list goes with its name', () => {
+    const backup = createBackup(nodes, 1, [...lists, { id: listId('empty'), name: 'Plans' }]);
+    const cleaned = withoutListInClear(backup, listId('empty'))!;
+    expect(cleaned.lists?.map((l) => l.id)).toEqual(['a', 'secret']);
+    expect(cleaned.nodes).toHaveLength(5);
+  });
+
+  it('keeps the list sealed with a key, and takes what lies below its windows', async () => {
+    const { key } = await generateKey();
+    const deep: TreeNode[] = [
+      ...nodes.slice(0, 2),
+      { ...nodes[2]!, children: ['t3'] } as TreeNode,
+      {
+        id: 't3',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://below',
+        title: 'Below',
+        parentId: 't1',
+        children: [],
+      } as unknown as TreeNode,
+      ...nodes.slice(3),
+    ];
+    const sealed = await sealPrivateLists(
+      createBackup(deep, 1, lists),
+      [listId('secret')],
+      async () => key,
+    );
+    const cleaned = withoutListInClear(sealed, work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID]);
+    expect(cleaned.sealed).toEqual(sealed.sealed);
+    // The sealed list itself is not in the clear: nothing to take.
+    expect(withoutListInClear(cleaned, listId('secret'))).toBeUndefined();
+  });
+
+  it('a backup without a root is refused', () => {
+    const backup = createBackup(nodes, 1, lists);
+    const rootless = { ...backup, nodes: backup.nodes.filter((n) => n.id !== ROOT_ID) };
+    expect(() => withoutListInClear(rootless, work)).toThrow();
   });
 });

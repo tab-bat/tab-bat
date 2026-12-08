@@ -308,6 +308,48 @@ export class TreeStore {
     );
   }
 
+  /**
+   * Changes the stored backups one by one, each in its own transaction (read and written
+   * together, so that one thinned out meanwhile does not come back). `edit` gives the new
+   * content, or undefined to leave a backup as it is; its time, pin and name stay. A backup
+   * whose edit throws or whose write fails stays as it was and is counted in `failed`.
+   */
+  async editBackups(
+    edit: (data: BackupData) => BackupData | undefined,
+  ): Promise<{ changed: number; failed: number }> {
+    const db = await this.conn();
+    let changed = 0;
+    let failed = 0;
+    for (const id of await db.getAllKeys('backups')) {
+      const tx = db.transaction(['backups', 'backupInfo'], 'readwrite');
+      try {
+        const stored = await tx.objectStore('backups').get(id);
+        const next = stored && edit(stored.data);
+        if (stored && next) {
+          const info = await tx.objectStore('backupInfo').get(id);
+          const written: StoredBackup = { ...stored, data: next };
+          await tx.objectStore('backups').put(written);
+          await tx
+            .objectStore('backupInfo')
+            .put(infoOf(id, written, info?.pinnedUntil, info?.beforeUpdate));
+        }
+        await tx.done;
+        if (stored && next) changed++;
+      } catch {
+        // ignore: counted; the transaction is undone, the backup stays as it was.
+        try {
+          tx.abort();
+        } catch {
+          // ignore: ended already (it failed by itself).
+        }
+        // ignore: undone, as said above; counted below.
+        await tx.done.catch(() => undefined);
+        failed++;
+      }
+    }
+    return { changed, failed };
+  }
+
   async getBackup(id: number): Promise<BackupData | undefined> {
     return (await (await this.conn()).get('backups', id))?.data;
   }
