@@ -116,6 +116,12 @@ export interface LinkMenuDeps {
   windowIncognito(windowId: number): Promise<boolean>;
   /** The browser's "no window" in `windows.onFocusChanged`. */
   noWindow: number;
+  /**
+   * Chrome, which gives no link text with the click: the label of the link read in the tab
+   * the menu was used in (`chooseLinkLabel`); undefined when none is found or it cannot be
+   * read. Never asked for a private tab.
+   */
+  linkLabel?(tabId: number, url: string): Promise<string | undefined>;
   /** How long the menu waits after a change before it is built again. */
   delayMs?: number;
 }
@@ -337,12 +343,21 @@ export function createLinkMenu(
   function clicked(click: LinkClick, tab: LinkSourceTab | undefined): void {
     const asked = parseMenuId(click.menuItemId);
     if (!asked) return;
+    // Read right away, while the click's access to the tab is fresh; awaited in the queue.
+    const label =
+      click.linkText === undefined &&
+      typeof click.linkUrl === 'string' &&
+      tab?.id !== undefined &&
+      !tab.incognito
+        ? // ignore: no label read: the address stays the title, as before.
+          deps.linkLabel?.(tab.id, click.linkUrl).catch(() => undefined)
+        : undefined;
     // In the queue: after the start (the click may wake the background), and on the tree as
     // it is then.
     commit.enqueue(async () => {
       const sync = loaded();
       if (!sync) return;
-      const link = menuLink(click.linkUrl, click.linkText);
+      const link = menuLink(click.linkUrl, click.linkText ?? (await label));
       if (!link) return notify(t.linkMenu.notWeb);
       const source = sourceOf(tab);
       if ('find' in asked) return wait({ link, source });

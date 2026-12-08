@@ -88,7 +88,8 @@ import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
 import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
-import { DEFAULT_LINK_RECENT, parseLinkRecent } from '../tree/link-targets';
+import { DEFAULT_LINK_RECENT, LINK_TITLE_MAX, parseLinkRecent } from '../tree/link-targets';
+import { chooseLinkLabel, LINK_LABEL_WAIT_MS, linkLabelsInPage } from '../link-label';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
 import { ownOrigin } from '../placeholder';
 import { downloadBackupDue, writeDownloadBackup } from './download-backup';
@@ -416,6 +417,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
     windowIncognito: async (windowId) => (await browser.windows.get(windowId)).incognito,
+    // Chrome: the link's label from the page (activeTab, granted by the click, and scripting);
+    // a page that refuses scripts or takes too long leaves the address as the title.
+    ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
     openWindow: async (token) => {
@@ -582,6 +586,37 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     });
   }
 
+  // --- The label of a link for "Add link to" (Chrome) ---------------------------------
+
+  async function readLinkLabel(tabId: number, url: string): Promise<string | undefined> {
+    const scripting = browser.scripting as typeof browser.scripting | undefined;
+    if (!scripting) return undefined;
+    let done = false;
+    const read = scripting
+      .executeScript({ target: { tabId }, func: linkLabelsInPage, args: [url] })
+      .then(([result]) => {
+        const found = Array.isArray(result?.result) ? result.result.length : 0;
+        const label = chooseLinkLabel(result?.result, LINK_TITLE_MAX);
+        // Counts only: never the label or the address.
+        log('link-label', { found, taken: label !== undefined, late: done });
+        return label;
+      })
+      .catch((error: unknown) => {
+        // ignore: no label: the address stays the title; said in the log.
+        log('link-label-error', { message: errorForLog(error) });
+        return undefined;
+      })
+      .finally(() => (done = true));
+    const late = new Promise<undefined>((resolve) =>
+      setTimeout(() => {
+        if (!done) log('link-label-late', {});
+        done = true;
+        resolve(undefined);
+      }, LINK_LABEL_WAIT_MS),
+    );
+    return Promise.race([read, late]);
+  }
+
   // --- Page texts for the search ---------------------------------------------------
 
   // Only while switched on and allowed; never of private tabs or tabs of private lists.
@@ -642,8 +677,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
     // Firefox: the consent to send browsing activity goes with the last location that sends.
     granted: async () =>
-      // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
-      grantedAccess(await browser.permissions.getAll().catch(() => ({ origins: [] }))),
+      grantedAccess(
+        // ignore: unknown counts as nothing granted: access asks again, nothing is removed.
+        await browser.permissions.getAll().catch(() => ({ origins: [] })),
+        browser.runtime.getManifest().permissions ?? [],
+      ),
     remove: (entry) =>
       // ignore: not removed: the access stays, and it is tried again with the next change.
       browser.permissions.remove(removalOf(entry)).catch(() => false),
@@ -1022,6 +1060,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
                 .getAll()
                 // ignore: unknown counts as nothing granted; the next session's sweep gives it back.
                 .catch(() => ({ origins: [] })),
+              browser.runtime.getManifest().permissions ?? [],
             ),
           remove: (entry) => browser.permissions.remove(removalOf(entry)),
           fixed: browser.runtime.getManifest().host_permissions ?? [],

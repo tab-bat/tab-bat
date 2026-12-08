@@ -149,10 +149,16 @@ Adds "Tab-Bat: Add link to" to the browser's right-click menu on links, so that 
 Optional, asked for when the user switches on the backup into the download folder (off by default): writes a backup file into Downloads/Tab-Bat daily or weekly and removes the oldest of those files. Given back when the user switches it off.
 ```
 
+#### `activeTab`
+
+```text
+When the user picks "Tab-Bat: Add link to" in the menu on a link, the extension reads the label of that link (its title or visible text, or that of another link to the same address beside it, such as a video title next to its thumbnail) in the tab where the menu was used, to save the link with a readable title instead of its bare address. Chrome gives no link text with the menu click. Only that tab, only right after the user's click, never in private windows; the label is stored with the saved link on the device and sent nowhere.
+```
+
 #### `scripting`
 
 ```text
-Optional, asked for in one prompt together with access to all pages when the user switches on "Also search the text of pages" (off by default). It reads a short part of each page the user loads (description, headings, or else its beginning) so that the local search finds pages by their text. The text stays on the device and is never sent anywhere; pages in private windows and in private lists are never read. Given back when the search is switched off.
+Two uses. (1) With activeTab: when the user picks "Tab-Bat: Add link to" in the menu on a link, it reads the label of that link (its title or text, or that of another link to the same address beside it) in that one tab, as the title of the saved entry, because Chrome gives no link text with the click. (2) Only with access to all pages, which is optional and asked for when the user switches on "Also search the text of pages" (off by default): it reads a short part of each page the user loads (description, headings, or else its beginning) so that the local search finds pages by their text. Both stay on the device and are never sent anywhere; pages in private windows are never read, nor pages in private lists for the search.
 ```
 
 #### `<all_urls>`

@@ -51,6 +51,8 @@ interface Faults {
   slowWindows?: boolean;
   /** How long the menu waits after a change (0 unless given). */
   delayMs?: number;
+  /** Chrome: the label the page gives for a link (`linkLabel`); without it, no such read. */
+  label?: () => Promise<string | undefined>;
 }
 
 /** Browser windows by id: whether each is private; any other is gone. */
@@ -64,6 +66,7 @@ const NO_WINDOW = -1;
 
 function setup(start: Faults = {}) {
   const faults: Faults = { on: true, ...start };
+  const labelAsked: [number, string][] = [];
   const state = newState({ moveIntoSaved: 'open-moved', openWarning: 0 });
   if (!faults.unloaded) state.sync = sampleSync();
   const commit = new Commit({
@@ -157,6 +160,14 @@ function setup(start: Faults = {}) {
       },
       noWindow: NO_WINDOW,
       delayMs: start.delayMs ?? 0,
+      ...(faults.label
+        ? {
+            linkLabel: (tabId: number, url: string) => {
+              labelAsked.push([tabId, url]);
+              return faults.label!();
+            },
+          }
+        : {}),
     },
   );
   const views: ToViewMessage[] = [];
@@ -195,6 +206,7 @@ function setup(start: Faults = {}) {
     linksIn,
     click,
     used: () => used,
+    labelAsked,
     faults,
     refreshed,
     counts,
@@ -273,6 +285,38 @@ describe('a click on the link menu', () => {
     await s.settle();
     expect(s.state.sync.tree.childrenOf('l')).toEqual([]);
     expect(s.notices).toHaveLength(1);
+  });
+
+  // Chrome gives no link text with the click: the page's label for the link, read at once.
+  it('takes the label the page gives for the link where the browser gives no text', async () => {
+    const s = setup({ label: async () => 'Episode 1' });
+    s.links.clicked({ menuItemId: 'tb-link:fav:t:l', linkUrl: LINK }, { id: 10, incognito: false });
+    await s.settle();
+    expect(s.labelAsked).toEqual([[10, LINK]]);
+    expect(s.linksIn('l').map((tab) => tab.title)).toEqual(['Episode 1']);
+  });
+
+  it('keeps the address without a label, and asks no page with a text or in a private tab', async () => {
+    const none = setup({ label: async () => undefined });
+    none.links.clicked(
+      { menuItemId: 'tb-link:fav:t:l', linkUrl: LINK },
+      { id: 10, incognito: false },
+    );
+    await none.settle();
+    expect(none.linksIn('l').map((tab) => tab.title)).toEqual([LINK]);
+    const fails = setup({ label: () => Promise.reject(new Error('refused')) });
+    fails.links.clicked(
+      { menuItemId: 'tb-link:fav:t:l', linkUrl: LINK },
+      { id: 10, incognito: false },
+    );
+    await fails.settle();
+    expect(fails.linksIn('l').map((tab) => tab.title)).toEqual([LINK]);
+    const s = setup({ label: async () => 'Never' });
+    await s.click('tb-link:fav:t:l');
+    s.links.clicked({ menuItemId: 'tb-link:find', linkUrl: LINK }, { id: 3, incognito: true });
+    s.links.clicked({ menuItemId: 'tb-link:find', linkUrl: LINK }, undefined);
+    await s.settle();
+    expect(s.labelAsked).toEqual([]);
   });
 
   it('ignores entries of other menus', async () => {

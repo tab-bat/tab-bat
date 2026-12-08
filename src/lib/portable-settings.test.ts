@@ -379,8 +379,9 @@ describe('the access settings need when taken over', () => {
     // where the permission is the switch. A new optional permission fails here: should a
     // portable setting need it, `accessNeeded` names it.
     const config = readFileSync('wxt.config.ts', 'utf8');
+    // scripting is fixed in Chrome (the link's label) and optional in Firefox (the page search).
     expect(config).toContain(
-      "optional_permissions: ['downloads', 'scripting', ...(browser === 'firefox' ? ['cookies'] : [])],",
+      "optional_permissions: ['downloads', ...(browser === 'firefox' ? ['scripting', 'cookies'] : [])],",
     );
     expect(config).toContain("optional_host_permissions: ['<all_urls>'],");
     for (const key of ['downloadBackup', 'downloadBackupKeep', 'containers']) {
