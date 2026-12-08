@@ -5,6 +5,7 @@ import { MemoryStore } from '../lists/event-log';
 import { afterRun, requested, type CleanupJobs } from '../lists/backup-cleanups';
 import { withoutListInClear } from '../lists/sealed-backup';
 import { backupCleanupsSetting } from '../settings';
+import { backupPartName } from '../sync/backup-envelope';
 import { decodeEnvelope, generateKey, type OwnMachine } from '../sync/format';
 import {
   openLocationBackup,
@@ -207,6 +208,102 @@ describe("this device's daily backups in the storage locations", () => {
       failed: 1,
       notReached: [{ place: 'webdav', name: 'dav.example' }, { place: 'browser' }],
     });
+  });
+});
+
+describe('a backup in parts written again: its old parts', () => {
+  // Was a bug: a delete of the old parts that failed, or a stop after the new file, left them
+  // beside the backup. The next run found nothing of the list in it and counted the place as
+  // done, so the old parts, which join into the backup as it was, stayed until it rotated out.
+  async function inParts() {
+    const { key } = await generateKey();
+    // A place that takes few bytes a file: every backup goes in parts.
+    const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    await uploadBackup(store, `backups/${SELF}`, backupAt(1), machine(SELF), key);
+    await uploadBackup(store, `backups/${OTHER}`, backupAt(1), machine(OTHER), key);
+    const parts = () =>
+      [...store.files.keys()].filter((path) => path.includes(`${SELF}/${dayName(1)}.part`));
+    const before = parts();
+    expect(before.length).toBeGreaterThan(1);
+    const theirs = [...store.files].filter(([path]) => path.includes(OTHER));
+    const run = (on: MemoryStore) =>
+      cleanLocationBackups({
+        locations: [{ place: 'webdav', store: on }],
+        self: SELF,
+        key,
+        machine: machine(SELF),
+        edit,
+      });
+    /** The parts beside it are exactly those its file names now; other devices' untouched. */
+    const onlyNamed = () => {
+      const file = `${dayName(1)}.json`;
+      const listed = JSON.parse(store.files.get(`backups/${SELF}/${file}`)!) as {
+        parts: string[];
+      };
+      const named = listed.parts.map(
+        (digest, index) => `backups/${SELF}/${backupPartName(file, index, digest)}`,
+      );
+      expect(parts().sort()).toEqual(named.sort());
+      expect(before.some((path) => !named.includes(path) && store.files.has(path))).toBe(false);
+      expect([...store.files].filter(([path]) => path.includes(OTHER))).toEqual(theirs);
+    };
+    return { key, store, before, parts, run, onlyNamed };
+  }
+
+  it('a delete that fails: the place waits, also in the next run, until they are gone', async () => {
+    const { store, before, parts, run, onlyNamed } = await inParts();
+    const failing = Object.assign(Object.create(store) as MemoryStore, {
+      delete: () => Promise.reject(new Error('gone away')),
+    });
+
+    expect(await run(failing)).toEqual({
+      changed: 0,
+      failed: 0,
+      notReached: [{ place: 'webdav' }],
+      done: [],
+    });
+    // Old parts still there beside the new ones.
+    expect(before.filter((path) => store.files.has(path)).length).toBeGreaterThan(0);
+    expect(parts().length).toBeGreaterThan(before.length);
+    // Nothing of the list left in the backup, but its old parts are: not done.
+    expect(await run(failing)).toEqual({
+      changed: 0,
+      failed: 0,
+      notReached: [{ place: 'webdav' }],
+      done: [],
+    });
+    expect(await run(store)).toEqual({ changed: 0, failed: 0, notReached: [], done: ['webdav'] });
+    onlyNamed();
+  });
+
+  it('a stop after the new file, before the old parts went: the next run deletes them', async () => {
+    const { key, store, before, run, onlyNamed } = await inParts();
+    // Written again without the list; the browser stops before a single delete.
+    const stopped = Object.assign(Object.create(store) as MemoryStore, {
+      delete: () => Promise.resolve(),
+    });
+    await uploadBackup(stopped, `backups/${SELF}`, edit(backupAt(1))!, machine(SELF), key);
+    expect(before.filter((path) => store.files.has(path)).length).toBeGreaterThan(0);
+
+    expect(await run(store)).toEqual({ changed: 0, failed: 0, notReached: [], done: ['webdav'] });
+    onlyNamed();
+  });
+
+  it('parts whose backup is gone go too; those of a backup whole now as well', async () => {
+    const { key, store, before, run } = await inParts();
+    // Fits whole now: written again as one file, its parts not deleted (a stop).
+    const roomy = Object.assign(Object.create(store) as MemoryStore, {
+      fileLimit: async () => undefined,
+      delete: () => Promise.resolve(),
+    });
+    await uploadBackup(roomy, `backups/${SELF}`, edit(backupAt(1))!, machine(SELF), key);
+    // And parts of a backup no longer there (its file went, they stayed).
+    const orphan = `backups/${SELF}/${dayName(0)}.part1-${'a'.repeat(12)}.json`;
+    store.files.set(orphan, 'x');
+
+    expect(await run(store)).toEqual({ changed: 0, failed: 0, notReached: [], done: ['webdav'] });
+    for (const path of [...before, orphan]) expect(store.files.has(path)).toBe(false);
+    expect(store.files.has(`backups/${SELF}/${dayName(1)}.json`)).toBe(true);
   });
 });
 
