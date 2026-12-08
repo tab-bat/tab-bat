@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { databaseMark, listFolder, postParts, ServerLog, type ServerEvents } from './event-log';
+import {
+  databaseMark,
+  FileLog,
+  listFolder,
+  MemoryStore,
+  postParts,
+  ServerLog,
+  type ServerEvents,
+} from './event-log';
 import type { DeviceId } from '../guards';
 import { MAX_POST_CHARS } from '../limits';
 import { ServerError } from '../shared/server-client';
@@ -180,4 +188,123 @@ describe('the folder of a list in a storage location', () => {
       expect(() => listFolder(listId(id))).toThrow('not-a-list-id');
     },
   );
+});
+
+describe('a snapshot too large for a place', () => {
+  const list = listId('l');
+  const a = deviceId('a');
+  const head = `lists/l/snapshots/a.json`;
+  const partsIn = (store: MemoryStore) =>
+    [...store.files.keys()].filter((path) => path.startsWith('lists/l/snapshots/a/'));
+
+  /** A folder that refuses a snapshot's files above `limit` as too large (413), and logs. */
+  function smallFiles(limit: number) {
+    const store = new MemoryStore();
+    const done: string[] = [];
+    const put = store.put.bind(store);
+    const remove = store.delete.bind(store);
+    store.put = (path, text) => {
+      if (path.includes('/snapshots/') && text.length > limit) {
+        return Promise.reject(Object.assign(new Error('PUT: 413'), { status: 413 }));
+      }
+      done.push(`put ${path}`);
+      return put(path, text);
+    };
+    store.delete = (path) => {
+      done.push(`delete ${path}`);
+      return remove(path);
+    };
+    return { store, done, log: new FileLog(store) };
+  }
+  const big = (char: string) => JSON.stringify({ v: 1, data: char.repeat(3000) });
+
+  it('goes in parts; read back whole; an older version sees no snapshot of format 1', async () => {
+    const { store, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, big('x'));
+    expect(partsIn(store)).toHaveLength(2);
+    // Format 2: an older version takes only format 1, and the parts lie in a folder.
+    const listed = JSON.parse(store.files.get(head)!) as { v: number; data?: string };
+    expect(listed.v).toBe(2);
+    expect(listed.data).toBeUndefined();
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('x') }]);
+  });
+
+  it('one that fits stays one file of the old format', async () => {
+    const { store, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, '{"v":1,"data":"small"}');
+    expect([...store.files.keys()]).toEqual([head]);
+  });
+
+  it('a part missing or not what it should be: no snapshot at all, never a part of it', async () => {
+    const { store, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, big('x'));
+    const [first] = partsIn(store);
+    const part = store.files.get(first!)!;
+    store.files.set(first!, `${part.slice(0, -1)}y`);
+    expect(await log.readSnapshots(list)).toEqual([]);
+    store.files.delete(first!);
+    expect(await log.readSnapshots(list)).toEqual([]);
+    // Once it is there (a sync program that brings it later), the snapshot counts.
+    store.files.set(first!, part);
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('x') }]);
+  });
+
+  it('the parts of the one before go only once the new one is complete', async () => {
+    const { store, done, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, big('x'));
+    const before = partsIn(store);
+    done.length = 0;
+    await log.writeSnapshot(list, a, big('z'));
+    const after = partsIn(store);
+    expect(after.some((path) => before.includes(path))).toBe(false);
+    const listed = done.indexOf(`put ${head}`);
+    expect(listed).toBeGreaterThan(0);
+    // Every new part before the list, every old part removed after it.
+    for (const path of after) expect(done.indexOf(`put ${path}`)).toBeLessThan(listed);
+    for (const path of before) expect(done.indexOf(`delete ${path}`)).toBeGreaterThan(listed);
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('z') }]);
+    // One that fits again: written whole, then the parts go.
+    await log.writeSnapshot(list, a, '{"v":1,"data":"small"}');
+    expect(partsIn(store)).toEqual([]);
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: '{"v":1,"data":"small"}' }]);
+  });
+
+  it('a part that cannot be written: the snapshot before stays as it was, whole', async () => {
+    const { store, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, big('x'));
+    const put = store.put.bind(store);
+    store.put = (path, text) =>
+      path.endsWith('.part') ? Promise.reject(new Error('offline')) : put(path, text);
+    await expect(log.writeSnapshot(list, a, big('z'))).rejects.toThrow('offline');
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('x') }]);
+  });
+
+  it('the server says what it takes: split without trying it whole first', async () => {
+    const files = new Map<string, string>();
+    const tried: number[] = [];
+    const server = {
+      fileLimit: () => Promise.resolve(2000),
+      put: (path: string, text: string) => {
+        tried.push(text.length);
+        files.set(path, text);
+        return Promise.resolve();
+      },
+      get: (path: string) => Promise.resolve(files.get(path)),
+      delete: (path: string) => {
+        files.delete(path);
+        return Promise.resolve();
+      },
+      list: (path: string) =>
+        Promise.resolve(
+          [...files.keys()]
+            .filter((key) => key.startsWith(`${path}/`))
+            .map((key) => key.slice(path.length + 1).split('/'))
+            .map(([name, ...rest]) => ({ name: name!, folder: rest.length > 0 })),
+        ),
+    } as unknown as ServerEvents;
+    const log = new ServerLog(server);
+    await log.writeSnapshot(list, a, big('x'));
+    expect(Math.max(...tried)).toBeLessThanOrEqual(2000);
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('x') }]);
+  });
 });

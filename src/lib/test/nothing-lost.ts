@@ -17,7 +17,8 @@
  *   deletes entries, also in a list of its own that is not shared;
  * - packs reach the other devices late, twice and out of order: through a folder that a sync
  *   program copies between the devices, and through a shared place (`dav`) that fails for a
- *   while, and for a while refuses snapshots only (full, or too large for it);
+ *   while, and for a while refuses snapshots only (full), or takes them only in parts (each
+ *   whole one too large for it);
  * - a device is removed during the run, and one comes back with an old copy of itself;
  * - the users go on editing while a round awaits a place: a read resolves only after the next
  *   scheduled edit;
@@ -27,7 +28,8 @@
  * `NOTHING_LOST=long` runs many more seeds and steps.
  */
 import { vi } from 'vitest';
-import { isSnapshotFile, own, parseAs, setOwn } from '../guards';
+import { isRecord, isSnapshotFile, own, parseAs, setOwn } from '../guards';
+import { isPartList } from '../sync/split';
 import { MemoryStore, type LogCursor } from '../lists/event-log';
 import { MAX_AHEAD_MS } from '../limits';
 import { applyEvents, type RoomEvent, type RoomState } from '../shared/crdt';
@@ -288,6 +290,8 @@ export class World {
 
   /** A pack was written into a place: noted, and a number used twice is a problem. */
   wrote(path: string, text: string): void {
+    const part = /^lists\/[^/]+\/snapshots\/[^/]+\/([0-9a-f]{64})\.part$/.exec(path);
+    if (part) this.parts.set(part[1]!, text);
     const snapshot = /^lists\/([^/]+)\/snapshots\/([^/]+)\.json$/.exec(path);
     if (snapshot && snapshot[1] === this.layer.list) this.snapshots.push({ path, text });
     const match = /^lists\/([^/]+)\/events\/([^/]+)\/(\d+)\.json$/.exec(path);
@@ -459,6 +463,8 @@ export class World {
 
   /** Snapshots written and not checked yet. */
   private snapshots: { path: string; text: string }[] = [];
+  /** Parts of snapshots written, by their digest. */
+  private readonly parts = new Map<string, string>();
 
   /** No snapshot claims a pack whose events it does not hold. */
   async checkSnapshots(): Promise<void> {
@@ -468,7 +474,18 @@ export class World {
     if (!open) return;
     for (const { path, text } of written) {
       const writer = /\/snapshots\/([^/]+)\.json$/.exec(path)![1]!;
-      const file = parseAs(text, isSnapshotFile);
+      // One in parts: its parts were written before it, and make it whole.
+      const listed = parseAs(
+        text,
+        (value: unknown): value is { parts: string[] } =>
+          isRecord(value) && value.v === 2 && isPartList(value.parts),
+      );
+      const pieces = listed?.parts.map((digest) => this.parts.get(digest));
+      if (pieces?.some((piece) => piece === undefined)) {
+        this.problem(`snapshot ${path} names a part never written`);
+        continue;
+      }
+      const file = parseAs(pieces ? pieces.join('') : text, isSnapshotFile);
       if (!file) {
         this.problem(`snapshot ${path} does not read as one`);
         continue;
@@ -712,7 +729,10 @@ class FolderCopy extends MemoryStore {
 export class SharedPlace extends MemoryStore {
   /** Down until this step. */
   downUntil = -1;
-  /** Refusing snapshots (as too large) until this step. */
+  /**
+   * Refusing snapshots until this step: all of them (full) when it is even, else each whole
+   * one as too large (413), so that they go in parts.
+   */
   fullUntil = -1;
   constructor(private readonly world: World) {
     super();
@@ -741,7 +761,11 @@ export class SharedPlace extends MemoryStore {
     this.check();
     await this.world.beforeWrite(path);
     if (this.world.step < this.fullUntil && path.includes('/snapshots/')) {
-      throw new Error('507 Insufficient Storage');
+      if (this.fullUntil % 2 === 0) throw new Error('507 Insufficient Storage');
+      // A list of two parts fits, a whole snapshot does not.
+      if (path.endsWith('.json') && text.length > 200) {
+        throw Object.assign(new Error('PUT: 413'), { status: 413 });
+      }
     }
     this.world.wrote(path, text);
     return super.put(path, text);
@@ -828,7 +852,8 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
     }
     if (layer.places && world.step >= world.dav.fullUntil && rng.chance(0.05)) {
       world.dav.fullUntil = world.step + 1 + rng.int(8);
-      world.trace.push(`dav refuses snapshots until step ${world.dav.fullUntil}`);
+      const how = world.dav.fullUntil % 2 === 0 ? 'refuses snapshots' : 'takes snapshots in parts';
+      world.trace.push(`dav ${how} until step ${world.dav.fullUntil}`);
     }
     const old = devices.get(COMES_BACK_OLD);
     if (world.step === saveAt && old?.save) {

@@ -5,7 +5,15 @@ import { t } from '../i18n';
 import { MemoryStore } from '../lists/event-log';
 import { MAX_FILE_BYTES } from '../limits';
 import { deviceId, listId, TestTree } from '../tree/test-tree';
-import { isStorageFile, openBackupEnvelope } from './backup-envelope';
+import {
+  backupOfPart,
+  backupPartName,
+  isStorageFile,
+  openBackupEnvelope,
+  pickedMain,
+  pickedParts,
+} from './backup-envelope';
+import { partsByDigest } from './split';
 import {
   codeFromBytes,
   exportRaw,
@@ -187,5 +195,87 @@ describe('telling a storage location’s file from the other files to import', (
         `${String.fromCharCode(0xfeff)}{\n  "format": "${SYNC_FORMAT}",\n  "version": 2\n}`,
       ),
     ).toBe(true);
+  });
+});
+
+describe('a daily backup too large for its storage location, in parts', () => {
+  /** Written as the sync round does into a place that takes few bytes a file. */
+  async function inParts(key?: CryptoKey) {
+    const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    await uploadBackup(store, 'backups/dev-a', backup(), machine, key);
+    const names = [...store.files.keys()].sort();
+    const head = names.find((name) => !name.includes('.part'))!;
+    const parts = names.filter((name) => name.includes('.part')).map((n) => store.files.get(n)!);
+    return { text: store.files.get(head)!, parts };
+  }
+  const picked = async (parts: string[]) => ({
+    get: await partsByDigest(parts),
+    unreadable: t.background.backupPartsPick,
+  });
+
+  it('opens with its parts picked along, in any order, sealed or not', async () => {
+    const plain = await inParts();
+    expect(isStorageFile(plain.text)).toBe(true);
+    expect(plain.parts.length).toBeGreaterThan(1);
+    const opened = await openBackupEnvelope(
+      plain.text,
+      undefined,
+      noKey,
+      undefined,
+      await picked([...plain.parts].reverse()),
+    );
+    expect(opened).toEqual({ data: backup() });
+    const { key } = await generateKey();
+    const sealed = await inParts(key);
+    expect(
+      await openBackupEnvelope(
+        sealed.text,
+        undefined,
+        async () => key,
+        undefined,
+        await picked(sealed.parts),
+      ),
+    ).toEqual({ data: backup() });
+  });
+
+  it('alone, or with a part missing or another one: says to pick it with its parts', async () => {
+    const { text, parts } = await inParts();
+    await expect(openBackupEnvelope(text, undefined, noKey)).rejects.toThrow(
+      t.background.backupPartsPick,
+    );
+    await expect(
+      openBackupEnvelope(text, undefined, noKey, undefined, await picked(parts.slice(1))),
+    ).rejects.toThrow(t.background.backupPartsPick);
+    const other = await inParts();
+    await expect(
+      openBackupEnvelope(text, undefined, noKey, undefined, await picked(other.parts)),
+    ).rejects.toThrow(t.background.backupPartsPick);
+  });
+
+  it('a part is named after its backup, and the backup is told from its parts when picked', () => {
+    const file = '2026-12-08T10-00-00-000Z.json';
+    const digest = `0123456789ab${'f'.repeat(52)}`;
+    expect(backupPartName(file, 0, digest)).toBe(
+      '2026-12-08T10-00-00-000Z.part1-0123456789ab.json',
+    );
+    expect(backupOfPart('2026-12-08T10-00-00-000Z.part12-0123456789ab.json')).toBe(file);
+    expect(backupOfPart('2026-12-08T10-00-00-000Z.part12.json')).toBeUndefined();
+    expect(backupOfPart(file)).toBeUndefined();
+    const named = (...names: string[]) => names.map((name) => ({ name }));
+    expect(
+      pickedMain(named('x.part1-0123456789ab.json', file, 'x.part2-0123456789ab.json')),
+    ).toEqual([{ name: file }, named('x.part1-0123456789ab.json', 'x.part2-0123456789ab.json')]);
+    expect(pickedMain(named(file))).toEqual([{ name: file }, []]);
+    expect(pickedMain(named('x.part1-0123456789ab.json'))).toEqual([
+      { name: 'x.part1-0123456789ab.json' },
+      [],
+    ]);
+    expect(pickedMain([])).toBeUndefined();
+  });
+
+  it('parts from a message: texts only, bounded', () => {
+    expect(pickedParts(['a', 2, null, 'b'])).toEqual(['a', 'b']);
+    expect(pickedParts('a')).toEqual([]);
+    expect(pickedParts(['x'.repeat(65 * 1024 * 1024)])).toEqual([]);
   });
 });

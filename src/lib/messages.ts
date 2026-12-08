@@ -374,9 +374,10 @@ export type SettingsSyncMessage =
   | { type: 'import-unseal'; data: BackupData; keys: string[] }
   /**
    * A storage location's daily backup picked for import (an envelope): opened with the
-   * storage key on this device, or with the key typed in (`code`).
+   * storage key on this device, or with the key typed in (`code`). `parts`: the files picked
+   * with it, for a backup in parts.
    */
-  | { type: 'import-envelope'; text: string; code?: string }
+  | { type: 'import-envelope'; text: string; code?: string; parts?: string[] }
   /** The daily backups in the storage locations, per storage location and device. */
   | { type: 'location-backups' }
   /**

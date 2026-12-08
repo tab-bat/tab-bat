@@ -5,10 +5,12 @@
  *
  *     lists/<list>/events/<device>/<number>.json
  *     lists/<list>/snapshots/<device>.json        a device's whole state, now and then
+ *     lists/<list>/snapshots/<device>/<sha>.part  its parts, when too large for the place
  */
 import type { SyncStore } from '../sync/store';
-import { isDeviceId, isPackNumber, isRecord, type DeviceId } from '../guards';
-import { MAX_POST_CHARS, MAX_READ_CHARS, MAX_READ_PACKS } from '../limits';
+import { isPartList, joinParts, putFitting } from '../sync/split';
+import { isDeviceId, isPackNumber, isRecord, parseAs, type DeviceId } from '../guards';
+import { MAX_PARTS, MAX_POST_CHARS, MAX_READ_CHARS, MAX_READ_PACKS } from '../limits';
 import { isListId, type ListId } from '../tree/types';
 
 /** How far a device read a list in one place: per device the last number (files), or the server's position. */
@@ -72,7 +74,32 @@ export function listFolder(listId: ListId): string {
 const eventsFolder = (listId: ListId) => `${listFolder(listId)}/events`;
 const snapshotsFolder = (listId: ListId) => `${listFolder(listId)}/snapshots`;
 
-/** Snapshots as files, the same for every place. */
+/**
+ * A snapshot too large for a place, in parts: format 2 of a snapshot file, listing the parts
+ * of its text (format 1) by their digests. Older versions read format 1 only, so none of
+ * them takes a part, or this list, for a snapshot.
+ */
+interface SnapshotParts {
+  v: 2;
+  parts: string[];
+}
+
+/** Characters of a list of parts at most: digests of 64 characters, and a little around. */
+const MAX_PARTS_HEAD = MAX_PARTS * 70 + 100;
+
+const isSnapshotParts = (value: unknown): value is SnapshotParts =>
+  isRecord(value) && value.v === 2 && isPartList(value.parts);
+
+/** Where the parts of a device's snapshot lie. */
+const partsFolder = (listId: ListId, member: DeviceId) => `${snapshotsFolder(listId)}/${member}`;
+const partFile = (digest: string) => `${digest}.part`;
+
+/** What snapshots as files need of a place. */
+type SnapshotStore = Pick<SyncStore, 'list' | 'get' | 'put' | 'delete' | 'fileLimit'> & {
+  makeFolders?(path: string): Promise<void>;
+};
+
+/** Snapshots as files, the same for every place; one in parts is read whole, or not at all. */
 async function readSnapshotFiles(
   store: Pick<SyncStore, 'list' | 'get'>,
   listId: ListId,
@@ -86,9 +113,48 @@ async function readSnapshotFiles(
     if (!entry.name.endsWith('.json')) continue;
     // ignore: not read: as if there were none; callers then wait and tidy nothing away.
     const data = await store.get(`${snapshotsFolder(listId)}/${entry.name}`).catch(() => undefined);
-    if (data !== undefined) found.push({ member, data });
+    if (data === undefined) continue;
+    // A list of parts is short; a long text is not looked into twice.
+    const parted = data.length <= MAX_PARTS_HEAD ? parseAs(data, isSnapshotParts) : undefined;
+    if (!parted) {
+      found.push({ member, data });
+      continue;
+    }
+    const folder = partsFolder(listId, member);
+    const read = (_index: number, digest: string) => store.get(`${folder}/${partFile(digest)}`);
+    // A part not there (yet) or damaged: as for a snapshot that cannot be read.
+    // ignore: no snapshot from here then, never a part of one; callers wait and tidy nothing.
+    const whole = await joinParts(parted.parts, read).catch(() => undefined);
+    if (whole !== undefined) found.push({ member, data: whole });
   }
   return found;
+}
+
+/**
+ * Writes a device's snapshot: one file when the place takes it, else in parts (format 2).
+ * The parts of an earlier one go only once the new one is complete; what cannot be removed
+ * now goes with the next.
+ */
+async function writeSnapshotFile(
+  store: SnapshotStore,
+  listId: ListId,
+  member: DeviceId,
+  data: string,
+): Promise<void> {
+  const folder = partsFolder(listId, member);
+  const digests = await putFitting(store, `${snapshotsFolder(listId)}/${member}.json`, data, {
+    partPath: (_index, digest) => `${folder}/${partFile(digest)}`,
+    head: (parts) => JSON.stringify({ v: 2, parts } satisfies SnapshotParts),
+    prepare: async () => store.makeFolders?.(folder),
+  });
+  const keep = new Set((digests ?? []).map(partFile));
+  try {
+    for (const entry of await store.list(folder)) {
+      if (!keep.has(entry.name)) await store.delete(`${folder}/${entry.name}`);
+    }
+  } catch {
+    // ignore: an old part left over is never read (no snapshot names it); the next goes on.
+  }
 }
 const fileOf = (seq: number) => `${String(seq).padStart(10, '0')}.json`;
 
@@ -192,7 +258,7 @@ export class FileLog implements EventLog {
 
   async writeSnapshot(listId: ListId, member: DeviceId, data: string) {
     await this.store.makeFolders(snapshotsFolder(listId));
-    await this.store.put(`${snapshotsFolder(listId)}/${member}.json`, data);
+    await writeSnapshotFile(this.store, listId, member, data);
   }
 
   readSnapshots(listId: ListId) {
@@ -239,6 +305,8 @@ export interface ServerEvents {
   put(path: string, text: string): Promise<void>;
   delete(path: string): Promise<void>;
   list(path: string): Promise<{ name: string; folder: boolean }[]>;
+  /** The largest file the server takes, in bytes (`TabBatServer.fileLimit`). */
+  fileLimit?(): Promise<number | undefined>;
   pruneEvents(room: string, upTo: Record<DeviceId, number>): Promise<void>;
   /** How many characters one request may carry, if the server says (newer servers). */
   bodyLimit?(): Promise<number | undefined>;
@@ -377,7 +445,7 @@ export class ServerLog implements EventLog {
   }
 
   writeSnapshot(listId: ListId, member: DeviceId, data: string) {
-    return this.server.put(`${snapshotsFolder(listId)}/${member}.json`, data);
+    return writeSnapshotFile(this.server, listId, member, data);
   }
 
   readSnapshots(listId: ListId) {

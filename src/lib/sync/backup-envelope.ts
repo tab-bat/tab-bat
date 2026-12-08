@@ -9,8 +9,81 @@
  */
 import type { BackupData } from '../backup';
 import { t } from '../i18n';
-import { MAX_FILE_BYTES } from '../limits';
-import { decodeEnvelope, keyFromCode, SYNC_FORMAT, SyncError } from './format';
+import { MAX_DOWNLOAD_BYTES, MAX_FILE_BYTES, MAX_PARTS } from '../limits';
+import { decodeEnvelope, envelopeParts, keyFromCode, SYNC_FORMAT, SyncError } from './format';
+import { joinParts, PartsUnreadable } from './split';
+
+/**
+ * A part of a daily backup too large for its place: beside it, its name with `.part<n>` and
+ * the start of the part's digest (`2026-12-08T10-00-00-000Z.part1-0123456789ab.json`), so that
+ * a backup and its parts can be picked together from one folder. The digest makes the parts
+ * of a backup written again under its name (a list taken out of it) new files: the parts it
+ * had stay until the new ones are complete. Older versions list and keep only names that end
+ * in `Z.json`.
+ */
+const BACKUP_PART = /^(.{1,200})\.part(\d{1,3})-[0-9a-f]{12}\.json$/;
+
+/** The name of a backup's part `index` (counted from 0; the name counts from 1). */
+export function backupPartName(file: string, index: number, digest: string): string {
+  return `${file.replace(/\.json$/, '')}.part${index + 1}-${digest.slice(0, 12)}.json`;
+}
+
+/** The backup a part belongs to (`<time>.json`), or undefined for a name that is no part's. */
+export function backupOfPart(name: string): string | undefined {
+  const found = BACKUP_PART.exec(name);
+  return found ? `${found[1]}.json` : undefined;
+}
+
+/**
+ * Of files picked together, the one to import and the others (the parts of a backup in parts,
+ * if it is one): the first that is no part by its name, else the first.
+ */
+export function pickedMain<F extends { name: string }>(files: readonly F[]): [F, F[]] | undefined {
+  const index = Math.max(
+    0,
+    files.findIndex((file) => backupOfPart(file.name) === undefined),
+  );
+  const main = files[index];
+  return main && [main, files.filter((_file, at) => at !== index)];
+}
+
+/**
+ * The files picked with a backup, from a view's message: texts only, at most `MAX_PARTS`, none
+ * larger than one download; anything else is left out (then a part is missing, and said so).
+ */
+export function pickedParts(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, MAX_PARTS)
+    .filter(
+      (text): text is string => typeof text === 'string' && text.length <= MAX_DOWNLOAD_BYTES,
+    );
+}
+
+/**
+ * Where the parts of a backup in parts come from (picked with it, or its storage location),
+ * and what to say when one is not there or not what the backup lists.
+ */
+export interface BackupParts {
+  get(index: number, digest: string): Promise<string | undefined>;
+  unreadable: string;
+}
+
+/**
+ * The text of a backup as one envelope: a backup in parts joined (every part, or an error),
+ * any other text as it is.
+ */
+async function wholeEnvelope(text: string, parts: BackupParts | undefined): Promise<string> {
+  const digests = envelopeParts(text);
+  if (!digests) return text;
+  if (!parts) throw new Error(t.background.backupPartsPick);
+  try {
+    return await joinParts(digests, parts.get);
+  } catch (error) {
+    if (error instanceof PartsUnreadable) throw new Error(parts.unreadable, { cause: error });
+    throw error;
+  }
+}
 
 /**
  * Whether the text of a picked file is a file of a storage location. Asked of its start
@@ -38,20 +111,24 @@ export type OpenedEnvelope = { data: BackupData } | { needsKey: 'missing' | 'wro
 /**
  * Opens a storage location's backup with the key typed in (`code`, a key as shown to write
  * down; `typedKey` makes the key of it, by default a generated key's code only), else with
- * the storage key on this device; a file written without a key opens without one. Throws an
- * error with a readable message for a file that cannot be read at all (damaged, from a newer
- * or a too old Tab-Bat). The typed key is used for this file only: it is not kept.
+ * the storage key on this device; a file written without a key opens without one. A backup
+ * in parts is joined first, from `parts`; without every part it is not opened at all. Throws
+ * an error with a readable message for a file that cannot be read at all (damaged, from a
+ * newer or a too old Tab-Bat, parts missing). The typed key is used for this file only: it
+ * is not kept.
  */
 export async function openBackupEnvelope(
-  text: unknown,
+  picked: unknown,
   code: unknown,
   loadKey: () => Promise<CryptoKey | undefined>,
   typedKey: (code: string) => Promise<CryptoKey | undefined> = keyFromCode,
+  parts?: BackupParts,
 ): Promise<OpenedEnvelope> {
   // From a view's message: checked like anything from outside.
-  if (typeof text !== 'string' || text.length > MAX_FILE_BYTES) {
+  if (typeof picked !== 'string' || picked.length > MAX_FILE_BYTES) {
     throw new Error(t.background.damaged);
   }
+  const text = await wholeEnvelope(picked, parts);
   const keys: (CryptoKey | undefined)[] = [];
   if (typeof code === 'string' && code.trim() !== '') {
     const typed = await typedKey(code);

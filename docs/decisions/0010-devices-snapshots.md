@@ -29,6 +29,14 @@ Every browser profile with Tab-Bat is a device. Profiles get copied, extensions 
 - Each device writes a snapshot of each list after 50 packs or once a day (`SNAPSHOT_AFTER_PACKS`, `SNAPSHOT_EVERY_MS`; `lists/<list>/snapshots/<device>`), with the original event times. A new device starts from the newest snapshot and reads only newer events.
 - A device that writes a pack that jumps over numbers writes a snapshot in the same round ([0009](0009-sync-engine.md)).
 
+### Too large for a place (2026-12-08, #84)
+
+- Only a snapshot a place does not take whole is split (`src/lib/sync/split.ts`): one that fits stays one file in format 1, so that older versions keep reading it. A place does not take it when it says it takes less (the Tab-Bat server's `limits.file`, 4 MiB for a server that says nothing) or refuses it as too large (413, WebDAV). A local folder takes any size.
+- Split, the sealed text of format 1 is cut into parts of at most 1 MiB (`MAX_PART_CHARS`, less for a place that takes less), each named by its SHA-256 (`snapshots/<device>/<sha>.part`). The file at the usual path becomes format 2 and only lists the digests in order. Older versions read format 1 only and skip a folder there: none takes a part, or the list, for a snapshot. They had no snapshot of that device in that place before either (it was refused).
+- The parts go first, the list last; the parts of the snapshot before go only once the new one is complete (also when the new one is written whole). A reader that misses a part, or finds one whose digest differs, has no snapshot of that device there: as for one that cannot be read, nothing is taken in, it fills no gap, starts no device and counts for no tidying up. Never a part of one.
+- Sealing is as before, over the whole text; the digests also catch a part of another snapshot in a place without encryption. At most `MAX_PARTS` (256) parts and `MAX_JOINED_CHARS` are read; more is refused when writing, as a place would.
+- The same holds for the daily backup of a storage location ([0005](0005-backups-import.md)).
+
 ### Tidying up
 
 - Events of a list are pruned when every device that reads it (by its note's `reads`) has a snapshot there, this device included; the newest event of each device always stays. A note without `reads` (an older version) counts as reading every list.
@@ -43,4 +51,6 @@ Every browser profile with Tab-Bat is a device. Profiles get copied, extensions 
 - Deleting the snapshots with the device: they may be the only cover of tidied events.
 - Reading past a gap in a removed device's packs: packs that come late are lost, and snapshots claim holes.
 - Snapshots that restamp events: could bring deleted entries back.
+- Splitting every snapshot above a fixed size, or all of them in a new format (#84): devices on older versions would lose snapshots they read today; only what no place takes is split.
+- Parts named by their number: a reader between two snapshots could join parts of both; a digest as name and check makes that a missing part.
 - Pruning only when every device with a note has a snapshot: events grow for good as soon as one device does not read the list.

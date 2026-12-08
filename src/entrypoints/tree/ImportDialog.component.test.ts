@@ -11,7 +11,9 @@ import { createBackup } from '@/lib/backup';
 import { uploadBackup } from '@/lib/background/sync-round';
 import { MemoryStore } from '@/lib/lists/event-log';
 import type { FromViewMessage, SettingsAnswer } from '@/lib/messages';
-import { openBackupEnvelope, type OpenedEnvelope } from '@/lib/sync/backup-envelope';
+import { openBackupEnvelope, pickedParts, type OpenedEnvelope } from '@/lib/sync/backup-envelope';
+import { partsByDigest } from '@/lib/sync/split';
+import { t } from '@/lib/i18n';
 import { codeFromBytes, exportRaw, generateKey } from '@/lib/sync/format';
 import { deviceId, TestTree } from '@/lib/tree/test-tree';
 import { asking } from '@/lib/ui/ask.svelte';
@@ -20,10 +22,17 @@ import ImportDialog from './ImportDialog.svelte';
 
 /** The file a storage location holds for a device and day, sealed with `key` if given. */
 async function dailyBackup(key?: CryptoKey): Promise<File> {
+  return (await dailyFiles(key, new MemoryStore()))[0]!;
+}
+
+/**
+ * The files a storage location holds for a device and day: the backup first, then its parts
+ * when the place takes fewer bytes a file than it has.
+ */
+async function dailyFiles(key: CryptoKey | undefined, store: MemoryStore): Promise<File[]> {
   const tree = new TestTree();
   tree.window('w', { name: 'Work' });
   tree.tab('a', 'w', { url: 'https://a.example/', title: 'A' });
-  const store = new MemoryStore();
   const machine = { id: deviceId('dev-a'), name: 'Laptop', browser: 'Chrome', app: '1' };
   await uploadBackup(
     store,
@@ -32,27 +41,45 @@ async function dailyBackup(key?: CryptoKey): Promise<File> {
     machine,
     key,
   );
-  const [text] = [...store.files.values()];
-  return new File([text!], '1970-01-01T00-00-00-001Z.json');
+  return [...store.files.keys()]
+    .sort((a, b) => Number(a.includes('.part')) - Number(b.includes('.part')) || (a < b ? -1 : 1))
+    .map((path) => new File([store.files.get(path)!], path.split('/').at(-1)!));
 }
 
 /** The dialog, with a background that opens envelopes with `stored` as the key here. */
 function shown(stored?: CryptoKey) {
   const { client, sent } = connectedView(new TestTree().nodes);
   const asked: { type: string; code?: string }[] = [];
-  vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(((message: {
+  vi.spyOn(browser.runtime, 'sendMessage').mockImplementation((async (message: {
     type: string;
     text: string;
     code?: string;
+    parts?: string[];
   }) => {
     asked.push({ type: message.type, ...(message.code ? { code: message.code } : {}) });
-    return openBackupEnvelope(message.text, message.code, () => Promise.resolve(stored)).then(
+    // As the background does.
+    const parts = {
+      get: await partsByDigest(pickedParts(message.parts)),
+      unreadable: t.background.backupPartsPick,
+    };
+    return openBackupEnvelope(
+      message.text,
+      message.code,
+      () => Promise.resolve(stored),
+      undefined,
+      parts,
+    ).then(
       (value): SettingsAnswer<OpenedEnvelope> => ({ ok: true, value }),
       (error: Error): SettingsAnswer<OpenedEnvelope> => ({ ok: false, error: error.message }),
     );
   }) as unknown as typeof browser.runtime.sendMessage);
   const { component } = render(ImportDialog, { client });
-  return { client, sent, asked, open: (file: File) => component.open(file) };
+  return {
+    client,
+    sent,
+    asked,
+    open: (file: File, others: File[] = []) => component.open(file, others),
+  };
 }
 
 const imports = (sent: FromViewMessage[]) => sent.filter((m) => m.type === 'import');
@@ -105,6 +132,21 @@ describe('importing the daily backup of a storage location', () => {
     expect(screen.queryByText('Work')).toBeNull();
     expect(client.notice).toBeUndefined();
     expect(imports(sent)).toEqual([]);
+  });
+
+  it('one in parts: opened with its parts picked along; alone, said to pick them too', async () => {
+    const { key } = await generateKey();
+    const small = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    const [backup, ...parts] = await dailyFiles(key, small);
+    expect(parts.length).toBeGreaterThan(1);
+    const { client, open } = shown(key);
+    await open(backup!);
+    expect(client.notice).toBe(t.background.backupPartsPick);
+    expect(screen.queryByText('Work')).toBeNull();
+    client.notice = undefined;
+    await open(backup!, parts);
+    expect(client.notice).toBeUndefined();
+    expect(await screen.findByText('Work')).toBeTruthy();
   });
 
   it('a damaged file from a storage location: a notice that says so, no dialog', async () => {

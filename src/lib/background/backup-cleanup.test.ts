@@ -3,7 +3,7 @@ import { createBackup, type BackupData } from '../backup';
 import { MemoryStore } from '../lists/event-log';
 import { withoutListInClear } from '../lists/sealed-backup';
 import { decodeEnvelope, generateKey, type OwnMachine } from '../sync/format';
-import type { OpenedLocation } from '../sync/location-backups';
+import { openLocationBackup, type OpenedLocation } from '../sync/location-backups';
 import { MAIN_LIST } from '../tree/types';
 import { deviceId, listId, TestTree } from '../tree/test-tree';
 import { addCleanups, cleanLocationBackups } from './backup-cleanup';
@@ -44,6 +44,9 @@ async function storeWith(days: Record<string, number[]>, key?: CryptoKey): Promi
   return store;
 }
 
+/** A backup's name without `.json`, as the sync round names the one of that day. */
+const dayName = (day: number) => new Date(day * DAY).toISOString().replace(/[:.]/g, '-');
+
 const edit = (data: BackupData) => withoutListInClear(data, PLANS);
 const holdsPlans = (data: BackupData) =>
   data.nodes.some((n) => n.listId === PLANS) || (data.lists ?? []).some((l) => l.id === PLANS);
@@ -71,6 +74,51 @@ describe("this device's daily backups in the storage locations", () => {
       expect(backup.nodes.some((n) => n.id === 'mine')).toBe(true);
     }
     expect([...store.files].filter(([path]) => path.includes(OTHER))).toEqual(theirs);
+  });
+
+  it('one in parts: read with its parts, written again in new parts; one missing a part is counted', async () => {
+    const { key } = await generateKey();
+    // A place that takes few bytes a file: every backup goes in parts.
+    const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+    for (const day of [1, 2]) {
+      await uploadBackup(store, `backups/${SELF}`, backupAt(day), machine(SELF), key);
+    }
+    const partsOf = (day: number) =>
+      [...store.files.keys()].filter((path) => path.includes(`${dayName(day)}.part`)).sort();
+    const before = partsOf(1);
+    expect(before.length).toBeGreaterThan(1);
+    // The second one lost a part (a sync program that has not brought it yet).
+    const missing = partsOf(2)[0]!;
+    store.files.delete(missing);
+    const kept = new Map([...store.files].filter(([path]) => path.includes(dayName(2))));
+
+    const done = await cleanLocationBackups({
+      locations: [{ place: 'webdav', store }],
+      self: SELF,
+      key,
+      machine: machine(SELF),
+      edit,
+    });
+
+    expect(done).toEqual({ changed: 1, failed: 1, notReached: [] });
+    // New parts; the old ones went once the backup naming the new ones was written (a part
+    // with the same content has the same name, and stays).
+    const after = partsOf(1);
+    const listed = JSON.parse(store.files.get(`backups/${SELF}/${dayName(1)}.json`)!) as {
+      parts: string[];
+    };
+    expect(after).toHaveLength(listed.parts.length);
+    expect(before.filter((path) => !after.includes(path)).length).toBeGreaterThan(0);
+    const opened = await openLocationBackup(
+      [{ place: 'webdav', store }],
+      { place: 'webdav', device: SELF, file: `${dayName(1)}.json` },
+      undefined,
+      async () => key,
+    );
+    expect('data' in opened && holdsPlans(opened.data)).toBe(false);
+    expect('data' in opened && opened.data.nodes.some((n) => n.id === 'mine')).toBe(true);
+    // The one missing a part stays as it was.
+    expect(new Map([...store.files].filter(([path]) => path.includes(dayName(2))))).toEqual(kept);
   });
 
   it('without encryption: written as plain as they were', async () => {

@@ -28,6 +28,11 @@ export interface SyncStore {
   stat(path: string): Promise<StoreEntry | undefined>;
   /** Moves a folder (with everything in it) to a path that does not exist yet. */
   move(from: string, to: string): Promise<void>;
+  /**
+   * The largest file the place takes, in bytes, when it says (the Tab-Bat server). Others
+   * say nothing: a file is tried whole, and split when refused as too large (`sync/split.ts`).
+   */
+  fileLimit?(): Promise<number | undefined>;
 }
 
 /**
@@ -66,6 +71,7 @@ export function within(store: SyncStore, folder: string): SyncStore {
     list: (path) => store.list(at(path)),
     stat: (path) => store.stat(at(path)),
     move: (from, to) => store.move(at(from), at(to)),
+    ...(store.fileLimit ? { fileLimit: () => store.fileLimit!() } : {}),
   };
 }
 
