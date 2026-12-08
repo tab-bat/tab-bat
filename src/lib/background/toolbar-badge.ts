@@ -1,15 +1,17 @@
 /**
- * Keeps the toolbar icon's badge up to date (`src/lib/toolbar-badge.ts` decides its text): a
- * failed save from the queue, the sync's state and the two settings from storage, the number
- * of open tabs from the tree. The badge is written only when its text or colour changes, and
- * the tabs are counted at most once per `BADGE_COUNT_DELAY_MS` however many changes come,
+ * Keeps the toolbar icon's badge and tooltip up to date (`src/lib/toolbar-badge.ts` decides
+ * them): a failed save from the queue, the sync's state and the two settings from storage,
+ * the number of open tabs from the tree. The badge and the tooltip are each written only when
+ * they change, and the tabs are counted at most once per `BADGE_COUNT_DELAY_MS` however many changes come,
  * and only while the count is shown. Nothing of it is stored: the badge lives in the
  * browser's memory only.
  */
 import { errorForLog } from '../diagnostics';
+import { applyLanguageChoice } from '../i18n/locale';
 import {
   badgeSyncSetting,
   badgeTabsSetting,
+  languageSetting,
   serverSetting,
   syncSetting,
   syncStatusSetting,
@@ -17,15 +19,17 @@ import {
   type SyncSettings,
   type SyncStatus,
 } from '../settings';
-import { syncNeedsAttention } from '../sync/sync-state';
+import { syncNeedsAttention, syncProblemPlaces } from '../sync/sync-state';
 import { badgeOf, type Badge } from '../toolbar-badge';
 
 /** How long tree changes gather before the open tabs are counted again. */
 export const BADGE_COUNT_DELAY_MS = 500;
 
 export interface ToolbarBadgeDeps {
-  /** Writes the badge into the browser; may fail. */
+  /** Writes the badge's text and colour into the browser; may fail. */
   apply(badge: Badge): Promise<void>;
+  /** Writes the icon's tooltip, the default one for none; may fail. */
+  applyTitle(title: string | undefined): Promise<void>;
   /** The open tabs Tab-Bat shows, or undefined before the tree is loaded. */
   openTabs(): number | undefined;
   /** Runs `run` in `ms` (a timer). */
@@ -50,6 +54,8 @@ export interface ToolbarBadge {
   settingsChanged(settings: { showSync?: boolean; showTabs?: boolean }): void;
   /** The tree changed: the open tabs are counted again in a moment, if they are shown. */
   treeChanged(): void;
+  /** The language of the texts changed: the tooltip is written again in it. */
+  languageChanged(): void;
 }
 
 const keyOf = (badge: Badge) => `${badge.text}\n${badge.color ?? ''}`;
@@ -63,31 +69,43 @@ export function createToolbarBadge(deps: ToolbarBadgeDeps): ToolbarBadge {
   let countWaiting = false;
   /** What the browser shows, as last written; undefined: unknown (not written, or failed). */
   let shown: string | undefined;
+  let shownTitle: { title?: string } | undefined;
   /** Writes one after another, so that a later badge never lands before an earlier one. */
   let writes: Promise<void> = Promise.resolve();
 
-  const syncProblem = () =>
+  /** Whether the sync needs attention and where, or nothing while not all of it is read. */
+  const syncInputs = () =>
     sync.status && sync.settings && sync.server
-      ? syncNeedsAttention(sync.status, sync.settings, sync.server, deps.now())
-      : undefined;
+      ? {
+          syncProblem: syncNeedsAttention(sync.status, sync.settings, sync.server, deps.now()),
+          syncPlaces: syncProblemPlaces(sync.status, sync.settings, sync.server),
+        }
+      : { syncProblem: undefined };
 
   function render(): Promise<void> {
     const badge = badgeOf({
       saveFailing,
-      syncProblem: syncProblem(),
+      ...syncInputs(),
       showSync,
       showTabs,
       openTabs,
     });
-    if (!badge || keyOf(badge) === shown) return writes;
-    shown = keyOf(badge);
-    writes = writes.then(() =>
-      deps.apply(badge).catch((error: unknown) => {
-        // Written again with the next change; the badge is a hint, the views say the rest.
-        shown = undefined;
-        deps.log('badge-error', { message: errorForLog(error) });
-      }),
-    );
+    if (!badge) return writes;
+    // Written again with the next change; the badge is a hint, the views say the rest.
+    const failed = (forget: () => void) => (error: unknown) => {
+      forget();
+      deps.log('badge-error', { message: errorForLog(error) });
+    };
+    if (keyOf(badge) !== shown) {
+      shown = keyOf(badge);
+      writes = writes.then(() => deps.apply(badge).catch(failed(() => (shown = undefined))));
+    }
+    if (!shownTitle || shownTitle.title !== badge.title) {
+      shownTitle = { title: badge.title };
+      writes = writes.then(() =>
+        deps.applyTitle(badge.title).catch(failed(() => (shownTitle = undefined))),
+      );
+    }
     return writes;
   }
 
@@ -124,10 +142,17 @@ export function createToolbarBadge(deps: ToolbarBadgeDeps): ToolbarBadge {
         void render();
       }, BADGE_COUNT_DELAY_MS);
     },
+    languageChanged() {
+      void render();
+    },
   };
 }
 
-/** Feeds the badge from storage: the sync's state and setup, and the badge's two settings. */
+/**
+ * Feeds the badge from storage: the sync's state and setup, the badge's two settings, and
+ * the language of its tooltip (applied here too, so that it is in place whichever watcher of
+ * it runs first).
+ */
 export function followBadgeSettings(badge: ToolbarBadge): void {
   const fed = <T>(
     item: { getValue(): Promise<T>; watch(callback: (value: T) => void): unknown },
@@ -142,4 +167,8 @@ export function followBadgeSettings(badge: ToolbarBadge): void {
   fed(serverSetting, (server) => badge.syncChanged({ server }));
   fed(badgeSyncSetting, (showSync) => badge.settingsChanged({ showSync }));
   fed(badgeTabsSetting, (showTabs) => badge.settingsChanged({ showTabs }));
+  fed(languageSetting, (choice) => {
+    applyLanguageChoice(choice);
+    badge.languageChanged();
+  });
 }

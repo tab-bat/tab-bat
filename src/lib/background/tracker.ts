@@ -238,6 +238,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (color) await browser.action.setBadgeBackgroundColor({ color });
       await browser.action.setBadgeText({ text });
     },
+    applyTitle: (title) =>
+      browser.action.setTitle({ title: title ?? browser.i18n.getMessage('actionTitle') }),
     openTabs: () => {
       const sync = state.sync as TreeSync | undefined;
       return sync ? openTabCount(sync.tree.all()) : undefined;
