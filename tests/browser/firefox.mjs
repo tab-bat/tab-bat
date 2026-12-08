@@ -1,4 +1,4 @@
-/* global chrome, Ci, gBrowser, PrivateBrowsingUtils, Services, SidebarController -- code run in the extension pages and in Firefox's own windows */
+/* global chrome, gBrowser, PrivateBrowsingUtils, SidebarController, Services, Ci -- code run in the extension pages and in Firefox's own windows */
 // The test Firefox from `.browsers/firefox`, headless, driven by puppeteer over WebDriver
 // BiDi, with the Firefox build of the extension loaded as a temporary add-on. Everything a
 // test reads goes through an extension page, as in Chrome (`Session` in lib.mjs).
@@ -263,23 +263,34 @@ class FirefoxSession extends Session {
   }
 
   /**
-   * Quits Firefox as the user does, from its own window, so that it keeps its windows for the
-   * next start ("Open previous windows and tabs"). `close()` quits over WebDriver BiDi, which
-   * closes every window first: Firefox then has nothing to restore.
+   * Quits Firefox as its menu does, and waits until it has ended. `close()` ends the session
+   * over WebDriver BiDi, which can close tabs one by one before Firefox quits: Tab-Bat then
+   * sees a tab the user closed (and lets its entry go), not a window closing with the
+   * browser. A test of what a restart keeps quits this way, and so does one that needs
+   * Firefox to restore its windows ("Open previous windows and tabs"): over BiDi it closes
+   * every window first and has nothing to restore.
    */
   async quit() {
+    const firefox = this.browser.process();
+    const ended = new Promise((resolve) => {
+      if (!firefox || firefox.exitCode !== null) resolve();
+      else firefox.once('exit', resolve);
+    });
     const [context] = await this.chromeWindows();
-    const process = this.browser.process();
-    const exited = new Promise((resolve) => process.once('exit', resolve));
-    // ignore: the connection ends with Firefox, before the script could answer.
+    // ignore: the connection ends with Firefox, often before the answer; the wait below sees it.
     this.inChrome(context, () => {
       Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
     }).catch(() => undefined);
-    const hang = new Promise((resolve) => setTimeout(() => resolve('hang'), 30000).unref());
-    if ((await Promise.race([exited, hang])) === 'hang') {
-      process.kill();
+    const quit = await Promise.race([
+      ended.then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 30000).unref()),
+    ]);
+    if (!quit) {
+      await this.close();
       throw new Error('Firefox did not quit');
     }
+    // ignore: the connection is gone with the browser.
+    await this.browser.disconnect().catch(() => undefined);
   }
 
   /** Firefox's own windows (`browser.xhtml`), as BiDi browsing contexts. */

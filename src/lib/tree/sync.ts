@@ -13,6 +13,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
+import { pairWindows } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -741,13 +742,12 @@ export class TreeSync {
   /**
    * Lets saved windows take over open windows with (mostly) the same tabs, for example after
    * importing a Tabs Outliner export while those windows are open. A saved window that
-   * matches (see `matchRestoredWindows`) becomes the open window: it keeps its name, place
-   * and saved entries, its tabs get linked by URL, and open tabs it does not have move into
-   * it. The node that stood for the open window before goes away; a name it had stays if
-   * the saved window has none. `preferred` windows win ties. With `loose`, a single tab in
-   * common is enough (for the menu action the user starts): identical windows first, then
-   * the most tabs in common. Only unnamed open windows with nothing but open tabs take
-   * part; others belong to the tree already. Returns how many were linked.
+   * matches (see `pairWindows`) becomes the open window: it keeps its name, place and saved
+   * entries, its tabs get linked by URL, and open tabs it does not have move into it. The
+   * node that stood for the open window before goes away; a name it had stays if the saved
+   * window has none. `preferred` windows win ties. With `loose`, a single tab in common is
+   * enough (for the menu action the user starts). Only unnamed open windows with nothing but
+   * open tabs take part; others belong to the tree already. Returns how many were linked.
    */
   adoptOpenWindows(
     candidateIds: NodeId[],
@@ -774,49 +774,30 @@ export class TreeSync {
         node: n,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
-    // Pages like the new tab page say nothing about which window it is.
-    const telling = (tabs: TabNode[]) => tabs.map((t) => t.url).filter((url) => !isBlankPage(url));
-    const pairs = open
-      .flatMap((o) =>
-        candidates.map((c) => ({
-          o,
-          c,
-          score: matchingUrls(telling(o.tabs), telling(c.tabs)),
-          identical:
-            matchingUrls(
-              o.tabs.map((t) => t.url),
-              c.tabs.map((t) => t.url),
-            ) === Math.max(o.tabs.length, c.tabs.length),
-        })),
-      )
-      .filter(
-        ({ o, c, score }) =>
-          score > 0 &&
-          (loose || score * 2 >= Math.max(o.tabs.length, c.tabs.length)) &&
-          // A private window never takes a normal saved window, nor the other way, and a
-          // private list's window none of another list.
-          this.mayJoin(o.nodeId, c.node.id),
-      )
-      // Identical windows first, then the most tabs in common, then the larger share of the
-      // saved window (the more specific match).
-      .sort(
-        (a, b) =>
-          Number(b.identical) - Number(a.identical) ||
-          b.score - a.score ||
-          b.score / b.c.tabs.length - a.score / a.c.tabs.length ||
-          Number(preferred.has(b.c.node.id)) - Number(preferred.has(a.c.node.id)),
-      );
-
-    const usedOpen = new Set<NodeId>();
-    const usedCandidates = new Set<NodeId>();
-    for (const { o, c } of pairs) {
-      if (usedOpen.has(o.nodeId) || usedCandidates.has(c.node.id)) continue;
-      usedOpen.add(o.nodeId);
-      usedCandidates.add(c.node.id);
-      this.takeOverWindow(o.nodeId, c.node.id);
-      this.adopted.push(c.node.id);
+    const pairs = pairWindows(
+      open.map((o) => ({
+        key: o.nodeId,
+        urls: o.tabs.map((t) => t.url),
+        bounds: (this.tree.get(o.nodeId) as WindowNode | undefined)?.bounds,
+      })),
+      candidates.map((c) => ({
+        key: c.node.id,
+        urls: c.tabs.map((t) => t.url),
+        bounds: c.node.bounds,
+      })),
+      {
+        loose,
+        // A private window never takes a normal saved window, nor the other way, and a
+        // private list's window none of another list.
+        mayPair: (openId, savedId) => this.mayJoin(openId, savedId),
+        preferred: (savedId) => preferred.has(savedId),
+      },
+    );
+    for (const { open: openId, saved: savedId } of pairs) {
+      this.takeOverWindow(openId, savedId);
+      this.adopted.push(savedId);
     }
-    return usedOpen.size;
+    return pairs.length;
   }
 
   /** An open window without a name that holds only open tabs. */
@@ -1269,42 +1250,34 @@ export class TreeSync {
   }
 
   /**
-   * Links restored browser windows to window nodes whose tabs share at least half of the
-   * URLs (of the larger of the two), best matches first. Tabs are linked by URL.
+   * Links restored browser windows to window nodes with (mostly) the same tabs, by the rule
+   * of `pairWindows`: windows without a clear match stay apart. Tabs are linked by URL.
    */
   private matchRestoredWindows(
     windows: BrowserWindow[],
     candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
   ): void {
-    const pairs = windows
-      .filter((browserWindow) => !used.windows.has(browserWindow.id))
-      .flatMap((browserWindow) =>
-        candidates.map((candidate) => ({
-          browserWindow,
-          candidate,
-          score: matchingUrls(
-            browserWindow.tabs.map((t) => t.url),
-            candidate.tabs.map((t) => t.url),
-          ),
-        })),
-      )
-      .filter(
-        ({ browserWindow, candidate, score }) =>
-          score > 0 &&
-          score * 2 >= Math.max(browserWindow.tabs.length, candidate.tabs.length) &&
+    const free = windows.filter((browserWindow) => !used.windows.has(browserWindow.id));
+    const pairs = pairWindows(
+      free.map((browserWindow) => ({
+        key: browserWindow,
+        urls: browserWindow.tabs.map((t) => t.url),
+        bounds: browserWindow.bounds,
+      })),
+      candidates.map((candidate) => ({
+        key: candidate,
+        urls: candidate.tabs.map((t) => t.url),
+        bounds: (this.tree.get(candidate.windowNodeId) as WindowNode | undefined)?.bounds,
+      })),
+      {
+        mayPair: (browserWindow, candidate) =>
           Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
-      )
-      // Windows with the same tabs are told apart by where they were on the screen.
-      .sort(
-        (a, b) =>
-          b.score - a.score ||
-          this.boundsDistance(a.candidate.windowNodeId, a.browserWindow) -
-            this.boundsDistance(b.candidate.windowNodeId, b.browserWindow),
-      );
+      },
+    );
 
-    for (const { browserWindow, candidate } of pairs) {
-      if (used.windows.has(browserWindow.id) || used.nodes.has(candidate.windowNodeId)) continue;
+    for (const { open: browserWindow, saved: candidate } of pairs) {
+      if (used.nodes.has(candidate.windowNodeId)) continue;
       used.windows.add(browserWindow.id);
       used.nodes.add(candidate.windowNodeId);
       this.linkWindow(candidate.windowNodeId, browserWindow.id);
@@ -1334,19 +1307,6 @@ export class TreeSync {
         unknown.forEach((tab, i) => this.linkTab(leftOpen[i]!.id, tab));
       }
     }
-  }
-
-  /** How far a window node's last known position is from a browser window's. */
-  private boundsDistance(windowNodeId: NodeId, browserWindow: BrowserWindow): number {
-    const a = (this.tree.get(windowNodeId) as WindowNode | undefined)?.bounds;
-    const b = browserWindow.bounds;
-    if (!a || !b) return Number.MAX_SAFE_INTEGER;
-    return (
-      Math.abs(a.left - b.left) +
-      Math.abs(a.top - b.top) +
-      Math.abs(a.width - b.width) +
-      Math.abs(a.height - b.height)
-    );
   }
 
   /**
@@ -2994,21 +2954,6 @@ export class TreeSync {
 /** The first colour no other group of the window uses, as Chrome picks them. */
 function nextColor(used: Set<SectionColor>): SectionColor {
   return SECTION_COLORS.find((color) => !used.has(color)) ?? 'grey';
-}
-
-/** How many URLs both lists have in common, counting duplicates. */
-function matchingUrls(a: string[], b: string[]): number {
-  const remaining = new Map<string, number>();
-  for (const url of b) remaining.set(url, (remaining.get(url) ?? 0) + 1);
-  let matches = 0;
-  for (const url of a) {
-    const count = remaining.get(url) ?? 0;
-    if (count > 0) {
-      matches++;
-      remaining.set(url, count - 1);
-    }
-  }
-  return matches;
 }
 
 /** Whether a note's text is only a line of dashes, equals signs or dots. */
