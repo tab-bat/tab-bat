@@ -137,8 +137,8 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
     try {
       chmodSync(partial, 0o600);
     } catch {
-      // A file system without such rights (FAT, exFAT, some shares) refuses it: the backup
-      // is still written, as readable as the folder lets it be.
+      // ignore: a file system without such rights (FAT, exFAT, some shares) refuses it; the
+      // backup is still written, as readable as the folder lets it be.
     }
     renameSync(partial, target);
     written = name;
