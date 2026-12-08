@@ -108,6 +108,14 @@ describe('pairWindows', () => {
     expect(
       paired([w('o', ['about:newtab', 'about:blank'])], [w('s', ['about:newtab', 'about:blank'])]),
     ).toEqual([]);
+    // Was a bug (#284): at a browser start, a window open before that held only a new tab
+    // is the same window coming back; left unpaired, one more stayed saved at every start.
+    expect(
+      paired([w('o', ['chrome://newtab/'])], [w('s', ['chrome://newtab/'])], { blankPairs: true }),
+    ).toEqual(['o=s']);
+    expect(
+      paired([w('o', ['chrome://newtab/'])], [w('s', ['about:blank'])], { blankPairs: true }),
+    ).toEqual([]);
     // With one telling page, the blank ones count for being the same window.
     expect(
       paired(

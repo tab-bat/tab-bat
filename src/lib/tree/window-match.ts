@@ -7,8 +7,9 @@
  * the addresses both have, weighted by how rare they are (a page open in many windows says
  * little about which one it is), against all the addresses of the two. Pages that every
  * window may have (`isBlankPage`) say nothing and count only when two windows are
- * identical; two windows of blank pages only never pair. The best pairs are taken first, and a window is only linked when its match is
- * clearly better than the next one; when in doubt, no link: the saved window stays saved and
+ * identical; two windows of blank pages only pair only where that is asked for (`blankPairs`:
+ * the windows open when the browser ended, at its next start). The best pairs are taken first,
+ * and a window is only linked when its match is clearly better than the next one; when in doubt, no link: the saved window stays saved and
  * the open one is added, so nothing is lost either way.
  */
 import type { WindowBounds } from '../screen';
@@ -27,6 +28,13 @@ export interface MatchOptions<O, S> {
   mayPair?: (open: O, saved: S) => boolean;
   /** Saved windows that win a tie against others that are not preferred. */
   preferred?: (saved: S) => boolean;
+  /**
+   * Whether two windows of the same blank pages only may pair. Only for the windows that were
+   * open when the browser ended, matched at its next start: there one of only a new tab is
+   * the same window coming back, and left unpaired it would stay behind as a saved window,
+   * one more at every start. Anywhere else a new window would take on a saved one.
+   */
+  blankPairs?: boolean;
 }
 
 /**
@@ -53,7 +61,7 @@ interface Pair<O, S> {
 export function pairWindows<O, S>(
   open: readonly MatchWindow<O>[],
   saved: readonly MatchWindow<S>[],
-  { mayPair = () => true, preferred = () => false }: MatchOptions<O, S> = {},
+  { mayPair = () => true, preferred = () => false, blankPairs = false }: MatchOptions<O, S> = {},
 ): { open: O; saved: S }[] {
   const weight = rarity(open, saved);
   const known = new Map<MatchWindow<unknown>, { telling: string[]; pages: string }>();
@@ -68,8 +76,10 @@ export function pairWindows<O, S>(
       const sTelling = known.get(s)!.telling;
       const shared = common(oTelling, sTelling);
       // Windows of blank pages only are alike without being the same window: a new
-      // window (only a new tab) must not take on a saved window that showed one.
-      const identical = oTelling.length > 0 && sameAddresses(o.urls, s.urls);
+      // window (only a new tab) must not take on a saved window that showed one. At a
+      // start, the windows open before may (`blankPairs`).
+      const identical =
+        (blankPairs ? o.urls.length > 0 : oTelling.length > 0) && sameAddresses(o.urls, s.urls);
       const enough =
         identical ||
         (shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sTelling.length));
