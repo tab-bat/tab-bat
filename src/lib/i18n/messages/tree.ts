@@ -17,6 +17,7 @@ export default defineMessages({
     history: 'Undo history',
     historyTitle: 'Undo history: take back several steps at once',
     historyNow: 'Now',
+    historyOlder: 'Older',
     historyUndo: 'Steps to undo',
     historyRedo: 'Steps to redo',
     historyUndoTo: (label: string, count: number) =>
@@ -150,6 +151,7 @@ export default defineMessages({
     history: 'Verlauf der Schritte',
     historyTitle: 'Verlauf der Schritte: mehrere auf einmal zurücknehmen',
     historyNow: 'Jetzt',
+    historyOlder: 'Älter',
     historyUndo: 'Schritte zum Rückgängigmachen',
     historyRedo: 'Schritte zum Wiederholen',
     historyUndoTo: (label: string, count: number) =>

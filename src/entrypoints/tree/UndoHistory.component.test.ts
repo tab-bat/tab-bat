@@ -58,6 +58,11 @@ describe('the undo history', () => {
       (el) => el.getAttribute('aria-label') ?? el.textContent,
     );
     expect(order).toEqual(['Delete', 'Move', 'Rename', 'Now', 'Close']);
+    // "Older" above the oldest, for the eye only: the groups and "Now" say it to a screen reader.
+    const older = menu.querySelector('.older')!;
+    expect(older.textContent).toBe('Older');
+    expect(older.getAttribute('aria-hidden')).toBe('true');
+    expect(older.nextElementSibling?.querySelector('.label')?.textContent).toBe('Delete');
     expect(items()[2]!.textContent).toContain('2 minutes ago');
     expect(items()[0]!.textContent).toContain('2 hours ago');
     // Grouped for a screen reader, the redo side greyed.

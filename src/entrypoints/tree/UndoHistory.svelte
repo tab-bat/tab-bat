@@ -86,18 +86,22 @@
       >
         {#if undoRows.length > 0}
           <div role="group" aria-label={t.tree.historyUndo}>
-            {#each undoRows as row (row.count)}
-              <button
-                type="button"
-                role="menuitem"
-                data-next={row.count === 1 ? '' : undefined}
-                title={t.tree.historyUndoTo(row.step.label, row.count)}
-                onclick={() => choose('undo', row.count)}
-              >
-                <span class="label">{row.step.label}</span>
-                <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
-              </button>
-            {/each}
+            <!-- The time runs down: the oldest step at the top, an arrow down to "Now". -->
+            <div class="older" aria-hidden="true">{t.tree.historyOlder}</div>
+            <div class="steps past">
+              {#each undoRows as row (row.count)}
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-next={row.count === 1 ? '' : undefined}
+                  title={t.tree.historyUndoTo(row.step.label, row.count)}
+                  onclick={() => choose('undo', row.count)}
+                >
+                  <span class="label">{row.step.label}</span>
+                  <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
+                </button>
+              {/each}
+            </div>
           </div>
         {/if}
         <div class="now" role="separator" aria-label={t.tree.historyNow}>
@@ -105,19 +109,21 @@
         </div>
         {#if redoRows.length > 0}
           <div role="group" aria-label={t.tree.historyRedo}>
-            {#each redoRows as row (row.count)}
-              <button
-                type="button"
-                role="menuitem"
-                class="redo"
-                data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
-                title={t.tree.historyRedoTo(row.step.label, row.count)}
-                onclick={() => choose('redo', row.count)}
-              >
-                <span class="label">{row.step.label}</span>
-                <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
-              </button>
-            {/each}
+            <div class="steps undone">
+              {#each redoRows as row (row.count)}
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="redo"
+                  data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
+                  title={t.tree.historyRedoTo(row.step.label, row.count)}
+                  onclick={() => choose('redo', row.count)}
+                >
+                  <span class="label">{row.step.label}</span>
+                  <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
+                </button>
+              {/each}
+            </div>
           </div>
         {/if}
       </div>
@@ -222,14 +228,99 @@
     color: var(--text-muted);
   }
 
+  /*
+   * The timeline: a line in a gutter on the left, a dot for each step, running down from
+   * "Older" to an arrow at "Now"; below it, dashed, the steps undone (redo).
+   */
+  [role='menu'] {
+    --gutter: 1.25rem;
+    --line: 0.6rem;
+  }
+
+  .older {
+    padding: 0.15rem 0.6rem 0.2rem calc(var(--line) - 0.25rem);
+    color: var(--text-muted);
+    font-size: 0.75em;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .steps {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding-left: var(--gutter);
+  }
+
+  .steps::before {
+    position: absolute;
+    top: 0;
+    bottom: 0.4rem;
+    left: calc(var(--line) - 1px);
+    border-left: 2px solid var(--text-muted);
+    content: '';
+  }
+
+  /* The arrow's head, at the line's end, pointing down to "Now". */
+  .past::after {
+    position: absolute;
+    bottom: 0;
+    left: calc(var(--line) - 5px);
+    border-top: 7px solid var(--text-muted);
+    border-right: 5px solid transparent;
+    border-left: 5px solid transparent;
+    content: '';
+  }
+
+  .undone::before {
+    top: -0.3rem;
+    bottom: 1rem;
+    border-left-style: dashed;
+    opacity: 0.6;
+  }
+
+  .steps [role='menuitem'] {
+    position: relative;
+  }
+
+  .steps [role='menuitem']::before {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--line) - var(--gutter) - 4px);
+    width: 8px;
+    height: 8px;
+    box-sizing: border-box;
+    border: 2px solid var(--text-muted);
+    border-radius: 50%;
+    background: var(--bg-raised);
+    content: '';
+    translate: 0 -50%;
+  }
+
+  /* The step Undo takes next: filled. */
+  .past [data-next]::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
   .now {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin: 0.2rem 0.6rem;
+    margin: 0.2rem 0.6rem 0.2rem calc(var(--line) - 4px);
     color: var(--accent);
     font-size: 0.8em;
     font-weight: 600;
+  }
+
+  .now::before {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    content: '';
   }
 
   .now::after {
