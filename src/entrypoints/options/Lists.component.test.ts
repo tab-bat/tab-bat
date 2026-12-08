@@ -9,9 +9,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
-import { listsSetting } from '@/lib/settings';
+import { backupCleanupsSetting, editValue, listsSetting } from '@/lib/settings';
 import { MAIN_LIST } from '@/lib/tree/types';
 import { listId } from '@/lib/tree/test-tree';
+import type { CleanupJobs } from '@/lib/lists/backup-cleanups';
 import App from './App.svelte';
 
 const PLANS = listId('list-plans');
@@ -117,5 +118,20 @@ describe('making a list private, with its older backups', () => {
     await vi.waitFor(() => expect(screen.getByText('TBK-KEY')).toBeTruthy());
     expect(asked.some((m) => m.type === 'lists-private')).toBe(true);
     expect(asked.some((m) => m.type === 'lists-clean-backups')).toBe(false);
+  });
+
+  it('while the cleanup waits, the list says for what; once it is done, nothing', async () => {
+    background();
+    await editValue(backupCleanupsSetting, (): CleanupJobs => ({
+      [PLANS]: { waiting: ['webdav'], browser: true },
+    }));
+    render(App);
+    const text = t.options.listCleanWaiting([
+      t.options.listCleanBrowser,
+      t.options.lineWebdav(undefined),
+    ]);
+    await vi.waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+    await editValue(backupCleanupsSetting, () => ({ [PLANS]: { seen: 'h' } }));
+    await vi.waitFor(() => expect(screen.queryByText(text)).toBeNull());
   });
 });

@@ -21,13 +21,19 @@ import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type TreeNode, type WindowNode } from '../tree/types';
-import { createListSync, type ListPlace } from './list-sync';
+import { createListSync, type ListPlace, type ListSyncDeps } from './list-sync';
 
 const LIST = listId('list-shared');
 let run = 0;
 
 /** A device with its own tree, lists and databases, on a place shared with others. */
-function device(name: string, place: ListPlace, lists: ListInfo[], namespace: string) {
+function device(
+  name: string,
+  place: ListPlace,
+  lists: ListInfo[],
+  namespace: string,
+  cleanups?: ListSyncDeps['cleanups'],
+) {
   const tree = Tree.empty();
   let known = lists;
   const status = new Map<string, ListStatus>();
@@ -56,6 +62,7 @@ function device(name: string, place: ListPlace, lists: ListInfo[], namespace: st
     onDevices: () => undefined,
     onJoinRequest: () => undefined,
     onSharedId: () => undefined,
+    ...(cleanups ? { cleanups } : {}),
     namespace,
   });
   const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
@@ -149,6 +156,87 @@ describe('several devices in one test, each with its own databases', () => {
   });
 });
 
+describe('a request to take a private list out of older backups', () => {
+  /** What a device's jobs saw: the requests it sent and the newest it took up. */
+  function jobs(ask?: number) {
+    const seen: string[] = [];
+    const sent: { at: number; hlc: string }[] = [];
+    let send = ask;
+    return {
+      seen,
+      sent,
+      deps: {
+        toSend: () => Promise.resolve(send),
+        sent: (_id: unknown, at: number, hlc: string) => {
+          sent.push({ at, hlc });
+          send = undefined;
+          return Promise.resolve();
+        },
+        seen: (_id: unknown, newest: string) => {
+          seen.push(newest);
+          return Promise.resolve();
+        },
+      },
+    };
+  }
+
+  it('goes out sealed with the list’s events; a newer version takes it up, an older one passes it on unseen', async () => {
+    const store = new MemoryStore();
+    const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+    run++;
+    const secret: ListInfo = { id: LIST, name: 'Holiday', private: true };
+    const asking = jobs(42);
+    const taking = jobs();
+    const a = device('A', place, [secret], `a${run}`, asking.deps);
+    const b = device('B', place, [], `b${run}`, taking.deps);
+    // An older version: knows nothing of requests.
+    const old = device('C', place, [], `c${run}`);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'Hol' },
+      ROOT_ID,
+    );
+    const key = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, key);
+    await b.keys.saveListKey(LIST, key);
+    await old.keys.saveListKey(LIST, key);
+
+    await a.round();
+    expect(asking.sent).toEqual([{ at: 42, hlc: expect.any(String) as string }]);
+    // Sealed: nothing of it in the clear in the storage location.
+    expect([...store.files.values()].join()).not.toContain('backupCleanupAt');
+    // Sent once: the next round sends nothing more.
+    const packs = (await a.records.load(LIST))!.seq;
+    await a.round();
+    expect((await a.records.load(LIST))!.seq).toBe(packs);
+
+    for (const device of [b, old]) {
+      await device.round();
+      device.status.set(LIST, 'active');
+      await device.round();
+      // In the tree as A has it: the window, never the request.
+      expect([...device.tree.all()].map((n) => n.id).sort()).toEqual([ROOT_ID, 'w']);
+    }
+    expect(taking.seen.at(-1)).toBe(asking.sent[0]!.hlc);
+    // The older version keeps it in the list's state and sends nothing of its own: not as
+    // deleted, not as anything.
+    const kept = (await old.records.load(LIST))!;
+    expect([...kept.state.values()].some((n) => 'backupCleanupAt' in n.fields)).toBe(true);
+    expect(kept.seq).toBe(0);
+    // Snapshots pass it on: with the packs tidied away, a device new to the list takes it up
+    // from them.
+    expect([...store.files.keys()].some((path) => path.includes('/snapshots/'))).toBe(true);
+    for (const path of [...store.files.keys()]) {
+      if (path.includes('/events/')) store.files.delete(path);
+    }
+    const late = jobs();
+    const fresh = device('D', place, [], `d${run}`, late.deps);
+    await fresh.keys.saveListKey(LIST, key);
+    await fresh.round();
+    expect(late.seen.at(-1)).toBe(asking.sent[0]!.hlc);
+    expect(a.tree.get('w')).toBeDefined();
+  });
+});
+
 /** What a device of the list sync keeps, to come back to it old. */
 interface SavedDevice {
   nodes: TreeNode[];
@@ -180,6 +268,21 @@ const syncing: Layer = {
     ];
     let status = new Map<string, ListStatus>();
     let settings: Record<string, unknown> = {};
+    // Device a asks once, in its third round, to take the shared list out of older backups:
+    // the request travels with the list's events through everything the run does.
+    let rounds = 0;
+    let asked = false;
+    const cleanups: ListSyncDeps['cleanups'] = {
+      toSend: () => Promise.resolve(name === 'a' && rounds >= 3 && !asked ? world.wall : undefined),
+      sent: () => {
+        asked = true;
+        return Promise.resolve();
+      },
+      seen: () => {
+        if (name !== 'a') requestsSeen.add(name);
+        return Promise.resolve();
+      },
+    };
     const folder = world.folder.copy(name);
     const places: ListPlace[] = [
       { id: placeId('folder'), store: folder, log: new FileLog(folder) },
@@ -211,6 +314,7 @@ const syncing: Layer = {
         onDevices: () => undefined,
         onJoinRequest: () => undefined,
         onSharedId: () => undefined,
+        cleanups,
         namespace,
       });
     let sync = make();
@@ -232,6 +336,7 @@ const syncing: Layer = {
         return tree;
       },
       async round() {
+        rounds++;
         await as(() => sync.round(places, undefined, self));
       },
       async record() {
@@ -275,13 +380,20 @@ const syncing: Layer = {
   dispose: () => fakeBrowser.storage.local.clear(),
 };
 
+/** The devices that took up device a's request to take the list out of older backups. */
+const requestsSeen = new Set<string>();
+
 describe('nothing lost', () => {
-  for (const seed of seeds([1, 42, 2026])) {
+  const fast = [1, 42, 2026];
+  for (const seed of seeds(fast)) {
     it(
       `devices agree and lack nothing, whatever the places and users do (seed ${seed})`,
       async () => {
+        requestsSeen.clear();
         const outcome = await runNothingLost(syncing, { seed });
         expect(outcome.problems, report(outcome)).toEqual([]);
+        // The request went through it too, and reached other devices.
+        if (fast.includes(seed)) expect(requestsSeen.size).toBeGreaterThan(0);
       },
       TIMEOUT,
     );

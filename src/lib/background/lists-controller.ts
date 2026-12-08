@@ -69,7 +69,15 @@ import {
   type NodeId,
   type TreeNode,
 } from '../tree/types';
-import { addCleanups, NOTHING_CLEANED, type BackupCleanup } from './backup-cleanup';
+import {
+  addCleanups,
+  NOTHING_CLEANED,
+  storedCleanups,
+  type BackupCleanup,
+  type StoredCleanups,
+} from './backup-cleanup';
+import { afterRun, waitingFor } from '../lists/backup-cleanups';
+import { own } from '../guards';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
 import type { RemoteTree } from './sync-engine';
@@ -168,12 +176,16 @@ export interface ListsDeps {
   /** A sync round right now. */
   syncNow?: () => void;
   /**
-   * This device's daily backups in the storage locations changed by `edit` (a list made
-   * private taken out); none while the sync does not run.
+   * The lists to be taken out of older backups, stored on this device; without it, in the
+   * extension's storage, waiting for no storage location.
    */
-  cleanLocationBackups?: (
-    edit: (data: BackupData) => BackupData | undefined,
-  ) => Promise<BackupCleanup>;
+  cleanups?: StoredCleanups;
+  /**
+   * Runs a list's cleanup job between sync rounds (the browser's backups if they still wait,
+   * and this device's daily backups in the storage locations); none while the sync does not
+   * run, and the job waits.
+   */
+  runCleanups?: (listId: ListId) => Promise<Map<ListId, BackupCleanup>>;
 }
 
 /**
@@ -231,12 +243,15 @@ export class ListsController {
   private readonly settings: ListSettings;
   private readonly keys: NonNullable<ListsDeps['keys']>;
   private readonly records: NonNullable<ListsDeps['records']>;
+  private readonly cleanups: StoredCleanups;
   private readonly now: () => number;
 
   constructor(private readonly deps: ListsDeps) {
     this.settings = deps.settings ?? listSettings;
     this.keys = deps.keys ?? keyStore();
     this.records = deps.records ?? recordStore();
+    this.cleanups =
+      deps.cleanups ?? storedCleanups({ places: async () => [], lists: () => this.lists });
     this.now = deps.now ?? Date.now;
   }
 
@@ -1180,35 +1195,55 @@ export class ListsController {
   }
 
   /**
-   * Takes a list made private out of this device's older backups, on the user's request: the
-   * automatic ones in the browser (pinned ones too) and this device's daily backups in the
-   * storage locations. Only a list private now: the backups made since hold it sealed with
-   * its key, the older ones in the clear. What could not be changed is counted, for the user;
-   * the diagnostic log gets the counts only.
+   * Takes a list made private out of older backups, on the user's request: a job (ids only)
+   * for this device's automatic backups in the browser (pinned ones too) and its daily backups
+   * in the storage locations switched on, with the request for the other devices, which goes
+   * out with the list's events. The browser's backups at once; the storage locations between
+   * sync rounds, and again after every round until each one is done. Only a list private now:
+   * the backups made since hold it sealed with its key, the older ones in the clear. Gives
+   * what was done now; what waits is in the stored job. The diagnostic log gets counts only.
    */
   async cleanBackups(listId: ListId): Promise<BackupCleanup> {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
     if (!list.private) throw new Error(t.background.listNotPrivate);
+    // The job first: a stop or a failure after it only does the work later.
+    await this.cleanups.request(listId, this.now());
     const edit = (data: BackupData) => withoutListInClear(data, listId);
     const inBrowser = await this.deps
       .store()
       .editBackups(edit)
       .then(
-        (done): BackupCleanup => ({ ...done, notReached: [] }),
-        (): BackupCleanup => ({ ...NOTHING_CLEANED, notReached: [{ place: 'browser' }] }),
+        (done) => done,
+        () => undefined,
       );
-    // Not able to look at all (this device's id or the key not readable): said as such.
-    const inLocations = await Promise.resolve(
-      this.deps.cleanLocationBackups?.(edit) ?? NOTHING_CLEANED,
-    ).catch((): BackupCleanup => ({ ...NOTHING_CLEANED, notReached: [{ place: 'locations' }] }));
-    const done = addCleanups(inBrowser, inLocations);
+    // A backup that failed: the browser's wait too, and are tried again.
+    if (inBrowser?.failed === 0) {
+      await this.cleanups.edit((now) => afterRun(now, listId, { browser: true, places: [] }));
+    }
+    const inLocations = this.deps.runCleanups
+      ? await this.deps.runCleanups(listId).then((done) => done.get(listId))
+      : undefined;
+    const waiting = own(await this.cleanups.jobs(), listId);
+    const done = addCleanups(
+      { changed: inBrowser?.changed ?? 0, failed: 0, notReached: [] },
+      inLocations
+        ? {
+            ...inLocations,
+            notReached: inLocations.notReached.filter((n) => n.place !== 'browser'),
+          }
+        : NOTHING_CLEANED,
+    );
+    // What still waits, as the job has it now.
+    const notReached = waitingFor(waiting).map(
+      (place) => done.notReached.find((n) => n.place === place) ?? { place },
+    );
     this.log('backups-cleaned', {
       changed: done.changed,
       failed: done.failed,
-      notReached: done.notReached.length,
+      waiting: notReached.length,
     });
-    return done;
+    return { ...done, notReached };
   }
 
   /** Saves a list's open windows in it and closes them in the browser. */

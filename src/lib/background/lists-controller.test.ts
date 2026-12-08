@@ -1,10 +1,12 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import type { ToViewMessage } from '../messages';
 import type { RoomEvent } from '../shared/crdt';
 import {
+  backupCleanupsSetting,
   collapsedListsSetting,
   listDeletionAsksSetting,
   listsRekeyedSetting,
@@ -25,7 +27,8 @@ import {
   type TreeNode,
   type WindowNode,
 } from '../tree/types';
-import { BACKUP_FORMAT, BACKUP_VERSION, type BackupData } from '../backup';
+import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
+import { storedCleanups } from './backup-cleanup';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import {
@@ -1543,6 +1546,8 @@ describe('lists controller: a status chosen on the settings page', () => {
 
 describe('lists controller: a list made private taken out of older backups', () => {
   const PLANS = listId('list-plans');
+  // The jobs are in the browser's storage: each test starts without any.
+  beforeEach(() => fakeBrowser.reset());
   const lists: ListInfo[] = [
     { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
     { id: PLANS, name: 'Holiday plans', archiveSize: 50 },
@@ -1552,12 +1557,22 @@ describe('lists controller: a list made private taken out of older backups', () 
 
   it("this device's backups, pinned ones too, lose the list; the rest and the sealed copy stay", async () => {
     const logged: { kind: string; data?: Record<string, unknown> }[] = [];
-    const edits: ((data: BackupData) => BackupData | undefined)[] = [];
+    const runs: ListId[] = [];
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve(['webdav' as const]),
+      lists: () => lists.map((l) => (l.id === PLANS ? { ...l, private: true } : l)),
+    });
     const t = await setup(lists, {
       log: (kind, data) => logged.push({ kind, ...(data ? { data } : {}) }),
-      cleanLocationBackups: (edit) => {
-        edits.push(edit);
-        return Promise.resolve({ changed: 1, failed: 1, notReached: [{ place: 'webdav' }] });
+      cleanups,
+      // The storage location could not be reached: it waits.
+      runCleanups: (listId) => {
+        runs.push(listId);
+        return Promise.resolve(
+          new Map([
+            [listId, { changed: 1, failed: 1, notReached: [{ place: 'webdav' as const }] }],
+          ]),
+        );
       },
     });
     await t.step(async () => {
@@ -1594,33 +1609,51 @@ describe('lists controller: a list made private taken out of older backups', () 
     // The newest held it sealed with its key already, and still does.
     const newest = (await t.store.getBackup(sealedId))!;
     expect(newest.sealed?.map((s) => s.listId)).toEqual([PLANS]);
-    // The storage locations got the same change.
-    expect(edits).toHaveLength(1);
+    // The job: the storage locations switched on wait, the request goes to the other devices;
+    // the browser's backups are done. Ids and places only.
+    expect(runs).toEqual([PLANS]);
+    const job = (await cleanups.jobs())[PLANS];
+    expect(job).toEqual({ waiting: ['webdav'], send: expect.any(Number) as number });
     // Counts only in the diagnostic log: nothing of the list.
     const entry = logged.find((l) => l.kind === 'backups-cleaned');
-    expect(entry?.data).toEqual({ changed: before.length, failed: 1, notReached: 1 });
+    expect(entry?.data).toEqual({ changed: before.length, failed: 1, waiting: 1 });
     expect(JSON.stringify(logged)).not.toMatch(/Holiday|trip|example\.com|list-plans/);
   });
 
-  it("the storage locations cannot be looked at: the browser's backups are cleaned all the same, and that is said", async () => {
-    const t = await setup(lists, {
-      log: () => undefined,
-      cleanLocationBackups: () => Promise.reject(new Error('no device id')),
+  it('without the sync running: the browser’s backups now, the storage locations wait for it', async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve(['local' as const, 'server' as const]),
+      lists: () => [{ id: PLANS, private: true }],
     });
+    const t = await setup(lists, { log: () => undefined, cleanups });
     await t.step(async () => addWindow(t.sync().tree, 'trip', PLANS, null));
     await t.commit.backup();
     await t.ctl.makePrivate(PLANS, true);
     const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
     expect(answer.ok && answer.value).toMatchObject({
       failed: 0,
-      notReached: [{ place: 'locations' }],
+      notReached: [{ place: 'local' }, { place: 'server' }],
     });
     for (const info of await t.store.listBackups()) {
       expect(inClear((await t.store.getBackup(info.id))!)).toBe(false);
     }
+    expect((await cleanups.jobs())[PLANS]?.waiting).toEqual(['local', 'server']);
   });
 
-  it('a list that is not private: its backups are not touched', async () => {
+  it("the browser's backups cannot be read: they wait too, and are said", async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve([]),
+      lists: () => [{ id: PLANS, private: true }],
+    });
+    const t = await setup(lists, { log: () => undefined, cleanups });
+    await t.ctl.makePrivate(PLANS, true);
+    vi.spyOn(t.store, 'editBackups').mockRejectedValueOnce(new Error('closed'));
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer.ok && answer.value).toMatchObject({ notReached: [{ place: 'browser' }] });
+    expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
+  });
+
+  it('a list that is not private: its backups are not touched, no job', async () => {
     const t = await setup(lists, { log: () => undefined });
     await t.step(async () => addWindow(t.sync().tree, 'trip', PLANS, null));
     await t.commit.backup();
@@ -1628,5 +1661,6 @@ describe('lists controller: a list made private taken out of older backups', () 
     expect(answer.ok).toBe(false);
     const [info] = await t.store.listBackups();
     expect(inClear((await t.store.getBackup(info!.id))!)).toBe(true);
+    expect(await backupCleanupsSetting.getValue()).toEqual({});
   });
 });

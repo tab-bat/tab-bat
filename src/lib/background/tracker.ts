@@ -117,8 +117,8 @@ import {
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
-import { openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
-import { NOTHING_CLEANED } from './backup-cleanup';
+import { locationsOn, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { storedCleanups } from './backup-cleanup';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
@@ -375,6 +375,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- Lists -----------------------------------------------------------------------
 
+  /** Lists to be taken out of older backups, on this device and on the others. */
+  const backupCleanups = storedCleanups({
+    places: locationsOn,
+    lists: () => listsCtl.lists,
+  });
   const listsCtl = new ListsController({
     commit,
     sync: () => state.sync,
@@ -392,8 +397,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       ids: () => recordStore().ids(),
     },
     syncNow: () => void state.syncEngine?.now(),
-    cleanLocationBackups: (edit) =>
-      state.syncEngine?.cleanBackups(edit) ?? Promise.resolve(NOTHING_CLEANED),
+    cleanups: backupCleanups,
+    runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
@@ -906,6 +911,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         );
       },
       onDeletedElsewhere: (name, by) => notify(t.background.listDeletedElsewhere(name, by)),
+      cleanups: backupCleanups,
       onSharedId: () => {
         void machineIdSetting.setValue(newDeviceId());
         log('sync-new-id', {});
@@ -926,6 +932,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       onRemotes: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
       onNotice: (text) => notify(text),
       log,
+      cleanups: {
+        jobs: backupCleanups.jobs,
+        editJobs: backupCleanups.edit,
+        lists: () => listsCtl.lists,
+        browser: (edit) => state.store.editBackups(edit),
+      },
     });
     state.syncEngine = syncEngine;
     for (const name of earlyAlarms) syncEngine.alarm(name);

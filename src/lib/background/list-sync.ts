@@ -8,7 +8,8 @@ import { errorForLog } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
 import { localNode } from '../shared/apply';
-import { lastChange, materialize, type RoomEvent } from '../shared/crdt';
+import { lastChange, materialize, type Clock, type Hlc, type RoomEvent } from '../shared/crdt';
+import { newestRequest, requestEvent } from '../lists/backup-cleanups';
 import type { Applied } from '../shared/apply';
 import { notFarAhead } from '../limits';
 import { listFolder } from '../lists/event-log';
@@ -45,6 +46,7 @@ import {
 } from './list-join';
 import { keyStore } from '../sync/keystore';
 import {
+  addOwn,
   changedHere,
   clockFor,
   EventsLeftOut,
@@ -139,6 +141,19 @@ export interface ListSyncDeps {
   onDeletionAsks?: (asks: DeletionAsk[]) => void;
   /** A list was deleted here because it was deleted elsewhere. */
   onDeletedElsewhere?: (name: string, by: string | undefined) => void;
+  /**
+   * Lists to be taken out of older backups (`src/lib/lists/backup-cleanups.ts`): the request
+   * made here goes out with the list's events, sealed like them; one from elsewhere is taken
+   * up here. Without it, requests are neither sent nor taken up (as by an older version).
+   */
+  cleanups?: {
+    /** Asked for here and not out yet: when. */
+    toSend(id: ListId): Promise<number | undefined>;
+    /** The request asked for at `at` is in the list's packs, stamped `hlc`. */
+    sent(id: ListId, at: number, hlc: Hlc): Promise<unknown>;
+    /** The newest request in the list's events. */
+    seen(id: ListId, newest: Hlc): Promise<unknown>;
+  };
   /**
    * The databases for the lists' records and keys, by namespace: several devices in
    * one test each have their own. Without one, this device's.
@@ -587,6 +602,50 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     },
   });
 
+  /**
+   * A list's turn, after its events were read: a request to take it out of older backups that
+   * came in is taken up (the newest one), and one asked for here goes out, sealed with the
+   * list's key like its other events (which lists may ask is the jobs' to say: private ones).
+   * The stored jobs not readable or writable now: logged, and tried again with the next round.
+   */
+  async function cleanupRequests(
+    list: ListInfo,
+    current: ListRecord,
+    pulled: boolean,
+    clock: Clock,
+    seal: Seal,
+    ready: ListPlace[],
+    configured: readonly PlaceId[],
+  ): Promise<void> {
+    const cleanups = deps.cleanups;
+    if (!cleanups) return;
+    const logged = (error: unknown) => {
+      deps.log('backups-clean-request-error', { message: errorForLog(error) });
+      return undefined;
+    };
+    if (pulled) {
+      const newest = newestRequest(current.state);
+      if (newest !== undefined) await cleanups.seen(list.id, newest).catch(logged);
+    }
+    // Made private (or public) since this round read the lists: `seal` is the key of before.
+    // The next round sends it, sealed with the list's key.
+    const now = deps.lists().find((l) => l.id === list.id);
+    if (Boolean(now?.private) !== Boolean(list.private)) return;
+    const asked = await cleanups.toSend(list.id).catch(logged);
+    if (asked === undefined) return;
+    const event = requestEvent(crypto.randomUUID(), clock.tick(), asked);
+    // Into a pack first, and the record stored with it: a stop after it only sends it once more.
+    await addOwn(current, [event], seal);
+    await store(current);
+    try {
+      await push(current, ready, seal, [], configured, placeError);
+    } finally {
+      await store(current);
+    }
+    // ignore: logged; still marked, it goes out once more with the next round (harmless).
+    await cleanups.sent(list.id, asked, event.hlc).catch(logged);
+  }
+
   async function round(
     places: ListPlace[],
     key: CryptoKey | undefined,
@@ -967,6 +1026,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             changed = true;
           }
         }
+        await cleanupRequests(list, current, pulled, clock, seal, ready, configured);
         // Now and then the whole state as a snapshot; what all devices have then goes. Each
         // place on its own: one that fails is said and left out, the others still get the
         // snapshot, and tidying up follows only where it was written.

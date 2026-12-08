@@ -3,6 +3,9 @@
 // folder (without a key, so that the test can read the file). Made private and cleaned, no
 // backup in the browser and no daily backup holds its address or name any more; the other
 // list's window is still in every one of them, and the daily backup keeps its file name.
+// A second list is made private while the WebDAV server is away: the automatic backups lose
+// it at once, the daily backup once the server is back, with a later round; until then the job
+// waits for WebDAV.
 //
 // The access to the address is in the manifest of the test copy: headless Chrome cannot
 // answer the browser's question.
@@ -23,6 +26,7 @@ import {
 } from './lib.mjs';
 
 const TRIP = 'https://trip.example.com/';
+const DIARY = 'https://diary.example.com/';
 const KEPT = 'https://kept.example.com/';
 
 let dav;
@@ -48,6 +52,10 @@ before(async () => {
     type: 'lists-edit',
     edit: { kind: 'create', id: 'plans', name: 'Holiday plans', archiveSize: 50 },
   });
+  await s.ask({
+    type: 'lists-edit',
+    edit: { kind: 'create', id: 'diary', name: 'Dear diary', archiveSize: 50 },
+  });
   await s.send({
     type: 'import',
     target: 'keep',
@@ -55,8 +63,12 @@ before(async () => {
       ...backupOf([
         { id: 'k', name: 'Kept', tabs: [{ id: 'k1', url: KEPT }] },
         { id: 'p', name: 'Trip', listId: 'plans', tabs: [{ id: 'p1', url: TRIP }] },
+        { id: 'd', name: 'Diary', listId: 'diary', tabs: [{ id: 'd1', url: DIARY }] },
       ]),
-      lists: [{ id: 'plans', name: 'Holiday plans' }],
+      lists: [
+        { id: 'plans', name: 'Holiday plans' },
+        { id: 'diary', name: 'Dear diary' },
+      ],
     },
   });
   assert.ok(
@@ -131,5 +143,51 @@ test(
     assert.ok(log.includes('backups-cleaned'), 'the cleanup is logged');
     assert.ok(!log.includes(TRIP) && !log.includes('Holiday plans'), 'without the list');
     assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'a storage location away: it waits, and is cleaned with a round once it is back',
+  { timeout: 180000 },
+  async () => {
+    assert.ok(
+      dailyBackups().every(({ text }) => text.includes(DIARY)),
+      'the daily backup holds the second list in the clear',
+    );
+    dav.state.down = true;
+    await s.ask({ type: 'lists-private', listId: 'diary', private: true });
+    const done = await s.ask({ type: 'lists-clean-backups', listId: 'diary' });
+    assert.deepEqual(
+      done.notReached.map((where) => where.place),
+      ['webdav'],
+      'WebDAV waits',
+    );
+    const internal = (await s.allIndexedDb())['tab-bat/backups'];
+    assert.ok(!internal.includes(DIARY), 'the automatic backups lost it at once');
+    assert.ok(
+      dailyBackups().every(({ text }) => text.includes(DIARY)),
+      'the daily backup still holds it',
+    );
+    const { backupCleanups } = await s.storage('backupCleanups');
+    assert.deepEqual(backupCleanups.diary.waiting, ['webdav'], 'the job waits for WebDAV');
+    assert.ok(!JSON.stringify(backupCleanups).includes('Dear diary'), 'ids only');
+
+    // Back: a round, and the job after it.
+    dav.state.down = false;
+    assert.ok(await rounds([s], 'webdav', 30000), 'a round with WebDAV');
+    assert.ok(
+      await waitFor(
+        async () => (await s.storage('backupCleanups')).backupCleanups.diary?.waiting === undefined,
+        { timeout: 30000 },
+      ),
+      'the job is done',
+    );
+    for (const { text } of dailyBackups()) {
+      assert.ok(!text.includes(DIARY), 'the daily backup no longer holds its address');
+      assert.ok(!text.includes('Dear diary'), 'nor its name');
+      assert.ok(text.includes(KEPT), 'the other list is still in it');
+    }
+    const log = JSON.stringify(await s.diagnostics());
+    assert.ok(!log.includes(DIARY) && !log.includes('Dear diary'), 'nothing of it in the log');
   },
 );

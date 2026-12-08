@@ -97,6 +97,7 @@ tester.run('shared state written whole', restricted, {
     'listsSetting',
     'listStatusSetting',
     'listsRekeyedSetting',
+    'backupCleanupsSetting',
     'listJoinsSetting',
     'listRequestsSetting',
     'removedDevicesSetting',
