@@ -88,6 +88,8 @@ const CHECKS: Record<string, Check> = {
   windowLabel: oneOf(...WINDOW_LABEL_MODES),
   autostart: bool,
   closeStartWindow: bool,
+  badgeSync: bool,
+  badgeTabs: bool,
   searchMode: oneOf(...SEARCH_MODES),
   searchWords: bool,
   searchPageText: bool,

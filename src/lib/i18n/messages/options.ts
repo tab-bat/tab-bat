@@ -437,6 +437,12 @@ export default defineMessages({
       `On: a click on the toolbar icon${quick ? ` and ${quick} open` : ' opens'} the quick list of open and named windows and favorites as a small window at the icon.${tree ? ` Tab-Bat itself opens with ${tree}.` : ''}`,
     quickListPopupOff: (quick: string) =>
       `Off: a click on the toolbar icon opens Tab-Bat.${quick ? ` ${quick} opens Tab-Bat with the quick list in it.` : ''}`,
+    badgeSync: 'Show “!” on the toolbar icon when the sync needs attention',
+    badgeSyncHint:
+      'When a storage location could not be synced, also while Tab-Bat tries again, so that you see it with the Tab-Bat window closed. The sync icon in Tab-Bat and the settings say what went wrong. A failed save shows “!” in any case.',
+    badgeTabs: 'Show the number of open tabs on the toolbar icon',
+    badgeTabsHint:
+      'Tabs of private windows count only when Tab-Bat shows them. When there is a “!” to show, it comes first.',
     shortcutsLink: 'Keyboard shortcuts',
 
     archive: 'Archive',
@@ -1254,6 +1260,12 @@ export default defineMessages({
       `An: Ein Klick auf das Symbol in der Symbolleiste${quick ? ` und ${quick} öffnen` : ' öffnet'} die Schnellwahl der offenen und benannten Fenster und Favoriten als kleines Fenster am Symbol.${tree ? ` Tab-Bat selbst öffnet ${tree}.` : ''}`,
     quickListPopupOff: (quick: string) =>
       `Aus: Ein Klick auf das Symbol in der Symbolleiste öffnet Tab-Bat.${quick ? ` ${quick} öffnet Tab-Bat mit der Schnellwahl darin.` : ''}`,
+    badgeSync: '„!“ am Symbol in der Symbolleiste zeigen, wenn beim Abgleich etwas schiefging',
+    badgeSyncHint:
+      'Wenn ein Speicherort nicht abgeglichen werden konnte, auch während Tab-Bat es erneut versucht, damit du es auch bei geschlossenem Tab-Bat-Fenster siehst. Was schiefging, sagen das Abgleich-Symbol in Tab-Bat und die Einstellungen. Ein fehlgeschlagenes Speichern zeigt „!“ in jedem Fall.',
+    badgeTabs: 'Anzahl der offenen Tabs am Symbol in der Symbolleiste zeigen',
+    badgeTabsHint:
+      'Tabs privater Fenster zählen nur, wenn Tab-Bat sie zeigt. Gibt es ein „!“ zu zeigen, geht es vor.',
     shortcutsLink: 'Tastenkürzel',
 
     archive: 'Archiv',

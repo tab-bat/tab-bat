@@ -5,7 +5,13 @@
  */
 import { t } from '../i18n';
 import { clockText } from '../relative-time';
-import type { SyncStatus, SyncTarget } from '../settings';
+import {
+  syncTargets,
+  type ServerConfig,
+  type SyncSettings,
+  type SyncStatus,
+  type SyncTarget,
+} from '../settings';
 import { syncErrorText } from './badge';
 
 /** A storage location as the status keeps it. */
@@ -98,6 +104,30 @@ export function syncState(status: SyncStatus, place: StateOf, now: number): Sync
     return withLast({ kind: busy ? 'retrying' : 'failed', ...problem } as const);
   }
   return withLast({ kind: busy ? 'syncing' : 'idle' } as const);
+}
+
+/** Whether a storage location is set up: a file location, or a Tab-Bat server switched on. */
+export function hasPlaces(settings: SyncSettings, server: ServerConfig): boolean {
+  return (
+    syncTargets(settings).length > 0 ||
+    (server.server !== undefined && server.server.enabled !== false)
+  );
+}
+
+/**
+ * Whether the sync needs attention: a storage location is set up and the state of all of
+ * them shows a problem (also while it is tried again). The tree window's sync badge shows a
+ * "!" then, and so does the toolbar icon.
+ */
+export function syncNeedsAttention(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+  now: number,
+): boolean {
+  if (!hasPlaces(settings, server)) return false;
+  const kind = syncState(status, 'all', now).kind;
+  return kind === 'failed' || kind === 'retrying';
 }
 
 /** A text as a sentence: ends with a full stop unless it ends with one of its own. */

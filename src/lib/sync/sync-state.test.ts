@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale, t } from '../i18n';
 import { clockText } from '../relative-time';
-import type { SyncStatus } from '../settings';
+import { syncSetting, type SyncSettings, type SyncStatus } from '../settings';
 import {
+  hasPlaces,
   SYNCING_STALE_MS,
   syncAnnouncement,
   syncState,
   syncStateLine,
   syncStateShort,
+  syncNeedsAttention,
   triesAgain,
   type SyncState,
 } from './sync-state';
@@ -231,5 +233,31 @@ describe('what a screen reader hears', () => {
     expect(syncAnnouncement(failed, retrying, true)).toBe(retrying);
     expect(syncAnnouncement(retrying, failed, true)).toEqual(failed);
     expect(syncAnnouncement(idle, idle, true)).toBeUndefined();
+  });
+});
+
+describe('whether the sync needs attention (the "!" in the tree window and on the toolbar icon)', () => {
+  const none = syncSetting.fallback;
+  const webdav: SyncSettings = { ...none, target: 'webdav', url: 'https://dav.example.com/' };
+  const server = { server: { url: 'https://tb.example.com', token: 't' } };
+  const failed: SyncStatus = { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: 5 };
+
+  it('needs a storage location set up: a file location, or a server switched on', () => {
+    expect(hasPlaces(none, {})).toBe(false);
+    expect(hasPlaces(webdav, {})).toBe(true);
+    expect(hasPlaces({ ...webdav, webdav: false }, {})).toBe(false);
+    expect(hasPlaces(none, server)).toBe(true);
+    expect(hasPlaces(none, { server: { ...server.server, enabled: false } })).toBe(false);
+  });
+
+  it('a problem, also while tried again; not a round that only runs or went through', () => {
+    expect(syncNeedsAttention(failed, webdav, {}, NOW)).toBe(true);
+    const retrying: SyncStatus = { ...failed, syncing: { since: NOW - 1000, places: ['webdav'] } };
+    expect(syncNeedsAttention(retrying, webdav, {}, NOW)).toBe(true);
+    const running: SyncStatus = { syncing: { since: NOW - 1000, places: ['webdav'] } };
+    expect(syncNeedsAttention(running, webdav, {}, NOW)).toBe(false);
+    expect(syncNeedsAttention({ lastFetch: NOW }, webdav, {}, NOW)).toBe(false);
+    // A problem left from a location no longer set up is no reason for a "!".
+    expect(syncNeedsAttention(failed, none, {}, NOW)).toBe(false);
   });
 });

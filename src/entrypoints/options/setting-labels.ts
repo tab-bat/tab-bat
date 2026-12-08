@@ -69,6 +69,8 @@ const LABELS: Record<ResettableKey, Label> = {
   autostart: { name: () => t.options.autostart, value: yesIf },
   closeStartWindow: { name: () => t.options.closeStartWindow, value: yesIf },
   quickListPopup: { name: () => t.options.quickListPopup, value: yesIf },
+  badgeSync: { name: () => t.options.badgeSync, value: yesIf },
+  badgeTabs: { name: () => t.options.badgeTabs, value: yesIf },
   quickSort: { name: () => t.options.quickSortName, value: changedOr('quickSort') },
   dockMode: {
     name: () => t.options.dockHeading,
