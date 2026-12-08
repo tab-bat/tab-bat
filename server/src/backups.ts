@@ -114,7 +114,8 @@ export interface BackupDone {
  * for one. Throws when the backup cannot be written; then nothing is deleted. Once it is
  * written, a file that cannot be removed afterwards is named in `notRemoved`, not thrown: the
  * backup is there. Only the server's user can read the folder and the backups (on systems with
- * such rights): with encryption "none" a backup holds everything.
+ * such rights; a file system that refuses them still gets its backup): with encryption "none" a
+ * backup holds everything.
  */
 export function backUp(store: Store, folder: string, keep: number, at: number): BackupDone {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -133,7 +134,12 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
       rmSync(partial, { force: true });
       throw error;
     }
-    chmodSync(partial, 0o600);
+    try {
+      chmodSync(partial, 0o600);
+    } catch {
+      // A file system without such rights (FAT, exFAT, some shares) refuses it: the backup
+      // is still written, as readable as the folder lets it be.
+    }
     renameSync(partial, target);
     written = name;
     bytes = statSync(target).size;
