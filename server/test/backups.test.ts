@@ -6,9 +6,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import {
   backupFolder,
   backupName,
@@ -16,6 +28,7 @@ import {
   backupTime,
   backUp,
   FIRST_AFTER_MS,
+  futureBackups,
   listBackups,
   nextBackupAt,
   scheduleBackups,
@@ -90,12 +103,12 @@ describe('backup names', () => {
       'tab-bat-2026-12-06-0300.sqlite',
       'tab-bat-2026-02-31-0300.sqlite',
     ];
-    assert.deepEqual(toPrune(names, 2), [
+    assert.deepEqual(toPrune(names, 2, AT), [
       'tab-bat-2026-12-05-0300.sqlite',
       'tab-bat-2026-12-06-0300.sqlite',
     ]);
-    assert.deepEqual(toPrune(names, 4), []);
-    assert.deepEqual(toPrune(names, 7), []);
+    assert.deepEqual(toPrune(names, 4, AT), []);
+    assert.deepEqual(toPrune(names, 7, AT), []);
   });
 
   it('is due at once without a backup, else one interval after the newest', () => {
@@ -105,8 +118,25 @@ describe('backup names', () => {
     const newest = backupName(AT - 2 * HOUR);
     assert.equal(nextBackupAt([backupName(AT - 30 * HOUR), newest], AT, every), AT + 22 * HOUR);
     assert.equal(nextBackupAt([backupName(AT - 30 * HOUR)], AT, every), AT, 'overdue');
-    // The clock went back: one interval from now, not a day and a half.
-    assert.equal(nextBackupAt([backupName(AT + 12 * HOUR)], AT, every), AT + every);
+    // The clock went back: a name in the future does not count, the newest before it does.
+    assert.equal(nextBackupAt([backupName(AT + 12 * HOUR)], AT, every), AT);
+    const before = backupName(AT - 2 * HOUR);
+    const ahead = [backupName(AT + 365 * 24 * HOUR), backupName(AT + 12 * HOUR)];
+    assert.equal(nextBackupAt([...ahead, before], AT, every), AT + 22 * HOUR);
+  });
+
+  it('names in the future are neither counted nor pruned', () => {
+    const ahead = [1, 2, 3].map((days) => backupName(AT + days * 365 * 24 * HOUR));
+    const past = [3, 2, 1].map((days) => backupName(AT - days * 24 * HOUR));
+    const now = backupName(AT);
+    const names = [...ahead, ...past, now, 'notes.txt'];
+    assert.deepEqual(futureBackups(names, AT), ahead);
+    assert.deepEqual(futureBackups(past, AT), []);
+    assert.deepEqual(toPrune(names, 1, AT), past);
+    assert.deepEqual(toPrune(names, 2, AT), past.slice(0, 2));
+    // Once the clock passes them, they count like any other.
+    const later = AT + 4 * 365 * 24 * HOUR;
+    assert.deepEqual(toPrune(names, 3, later), [...past, now]);
   });
 });
 
@@ -142,7 +172,11 @@ describe('writing a backup', () => {
       copy.close();
 
       // The same minute again: the one there stays, nothing is written over it.
-      assert.deepEqual(backUp(store, folder, 2, AT + 30_000), { pruned: [] });
+      assert.deepEqual(backUp(store, folder, 2, AT + 30_000), {
+        pruned: [],
+        notRemoved: [],
+        future: [],
+      });
       assert.deepEqual(
         listBackups(folder).map((b) => b.name),
         ['tab-bat-2026-12-08-0300.sqlite', 'tab-bat-2026-12-07-0300.sqlite'],
@@ -161,6 +195,117 @@ describe('writing a backup', () => {
     store.close();
     assert.throws(() => backUp(store, folder, 1, AT));
     assert.deepEqual(readdirSync(folder), ['tab-bat-2026-12-08-0200.sqlite']);
+  });
+
+  it('never prunes the backup just written, also among backups named in the future', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    mkdirSync(folder);
+    const ahead = [1, 2, 3, 4, 5, 6, 7].map((days) => backupName(AT + (365 + days) * 24 * HOUR));
+    for (const name of ahead) writeFileSync(join(folder, name), '');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    try {
+      const done = backUp(store, folder, 7, AT);
+      assert.equal(done.written, 'tab-bat-2026-12-08-0300.sqlite');
+      assert.deepEqual(done.pruned, []);
+      assert.deepEqual(done.future, ahead);
+      assert.ok(existsSync(join(folder, done.written)));
+      // The next ones are kept too, and pruned among themselves only.
+      const next = backUp(store, folder, 1, AT + 24 * HOUR);
+      assert.deepEqual(next.pruned, ['tab-bat-2026-12-08-0300.sqlite']);
+      assert.deepEqual(readdirSync(folder).sort(), [...ahead, next.written!].sort());
+    } finally {
+      store.close();
+    }
+  });
+
+  it('writes over a .partial of the same minute left by a stop', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    mkdirSync(folder);
+    writeFileSync(join(folder, `${backupName(AT)}.partial`), 'half');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    try {
+      assert.equal(backUp(store, folder, 7, AT).written, backupName(AT));
+      assert.deepEqual(readdirSync(folder), [backupName(AT)]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('leaves no .partial behind when the backup fails halfway', () => {
+    const folder = join(dir(), 'backups');
+    const failing = {
+      backup(file: string) {
+        writeFileSync(file, 'half');
+        throw new Error('disk full');
+      },
+    } as unknown as Store;
+    assert.throws(() => backUp(failing, folder, 7, AT), /disk full/);
+    assert.deepEqual(readdirSync(folder), []);
+  });
+
+  it('a file it cannot remove afterwards is named, and the backup counts as written', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    // A folder under a backup's name: removing it as a file fails.
+    const held = backupName(AT - 2 * 24 * HOUR);
+    mkdirSync(join(folder, held), { recursive: true });
+    writeFileSync(join(folder, backupName(AT - 24 * HOUR)), '');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    try {
+      const done = backUp(store, folder, 1, AT);
+      assert.equal(done.written, backupName(AT));
+      assert.deepEqual(done.pruned, [backupName(AT - 24 * HOUR)]);
+      assert.deepEqual(
+        done.notRemoved.map((n) => n.name),
+        [held],
+      );
+      assert.ok(done.notRemoved[0]!.reason.length > 0);
+      assert.deepEqual(readdirSync(folder).sort(), [held, backupName(AT)].sort());
+    } finally {
+      store.close();
+    }
+  });
+
+  it(
+    'only the server user can read the folder and the backups',
+    { skip: process.platform === 'win32' },
+    () => {
+      const data = dir();
+      const folder = join(data, 'backups');
+      const store = new Store(join(data, 'tab-bat.sqlite'));
+      try {
+        const done = backUp(store, folder, 7, AT);
+        assert.equal(statSync(folder).mode & 0o777, 0o700);
+        assert.equal(statSync(join(folder, done.written!)).mode & 0o777, 0o600);
+      } finally {
+        store.close();
+      }
+    },
+  );
+
+  it(
+    'a backup gone between the listing and its size is left out',
+    // A link to nothing stands for a backup pruned meanwhile; Windows makes links only for some.
+    { skip: process.platform === 'win32' },
+    () => {
+      const folder = join(dir(), 'backups');
+      mkdirSync(folder);
+      writeFileSync(join(folder, backupName(AT)), 'x');
+      symlinkSync(join(folder, 'gone'), join(folder, backupName(AT - HOUR)));
+      assert.deepEqual(
+        listBackups(folder).map((b) => b.name),
+        [backupName(AT)],
+      );
+    },
+  );
+
+  it('a folder that cannot be listed is an error, not "no backups"', () => {
+    const file = join(dir(), 'backups');
+    writeFileSync(file, 'in the way');
+    assert.throws(() => listBackups(file));
+    assert.match(backupSummary(file)[0]!, /^The server's backups: cannot be read \(.+\)$/);
   });
 });
 
@@ -269,6 +414,116 @@ describe('the schedule', () => {
     }
   });
 
+  it('a file it cannot remove is logged, not taken for a failed backup', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    mkdirSync(join(folder, backupName(AT - 24 * HOUR)), { recursive: true });
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const out = quiet();
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 1,
+      clock: time.clock,
+      ...out,
+    });
+    try {
+      time.fire();
+      assert.match(out.lines[0]!, /^Backup: .*tab-bat-2026-12-08-0301\.sqlite \(\d+\.\d KB\)$/);
+      assert.match(
+        out.lines[1]!,
+        /^! Backup: could not remove .*tab-bat-2026-12-07-0300\.sqlite: /,
+      );
+      assert.equal(out.lines.length, 2);
+    } finally {
+      schedule.stop();
+      store.close();
+    }
+  });
+
+  it('backups named in the future are said once, and the new ones are kept', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    mkdirSync(folder);
+    const ahead = [1, 2, 3, 4, 5, 6, 7].map((days) => backupName(AT + (365 + days) * 24 * HOUR));
+    for (const name of ahead) writeFileSync(join(folder, name), '');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const out = quiet();
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      ...out,
+    });
+    try {
+      // Not a year from now: the names in the future do not count.
+      assert.equal(schedule.due, AT + FIRST_AFTER_MS);
+      assert.equal(out.lines.length, 1);
+      assert.match(
+        out.lines[0]!,
+        /^! Backup: 7 backups are named in the future \(the clock was ahead\?\), tab-bat-2027-12-09-0300\.sqlite to tab-bat-2027-12-15-0300\.sqlite\. .* not removed; remove them from .*backups if they are not wanted\.$/,
+      );
+      time.fire();
+      time.fire();
+      assert.deepEqual(
+        readdirSync(folder).sort(),
+        [...ahead, 'tab-bat-2026-12-08-0301.sqlite', 'tab-bat-2026-12-09-0301.sqlite'].sort(),
+      );
+      assert.equal(out.lines.filter((line) => line.startsWith('!')).length, 1, 'said once');
+      // A new one in the future (the clock ahead again) is said again.
+      writeFileSync(join(folder, backupName(AT + 400 * 24 * HOUR)), '');
+      time.fire();
+      assert.match(out.lines.at(-1)!, /^! Backup: 8 backups are named in the future/);
+    } finally {
+      schedule.stop();
+      store.close();
+    }
+  });
+
+  it('a clock set back while running: the next backup still comes one interval later', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const ahead = AT + 365 * 24 * HOUR;
+    const time = fakeClock(ahead);
+    const out = quiet();
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 1,
+      clock: time.clock,
+      ...out,
+    });
+    try {
+      time.fire();
+      assert.deepEqual(readdirSync(folder), ['tab-bat-2027-12-08-0301.sqlite']);
+      // The clock is set right a year back while the timer waits.
+      time.set(AT + FIRST_AFTER_MS);
+      time.fire();
+      assert.deepEqual(readdirSync(folder).sort(), [
+        'tab-bat-2026-12-09-0301.sqlite',
+        'tab-bat-2027-12-08-0301.sqlite',
+      ]);
+      assert.equal(schedule.due, AT + FIRST_AFTER_MS + 48 * HOUR);
+      assert.equal(time.waits.at(-1)!.ms, 24 * HOUR);
+      assert.match(out.lines.at(-1)!, /^! Backup: 1 backup is named in the future/);
+      // A timer late by an hour (a machine asleep) does not move the next one forward.
+      const wait = time.waits.at(-1)!;
+      time.set(AT + FIRST_AFTER_MS + 49 * HOUR - wait.ms);
+      time.fire();
+      assert.equal(schedule.due, AT + FIRST_AFTER_MS + 73 * HOUR);
+    } finally {
+      schedule.stop();
+      store.close();
+    }
+  });
+
   it('runs nothing once stopped, also from a timer already started', () => {
     const data = dir();
     const store = new Store(join(data, 'tab-bat.sqlite'));
@@ -303,6 +558,19 @@ describe('the schedule', () => {
     assert.ok(schedule.due > Date.now());
     schedule.stop();
     store.close();
+    // A process with a schedule never stopped ends by itself: its timer holds nothing.
+    const script = [
+      `import { scheduleBackups } from ${JSON.stringify(pathToFileURL(join(SERVER, 'src/backups.ts')).href)};`,
+      `import { Store } from ${JSON.stringify(pathToFileURL(join(SERVER, 'src/store.ts')).href)};`,
+      `const store = new Store(process.env.DATA);`,
+      `scheduleBackups({ store, folder: process.env.FOLDER, everyHours: 1, keep: 1 });`,
+    ].join('\n');
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      env: { ...process.env, DATA: join(data, 'other.sqlite'), FOLDER: join(data, 'backups') },
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    assert.equal(run.status, 0, run.stderr || 'still running at the timeout');
   });
 });
 
@@ -427,8 +695,41 @@ describe('the backups of a started server', () => {
         run.stdout,
         /The server's backups \(2 in .*\):\n {2}newest tab-bat-2026-12-08-0300\.sqlite \(\d+\.\d KB\), all \d+\.\d KB/,
       );
+      // A backup folder that cannot be read: said in the last line, not an error.
+      rmSync(backupFolder(file), { recursive: true });
+      writeFileSync(backupFolder(file), 'in the way');
+      const blocked = stats();
+      assert.equal(blocked.status, 0, blocked.stderr);
+      assert.match(blocked.stdout, /\nThe server's backups: cannot be read \(.+\)\n*$/);
     } finally {
       store.close();
+    }
+  });
+
+  it('stop with the server, also when it cannot listen', async () => {
+    const on = await start({});
+    assert.equal(on.started.backups!.stopped, true);
+    const taken = createServer();
+    await new Promise<void>((done) => taken.listen(0, '127.0.0.1', done));
+    const { error } = console;
+    console.error = () => undefined;
+    try {
+      const read = readEnv({
+        TAB_BAT_TOKEN: TOKEN,
+        DATA: join(dir(), 'db.sqlite'),
+        PORT: String((taken.address() as AddressInfo).port),
+        HOST: '127.0.0.1',
+      });
+      assert.ok(read.ok);
+      let started: ReturnType<typeof startServer>;
+      const code = await new Promise<number>((done) => {
+        started = startServer(read.env, done);
+      });
+      assert.equal(code, 1);
+      assert.equal(started!.backups!.stopped, true);
+    } finally {
+      console.error = error;
+      taken.close();
     }
   });
 });
