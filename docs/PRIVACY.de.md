@@ -46,7 +46,7 @@ Ein neuer Schlüssel schützt, was ab dann geschrieben wird; ältere Backups, di
 
 ## Das Diagnose-Protokoll
 
-Die letzten 500 Ereignisse (Ereignisse des Browsers, Aktionen in Tab-Bat, Abgleichsrunden, das Zuordnen der Fenster beim Start), für Fehlerberichte. Das Protokoll enthält nur Kennungen, Positionen, Anzahlen und Merker: keine Titel, keine Adressen (auch nicht als Hash), keine Notizen, keine Namen und nichts aus privaten Fenstern oder privaten Listen. Die gespeicherte Datei enthält zusätzlich die Tab-Bat-Version, den User-Agent des Browsers und die Form des Baums (Kennungen und Arten, kein Inhalt). Es wird nie irgendwohin gesendet: ⋯ → „Diagnose-Protokoll speichern …“ speichert es als Datei, die du dir ansehen und selbst an einen Fehlerbericht hängen kannst.
+Die letzten 500 Ereignisse (Ereignisse des Browsers, Aktionen in Tab-Bat, Abgleichsrunden, das Zuordnen der Fenster beim Start), für Fehlerberichte. Das Protokoll enthält nur Kennungen, Positionen, Anzahlen und Merker: keine Titel, keine Adressen (auch nicht als Hash), keine Notizen, keine Namen und nichts aus privaten Fenstern; von privaten Listen nur ihre Kennungen (zufällig, wie die Speicherorte sie sehen), nie ihr Inhalt. Die gespeicherte Datei enthält zusätzlich die Tab-Bat-Version, den User-Agent des Browsers und die Form des Baums (Kennungen und Arten, kein Inhalt). Es wird nie irgendwohin gesendet: ⋯ → „Diagnose-Protokoll speichern …“ speichert es als Datei, die du dir ansehen und selbst an einen Fehlerbericht hängen kannst.
 
 ## Alles löschen
 
