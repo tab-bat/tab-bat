@@ -4,7 +4,7 @@
  *
  * Pure: the caller reads and writes the descriptions.
  */
-import type { ListInfo } from '../tree/lists';
+import { stampAfter, type ListInfo } from '../tree/lists';
 import { notFarAhead } from '../limits';
 import { isListId, type ListId } from '../tree/types';
 
@@ -60,7 +60,8 @@ export function boundedMeta(meta: ListMeta, now: number): ListMeta | undefined {
  * that would read the list's new events with the wrong key in every round. Locked, the list
  * stays here and nothing of it is read or written until the key is entered. A sealed
  * description as old as what opened, or older, does not count: making a list private or
- * giving it a new key always gives its description a newer time.
+ * giving it a new key stamps its description newer than the one before (`stampAfter`), also
+ * when that came from a clock ahead.
  */
 export function unopenedLists(
   opened: ReadonlyMap<ListId, ListMeta>,
@@ -134,7 +135,7 @@ export interface Unopened {
  * no longer in use here, deleted despite the choice.
  */
 export function keptAfter(now: number, deletedAt: number | undefined): number {
-  return deletedAt === undefined ? now : Math.max(now, deletedAt + 1);
+  return stampAfter(now, deletedAt);
 }
 
 /**

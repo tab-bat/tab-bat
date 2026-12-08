@@ -35,6 +35,32 @@ export function backupOfPart(name: string): string | undefined {
 }
 
 /**
+ * The parts in a device's folder of backups (`names`) that their backup's file does not name:
+ * left by a backup written again under its name whose old parts could not be deleted (a
+ * failure, a stop between the new file and the deletes). Their names carry the order, so they
+ * still join into the backup as it was. `heads` gives the text of each backup's file a part
+ * belongs to, undefined when that file is not there: then all its parts are left over. A
+ * backup written whole names none of its parts.
+ */
+export function leftoverParts(
+  names: readonly string[],
+  heads: ReadonlyMap<string, string | undefined>,
+): string[] {
+  const named = new Map<string, Set<string>>();
+  for (const [file, text] of heads) {
+    const digests = text === undefined ? undefined : envelopeParts(text);
+    named.set(
+      file,
+      new Set((digests ?? []).map((digest, index) => backupPartName(file, index, digest))),
+    );
+  }
+  return names.filter((name) => {
+    const of = backupOfPart(name);
+    return of !== undefined && heads.has(of) && !named.get(of)!.has(name);
+  });
+}
+
+/**
  * Of files picked together, the one to import and the others (the parts of a backup in parts,
  * if it is one): the first that is no part by its name, else the first.
  */

@@ -8,6 +8,7 @@ import {
   segmentOf,
   settleLists,
   shrunkArchives,
+  stampAfter,
   topLevelIn,
   topLevelOf,
   unfinishedDeletions,
@@ -15,6 +16,7 @@ import {
   unparkList,
   wholeList,
 } from './lists';
+import { MAX_AHEAD_MS } from '../limits';
 import { Tree } from './tree';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId } from './types';
 import { hiddenBySections, newWindowIndex, sectionMembers } from './sections';
@@ -241,6 +243,26 @@ describe('editLists', () => {
     expect(
       editLists(lists, { kind: 'create', id: listId('d'), name: 'D', archiveSize: 50 }, 9).at(-1),
     ).toEqual({ id: listId('d'), name: 'D', archiveSize: 50, updatedAt: 9 });
+  });
+
+  it('a change is newer than the description it changes, also one from a clock ahead', () => {
+    const ahead = [{ id: listId('a'), name: 'A', updatedAt: 600, private: true }];
+    for (const edit of [
+      { kind: 'rename', listId: listId('a'), name: 'New' },
+      { kind: 'archive', listId: listId('a'), size: 5 },
+      { kind: 'open-privately', listId: listId('a'), on: true },
+    ] as const) {
+      expect(editLists(ahead, edit, 9)[0]!.updatedAt).toBe(601);
+    }
+  });
+
+  it('stampAfter: now, or one past what it changes; a stamp beyond the bound counts as now', () => {
+    expect(stampAfter(9, undefined)).toBe(9);
+    expect(stampAfter(9, 3)).toBe(9);
+    expect(stampAfter(9, 9)).toBe(10);
+    expect(stampAfter(9, 600)).toBe(601);
+    expect(stampAfter(9, 9 + MAX_AHEAD_MS)).toBe(10 + MAX_AHEAD_MS);
+    expect(stampAfter(9, 10 + MAX_AHEAD_MS)).toBe(10);
   });
 
   it('changes nothing for a list that is gone or an edit that does not fit', () => {

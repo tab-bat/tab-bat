@@ -42,6 +42,7 @@ import {
   listOf,
   parkList,
   shrunkArchives,
+  stampAfter,
   topLevelIn,
   unfinishedDeletions,
   validArchiveSize,
@@ -872,7 +873,11 @@ export class ListsController {
     await this.changeLists((now) =>
       now.map((list) =>
         list.id === from
-          ? { id: to, name: plain(list.name) ? name : list.name, updatedAt: at }
+          ? {
+              id: to,
+              name: plain(list.name) ? name : list.name,
+              updatedAt: stampAfter(at, list.updatedAt),
+            }
           : list,
       ),
     );
@@ -893,7 +898,9 @@ export class ListsController {
     const at = this.now();
     await this.changeLists((now) =>
       now.map((list) =>
-        list.archiveSize !== undefined ? list : { ...list, archiveSize: size, updatedAt: at },
+        list.archiveSize !== undefined
+          ? list
+          : { ...list, archiveSize: size, updatedAt: stampAfter(at, list.updatedAt) },
       ),
     );
     this.deps.changed?.();
@@ -1129,7 +1136,7 @@ export class ListsController {
           ...list,
           archiveSize: old?.archiveSize ?? UNLIMITED_ARCHIVE,
           // Newer than the change it answers, also when that came from a clock ahead.
-          updatedAt: Math.max(at, (list.updatedAt ?? 0) + 1),
+          updatedAt: stampAfter(at, list.updatedAt),
         };
       }),
     );
@@ -1172,7 +1179,10 @@ export class ListsController {
       await this.changeLists((now) =>
         now.map((l) => {
           if (l.id !== listId) return l;
-          const next: ListInfo = { ...l, updatedAt: at };
+          // Newer than the description before, also one from a clock ahead: else a place that
+          // missed this change would not lock the list on a device without the new key, and
+          // the older private description would take a list made public back.
+          const next: ListInfo = { ...l, updatedAt: stampAfter(at, l.updatedAt) };
           if (on) next.private = true;
           else {
             delete next.private;
@@ -1311,7 +1321,11 @@ export class ListsController {
           );
           const at = keptAfter(this.now(), ask?.deletedAt);
           await this.editLists((now) =>
-            now.map((list) => (list.id === message.listId ? { ...list, updatedAt: at } : list)),
+            now.map((list) =>
+              list.id === message.listId
+                ? { ...list, updatedAt: stampAfter(at, list.updatedAt) }
+                : list,
+            ),
           );
           await this.dropDeletionAsk(message.listId);
           this.deps.syncNow?.();

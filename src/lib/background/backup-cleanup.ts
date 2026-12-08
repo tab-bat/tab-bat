@@ -37,6 +37,8 @@ import {
   type LocationKind,
   type OpenedLocation,
 } from '../sync/location-backups';
+import { backupOfPart, leftoverParts } from '../sync/backup-envelope';
+import type { SyncStore } from '../sync/store';
 import type { ListId } from '../tree/types';
 import { uploadBackup } from './sync-round';
 
@@ -116,8 +118,10 @@ export interface LocationCleanupDeps {
  * This device's daily backups in the storage locations, each read, changed and written back
  * under its own name. A storage location is done when every backup of this device there was
  * looked at: changed, holding nothing of the list, or one that cannot be changed here at all
- * (sealed with a key this device does not have, counted in `failed`). One that cannot be
- * listed, or with a backup that failed to be read or written, is not done (`notReached`).
+ * (sealed with a key this device does not have, counted in `failed`), and no part of an
+ * earlier version is left beside one (`removeLeftoverParts`). One that cannot be listed, with
+ * a backup that failed to be read or written, or with parts left that could not be deleted,
+ * is not done (`notReached`).
  */
 export async function cleanLocationBackups({
   locations,
@@ -139,6 +143,8 @@ export async function cleanLocationBackups({
       continue;
     }
     let retry = false;
+    // The backups opened or written here: their files are what they say.
+    const looked: string[] = [];
     for (const backup of own?.backups ?? []) {
       try {
         // With its parts, if it is in parts: all of them, or it is not opened (tried again).
@@ -150,9 +156,11 @@ export async function cleanLocationBackups({
         );
         // Sealed with a key this device does not have (any more): cannot be written again.
         if (!('data' in opened)) {
+          looked.push(backup.file);
           result.failed++;
           continue;
         }
+        looked.push(backup.file);
         const next = edit(opened.data);
         if (!next) continue;
         // Written back under the name it has: a backup whose time does not match its name
@@ -168,10 +176,44 @@ export async function cleanLocationBackups({
         retry = true;
       }
     }
+    // Parts of an earlier version of a backup, left beside it (a delete that failed, a stop
+    // after the new file): the place is done only once they are gone.
+    if (!(await removeLeftoverParts(location.store, `backups/${self}`, looked))) retry = true;
     if (retry) result.notReached.push(head);
     else result.done.push(place.place);
   }
   return result;
+}
+
+/**
+ * Deletes the parts in this device's folder of backups that their backup's file does not name
+ * (`leftoverParts`): of the backups in `looked` (opened or written in this run, so their files
+ * are what they say), and of backups whose file is gone. Gives false when the folder, a file
+ * or a delete failed: tried again with the next round.
+ */
+async function removeLeftoverParts(
+  store: SyncStore,
+  dir: string,
+  looked: readonly string[],
+): Promise<boolean> {
+  try {
+    const names = (await store.list(dir))
+      .filter((entry) => !entry.folder)
+      .map((entry) => entry.name);
+    const files = new Set(names.filter((name) => backupOfPart(name) === undefined));
+    const heads = new Map<string, string | undefined>();
+    for (const name of names) {
+      const of = backupOfPart(name);
+      if (of === undefined || heads.has(of)) continue;
+      if (!files.has(of)) heads.set(of, undefined);
+      else if (looked.includes(of)) heads.set(of, await store.get(`${dir}/${of}`));
+    }
+    for (const name of leftoverParts(names, heads)) await store.delete(`${dir}/${name}`);
+    return true;
+  } catch {
+    // ignore: the place waits, and the next round deletes them.
+    return false;
+  }
 }
 
 /** The jobs as stored on this device, changed only by edits. */

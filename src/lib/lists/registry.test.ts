@@ -8,6 +8,7 @@ import {
   unopenedLists,
   type ListMeta,
 } from './registry';
+import { stampAfter } from '../tree/lists';
 import { listId } from '../tree/test-tree';
 import type { ListId } from '../tree/types';
 
@@ -48,6 +49,34 @@ describe('descriptions no key here opens', () => {
     ]);
     expect(unopenedLists(opened, sealedAt)).toEqual(new Set([a, b]));
     expect(unopenedLists(opened, new Map())).toEqual(new Set());
+  });
+});
+
+describe('a list made private or public after a description from a clock ahead', () => {
+  // Was a bug: making a list private or public stamped this device's now, older than a
+  // description changed on a device whose clock is ahead. A place that missed the change kept
+  // the newer-looking description: the list was not locked, and making it public was undone.
+  const NOW = 1_000_000;
+  const AHEAD = NOW + 10 * 60 * 1000;
+  const id = listId('a');
+
+  it('the sealed description is newer than the public one: the list is locked', () => {
+    const sealedAt = new Map([[id, stampAfter(NOW, AHEAD)]]);
+    expect(unopenedLists(new Map([meta(id, 'A', AHEAD)]), sealedAt)).toEqual(new Set([id]));
+    // With only this device's now, it was not.
+    expect(unopenedLists(new Map([meta(id, 'A', AHEAD)]), new Map([[id, NOW]]))).toEqual(new Set());
+  });
+
+  it('made public here, the older private description elsewhere does not take it back', () => {
+    const there = new Map([[id, { id, name: 'A', updatedAt: AHEAD, private: true }]]);
+    const merged = mergeLists(
+      [{ id, name: 'A', updatedAt: stampAfter(NOW, AHEAD) }],
+      there,
+      new Set([id]),
+      NOW,
+    );
+    expect(merged.lists[0]?.private).toBeUndefined();
+    expect(merged.write).toEqual([expect.objectContaining({ id, updatedAt: AHEAD + 1 })]);
   });
 });
 

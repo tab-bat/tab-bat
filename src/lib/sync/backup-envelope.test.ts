@@ -9,6 +9,7 @@ import {
   backupOfPart,
   backupPartName,
   isStorageFile,
+  leftoverParts,
   openBackupEnvelope,
   pickedMain,
   pickedParts,
@@ -18,6 +19,7 @@ import {
   codeFromBytes,
   exportRaw,
   generateKey,
+  splitEnvelopeText,
   SYNC_FORMAT,
   SYNC_VERSION,
   type OwnMachine,
@@ -277,5 +279,43 @@ describe('a daily backup too large for its storage location, in parts', () => {
     expect(pickedParts(['a', 2, null, 'b'])).toEqual(['a', 'b']);
     expect(pickedParts('a')).toEqual([]);
     expect(pickedParts(['x'.repeat(65 * 1024 * 1024)])).toEqual([]);
+  });
+});
+
+describe('parts left beside a backup', () => {
+  const file = '2026-12-08T10-00-00-000Z.json';
+  const other = '2026-12-07T10-00-00-000Z.json';
+  const gone = '2026-12-06T10-00-00-000Z.json';
+  const [a, b, c] = ['a', 'b', 'c'].map((x) => x.repeat(64)) as [string, string, string];
+  const part = (of: string, index: number, digest: string) => backupPartName(of, index, digest);
+
+  it('are those its file does not name, all of one written whole or gone; others are kept', () => {
+    const names = [
+      file,
+      part(file, 0, a),
+      part(file, 1, b),
+      // The parts of before: the second one differs.
+      part(file, 1, c),
+      other,
+      part(other, 0, a),
+      part(other, 1, b),
+      part(gone, 0, a),
+      // Not a part, and a part of a backup not asked about.
+      'notes.txt',
+      part('2026-12-05T10-00-00-000Z.json', 0, a),
+    ];
+    const heads = new Map<string, string | undefined>([
+      [file, splitEnvelopeText([a, b])],
+      // Written whole now.
+      [other, '{"format":"x"}'],
+      [gone, undefined],
+    ]);
+    expect(leftoverParts(names, heads)).toEqual([
+      part(file, 1, c),
+      part(other, 0, a),
+      part(other, 1, b),
+      part(gone, 0, a),
+    ]);
+    expect(leftoverParts(names, new Map())).toEqual([]);
   });
 });

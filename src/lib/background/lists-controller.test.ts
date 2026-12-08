@@ -809,6 +809,26 @@ describe('lists controller: making a private list public again', () => {
     });
   }
 
+  // Was a bug: made private or public, the list got this device's now, older than a
+  // description from a clock ahead. A place that missed the change then did not lock the list
+  // on a device without the new key, and the private description took the public list back.
+  it('made private, given a new key and made public: each newer than the description before, also one from a clock ahead', async () => {
+    const ahead = Date.now() + 10 * 60 * 1000;
+    const t = await setup([
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: listId('other'), name: 'Other', archiveSize: 50, updatedAt: ahead },
+    ]);
+    let before = ahead;
+    for (const on of [true, true, false]) {
+      await t.ctl.makePrivate(listId('other'), on);
+      const list = t.ctl.lists.find((l) => l.id === listId('other'))!;
+      expect(Boolean(list.private)).toBe(on);
+      expect(list.updatedAt).toBeGreaterThan(before);
+      before = list.updatedAt!;
+    }
+    expect(before).toBeLessThan(ahead + 10);
+  });
+
   it('a list that keeps opening privately keeps its windows open', async () => {
     const t = await setup(lists);
     await t.step(async () => addWindow(t.sync().tree, 'incognito', SECRET, 5));
