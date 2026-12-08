@@ -18,6 +18,7 @@ import {
   boundedMeta,
   listsAfterRound,
   mergeLists,
+  unopenedLists,
   type DeletionAsk,
   type ListMeta,
 } from '../lists/registry';
@@ -437,10 +438,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (!known || meta.updatedAt > known.updatedAt) metas.set(meta.id, meta);
       }
     }
-    // Opened in one place: not invisible or unsure because another place differs.
-    for (const id of metas.keys()) {
-      invisible.delete(id);
-      unsure.delete(id);
+    // Opened in one place: not unsure because another place differs, and not invisible either,
+    // unless what no key here opens is newer than everything that opened (made private or
+    // given a new key elsewhere, a place still holding it as it was): then it is locked here,
+    // as if no place had opened it.
+    for (const id of metas.keys()) unsure.delete(id);
+    const locked = unopenedLists(metas, invisible);
+    for (const id of invisible.keys()) {
+      if (locked.has(id)) metas.delete(id);
+      else invisible.delete(id);
     }
     // An entered key that opened none of the private lists there: mistyped, most likely.
     // Said once, and dropped.
@@ -863,7 +869,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         await restart(current, sealWith(listKey));
         await store(current);
         if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);
-        deps.log('list-rekeyed', { here: rekeyed.has(list.id) });
+        deps.log('list-rekeyed', { list: list.id.slice(0, 8), here: rekeyed.has(list.id) });
       } catch (error) {
         // Not done (a place not read, say): still to do, tried again next round; the other
         // lists go on.

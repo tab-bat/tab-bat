@@ -51,6 +51,29 @@ export function boundedMeta(meta: ListMeta, now: number): ListMeta | undefined {
   return { ...meta, updatedAt, ...(deletedAt !== undefined ? { deletedAt } : {}) };
 }
 
+/**
+ * The lists this device cannot open, of those found sealed with a key it does not have
+ * (`sealedAt`: per list, the newest such description), given the newest description it
+ * opened of each (`opened`). A sealed description counts when nothing opened, or when it is
+ * newer than what opened: a place that missed the change (away then, or one this device
+ * alone uses) still holds the list as it was, public or sealed with an older key, and taking
+ * that would read the list's new events with the wrong key in every round. Locked, the list
+ * stays here and nothing of it is read or written until the key is entered. A sealed
+ * description as old as what opened, or older, does not count: making a list private or
+ * giving it a new key always gives its description a newer time.
+ */
+export function unopenedLists(
+  opened: ReadonlyMap<ListId, ListMeta>,
+  sealedAt: ReadonlyMap<ListId, number>,
+): Set<ListId> {
+  const ids = new Set<ListId>();
+  for (const [id, at] of sealedAt) {
+    const meta = opened.get(id);
+    if (!meta || at > meta.updatedAt) ids.add(id);
+  }
+  return ids;
+}
+
 /** A list deleted elsewhere that this device still uses: kept until the user decides. */
 export interface DeletionAsk {
   listId: ListId;
