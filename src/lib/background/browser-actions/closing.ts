@@ -6,7 +6,6 @@ import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { nextOpenings } from '../../tree/next-tab';
-import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
@@ -35,15 +34,9 @@ export function createClosingActions(
     return all.flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.id] : []));
   }
 
-  /** Whether a tab is the only open one of its window. */
-  function onlyOpenTab(tabId: NodeId): boolean {
-    const window = windowOf(state.sync.tree.map, tabId);
-    return window !== undefined && openTabIdsOf(window.id).length === 1;
-  }
-
   /**
-   * Deleting tabs in Tab-Bat: in a window that works through its tabs, the next one
-   * opens before they go, so that the window stays even when they were its last ones.
+   * Deleting tabs in Tab-Bat: in a window that works through its tabs, when they are its
+   * last open ones, the next one opens before they go, so that the window stays.
    */
   async function openNextFirst(tabIds: NodeId[]): Promise<void> {
     const plan = nextBeforeDeleting(state.sync.tree.map, tabIds, nextOpenedAt, Date.now());
@@ -56,24 +49,14 @@ export function createClosingActions(
 
   /**
    * The next tab for a tab the user closed, worked out while the tab is still in
-   * its place. Nothing when its window does not work through its tabs, or when it opened
-   * one just now: tabs closed together open only one.
+   * its place. Nothing when its window does not work through its tabs, keeps another tab
+   * open, or opened one just now: tabs closed together open only one. A plan means the tab
+   * was the window's last open one and takes the window along (`awaitReopen`).
    */
   function nextFor(tabId: NodeId): NextPlan | undefined {
     const plan = nextAfterClosing(state.sync.tree.map, tabId, nextOpenedAt, Date.now());
     if (plan) nextOpenedAt.set(plan.windowId, Date.now());
     return plan;
-  }
-
-  /** Opens the next tab in its window, which is still open. */
-  async function openNext(plan: NextPlan): Promise<void> {
-    const window = state.sync.tree.get(plan.windowId);
-    if (window?.type !== 'window' || !window.nextOnClose) return;
-    if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
-    const next = state.sync.tree.get(plan.next);
-    if (next?.type !== 'tab' || next.chromeTabId !== null) return;
-    log('next-tab', { window: plan.windowId, mode: window.nextOnClose });
-    await restore(plan.next);
   }
 
   /** Tells the views which windows open again with their next tab in a moment. */
@@ -289,10 +272,8 @@ export function createClosingActions(
 
   return {
     openTabIdsOf,
-    onlyOpenTab,
     openNextFirst,
     nextFor,
-    openNext,
     awaitReopen,
     reopenWithNext,
     saveAndClose,

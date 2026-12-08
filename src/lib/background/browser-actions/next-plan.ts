@@ -1,8 +1,10 @@
 /**
  * The plan for a window that works through its tabs (out of the browser actions, so that it
  * can be tested on a plain tree): which saved tab opens next when tabs go, and when none does.
+ * A next tab opens only when the tabs that go were the window's last open ones: a tab the page
+ * or the user opened beside the current one just closes.
  */
-import { nextTab, type NextOnClose } from '../../tree/next-tab';
+import { nextTab, tabsInOrder, type NextOnClose } from '../../tree/next-tab';
 import { windowOf } from '../../tree/rules';
 import type { NodeId, TreeNode, WindowNode } from '../../tree/types';
 
@@ -21,25 +23,30 @@ export interface NextPlan {
 }
 
 /**
- * The window of a tab, if it works through its tabs, is open in the browser, and did not open
- * a next tab just now (`openedAt`: when each window opened its last one).
+ * The window of the tabs that go, if it works through its tabs, is open in the browser, has
+ * no other tab open (in a group or below another tab too), and did not open a next tab just
+ * now (`openedAt`: when each window opened its last one).
  */
 function workingWindow(
   nodes: Nodes,
-  tabId: NodeId | undefined,
+  going: readonly NodeId[],
   openedAt: ReadonlyMap<NodeId, number>,
   now: number,
 ): { id: NodeId; mode: NextOnClose } | undefined {
-  const window = tabId === undefined ? undefined : windowOf(nodes, tabId);
+  const window = going[0] === undefined ? undefined : windowOf(nodes, going[0]);
   if (!window?.nextOnClose || window.chromeWindowId === null) return undefined;
   if (now - (openedAt.get(window.id) ?? 0) < NEXT_TOGETHER_MS) return undefined;
+  const others = tabsInOrder(nodes, window.id).some(
+    (tab) => tab.chromeTabId !== null && !going.includes(tab.id),
+  );
+  if (others) return undefined;
   return { id: window.id, mode: window.nextOnClose };
 }
 
 /**
  * Tabs the user deletes in Tab-Bat: the next tab of their window, worked out before they go
  * (after the last of them, none of them). Undefined when the window does not work through
- * its tabs or opened one just now.
+ * its tabs, keeps another tab open, or opened one just now.
  */
 export function nextBeforeDeleting(
   nodes: Nodes,
@@ -47,7 +54,7 @@ export function nextBeforeDeleting(
   openedAt: ReadonlyMap<NodeId, number>,
   now: number,
 ): (NextPlan & { mode: NextOnClose }) | undefined {
-  const window = workingWindow(nodes, tabIds[0], openedAt, now);
+  const window = workingWindow(nodes, tabIds, openedAt, now);
   if (!window) return undefined;
   const next = nextTab(nodes, window.id, window.mode, tabIds.at(-1), new Set(tabIds));
   return { windowId: window.id, next, mode: window.mode };
@@ -55,7 +62,8 @@ export function nextBeforeDeleting(
 
 /**
  * A tab the user closed in the browser: the next tab of its window, worked out while the tab
- * is still in its place. Undefined as for `nextBeforeDeleting`.
+ * is still in its place. Undefined as for `nextBeforeDeleting`; so a plan means the tab was
+ * the window's last open one, which takes the window along.
  */
 export function nextAfterClosing(
   nodes: Nodes,
@@ -63,7 +71,7 @@ export function nextAfterClosing(
   openedAt: ReadonlyMap<NodeId, number>,
   now: number,
 ): NextPlan | undefined {
-  const window = workingWindow(nodes, tabId, openedAt, now);
+  const window = workingWindow(nodes, [tabId], openedAt, now);
   if (!window) return undefined;
   const next = nextTab(nodes, window.id, window.mode, tabId, new Set([tabId]));
   return { windowId: window.id, next };

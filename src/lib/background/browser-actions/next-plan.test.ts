@@ -74,6 +74,57 @@ describe('the next tab when a tab is closed in the browser', () => {
   });
 });
 
+describe('only the last open tab of the window brings the next one', () => {
+  /** The window's only open tab a opened b beside it (as a page does); c and d are saved. */
+  function opened(withB = true) {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    if (withB) tree.tab('b', 'w', { chromeTabId: 2 });
+    tree.tab('c', 'w');
+    tree.tab('d', 'w');
+    return tree;
+  }
+
+  it('closing one of two open tabs opens nothing; closing the other then opens the next', () => {
+    expect(nextAfterClosing(opened().nodes, 'b', new Map(), NOW)).toBeUndefined();
+    expect(nextAfterClosing(opened().nodes, 'a', new Map(), NOW)).toBeUndefined();
+    // b went from the list when it closed: a is the last open tab now.
+    expect(nextAfterClosing(opened(false).nodes, 'a', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'c',
+    });
+  });
+
+  it('an open tab in a group or below another tab counts too', () => {
+    const grouped = new TestTree();
+    grouped.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    grouped.tab('a', 'w', { chromeTabId: 1 });
+    grouped.group('g', 'w');
+    grouped.tab('in', 'g', { chromeTabId: 2 });
+    grouped.tab('c', 'w');
+    expect(nextAfterClosing(grouped.nodes, 'a', new Map(), NOW)).toBeUndefined();
+    expect(nextAfterClosing(grouped.nodes, 'in', new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(grouped.nodes, ['in'], new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(grouped.nodes, ['a', 'in'], new Map(), NOW)?.next).toBe('c');
+    const nested = new TestTree();
+    nested.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    nested.tab('a', 'w', { chromeTabId: 1 });
+    nested.tab('below', 'a', { chromeTabId: 2 });
+    nested.tab('c', 'w');
+    expect(nextAfterClosing(nested.nodes, 'a', new Map(), NOW)).toBeUndefined();
+  });
+
+  it('deleting in Tab-Bat: only when the tabs deleted are all the open ones', () => {
+    expect(nextBeforeDeleting(opened().nodes, ['b'], new Map(), NOW)).toBeUndefined();
+    expect(nextBeforeDeleting(opened().nodes, ['a', 'b'], new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'c',
+      mode: 'order',
+    });
+  });
+});
+
 describe('opening a window again with its next tab', () => {
   it('only while it is closing, and not when other windows close with it', () => {
     const tree = new TestTree();

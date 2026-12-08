@@ -121,13 +121,11 @@ export function createBrowserEvents(
     enqueue(() => {
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
-      // The tab goes from the list: done with it, the next one opens at once. Its
-      // window's last tab takes the window along; then it opens again with the next.
+      // The tab goes from the list: done with it. Only the window's last open tab brings
+      // the next one: it takes the window along (the browser does not always say so), which
+      // then opens again with the next. Another tab still open just stays.
       const plan = node && !state.quietTabs.delete(tabId) ? actions.nextFor(node.id) : undefined;
-      // The last open tab takes the window along (the browser does not always say so).
-      const last = plan !== undefined && node !== undefined && actions.onlyOpenTab(node.id);
-      if (plan && !last && !isWindowClosing) enqueue(() => actions.openNext(plan));
-      else if (plan && node && last) {
+      if (plan && node) {
         const closedId = node.id;
         actions.awaitReopen(plan);
         setTimeout(() => enqueue(() => actions.reopenWithNext(plan, closedId)), 200);

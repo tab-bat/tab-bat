@@ -67,19 +67,14 @@ const restored = (t: { logged: { kind: string; data?: Record<string, unknown> }[
   t.logged.filter((entry) => entry.kind === 'restore').map((entry) => entry.data?.node);
 
 describe('open tabs of an entry', () => {
-  it("with what is below it or alone, and whether a tab is its window's only one", async () => {
+  it('with what is below it or alone', async () => {
     const t = await withTree((tree) => {
       working(tree);
       tree.tab('below', 'a', { chromeTabId: 2 });
-      tree.window('one', { chromeWindowId: 2 });
-      tree.tab('only', 'one', { chromeTabId: 3 });
     });
     expect(t.actions.openTabIdsOf('w')).toEqual(['a', 'below']);
     expect(t.actions.openTabIdsOf('a', false)).toEqual(['a']);
     expect(t.actions.openTabIdsOf('gone')).toEqual([]);
-    expect(t.actions.onlyOpenTab('only')).toBe(true);
-    expect(t.actions.onlyOpenTab('a')).toBe(false);
-    expect(t.actions.onlyOpenTab('gone')).toBe(false);
   });
 });
 
@@ -92,6 +87,18 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     expect(t.logged).toContainEqual({ kind: 'next-tab', data: { window: 'w', mode: 'order' } });
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
+  });
+
+  it('none while the window keeps another tab open', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('beside', 'w', { chromeTabId: 2 });
+    });
+    opensTabs();
+    await t.actions.openNextFirst(['beside']);
+    expect(restored(t)).toEqual([]);
+    await t.actions.openNextFirst(['a', 'beside']);
+    expect(restored(t)).toEqual(['c']);
   });
 
   it('none left: said; none for a plain window', async () => {
@@ -112,32 +119,19 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
 });
 
 describe('the next tab when a tab is closed in the browser', () => {
-  it('is worked out at once, and opens while the window is still open', async () => {
+  it('is worked out at once for the last open tab; tabs closed together plan only one', async () => {
     const t = await withTree(working);
-    opensTabs();
-    const plan = t.actions.nextFor('a');
-    expect(plan).toEqual({ windowId: 'w', next: 'b' });
-    // Closed together: only one.
+    expect(t.actions.nextFor('a')).toEqual({ windowId: 'w', next: 'b' });
     expect(t.actions.nextFor('a')).toBeUndefined();
-    await t.actions.openNext(plan!);
-    expect(restored(t)).toEqual(['b']);
   });
 
-  it('nothing for a window that stopped working through, a tab open by now, or none left', async () => {
+  it('none while another tab of the window is open', async () => {
     const t = await withTree((tree) => {
       working(tree);
-      tree.window('plain', { chromeWindowId: 2 });
+      tree.tab('beside', 'w', { chromeTabId: 2 });
     });
-    await t.actions.openNext({ windowId: 'plain', next: 'b' });
-    await t.actions.openNext({ windowId: 'gone', next: 'b' });
-    await t.actions.openNext({ windowId: 'w', next: 'a' });
-    await t.actions.openNext({ windowId: 'w', next: 'gone' });
-    expect(restored(t)).toEqual([]);
-    await t.actions.openNext({ windowId: 'w' });
-    expect(t.views).toContainEqual({
-      type: 'notice',
-      message: texts.background.nextTabDone,
-    });
+    expect(t.actions.nextFor('beside')).toBeUndefined();
+    expect(t.actions.nextFor('a')).toBeUndefined();
   });
 });
 
