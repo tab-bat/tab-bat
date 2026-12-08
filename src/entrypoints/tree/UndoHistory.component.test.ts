@@ -119,6 +119,17 @@ describe('the undo history', () => {
     expect(sent.at(-1)).toEqual({ type: 'undo', leave: [VAULT], steps: 2 });
   });
 
+  it('stays inside the window: one that would leave it on the left moves right', async () => {
+    const { button } = await show();
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: -20 } as DOMRect);
+    await fireEvent.click(button);
+    rect.mockRestore();
+    const panel = screen.getByRole('menu').parentElement!;
+    expect(panel.style.right).toBe('-28px');
+  });
+
   it('closes when the steps are forgotten meanwhile', async () => {
     const { button, receive } = await show();
     await fireEvent.click(button);

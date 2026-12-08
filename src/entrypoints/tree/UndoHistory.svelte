@@ -44,6 +44,16 @@
     queueMicrotask(() => menu.querySelector<HTMLElement>('[data-next]')?.focus());
   }
 
+  /**
+   * Below the button, its right edge at the button's; where that would leave the window on
+   * the left (a narrow window, large text), moved right until it is inside, by the margin.
+   */
+  function keepInView(panel: HTMLElement) {
+    const margin = 8;
+    const left = panel.getBoundingClientRect().left;
+    if (left < margin) panel.style.right = `${left - margin}px`;
+  }
+
   // Nothing left to show (the steps were forgotten meanwhile): closed.
   $effect(() => {
     if (empty) open = false;
@@ -66,7 +76,7 @@
     <Icon name="history" />
   </button>
   {#if open}
-    <div class="history-items">
+    <div class="history-items" use:keepInView>
       <div
         role="menu"
         aria-label={t.tree.history}
@@ -154,7 +164,7 @@
     display: flex;
     flex-direction: column;
     width: max-content;
-    min-width: 14rem;
+    min-width: 16rem;
     max-width: min(24rem, calc(100vw - 1rem));
     /* Reachable also in a low window or at 200 %. */
     max-height: calc(100vh - 3rem);
@@ -174,7 +184,7 @@
   [role='menuitem'] {
     display: flex;
     align-items: baseline;
-    gap: 0.75rem;
+    gap: 1.5rem;
     min-height: 24px;
     padding: 0.35rem 0.6rem;
     border: 0;
@@ -228,9 +238,14 @@
     content: '';
   }
 
+  /* A note below the steps, apart from them; it wraps within the width the steps take. */
   .kept {
-    margin: 0.25rem 0.6rem 0.2rem;
+    contain: inline-size;
+    margin: 0.35rem 0 0;
+    padding: 0.45rem 0.6rem 0.3rem;
+    border-top: 1px solid var(--border);
     color: var(--text-muted);
     font-size: 0.8em;
+    line-height: 1.4;
   }
 </style>
