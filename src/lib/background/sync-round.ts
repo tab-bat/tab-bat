@@ -153,6 +153,11 @@ export interface RoundDeps {
   onRemotes(remotes: RemoteTree[]): void;
   log(kind: string, data?: Record<string, unknown>): void;
   now(): number;
+  /**
+   * A place's own part of the round worked (opened, its key fits, its backup step done):
+   * what waits for it alone may run now, before the other places. Must not throw.
+   */
+  placeReady?(place: SyncTarget | 'server'): Promise<void>;
 }
 
 /** How a round ended: done, nothing to do, or sync is off (no place at all). */
@@ -259,6 +264,11 @@ export async function syncRound(
       log('sync-step-error', { place, step, message: errorForLog(error) });
     }
   };
+  /** A place's own part worked: what waits for it alone runs, also when a later one is slow. */
+  const ready = async (place: SyncTarget | 'server'): Promise<void> => {
+    // ignore: what waits for it is tried again after the round and with the next one.
+    await deps.placeReady?.(place).catch(() => undefined);
+  };
   for (const { target, store, folder } of stores) {
     progress.stage = target;
     try {
@@ -290,6 +300,7 @@ export async function syncRound(
     );
     const inside = within(store, folder);
     places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });
+    await ready(target);
   }
   if (server) {
     let fits = false;
@@ -310,6 +321,7 @@ export async function syncRound(
         });
       }
       places.push(server);
+      await ready('server');
     }
   }
   let read = false;

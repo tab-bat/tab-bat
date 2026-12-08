@@ -7,9 +7,11 @@
  * parts and written as `uploadBackup` writes it); one that cannot be read, opened or written
  * again stays as it was.
  *
- * The work is a job per list (`src/lib/lists/backup-cleanups.ts`), run between sync rounds and
- * again after every round until each part is done (`runCleanupJobs`): a storage location that
- * cannot be reached, or a backup that could not be written, waits for the next round.
+ * The work is a job per list (`src/lib/lists/backup-cleanups.ts`), run until each part is
+ * done (`runCleanupJobs`): a storage location's part as soon as its part of a sync round has
+ * worked, and what still waits again after every round. Each storage location on its own: one
+ * that cannot be reached, or a backup that could not be written, waits for the next round and
+ * holds back no other.
  */
 import type { BackupData } from '../backup';
 import { own, type DeviceId } from '../guards';
@@ -67,6 +69,27 @@ export function addCleanups(a: BackupCleanup, b: BackupCleanup): BackupCleanup {
     failed: a.failed + b.failed,
     notReached: [...a.notReached, ...b.notReached],
   };
+}
+
+/**
+ * Two runs one after the other, per list: what both did, and what still waits after the
+ * later one (a list the later one did not look at had nothing left to do).
+ */
+export function laterRun(
+  first: ReadonlyMap<ListId, BackupCleanup>,
+  then: ReadonlyMap<ListId, BackupCleanup>,
+): Map<ListId, BackupCleanup> {
+  const both = new Map<ListId, BackupCleanup>();
+  for (const id of new Set([...first.keys(), ...then.keys()])) {
+    const a = first.get(id) ?? NOTHING_CLEANED;
+    const b = then.get(id);
+    both.set(id, {
+      changed: a.changed + (b?.changed ?? 0),
+      failed: a.failed + (b?.failed ?? 0),
+      notReached: b ? b.notReached : [],
+    });
+  }
+  return both;
 }
 
 /** A cleanup of the storage locations, with the places that are done. */
@@ -222,13 +245,20 @@ export interface CleanupRunDeps {
   log(kind: string, data?: Record<string, unknown>): void;
   /** Only this list's job; all without. */
   only?: ListId;
+  /**
+   * Only these storage locations (those whose part of a sync round just worked); all that
+   * wait without. The browser's backups are cleaned in any run while they wait.
+   */
+  at?: readonly LocationKind[];
 }
 
 /**
  * The jobs that wait, each list's backups once: the browser's (when they wait) and those in
  * the storage locations that wait. What is done leaves the job; what is not stays for the next
- * round. A job of a list gone or no longer private goes, and a storage location switched off
- * drops out. Gives what each list's run did; the diagnostic log gets counts only.
+ * round. Each storage location on its own, and what it did is stored at once: one that is
+ * slow or cannot be reached never holds back the others. A job of a list gone or no longer
+ * private goes, and a storage location switched off drops out. Gives what each list's run did;
+ * the diagnostic log gets counts only.
  */
 export async function runCleanupJobs(deps: CleanupRunDeps): Promise<Map<ListId, BackupCleanup>> {
   const results = new Map<ListId, BackupCleanup>();
@@ -237,36 +267,40 @@ export async function runCleanupJobs(deps: CleanupRunDeps): Promise<Map<ListId, 
   for (const [listId, job] of Object.entries(jobs) as [ListId, CleanupJob][]) {
     if (deps.only !== undefined && listId !== deps.only) continue;
     if (!isPending(job)) continue;
+    const waiting = (job.waiting ?? []).filter((place) => !deps.at || deps.at.includes(place));
+    // Nothing of this list's job is for this run.
+    if (!job.browser && waiting.length === 0) continue;
     const edit = (data: BackupData) => withoutListInClear(data, listId);
-    let browserDone = !job.browser;
     let result: BackupCleanup = NOTHING_CLEANED;
     if (job.browser) {
       const inBrowser = await deps.browser(edit).then(
         (done) => done,
         () => undefined,
       );
-      browserDone = inBrowser !== undefined && inBrowser.failed === 0;
+      const browserDone = inBrowser !== undefined && inBrowser.failed === 0;
       result = addCleanups(result, {
         changed: inBrowser?.changed ?? 0,
         failed: 0,
         notReached: browserDone ? [] : [{ place: 'browser' }],
       });
+      if (browserDone) {
+        await deps.editJobs((now) => afterRun(now, listId, { browser: true, places: [] }));
+      }
     }
-    const waiting = job.waiting ?? [];
-    let placesDone: readonly LocationKind[] = [];
-    if (waiting.length > 0) {
-      // Not able to look at all (this device's id or the key not readable): all wait.
-      const inLocations = await deps.locations(edit, waiting).catch((): LocationCleanup => ({
+    for (const place of waiting) {
+      // Not able to look at all (this device's id or the key not readable): it waits.
+      const inLocation = await deps.locations(edit, [place]).catch((): LocationCleanup => ({
         ...NOTHING_CLEANED,
-        notReached: waiting.map((place) => ({ place })),
+        notReached: [{ place }],
         done: [],
       }));
-      placesDone = inLocations.done;
-      result = addCleanups(result, inLocations);
+      result = addCleanups(result, inLocation);
+      if (inLocation.done.length > 0) {
+        await deps.editJobs((now) =>
+          afterRun(now, listId, { browser: false, places: inLocation.done }),
+        );
+      }
     }
-    await deps.editJobs((now) =>
-      afterRun(now, listId, { browser: browserDone, places: placesDone }),
-    );
     results.set(listId, result);
     deps.log('backups-clean-run', {
       changed: result.changed,

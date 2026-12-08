@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { createBackup, type BackupData } from '../backup';
 import { MemoryStore } from '../lists/event-log';
@@ -16,6 +16,7 @@ import { deviceId, listId, TestTree } from '../tree/test-tree';
 import {
   addCleanups,
   cleanLocationBackups,
+  laterRun,
   runCleanupJobs,
   storedCleanups,
 } from './backup-cleanup';
@@ -267,6 +268,73 @@ describe('the cleanup jobs, run after every round until done', () => {
     expect(h.browserEdits).toHaveLength(1);
     // Counts only.
     expect(JSON.stringify(h.logged)).not.toMatch(/list-plans/);
+  });
+
+  it('two storage locations, one away: the other is cleaned and leaves the job at once; the one away finishes later', async () => {
+    const reachable = new Set<LocationKind>(['webdav']);
+    const h = harness(requested({}, PLANS, ['webdav', 'server'], 5), reachable);
+    // The server is slow to answer: WebDAV is out of the job before it answers.
+    let answer: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    const deps = h.deps(['webdav', 'server']);
+    const looked: LocationKind[][] = [];
+    const run = runCleanupJobs({
+      ...deps,
+      locations: async (edit, only) => {
+        looked.push([...only]);
+        if (only.includes('server')) await slow;
+        return deps.locations(edit, only);
+      },
+    });
+    await vi.waitFor(() => expect(looked).toEqual([['webdav'], ['server']]));
+    expect(h.jobs()[PLANS]).toEqual({ waiting: ['server'], send: 5 });
+    answer();
+    expect((await run).get(PLANS)?.notReached).toEqual([{ place: 'server' }]);
+    expect(h.jobs()[PLANS]).toEqual({ waiting: ['server'], send: 5 });
+    // Back: the server's part of a round worked, and that run finishes the job.
+    reachable.add('server');
+    await runCleanupJobs({ ...h.deps(['webdav', 'server']), at: ['server'] });
+    expect(h.jobs()[PLANS]).toEqual({ send: 5 });
+  });
+
+  it('a run for one storage location leaves the others waiting and looks at nothing else', async () => {
+    const h = harness(
+      requested({}, PLANS, ['local', 'webdav'], 5),
+      new Set<LocationKind>(['local', 'webdav']),
+    );
+    const looked: LocationKind[][] = [];
+    const deps = h.deps(['local', 'webdav']);
+    await runCleanupJobs({
+      ...deps,
+      at: ['webdav'],
+      locations: (edit, only) => {
+        looked.push([...only]);
+        return deps.locations(edit, only);
+      },
+    });
+    expect(looked).toEqual([['webdav']]);
+    // The browser's backups go with any run while they wait.
+    expect(h.jobs()[PLANS]).toEqual({ waiting: ['local'], send: 5 });
+    // Nothing of the job for this location: nothing runs, nothing is logged.
+    const logged = h.logged.length;
+    expect((await runCleanupJobs({ ...h.deps(['local', 'webdav']), at: ['server'] })).size).toBe(0);
+    expect(h.logged).toHaveLength(logged);
+    expect(h.browserEdits).toHaveLength(1);
+  });
+
+  it('two runs one after the other: what both changed, and what waits after the later one', () => {
+    const other = listId('list-other');
+    const first = new Map([
+      [PLANS, { changed: 2, failed: 1, notReached: [{ place: 'server' as const }] }],
+      [other, { changed: 1, failed: 0, notReached: [] }],
+    ]);
+    const then = new Map([[PLANS, { changed: 1, failed: 0, notReached: [] }]]);
+    expect(laterRun(first, then)).toEqual(
+      new Map([
+        [PLANS, { changed: 3, failed: 1, notReached: [] }],
+        [other, { changed: 1, failed: 0, notReached: [] }],
+      ]),
+    );
   });
 
   it("the browser's backups not readable: they wait for the next round", async () => {
