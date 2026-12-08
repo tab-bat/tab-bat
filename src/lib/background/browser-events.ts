@@ -63,7 +63,7 @@ export function createBrowserEvents(
         tab: tab.id,
         window: tab.windowId,
         index: tab.index,
-        opener: tab.openerTabId,
+        openerTab: tab.openerTabId,
       });
     // The browser says so before it brings the new tab to the front.
     const from =
@@ -250,7 +250,7 @@ export function createBrowserEvents(
       const tab = await browser.tabs.get(addedTabId);
       // Private tabs: never in the diagnostic log, not even their ids (before,
       // this one event noted them).
-      if (!tab.incognito) log('tab-replaced', { added: addedTabId, removed: removedTabId });
+      if (!tab.incognito) log('tab-replaced', { addedTab: addedTabId, removedTab: removedTabId });
       const added = toBrowserTab(tab);
       if (added) state.sync.tabReplaced(added, removedTabId);
     });

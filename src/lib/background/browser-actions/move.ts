@@ -120,7 +120,7 @@ export function createMoveActions(
       n.type === 'tab' && n.chromeTabId !== null ? [{ id: n.id, tabId: n.chromeTabId }] : [],
     );
     const windowId = node.type === 'window' ? node.chromeWindowId : null;
-    log('move-across', { node: nodeId, tabs: openTabs.length });
+    log('move-across', { node: nodeId, tabCount: openTabs.length });
     commit.allowCrossing('confirmed-move');
     if (windowId !== null) {
       state.sync.saveWindow(nodeId);
@@ -174,7 +174,7 @@ export function createMoveActions(
     await keepSplits(ids);
     const across = entries.filter((entry) => entry.reopen).flatMap((entry) => openTabsOf(entry.id));
     if (across.length > 0) {
-      log('move-across', { tabs: across.length });
+      log('move-across', { tabCount: across.length });
       commit.allowCrossing('confirmed-move');
       for (const tab of across) state.sync.saveTab(tab.id);
       await ignoreGone(browser.tabs.remove(across.map((tab) => tab.tabId)));
@@ -183,7 +183,7 @@ export function createMoveActions(
     const made = state.sync.newWindowInList(ids, listId, { keepOpen });
     if (!made) return { close: [], reopen: wereOpen };
     const { windowNodeId, result } = made;
-    log('move-into-new-window', { node: windowNodeId, tabs: wereOpen.length });
+    log('move-into-new-window', { node: windowNodeId, tabCount: wereOpen.length });
     if (result.kind === 'close-tabs') await ignoreGone(browser.tabs.remove(result.tabIds));
     if (result.kind === 'open-window') {
       for (const id of sources) {
@@ -231,7 +231,7 @@ export function createMoveActions(
       if (below === undefined) await move(secondId, firstId, 'after');
       else if (below !== secondId) await move(secondId, below, 'before');
     }
-    log('split', { tabs: 2 });
+    log('split', { tabCount: 2 });
     await browser.tabs
       .createSplit([first.chromeTabId, second.chromeTabId])
       .catch(() => notify(t.background.splitRefused));
@@ -325,7 +325,7 @@ export function createMoveActions(
       return;
     }
     state.sync.linkWindow(windowNodeId, created.id);
-    log('open-window-with', { node: windowNodeId, tabs: tabIds.length });
+    log('open-window-with', { node: windowNodeId, tabCount: tabIds.length });
     broadcast({ type: 'window-opened', windowId: created.id });
     fitAfterAction(created.id);
     if (windowNode.state === 'maximized') {

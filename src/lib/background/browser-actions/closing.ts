@@ -49,7 +49,7 @@ export function createClosingActions(
     if (!plan) return;
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     nextOpenedAt.set(plan.windowId, Date.now());
-    log('next-tab', { window: plan.windowId, mode: plan.mode });
+    log('next-tab', { node: plan.windowId, mode: plan.mode });
     await restore(plan.next);
   }
 
@@ -89,7 +89,7 @@ export function createClosingActions(
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     const next = state.sync.tree.get(plan.next);
     if (next?.type !== 'tab' || next.chromeTabId !== null) return;
-    log('next-tab', { window: plan.windowId, mode: window.nextOnClose });
+    log('next-tab', { node: plan.windowId, mode: window.nextOnClose });
     await restore(plan.next);
   }
 
@@ -135,7 +135,7 @@ export function createClosingActions(
     // Kept as saved for a moment, so that closing the window keeps it and undo finds it.
     if (closed?.type === 'tab' && closed.chromeTabId !== null) state.sync.saveTab(closedId);
     state.sync.finishClosingOf(window.id);
-    log('next-tab', { window: window.id, mode: window.nextOnClose ?? 'order' });
+    log('next-tab', { node: window.id, mode: window.nextOnClose ?? 'order' });
     await restore(plan.next);
     commit.enqueue(() => {
       const tab = state.sync.tree.get(closedId);
@@ -195,7 +195,7 @@ export function createClosingActions(
       closed.push(id);
     }
     if (closed.length === 0) return;
-    log('save-close-others', { tabs: closed.length });
+    log('save-close-others', { tabCount: closed.length });
     return { label: t.background.othersClosed(closed.length), reopen: closed };
   }
 
@@ -243,7 +243,7 @@ export function createClosingActions(
    */
   async function saveCloseQuit(): Promise<Undoable> {
     const reopen = await saveAndCloseAll();
-    log('save-close-quit', { windows: reopen.length });
+    log('save-close-quit', { windowCount: reopen.length });
     // Next in the queue: after this step's changes are written.
     commit.enqueue(async () => {
       // ignore: windows unknown: none closed, the browser stays open; the windows are saved.
@@ -299,7 +299,7 @@ export function createClosingActions(
    */
   async function clearAll(): Promise<void> {
     await commit.backup({ pinned: true });
-    log('clear-all', { nodes: state.sync.tree.map.size });
+    log('clear-all', { nodeCount: state.sync.tree.map.size });
     state.sync.clearAll();
     state.sync.reconcile(await bg.read.allWindows());
   }

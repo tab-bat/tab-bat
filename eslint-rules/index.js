@@ -2,12 +2,17 @@
  * Tab-Bat's own lint rules (CONTRIBUTING.md, "Rules that follow"), used by `eslint.config.js`
  * and `server/eslint.config.js`.
  */
+import logIds from './log-ids.js';
 import noSilentCatch from './no-silent-catch.js';
 import noStringKeyLookup from './no-string-key-lookup.js';
 
 export default {
   meta: { name: 'tab-bat' },
-  rules: { 'no-silent-catch': noSilentCatch, 'no-string-key-lookup': noStringKeyLookup },
+  rules: {
+    'log-ids': logIds,
+    'no-silent-catch': noSilentCatch,
+    'no-string-key-lookup': noStringKeyLookup,
+  },
 };
 
 /**

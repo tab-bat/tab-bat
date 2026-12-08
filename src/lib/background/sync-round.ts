@@ -218,7 +218,10 @@ export async function syncRound(
     if ('error' in opened) {
       errors[target] = opened.error;
       // A reason this code gave (`no-folder`) or the kind of an error, never its text.
-      log('sync-place-error', { target, message: 'kind' in opened ? opened.kind : opened.error });
+      log('sync-place-error', {
+        place: target,
+        message: 'kind' in opened ? opened.kind : opened.error,
+      });
     } else stores.push({ target, ...opened });
   }
 

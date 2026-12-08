@@ -348,7 +348,7 @@ describe('browser events', () => {
     await t.settle();
     expect(t.state.sync.nodeOfTab(30)?.id).toBe(node.id);
     expect(t.logged.filter((entry) => entry.kind === 'tab-replaced')).toEqual([
-      { kind: 'tab-replaced', data: { added: 30, removed: 10 } },
+      { kind: 'tab-replaced', data: { addedTab: 30, removedTab: 10 } },
     ]);
   });
 

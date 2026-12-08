@@ -54,8 +54,8 @@ export function createUndoActions(
       neverStored(step.lists.get(id) ?? listOf(state.sync.tree.map, id)) ? PRIVATE_MARK : id;
     log(kind, {
       nodes: [...step.previous.keys()].map(shown),
-      reopen: (step.reopen ?? []).map(shown),
-      close: (step.close ?? []).map(shown),
+      reopenNodes: (step.reopen ?? []).map(shown),
+      closeNodes: (step.close ?? []).map(shown),
     });
     // A step that crossed between private and normal with leave may cross back, and one the
     // user agreed to take out of a private list (the question and this mark decided by

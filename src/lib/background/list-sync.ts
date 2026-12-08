@@ -318,7 +318,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const bound = (meta: ListMeta, place: ListPlace): ListMeta => {
       const bounded = boundedMeta(meta, now);
       if (!bounded) return meta;
-      deps.log('list-meta-ahead', { list: meta.id.slice(0, 8), place: place.id });
+      deps.log('list-meta-ahead', { list: meta.id, place: place.id });
       seenIn.get(meta.id)?.set(place.id, -1);
       return bounded;
     };
@@ -539,7 +539,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // Not now: the place stays due (neither read nor written for this list) and the next
         // round tries again; said, so that a place that never empties does not go unnoticed.
         deps.log('list-place-clear-error', {
-          list: list.id.slice(0, 8),
+          list: list.id,
           message: error instanceof Error ? error.name : 'error',
         });
         placeError(place.id, error);
@@ -869,13 +869,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         await restart(current, sealWith(listKey));
         await store(current);
         if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);
-        deps.log('list-rekeyed', { list: list.id.slice(0, 8), here: rekeyed.has(list.id) });
+        deps.log('list-rekeyed', { list: list.id, here: rekeyed.has(list.id) });
       } catch (error) {
         // Not done (a place not read, say): still to do, tried again next round; the other
         // lists go on.
         records.drop(list.id);
         deps.log('list-error', {
-          list: list.id.slice(0, 8),
+          list: list.id,
           message: error instanceof Error ? error.name : 'error',
         });
       }
@@ -941,15 +941,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           (place, blocked) => {
             if (!waitingNow.has(place)) waitingNow.set(place, new Set());
             waitingNow.get(place)!.add(list.id);
-            // Once per round and device: which list, which device (shortened id), where it
-            // waits and why. Ids and numbers only, nothing of the content.
+            // Once per round and device: which list, which device, where it waits and why.
+            // Ids and numbers only, nothing of the content.
             const key = `${list.id}|${place}|${blocked.member}`;
             if (loggedWaits.has(key)) return;
             loggedWaits.add(key);
             deps.log('list-pack-waiting', {
-              list: list.id.slice(0, 8),
+              list: list.id,
               place,
-              member: blocked.member.slice(0, 8),
+              member: blocked.member,
               own: blocked.member === member,
               why: blocked.why,
               at: blocked.at,
@@ -964,7 +964,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // Stamped too far ahead of this device's clock: held, said (how many, not what).
         const heldNow = (current.ahead?.length ?? 0) - heldBefore;
         if (heldNow > 0) {
-          deps.log('list-events-ahead', { list: list.id.slice(0, 8), count: heldNow });
+          deps.log('list-events-ahead', { list: list.id, count: heldNow });
         }
         // Still loaded and still here, checked in the queue itself: hidden, unloaded or left
         // while reading, the list would look emptied, and that would go out as deleted.
@@ -984,7 +984,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           if (applied) deps.follow(applied);
           // Named entries of another list here: left where they are, said (a count only).
           if (foreign) {
-            deps.log('list-foreign-skipped', { list: list.id.slice(0, 8), count: foreign });
+            deps.log('list-foreign-skipped', { list: list.id, count: foreign });
           }
           if (!saved) {
             // The tree is not in the database: the record goes back to the one stored before
@@ -999,7 +999,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             await records.edit(list.id, (now) =>
               now && !now.fresh ? { ...now, fresh: true } : undefined,
             );
-            deps.log('list-round-unsaved', { list: list.id.slice(0, 8) });
+            deps.log('list-round-unsaved', { list: list.id });
             continue;
           }
           // Sealed into the record's packs before the record is stored: its `known` holds the
@@ -1045,7 +1045,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             Date.now(),
             (place, error) => {
               deps.log('list-snapshot-error', {
-                list: list.id.slice(0, 8),
+                list: list.id,
                 place,
                 message: error instanceof Error ? error.name : 'error',
               });
@@ -1069,7 +1069,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         records.drop(list.id);
         listErrors.set(list.id, error instanceof Error ? error.message : String(error));
         deps.log('list-error', {
-          list: list.id.slice(0, 8),
+          list: list.id,
           message: error instanceof Error ? error.name : 'error',
         });
       }
@@ -1084,7 +1084,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const waitedBefore = allWaiting().size;
     for (const place of places) waiting.set(place.id, waitingNow.get(place.id) ?? new Set());
     const after = allWaiting().size;
-    if (after > 0 && after !== waitedBefore) deps.log('list-packs-waiting', { lists: after });
+    if (after > 0 && after !== waitedBefore) deps.log('list-packs-waiting', { listCount: after });
     await presence(places, key, self, sendable, reading);
     changed = (await joins(places, sendable)) || changed;
     return changed;

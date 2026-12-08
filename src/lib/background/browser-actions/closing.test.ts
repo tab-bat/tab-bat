@@ -84,7 +84,7 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     opensTabs();
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
-    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { window: 'w', mode: 'order' } });
+    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { node: 'w', mode: 'order' } });
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
   });
@@ -137,7 +137,7 @@ describe('the next tab when a tab is closed in the browser', () => {
     expect(plan).toEqual({ windowId: 'w', next: 'b', stays: true });
     await t.actions.openNext(plan!);
     expect(restored(t)).toEqual(['b']);
-    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { window: 'w', mode: 'order' } });
+    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { node: 'w', mode: 'order' } });
   });
 
   it('opens nothing for a window that stopped working through or closed, a tab open by now, or none left', async () => {
