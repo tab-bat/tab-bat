@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- Tab by tab: the next saved tab opens only when the window's last open tab closes (in the browser or in Tab-Bat). A tab the page or you opened beside the current one just closes; before, closing it opened the next tab while the current one stayed open, so two were open.
+- Tab by tab: the next saved tab opens only when the window's last open unpinned tab closes (in the browser or in Tab-Bat). A tab the page or you opened beside the current one just closes; before, closing it opened the next tab while the current one stayed open, so two were open. Pinned tabs stay: with only pinned tabs left, the window stays open and the next tab opens in it. When the active tab closes while more than one other tab stays open, the first open tab ("the next one") or a random one ("a random one") comes to the front, never a pinned one.
 - Chrome: "Tab-Bat: Add link to" saves the link with its label from the page (its title or text, or that of the link beside it with the same address, such as a video title next to its picture) instead of its bare address, as Firefox already did. Chrome holds two more permissions for it, `activeTab` and `scripting`, without an install warning.
 - Import: a CSV file (a header line such as `url,title`, then `address,title` lines) is refused instead of read as a list of addresses with the rest of each line glued to the address.
 - A Tab-Bat server on this computer (`localhost`, `127.0.0.1`) keeps its live connection while the computer is offline, and coming back online connects to a server at once instead of at the next round.

@@ -263,3 +263,77 @@ test('tab by tab: a tab the page opened just closes; the last open one brings th
   assert.equal((await node(b3)).chromeTabId, null, 'only one next tab');
   assert.deepEqual(s.errors, []);
 });
+
+/** Imports a window with tabs named `names`; gives the ids of the window and the tabs. */
+async function importWindow(name, names) {
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      { id: name, name, tabs: names.map((tab) => ({ id: tab, url: pages.url(tab) })) },
+    ]),
+  });
+  await waitFor(async () => (await s.nodes()).some((n) => n.name === name));
+  const nodes = await s.nodes();
+  return {
+    windowId: nodes.find((n) => n.name === name).id,
+    tabs: names.map((tab) => nodes.find((n) => n.url === pages.url(tab)).id),
+  };
+}
+
+/** Opens saved tabs one after another; gives the browser window they are in. */
+async function openTabs(windowId, tabIds) {
+  for (const id of tabIds) {
+    await s.send({ type: 'restore', nodeId: id });
+    assert.ok(await waitFor(async () => (await node(id))?.chromeTabId != null));
+  }
+  return (await node(windowId)).chromeWindowId;
+}
+
+// A pinned tab stays where it is: closing the last other tab keeps the window open, and the
+// next tab opens in it.
+test('tab by tab: beside a pinned tab, the next opens in the same window', async () => {
+  const { windowId, tabs } = await importWindow('Pinned beside', ['pin-p', 'pin-a', 'pin-b']);
+  const [p, a, b] = tabs;
+  const browserWindow = await openTabs(windowId, [p, a]);
+  await s.run(async (id) => chrome.tabs.update(id, { pinned: true }), (await node(p)).chromeTabId);
+  assert.ok(await waitFor(async () => (await node(p))?.pinned === true));
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
+
+  await s.run(async (id) => chrome.tabs.remove(id), (await node(a)).chromeTabId);
+  assert.ok(await waitFor(async () => (await node(b))?.chromeTabId != null), 'the next tab opened');
+  assert.equal((await node(windowId)).chromeWindowId, browserWindow, 'in the same window');
+  const pinned = await s.run(
+    async (id) => (await chrome.tabs.query({ windowId: id })).map((tab) => tab.pinned),
+    browserWindow,
+  );
+  assert.deepEqual(pinned, [true, false]);
+  assert.deepEqual(s.errors, []);
+});
+
+// In order, the tab in front closed beside two others: the first (leftmost) comes to the
+// front, not the neighbour the browser picks.
+test('tab by tab in order: closing the tab in front of three brings the leftmost', async () => {
+  const { windowId, tabs } = await importWindow('Three open', ['o-1', 'o-2', 'o-3', 'o-4']);
+  const browserWindow = await openTabs(windowId, tabs.slice(0, 3));
+  const strip = await s.run(
+    async (id) => (await chrome.tabs.query({ windowId: id })).map((tab) => tab.id),
+    browserWindow,
+  );
+  const open = [];
+  for (const id of tabs.slice(0, 3)) open.push((await node(id)).chromeTabId);
+  assert.deepEqual(strip, open, 'the tabs in the order of the list');
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
+  // The third is in front; the browser would bring the second when it closes.
+  await s.run(async (id) => chrome.tabs.update(id, { active: true }), strip[2]);
+  await sleep(300);
+  await s.run(async (id) => chrome.tabs.remove(id), strip[2]);
+  const inFront = (id) => s.run(async (tab) => (await chrome.tabs.get(tab)).active, id);
+  assert.ok(await waitFor(() => inFront(strip[0])), 'the leftmost tab is in front');
+  await sleep(500);
+  assert.equal(await inFront(strip[0]), true);
+  assert.equal((await node(tabs[3])).chromeTabId, null, 'no next tab opened');
+  assert.deepEqual(s.errors, []);
+});

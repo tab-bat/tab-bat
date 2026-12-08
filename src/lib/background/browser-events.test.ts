@@ -6,6 +6,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { LEFT_FRONT_MS } from './browser-actions/next-plan';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -240,6 +241,58 @@ describe('a window that works through its tabs', () => {
     });
     expect(t.state.nextOpening.size).toBe(0);
     expect(failures).toEqual([new Error('Failed on the way')]);
+  });
+
+  it('its last unpinned tab closed beside a pinned one: the next opens in the same window', async () => {
+    const t = await testBackground();
+    const { createdTabs, createdWindows } = fakeChrome(t);
+    const w = await openWindow(t, 1, { 10: 'https://example.com/p', 11: 'https://example.com/a' });
+    t.browserModel.tab(10)!.pinned = true;
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>(t.state.sync.nodeOfTab(10)!.id, { pinned: true });
+    });
+    await nextOnClose(t, w, 'next');
+    closeTab(t, 1, 11, false);
+    await t.settle();
+    expect(createdTabs).toMatchObject([{ windowId: 1, url: 'https://example.com/next' }]);
+    expect(createdWindows).toEqual([]);
+    expect((t.state.sync.tree.get('next') as TabNode).chromeTabId).not.toBeNull();
+    expect(t.state.nextOpening.size).toBe(0);
+  });
+
+  it('the tab in front closed beside two others: the first of them comes to the front', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const update = vi.mocked(browser.tabs.update);
+    const w = await openWindow(t, 1, {
+      10: 'https://example.com/a',
+      11: 'https://example.com/b',
+      12: 'https://example.com/c',
+    });
+    await nextOnClose(t, w, 'next');
+    t.events.tabActivated({ tabId: 12, windowId: 1 });
+    await t.settle();
+    // The browser brings b to the front, then says that c closed.
+    t.events.tabActivated({ tabId: 11, windowId: 1 });
+    closeTab(t, 1, 12, false);
+    await t.settle();
+    expect(update).toHaveBeenCalledWith(10, { active: true });
+    expect(t.logged).toContainEqual({ kind: 'next-front', data: { window: 1 } });
+    update.mockClear();
+    // A tab not in front closed (it left the front a while ago): the browser's choice stays.
+    t.events.tabActivated({ tabId: 10, windowId: 1 });
+    await t.settle();
+    t.browserModel.addTab(1, 13, 'https://example.com/d');
+    t.events.tabCreated(t.browserModel.tab(13)!);
+    await t.settle();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + LEFT_FRONT_MS + 1 });
+    try {
+      closeTab(t, 1, 11, false);
+      await t.settle();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(update).not.toHaveBeenCalledWith(expect.anything(), { active: true });
   });
 
   it('the window closed with both its open tabs: it stays closed, nothing opens', async () => {

@@ -125,6 +125,58 @@ describe('the next tab when a tab is closed in the browser', () => {
     expect(t.actions.nextFor('a')).toBeUndefined();
   });
 
+  it('with only pinned tabs left: the next opens in the window, which stays', async () => {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+      tree.tab('p', 'w', { chromeTabId: 2, pinned: true });
+      tree.tab('a', 'w', { chromeTabId: 1 });
+      tree.tab('b', 'w');
+    });
+    opensTabs();
+    const plan = t.actions.nextFor('a');
+    expect(plan).toEqual({ windowId: 'w', next: 'b', stays: true });
+    await t.actions.openNext(plan!);
+    expect(restored(t)).toEqual(['b']);
+    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { window: 'w', mode: 'order' } });
+  });
+
+  it('opens nothing for a window that stopped working through or closed, a tab open by now, or none left', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.window('plain', { chromeWindowId: 2 });
+      tree.window('closed', { chromeWindowId: null, nextOnClose: 'order' });
+      tree.tab('s', 'closed');
+    });
+    await t.actions.openNext({ windowId: 'plain', next: 'b' });
+    await t.actions.openNext({ windowId: 'gone', next: 'b' });
+    await t.actions.openNext({ windowId: 'closed', next: 's' });
+    await t.actions.openNext({ windowId: 'w', next: 'a' });
+    await t.actions.openNext({ windowId: 'w', next: 'gone' });
+    expect(restored(t)).toEqual([]);
+    await t.actions.openNext({ windowId: 'w' });
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: texts.background.nextTabDone,
+    });
+  });
+
+  it('the tab in front closed beside several: the first open one comes to the front', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('x', 'w', { chromeTabId: 2 });
+      tree.tab('y', 'w', { chromeTabId: 3 });
+    });
+    const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+    const front = t.actions.frontFor('y');
+    expect(front).toBe('a');
+    await t.actions.bringToFront(front!);
+    expect(update).toHaveBeenCalledWith(1, { active: true });
+    // Saved or gone by now: nothing.
+    await t.actions.bringToFront('b');
+    await t.actions.bringToFront('gone');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
   it('none while another tab of the window is open', async () => {
     const t = await withTree((tree) => {
       working(tree);
