@@ -37,6 +37,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Windows marked "Open at start" open one after another, each saved before the next: a stop in between no longer leaves the earlier windows' tabs twice in the tree, and the tree answers while they open.
 - An unnamed window of a section marked "Open at start" that was emptied goes when it closes, instead of staying as an empty saved window.
 - Making a list private with "Make private and remove from older backups" leaves a Tab-Bat server's own backups of its database as they are, and the texts now say so; the server's README says what such a backup holds (also lists deleted or made private since) and how to be rid of it at once.
+- Help, in a narrow window: the browser's address for its shortcuts (`chrome://extensions/shortcuts`) wraps instead of pushing the help sideways with wider fonts.
 
 ## 1.2.0 – 2026-12-07
 

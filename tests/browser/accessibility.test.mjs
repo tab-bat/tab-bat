@@ -180,11 +180,12 @@ test(
             );
           }
           // Wider letters and a wider search field, as with the fonts on Linux (CI): the field
-          // once pushed the help 14 px sideways there and not here.
+          // once pushed the help 14 px sideways there and not here, and later the browser's
+          // address for its shortcuts, unbroken (a wide font where there is one, as there).
           if (width === 320) {
             await page.addStyleTag({
               content:
-                '* { letter-spacing: 0.06em !important; } input { font-size: 1.2em !important; }',
+                '* { letter-spacing: 0.06em !important; font-family: Verdana, "DejaVu Sans", sans-serif !important; } input { font-size: 1.2em !important; }',
             });
             const wider = await sideways(page, 'dialog[open]');
             assert.ok(wider <= 0, `help at ${width} px (${language}), wider letters: ${wider} px`);

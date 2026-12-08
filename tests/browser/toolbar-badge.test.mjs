@@ -90,7 +90,9 @@ test(
       syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
     });
     // The tooltip says what the sync icon in the Tab-Bat window says: the place by its kind
-    // (never its address), what failed and since when (the test browser speaks German).
+    // (never its address), what failed and since when. In German, set in Tab-Bat: Chrome on
+    // Linux (CI) ignores the test browser's `--lang=de` and speaks English.
+    await s.setStorage({ language: 'de' });
     await titleMatches(
       /^Problem beim Abgleich\.\nWebDAV: Letzter Versuch um \S.* fehlgeschlagen: Tab-Bat darf auf diese Adresse nicht zugreifen\.[^\n]*$/,
     );
