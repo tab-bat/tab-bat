@@ -104,6 +104,8 @@ import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../s
 import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
+import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
+import { openTabCount } from '../toolbar-badge';
 import { matchSession } from './session-start';
 import {
   atBrowserStart,
@@ -225,14 +227,30 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /** Which browser window each open window node is linked to, for the log. */
   const windowLinks = () => windowLinksOf(state.sync.tree);
 
+  /**
+   * The toolbar icon's badge: a failed save, the sync needing attention, the open tabs. The
+   * tree's open tabs only: those of private windows when Tab-Bat shows them, never stored.
+   */
+  const toolbarBadge = createToolbarBadge({
+    apply: async ({ text, color }) => {
+      if (color) await browser.action.setBadgeBackgroundColor({ color });
+      await browser.action.setBadgeText({ text });
+    },
+    openTabs: () => {
+      const sync = state.sync as TreeSync | undefined;
+      return sync ? openTabCount(sync.tree.all()) : undefined;
+    },
+    later: (run, ms) => void setTimeout(run, ms),
+    now: Date.now,
+    log,
+  });
+  followBadgeSettings(toolbarBadge);
+
   /** A failed save, marked where it outlasts the background, and on the toolbar button. */
   const saveMarker = saveMark({
     read: () => saveFailedItem.getValue(),
     write: (at) => saveFailedItem.setValue(at),
-    badge: async (on) => {
-      await browser.action.setBadgeText({ text: on ? '!' : '' });
-      if (on) await browser.action.setBadgeBackgroundColor({ color: '#c5221f' });
-    },
+    badge: (on) => toolbarBadge.saveFailing(on),
     now: Date.now,
     log,
   });
@@ -307,6 +325,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   }
 
   function broadcast(message: ToViewMessage): void {
+    // Every change of the tree goes to the views as a patch.
+    if (message.type === 'patch') toolbarBadge.treeChanged();
     for (const port of views) {
       try {
         port.postMessage(message);
@@ -756,6 +776,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
+    // The open tabs, counted once the tree is there (and again with each change).
+    toolbarBadge.treeChanged();
     try {
       await startWith(store, sync);
     } catch (error) {

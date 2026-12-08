@@ -7,6 +7,8 @@ import { settingsSyncConfig } from './background/settings-sync';
 import {
   arrangeTabStripSetting,
   autostartSetting,
+  badgeSyncSetting,
+  badgeTabsSetting,
   closeStartWindowSetting,
   backupIntervalSetting,
   backupsKeptSetting,
@@ -68,6 +70,8 @@ export const SETTING_DEFAULTS = {
   linkMenu: toggle(linkMenuSetting),
   linkMenuRecent: number(linkMenuRecentSetting),
   quickListPopup: toggle(quickListPopupSetting),
+  badgeSync: toggle(badgeSyncSetting),
+  badgeTabs: toggle(badgeTabsSetting),
   moveIntoSaved: choice(moveIntoSavedSetting),
   windowLabel: choice(windowLabelSetting),
   motion: choice(motionSetting),

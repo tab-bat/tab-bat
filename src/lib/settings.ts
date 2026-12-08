@@ -160,6 +160,19 @@ export const quickListPopupSetting = storage.defineItem<boolean>('local:quickLis
 });
 
 /**
+ * The badge on the toolbar icon: a "!" when the sync needs attention (on by default: it is a
+ * warning, seen also with the Tab-Bat window closed), and the number of open tabs (off by
+ * default). The "!" wins; a failed save shows one whatever these say
+ * (`src/lib/toolbar-badge.ts`).
+ */
+export const badgeSyncSetting = storage.defineItem<boolean>('local:badgeSync', {
+  fallback: true,
+});
+export const badgeTabsSetting = storage.defineItem<boolean>('local:badgeTabs', {
+  fallback: false,
+});
+
+/**
  * Whether a blank new tab (Ctrl+T) goes below the current one and right next to it in the
  * tab strip. Otherwise it goes to the end of the window, as the browser puts it. The
  * shortcut "new tab, the other way" does the opposite. Ctrl+T itself cannot be taken over.
@@ -514,6 +527,8 @@ const PORTABLE_ITEMS = {
   windowLabel: windowLabelSetting,
   autostart: autostartSetting,
   closeStartWindow: closeStartWindowSetting,
+  badgeSync: badgeSyncSetting,
+  badgeTabs: badgeTabsSetting,
   searchMode: searchModeSetting,
   searchWords: searchWordsSetting,
   searchPageText: searchPageTextSetting,

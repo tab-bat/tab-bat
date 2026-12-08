@@ -12,13 +12,14 @@
     serverSetting,
     syncSetting,
     syncStatusSetting,
-    syncTargets,
     type ServerConfig,
     type SyncSettings,
     type SyncStatus,
   } from '@/lib/settings';
   import {
+    hasPlaces,
     syncAnnouncement,
+    syncNeedsAttention,
     syncState,
     syncStateLine,
     type SyncState,
@@ -50,13 +51,13 @@
   void serverSetting.getValue().then((value) => (rooms = value));
   serverSetting.watch((value) => (rooms = value));
 
-  const places = $derived(
-    (settings !== undefined && syncTargets(settings).length > 0) ||
-      (rooms.server !== undefined && rooms.server.enabled !== false),
-  );
+  // Before the sync setting is read, only a server counts.
+  const known = $derived(settings ?? syncSetting.fallback);
+  const places = $derived(hasPlaces(known, rooms));
 
   const shown = $derived(syncState(status, 'all', now));
-  const problem = $derived(shown.kind === 'failed' || shown.kind === 'retrying');
+  // The toolbar icon's "!" asks the same (src/lib/toolbar-badge.ts).
+  const problem = $derived(syncNeedsAttention(status, known, rooms, now));
 
   const title = $derived.by(() => {
     const at = Date.now();

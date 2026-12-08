@@ -271,6 +271,49 @@ test(
       assert.deepEqual(placesWith(places, secret), [], 'the private address is nowhere');
     });
 
+    await t.test(
+      'the toolbar badge: the open tabs when switched on, "!" for the sync',
+      async () => {
+        const badge = () => s.run(() => chrome.action.getBadgeText({}));
+        const badgeIs = async (wanted) => {
+          const shown = await waitFor(async () => (await badge()) === wanted, { soft: true });
+          assert.equal(shown ? wanted : await badge(), wanted);
+        };
+        await badgeIs('');
+        await s.setStorage({ badgeTabs: true });
+        const start = Number(
+          await waitFor(async () => (/^\d+$/.test(await badge()) ? badge() : undefined)),
+        );
+        assert.ok(start > 0, `the open tabs are counted (${start})`);
+        // A tab of a private window counts, as Tab-Bat shows it.
+        const privateId = await s.run(
+          (url) => chrome.windows.create({ url, incognito: true }).then((w) => w.id),
+          pages.url(`badge${secret}`),
+        );
+        await badgeIs(String(start + 1));
+        await s.run((id) => chrome.windows.remove(id), privateId);
+        await badgeIs(String(start));
+        // A storage location that cannot be reached, its problem in the status: "!" first.
+        const sync = {
+          target: 'webdav',
+          connected: ['webdav'],
+          url: 'http://127.0.0.1:9/',
+          user: '',
+          password: '',
+          folder: 'Tab-Bat',
+          machineName: '',
+          encryption: 'key',
+        };
+        await s.setStorage({
+          sync,
+          syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
+        });
+        await badgeIs('!');
+        await s.setStorage({ sync: { ...sync, target: 'off', connected: [] }, badgeTabs: false });
+        await badgeIs('');
+      },
+    );
+
     // The prompt itself cannot be answered headless; here: Firefox knows the consent, it is
     // not given at install, and the request the settings make (address and consent in one)
     // gets past the check of its shape and stops only for want of a click.
