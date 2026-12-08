@@ -33,6 +33,12 @@ const DIARY = 'https://diary.example.com/';
 const KEPT = 'https://kept.example.com/';
 const NOTES = 'https://notes.example.com/';
 
+/**
+ * Whether a stored text still names an address. Not a check of an address before it is used
+ * (which a substring could not be): the test asks what a backup or the log kept.
+ */
+const mentions = (text, address) => text.split(address).length > 1;
+
 let dav;
 let s;
 
@@ -118,11 +124,11 @@ test(
     });
     assert.ok(before, 'WebDAV holds the daily backup');
     assert.ok(
-      before.every(({ text }) => text.includes(TRIP)),
+      before.every(({ text }) => mentions(text, TRIP)),
       'with the list in the clear',
     );
     assert.ok(
-      await waitFor(async () => (await s.allIndexedDb())['tab-bat/backups'].includes(TRIP)),
+      await waitFor(async () => mentions((await s.allIndexedDb())['tab-bat/backups'], TRIP)),
       'the automatic backups hold it in the clear',
     );
 
@@ -133,9 +139,9 @@ test(
     assert.ok(done.changed >= 2, `changed ${done.changed}`);
 
     const internal = (await s.allIndexedDb())['tab-bat/backups'];
-    assert.ok(!internal.includes(TRIP), 'no automatic backup holds its address');
+    assert.ok(!mentions(internal, TRIP), 'no automatic backup holds its address');
     assert.ok(!internal.includes('Holiday plans'), 'nor its name');
-    assert.ok(internal.includes(KEPT), 'the other list is still there');
+    assert.ok(mentions(internal, KEPT), 'the other list is still there');
 
     const after = dailyBackups();
     assert.deepEqual(
@@ -144,14 +150,14 @@ test(
       'the same files, under their names',
     );
     for (const { text } of after) {
-      assert.ok(!text.includes(TRIP), 'the daily backup no longer holds its address');
+      assert.ok(!mentions(text, TRIP), 'the daily backup no longer holds its address');
       assert.ok(!text.includes('Holiday plans'), 'nor its name');
-      assert.ok(text.includes(KEPT), 'the other list is still in it');
+      assert.ok(mentions(text, KEPT), 'the other list is still in it');
     }
     // Nothing of the list in the diagnostic log.
     const log = JSON.stringify(await s.diagnostics());
     assert.ok(log.includes('backups-cleaned'), 'the cleanup is logged');
-    assert.ok(!log.includes(TRIP) && !log.includes('Holiday plans'), 'without the list');
+    assert.ok(!mentions(log, TRIP) && !log.includes('Holiday plans'), 'without the list');
     assert.deepEqual(s.errors, []);
   },
 );
@@ -161,7 +167,7 @@ test(
   { timeout: 180000 },
   async () => {
     assert.ok(
-      dailyBackups().every(({ text }) => text.includes(DIARY)),
+      dailyBackups().every(({ text }) => mentions(text, DIARY)),
       'the daily backup holds the second list in the clear',
     );
     dav.state.down = true;
@@ -173,9 +179,9 @@ test(
       'WebDAV waits',
     );
     const internal = (await s.allIndexedDb())['tab-bat/backups'];
-    assert.ok(!internal.includes(DIARY), 'the automatic backups lost it at once');
+    assert.ok(!mentions(internal, DIARY), 'the automatic backups lost it at once');
     assert.ok(
-      dailyBackups().every(({ text }) => text.includes(DIARY)),
+      dailyBackups().every(({ text }) => mentions(text, DIARY)),
       'the daily backup still holds it',
     );
     const { backupCleanups } = await s.storage('backupCleanups');
@@ -193,12 +199,12 @@ test(
       'the job is done',
     );
     for (const { text } of dailyBackups()) {
-      assert.ok(!text.includes(DIARY), 'the daily backup no longer holds its address');
+      assert.ok(!mentions(text, DIARY), 'the daily backup no longer holds its address');
       assert.ok(!text.includes('Dear diary'), 'nor its name');
-      assert.ok(text.includes(KEPT), 'the other list is still in it');
+      assert.ok(mentions(text, KEPT), 'the other list is still in it');
     }
     const log = JSON.stringify(await s.diagnostics());
-    assert.ok(!log.includes(DIARY) && !log.includes('Dear diary'), 'nothing of it in the log');
+    assert.ok(!mentions(log, DIARY) && !log.includes('Dear diary'), 'nothing of it in the log');
   },
 );
 
@@ -216,7 +222,7 @@ test(
     };
     try {
       assert.ok(
-        dailyBackups().every(({ text }) => text.includes(NOTES)),
+        dailyBackups().every(({ text }) => mentions(text, NOTES)),
         'the daily backup holds the third list in the clear',
       );
       await s.setStorage({
@@ -242,8 +248,8 @@ test(
         'WebDAV left the job while the server still did not answer',
       );
       for (const { text } of dailyBackups()) {
-        assert.ok(!text.includes(NOTES), 'the daily backup in WebDAV lost the list');
-        assert.ok(text.includes(KEPT), 'the other list is still in it');
+        assert.ok(!mentions(text, NOTES), 'the daily backup in WebDAV lost the list');
+        assert.ok(mentions(text, KEPT), 'the other list is still in it');
       }
       // Away for good: the server's part fails and waits, WebDAV stays done.
       await away();
