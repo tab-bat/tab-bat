@@ -13,7 +13,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { pairWindows } from './window-match';
+import { pairWindows, unclearWindows } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -745,15 +745,15 @@ export class TreeSync {
    * matches (see `pairWindows`) becomes the open window: it keeps its name, place and saved
    * entries, its tabs get linked by URL, and open tabs it does not have move into it. The
    * node that stood for the open window before goes away; a name it had stays if the saved
-   * window has none. `preferred` windows win ties. With `loose`, a single tab in common is
-   * enough (for the menu action the user starts). Only unnamed open windows with nothing but
-   * open tabs take part; others belong to the tree already. Returns how many were linked.
+   * window has none. `preferred` windows win ties. Only unnamed open windows with nothing but
+   * open tabs take part; others belong to the tree already. Returns how many were linked and
+   * how many that share a page with a candidate were left without a clear match.
    */
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    { openIds, loose = false }: { openIds?: NodeId[]; loose?: boolean } = {},
-  ): number {
+    { openIds }: { openIds?: NodeId[] } = {},
+  ): { linked: number; unclear: number } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
       // Only windows that are nothing but open tabs, as the browser or another program just
@@ -774,30 +774,29 @@ export class TreeSync {
         node: n,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
-    const pairs = pairWindows(
-      open.map((o) => ({
-        key: o.nodeId,
-        urls: o.tabs.map((t) => t.url),
-        bounds: (this.tree.get(o.nodeId) as WindowNode | undefined)?.bounds,
-      })),
-      candidates.map((c) => ({
-        key: c.node.id,
-        urls: c.tabs.map((t) => t.url),
-        bounds: c.node.bounds,
-      })),
-      {
-        loose,
-        // A private window never takes a normal saved window, nor the other way, and a
-        // private list's window none of another list.
-        mayPair: (openId, savedId) => this.mayJoin(openId, savedId),
-        preferred: (savedId) => preferred.has(savedId),
-      },
-    );
+    const openWindows = open.map((o) => ({
+      key: o.nodeId,
+      urls: o.tabs.map((t) => t.url),
+      bounds: (this.tree.get(o.nodeId) as WindowNode | undefined)?.bounds,
+    }));
+    const savedWindows = candidates.map((c) => ({
+      key: c.node.id,
+      urls: c.tabs.map((t) => t.url),
+      bounds: c.node.bounds,
+    }));
+    // A private window never takes a normal saved window, nor the other way, and a private
+    // list's window none of another list.
+    const mayPair = (openId: NodeId, savedId: NodeId) => this.mayJoin(openId, savedId);
+    const pairs = pairWindows(openWindows, savedWindows, {
+      mayPair,
+      preferred: (savedId) => preferred.has(savedId),
+    });
+    const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
     for (const { open: openId, saved: savedId } of pairs) {
       this.takeOverWindow(openId, savedId);
       this.adopted.push(savedId);
     }
-    return pairs.length;
+    return { linked: pairs.length, unclear };
   }
 
   /** An open window without a name that holds only open tabs. */
@@ -1218,7 +1217,9 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }) === 0) return;
+    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }).linked === 0) {
+      return;
+    }
     // The window is still filling in (another program opens its tabs one by one): its other
     // saved tabs take the tabs that come with their addresses, while the window is new.
     const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);

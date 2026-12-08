@@ -178,7 +178,7 @@ export function treeStartDeps(
     nodes: () => state.sync.tree.map,
     adopt: (ids) => {
       // Silent, as the start's own matching: the windows came back as they were.
-      if (state.sync.adoptOpenWindows(ids) > 0) log('start-adopted', { nodes: ids });
+      if (state.sync.adoptOpenWindows(ids).linked > 0) log('start-adopted', { nodes: ids });
       state.sync.takeAdopted();
     },
     detach: async (windowId) => {

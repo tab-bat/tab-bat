@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WindowBounds } from '../screen';
-import { pairWindows, type MatchOptions, type MatchWindow } from './window-match';
+import { pairWindows, unclearWindows, type MatchOptions, type MatchWindow } from './window-match';
 
 const page = (name: string) => (name.includes(':') ? name : `https://example.com/${name}`);
 
@@ -130,12 +130,19 @@ describe('pairWindows', () => {
     ).toEqual(['o=s2']);
   });
 
-  it('loosely, one page in common is enough, the more specific window first', () => {
+  it('a new window with two pages of a saved window of nine is not linked to it', () => {
+    const favorites = w('favorites', ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9']);
+    const open = [w('o', ['f2', 'f7'])];
+    expect(paired(open, [favorites])).toEqual([]);
+    // It is left without a clear match.
+    expect(unclearWindows(open, [favorites], [])).toEqual(['o']);
+  });
+
+  it('one page in common is too few for a larger window', () => {
     const saved = [w('vacation', ['a', 'b', 'c', 'd']), w('work', ['a', 'x'])];
-    expect(paired([w('o', ['c'])], saved, { loose: true })).toEqual(['o=vacation']);
-    expect(paired([w('o', ['a'])], saved, { loose: true })).toEqual(['o=work']);
-    // Not loosely: one page of the four of "vacation" is too few.
     expect(paired([w('o', ['c'])], saved)).toEqual([]);
+    // Half of the pages of "work" is enough, and "vacation" is far behind.
+    expect(paired([w('o', ['a'])], saved)).toEqual(['o=work']);
   });
 
   it('never pairs what may not be paired', () => {
@@ -157,5 +164,24 @@ describe('pairWindows', () => {
     );
     expect(new Set(pairs.map((p) => p.open)).size).toBe(pairs.length);
     expect(new Set(pairs.map((p) => p.saved)).size).toBe(pairs.length);
+  });
+});
+
+describe('unclearWindows', () => {
+  it('names the open windows not linked that share a page with a saved window', () => {
+    const open = [w('linked', ['a', 'b']), w('doubt', ['p', 'q']), w('other', ['z'])];
+    const saved = [w('s', ['a', 'b']), w('s1', ['p', 'q', 'r']), w('s2', ['p', 'q', 't'])];
+    const pairs = pairWindows(open, saved);
+    expect(pairs).toEqual([{ open: 'linked', saved: 's' }]);
+    // "other" shares nothing: it has no match at all, not an unclear one.
+    expect(unclearWindows(open, saved, pairs)).toEqual(['doubt']);
+  });
+
+  it('pages that tell nothing and windows that may not be paired do not count', () => {
+    const open = [w('o', ['chrome://newtab/', 'x'])];
+    expect(unclearWindows(open, [w('s', ['chrome://newtab/', 'y'])], [])).toEqual([]);
+    expect(unclearWindows(open, [w('s', ['x', 'y', 'z'])], [], { mayPair: () => false })).toEqual(
+      [],
+    );
   });
 });

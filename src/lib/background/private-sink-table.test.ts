@@ -384,8 +384,8 @@ const messages: Record<FromViewMessage['type'], Row> = {
   },
   'group-tabs': (w) =>
     send(w, { type: 'group-tabs', nodeIds: [w.one, w.two], groupId: `group-${w.secret}` }),
-  // A saved normal window shares a page with the private window: linking loosely must not
-  // take the private window for it.
+  // A saved normal window shares a page with the private window: linking must not take the
+  // private window for it.
   'link-open-windows': async (w) => {
     const shared = 'https://example.com/shared';
     const tab = w.t.browserModel.addTab(PRIVATE_WINDOW, TAB_NEW, shared, { title: 'Shared' });

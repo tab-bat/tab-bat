@@ -238,10 +238,10 @@ export function createViewMessages(
       const saved = state.sync.tree
         .childrenOf(ROOT_ID)
         .flatMap((n) => (n.type === 'window' && n.chromeWindowId === null ? [n.id] : []));
-      // Started by the user on purpose: one tab in common is enough.
-      const linked = await linkOpenWindows(saved, new Set(), { loose: true });
-      notify(linked === 0 ? t.background.noWindowMatches : t.background.windowsLinked(linked), {
-        transient: linked > 0,
+      // The same rule as at a browser start: when in doubt, no link.
+      const { linked, unclear } = await linkOpenWindows(saved);
+      notify(t.background.windowsLinked(linked, unclear), {
+        transient: linked > 0 && unclear === 0,
       });
       if (linked > 0) return { label: t.background.linkOpenWindows };
       return;

@@ -162,7 +162,7 @@ export function createImportActions(
       notify(t.background.replaceFailed(reason));
       return false;
     }
-    const linked = await linkOpenWindows(added.windowIds, added.wasOpen);
+    const { linked } = await linkOpenWindows(added.windowIds, added.wasOpen);
     // Lists made for it: a fresh install's own empty first list may give its place to one.
     await listsCtl.giveFirstListPlace(into.made);
     notify(importNotice(added, { linked, locked, keptSaved, repaired }));
@@ -202,18 +202,24 @@ export function createImportActions(
   /**
    * Lets saved windows take over open windows with the same tabs (see
    * `TreeSync.adoptOpenWindows`), then brings order and links in line with the browser.
+   * Returns how many were linked and how many were left without a clear match.
    */
   async function linkOpenWindows(
     candidateIds: string[],
     preferred: ReadonlySet<string> = new Set(),
-    { loose = false }: { loose?: boolean } = {},
-  ): Promise<number> {
-    const linked = state.sync.adoptOpenWindows(candidateIds, preferred, { loose });
+  ): Promise<{ linked: number; unclear: number }> {
+    const result = state.sync.adoptOpenWindows(candidateIds, preferred);
+    const { linked, unclear } = result;
     // Reported by the caller; not a step of its own.
     state.sync.takeAdopted();
-    log('link-open-windows', { candidates: candidateIds.length, linked, links: bg.windowLinks() });
+    log('link-open-windows', {
+      candidates: candidateIds.length,
+      linked,
+      unclear,
+      links: bg.windowLinks(),
+    });
     if (linked > 0) state.sync.reconcile(await bg.read.allWindows());
-    return linked;
+    return result;
   }
 
   return {
