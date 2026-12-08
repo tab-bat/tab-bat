@@ -1,4 +1,4 @@
-/* global chrome, gBrowser, PrivateBrowsingUtils, SidebarController -- code run in the extension pages and in Firefox's own windows */
+/* global chrome, gBrowser, PrivateBrowsingUtils, SidebarController, Services, Ci -- code run in the extension pages and in Firefox's own windows */
 // The test Firefox from `.browsers/firefox`, headless, driven by puppeteer over WebDriver
 // BiDi, with the Firefox build of the extension loaded as a temporary add-on. Everything a
 // test reads goes through an extension page, as in Chrome (`Session` in lib.mjs).
@@ -260,6 +260,35 @@ class FirefoxSession extends Session {
     this.page = undefined;
     const stored = await this.storage('language');
     if (stored.language !== values.language) throw new Error('the language was not stored');
+  }
+
+  /**
+   * Quits Firefox as its menu does, and waits until it has ended. `close()` ends the session
+   * over WebDriver BiDi, which can close tabs one by one before Firefox quits: Tab-Bat then
+   * sees a tab the user closed (and lets its entry go), not a window closing with the
+   * browser. A test of what a restart keeps quits this way.
+   */
+  async quit() {
+    const firefox = this.browser.process();
+    const ended = new Promise((resolve) => {
+      if (!firefox || firefox.exitCode !== null) resolve();
+      else firefox.once('exit', resolve);
+    });
+    const [context] = await this.chromeWindows();
+    // ignore: the connection ends with Firefox, often before the answer; the wait below sees it.
+    this.inChrome(context, () => {
+      Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit);
+    }).catch(() => undefined);
+    const quit = await Promise.race([
+      ended.then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 30000).unref()),
+    ]);
+    if (!quit) {
+      await this.close();
+      throw new Error('Firefox did not quit');
+    }
+    // ignore: the connection is gone with the browser.
+    await this.browser.disconnect().catch(() => undefined);
   }
 
   /** Firefox's own windows (`browser.xhtml`), as BiDi browsing contexts. */
