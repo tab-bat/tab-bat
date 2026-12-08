@@ -46,7 +46,7 @@ Changing the key protects what is written from then on; older backups sealed wit
 
 ## The diagnostic log
 
-A list of the latest 500 events (browser events, actions in Tab-Bat, sync rounds, matching windows at startup) for bug reports. It contains identifiers, positions, counts and flags only: no titles, no addresses (not even hashed), no notes, no names, and nothing from private windows or private lists. The saved file adds the Tab-Bat version, the browser's user agent and the shape of the tree (ids and types, no content). It is never sent anywhere: ⋯ → "Save diagnostic log …" saves it as a file, which you can look at and attach to a bug report yourself.
+A list of the latest 500 events (browser events, actions in Tab-Bat, sync rounds, matching windows at startup) for bug reports. It contains identifiers, positions, counts and flags only: no titles, no addresses (not even hashed), no notes, no names, and nothing from private windows; of private lists only their identifiers (random, as the storage locations see them), never their content. The saved file adds the Tab-Bat version, the browser's user agent and the shape of the tree (ids and types, no content). It is never sent anywhere: ⋯ → "Save diagnostic log …" saves it as a file, which you can look at and attach to a bug report yourself.
 
 ## Deleting everything
 

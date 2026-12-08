@@ -575,7 +575,7 @@ Hidden is not protection: the menu shows nothing the settings do not already sho
 
 ### Diagnostic log
 
-⋯ → "Save diagnostic log …" saves the latest 500 events (browser events, actions, sync rounds, matching at startup) for a bug report. It contains identifiers, positions, counts and flags only: no page titles, addresses (not even in a hashed form; tabs showing the same page share a number in the file), notes or names, and nothing from private windows or private lists.
+⋯ → "Save diagnostic log …" saves the latest 500 events (browser events, actions, sync rounds, matching at startup) for a bug report. It contains identifiers, positions, counts and flags only: no page titles, addresses (not even in a hashed form; tabs showing the same page share a number in the file), notes or names, and nothing from private windows; of private lists only their identifiers (random, as the storage locations see them), never their content.
 
 Bugs and wishes go to the [issues on GitHub](https://github.com/tab-bat/tab-bat/issues); the help's part "Reporting bugs" links there.
 
