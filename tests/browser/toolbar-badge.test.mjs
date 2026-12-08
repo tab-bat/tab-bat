@@ -26,6 +26,10 @@ const titleIs = async (wanted) => {
   const shown = await waitFor(async () => (await title()) === wanted, { soft: true });
   assert.equal(shown ? wanted : await title(), wanted);
 };
+const titleMatches = async (wanted) => {
+  const shown = await waitFor(async () => wanted.test(await title()), { soft: true });
+  assert.match(shown ? await title() : String(await title()), wanted);
+};
 const badgeIs = async (wanted) => {
   const shown = await waitFor(async () => (await badge()) === wanted, { soft: true });
   assert.equal(shown ? wanted : await badge(), wanted);
@@ -85,16 +89,16 @@ test(
     await s.setStorage({
       syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
     });
-    // The tooltip names it by its kind, without its address (the test browser speaks German).
-    await titleIs(
-      'Problem beim Abgleich: WebDAV. Mehr sagt das Abgleich-Symbol im Tab-Bat-Fenster.',
+    // The tooltip says what the sync icon in the Tab-Bat window says: the place by its kind
+    // (never its address), what failed and since when (the test browser speaks German).
+    await titleMatches(
+      /^Problem beim Abgleich\.\nWebDAV: Letzter Versuch um \S.* fehlgeschlagen: Tab-Bat darf auf diese Adresse nicht zugreifen\.[^\n]*$/,
     );
     await s.setStorage({ badgeSync: false });
     await badgeIs(String(start));
     await titleIs(usual);
     await s.setStorage({ badgeSync: true });
     await badgeIs('!');
-    // A second problem joins the first.
     await s.setStorage({
       syncStatus: {
         error: 'no-access',
@@ -102,13 +106,13 @@ test(
         failedAt: Date.now(),
       },
     });
-    await titleIs(
-      'Problem beim Abgleich: WebDAV, Listen. Mehr sagt das Abgleich-Symbol im Tab-Bat-Fenster.',
-    );
+    // A second problem joins the first, each on its own line.
+    await titleMatches(/^Problem beim Abgleich\.\nWebDAV: Letzter Versuch .+\nListen: [^\n]+$/);
     assert.ok(!(await title()).includes('127.0.0.1'));
-    // In the language set in Tab-Bat.
+    // In the language set in Tab-Bat; no hint about the click.
     await s.setStorage({ language: 'en' });
-    await titleIs('Sync problem: WebDAV, Lists. The sync icon in the Tab-Bat window says more.');
+    await titleMatches(/^Sync problem\.\nWebDAV: Last attempt failed at .+\nLists: [^\n]+$/);
+    assert.doesNotMatch(await title(), /click/i);
     await s.setStorage({ language: 'browser' });
 
     // No storage location any more: no "!"; the count switched off: nothing.

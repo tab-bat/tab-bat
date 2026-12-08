@@ -187,6 +187,46 @@ export function syncStateLine(state: SyncState, now: number, locale: string): st
   }
 }
 
+/** A place with a problem as the settings call it: its kind, never its address. */
+export function problemPlaceName(place: ProblemPlace): string {
+  switch (place) {
+    case 'webdav':
+      return 'WebDAV';
+    case 'local':
+      return t.options.syncLocalShort;
+    case 'server':
+      return t.options.server;
+    case 'lists':
+      return t.options.storageListsShort;
+  }
+}
+
+/**
+ * The sync's problem as lines: one per storage location with a problem, with its kind
+ * ("WebDAV: Last attempt failed at 10:42: …"), and before them a problem of the whole round
+ * that no place has. Without any place named, the state of all of them. The tree window's
+ * sync badge and the toolbar icon's tooltip both show these, so they say the same. Ask
+ * `syncNeedsAttention` first whether there is a problem.
+ */
+export function syncProblemLines(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+  now: number,
+  locale: string,
+): string[] {
+  const places = syncProblemPlaces(status, settings, server);
+  const lines = places.map(
+    (place) =>
+      `${problemPlaceName(place)}: ${syncStateLine(syncState(status, place, now), now, locale)}`,
+  );
+  const ownError = places.some((place) => status.errors?.[place] === status.error);
+  if (lines.length === 0 || (status.error && !ownError)) {
+    lines.unshift(syncStateLine(syncState(status, 'all', now), now, locale));
+  }
+  return lines;
+}
+
 /** The state in a few words, for a section's heading; `error` marks a problem. */
 export function syncStateShort(
   state: SyncState,

@@ -71,25 +71,23 @@ describe('the tooltip with the "!"', () => {
   afterEach(() => setLocale('en'));
   const titleOf = (inputs: Partial<BadgeInputs>) => badgeOf({ ...known, ...inputs })?.title;
 
-  it('names the storage locations with a problem, by their kind', () => {
-    expect(titleOf({ syncProblem: true, syncPlaces: ['webdav', 'server', 'lists'] })).toBe(
-      'Sync problem: WebDAV, Tab-Bat server, Lists. The sync icon in the Tab-Bat window says more.',
+  it('says the sync’s problem as the sync icon in the Tab-Bat window does, a line each', () => {
+    const lines = ['WebDAV: Last attempt failed: no access.', 'Lists: Trying again …'];
+    expect(titleOf({ syncProblem: true, syncLines: lines })).toBe(
+      'Sync problem.\nWebDAV: Last attempt failed: no access.\nLists: Trying again …',
     );
-    expect(titleOf({ syncProblem: true, syncPlaces: ['local'] })).toContain(
-      'Sync problem: Local folder.',
-    );
-    // A problem no place names still says there is one.
-    expect(titleOf({ syncProblem: true })).toBe(
-      'Sync problem. The sync icon in the Tab-Bat window says more.',
-    );
+    // No hint about the click: it opens the Tab-Bat window as always.
+    expect(titleOf({ syncProblem: true, syncLines: lines })).not.toMatch(/click/i);
+    // A problem with no words still says there is one.
+    expect(titleOf({ syncProblem: true })).toBe('Sync problem.');
   });
 
   it('says a failed save, with the sync’s problem when that is shown too', () => {
     expect(titleOf({ saveFailing: true })).toBe(
       'Saving failed. Tab-Bat keeps the changes and tries again.',
     );
-    expect(titleOf({ saveFailing: true, syncProblem: true, syncPlaces: ['webdav'] })).toBe(
-      'Saving failed. Tab-Bat keeps the changes and tries again.\nSync problem: WebDAV. The sync icon in the Tab-Bat window says more.',
+    expect(titleOf({ saveFailing: true, syncProblem: true, syncLines: ['WebDAV: x'] })).toBe(
+      'Saving failed. Tab-Bat keeps the changes and tries again.\nSync problem.\nWebDAV: x',
     );
     // The "!" for the sync switched off, or its state not read yet: the save only.
     expect(titleOf({ saveFailing: true, syncProblem: true, showSync: false })).not.toContain(
@@ -97,7 +95,6 @@ describe('the tooltip with the "!"', () => {
     );
     expect(titleOf({ saveFailing: true, syncProblem: undefined })).not.toContain('Sync');
   });
-
   it('is the default one without the "!"', () => {
     expect(titleOf({})).toBeUndefined();
     expect(titleOf({ showTabs: true })).toBeUndefined();
@@ -106,8 +103,8 @@ describe('the tooltip with the "!"', () => {
 
   it('is in German too', () => {
     setLocale('de');
-    expect(titleOf({ syncProblem: true, syncPlaces: ['local', 'server'] })).toBe(
-      'Problem beim Abgleich: Lokaler Ordner, Tab-Bat-Server. Mehr sagt das Abgleich-Symbol im Tab-Bat-Fenster.',
+    expect(titleOf({ syncProblem: true, syncLines: ['Lokaler Ordner: x'] })).toBe(
+      'Problem beim Abgleich.\nLokaler Ordner: x',
     );
     expect(titleOf({ saveFailing: true })).toContain('Speichern fehlgeschlagen.');
   });
