@@ -277,16 +277,22 @@ describe('choosing windows by the list they come from', () => {
     return new File([JSON.stringify(backup)], 'tab-bat-export.json');
   }
 
-  /** The dialog, with a background that opens private lists with the keys typed in. */
-  function shownUnsealing() {
+  /**
+   * The dialog, with a background that opens private lists with the keys typed in. With
+   * `forgetful`, one that does not take the keys of earlier rounds into account, to show
+   * that the dialog keeps them all the same.
+   */
+  function shownUnsealing({ forgetful = false } = {}) {
     const { client, sent } = connectedView(new TestTree().nodes);
     vi.spyOn(browser.runtime, 'sendMessage').mockImplementation((async (message: {
       type: string;
       data: BackupData;
       keys: string[];
+      listKeys?: Record<string, string>;
     }) => {
       // As the background does (`unsealForImport`), without keys on this device.
-      const opened = await openPrivateLists(message.data, message.keys, {}, () =>
+      const earlier = forgetful ? {} : (message.listKeys ?? {});
+      const opened = await openPrivateLists(message.data, message.keys, earlier, () =>
         Promise.resolve(undefined),
       );
       const listKeys: Record<string, string> = {};
@@ -387,6 +393,62 @@ describe('choosing windows by the list they come from', () => {
     await waitFor(() => expect(screen.getByText(t.dialogs.importStillLocked(1))).toBeTruthy());
     expect(screen.getByText('Private list')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Vault');
+  });
+
+  describe('two private lists, opened one key after the other', () => {
+    const one = listId('one');
+    const two = listId('two');
+
+    /** A backup with the private lists "One" (sealed with `k1`) and "Two" (with `k2`). */
+    async function twoListsFile(k1: CryptoKey, k2: CryptoKey): Promise<File> {
+      const tree = new TestTree();
+      tree.window('o1', { name: 'One window', listId: one });
+      tree.tab('o1a', 'o1', { url: 'https://o1.example/' });
+      tree.window('t1', { name: 'Two window', listId: two });
+      tree.tab('t1a', 't1', { url: 'https://t1.example/' });
+      const backup = await sealPrivateLists(
+        createBackup([...tree.nodes.values()], 1, [
+          { id: one, name: 'One', private: true },
+          { id: two, name: 'Two', private: true },
+        ]),
+        [one, two],
+        (id) => Promise.resolve(id === one ? k1 : k2),
+      );
+      return new File([JSON.stringify(backup)], 'tab-bat-export.json');
+    }
+
+    const code = async (key: CryptoKey) => codeFromBytes((await exportRaw(key))!);
+
+    async function openWith(value: string) {
+      await fireEvent.input(screen.getByPlaceholderText('TBK-…'), { target: { value } });
+      await fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    }
+
+    for (const forgetful of [false, true]) {
+      it(`each keeps the key that opened it, a wrong key between${forgetful ? ' (whatever the background answers)' : ''}`, async () => {
+        const k1 = (await generateKey()).key;
+        const k2 = (await generateKey()).key;
+        const { sent, open } = shownUnsealing({ forgetful });
+        await open(await twoListsFile(k1, k2));
+        await openWith(await code(k1));
+        await waitFor(() => expect(group('One').getByText('One window')).toBeTruthy());
+        // Left out after opening; a later round does not choose it again.
+        await fireEvent.click(box('One window'));
+        await openWith(await code((await generateKey()).key));
+        await waitFor(() => expect(screen.getByText(t.dialogs.importStillLocked(1))).toBeTruthy());
+        await openWith(await code(k2));
+        await waitFor(() => expect(group('Two').getByText('Two window')).toBeTruthy());
+        expect(box('One window').checked).toBe(false);
+        expect(box('Two window').checked).toBe(true);
+        await fireEvent.click(box('One window'));
+        await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+        const [sentImport] = imports(sent);
+        expect(sentImport?.type === 'import' && sentImport.listKeys).toEqual({
+          [one]: await code(k1),
+          [two]: await code(k2),
+        });
+      });
+    }
   });
 
   it('a file without lists stays one flat list, without group checkboxes', async () => {

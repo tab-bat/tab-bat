@@ -65,6 +65,8 @@
           type: 'import-unseal',
           data: $state.snapshot(file.backup),
           keys: enteredCodes(),
+          // Opened in an earlier round: each keeps the key that opened it.
+          listKeys: $state.snapshot(listKeys),
         })
         // ignore: no answer: handled right below like a refusal.
         .catch(() => undefined)) as
@@ -75,11 +77,16 @@
         return;
       }
       const opened = reply.value;
-      listKeys = { ...listKeys, ...opened.listKeys };
+      const before = listKeys;
+      // A key held for a list is never replaced by a later answer.
+      listKeys = { ...opened.listKeys, ...before };
       file = { ...file, backup: opened.data };
-      // What was opened is selected, as the rest of a file usually is wanted.
+      // What was opened now is selected, as the rest of a file usually is wanted; what an
+      // earlier round opened stays as chosen.
       for (const w of listWindows(opened.data)) {
-        if (Object.hasOwn(opened.listKeys, w.listId)) selected.add(w.id);
+        if (Object.hasOwn(opened.listKeys, w.listId) && !Object.hasOwn(before, w.listId)) {
+          selected.add(w.id);
+        }
       }
       unsealNote = opened.locked > 0 ? t.dialogs.importStillLocked(opened.locked) : undefined;
       keyText = '';

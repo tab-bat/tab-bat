@@ -1054,7 +1054,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     if (message?.type === 'import-unseal') {
       return answer(() =>
-        actions.unsealForImport(parseBackup(JSON.stringify(message.data)), message.keys),
+        actions.unsealForImport(
+          parseBackup(JSON.stringify(message.data)),
+          message.keys,
+          message.listKeys,
+        ),
       );
     }
     // Needs neither the tree nor the sync: the file, and the storage key on this device.
