@@ -14,6 +14,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - A window opened from the archive: "Close and keep" on a tab group of it now keeps it in the list, like every other "Close and keep", instead of sending it back to the archive when the group held its open tabs. Worked through tab by tab, it is a normal window: a closed tab goes, as in any such window, instead of staying to be opened again.
 - Chrome: a tab opened without loading whose page answers at another address (a redirect) keeps the title of its entry instead of showing the bare address until it loads.
 - "Close the browser's empty start window" leaves the window open when Tab-Bat's window or the first marked window takes more than five seconds after the start: the new tab may be in use by then.
+- Recognizing windows (at the browser's start, after an import, "Link open windows to saved ones", a window another program opens): one rule everywhere, which weighs a page open in many windows less than a page only one window has, and links a window only when its match is clearly better than the next one. A small window that shares a page with a larger one (for example a new tab and one page) is no longer taken for the larger one, and tabs no longer move between them; where two saved windows match equally well, neither is linked: the open window is added and both stay as they were.
 
 ## 1.2.0 – 2026-12-07
 

@@ -123,6 +123,19 @@ describe('saved windows taking over open ones', () => {
     expect(sync.adoptOpenWindows(added.windowIds)).toBe(0);
   });
 
+  it('takes over nothing when two saved windows match as well', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, ['a', 'b', 'p']), win(2, ['a', 'b', 'q'])]);
+    const saved = [...sync.tree.root.children];
+    for (const id of saved) sync.saveWindow(id);
+    for (const id of [1, 2]) sync.windowRemoved(id);
+    sync.finishPendingClosings();
+    sync.syncWindow(win(5, ['a', 'b']));
+
+    expect(sync.adoptOpenWindows(saved)).toBe(0);
+    expect(shape(sync)).toEqual(['-°[a°,b°,p°]', '-°[a°,b°,q°]', '-@5[a#500,b#501]']);
+  });
+
   it('leaves an open window of a section marked "Open at start" in its section', () => {
     const sync = newSync();
     sync.reconcile([win(5, ['a', 'b', 'c'])]);
