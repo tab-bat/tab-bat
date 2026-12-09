@@ -62,7 +62,8 @@ export default defineMessages({
     unnamedGroup: 'Group',
     nameGroup: 'Name group',
     nameWindow: 'Name window',
-    lockedTitle: 'One by one: opens one tab at a time, never as a whole',
+    lockedTitle:
+      'One by one: opens with its pinned tabs (and, tab by tab, its next tab), never as a whole',
     openAtStartTitle: 'Opens when the browser starts',
     openAtStartSectionTitle: 'Its windows open when the browser starts',
     pinnedTitle: 'Pinned in the browser',
@@ -154,7 +155,8 @@ export default defineMessages({
     unnamedGroup: 'Gruppe',
     nameGroup: 'Gruppe benennen',
     nameWindow: 'Fenster benennen',
-    lockedTitle: 'Einzeln öffnen: Tabs öffnen sich nur einzeln, nie das ganze Fenster',
+    lockedTitle:
+      'Einzeln öffnen: öffnet sich mit seinen angehefteten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
     openAtStartTitle: 'Öffnet sich beim Start des Browsers',
     openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',

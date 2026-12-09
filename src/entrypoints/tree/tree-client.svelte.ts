@@ -1174,9 +1174,13 @@ export class TreeClient {
     const change = lockChange(this.nodes, ids);
     if (!change) return false;
     this.send(change.message);
-    // A locked window is often one to work through tab by tab: offered once.
+    // A locked window is often one to work through tab by tab: offered once. Otherwise it is
+    // said that its pinned tabs open with it.
     const single = change.suggestNext;
-    if (single !== undefined && !this.nextOnCloseKnown) {
+    const locking = change.message.type === 'set-locked' && change.message.locked;
+    if (locking && (single === undefined || this.nextOnCloseKnown)) {
+      this.showNotice(t.tree.lockPinned, { transient: true });
+    } else if (single !== undefined && !this.nextOnCloseKnown) {
       this.showNotice(t.tree.lockSuggestNext, {
         transient: true,
         action: {

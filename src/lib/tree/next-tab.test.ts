@@ -51,29 +51,72 @@ describe('the next tab after one closes', () => {
     ]);
   });
 
-  it('in order: the next saved one after the closed tab, else the one before', () => {
+  const next = (...args: Parameters<typeof nextTab>) => nextTab(...args)?.id;
+
+  it('in order: the next saved one after the closed tab, else the first from the top', () => {
     const tree = setup();
-    expect(nextTab(tree.map, 'w', 'order', 't1')).toBe('t2');
-    expect(nextTab(tree.map, 'w', 'order', 't3')).toBe('t4');
-    expect(nextTab(tree.map, 'w', 'order', 't6')).toBe('t5');
+    expect(nextTab(tree.map, 'w', 'order', { after: 't1' })).toEqual({
+      id: 't2',
+      source: 'order',
+      wrapped: false,
+    });
+    expect(next(tree.map, 'w', 'order', { after: 't3' })).toBe('t4');
+    // None follows: back to the top, said so.
+    expect(nextTab(tree.map, 'w', 'order', { after: 't6' })).toEqual({
+      id: 't2',
+      source: 'order',
+      wrapped: true,
+    });
     // The closed tab is still there as a saved one: it does not open itself again.
-    expect(nextTab(tree.map, 'w', 'order', 't2', new Set(['t2']))).toBe('t3');
+    expect(next(tree.map, 'w', 'order', { after: 't2', exclude: new Set(['t2']) })).toBe('t3');
+    // The last saved one closed: the only one left, from the top.
+    const last = nextTab(tree.map, 'w', 'order', {
+      after: 't6',
+      exclude: new Set(['t2', 't3', 't4', 't6']),
+    });
+    expect(last).toEqual({ id: 't5', source: 'order', wrapped: true });
+  });
+
+  it('opening the window: the first saved one, not wrapped', () => {
+    expect(nextTab(setup().map, 'w', 'order')).toEqual({
+      id: 't2',
+      source: 'order',
+      wrapped: false,
+    });
   });
 
   it('several closed at once: none of them, one after the last', () => {
     const tree = setup();
-    expect(nextTab(tree.map, 'w', 'order', 't4', new Set(['t4', 't5']))).toBe('t6');
+    expect(next(tree.map, 'w', 'order', { after: 't4', exclude: new Set(['t4', 't5']) })).toBe(
+      't6',
+    );
+  });
+
+  it('pinned tabs are never the next one, in order or at random', () => {
+    const tree = setup();
+    for (const id of ['t2', 't3']) tree.update(id, { pinned: true } as never);
+    expect(next(tree.map, 'w', 'order', { after: 't1' })).toBe('t4');
+    expect(next(tree.map, 'w', 'order', { after: 't6' })).toBe('t4');
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) seen.add(next(tree.map, 'w', 'random', { random: () => i / 6 })!);
+    expect([...seen].sort()).toEqual(['t4', 't5', 't6']);
+    for (const id of ['t4', 't5', 't6']) tree.update(id, { pinned: true } as never);
+    expect(nextTab(tree.map, 'w', 'random')).toBeUndefined();
+    expect(nextTab(tree.map, 'w', 'order')).toBeUndefined();
   });
 
   it('at random: only saved tabs, and none when all are through', () => {
     const tree = setup();
     const seen = new Set<string>();
-    for (let i = 0; i < 6; i++)
-      seen.add(nextTab(tree.map, 'w', 'random', undefined, new Set(), () => i / 6)!);
+    for (let i = 0; i < 6; i++) {
+      const choice = nextTab(tree.map, 'w', 'random', { random: () => i / 6 })!;
+      expect(choice).toMatchObject({ source: 'random', wrapped: false });
+      seen.add(choice.id);
+    }
     expect([...seen].sort()).toEqual(['t2', 't3', 't4', 't5', 't6']);
     for (const id of ['t2', 't3', 't4', 't5', 't6']) tree.update(id, { chromeTabId: 9 } as never);
     expect(nextTab(tree.map, 'w', 'random')).toBeUndefined();
-    expect(nextTab(tree.map, 'w', 'order', 't1')).toBeUndefined();
+    expect(nextTab(tree.map, 'w', 'order', { after: 't1' })).toBeUndefined();
   });
 
   it('is quick with many tabs', { timeout: LONG_TEST_MS }, () => {
@@ -81,7 +124,9 @@ describe('the next tab after one closes', () => {
     tree.insert({ id: 'w', type: 'window', chromeWindowId: 1, createdAt: 0 }, ROOT_ID);
     for (let i = 0; i < 5000; i++) tree.insert(tab(`x${i}`), 'w');
     const start = performance.now();
-    for (let i = 0; i < 50; i++) nextTab(tree.map, 'w', i % 2 ? 'order' : 'random', `x${i * 90}`);
+    for (let i = 0; i < 50; i++) {
+      nextTab(tree.map, 'w', i % 2 ? 'order' : 'random', { after: `x${i * 90}` });
+    }
     expectInBudget('50 times the next tab', 500, performance.now() - start);
   });
 });

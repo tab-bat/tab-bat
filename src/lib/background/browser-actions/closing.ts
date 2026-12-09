@@ -49,8 +49,19 @@ export function createClosingActions(
     if (!plan) return;
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     nextOpenedAt.set(plan.windowId, Date.now());
-    log('next-tab', { node: plan.windowId, mode: plan.mode });
+    log('next-tab', { node: plan.windowId, mode: plan.mode, ...wrappedFlag(plan) });
     await restore(plan.next);
+    tellWrapped(plan);
+  }
+
+  /** The flag the log notes when the next tab came from the top of the window. */
+  function wrappedFlag(plan: NextPlan): { wrapped?: true } {
+    return plan.wrapped ? { wrapped: true } : {};
+  }
+
+  /** In order, no saved tab followed: the next came from the top of the window, which is said. */
+  function tellWrapped(plan: NextPlan): void {
+    if (plan.wrapped) notify(t.background.nextTabWrapped, { transient: true });
   }
 
   /**
@@ -89,8 +100,9 @@ export function createClosingActions(
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     const next = state.sync.tree.get(plan.next);
     if (next?.type !== 'tab' || next.chromeTabId !== null) return;
-    log('next-tab', { node: plan.windowId, mode: window.nextOnClose });
+    log('next-tab', { node: plan.windowId, mode: window.nextOnClose, ...wrappedFlag(plan) });
     await restore(plan.next);
+    tellWrapped(plan);
   }
 
   /** Tells the views which windows open again with their next tab in a moment. */
@@ -135,8 +147,13 @@ export function createClosingActions(
     // Kept as saved for a moment, so that closing the window keeps it and undo finds it.
     if (closed?.type === 'tab' && closed.chromeTabId !== null) state.sync.saveTab(closedId);
     state.sync.finishClosingOf(window.id);
-    log('next-tab', { node: window.id, mode: window.nextOnClose ?? 'order' });
+    log('next-tab', {
+      node: window.id,
+      mode: window.nextOnClose ?? 'order',
+      ...wrappedFlag(plan),
+    });
     await restore(plan.next);
+    tellWrapped(plan);
     commit.enqueue(() => {
       const tab = state.sync.tree.get(closedId);
       if (tab?.type !== 'tab' || tab.chromeTabId !== null) return;

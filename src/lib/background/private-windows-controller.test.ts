@@ -8,7 +8,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { t as i18n } from '../i18n';
-import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
+import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -148,13 +148,33 @@ describe('a saved window opened privately', () => {
     expect([...t.state.sync.tree.all()].some((n) => n.type === 'window')).toBe(false);
   });
 
-  it('a locked window is not opened privately', async () => {
+  it('a one-by-one window with nothing to open with it is not opened privately', async () => {
     const t = await testBackground();
     fakeChrome(t);
     await savedWindow(t, 'locked', ['https://example.com/a'], { locked: true, name: 'Kept' });
     await t.fromView({ type: 'open-private', nodeIds: ['locked'] });
     expect(browser.windows.create).not.toHaveBeenCalled();
     expect(notices(t)).toEqual([i18n.background.lockedWindow('Kept')]);
+  });
+
+  it('a one-by-one window opens privately with its pinned and next tabs; nothing changes', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const urls = ['https://example.com/p', 'https://example.com/a', 'https://example.com/b'];
+    await savedWindow(t, 'locked', urls, { locked: true, nextOnClose: 'order' });
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('locked-0', { pinned: true });
+    });
+    await t.settle();
+    const before = structuredClone([...t.state.sync.tree.all()]);
+    await t.fromView({ type: 'open-private', nodeIds: ['locked'] });
+    expect(browser.windows.create).toHaveBeenCalledWith(
+      expect.objectContaining({ incognito: true, url: urls.slice(0, 2) }),
+    );
+    expect(notices(t)).toEqual([]);
+    expect(
+      [...t.state.sync.tree.all()].filter((n) => n.id === 'locked' || n.parentId === 'locked'),
+    ).toEqual(before.filter((n) => n.id === 'locked' || n.parentId === 'locked'));
   });
 
   it('nothing that can open privately: said, no window', async () => {

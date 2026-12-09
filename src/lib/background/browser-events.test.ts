@@ -6,7 +6,6 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
-import { LEFT_FRONT_MS } from './browser-actions/next-plan';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -272,27 +271,73 @@ describe('a window that works through its tabs', () => {
     await nextOnClose(t, w, 'next');
     t.events.tabActivated({ tabId: 12, windowId: 1 });
     await t.settle();
-    // The browser brings b to the front, then says that c closed.
-    t.events.tabActivated({ tabId: 11, windowId: 1 });
+    // As the browsers do: the tab closed first, then the one it brings to the front.
     closeTab(t, 1, 12, false);
+    t.events.tabActivated({ tabId: 11, windowId: 1 });
     await t.settle();
     expect(update).toHaveBeenCalledWith(10, { active: true });
     expect(t.logged).toContainEqual({ kind: 'next-front', data: { window: 1 } });
     update.mockClear();
-    // A tab not in front closed (it left the front a while ago): the browser's choice stays.
-    t.events.tabActivated({ tabId: 10, windowId: 1 });
-    await t.settle();
+    // The user goes to another tab and closes the one just left: the tab chosen stays in front.
     t.browserModel.addTab(1, 13, 'https://example.com/d');
     t.events.tabCreated(t.browserModel.tab(13)!);
     await t.settle();
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + LEFT_FRONT_MS + 1 });
-    try {
-      closeTab(t, 1, 11, false);
-      await t.settle();
-    } finally {
-      vi.useRealTimers();
-    }
+    t.events.tabActivated({ tabId: 13, windowId: 1 });
+    closeTab(t, 1, 11, false);
+    await t.settle();
     expect(update).not.toHaveBeenCalledWith(expect.anything(), { active: true });
+  });
+
+  it('the tab in front closed while the background slept: the rule holds as it was before', async () => {
+    // Before it slept, c was in front of window 1; waking, nothing else is known yet.
+    let read!: () => void;
+    const ready = new Promise<void>((resolve) => (read = resolve));
+    const t = await testBackground({
+      stored: ready.then(() => ({ tabsInFront: [[1, 12]] })),
+    });
+    fakeChrome(t);
+    const update = vi.mocked(browser.tabs.update);
+    const w = await openWindow(t, 1, {
+      10: 'https://example.com/a',
+      11: 'https://example.com/b',
+      12: 'https://example.com/c',
+    });
+    await nextOnClose(t, w, 'next');
+    // The browser, asked at the start, answers before the close is handled: with b.
+    t.state.inFront.set(1, 11);
+    closeTab(t, 1, 12, false);
+    t.events.tabActivated({ tabId: 11, windowId: 1 });
+    read();
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(update).toHaveBeenCalledWith(10, { active: true });
+    });
+  });
+
+  it('a private window not yet known after a start: its tab in front is never kept', async () => {
+    const t = await testBackground();
+    // The extension started with a private window open: no event named it, the browser is
+    // asked and has not answered.
+    let answer!: (windows: Browser.windows.Window[]) => void;
+    const pending = new Promise<Browser.windows.Window[]>((resolve) => (answer = resolve));
+    vi.spyOn(browser.windows, 'getAll').mockImplementation(
+      (() => pending) as unknown as typeof browser.windows.getAll,
+    );
+    const refreshed = t.privateWindows.refreshPrivate();
+    t.state.inFront.set(5, 50);
+    t.events.tabActivated({ tabId: 51, windowId: 5 });
+    t.events.tabActivated({ tabId: 10, windowId: 1 });
+    await t.settle();
+    const fronts = () =>
+      t.session.flatMap((items) => (items.tabsInFront ? [items.tabsInFront] : []));
+    expect(fronts()).toEqual([]);
+    answer([{ id: 5, incognito: true } as Browser.windows.Window]);
+    await refreshed;
+    await vi.waitFor(() => expect(fronts().length).toBeGreaterThan(0));
+    expect(fronts().flat(2)).not.toContain(5);
+    expect(fronts().flat(2)).not.toContain(50);
+    expect(fronts().flat(2)).not.toContain(51);
+    expect(fronts().at(-1)).toEqual([[1, 10]]);
   });
 
   it('the window closed with both its open tabs: it stays closed, nothing opens', async () => {

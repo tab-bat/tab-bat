@@ -97,8 +97,16 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     opensTabs();
     await t.actions.openNextFirst(['beside']);
     expect(restored(t)).toEqual([]);
+    // No saved tab after the last of them: the first from the top, said as such.
     await t.actions.openNextFirst(['a', 'beside']);
-    expect(restored(t)).toEqual(['c']);
+    expect(restored(t)).toEqual(['b']);
+    expect(t.logged).toContainEqual({
+      kind: 'next-tab',
+      data: { node: 'w', mode: 'order', wrapped: true },
+    });
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ type: 'notice', message: 'Back to the top of the window' }),
+    );
   });
 
   it('none left: said; none for a plain window', async () => {

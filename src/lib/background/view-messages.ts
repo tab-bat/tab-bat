@@ -113,10 +113,10 @@ export function createViewMessages(
   /** How many tabs a request from a view would open at once. */
   function tabsOpenedBy(message: FromViewMessage): number {
     if (message.type === 'restore') {
-      return state.sync.blockedByLock(message.nodeId) ? 0 : state.sync.tabsToOpen(message.nodeId);
+      return state.sync.tabsToOpen(message.nodeId);
     }
     if (message.type === 'open-all-tabs') {
-      return state.sync.blockedByLock(message.nodeId, { all: true })
+      return state.sync.blockedByLock(message.nodeId)
         ? 0
         : state.sync.tabsToOpen(message.nodeId, { all: true });
     }
@@ -434,9 +434,9 @@ export function createViewMessages(
       return { label: message.pinned ? t.contextMenu.pin : t.contextMenu.unpin };
     },
     'open-random-tab': async (message) => {
-      const id = nextTab(state.sync.tree.map, message.nodeId, 'random');
-      if (id === undefined) return notify(t.background.nextTabNone, { transient: true });
-      await restore(id);
+      const next = nextTab(state.sync.tree.map, message.nodeId, 'random');
+      if (next === undefined) return notify(t.background.nextTabNone, { transient: true });
+      await restore(next.id);
       return;
     },
     'set-locked': async (message) => {

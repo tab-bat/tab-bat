@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TestTree } from '../../tree/test-tree';
 import { ROOT_ID, type WindowNode } from '../../tree/types';
 import {
-  LEFT_FRONT_MS,
   NEXT_TOGETHER_MS,
-  closedInFront,
   frontAfterClosing,
   nextAfterClosing,
   nextBeforeDeleting,
@@ -41,6 +39,25 @@ describe('the next tab when tabs are deleted', () => {
       windowId: 'w',
       next: undefined,
       mode: 'order',
+    });
+  });
+
+  it('no saved tab after it: the first from the top, said as such', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('p', 'w', { pinned: true });
+    tree.tab('b', 'w');
+    tree.tab('c', 'w', { chromeTabId: 3 });
+    expect(nextBeforeDeleting(tree.nodes, ['c'], new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+      wrapped: true,
+      mode: 'order',
+    });
+    expect(nextAfterClosing(tree.nodes, 'c', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+      wrapped: true,
     });
   });
 
@@ -222,14 +239,6 @@ describe('the tab in front closed beside several open ones', () => {
     tree.tab('b', 'w', { chromeTabId: 2 });
     return tree;
   }
-
-  it('was in front: as the events said, or it left the front just before', () => {
-    expect(closedInFront(1, 1, undefined, NOW)).toBe(true);
-    expect(closedInFront(1, 2, undefined, NOW)).toBe(false);
-    expect(closedInFront(1, 2, { tabId: 1, at: NOW - LEFT_FRONT_MS }, NOW)).toBe(true);
-    expect(closedInFront(1, 2, { tabId: 1, at: NOW - LEFT_FRONT_MS - 1 }, NOW)).toBe(false);
-    expect(closedInFront(1, 2, { tabId: 3, at: NOW }, NOW)).toBe(false);
-  });
 });
 
 describe('opening a window again with its next tab', () => {

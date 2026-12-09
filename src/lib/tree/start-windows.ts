@@ -5,6 +5,7 @@
  * rules can be tested without a browser; `background/browser-start.ts` applies them.
  */
 import { isNewTabPage } from './new-tab';
+import { openingTabs, opensWith } from './open-window';
 import { neverStored } from './private-list';
 import { sectionOf } from './sections';
 import {
@@ -21,13 +22,13 @@ type Nodes = ReadonlyMap<NodeId, TreeNode>;
 /**
  * Whether an entry can carry the mark "Open at start": a window or a section heading on
  * the top level, outside the archive and outside the private windows (which end with their
- * session), and not a window that opens tab by tab only (it never opens as a whole).
+ * session). A window set to one by one only opens at start as opening it does (`opensWith`).
  */
 export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
   const node = nodes.get(id);
   if (!node || node.parentId !== ROOT_ID || neverStored(node.listId)) return false;
   if (node.type === 'separator') return true;
-  return node.type === 'window' && node.archivedAt === undefined && !node.locked;
+  return node.type === 'window' && node.archivedAt === undefined;
 }
 
 /**
@@ -54,7 +55,8 @@ export function staysWhenClosed(nodes: Nodes, window: WindowNode): boolean {
  * The windows marked "Open at start", in the order of the tree: each window marked so, and
  * each window of a section marked so (up to the next section heading of its list, as
  * sections go), open or saved. Left out: windows in the archive or of the private windows,
- * windows that open tab by tab only, and windows without a tab to open.
+ * and windows without a tab to open: of a window set to one by one only, without a pinned
+ * tab or a next tab (`opensWith`), as it opens with those only.
  */
 export function markedAtStart(nodes: Nodes): WindowNode[] {
   const marked: WindowNode[] = [];
@@ -74,7 +76,7 @@ export function markedAtStart(nodes: Nodes): WindowNode[] {
     }
     if (node.type !== 'window') continue;
     if (!node.openAtStart && !sectionMarked) continue;
-    if (canOpenAtStart(nodes, id) && hasTab(nodes, id)) marked.push(node);
+    if (canOpenAtStart(nodes, id) && opensAtStart(nodes, node)) marked.push(node);
   }
   return marked;
 }
@@ -102,6 +104,15 @@ export function linkedToEmptyWindow(nodes: Nodes, windows: readonly WindowAtStar
   return markedAtStart(nodes).flatMap((node) =>
     node.chromeWindowId !== null && empty.has(node.chromeWindowId) ? [node.chromeWindowId] : [],
   );
+}
+
+/**
+ * Whether opening the window at start opens any tab: one set to one by one only its pinned
+ * tabs and next tab (as if closed, also when the browser brought it back), else any tab.
+ */
+function opensAtStart(nodes: Nodes, window: WindowNode): boolean {
+  if (!window.locked) return hasTab(nodes, window.id);
+  return openingTabs(opensWith(nodes, window.id, { asClosed: true })).length > 0;
 }
 
 /** Whether a window holds a tab anywhere below it (tabs may sit under notes and tabs). */

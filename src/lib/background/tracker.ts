@@ -589,7 +589,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   followActiveTabSetting.watch((on) => (state.mirrorActive = on));
 
   void browser.tabs.query({ active: true }).then((tabs) => {
-    for (const tab of tabs) if (tab.id !== undefined) state.inFront.set(tab.windowId, tab.id);
+    // Private windows left out: their tabs in front are not kept (`front-tabs.ts`).
+    for (const tab of tabs) {
+      if (tab.id !== undefined && !tab.incognito) state.inFront.set(tab.windowId, tab.id);
+    }
   });
 
   firefoxTabMenu();

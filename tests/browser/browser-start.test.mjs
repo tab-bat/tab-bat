@@ -53,6 +53,16 @@ test(
     const daily = pages.url('daily');
     const other = pages.url('other');
     const kept = pages.url('kept');
+    // A one-by-one window works tab by tab: at start its pinned tab and its next tab open.
+    const [pinned, first, second] = ['read-pinned', 'read-1', 'read-2'].map((p) => pages.url(p));
+    // One by one with only a pinned tab, with only a next tab, and with neither (stays closed).
+    const [onlyPinned, notPinned, onlyNext, laterNext, neither] = [
+      'only-pinned',
+      'not-pinned',
+      'only-next',
+      'later-next',
+      'neither',
+    ].map((p) => pages.url(p));
 
     s = await launch({ profile, extension });
     await s.send({
@@ -60,6 +70,37 @@ test(
       data: backupOf([
         { id: 'daily', name: 'Daily', tabs: [{ id: 'd1', url: daily }] },
         { id: 'other', name: 'Other', tabs: [{ id: 'o1', url: other }] },
+        {
+          id: 'reading',
+          name: 'Reading',
+          locked: true,
+          nextOnClose: 'order',
+          tabs: [
+            { id: 'r0', url: pinned, pinned: true },
+            { id: 'r1', url: first },
+            { id: 'r2', url: second },
+          ],
+        },
+        {
+          id: 'pinned-only',
+          name: 'Pinned only',
+          locked: true,
+          tabs: [
+            { id: 'po1', url: onlyPinned, pinned: true },
+            { id: 'po2', url: notPinned },
+          ],
+        },
+        {
+          id: 'next-only',
+          name: 'Next only',
+          locked: true,
+          nextOnClose: 'order',
+          tabs: [
+            { id: 'no1', url: onlyNext },
+            { id: 'no2', url: laterNext },
+          ],
+        },
+        { id: 'neither', name: 'Neither', locked: true, tabs: [{ id: 'ne1', url: neither }] },
       ]),
     });
     const windowOf = async (url) => {
@@ -67,9 +108,17 @@ test(
       const tab = nodes.find((n) => n.type === 'tab' && n.url === url);
       return tab && nodes.find((n) => n.id === tab.parentId);
     };
-    const dailyNode = await waitFor(() => windowOf(daily));
-    await s.send({ type: 'set-open-at-start', nodeIds: [dailyNode.id], on: true });
-    await waitFor(async () => (await windowOf(daily))?.openAtStart === true);
+    const marked = [daily, pinned, onlyPinned, onlyNext, neither];
+    const markedNodes = [];
+    for (const url of marked) markedNodes.push(await waitFor(() => windowOf(url)));
+    await s.send({
+      type: 'set-open-at-start',
+      nodeIds: markedNodes.map((n) => n.id),
+      on: true,
+    });
+    for (const url of marked) {
+      await waitFor(async () => (await windowOf(url))?.openAtStart === true);
+    }
     assert.equal((await windowOf(other)).openAtStart, undefined, 'only the marked one');
     await s.setStorage({ autostart: true, closeStartWindow: true });
     await s.close();
@@ -79,12 +128,29 @@ test(
       const started = await waitFor(
         async () => {
           const all = await windows();
-          return holding(all, daily).length === 1 && emptyStart(all).length === 0 ? all : undefined;
+          const reading = holding(all, pinned);
+          return holding(all, daily).length === 1 &&
+            reading.length === 1 &&
+            reading[0].tabs.length === 2 &&
+            holding(all, onlyPinned).length === 1 &&
+            holding(all, onlyNext).length === 1 &&
+            emptyStart(all).length === 0
+            ? all
+            : undefined;
         },
         { timeout: 20000 },
       );
       assert.ok(started, 'the marked window is open and the start window closed');
       assert.equal(holding(started, other).length, 0, 'an unmarked window stays saved');
+      assert.deepEqual(
+        holding(started, pinned)[0].tabs,
+        [pinned, first],
+        'the one-by-one window opens with its pinned tab and its next tab only',
+      );
+      assert.deepEqual(holding(started, onlyPinned)[0].tabs, [onlyPinned], 'only its pinned tab');
+      assert.deepEqual(holding(started, onlyNext)[0].tabs, [onlyNext], 'only its next tab');
+      // The marked window that opens nothing: once the others are open, it still is not.
+      assert.equal(holding(started, neither).length, 0, 'neither pinned nor tab by tab: closed');
       assert.ok(
         started.some((w) => w.type === 'popup' && w.tabs[0]?.includes('/tree.html')),
         'the tree window is open',
@@ -144,6 +210,8 @@ test(
         const all = await windows();
         assert.equal(holding(all, daily).length, 1, 'the marked window is there once');
         assert.equal(holding(all, kept).length, 1, 'the restored window was not closed');
+        assert.equal(holding(all, pinned).length, 1, 'the one-by-one window is there once');
+        assert.equal(holding(all, second).length, 0, 'and did not open its other tab');
         const nodes = await s.nodes();
         const dailyTabs = nodes.filter((n) => n.type === 'tab' && n.url === daily);
         assert.equal(dailyTabs.length, 1, 'one entry for it in the tree');

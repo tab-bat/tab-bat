@@ -25,31 +25,49 @@ export function tabsInOrder(nodes: Nodes, windowId: NodeId): TabNode[] {
   return tabs;
 }
 
+/** The next tab of a window that works tab by tab, as `nextTab` chose it. */
+export interface NextChoice {
+  id: NodeId;
+  /** Chosen in the window's order or at random. */
+  source: NextOnClose;
+  /** In order: no saved tab followed, so the first one from the top of the window came. */
+  wrapped: boolean;
+}
+
 /**
- * The saved tab to open: in order, the next saved one after `after` (the closed tab), else
- * the closest one before it; at random, any saved one. `exclude`: tabs that just closed
- * (still saved when they were kept). Undefined: none left.
+ * The one place that decides which saved tab a window that works tab by tab opens next, for
+ * every way it opens one: after its last open tab closed or was deleted (`after`: that tab,
+ * `exclude`: the tabs that just went, still saved when they were kept), and when the window
+ * itself opens (no `after`). Only saved tabs that are not pinned count: pinned tabs are the
+ * window's start tabs, which open with it, never as its next tab.
+ *
+ * In order: the first such tab after `after`, else the first from the top (`wrapped`). At
+ * random: any of them. Undefined: none left.
  */
 export function nextTab(
   nodes: Nodes,
   windowId: NodeId,
   mode: NextOnClose,
-  after?: NodeId,
-  exclude: ReadonlySet<NodeId> = new Set(),
-  random: () => number = Math.random,
-): NodeId | undefined {
+  {
+    after,
+    exclude = new Set(),
+    random = Math.random,
+  }: { after?: NodeId; exclude?: ReadonlySet<NodeId>; random?: () => number } = {},
+): NextChoice | undefined {
   const tabs = tabsInOrder(nodes, windowId);
-  const saved = (tab: TabNode) => tab.chromeTabId === null && !exclude.has(tab.id);
+  const candidate = (tab: TabNode) =>
+    tab.chromeTabId === null && !tab.pinned && !exclude.has(tab.id);
   if (mode === 'random') {
-    const candidates = tabs.filter(saved);
+    const candidates = tabs.filter(candidate);
     if (candidates.length === 0) return undefined;
-    return candidates[Math.min(candidates.length - 1, Math.floor(random() * candidates.length))]!
-      .id;
+    const index = Math.min(candidates.length - 1, Math.floor(random() * candidates.length));
+    return { id: candidates[index]!.id, source: 'random', wrapped: false };
   }
   const index = after === undefined ? -1 : tabs.findIndex((tab) => tab.id === after);
-  for (let i = index + 1; i < tabs.length; i++) if (saved(tabs[i]!)) return tabs[i]!.id;
-  for (let i = index - 1; i >= 0; i--) if (saved(tabs[i]!)) return tabs[i]!.id;
-  return undefined;
+  const following = tabs.slice(index + 1).find(candidate);
+  if (following) return { id: following.id, source: 'order', wrapped: false };
+  const first = tabs.slice(0, index + 1).find(candidate);
+  return first && { id: first.id, source: 'order', wrapped: true };
 }
 
 /** A window that went with its last open tab and opens again in a moment, with this tab. */
