@@ -1025,6 +1025,14 @@ export class ListsController {
    * The lists whose key change is still to go out, for a round of the sync. The key changes
    * are counted before the read: one that ends after this is not this round's to mark done.
    */
+  /**
+   * How often a list's key changed while this background runs: a round compares it with
+   * what it read together with the lists before it sends anything of the list (#295).
+   */
+  keyChangeCount(id: ListId): number {
+    return this.keyChanges.get(id) ?? 0;
+  }
+
   async rekeyedForRound(): Promise<ListId[]> {
     this.keyChangesSeen = new Map(this.keyChanges);
     return this.settings.rekeyed();

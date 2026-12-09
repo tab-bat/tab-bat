@@ -1075,5 +1075,53 @@
     "pattern": "if (problem === 'key-changed') await ready(target);",
     "mutation": "",
     "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-content",
+    "what": "a list made private or public, or given a new key, during a round gives no content from the tree to that round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "deps.lists().some((l) => l.id === list.id) &&\n          asRead(list.id);",
+    "mutation": "deps.lists().some((l) => l.id === list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-rekey",
+    "what": "a key change is not taken as sent by a round that read the list with the key of before",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead(list.id)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-state-counts-key",
+    "what": "a new key for a list that stays private counts as a change of its key during a round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return now.private === read.private && now.keyChanges === read.keyChanges;",
+    "mutation": "return now.private === read.private;",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-meta",
+    "what": "a round writes no description of a list from before it was made private, public or given a new key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (read && !keyStateHolds(meta.id, read)) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "cleanup-request-key-recheck",
+    "what": "a request to clean older backups is not sealed with the key a list had when the round read it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead()) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "device-note-private-in-queue",
+    "what": "the device note reads which lists are private in the same queue step as the open windows",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const open = await deps.inQueue((tree) => {\n      const kept = new Set(",
+    "mutation": "const kept = new Set(deps.lists().filter((list) => list.private).map((list) => list.id));\n    const open = await deps.inQueue((tree) => {\n      const keptToo = new Set(",
+    "tests": ["src/lib/background/list-sync.test.ts"]
   }
 ]

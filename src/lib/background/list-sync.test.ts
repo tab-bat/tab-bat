@@ -11,8 +11,8 @@ import { loadListKey, saveListKey } from '../sync/keystore';
 import { lockedListsSetting } from '../settings';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type ListId, type TabNode } from '../tree/types';
-import { createListSync, type ListPlace } from './list-sync';
+import { ROOT_ID, type ListId, type TabNode, type WindowNode } from '../tree/types';
+import { createListSync, type ListPlace, type ListSyncDeps } from './list-sync';
 import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const LIST = listId('list-sync');
@@ -24,7 +24,10 @@ beforeEach(() => {
 });
 
 /** A device's list sync around a tree, with a place whose reading can do something first. */
-function setup({ secret = false } = {}) {
+function setup({
+  secret = false,
+  cleanups,
+}: { secret?: boolean; cleanups?: ListSyncDeps['cleanups'] } = {}) {
   const tree = Tree.empty();
   tree.insert(
     { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'Holiday' },
@@ -49,8 +52,11 @@ function setup({ secret = false } = {}) {
   const status = new Map<string, ListStatus>();
   const store = new MemoryStore();
   const log = new FileLog(store);
-  let onRead: (() => void) | undefined;
-  let onRekeyed: (() => void) | undefined;
+  let onRead: (() => unknown) | undefined;
+  let onRekeyed: (() => unknown) | undefined;
+  let onQueue: (() => void) | undefined;
+  let onEditLists: (() => unknown) | undefined;
+  const keyChanges = new Map<ListId, number>();
   let failNextExchange = false;
   const logged: string[] = [];
   const place: ListPlace = {
@@ -60,8 +66,9 @@ function setup({ secret = false } = {}) {
       ...log,
       read: async (listId, cursor) => {
         const read = await log.read(listId, cursor);
-        onRead?.();
+        const step = onRead;
         onRead = undefined;
+        await step?.();
         return read;
       },
       append: (...args) => log.append(...args),
@@ -73,7 +80,13 @@ function setup({ secret = false } = {}) {
     },
   };
   const sync = createListSync({
-    inQueue: (step) => Promise.resolve(step(tree)),
+    inQueue: (step) => {
+      // What ran in the queue before this step (the user's change it waited for).
+      const before = onQueue;
+      onQueue = undefined;
+      before?.();
+      return Promise.resolve(step(tree));
+    },
     inQueueSaved: (step) => {
       if (failNextExchange) {
         failNextExchange = false;
@@ -83,9 +96,11 @@ function setup({ secret = false } = {}) {
     },
     follow: () => undefined,
     lists: () => lists,
-    editLists: (change) => {
+    editLists: async (change) => {
       lists = change(lists);
-      return Promise.resolve();
+      const step = onEditLists;
+      onEditLists = undefined;
+      await step?.();
     },
     statusOf: (id) => status.get(id) ?? 'active',
     setStatus: (id, to) => {
@@ -97,10 +112,11 @@ function setup({ secret = false } = {}) {
       lists = lists.filter((l) => l.id !== id);
       return Promise.resolve();
     },
-    rekeyed: () => {
-      onRekeyed?.();
+    rekeyed: async () => {
+      const step = onRekeyed;
       onRekeyed = undefined;
-      return Promise.resolve([...rekeyed]);
+      await step?.();
+      return [...rekeyed];
     },
     rekeyDone: (id) => {
       rekeyed.delete(id);
@@ -111,6 +127,8 @@ function setup({ secret = false } = {}) {
     onDevices: () => undefined,
     onJoinRequest: () => undefined,
     onSharedId: () => (sharedIds += 1),
+    keyChanges: (id) => keyChanges.get(id) ?? 0,
+    ...(cleanups ? { cleanups } : {}),
   });
   /** Every event this device sent into the place. */
   const sent = async (): Promise<RoomEvent[]> => {
@@ -134,9 +152,15 @@ function setup({ secret = false } = {}) {
     place,
     sent,
     setLists: (next: ListInfo[]) => (lists = next),
-    whileReading: (step: () => void) => (onRead = step),
+    whileReading: (step: () => unknown) => (onRead = step),
     /** Runs when the round reads the marks of key changes, after it read the lists. */
-    beforeRekeyed: (step: () => void) => (onRekeyed = step),
+    beforeRekeyed: (step: () => unknown) => (onRekeyed = step),
+    /** Runs after the round's next edit of the lists, while it awaits it. */
+    afterEditLists: (step: () => unknown) => (onEditLists = step),
+    /** Runs before the next step the round waits for in the queue. */
+    beforeQueue: (step: () => void) => (onQueue = step),
+    /** A key change here, counted as the lists' controller does. */
+    keyChanged: (id: ListId) => keyChanges.set(id, (keyChanges.get(id) ?? 0) + 1),
     failNextExchange: () => (failNextExchange = true),
     logged,
   };
@@ -311,80 +335,158 @@ describe('a private list goes only by its own key', () => {
     }
   });
 
-  // Was a bug: a round that read the list as public sent what was added after it was made
-  // private with the key of before (in the clear without encryption), and a key change it
-  // saw then was taken as sent; the list stayed in the places with the old key for good, and
-  // a device joining it waited at those packs.
-  it.each([
-    ['while it reads the list', 'whileReading'],
-    ['before it reads the key changes', 'beforeRekeyed'],
-  ] as const)(
-    'made private during a round (%s): nothing of it goes out in the clear',
-    async (_, when) => {
-      // The record of the list from the case before goes: each case starts as a new list.
-      await recordDb().forget(LIST);
-      const a = setup();
-      await a.sync.round([a.place], undefined, device);
-      await saveListKey(LIST, (await generateKey()).key);
-      // During the next round, the list is made private here and gets a new entry: the round
-      // read the list as public.
-      a[when](() => {
-        a.setLists([{ id: LIST, name: 'Holiday', private: true, updatedAt: Date.now() + 1000 }]);
-        a.rekeyed.add(LIST);
-        a.tree.insert(
-          {
-            id: 's',
-            type: 'tab',
-            chromeTabId: null,
-            url: 'https://example.com/secret',
-            title: 'Secret',
-            pinned: false,
-            active: false,
-          },
-          'w',
-        );
-      });
-      /** The files in the place that hold the new entry and open without the list's key. */
-      const inTheClear = async () => {
-        const found: string[] = [];
-        for (const [path, text] of a.store.files) {
-          const clear = await openText(undefined, text).catch(() => '');
-          if (clear.includes('secret')) found.push(path);
-        }
-        return found;
-      };
-      /** The list's packs and snapshots in the place that open without the list's key. */
-      const openWithoutKey = async () => {
-        const found: string[] = [];
-        for (const [path, text] of a.store.files) {
-          if (!path.startsWith(`lists/${LIST}/`)) continue;
-          if (!path.includes('/events/') && !path.includes('/snapshots/')) continue;
-          if (await openText(undefined, text).then(Boolean, () => false)) found.push(path);
-        }
-        return found;
-      };
-      await a.sync.round([a.place], undefined, device);
-      expect(await inTheClear()).toEqual([]);
-      // Its key change is not taken as sent: the round knew only the key of before. Taken as
-      // sent, packs sealed with that key would stay in the places, and a device joining the list
-      // would wait at them for good.
-      expect(a.rekeyed.has(LIST)).toBe(true);
-      // The next round empties the places and sends it anew, sealed with the list's key.
-      await a.sync.round([a.place], undefined, device);
-      expect(a.rekeyed.has(LIST)).toBe(false);
-      expect(await inTheClear()).toEqual([]);
-      expect(await openWithoutKey()).toEqual([]);
-      const own = (await loadListKey(LIST))!;
-      let sealed = 0;
+  // Was a bug (#295): a round picked each list's key from the lists as it read them at its
+  // start. What was added to a list made private, made public or given a new key while the
+  // round ran went out sealed with the key of before (in the clear without encryption), and
+  // a key change the round saw then was taken as sent.
+  describe('its key changed here during a round', () => {
+    /** The list's event packs in the place that open with a key and hold the new entry. */
+    async function withEntry(a: ReturnType<typeof setup>, key: CryptoKey | undefined) {
+      const found: string[] = [];
       for (const [path, text] of a.store.files) {
         if (!path.startsWith(`lists/${LIST}/events/`)) continue;
         const [member, file] = path.split('/').slice(-2);
         const context = `pack|${LIST}|${member}|${Number(file!.slice(0, -5))}`;
-        if ((await openText(own, text, { context })).includes('secret')) sealed += 1;
+        const opened = await openText(key, text, { context }).catch(() => '');
+        if (opened.includes('secret')) found.push(path);
       }
-      expect(sealed).toBeGreaterThan(0);
-    },
-  );
+      return found;
+    }
+
+    /** The files in the place that hold the new entry and open without any key. */
+    async function inTheClear(a: ReturnType<typeof setup>) {
+      const found: string[] = [];
+      for (const [path, text] of a.store.files) {
+        const clear = await openText(undefined, text).catch(() => '');
+        if (clear.includes('secret')) found.push(path);
+      }
+      return found;
+    }
+
+    it.each([
+      ['made private', false, true, true],
+      ['made public', true, false, false],
+      ['given a new key', true, true, true],
+    ] as const)('%s', async (_, before, after, newKey) => {
+      for (const when of ['whileReading', 'beforeRekeyed'] as const) {
+        // The record of the case before goes: each case starts as a new list.
+        await recordDb().forget(LIST);
+        const a = setup({ secret: before });
+        const first = before ? (await generateKey()).key : undefined;
+        if (first) await saveListKey(LIST, first);
+        await a.sync.round([a.place], undefined, device);
+        const next = newKey ? (await generateKey()).key : undefined;
+        const keyAfter = after ? (next ?? first) : undefined;
+        // During the next round the key changes here, as `makePrivate` does it, and the list
+        // gets a new entry: the round read the list with the key of before.
+        a[when](async () => {
+          if (next) await saveListKey(LIST, next);
+          a.setLists([
+            {
+              id: LIST,
+              name: 'Holiday',
+              updatedAt: Date.now() + 1000,
+              ...(after ? { private: true } : {}),
+            },
+          ]);
+          a.rekeyed.add(LIST);
+          a.keyChanged(LIST);
+          a.tree.insert(
+            {
+              id: 's',
+              type: 'tab',
+              chromeTabId: null,
+              url: 'https://example.com/secret',
+              title: 'Secret',
+              pinned: false,
+              active: false,
+            },
+            'w',
+          );
+        });
+        await a.sync.round([a.place], undefined, device);
+        expect(await withEntry(a, first), when).toEqual([]);
+        if (!before) expect(await inTheClear(a), when).toEqual([]);
+        // Its key change is not taken as sent: the round knew only the key of before. Taken
+        // as sent, packs sealed with that key would stay in the places.
+        expect(a.rekeyed.has(LIST), when).toBe(true);
+        // The next round empties the place and sends the list anew, with the key of now.
+        await a.sync.round([a.place], undefined, device);
+        expect(a.rekeyed.has(LIST), when).toBe(false);
+        expect(await withEntry(a, keyAfter), when).not.toEqual([]);
+        expect(await withEntry(a, first), when).toEqual([]);
+        if (!before) expect(await inTheClear(a), when).toEqual([]);
+      }
+    });
+
+    it('a description of it from before: not written while it is private', async () => {
+      await recordDb().forget(LIST);
+      const a = setup();
+      await a.sync.round([a.place], undefined, device);
+      // Renamed, then made private while the round awaits: the round would write the public
+      // description with the new name.
+      a.setLists([{ id: LIST, name: 'Secret name', updatedAt: Date.now() + 1000 }]);
+      a.afterEditLists(async () => {
+        await saveListKey(LIST, (await generateKey()).key);
+        a.setLists([
+          { id: LIST, name: 'Secret name', updatedAt: Date.now() + 2000, private: true },
+        ]);
+        a.rekeyed.add(LIST);
+        a.keyChanged(LIST);
+      });
+      const meta = async () =>
+        openText(undefined, a.store.files.get(`lists/${LIST}/meta.json`)!, {
+          context: `meta|${LIST}`,
+        });
+      await a.sync.round([a.place], undefined, device);
+      expect(await meta()).not.toContain('Secret name');
+      await a.sync.round([a.place], undefined, device);
+      expect(JSON.parse(await meta())).toMatchObject({ private: true, name: '' });
+    });
+
+    it('a request to take it out of older backups waits for the next round', async () => {
+      let ask: number | undefined;
+      let sent = 0;
+      const cleanups: ListSyncDeps['cleanups'] = {
+        toSend: () => Promise.resolve(ask),
+        sent: () => {
+          sent += 1;
+          ask = undefined;
+          return Promise.resolve();
+        },
+        seen: () => Promise.resolve(),
+      };
+      await recordDb().forget(LIST);
+      const a = setup({ secret: true, cleanups });
+      await saveListKey(LIST, (await generateKey()).key);
+      await a.sync.round([a.place], undefined, device);
+      // Read only here: the round takes nothing from the tree, only the request goes out.
+      a.status.set(LIST, 'passive');
+      ask = Date.now();
+      a.whileReading(() => {
+        a.setLists([{ id: LIST, name: 'Holiday', updatedAt: Date.now() + 1000 }]);
+        a.rekeyed.add(LIST);
+        a.keyChanged(LIST);
+      });
+      await a.sync.round([a.place], undefined, device);
+      expect(sent).toBe(0);
+    });
+  });
+
+  it("the device's note leaves out the windows of a list made private just before it", async () => {
+    await recordDb().forget(LIST);
+    const a = setup();
+    a.tree.update<WindowNode>('w', { chromeWindowId: 5 });
+    // Made private while the note waits for the tree.
+    a.beforeQueue(() => a.setLists([{ id: LIST, name: 'Holiday', private: true }]));
+    await a.sync.round([a.place], undefined, device);
+    const note = JSON.parse(
+      await openText(undefined, a.store.files.get('devices/dev-a.json')!, {
+        context: 'presence|dev-a',
+      }),
+    );
+    expect(note.open).toEqual([]);
+  });
 
   it('a deletion sealed with the list key deletes it', async () => {
     const a = await privateDevice();
