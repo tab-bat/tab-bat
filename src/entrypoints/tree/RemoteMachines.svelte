@@ -8,6 +8,7 @@
   } from '@/lib/favicon';
   import { intlLocale, t } from '@/lib/i18n';
   import { autoWindowLabel, sitesList } from '@/lib/tree/labels';
+  import { readOnlyOpening } from '@/lib/tree/open-window';
   import { isListId, ROOT_ID, type NodeId, type TabNode, type TreeNode } from '@/lib/tree/types';
   import { flushSync } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -231,14 +232,29 @@
     const machineId = rows[0]?.machineId;
     if (machineId === undefined) return;
     const windows = rows.filter((row) => row.window);
-    for (const row of windows) openTabs(machineId, tabsOf([row]), true);
+    for (const row of windows) openWindowRow(machineId, row);
     const inside = insideOf(remoteOf(machineId), new Set(windows.map((r) => r.nodeId)));
     const loose = rows.flatMap((row) => (row.tab && !inside(row.nodeId) ? [row.tab] : []));
     openTabs(machineId, loose, false);
   }
 
+  /**
+   * Opens a window of the list as a new window. One set to one by one only opens as such a
+   * window of this tree does when it is closed (`readOnlyOpening`); nothing is written.
+   */
+  function openWindowRow(machineId: string, row: Row) {
+    const opening = readOnlyOpening(remoteOf(machineId)?.nodes ?? [], row.nodeId);
+    if (!opening) return openTabs(machineId, tabsOf([row]), true);
+    if (opening.refused) client.showNotice(t.background.lockedWindow(row.window?.label ?? ''));
+    if (opening.through) client.showNotice(t.background.nextTabDone, { transient: true });
+    openTabs(machineId, opening.tabs, true);
+  }
+
+  /** A window row alone opens as a click on it does (one by one only included). */
   function openAsWindow(row: Row) {
-    openTabs(row.machineId, tabsOf(rowsFor(row)), true);
+    const rows = rowsFor(row);
+    if (rows.length === 1 && row.window) return openWindowRow(row.machineId, row);
+    openTabs(row.machineId, tabsOf(rows), true);
   }
 
   function copy(row: Row) {

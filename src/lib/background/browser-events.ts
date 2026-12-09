@@ -7,11 +7,15 @@
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
 import { ROOT_ID, type WindowNode } from '../tree/types';
-import { closedInFront } from './browser-actions/next-plan';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
-import type { createPrivateWindowsController } from './private-windows-controller';
+import { createFrontTabs } from './front-tabs';
+import {
+  browserSession,
+  type createPrivateWindowsController,
+  type SessionStore,
+} from './private-windows-controller';
 
 export interface BrowserEventDeps {
   actions: ReturnType<typeof createBrowserActions>;
@@ -24,6 +28,8 @@ export interface BrowserEventDeps {
   hasBoundsEvent: boolean;
   /** The browser's "no window" in `onFocusChanged`. */
   noWindow: number;
+  /** Where the tab in front of each window outlives the background going to sleep. */
+  session?: SessionStore;
 }
 
 /** The browser's tab as far as the events need it. */
@@ -38,11 +44,12 @@ export function createBrowserEvents(
     treeWindowId,
     hasBoundsEvent,
     noWindow,
+    session = browserSession,
   }: BrowserEventDeps,
 ) {
   const { state, commit, log } = bg;
   const enqueue = commit.enqueue.bind(commit);
-  const { isPrivate, whenKnown } = privateWindows;
+  const { isPrivate, whenKnown, whenAllKnown } = privateWindows;
   /**
    * Notes an event of a browser window in the log, unless the window is private. Asked once
    * the private windows from before the background slept are known: an event that wakes it
@@ -52,8 +59,8 @@ export function createBrowserEvents(
     whenKnown(() => {
       if (!isPrivate(windowId)) log(kind, data);
     });
-  /** Per browser window, the tab that left the front last, and when. */
-  const leftFront = new Map<number, { tabId: number; at: number }>();
+  /** The tab in front of each window, also as it was before the background slept. */
+  const fronts = createFrontTabs(session);
 
   function tabCreated(tab: Tab): void {
     // Private tabs: in the private list, never in the diagnostic log.
@@ -121,15 +128,12 @@ export function createBrowserEvents(
       window: windowId,
       windowClosing: isWindowClosing,
     });
-    // Whether it was in front, as the events said up to now: the browser may already have
-    // said which tab it brings to the front instead.
-    const wasInFront = closedInFront(
-      tabId,
-      state.inFront.get(windowId),
-      leftFront.get(windowId),
-      Date.now(),
-    );
-    enqueue(() => {
+    // Whether it was in front, as the events said up to now (the browser says that the tab
+    // closed before it says which one it brings to the front instead), or, when no event of
+    // the window came since the background woke, as it was before it slept.
+    const inFront = fronts.wasInFront(windowId, tabId, state.inFront.get(windowId));
+    enqueue(async () => {
+      const wasInFront = typeof inFront === 'boolean' ? inFront : await inFront;
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
       // The tab goes from the list: done with it. Only the window's last open unpinned tab
@@ -201,11 +205,9 @@ export function createBrowserEvents(
   }
 
   function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
-    const before = state.inFront.get(windowId);
-    if (before !== undefined && before !== tabId) {
-      leftFront.set(windowId, { tabId: before, at: Date.now() });
-    }
     state.inFront.set(windowId, tabId);
+    fronts.activated(windowId);
+    whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
     enqueue(async () => {
       const sync = state.sync;
       sync.tabActivated(windowId, tabId);
@@ -277,7 +279,8 @@ export function createBrowserEvents(
   }
 
   function windowRemoved(windowId: number): void {
-    leftFront.delete(windowId);
+    state.inFront.delete(windowId);
+    fronts.windowGone(windowId);
     // A private window that closes while the background sleeps: still known as private.
     whenKnown(() => windowGone(windowId));
   }

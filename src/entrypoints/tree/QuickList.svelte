@@ -208,15 +208,22 @@
     }
   }
 
+  /** What a click (in double-click mode a double-click) on an entry does. */
+  function clickLine(entry: QuickEntry, double: boolean): string {
+    const q = t.quickList;
+    if (entry.opens !== undefined) return q.opensOneByOne(entry.opens, double);
+    if (double) return entry.open ? q.goToDouble : q.restoreDouble;
+    return entry.open ? q.goTo : q.restore;
+  }
+
   function tooltip(entry: QuickEntry): string {
     const lines = [...entry.titles];
     if (entry.moreTitles > 0) lines.push(t.quickList.more(entry.moreTitles));
     const q = t.quickList;
     if (onPick) lines.push('', t.linkMenu.pickHint);
     else if (entry.kind === 'section') lines.push('', q.showSection);
-    else if (revealOnClick)
-      lines.push('', entry.open ? q.goToDouble : q.restoreDouble, q.showInTreeDouble);
-    else lines.push('', entry.open ? q.goTo : q.restore, q.showInTree);
+    else if (revealOnClick) lines.push('', clickLine(entry, true), q.showInTreeDouble);
+    else lines.push('', clickLine(entry, false), q.showInTree);
     return lines.join('\n');
   }
 
@@ -342,12 +349,24 @@
                   </span>
                 {/if}
                 {#if entry.locked}
-                  <span class="locked" title={t.treeItem.lockedTitle}>
+                  <span
+                    class="locked"
+                    role="img"
+                    aria-label={t.treeItem.lockedTitle}
+                    title={t.treeItem.lockedTitle}
+                  >
                     <Icon name="one-by-one" />
                   </span>
                 {/if}
+                {#if entry.nextOnClose}
+                  {@const title = t.treeItem.nextOnCloseTitle(entry.nextOnClose)}
+                  <span class="locked" role="img" aria-label={title} {title}>
+                    <Icon name="next" />
+                  </span>
+                {/if}
                 {#if client.nodes.has(entry.id) && client.privacyOf(listOf(client.nodes, entry.id))}
-                  <span class="locked" title={client.privacyOf(listOf(client.nodes, entry.id))}>
+                  {@const title = client.privacyOf(listOf(client.nodes, entry.id))}
+                  <span class="locked" role="img" aria-label={title} {title}>
                     <Icon name="private" />
                   </span>
                 {/if}

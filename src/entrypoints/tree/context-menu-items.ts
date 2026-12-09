@@ -8,6 +8,7 @@ import { openOptions } from '@/lib/options-link';
 import { tabsOf, windowLabel } from '@/lib/tree/labels';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
 import { neverStored } from '@/lib/tree/private-list';
+import { oneByOneOpens } from '@/lib/tree/open-window';
 import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
@@ -605,12 +606,25 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     properties.push(...openAtStartItems(client, [nodeId]));
   } else if (node.type === 'window') {
     if (node.locked) {
-      // A locked window opens tab by tab only.
+      // A locked window never opens as a whole: closed, it opens with its pinned tabs and,
+      // tab by tab, its next tab, which the entry names (`oneByOneOpens`).
+      const opens = open ? undefined : oneByOneOpens(client.nodes, nodeId);
       if (open) {
         show.push({
           label: text.bringToFront,
           key: k.enter,
           run: () => send({ type: 'activate', nodeId }),
+        });
+      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.pinned)) {
+        show.push({
+          label:
+            opens.opens === 'next'
+              ? text.openWithNext
+              : opens.opens === 'random'
+                ? text.openWithRandom
+                : text.openPinned,
+          key: k.enter,
+          run: () => send({ type: 'restore', nodeId }),
         });
       }
     } else if (open && hasSavedTab(client, nodeId)) {

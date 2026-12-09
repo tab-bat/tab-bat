@@ -18,6 +18,9 @@ function sampleSync() {
   t.tab('b', 'w1', { title: 'Hotel Rome', url: 'https://hotel.example/' });
   t.window('w2', { listId: listId('secret') });
   t.tab('c', 'w2', { title: 'Rome secret', url: 'https://x.example/' });
+  t.window('w3', { name: 'Reading', locked: true, nextOnClose: 'order' });
+  t.tab('r', 'w3', { title: 'Pasta', url: 'https://pasta.example/', pinned: true });
+  t.tab('s', 'w3', { title: 'Pizza', url: 'https://pizza.example/' });
   return new TreeSync(Tree.fromNodes(t.nodes.values()));
 }
 
@@ -25,8 +28,8 @@ function sampleSync() {
  * The background as it wakes: the start is the first task in the queue and has not loaded
  * the tree yet; `start(ok)` lets it finish (or fail, as when the database does not open).
  */
-function wakingBackground() {
-  const state = newState({ moveIntoSaved: 'open-moved', openWarning: 0 });
+function wakingBackground(openWarning = 0) {
+  const state = newState({ moveIntoSaved: 'open-moved', openWarning });
   const commit = new Commit({
     store: () => ({ save: async () => {} }) as unknown as TreeStore,
     sync: () => state.sync as TreeSync | undefined,
@@ -97,6 +100,23 @@ describe('the address bar while the background wakes', () => {
     expect(bg.actions.restore).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(bg.showTreeWindow).toHaveBeenCalled());
     expect(await searchRequestSetting.getValue()).toMatchObject({ query: 'Hotel Rome #tb:b' });
+  });
+
+  it('a closed one-by-one window picked opens as opening it anywhere does', async () => {
+    const bg = wakingBackground();
+    await bg.start();
+    bg.handlers.inputEntered('Reading #tb:w3');
+    await vi.waitFor(() => expect(bg.actions.restore).toHaveBeenCalledWith('w3'));
+    expect(bg.showTreeWindow).not.toHaveBeenCalled();
+  });
+
+  it('a window that would open more tabs than the warning allows is shown in the tree', async () => {
+    const bg = wakingBackground(1);
+    await bg.start();
+    bg.handlers.inputEntered('Reading #tb:w3');
+    // The pinned tab and the next tab: two, more than one.
+    await vi.waitFor(() => expect(bg.showTreeWindow).toHaveBeenCalled());
+    expect(bg.actions.restore).not.toHaveBeenCalled();
   });
 
   it('a private entry picked from an old suggestion is not opened', async () => {

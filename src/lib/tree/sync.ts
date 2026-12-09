@@ -7,6 +7,7 @@ import { fitToOrder } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
+import { openingTabs, opensWith } from './open-window';
 import { staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
@@ -2256,21 +2257,26 @@ export class TreeSync {
   }
 
   /**
-   * Whether opening a node would open a locked window as a whole: the saved window itself,
-   * or with `all` the saved tabs of a partly open one. Its tabs and groups still open.
+   * Whether opening all saved tabs of a window open in part would open a window set to one
+   * by one only as a whole. Its tabs and groups still open; the saved window itself opens as
+   * `opensWith` says.
    */
-  blockedByLock(nodeId: NodeId, { all = false }: { all?: boolean } = {}): boolean {
+  blockedByLock(nodeId: NodeId): boolean {
     const node = this.tree.get(nodeId);
-    return node?.type === 'window' && Boolean(node.locked) && (all || node.chromeWindowId === null);
+    return node?.type === 'window' && Boolean(node.locked);
   }
 
   /**
-   * How many tabs opening a node would open: a saved window or group all its saved tabs, a
-   * saved tab one. With `all`, the saved tabs of a partly open window.
+   * How many tabs opening a node would open: a saved window or group all its saved tabs (a
+   * window set to one by one only those `opensWith` gives), a saved tab one. With `all`, the
+   * saved tabs of a partly open window.
    */
   tabsToOpen(nodeId: NodeId, { all = false }: { all?: boolean } = {}): number {
     const node = this.tree.get(nodeId);
     if (!node) return 0;
+    if (!all && node.type === 'window' && node.locked && node.chromeWindowId === null) {
+      return openingTabs(opensWith(this.tree.map, nodeId)).length;
+    }
     const saved = () =>
       this.tree.descendantsOf(nodeId).filter((n) => n.type === 'tab' && n.chromeTabId === null)
         .length;

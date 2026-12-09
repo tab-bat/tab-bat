@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
 import { t as texts } from '../i18n';
-import { ROOT_ID, type TreeNode } from '../tree/types';
+import { ROOT_ID, type TabNode, type TreeNode, type WindowNode } from '../tree/types';
 import { MAIN_LIST } from '../tree/types';
 import { testBackground } from './test-background';
 import { listId } from '../tree/test-tree';
@@ -405,6 +405,25 @@ describe('opening one saved window loading all its tabs', () => {
       await t.fromView(request);
       expect(t.views).toContainEqual({ type: 'confirm-open', count: 3, request });
     }
+  });
+});
+
+describe('how many tabs a window set to one by one only opens', () => {
+  it('its pinned tabs and next tab when opened; none with "open all tabs"', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'reading', ['r0', 'r1', 'r2']);
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      tree.update<WindowNode>('reading', { locked: true, nextOnClose: 'order' });
+      tree.update<TabNode>('r0', { pinned: true });
+    });
+    await t.settle();
+    const count = t.viewMessages.tabsOpenedBy;
+    expect(count({ type: 'restore', nodeId: 'reading' })).toBe(2);
+    expect(count({ type: 'open-all-tabs', nodeId: 'reading' })).toBe(0);
+    expect(
+      count({ type: 'batch', label: '', messages: [{ type: 'restore', nodeId: 'reading' }] }),
+    ).toBe(2);
   });
 });
 

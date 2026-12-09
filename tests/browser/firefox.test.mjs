@@ -180,6 +180,48 @@ test(
       },
     );
 
+    await t.test(
+      'one by one: opening the closed window opens its pinned tabs and its next tab',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'start',
+              name: `Start ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: [
+                { id: 'sp', url: pages.url(`startp${plain}`), pinned: true, active: true },
+                { id: 'sa', url: pages.url(`starta${plain}`) },
+                { id: 'sb', url: pages.url(`startb${plain}`) },
+              ],
+            },
+          ]),
+        });
+        const byUrl = async (name) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(name));
+        const pinned = await waitFor(() => byUrl(`startp${plain}`));
+        await s.send({ type: 'restore', nodeId: pinned.parentId });
+        const next = await waitFor(async () => {
+          const [p, a] = [await byUrl(`startp${plain}`), await byUrl(`starta${plain}`)];
+          return p?.chromeTabId && a?.chromeTabId ? a : undefined;
+        });
+        assert.ok(next, 'the pinned tab and the next tab opened');
+        const strip = await s.run(
+          async (id) =>
+            (await chrome.tabs.query({ windowId: id })).map((tab) => [tab.pinned, tab.active]),
+          (await s.nodes()).find((n) => n.id === pinned.parentId).chromeWindowId,
+        );
+        assert.deepEqual(strip, [
+          [true, false],
+          [false, true],
+        ]);
+        assert.equal((await byUrl(`startb${plain}`)).chromeTabId, null, 'the other stays saved');
+      },
+    );
+
     await t.test('"Add link to" in the menu on links offers the open window', async () => {
       const window = (await s.nodes()).find(
         (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',
