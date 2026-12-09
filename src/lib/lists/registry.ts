@@ -75,6 +75,59 @@ export function unopenedLists(
   return ids;
 }
 
+/**
+ * The lists locked here, kept from round to round: per list, the time of the sealed
+ * description that locked it.
+ */
+export type HeldLocks = Readonly<Record<string, number>>;
+
+/**
+ * The sealed descriptions this round found (`found`), with those that locked a list here in
+ * an earlier round (`held`), for the lists still here (`here`): the newer time of each. A
+ * round that does not reach the place holding the sealed description (it did not answer, or
+ * the round goes only to some places) reads only what is left elsewhere, the list as it was
+ * before; without the held time it would unlock the list, read its events with the wrong key
+ * and write it there with the storage key only, until a round reached that place again. Held,
+ * the lock goes only when a description that opens here is newer than it (`unopenedLists`):
+ * the list made public again, or its key entered.
+ */
+export function withHeldLocks(
+  found: ReadonlyMap<ListId, number>,
+  held: HeldLocks,
+  here: ReadonlySet<ListId>,
+): Map<ListId, number> {
+  const sealedAt = new Map(found);
+  for (const [id, at] of Object.entries(held)) {
+    if (!isListId(id) || !here.has(id) || !Number.isFinite(at)) continue;
+    sealedAt.set(id, Math.max(at, sealedAt.get(id) ?? at));
+  }
+  return sealedAt;
+}
+
+/**
+ * The locks to hold after a round: each list the round locked (`locked`), with the time of the
+ * sealed description that locked it (`sealedAt`), and each held before that the round could
+ * not decide (`unsure`: its description not read) and that is still here.
+ */
+export function locksAfterRound(
+  locked: readonly ListId[],
+  sealedAt: ReadonlyMap<ListId, number>,
+  unsure: ReadonlySet<ListId>,
+  held: HeldLocks,
+  here: ReadonlySet<ListId>,
+): Record<string, number> {
+  const after: Record<string, number> = {};
+  for (const id of locked) {
+    const at = sealedAt.get(id);
+    if (at !== undefined) after[id] = at;
+  }
+  for (const [id, at] of Object.entries(held)) {
+    if (!isListId(id) || !Number.isFinite(at)) continue;
+    if (unsure.has(id) && here.has(id) && after[id] === undefined) after[id] = at;
+  }
+  return after;
+}
+
 /** A list deleted elsewhere that this device still uses: kept until the user decides. */
 export interface DeletionAsk {
   listId: ListId;

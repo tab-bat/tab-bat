@@ -829,6 +829,46 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
+    "id": "lock-held-across-rounds",
+    "what": "a list locked because a sealed description no key here opens stays locked in a round that does not read the place holding it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const sealedAt = withHeldLocks(invisible, held, new Set(deps.lists().map((l) => l.id)));",
+    "mutation": "const sealedAt = new Map(invisible);",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-stored",
+    "what": "the time that locked a list is stored, so that the next round still holds the lock",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-only-for-lists-here",
+    "what": "a lock held from before goes when its list is no longer here",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (!isListId(id) || !here.has(id) || !Number.isFinite(at)) continue;",
+    "mutation": "if (!isListId(id) || !Number.isFinite(at)) continue;",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "lock-held-newer-time",
+    "what": "a lock held from before takes the newer of its time and the one this round found",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "sealedAt.set(id, Math.max(at, sealedAt.get(id) ?? at));",
+    "mutation": "sealedAt.set(id, at);",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "lock-held-when-unsure",
+    "what": "a lock held from before stays through a round that could not read the list’s description",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (unsure.has(id) && here.has(id) && after[id] === undefined) after[id] = at;",
+    "mutation": "",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
     "id": "cleaned-backup-orphans-go",
     "what": "a backup cleaned of a list or with a private list sealed loses also the entries below its windows that no parent lists, in any order",
     "file": "src/lib/lists/sealed-backup.ts",

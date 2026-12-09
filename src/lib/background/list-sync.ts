@@ -17,8 +17,10 @@ import { recordStore } from '../lists/record-store';
 import {
   boundedMeta,
   listsAfterRound,
+  locksAfterRound,
   mergeLists,
   unopenedLists,
+  withHeldLocks,
   type DeletionAsk,
   type ListMeta,
 } from '../lists/registry';
@@ -29,6 +31,7 @@ import {
   listJoinsSetting,
   listKeyWrongSetting,
   listRequestsSetting,
+  lockedListsAtSetting,
   lockedListsSetting,
   removedDevicesSetting,
 } from '../settings';
@@ -453,12 +456,17 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Opened in one place: not unsure because another place differs, and not invisible either,
     // unless what no key here opens is newer than everything that opened (made private or
     // given a new key elsewhere, a place still holding it as it was): then it is locked here,
-    // as if no place had opened it.
+    // as if no place had opened it. A list locked in an earlier round stays locked until what
+    // opens is newer than what locked it, also when the place holding that is not read now.
     for (const id of metas.keys()) unsure.delete(id);
-    const locked = unopenedLists(metas, invisible);
-    for (const id of invisible.keys()) {
-      if (locked.has(id)) metas.delete(id);
-      else invisible.delete(id);
+    const held = await lockedListsAtSetting.getValue();
+    const sealedAt = withHeldLocks(invisible, held, new Set(deps.lists().map((l) => l.id)));
+    const locked = unopenedLists(metas, sealedAt);
+    invisible.clear();
+    for (const [id, at] of sealedAt) {
+      if (!locked.has(id)) continue;
+      metas.delete(id);
+      invisible.set(id, at);
     }
     // An entered key that opened none of the private lists there: mistyped, most likely.
     // Said once, and dropped.
@@ -469,7 +477,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-key-wrong', {});
     }
     const unread = (id: ListId) => new Set([...placesUnread, ...(unreadFor.get(id) ?? [])]);
-    return { metas, invisible, unsure, seenIn, proven, unread };
+    return { metas, invisible, unsure, seenIn, proven, unread, held };
   }
 
   /**
@@ -704,7 +712,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
 
     // Which lists there are.
-    const { metas, invisible, unsure, seenIn, proven, unread } = await readMetas(places, key);
+    const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
     const synced = new Set(await records.ids());
     const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
     // In use here: changed here lately, or with open windows. Deleted elsewhere, such
@@ -736,9 +744,19 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
     }
     deps.onDeletionAsks?.(merged.asked);
-    lockedIds = new Set(merged.locked);
-    if (JSON.stringify(merged.locked) !== JSON.stringify(await lockedListsSetting.getValue())) {
-      await lockedListsSetting.setValue(merged.locked);
+    // Held with the time that locked each, before the list of them the settings show.
+    const locks = locksAfterRound(
+      merged.locked,
+      invisible,
+      unsure,
+      held,
+      new Set(local.map((l) => l.id)),
+    );
+    if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);
+    const lockedNow = Object.keys(locks) as ListId[];
+    lockedIds = new Set(lockedNow);
+    if (JSON.stringify(lockedNow) !== JSON.stringify(await lockedListsSetting.getValue())) {
+      await lockedListsSetting.setValue(lockedNow);
     }
     const notDeleted = new Set<ListId>();
     for (const id of merged.deleteHere) {

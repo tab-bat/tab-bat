@@ -9,6 +9,7 @@ import {
   listKeyWrongSetting,
   listJoinsSetting,
   listRequestsSetting,
+  lockedListsAtSetting,
   lockedListsSetting,
   removedDevicesSetting,
 } from '../settings';
@@ -1382,6 +1383,53 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
     expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
     for (const place of [server, dav]) expect((await described(place)).private).toBe(true);
+  });
+
+  it('locked, then rounds without the place that holds the private description: still locked', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    // The server is away while A makes the list private: it keeps the public description.
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    const listFiles = () =>
+      new Map([...server.store.files].filter(([path]) => path.startsWith(`lists/${LIST}/`)));
+    const before = listFiles();
+    b.log.mockClear();
+    // A quick round with the server alone, and a round in which the other place does not answer.
+    const silent = placeOn(
+      Object.assign(Object.create(dav.store) as MemoryStore, {
+        list: () => Promise.reject(new Error('offline')),
+        get: () => Promise.reject(new Error('offline')),
+      }),
+      dav.id,
+    );
+    for (const reached of [[server], [server, silent]]) {
+      await b.as(() => b.sync.round(reached, undefined, b.self, [server.id, dav.id]));
+      expect(await lockedOn(b)).toEqual([LIST]);
+      expect(b.sync.lockedLoaded()).toEqual([LIST]);
+    }
+    // Nothing of the list read with the wrong key or written with the storage key alone.
+    expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
+    expect(listFiles()).toEqual(before);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    // Made public again by A, newer, where only the server holds it: B follows without the other.
+    await makePrivate(a, false, Date.now() + 1000, [server], [server, dav]);
+    await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
+    expect(await lockedOn(b)).toEqual([]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+  });
+
+  it('a lock held from before goes with the list: left or deleted here, it is not held', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({
+      [LIST]: expect.any(Number),
+    });
+    b.setLists([]);
+    await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({});
+    expect(await lockedOn(b)).toEqual([]);
   });
 
   it('private, public and private again, the server away at the end: locked here', async () => {
