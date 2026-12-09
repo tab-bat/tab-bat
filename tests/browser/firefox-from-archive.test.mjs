@@ -5,7 +5,7 @@
 // Chrome. Skipped without a test Firefox on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { descendants, pageServer, removeTempDirs, sleep, waitFor } from './lib.mjs';
+import { descendants, graceOver, pageServer, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -134,8 +134,8 @@ test(
         async () => (await s.nodes()).find((x) => x.id === nodeId)?.chromeWindowId === null,
         { timeout: 10000 },
       );
-      // Past the grace period of a closed window, in which it could still go to the archive.
-      await sleep(3000);
+      // The grace period of a closed window is over (it could still go to the archive before).
+      await graceOver(s, nodeId);
       const nodes = await s.nodes();
       assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
       assert.deepEqual(
