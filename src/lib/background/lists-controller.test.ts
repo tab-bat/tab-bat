@@ -1673,6 +1673,19 @@ describe('lists controller: a list made private taken out of older backups', () 
     expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
   });
 
+  it("one of the browser's backups could not be written: they wait too, and are said", async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve([]),
+      lists: () => [{ id: PLANS, private: true }],
+    });
+    const t = await setup(lists, { log: () => undefined, cleanups });
+    await t.ctl.makePrivate(PLANS, true);
+    vi.spyOn(t.store, 'editBackups').mockResolvedValueOnce({ changed: 2, failed: 1 });
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer.ok && answer.value).toMatchObject({ notReached: [{ place: 'browser' }] });
+    expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
+  });
+
   it('a list that is not private: its backups are not touched, no job', async () => {
     const t = await setup(lists, { log: () => undefined });
     await t.step(async () => addWindow(t.sync().tree, 'trip', PLANS, null));
