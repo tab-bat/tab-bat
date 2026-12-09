@@ -250,8 +250,11 @@
     openTabs(machineId, opening.tabs, true);
   }
 
+  /** A window row alone opens as a click on it does (one by one only included). */
   function openAsWindow(row: Row) {
-    openTabs(row.machineId, tabsOf(rowsFor(row)), true);
+    const rows = rowsFor(row);
+    if (rows.length === 1 && row.window) return openWindowRow(row.machineId, row);
+    openTabs(row.machineId, tabsOf(rows), true);
   }
 
   function copy(row: Row) {
