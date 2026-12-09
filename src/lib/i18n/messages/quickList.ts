@@ -33,6 +33,17 @@ export default defineMessages({
     goToDouble: 'Double-click or Enter: go to the window',
     restoreDouble: 'Double-click or Enter: open the window again',
     showInTreeDouble: 'Click, right-click or Shift+Enter: show it in the tree',
+    /** What a click (or double-click) on a closed one-by-one window opens. */
+    opensOneByOne: (opens: 'next' | 'random' | 'pinned' | 'nothing', double: boolean): string => {
+      const how = double ? 'Double-click or Enter' : 'Click or Enter';
+      return opens === 'next'
+        ? `${how}: open it with its next tab and its pinned tabs`
+        : opens === 'random'
+          ? `${how}: open it with a random tab and its pinned tabs`
+          : opens === 'pinned'
+            ? `${how}: open its pinned tabs`
+            : `${how}: nothing opens (one by one only; pin tabs to open them with the window)`;
+    },
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove from favorites',
     openTree: 'Open Tab-Bat',
@@ -81,6 +92,16 @@ export default defineMessages({
     goToDouble: 'Doppelklick oder Enter: zum Fenster wechseln',
     restoreDouble: 'Doppelklick oder Enter: Fenster wieder öffnen',
     showInTreeDouble: 'Klick, Rechtsklick oder Umschalt+Enter: im Baum zeigen',
+    opensOneByOne: (opens: 'next' | 'random' | 'pinned' | 'nothing', double: boolean): string => {
+      const how = double ? 'Doppelklick oder Enter' : 'Klick oder Enter';
+      return opens === 'next'
+        ? `${how}: mit dem nächsten Tab und den angehefteten Tabs öffnen`
+        : opens === 'random'
+          ? `${how}: mit einem zufälligen Tab und den angehefteten Tabs öffnen`
+          : opens === 'pinned'
+            ? `${how}: angeheftete Tabs öffnen`
+            : `${how}: Nichts geht auf (nur einzeln; hefte Tabs an, damit sie mit dem Fenster aufgehen)`;
+    },
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Aus den Favoriten nehmen',
     openTree: 'Tab-Bat öffnen',

@@ -1,10 +1,12 @@
 /**
  * The quick list's keys while its search is typed with an input method: Enter, Escape and
- * the arrows belong to the word being composed, not to the list.
+ * the arrows belong to the word being composed, not to the list. Its marks of one-by-one and
+ * tab-by-tab windows, and what a click on such a window opens.
  */
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { setLocale, t } from '@/lib/i18n';
 import { quickSortSetting } from '@/lib/settings';
 import { TestTree } from '@/lib/tree/test-tree';
 import { connectedView } from '@/test/view';
@@ -65,5 +67,63 @@ describe('the quick list and its sort setting', () => {
     expect(unwatch).not.toHaveBeenCalled();
     unmount();
     expect(unwatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the quick list marks one-by-one and tab-by-tab windows', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => {
+    setLocale('en');
+    vi.restoreAllMocks();
+  });
+
+  /** Closed named windows: one by one and tab by tab, one by one with a pinned tab or none. */
+  function marked() {
+    const tree = new TestTree();
+    tree.window('next', { name: 'Reading', locked: true, nextOnClose: 'order' });
+    tree.tab('n1', 'next');
+    tree.window('pinned', { name: 'Start', locked: true });
+    tree.tab('p1', 'pinned', { pinned: true });
+    tree.tab('p2', 'pinned');
+    tree.window('none', { name: 'Archive', locked: true });
+    tree.tab('x1', 'none');
+    tree.window('random', { name: 'Shuffle', nextOnClose: 'random' });
+    tree.tab('r1', 'random');
+    const { client, sent } = connectedView(tree.nodes);
+    render(QuickList, { client, onClose: vi.fn(), onReveal: vi.fn() });
+    const entry = (name: string) =>
+      screen.getAllByRole('option').find((option) => option.textContent?.includes(name))!;
+    return { sent, entry };
+  }
+
+  it.each(['en', 'de'] as const)('the marks have names for screen readers (%s)', (language) => {
+    setLocale(language);
+    const { entry } = marked();
+    const marks = (name: string) =>
+      within(entry(name))
+        .queryAllByRole('img')
+        .map((mark) => mark.getAttribute('aria-label'));
+    expect(marks('Reading')).toEqual([
+      t.treeItem.lockedTitle,
+      t.treeItem.nextOnCloseTitle('order'),
+    ]);
+    expect(marks('Start')).toEqual([t.treeItem.lockedTitle]);
+    expect(marks('Shuffle')).toEqual([t.treeItem.nextOnCloseTitle('random')]);
+  });
+
+  it.each(['en', 'de'] as const)('a one-by-one window says what a click opens (%s)', (language) => {
+    setLocale(language);
+    const { entry } = marked();
+    const q = t.quickList;
+    expect(entry('Reading').title).toContain(q.opensOneByOne('next', false));
+    expect(entry('Start').title).toContain(q.opensOneByOne('pinned', false));
+    expect(entry('Archive').title).toContain(q.opensOneByOne('nothing', false));
+    expect(entry('Shuffle').title).toContain(q.restore);
+  });
+
+  it('a click opens it as opening it anywhere does', async () => {
+    const { sent, entry } = marked();
+    await fireEvent.click(entry('Reading'));
+    expect(sent).toEqual([{ type: 'restore', nodeId: 'next' }]);
   });
 });
