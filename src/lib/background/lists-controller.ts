@@ -78,7 +78,7 @@ import {
   type BackupCleanup,
   type StoredCleanups,
 } from './backup-cleanup';
-import { afterRun, waitingFor } from '../lists/backup-cleanups';
+import { afterRun, madePublic, waitingFor } from '../lists/backup-cleanups';
 import { own } from '../guards';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
@@ -933,6 +933,20 @@ export class ListsController {
       if (next !== now) this.noteWritten(JSON.stringify(next));
       return next;
     });
+    // Made public here or elsewhere: a job to take it out of older backups goes now, not only
+    // with the next cleanup run, which would take a list deleted meanwhile for one that went
+    // while private.
+    const madePublicNow = before
+      .filter((list) => list.private && after.some((l) => l.id === list.id && !l.private))
+      .map((list) => list.id);
+    if (madePublicNow.length > 0) {
+      await this.cleanups
+        .edit((now) => madePublic(now, madePublicNow))
+        .catch((error: unknown) => {
+          // ignore: logged; the next cleanup run drops the job, as for a list public then.
+          this.log('backups-clean-public-error', { message: errorKind(error) });
+        });
+    }
     return { before, after };
   }
 
@@ -1208,7 +1222,7 @@ export class ListsController {
   /**
    * Takes a list made private out of older backups, on the user's request: a job (ids only)
    * for this device's automatic backups in the browser (pinned ones too) and its daily backups
-   * in the storage locations switched on, with the request for the other devices, which goes
+   * in the storage locations set up, with the request for the other devices, which goes
    * out with the list's events. The browser's backups at once; the storage locations between
    * sync rounds, and again after every round until each one is done. Only a list private now:
    * the backups made since hold it sealed with its key, the older ones in the clear. Gives

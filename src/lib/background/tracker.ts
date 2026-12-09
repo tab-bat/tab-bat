@@ -117,7 +117,7 @@ import {
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
-import { locationsOn, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { locationsSetUp, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
 import { storedCleanups } from './backup-cleanup';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
@@ -379,7 +379,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   /** Lists to be taken out of older backups, on this device and on the others. */
   const backupCleanups = storedCleanups({
-    places: locationsOn,
+    places: locationsSetUp,
     lists: () => listsCtl.lists,
   });
   const listsCtl = new ListsController({

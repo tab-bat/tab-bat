@@ -277,6 +277,34 @@ describe('sync round: places, backups and status', () => {
     expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
   });
 
+  it('a key changed elsewhere: said ready for what waits for it alone, a place encrypted by others is not', async () => {
+    // Its own backups there are still sealed with the key here: a list is taken out of them
+    // with it, before the new key, which does not open them, is entered.
+    const t = setup({ server: true });
+    const { key } = await generateKey();
+    t.setKey(key);
+    const other = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', other);
+    t.stores.server.files.set('keycheck.json', other);
+    const ready: string[] = [];
+    t.deps.placeReady = (place) => {
+      ready.push(place);
+      return Promise.resolve();
+    };
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(ready).toEqual(['local', 'webdav', 'server']);
+    expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
+    const plain = setup({ server: true });
+    plain.stores.webdav.files.set('Tab-Bat/keycheck.json', other);
+    const none: string[] = [];
+    plain.deps.placeReady = (place) => {
+      none.push(place);
+      return Promise.resolve();
+    };
+    await syncRound(plain.deps, settings({ encryption: 'none' }));
+    expect(none).toEqual(['local', 'server']);
+  });
+
   // Was a bug (#186): without a key here, a place with a key check was taken as fitting and
   // got this device's lists and backup in plain text, next to what others sealed.
   it('no encryption here: a place encrypted by others gets nothing, and says so', async () => {

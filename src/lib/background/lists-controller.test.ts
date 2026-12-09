@@ -1673,6 +1673,36 @@ describe('lists controller: a list made private taken out of older backups', () 
     expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
   });
 
+  it("one of the browser's backups could not be written: they wait too, and are said", async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve([]),
+      lists: () => [{ id: PLANS, private: true }],
+    });
+    const t = await setup(lists, { log: () => undefined, cleanups });
+    await t.ctl.makePrivate(PLANS, true);
+    vi.spyOn(t.store, 'editBackups').mockResolvedValueOnce({ changed: 2, failed: 1 });
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer.ok && answer.value).toMatchObject({ notReached: [{ place: 'browser' }] });
+    expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
+  });
+
+  it('made public again: the job goes at once, so a deletion right after cleans nothing', async () => {
+    let isPrivate = true;
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve(['webdav' as const]),
+      lists: () => [{ id: PLANS, private: isPrivate }],
+    });
+    const t = await setup(lists, { log: () => undefined, cleanups });
+    await t.ctl.makePrivate(PLANS, true);
+    await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect((await cleanups.jobs())[PLANS]?.waiting).toEqual(['webdav']);
+    isPrivate = false;
+    await t.ctl.makePrivate(PLANS, false);
+    // Nothing of the job is left to clean: a list deleted now went while public.
+    expect((await cleanups.jobs())[PLANS]?.waiting).toBeUndefined();
+    expect((await cleanups.jobs())[PLANS]?.browser).toBeUndefined();
+  });
+
   it('a list that is not private: its backups are not touched, no job', async () => {
     const t = await setup(lists, { log: () => undefined });
     await t.step(async () => addWindow(t.sync().tree, 'trip', PLANS, null));

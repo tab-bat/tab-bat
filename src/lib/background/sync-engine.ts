@@ -208,9 +208,9 @@ async function placesOn(settings: SyncSettings): Promise<LocationKind[]> {
   ];
 }
 
-/** The storage locations set up and switched on now. */
-export async function locationsOn(): Promise<LocationKind[]> {
-  return placesOn(await syncSetting.getValue());
+/** The storage locations set up now, switched on or not. */
+export async function locationsSetUp(): Promise<LocationKind[]> {
+  return placesSetUp(await syncSetting.getValue(), await serverSetting.getValue());
 }
 
 /**
@@ -617,7 +617,8 @@ export function startSyncEngine({
   /** A round now; none runs. */
   function start(quick: boolean): Promise<void> {
     running = (async () => {
-      readyInRound = new Set();
+      const ready = new Set<LocationKind>();
+      readyInRound = ready;
       try {
         const settings = await syncSetting.getValue();
         const places = quick ? [] : await roundPlaces(settings);
@@ -637,9 +638,14 @@ export function startSyncEngine({
         readyInRound = undefined;
       }
       // Lists to be taken out of older backups: what still waits, after each full round and
-      // before the next one starts. A failure waits for the next round.
+      // before the next one starts, in the storage locations whose own part of this round
+      // worked (opened, the key here and fitting the place's): the round wrote nothing into
+      // the others, and neither does this. One exception: a place whose key was changed
+      // elsewhere counts as ready (`placeReady`), as this device's own backups there are
+      // still sealed with the key here and are cleaned with it. The browser's backups in any
+      // case. A failure waits for the next round.
       if (!quick) {
-        await runCleanups().catch((error: unknown) => {
+        await runCleanups(undefined, [...ready]).catch((error: unknown) => {
           log('backups-clean-error', { message: errorForLog(error) });
         });
       }
@@ -694,6 +700,7 @@ export function startSyncEngine({
     return runCleanupJobs({
       ...cleanups,
       places: await placesOn(settings),
+      setUp: placesSetUp(settings, await serverSetting.getValue()),
       ...(only !== undefined ? { only } : {}),
       ...(at !== undefined ? { at } : {}),
       log,
@@ -703,6 +710,7 @@ export function startSyncEngine({
           only: places,
           self: await machineId(),
           key: settings.encryption === 'none' ? undefined : await loadSyncKey(),
+          encrypted: settings.encryption !== 'none',
           machine: await roundDeps.machine(settings),
           edit,
         }),

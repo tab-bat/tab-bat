@@ -1157,8 +1157,17 @@ describe('lists to be taken out of older backups', () => {
       ...(await syncSetting.getValue()),
       target: 'webdav',
       url: 'https://dav.example.com/files/me',
+      encryption: 'none',
     });
     const list = vi.spyOn(WebDav.prototype, 'list').mockRejectedValue(new TypeError('offline'));
+    const backupsListed = () =>
+      list.mock.calls.filter(([path]) => String(path).endsWith('backups')).length;
+    // As the real round: a place whose own part worked (opened, its key fits) says so.
+    let davWorks = false;
+    syncRound.mockImplementation(async (deps, _settings, quick) => {
+      if (!quick && davWorks) await deps.placeReady?.('webdav');
+      return 'done';
+    });
     let jobs: CleanupJobs = { [PLANS]: { waiting: ['webdav'], browser: true } };
     const browser = vi.fn(() => Promise.resolve({ changed: 1, failed: 0 }));
     const engine = startSyncEngine({
@@ -1178,15 +1187,25 @@ describe('lists to be taken out of older backups', () => {
       },
     });
     await settle();
-    // After the first round: the browser's backups done, the storage location waits.
+    // After the first round: the browser's backups done. The storage location's part of the
+    // round did not work (away, or a key that does not fit): the run after the round does not
+    // go there either, and it waits.
     expect(rounds()).toEqual(['full']);
     expect(browser).toHaveBeenCalledTimes(1);
+    expect(backupsListed()).toBe(0);
     expect(jobs).toEqual({ [PLANS]: { waiting: ['webdav'] } });
     // A quick round does not run the jobs.
     engine.online();
     await settle();
     expect(rounds()).toEqual(['full', 'quick']);
-    expect(list.mock.calls.filter(([path]) => String(path).endsWith('backups'))).toHaveLength(1);
+    expect(backupsListed()).toBe(0);
+    // Its part works, but its backups cannot be listed yet: looked at as soon as its part
+    // worked, and again after the round; it still waits.
+    davWorks = true;
+    await engine.now();
+    await settle();
+    expect(backupsListed()).toBe(2);
+    expect(jobs).toEqual({ [PLANS]: { waiting: ['webdav'] } });
     // Back online: the next full round finishes it.
     list.mockResolvedValue([]);
     await engine.now();
@@ -1195,5 +1214,42 @@ describe('lists to be taken out of older backups', () => {
     // Asked for one list between rounds: nothing waits, nothing to do.
     expect((await engine.cleanBackups(PLANS)).size).toBe(0);
     expect(JSON.stringify(log.mock.calls)).not.toContain(PLANS);
+  });
+
+  it('with encryption on and the storage key not here: they wait, nothing is looked at', async () => {
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      target: 'webdav',
+      url: 'https://dav.example.com/files/me',
+    });
+    expect((await syncSetting.getValue()).encryption).not.toBe('none');
+    const list = vi.spyOn(WebDav.prototype, 'list').mockResolvedValue([]);
+    syncRound.mockImplementation(async (deps, _settings, quick) => {
+      if (!quick) await deps.placeReady?.('webdav');
+      return 'done';
+    });
+    let jobs: CleanupJobs = { [PLANS]: { waiting: ['webdav'] } };
+    const engine = startSyncEngine({
+      backup: () => Promise.reject(new Error('not in these tests')),
+      lists,
+      onRemotes,
+      onNotice,
+      log,
+      cleanups: {
+        jobs: () => Promise.resolve(jobs),
+        editJobs: (change) => {
+          jobs = change(jobs);
+          return Promise.resolve();
+        },
+        lists: () => [{ id: PLANS, private: true }],
+        browser: () => Promise.resolve({ changed: 0, failed: 0 }),
+      },
+    });
+    await settle();
+    expect((await engine.cleanBackups(PLANS)).get(PLANS)?.notReached).toEqual([
+      { place: 'webdav', name: 'dav.example.com' },
+    ]);
+    expect(list.mock.calls.filter(([path]) => String(path).endsWith('backups'))).toEqual([]);
+    expect(jobs).toEqual({ [PLANS]: { waiting: ['webdav'] } });
   });
 });

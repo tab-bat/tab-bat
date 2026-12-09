@@ -199,6 +199,15 @@ export function withoutListInClear(backup: BackupData, listId: ListId): BackupDa
   const root = backup.nodes.find((node) => node.id === ROOT_ID);
   if (!root) throw new Error(t.background.damaged);
   const byId = new Map(backup.nodes.map((node) => [node.id, node]));
+  // Entries by the parent they name: also those no parent lists as a child (a damaged or
+  // half-written backup), in whatever order they are stored.
+  const byParent = new Map<NodeId, NodeId[]>();
+  for (const node of backup.nodes) {
+    if (node.parentId === null) continue;
+    const siblings = byParent.get(node.parentId);
+    if (siblings) siblings.push(node.id);
+    else byParent.set(node.parentId, [node.id]);
+  }
   const gone = new Set<NodeId>();
   // A loop, not recursion: a deep tree cannot overflow the stack.
   const stack = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
@@ -206,11 +215,7 @@ export function withoutListInClear(backup: BackupData, listId: ListId): BackupDa
     const id = stack.pop()!;
     if (gone.has(id) || id === ROOT_ID) continue;
     gone.add(id);
-    stack.push(...(byId.get(id)?.children ?? []));
-  }
-  // Entries no parent lists but whose parent goes, in tree order (parents first).
-  for (const node of backup.nodes) {
-    if (node.parentId !== null && gone.has(node.parentId)) gone.add(node.id);
+    stack.push(...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? []));
   }
   const named = backup.lists?.some((list) => list.id === listId) ?? false;
   if (gone.size === 0 && !named) return undefined;
