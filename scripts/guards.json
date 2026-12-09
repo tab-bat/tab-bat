@@ -830,18 +830,26 @@
   },
   {
     "id": "cleaned-backup-orphans-go",
-    "what": "a backup cleaned of a list loses also the entries below its windows that no parent lists, in any order",
+    "what": "a backup cleaned of a list or with a private list sealed loses also the entries below its windows that no parent lists, in any order",
     "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "stack.push(...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? []));",
-    "mutation": "stack.push(...(byId.get(id)?.children ?? []));",
+    "pattern": "const below = (id: NodeId) => [...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? [])];",
+    "mutation": "const below = (id: NodeId) => [...(byId.get(id)?.children ?? [])];",
     "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {
     "id": "cleaned-backup-keeps-root",
     "what": "a list entry naming the root as its child does not take the root out of a cleaned backup",
     "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "if (gone.has(id) || id === ROOT_ID) continue;",
-    "mutation": "if (gone.has(id)) continue;",
+    "pattern": "if (seen.has(id) || id === ROOT_ID) continue;",
+    "mutation": "if (seen.has(id)) continue;",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "backup-list-unlisted-window",
+    "what": "a window of a list that names the root as its parent but that the root does not list is taken out of a cleaned backup and sealed with a private list, with what lies below it",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "const tops = below(ROOT_ID).filter(",
+    "mutation": "const tops = (byId.get(ROOT_ID)?.children ?? []).filter(",
     "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {

@@ -44,6 +44,44 @@ export async function privateListsWithoutKey(
 }
 
 /**
+ * The entries of one list in a backup, parents first: its windows (those the root lists, and
+ * those that name the root as their parent without being listed: a damaged or half-written
+ * backup) and everything below them, also entries no parent lists as a child, in whatever
+ * order they are stored. Never the root, also when an entry names it as its child.
+ */
+function entriesOfList(nodes: readonly TreeNode[], listId: ListId): TreeNode[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  if (!byId.has(ROOT_ID)) return [];
+  // Entries by the parent they name: also those no parent lists as a child.
+  const byParent = new Map<NodeId, NodeId[]>();
+  for (const node of nodes) {
+    if (!node.parentId) continue;
+    const siblings = byParent.get(node.parentId);
+    if (siblings) siblings.push(node.id);
+    else byParent.set(node.parentId, [node.id]);
+  }
+  // What a parent lists first, in its order; then what names it without being listed (an
+  // entry met twice is taken once).
+  const below = (id: NodeId) => [...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? [])];
+  const tops = below(ROOT_ID).filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
+  const found: TreeNode[] = [];
+  const seen = new Set<NodeId>();
+  // A loop, not recursion: a deep tree cannot overflow the stack. Reversed, so that the
+  // entries come out in tree order.
+  const stack = [...tops].reverse();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id) || id === ROOT_ID) continue;
+    seen.add(id);
+    const node = byId.get(id);
+    if (!node) continue;
+    found.push(node);
+    stack.push(...below(id).reverse());
+  }
+  return found;
+}
+
+/**
  * The backup with every private list sealed with its key. A private list whose key is not
  * here is left out entirely, never in the clear, and named in `missing`: the backup says
  * that it is not complete.
@@ -54,24 +92,14 @@ export async function sealPrivateLists(
   keyOf: (id: ListId) => Promise<CryptoKey | undefined>,
 ): Promise<BackupData> {
   if (privateIds.length === 0) return backup;
-  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
-  const root = byId.get(ROOT_ID);
   // Without a root its private lists cannot be told apart: never given back in the clear.
-  if (!root) throw new Error(t.background.damaged);
+  if (!backup.nodes.some((node) => node.id === ROOT_ID)) throw new Error(t.background.damaged);
   const taken = new Set<NodeId>();
   const sealed: SealedList[] = [...(backup.sealed ?? [])];
   const missing: ListId[] = [];
   for (const listId of privateIds) {
-    const tops = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
-    const nodes: TreeNode[] = [];
-    const take = (id: NodeId) => {
-      const node = byId.get(id);
-      if (!node) return;
-      taken.add(id);
-      nodes.push(node);
-      node.children.forEach(take);
-    };
-    tops.forEach(take);
+    const nodes = entriesOfList(backup.nodes, listId);
+    for (const node of nodes) taken.add(node.id);
     const list = backup.lists?.find((l) => l.id === listId) ?? { id: listId, name: '' };
     const key = await keyOf(listId);
     if (!key) {
@@ -196,27 +224,8 @@ export function onlyList(backup: BackupData, listId: ListId, newId: ListId): Bac
  * lists cannot be told apart.
  */
 export function withoutListInClear(backup: BackupData, listId: ListId): BackupData | undefined {
-  const root = backup.nodes.find((node) => node.id === ROOT_ID);
-  if (!root) throw new Error(t.background.damaged);
-  const byId = new Map(backup.nodes.map((node) => [node.id, node]));
-  // Entries by the parent they name: also those no parent lists as a child (a damaged or
-  // half-written backup), in whatever order they are stored.
-  const byParent = new Map<NodeId, NodeId[]>();
-  for (const node of backup.nodes) {
-    if (node.parentId === null) continue;
-    const siblings = byParent.get(node.parentId);
-    if (siblings) siblings.push(node.id);
-    else byParent.set(node.parentId, [node.id]);
-  }
-  const gone = new Set<NodeId>();
-  // A loop, not recursion: a deep tree cannot overflow the stack.
-  const stack = root.children.filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (gone.has(id) || id === ROOT_ID) continue;
-    gone.add(id);
-    stack.push(...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? []));
-  }
+  if (!backup.nodes.some((node) => node.id === ROOT_ID)) throw new Error(t.background.damaged);
+  const gone = new Set(entriesOfList(backup.nodes, listId).map((node) => node.id));
   const named = backup.lists?.some((list) => list.id === listId) ?? false;
   if (gone.size === 0 && !named) return undefined;
   const result: BackupData = {
