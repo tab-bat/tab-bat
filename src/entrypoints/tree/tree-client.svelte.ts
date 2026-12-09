@@ -3,7 +3,7 @@ import type { RemoteTree } from '@/lib/background/sync-engine';
 import { inSidePanel, openSidePanel } from '@/lib/side-panel';
 import { browserFeatures } from '@/lib/platform';
 import { edgeTarget, flattenMoves } from '@/lib/tree/arrange';
-import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
+import { clearOfBottom, scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { withChanges } from './node-map';
 import { browser, type Browser } from 'wxt/browser';
@@ -962,7 +962,7 @@ export class TreeClient {
     if (id === undefined) return;
     this.focusId = id;
     this.showFocus = show;
-    queueMicrotask(() => rowElement(id)?.querySelector<HTMLElement>('.main')?.focus());
+    queueMicrotask(() => focusClear(rowElement(id)?.querySelector<HTMLElement>('.main')));
   }
 
   /**
@@ -971,7 +971,7 @@ export class TreeClient {
    */
   focusListHead(listId: ListId): void {
     this.showFocus = false;
-    queueMicrotask(() => listHeadElement(listId)?.focus());
+    queueMicrotask(() => focusClear(listHeadElement(listId)));
   }
 
   // --- Actions on rows --------------------------------------------------------------------
@@ -1373,7 +1373,8 @@ export class TreeClient {
     if (ids.length === 0) return;
     this.contextMenu = undefined;
     this.picked.startMoving(ids);
-    this.showNotice(t.tree.moveModeNotice(ids.length), {
+    // With the lists' heads shown, a head is a place too (for an empty list the only one).
+    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads), {
       action: { label: t.tree.moveModeCancel, run: () => this.cancelMoving() },
     });
   }
@@ -1874,6 +1875,27 @@ function whenShown(id: NodeId, then: () => void, tries = 20): void {
  */
 function viewTop(): number {
   return document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0;
+}
+
+/**
+ * Scrolls an element up above a notice at the bottom of the page, if one covers it: the
+ * browser scrolls only what is outside the window, and the notice floats inside it.
+ */
+export function keepClearOfNotice(element: Element | null | undefined): void {
+  const notice = document.querySelector('.notice');
+  if (!element || !notice) return;
+  const delta = clearOfBottom(
+    element.getBoundingClientRect(),
+    notice.getBoundingClientRect().top,
+    viewTop(),
+  );
+  if (delta > 0) window.scrollBy(0, delta);
+}
+
+/** Focuses an element, and keeps it clear of a notice at the bottom. */
+function focusClear(element: HTMLElement | null | undefined): void {
+  element?.focus();
+  keepClearOfNotice(element);
 }
 
 /** Scrolls a row into view, if it is not in view already (not covered by the top). */

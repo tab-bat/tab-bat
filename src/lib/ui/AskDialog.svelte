@@ -117,8 +117,13 @@
     margin-bottom: 0.75rem;
   }
 
+  /*
+   * Wrapping where they do not fit side by side (a narrow window, a long label in German):
+   * a button that would not fit takes a row of its own, none is cut off.
+   */
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
   }

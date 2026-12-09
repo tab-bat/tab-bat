@@ -108,7 +108,10 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .list-head.drop {
+  /* Marked as a window is as a target ("into this"): a line in the drop colour, not grey alone. */
+  .list-head.drop .list-toggle {
+    outline: 2px solid var(--drop);
+    outline-offset: -2px;
     background: var(--row-hover);
   }
 

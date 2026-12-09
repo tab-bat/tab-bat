@@ -244,6 +244,22 @@ export function syncProblemLines(
   return lines;
 }
 
+/**
+ * Which problems there are, as one key: each storage location with a problem and what it is,
+ * and the round's own. It changes when a place starts or stops failing or fails otherwise,
+ * not when only a time changes or a round is tried again: what a screen reader is told anew
+ * (`syncAnnouncement` looks only at the first problem of all).
+ */
+export function syncProblemKey(
+  status: SyncStatus,
+  settings: SyncSettings,
+  server: ServerConfig,
+): string {
+  const errors = status.errors ?? {};
+  const places = syncProblemPlaces(status, settings, server);
+  return JSON.stringify([status.error ?? '', places.map((place) => [place, errors[place] ?? ''])]);
+}
+
 /** The state in a few words, for a section's heading; `error` marks a problem. */
 export function syncStateShort(
   state: SyncState,

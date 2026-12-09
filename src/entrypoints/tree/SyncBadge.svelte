@@ -21,6 +21,7 @@
     hasPlaces,
     syncAnnouncement,
     syncNeedsAttention,
+    syncProblemKey,
     syncProblemLines,
     syncState,
     syncStateLine,
@@ -76,14 +77,27 @@
     }
   });
 
-  /** What the live region says: a problem that came or went, never the same twice in a row. */
+  /**
+   * What the live region says: a problem that came or went, never the same twice in a row. A
+   * problem is said with its places, as the tooltip's lines name them; so is another place
+   * that starts failing while the first keeps failing (all together's state stays the same).
+   */
   let said = $state('');
   let before: SyncState | undefined;
+  let problemsBefore: string | undefined;
   $effect(() => {
     if (!read || !places) return;
     const news = syncAnnouncement(before, shown);
+    const problems = problem ? syncProblemKey(status, known, rooms) : '';
+    const otherProblems = problemsBefore !== undefined && problems !== problemsBefore;
     before = shown;
-    if (news) said = syncStateLine(news, Date.now(), intlLocale());
+    problemsBefore = problems;
+    const at = Date.now();
+    if (problem && (news || otherProblems)) {
+      said = syncProblemLines(status, known, rooms, at, intlLocale()).join('\n');
+    } else if (news) {
+      said = syncStateLine(news, at, intlLocale());
+    }
   });
 </script>
 

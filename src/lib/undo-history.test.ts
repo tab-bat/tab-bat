@@ -61,6 +61,22 @@ describe('the undo history', () => {
     expect(historyRows({ undo: [], redo: [] })).toEqual([{ kind: 'now' }]);
   });
 
+  it('keys each row by its step, the same while newer steps come; two alike apart', () => {
+    const keysOf = (undo: HistoryStep[]) =>
+      historyRows({ undo, redo: [] }).flatMap((row) => (row.kind === 'now' ? [] : [row.key]));
+    const older = [
+      { label: 'Rename', at: 5 },
+      { label: 'Rename', at: 5 },
+      { label: 'Import', at: 2 },
+    ];
+    const before = keysOf(older);
+    expect(new Set(before).size).toBe(3);
+    // A step arrives (as the next to undo): the rows that were there keep their keys.
+    const after = keysOf([{ label: 'Rename', at: 5 }, ...older]);
+    expect(after.slice(0, 3)).toEqual(before);
+    expect(new Set(after).size).toBe(4);
+  });
+
   it('a count from a view: a whole number from 1 to the steps kept, else 1', () => {
     expect(stepCount(3, 30)).toBe(3);
     expect(stepCount(30, 30)).toBe(30);
