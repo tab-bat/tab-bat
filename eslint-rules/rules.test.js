@@ -78,6 +78,22 @@ tester.run('log-ids', plugin.rules['log-ids'], {
     "notify('x', { nodeId: id.slice(0, 8) });",
     // A slice that does not shorten an id.
     "log('windows-closed', { nodes: closed.slice(1) });",
+    // Text that is no id, and a capped list.
+    "log('x', { message: String(error).slice(0, 200) });",
+    "log('x', { tabs: tabIds.slice(0, 20) });",
+    "log('x', { extra: { text: text.slice(-5) } });",
+    "log('x', { reason: error.message.substring(0, 80) });",
+    // Not the diagnostic log.
+    "Math.log('x', { tabs: list.length });",
+    // Another object's `add` is not the diagnostic log.
+    "set.add('x', { nodeId: id.slice(0, 8) });",
+    "this.add('x', { nodeId: 1 });",
+    // Data held in a const that is clean; a helper's result is not looked at.
+    "const data = { node: nodeId, tabCount: 3 }; log('x', data);",
+    "log('view', describeMessage(message));",
+    // Counts under the count's names; a name that is no kind.
+    "log('x', { tabCount: n + 1, count });",
+    "log('x', { ids: 3, id: tab.id, valid: 1 });",
   ],
   invalid: [
     { code: "log('list-error', { list: list.id.slice(0, 8) });", errors: logIds('short') },
@@ -98,6 +114,38 @@ tester.run('log-ids', plugin.rules['log-ids'], {
       code: "log('x', { tabs: closed.length, windows: set.size, nodes: 2 });",
       errors: logIds('count', 3),
     },
+    // Other ways to shorten.
+    { code: "log('x', { node: id.slice(-8) });", errors: logIds('short') },
+    { code: "log('x', { node: id.slice(2, 10) });", errors: logIds('short') },
+    { code: "log('x', { node: id.split('-')[0] });", errors: logIds('short') },
+    { code: "log('x', { node: short(id) });", errors: logIds('short') },
+    { code: "log('x', { openerTab: ids.shortId(tab) });", errors: logIds('short') },
+    { code: "log('x', { nodes: ids.map((id) => id.slice(0, 8)) });", errors: logIds('short') },
+    { code: "log('x', id.slice(0, 8));", errors: logIds('short') },
+    // A shortened id is not text: under `id`, `parent`, in a text field's template, as one string.
+    { code: "log('x', { id: node.id.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { parent: parentId.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { message: `closed ${tab.id.slice(0, 8)}` });", errors: logIds('short') },
+    { code: "log('x', { nodes: id.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { other: value.slice(0, 8) });", errors: logIds('short') },
+    // The log through other objects.
+    { code: "bg.log('x', { node: id.slice(0, 8) });", errors: logIds('short') },
+    { code: "this.bg.log('x', { nodeId });", errors: logIds('name') },
+    { code: "const d = deps; d.log('x', { tabs: closed.length });", errors: logIds('count') },
+    // Data that is not written in the call.
+    {
+      code: "const data = { nodeId, list: l.slice(0, 4) }; log('x', data);",
+      errors: logIds('name').concat(logIds('short')),
+    },
+    { code: "const data = { tabs: n }; log('x', { ...data });", errors: logIds('count') },
+    // A count that is not `.length`.
+    { code: "log('x', { tabs: count });", errors: logIds('count') },
+    { code: "log('x', { tabs: closed.length + 1 });", errors: logIds('count') },
+    { code: "log('x', { windows: Math.max(a, b) });", errors: logIds('count') },
+    // The log's other way in, and other spellings of "id".
+    { code: "diagnostics.add('x', { nodeId });", errors: logIds('name') },
+    { code: "this.diagnostics.add('x', { node: id.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { tabID: 1, node_id: 2, ['listId']: 3 });", errors: logIds('name', 3) },
   ],
 });
 

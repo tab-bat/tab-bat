@@ -76,6 +76,12 @@ node scripts/check-coverage.mjs --base <commit of the last release>
 
 It fails when a new or changed file is below 90 % of lines or 80 % of branches, unless a changed file keeps its numbers in `coverage-baseline.json` and covers the lines it changes; when numbers rose, it asks for `--update-baseline` and a commit of the baseline.
 
+CI runs it on every push to `release/**` and `hotfix/**` against `origin/main`, so that the whole version is checked each time; on `main` and in pull requests it looks at the push or the pull request only. Run it by hand as above when a release is cut from other work.
+
+CI and the release also run `npm audit --omit=dev` for the extension and for the server: CI fails from `moderate` up, the job "Checks (macos-latest)" of `release.yml` from `high` up, so that an advisory published since the last green CI run does not stop a tag for a moderate finding. When it fails at the tag for high or critical: the tag is pushed and no GitHub release exists; fix the package on `main` (or, if no fix exists, decide with a note in the issue), delete the tag and tag again (step 7).
+
+The `overrides` in `package.json` (now `multimatch` → `minimatch`, for an advisory in the range `multimatch` asks for) are not maintained by Dependabot: `src/lib/overrides.test.ts` fails when the package's own range reaches the override's version; then remove the override and update the lockfile.
+
 For releases (not on every push; a few minutes), the mutation spot check:
 
 ```bash
