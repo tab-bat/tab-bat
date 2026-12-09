@@ -1130,6 +1130,34 @@ describe('TreeSync', () => {
       expect((windowNodeOf(second, 9) as WindowNode).archivedAt).toBeUndefined();
     });
 
+    it('matches a restored window that already counted as closed by the tabs open then', () => {
+      const ids = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+      const first = newSync();
+      first.reconcile([win(1, ids)]);
+      first.rename(windowNodeOf(first, 1).id, 'Reading');
+      // Seven tabs closed and kept; a slow shutdown makes the window a saved one.
+      for (const id of ids.slice(3)) first.saveTab(first.nodeOfTab(id)!.id);
+      first.windowRemoved(1);
+      first.finishPendingClosings();
+
+      const url = (id: number) => ({ url: `https://example.com/${id}` });
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          { id: 7, tabs: [10, 11, 12].map((id, i) => tab(70 + i, 7, url(id))) },
+          // Two of its tabs that were not open: a window of its own.
+          { id: 8, tabs: [14, 18].map((id, i) => tab(80 + i, 8, url(id))) },
+        ],
+        { newSession: true },
+      );
+
+      expect(shape(second)).toEqual([
+        [7, [70, 71, 72, null, null, null, null, null, null, null]],
+        [8, [80, 81]],
+      ]);
+      expect((windowNodeOf(second, 7) as WindowNode).name).toBe('Reading');
+    });
+
     it('prefers the window that was open over a saved one with the same tabs', () => {
       const first = newSync();
       first.reconcile([win(1, [10]), win(2, [20])]);

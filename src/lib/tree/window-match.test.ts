@@ -184,6 +184,61 @@ describe('pairWindows', () => {
     expect(new Set(pairs.map((p) => p.open)).size).toBe(pairs.length);
     expect(new Set(pairs.map((p) => p.saved)).size).toBe(pairs.length);
   });
+
+  describe('a saved window by the tabs that were open when it closed', () => {
+    const reading = (): MatchWindow<string> => ({
+      ...w('reading', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']),
+      lastOpen: ['a', 'b', 'c'].map(page),
+    });
+
+    it('pairs with a window of those tabs, though they are less than half of it', () => {
+      expect(paired([w('o', ['a', 'b', 'c'])], [reading()])).toEqual(['o=reading']);
+      expect(paired([w('o', ['a', 'b', 'c'])], [{ ...reading(), lastOpen: undefined }])).toEqual(
+        [],
+      );
+    });
+
+    it('not with a window of its other tabs, nor in doubt with another saved window', () => {
+      expect(paired([w('o', ['d', 'e'])], [reading()])).toEqual([]);
+      // Another saved window had the same three pages open: no clear match, no link.
+      const other = {
+        ...w('other', ['a', 'b', 'c', 'x', 'y', 'z', 'q']),
+        lastOpen: reading().lastOpen,
+      };
+      expect(paired([w('o', ['a', 'b', 'c'])], [reading(), other])).toEqual([]);
+      // One that holds just these pages is the same window: it comes first.
+      expect(paired([w('o', ['a', 'b', 'c'])], [reading(), w('same', ['a', 'b', 'c'])])).toEqual([
+        'o=same',
+      ]);
+    });
+
+    it('by all its tabs still, when the open window holds more than were open', () => {
+      expect(paired([w('o', ['a', 'b', 'c', 'd', 'e', 'f', 'g'])], [{ ...reading() }])).toEqual([
+        'o=reading',
+      ]);
+    });
+
+    it('blank pages among them tell nothing', () => {
+      const saved = { ...reading(), lastOpen: ['chrome://newtab/'] };
+      expect(paired([w('o', ['chrome://newtab/'])], [saved])).toEqual([]);
+    });
+  });
+
+  it('looks only at saved windows that share an address with an open one', () => {
+    const saved = [
+      w('s', ['a', 'b']),
+      ...Array.from({ length: 50 }, (_, i) => w(`x${i}`, [`x${i}`])),
+    ];
+    const asked: string[] = [];
+    const mayPair = (_: string, s: string) => (asked.push(s), true);
+    expect(paired([w('o', ['a', 'b'])], saved, { mayPair })).toEqual(['o=s']);
+    expect(asked).toEqual(['s']);
+    // At a start, windows of blank pages only are looked at too.
+    asked.length = 0;
+    const blank = w('blank', ['chrome://newtab/']);
+    paired([w('o', ['chrome://newtab/'])], [...saved, blank], { mayPair, blankPairs: true });
+    expect(asked).toEqual(['blank']);
+  });
 });
 
 describe('unclearWindows', () => {

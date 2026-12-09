@@ -76,6 +76,23 @@ describe('windows and tabs opened by another program', () => {
     expect(shape(sync)).toEqual(['Vacation[a,b,c°,d°,x]']);
   });
 
+  it('a saved window that was only partly open is taken on by a window of its open tabs', () => {
+    const { sync } = setup();
+    // "Vacation" again, with only a open when it closed: c and d closed and kept before.
+    sync.reconcile([{ id: 2, tabs: ['a', 'b', 'c', 'd'].map((p, i) => tab(20 + i, 2, p)) }]);
+    const partly = sync.tree.root.children.at(-1)!;
+    sync.rename(partly, 'Reading');
+    for (const id of [21, 22, 23]) sync.saveTab(sync.nodeOfTab(id)!.id);
+    sync.saveWindow(partly);
+    sync.windowRemoved(2);
+    sync.finishPendingClosings();
+
+    // The browser brings that window back from its history.
+    openOneByOne(sync, ['a']);
+
+    expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]', 'Reading[a,b°,c°,d°]']);
+  });
+
   it('later tabs of that window link to the saved ones', () => {
     const { sync } = setup();
     openOneByOne(sync, ['a', 'b']);

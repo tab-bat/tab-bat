@@ -719,7 +719,8 @@ export class TreeSync {
 
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
-    // window became a saved or archived one. Such windows are matched by all their tabs.
+    // window became a saved or archived one. Such windows are matched by all their tabs,
+    // and by those that were open when they closed (what the browser brings back).
     // Never a private window: the browser does not restore those, so one open now was open
     // before (an extension update), and a saved window of a list that opens privately whose
     // tabs it shares by half would take in its other tabs, stored in that list from then on.
@@ -783,6 +784,7 @@ export class TreeSync {
     const savedWindows = candidates.map((c) => ({
       key: c.node.id,
       urls: c.tabs.map((t) => t.url),
+      lastOpen: lastOpenUrls(c.tabs),
       bounds: c.node.bounds,
     }));
     // A private window never takes a normal saved window, nor the other way, and a private
@@ -1222,6 +1224,11 @@ export class TreeSync {
     if (!this.isFresh(this.freshWindows, windowNodeId)) return;
     const since = this.freshWindows.get(windowNodeId)!;
     const chromeWindowId = (this.tree.get(windowNodeId) as WindowNode).chromeWindowId;
+    // While it shows only blank pages it matches no saved window: not worth a look at all.
+    const telling = this.tree
+      .descendantsOf(windowNodeId)
+      .some((n) => n.type === 'tab' && n.chromeTabId !== null && !isBlankPage(n.url));
+    if (!telling) return;
     const candidates = this.tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
@@ -1282,6 +1289,11 @@ export class TreeSync {
       candidates.map((candidate) => ({
         key: candidate,
         urls: candidate.tabs.map((t) => t.url),
+        // (Read from the tree: the candidates of the windows open before were taken before
+        // their windows were unlinked.)
+        lastOpen: lastOpenUrls(
+          candidate.tabs.map((t) => (this.tree.get(t.id) as TabNode | undefined) ?? t),
+        ),
         bounds: (this.tree.get(candidate.windowNodeId) as WindowNode | undefined)?.bounds,
       })),
       {
@@ -3052,4 +3064,13 @@ function remember<K, V extends { at: number }>(
     if (value.at - at <= maxAgeMs) break;
     map.delete(k);
   }
+}
+
+/**
+ * The addresses of a saved window's tabs that were open when it closed, for matching (see
+ * `MatchWindow.lastOpen`); none where it remembers none.
+ */
+function lastOpenUrls(tabs: readonly TabNode[]): string[] | undefined {
+  const open = tabs.filter((t) => t.openAtClose === true);
+  return open.length > 0 ? open.map((t) => t.url) : undefined;
 }
