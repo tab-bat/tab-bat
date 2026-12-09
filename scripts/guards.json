@@ -1075,5 +1075,93 @@
     "pattern": "if (problem === 'key-changed') await ready(target);",
     "mutation": "",
     "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-content",
+    "what": "a list made private or public, or given a new key, during a round gives no content from the tree to that round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "deps.lists().some((l) => l.id === list.id) &&\n          asRead(list.id);",
+    "mutation": "deps.lists().some((l) => l.id === list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-rekey",
+    "what": "a key change is not taken as sent by a round that read the list with the key of before (checked before the resend and again before its mark goes)",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-state-counts-key",
+    "what": "a new key for a list that stays private counts as a change of its key during a round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return now.private === read.private && now.keyChanges === read.keyChanges;",
+    "mutation": "return now.private === read.private;",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-meta",
+    "what": "a round writes no description of a list from before it was made private, public or given a new key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (read && !keyStateHolds(meta.id, read)) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "cleanup-request-key-recheck",
+    "what": "a request to clean older backups is not sealed with the key a list had when the round read it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead()) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "device-note-private-in-queue",
+    "what": "the device note reads which lists are private in the same queue step as the open windows",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const open = await deps.inQueue((tree) => {\n      const kept = new Set(",
+    "mutation": "const kept = new Set(deps.lists().filter((list) => list.private).map((list) => list.id));\n    const open = await deps.inQueue((tree) => {\n      const keptToo = new Set(",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "cleanup-run-public-recheck",
+    "what": "a list made public while a cleanup run awaits keeps its copy in the backups not cleaned yet",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (madePublic()) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-rekey-done",
+    "what": "a key change made while the places are emptied keeps its mark for the next round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-clear",
+    "what": "a key change while the places are emptied leaves the places not emptied yet due, with nothing written there",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead()) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "key-change-counted-early",
+    "what": "a key change counts before the new key is saved, so that a round sees it at once",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "not only once the lists are written (#295).\n    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);",
+    "mutation": "not only once the lists are written (#295).",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-run-public-recheck-browser",
+    "what": "a list made public before a cleanup run reaches the browser's backups keeps its copy there",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (job.browser && !madePublic()) {",
+    "mutation": "if (job.browser) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
   }
 ]

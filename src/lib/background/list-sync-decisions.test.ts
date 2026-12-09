@@ -79,6 +79,8 @@ function device(name: string, lists: ListInfo[] = []) {
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([...rekeyed]),
+    // No key changes here but those the lists show.
+    keyChanges: () => 0,
     rekeyDone: (id) => {
       rekeyed.delete(id);
       return Promise.resolve();

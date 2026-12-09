@@ -56,6 +56,7 @@ function device(
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([]),
+    keyChanges: () => 0,
     rekeyDone: () => Promise.resolve(),
     renameList: () => Promise.resolve(),
     log: () => undefined,
@@ -346,6 +347,7 @@ const syncing: Layer = {
           return Promise.resolve();
         },
         rekeyed: () => Promise.resolve([]),
+        keyChanges: () => 0,
         rekeyDone: () => Promise.resolve(),
         renameList: () => Promise.resolve(),
         log: () => undefined,
