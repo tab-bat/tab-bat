@@ -4,7 +4,7 @@
  * windows at their place.
  */
 import { browser, type Browser } from 'wxt/browser';
-import { errorForLog } from '../../diagnostics';
+import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { isFirefox } from '../../platform';
@@ -158,7 +158,7 @@ export function createOpeningActions(
       await browser.storage.session?.set({ [OPENING_SESSION_KEY]: opening });
       return true;
     } catch (error) {
-      log('opening-record-error', { message: error instanceof Error ? error.name : 'error' });
+      log('opening-record-error', { message: errorKind(error) });
       return false;
     }
   }

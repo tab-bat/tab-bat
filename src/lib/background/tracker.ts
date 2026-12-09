@@ -208,7 +208,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /**
    * Notes an event or action in the diagnostic log, saved a moment later. Ids of private
    * things are taken out: nodes of the private list (or never-stored ones), and browser
-   * windows and tabs of private windows. Before the tree and the parts exist nothing is
+   * windows, tabs and tab groups of private windows. Before the tree and the parts exist nothing is
    * private.
    */
   const log = privateScrubbedLog(
