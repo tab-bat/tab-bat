@@ -398,20 +398,62 @@ export async function lastRound(session, place) {
 }
 
 /**
+ * How long no round may show itself before the rounds count as over (see `rounds`): longer than
+ * a queued round takes to start behind the one that ended (a few tens of milliseconds), shorter
+ * than it is worth waiting for.
+ */
+const QUIET_MS = 600;
+
+/** The status of a device: when it last synced with `place`, and whether a round is marked as running. */
+async function roundState(session, place) {
+  const { syncStatus } = await session.storage('syncStatus');
+  return { at: syncStatus?.places?.[place]?.lastSync ?? 0, syncing: Boolean(syncStatus?.syncing) };
+}
+
+/**
  * A sync round on each device, waited for until each has ended; true if they did in time
- * (a round that fails does not count as ended).
+ * (a round that fails does not count as ended). The `sync-now` of a device whose round is running
+ * only queues a second round behind it, which starts as soon as the first ends: so a device
+ * counts as done only when its round has ended and none shows itself for `QUIET_MS` (no
+ * round marked as running, no new sync time), and a test that asserts that nothing changes
+ * afterwards does not race the queued one. A queued round does not begin before the mark of the
+ * one before is gone; only the cleanup of old backups runs in between, without a mark, and
+ * is shorter than the quiet time unless a storage location is very slow.
  */
 export async function rounds(sessions, place, timeout = 15000) {
   const before = await Promise.all(sessions.map((s) => lastRound(s, place)));
   await Promise.all(sessions.map((s) => s.send({ type: 'sync-now' })));
+  const quietSince = sessions.map(() => 0);
+  const last = sessions.map(() => 0);
   return Boolean(
     await waitFor(
-      async () =>
-        (await Promise.all(sessions.map((s) => lastRound(s, place)))).every(
-          (at, i) => at > before[i],
-        ),
+      async () => {
+        const states = await Promise.all(sessions.map((s) => roundState(s, place)));
+        const now = Date.now();
+        return states.every(({ at, syncing }, i) => {
+          if (at !== last[i] || syncing) quietSince[i] = now;
+          last[i] = at;
+          return at > before[i] && now - quietSince[i] >= QUIET_MS;
+        });
+      },
       { timeout, every: 100, soft: true },
     ),
+  );
+}
+
+/**
+ * Waits until the grace period of a closed window has ended for `nodeId`: only then is it
+ * decided whether the window goes to the archive or stays, and the log says so
+ * (`windows-closed`). The positive sign before asserting that a window did not go to the
+ * archive, instead of a fixed wait past the grace period.
+ */
+export async function graceOver(session, nodeId, timeout = 15000) {
+  return waitFor(
+    async () =>
+      (await session.diagnostics()).some(
+        (entry) => entry.kind === 'windows-closed' && entry.data?.nodes?.includes(nodeId),
+      ),
+    { timeout, every: 250 },
   );
 }
 
@@ -472,13 +514,22 @@ export async function launch({
       ...args,
     ],
   });
-  const cdp = await browser.target().createCDPSession();
-  // Loaded once, the extension stays in the profile; loading it again from the same path
-  // keeps its id and data.
-  const { id } = await cdp.send('Extensions.loadUnpacked', {
-    path: extension,
-    enableInIncognito: incognito,
-  });
+  let cdp;
+  let id;
+  try {
+    cdp = await browser.target().createCDPSession();
+    // Loaded once, the extension stays in the profile; loading it again from the same path
+    // keeps its id and data.
+    ({ id } = await cdp.send('Extensions.loadUnpacked', {
+      path: extension,
+      enableInIncognito: incognito,
+    }));
+  } catch (error) {
+    // Without this the browser keeps running (and holds the profile folder, on Windows).
+    await Promise.race([browser.close(), sleep(15000)]).catch(() => undefined);
+    browser.process()?.kill();
+    throw error;
+  }
   const session = new Session(browser, cdp, id);
   try {
     await session.keepScreen();
@@ -836,7 +887,11 @@ export class Session {
     return page;
   }
 
-  /** Sends a message as the tree view does. */
+  /**
+   * Sends a message as the tree view does. A port message has no answer: whether it did
+   * anything is for the test to wait for (a state, not a time). It throws when the port is
+   * gone and could not be connected again.
+   */
   async send(message) {
     const page = await this.control();
     await page.evaluate((m) => window.__send(m), message);
@@ -1137,9 +1192,11 @@ export async function settled(session, timeout = 10000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     if (await waitFor(check, { timeout: Math.max(0, end - Date.now()), every: 300, soft: true })) {
-      // A fixed wait: nothing may change the tree meanwhile (a late event).
-      await sleep(1000);
-      if (await check()) return [];
+      // Still the same for a moment: no late event may change the tree meanwhile. Looked at
+      // again and again, so that a difference ends the moment at once and is the answer.
+      const stable = Date.now() + 1000;
+      while (Date.now() < stable && (await check())) await sleep(250);
+      if (problems.length === 0) return [];
     }
   }
   return problems;

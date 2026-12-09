@@ -241,12 +241,18 @@ test('tab by tab: a tab the page opened just closes; the last open one brings th
   );
 
   // The user closes the tab the page opened: nothing opens, the first tab stays alone.
+  const loggedBefore = await nextTabLogs();
   await s.run(async (id) => chrome.tabs.remove(id), opened.chromeTabId);
   assert.ok(await waitFor(async () => !(await s.nodes()).some((n) => n.id === opened.id)));
-  await sleep(1500);
-  assert.equal((await node(b2)).chromeTabId, null, 'the next tab stays saved');
-  assert.equal((await node(b3)).chromeTabId, null);
-  assert.equal((await node(windowId)).chromeWindowId, browserWindow);
+  // Tab-Bat has taken the close in; from here on no next tab may come (it would be logged).
+  await staysTrue(
+    async () =>
+      (await nextTabLogs()) === loggedBefore &&
+      (await node(b2)).chromeTabId === null &&
+      (await node(b3)).chromeTabId === null &&
+      (await node(windowId)).chromeWindowId === browserWindow,
+    'no next tab opens, the next tabs stay saved',
+  );
   const tabsOpen = await s.run(
     async (id) => (await chrome.tabs.query({ windowId: id })).length,
     browserWindow,
@@ -254,15 +260,39 @@ test('tab by tab: a tab the page opened just closes; the last open one brings th
   assert.equal(tabsOpen, 1, 'one tab open, not two');
 
   // Now the first tab is the last open one: closing it brings the next, and only it.
+  const loggedBeforeLast = await nextTabLogs();
   await s.run(async (id) => chrome.tabs.remove(id), (await node(b1)).chromeTabId);
   assert.ok(
     await waitFor(async () => (await node(b2))?.chromeTabId != null, { timeout: 15000 }),
     'the window is open again with the next tab',
   );
-  await sleep(1000);
-  assert.equal((await node(b3)).chromeTabId, null, 'only one next tab');
+  // The step is over when the closed tab has gone from the list; then nothing else follows.
+  assert.ok(await waitFor(async () => (await node(b1)) === undefined), 'the step is over');
+  await staysTrue(
+    async () =>
+      (await nextTabLogs()) === loggedBeforeLast + 1 && (await node(b3)).chromeTabId === null,
+    'only one next tab',
+  );
   assert.deepEqual(s.errors, []);
 });
+
+/**
+ * Asserts that `check` holds now and keeps holding for `ms` more: "nothing happens" has no
+ * sign of its own to wait for, so it is looked at again and again, and a wrong opening is
+ * caught the moment it shows, not only at the end.
+ */
+async function staysTrue(check, message, ms = 1500) {
+  const end = Date.now() + ms;
+  do {
+    assert.ok(await check(), message);
+    await sleep(150);
+  } while (Date.now() < end);
+}
+
+/** How often Tab-Bat has logged that it opened a next tab. */
+async function nextTabLogs() {
+  return (await s.diagnostics()).filter((entry) => entry.kind === 'next-tab').length;
+}
 
 /** Imports a window with tabs named `names`; gives the ids of the window and the tabs. */
 async function importWindow(name, names) {
@@ -330,11 +360,17 @@ test('tab by tab in order: closing the tab in front of three brings the leftmost
   await s.run(async (id) => chrome.tabs.update(id, { active: true }), strip[2]);
   // Until Tab-Bat has it as the tab in front (it must know which one closes).
   assert.ok(await waitFor(async () => (await node(tabs[2]))?.active === true), 'in front');
+  const loggedBeforeClose = await nextTabLogs();
   await s.run(async (id) => chrome.tabs.remove(id), strip[2]);
   const inFront = (id) => s.run(async (tab) => (await chrome.tabs.get(tab)).active, id);
   assert.ok(await waitFor(() => inFront(strip[0])), 'the leftmost tab is in front');
-  await sleep(500);
-  assert.equal(await inFront(strip[0]), true);
-  assert.equal((await node(tabs[3])).chromeTabId, null, 'no next tab opened');
+  await staysTrue(
+    async () =>
+      (await inFront(strip[0])) &&
+      (await node(tabs[3])).chromeTabId === null &&
+      (await nextTabLogs()) === loggedBeforeClose,
+    'the leftmost tab stays in front and no next tab opens',
+    1000,
+  );
   assert.deepEqual(s.errors, []);
 });

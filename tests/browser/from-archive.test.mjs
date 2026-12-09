@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   descendants,
   extensionCopy,
+  graceOver,
   launch,
   pageServer,
   removeTempDirs,
@@ -214,8 +215,8 @@ test('a window opened from the archive', async (t) => {
       },
       { timeout: 10000 },
     );
-    // Past the grace period of a closed window, in which it could still go to the archive.
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    // The grace period of a closed window is over (it could still go to the archive before).
+    await graceOver(s, nodeId);
     const nodes = await s.nodes();
     assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
     assert.deepEqual(
@@ -253,8 +254,8 @@ test('a window opened from the archive', async (t) => {
       async () => (await s.nodes()).find((x) => x.id === nodeId)?.chromeWindowId === null,
       { timeout: 10000 },
     );
-    // Past the grace period of a closed window, in which it could still go to the archive.
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    // The grace period of a closed window is over (it could still go to the archive before).
+    await graceOver(s, nodeId);
     const nodes = await s.nodes();
     assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
     assert.deepEqual(

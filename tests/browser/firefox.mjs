@@ -24,7 +24,15 @@
 import { Browser, computeExecutablePath } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, Session, tempDir, waitFor } from './lib.mjs';
 
@@ -100,11 +108,29 @@ export function firefoxProfile({ permissions = [], origins = [] } = {}) {
   return profile;
 }
 
+let retries = 0;
+/** How many times this process had to start Firefox a second time. */
+export const firefoxStartRetries = () => retries;
+
+function countRetry(error) {
+  retries++;
+  try {
+    mkdirSync(join(ROOT, '.stats'), { recursive: true });
+    const line = `${new Date().toISOString()} ${process.argv[1] ?? ''}: ${String(error.message).slice(0, 200)}
+`;
+    appendFileSync(join(ROOT, '.stats', 'firefox-start-retries.log'), line);
+  } catch {
+    // ignore: the count in the process and the line in the output remain.
+  }
+}
+
 /**
  * Runs `launch` (the start of Firefox, not the install of the extension), and once more when
  * it fails, as it does now and then under load (`session.new timed out`): with the profile
  * as it was before the first try, at the same path, so that a later start finds it there.
- * The second try is said in the output, so that it does not hide a real problem. A Firefox
+ * The second try is said in the output and counted (`firefoxStartRetries`, and one line each
+ * in `.stats/firefox-start-retries.log`, which the CI run keeps with its other reports), so
+ * that a Firefox that fails every other start does not stay unseen. A Firefox
  * of the first try that still runs on the profile is stopped first (only one started with
  * this test profile: its path is in the command line).
  */
@@ -115,6 +141,7 @@ async function launchOnceMore(profile, launch) {
     return await launch();
   } catch (error) {
     console.warn(`# Firefox did not start (${error.message}); trying once more`);
+    countRetry(error);
     stopFirefoxOn(profile);
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     cpSync(before, profile, { recursive: true });
