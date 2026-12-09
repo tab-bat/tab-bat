@@ -202,7 +202,7 @@ export const home: Record<Language, HomeText> = {
     sync: {
       heading: 'Sync and storage locations',
       intro:
-        'A storage location you choose keeps your lists outside the browser and syncs them between your devices, even between Chrome and Firefox. It can be:',
+        'A storage location you choose keeps your lists outside the browser and syncs them between your devices, also between Chrome and Firefox. It can be:',
       kindsLabel: 'Storage location',
       kinds: [
         'A folder that your cloud’s program syncs: OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing … (Chrome only)',
@@ -233,7 +233,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Open source',
       licence:
         'Tab-Bat is free software under the GNU Affero General Public License (AGPL-3.0-or-later).',
-      name: 'The name Tab-Bat and its icon are not under that licence, so a modified version must use a name and icon of its own.',
+      name: 'The name Tab-Bat and its icon are not under that licence. A modified version uses a name and icon of its own.',
       repo: 'Source code, questions and bug reports:',
       repoLink: 'Tab-Bat on GitHub',
       made: 'Tab-Bat is made by one maintainer together with Claude, an AI model by Anthropic.',
@@ -276,7 +276,7 @@ export const home: Record<Language, HomeText> = {
     states: {
       heading: 'Offen, gespeichert, archiviert',
       intro:
-        'Jedes Fenster und jeder Tab im Baum ist in einem von drei Zuständen. Die Einrichtung erklärt sie gleich im ersten Schritt.',
+        'Jedes Fenster und jeder Tab im Baum ist in einem von drei Zuständen. Die Einrichtung erklärt sie im ersten Schritt.',
       items: [
         {
           term: 'Offen',
@@ -366,7 +366,7 @@ export const home: Record<Language, HomeText> = {
     sync: {
       heading: 'Abgleich und Speicherorte',
       intro:
-        'Ein Speicherort, den du wählst, bewahrt deine Listen außerhalb des Browsers auf und gleicht sie zwischen deinen Geräten ab, sogar zwischen Chrome und Firefox. Infrage kommen:',
+        'Ein Speicherort, den du wählst, bewahrt deine Listen außerhalb des Browsers auf und gleicht sie zwischen deinen Geräten ab, auch zwischen Chrome und Firefox. Infrage kommen:',
       kindsLabel: 'Speicherort',
       kinds: [
         'Ein Ordner, den das Programm deiner Cloud abgleicht: OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing … (nur Chrome)',
@@ -397,7 +397,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Open Source',
       licence:
         'Tab-Bat ist freie Software unter der GNU Affero General Public License (AGPL-3.0-or-later).',
-      name: 'Der Name Tab-Bat und sein Symbol fallen nicht unter diese Lizenz. Eine veränderte Fassung braucht daher einen eigenen Namen und ein eigenes Symbol.',
+      name: 'Der Name Tab-Bat und sein Symbol fallen nicht unter diese Lizenz. Eine veränderte Fassung braucht einen eigenen Namen und ein eigenes Symbol.',
       repo: 'Quellcode, Fragen und Fehlermeldungen:',
       repoLink: 'Tab-Bat auf GitHub',
       made: 'Ein Maintainer entwickelt Tab-Bat zusammen mit Claude, einem KI-Modell von Anthropic.',

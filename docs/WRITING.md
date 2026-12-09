@@ -65,10 +65,10 @@ A colon promises one explanation. Two colons, or a colon after a semicolon after
 A chain of clauses joined by semicolons reads like one long breath. Use a period where the clauses can stand alone; keep a semicolon where two short clauses belong tightly together.
 
 > Bad: Active lists show in the tree; read-only ones show at the bottom; lists not loaded stay saved.
-> Good: Active lists show in the tree. Read-only lists show at the bottom, and lists that are not loaded stay saved but hidden.
+> Good: Active lists show in the tree. Read-only lists show at the bottom, and lists that are not loaded stay saved but out of the way.
 
 > Schlecht: Aktive Listen stehen im Baum; lesende stehen unten; nicht geladene bleiben gespeichert.
-> Gut: Aktive Listen stehen im Baum, lesende ganz unten. Nicht geladene Listen bleiben gespeichert, sind aber ausgeblendet.
+> Gut: Aktive Listen stehen im Baum, lesende ganz unten. Nicht geladene Listen bleiben gespeichert, aber aus dem Weg.
 
 ### 5. Say it, do not stage it
 
@@ -160,8 +160,8 @@ No "this section explains", „wie unten beschrieben“, and no history of the t
 ## Typography
 
 - Quotes stay typographic: “…” in English, „…“ in German, ‘…’ inside them. These are not a tell here.
-- Dashes as in the existing texts: an en dash in a title ("Tab-Bat – Settings") and in ranges (`01`–`05`); in running prose a comma, a period or brackets instead. No em dash.
-- "›" marks a submenu, "…" an entry that asks for input (CONTRIBUTING). "→" separates steps of a path in the settings.
+- Dashes: there is no written rule, so follow what the texts do. No em dash. An en dash only in number ranges (`01`–`05`) and in the title of the settings window ("Tab-Bat – Settings"); page titles on the website use a colon ("Tab-Bat: all your windows and tabs as one tree"). In running prose, a comma, a period or brackets.
+- "›" marks a submenu, "…" an entry that opens a dialog or asks for input (CONTRIBUTING). "→" separates steps of a path in the settings.
 - No bold in running text, no emoji, headings in sentence case.
 
 ## Before you finish
