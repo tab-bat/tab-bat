@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Make private and remove from older backups" keeps its promise in more cases. A storage location that is switched off while it waits stays in the job (Settings → Lists shows "waiting for …") and is cleaned once it is on again; only removing it takes it out. A list deleted or left on this device is still taken out of the backups that waited. With encryption on and the storage key not on this device, nothing counts as done until the key is back. After a sync, only storage locations whose part of it worked are cleaned. A removal asked for during an earlier private time of the list, while a device had the list as public, no longer cleans that device's backups when the list is made private again without asking for it; one that could not be noted is looked at again with the next sync, not only when the list changes.
+
 ## 1.3.0 – 2026-12-09
 
 - Diagnostic log: every entry writes ids in full (before, some entries shortened a list's or a device's id to its first 8 characters) and names each kind of id the same way (`node`, `list`, `member`, `place`, `window`, `tab`, `group`; counts as `tabCount` and the like), so that entries match each other and the tree in the saved file without guessing.

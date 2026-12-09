@@ -17,6 +17,7 @@ import {
   newestRequest,
   requested,
   requestEvent,
+  requestNoted,
   requestSent,
   seenRequest,
   tidiedJobs,
@@ -55,6 +56,16 @@ describe('a cleanup job', () => {
     expect(jobs[PLANS]?.send).toBe(9);
   });
 
+  it('sent: what was taken up only moves forward', () => {
+    // Moved back, an older request would be taken up again.
+    expect(requestSent({ [PLANS]: { send: 5, seen: 'h5' } }, PLANS, 5, 'h3')).toEqual({
+      [PLANS]: { seen: 'h5' },
+    });
+    expect(requestSent({ [PLANS]: { send: 5, seen: 'h1' } }, PLANS, 5, 'h3')).toEqual({
+      [PLANS]: { seen: 'h3' },
+    });
+  });
+
   it('a request from elsewhere: taken up once, a newer one again', () => {
     let jobs = seenRequest({}, PLANS, 'h2', ['server']);
     expect(jobs[PLANS]).toEqual({ waiting: ['server'], browser: true, seen: 'h2' });
@@ -64,11 +75,33 @@ describe('a cleanup job', () => {
     expect(isPending(seenRequest(jobs, PLANS, 'h3', ['server'])[PLANS])).toBe(true);
   });
 
-  it('tidied: a storage location switched off drops out, a list gone or public drops its job', () => {
+  it('a request read while the list is not private here: noted, nothing cleaned, then or later', () => {
+    // Was a bug: asked for in an earlier private time and read only while the list was public
+    // here, it was taken up once the list was private again, also by a plain "Make private".
+    let jobs = requestNoted({}, PLANS, 'h2');
+    expect(jobs).toEqual({ [PLANS]: { seen: 'h2' } });
+    expect(requestNoted(jobs, PLANS, 'h1')).toBe(jobs);
+    expect(requestNoted(jobs, PLANS, 'h2')).toBe(jobs);
+    // Private again: the same request is not taken up; only a newer one cleans.
+    expect(seenRequest(jobs, PLANS, 'h2', ['server'])).toBe(jobs);
+    jobs = seenRequest(jobs, PLANS, 'h3', ['server']);
+    expect(jobs[PLANS]).toEqual({ waiting: ['server'], browser: true, seen: 'h3' });
+    // Noted while it waits: what waits stays.
+    expect(requestNoted(jobs, PLANS, 'h4')[PLANS]).toEqual({
+      waiting: ['server'],
+      browser: true,
+      seen: 'h4',
+    });
+  });
+
+  it('tidied: a storage location no longer set up drops out, a list public drops its job, one gone keeps what waits', () => {
+    const gone = listId('list-gone');
+    const done = listId('list-done');
     const jobs: CleanupJobs = {
       [PLANS]: { waiting: ['local', 'webdav'], seen: 'h1' },
       [OTHER]: { waiting: ['local'], browser: true, send: 3, seen: 'h2' },
-      [listId('list-gone')]: { browser: true },
+      [gone]: { waiting: ['local', 'webdav'], browser: true, send: 4, seen: 'h3' },
+      [done]: { send: 4, seen: 'h3' },
     };
     const lists = [
       { id: PLANS, private: true },
@@ -77,6 +110,8 @@ describe('a cleanup job', () => {
     expect(tidiedJobs(jobs, lists, ['webdav'])).toEqual({
       [PLANS]: { waiting: ['webdav'], seen: 'h1' },
       [OTHER]: { seen: 'h2' },
+      // Its backups still hold it: cleaned of it all the same. Its request cannot go out.
+      [gone]: { waiting: ['webdav'], browser: true },
     });
     const still: CleanupJobs = { [PLANS]: { waiting: ['webdav'] } };
     expect(tidiedJobs(still, lists, ['webdav', 'local'])).toBe(still);
@@ -120,6 +155,17 @@ describe('the request in a list’s events', () => {
     const second = requestEvent('r2' as NodeId, clock.tick(), 2);
     applyEvents(state, [second, first]);
     expect(newestRequest(state)).toBe(second.hlc);
+  });
+
+  it('a field cleared later is no request', () => {
+    const state = emptyState();
+    const clock = new Clock('dev-a');
+    const request = requestEvent('r1' as NodeId, clock.tick(), 1);
+    applyEvents(state, [
+      request,
+      { node: 'r2', hlc: clock.tick(), fields: { backupCleanupAt: null } },
+    ]);
+    expect(newestRequest(state)).toBe(request.hlc);
   });
 
   it('no version shows it, sends it as deleted or loses it: it travels on in the snapshot', () => {

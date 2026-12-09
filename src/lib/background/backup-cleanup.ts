@@ -20,6 +20,7 @@ import {
   cleanupJobsOf,
   isPending,
   requested,
+  requestNoted,
   requestSent,
   seenRequest,
   tidiedJobs,
@@ -108,6 +109,11 @@ export interface LocationCleanupDeps {
   self: DeviceId;
   /** The storage key the backups are sealed with; undefined without encryption. */
   key: CryptoKey | undefined;
+  /**
+   * Whether this device uses encryption: then a storage key that is not here now (`key`
+   * undefined) is unknown, and every storage location waits for it.
+   */
+  encrypted: boolean;
   /** This device as it writes its backups. */
   machine: MachineInfo;
   /** The backup without the list, or undefined when it holds nothing of it. */
@@ -121,18 +127,28 @@ export interface LocationCleanupDeps {
  * (sealed with a key this device does not have, counted in `failed`), and no part of an
  * earlier version is left beside one (`removeLeftoverParts`). One that cannot be listed, with
  * a backup that failed to be read or written, or with parts left that could not be deleted,
- * is not done (`notReached`).
+ * is not done (`notReached`); neither is any while this device uses encryption and its storage
+ * key is not here: its backups open once the key is back.
  */
 export async function cleanLocationBackups({
   locations,
   only,
   self,
   key,
+  encrypted,
   machine,
   edit,
 }: LocationCleanupDeps): Promise<LocationCleanup> {
   const result: LocationCleanup = { changed: 0, failed: 0, notReached: [], done: [] };
   const chosen = only ? locations.filter((each) => only.includes(each.place)) : locations;
+  // The key not here now: a backup sealed with it would count as one this device cannot
+  // open at all, and the place as done, its backups holding the list.
+  if (encrypted && !key) {
+    for (const each of chosen) {
+      result.notReached.push({ place: each.place, ...(each.name ? { name: each.name } : {}) });
+    }
+    return result;
+  }
   const listed = await listLocationBackups(chosen, { self, names: new Map() });
   for (const place of listed) {
     const own = place.devices.find((device) => device.self);
@@ -230,7 +246,7 @@ export interface StoredCleanups {
 
 /**
  * The jobs in the extension's storage (`backupCleanupsSetting`). `places` gives the storage
- * locations switched on now: a job waits for those.
+ * locations set up now (switched on or not): a job waits for those.
  */
 export function storedCleanups({
   places,
@@ -240,6 +256,7 @@ export function storedCleanups({
   lists: () => readonly { id: ListId; private?: boolean }[];
 }): StoredCleanups {
   const isPrivate = (listId: ListId) => lists().some((list) => list.id === listId && list.private);
+  const isHere = (listId: ListId) => lists().some((list) => list.id === listId);
   const jobs = async () => cleanupJobsOf(await backupCleanupsSetting.getValue());
   // A change that gives the jobs as they were writes nothing.
   const edit = (change: (now: CleanupJobs) => CleanupJobs) =>
@@ -258,7 +275,11 @@ export function storedCleanups({
     toSend: async (listId) => (isPrivate(listId) ? own(await jobs(), listId)?.send : undefined),
     sent: (listId, at, hlc) => edit((now) => requestSent(now, listId, at, hlc)),
     seen: async (listId, newest) => {
-      if (!isPrivate(listId)) return;
+      // Not private here: noted only, so that it does not clean once the list is private
+      // again without being asked to.
+      if (!isPrivate(listId)) {
+        return isHere(listId) ? edit((now) => requestNoted(now, listId, newest)) : undefined;
+      }
       const on = await places();
       return edit((now) => seenRequest(now, listId, newest, on));
     },
@@ -272,8 +293,10 @@ export interface CleanupRunDeps {
   editJobs(change: (now: CleanupJobs) => CleanupJobs): Promise<unknown>;
   /** The lists here now: only a private one is cleaned. */
   lists(): readonly { id: ListId; private?: boolean }[];
-  /** The storage locations switched on here now. */
+  /** The storage locations switched on here now: only those are cleaned. */
   places: readonly LocationKind[];
+  /** The storage locations set up here now (switched on or not): the others leave the jobs. */
+  setUp: readonly LocationKind[];
   /** The browser's automatic backups changed by `edit`; rejects when they cannot be read. */
   browser(edit: (data: BackupData) => BackupData | undefined): Promise<{
     changed: number;
@@ -298,18 +321,20 @@ export interface CleanupRunDeps {
  * The jobs that wait, each list's backups once: the browser's (when they wait) and those in
  * the storage locations that wait. What is done leaves the job; what is not stays for the next
  * round. Each storage location on its own, and what it did is stored at once: one that is
- * slow or cannot be reached never holds back the others. A job of a list gone or no longer
- * private goes, and a storage location switched off drops out. Gives what each list's run did;
- * the diagnostic log gets counts only.
+ * slow or cannot be reached never holds back the others. A job of a list no longer private
+ * goes, and a storage location no longer set up drops out (`tidiedJobs`); one switched off
+ * waits. Gives what each list's run did; the diagnostic log gets counts only.
  */
 export async function runCleanupJobs(deps: CleanupRunDeps): Promise<Map<ListId, BackupCleanup>> {
   const results = new Map<ListId, BackupCleanup>();
-  await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.places));
+  await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.setUp));
   const jobs = await deps.jobs();
   for (const [listId, job] of Object.entries(jobs) as [ListId, CleanupJob][]) {
     if (deps.only !== undefined && listId !== deps.only) continue;
     if (!isPending(job)) continue;
-    const waiting = (job.waiting ?? []).filter((place) => !deps.at || deps.at.includes(place));
+    const waiting = (job.waiting ?? []).filter(
+      (place) => deps.places.includes(place) && (!deps.at || deps.at.includes(place)),
+    );
     // Nothing of this list's job is for this run.
     if (!job.browser && waiting.length === 0) continue;
     const edit = (data: BackupData) => withoutListInClear(data, listId);

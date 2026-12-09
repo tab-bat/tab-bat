@@ -114,9 +114,14 @@ export function newestRequest(state: RoomState): Hlc | undefined {
   return newest;
 }
 
+/** Whether a request is newer than the newest one taken up or noted before. */
+const isNew = (job: CleanupJob, newest: Hlc): boolean =>
+  job.seen === undefined || job.seen < newest;
+
 /**
- * A request from the list's events: a newer one than taken up before makes this device clean
- * its own backups once (the browser's and those in `places`). Gives `jobs` itself otherwise.
+ * A request from the list's events, read while the list is private here: a newer one than
+ * taken up before makes this device clean its own backups once (the browser's and those in
+ * `places`). Gives `jobs` itself otherwise.
  */
 export function seenRequest(
   jobs: CleanupJobs,
@@ -125,13 +130,25 @@ export function seenRequest(
   places: readonly LocationKind[],
 ): CleanupJobs {
   const job = own(jobs, listId) ?? {};
-  if (job.seen !== undefined && job.seen >= newest) return jobs;
+  if (!isNew(job, newest)) return jobs;
   return withJob(jobs, listId, {
     ...job,
     waiting: union(job.waiting, places),
     browser: true,
     seen: newest,
   });
+}
+
+/**
+ * A request from the list's events, read while the list is not private here: noted, nothing
+ * cleaned. It was asked for during an earlier private time of the list; once the list is
+ * private here again, only a request newer than this one cleans (a later plain "Make
+ * private" asks for nothing). Gives `jobs` itself when it was known.
+ */
+export function requestNoted(jobs: CleanupJobs, listId: ListId, newest: Hlc): CleanupJobs {
+  const job = own(jobs, listId) ?? {};
+  if (!isNew(job, newest)) return jobs;
+  return withJob(jobs, listId, { ...job, seen: newest });
 }
 
 /** The event that carries a request out: a node of its own, without a kind. */
@@ -170,23 +187,26 @@ export function afterRun(jobs: CleanupJobs, listId: ListId, done: CleanupDone): 
 }
 
 /**
- * The jobs for what is here now: a list that is gone or no longer private drops its job (made
- * public again, its backups hold it in the clear rightly), and a storage location that is
- * switched off or no longer set up drops out of every job. What was taken up (`seen`) stays
- * while the list is here. Gives `jobs` itself when nothing changes.
+ * The jobs for what is here now. A list no longer private drops its job (made public again,
+ * its backups hold it in the clear rightly); what was taken up (`seen`) stays while the list
+ * is here. A list that is gone (deleted or left here) keeps only the backups that still wait:
+ * they still hold it in the clear, and cleaning them needs only its id. A storage location no
+ * longer set up (`setUp`) drops out of every job; one only switched off stays, and waits until
+ * it is on again. Gives `jobs` itself when nothing changes.
  */
 export function tidiedJobs(
   jobs: CleanupJobs,
   lists: readonly { id: ListId; private?: boolean }[],
-  places: readonly LocationKind[],
+  setUp: readonly LocationKind[],
 ): CleanupJobs {
   let next = jobs;
   for (const [id, job] of Object.entries(jobs) as [ListId, CleanupJob][]) {
     const list = lists.find((l) => l.id === id);
+    const waiting = (job.waiting ?? []).filter((p) => setUp.includes(p));
     let changed: CleanupJob;
-    if (!list) changed = {};
+    if (!list) changed = { waiting, ...(job.browser ? { browser: true as const } : {}) };
     else if (!list.private) changed = job.seen === undefined ? {} : { seen: job.seen };
-    else changed = { ...job, waiting: (job.waiting ?? []).filter((p) => places.includes(p)) };
+    else changed = { ...job, waiting };
     if (JSON.stringify(withJob({}, id, changed)[id]) === JSON.stringify(job)) continue;
     next = withJob(next, id, changed);
   }

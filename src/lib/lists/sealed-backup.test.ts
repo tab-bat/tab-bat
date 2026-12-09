@@ -229,6 +229,11 @@ describe('the copy taken along when leaving a private list', () => {
     expect(copy.lists).toEqual([{ id: listId('new'), name: 'Diary', private: true }]);
   });
 
+  it('marked private also when the backup does not say so', () => {
+    const copy = onlyList(createBackup(nodes, 1, lists), listId('a'), listId('new'));
+    expect(copy.lists).toEqual([{ id: listId('new'), name: 'Work', private: true }]);
+  });
+
   it('sealed with a passphrase: nothing in the clear, the passphrase alone opens it', async () => {
     const copy = onlyList(createBackup(nodes, 1, lists), listId('secret'), listId('new'));
     const sealed = await sealWithPassphrase(copy, listId('new'), 'correct horse', 100_000);
@@ -249,6 +254,15 @@ describe('the copy taken along when leaving a private list', () => {
     );
     expect(opened.nodes.map((n) => n.id)).toContain('t2');
     expect(opened.lists).toContainEqual({ id: listId('new'), name: 'Diary', private: true });
+  });
+
+  it('a list sealed with its key, not a passphrase: no key is made of what is typed', async () => {
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, lists),
+      [listId('secret')],
+      async () => (await generateKey()).key,
+    );
+    expect(keyForPassphrase(sealed.sealed![0]!, 'correct horse')).toBeUndefined();
   });
 
   it('a file asking for too few or too many rounds is not taken for one with a passphrase', () => {
@@ -351,5 +365,51 @@ describe('a list taken out of a backup in the clear', () => {
     const backup = createBackup(nodes, 1, lists);
     const rootless = { ...backup, nodes: backup.nodes.filter((n) => n.id !== ROOT_ID) };
     expect(() => withoutListInClear(rootless, work)).toThrow();
+  });
+
+  it('a damaged backup: entries below its windows that no parent lists go too, nothing of the list left', () => {
+    // A tab whose window goes but does not name it (a backup half written), and one below that.
+    const orphan = (id: string, parentId: string, url: string): TreeNode =>
+      ({
+        id,
+        type: 'tab',
+        chromeTabId: null,
+        url,
+        title: `Orphan ${id}`,
+        parentId,
+        children: [],
+      }) as unknown as TreeNode;
+    const damaged = createBackup(
+      [
+        ...nodes,
+        orphan('o1', 'w1', 'https://orphan.example/1'),
+        orphan('o2', 'o1', 'https://orphan.example/2'),
+      ],
+      1,
+      lists,
+    );
+    const cleaned = withoutListInClear(damaged, work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    const text = JSON.stringify(cleaned);
+    for (const clear of ['orphan.example', 'Orphan', 'https://open', 'Work']) {
+      expect(text).not.toContain(clear);
+    }
+  });
+
+  it('an entry of the list that names the root as its child: the root and the other lists stay', () => {
+    const looped = createBackup(
+      nodes.map((n) => (n.id === 'w1' ? ({ ...n, children: ['t1', ROOT_ID] } as TreeNode) : n)),
+      1,
+      lists,
+    );
+    const cleaned = withoutListInClear(looped, work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    expect(cleaned.nodes.find((n) => n.id === ROOT_ID)?.children).toEqual(['w2']);
+  });
+
+  it('open windows all of the list: the backup names none open any more', () => {
+    const backup = { ...createBackup(nodes, 1, lists), wasOpen: ['w1'] };
+    const cleaned = withoutListInClear(backup, work)!;
+    expect('wasOpen' in cleaned).toBe(false);
   });
 });

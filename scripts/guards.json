@@ -792,5 +792,133 @@
     "pattern": "this.matchRestoredWindows(windows, wereOpen, used, { blankPairs: true });",
     "mutation": "this.matchRestoredWindows(windows, wereOpen, used);",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-orphans-go",
+    "what": "a backup cleaned of a list loses also the entries below its windows that no parent lists",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (node.parentId !== null && gone.has(node.parentId)) gone.add(node.id);",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-keeps-root",
+    "what": "a list entry naming the root as its child does not take the root out of a cleaned backup",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (gone.has(id) || id === ROOT_ID) continue;",
+    "mutation": "if (gone.has(id)) continue;",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-no-empty-open",
+    "what": "a cleaned backup whose open windows were all of the list names none open",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "    else delete result.wasOpen;\n",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "leave-copy-private",
+    "what": "the copy taken along on leaving is marked private",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "lists: [{ ...list, id: newId, private: true }]",
+    "mutation": "lists: [{ ...list, id: newId }]",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "passphrase-key-only-for-passphrase",
+    "what": "no passphrase key is made for a list sealed with its own key",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (!entry.passphrase) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "cleanup-browser-failed-waits",
+    "what": "the browser’s backups count as cleaned only when none failed",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "inBrowser !== undefined && inBrowser.failed === 0",
+    "mutation": "inBrowser !== undefined",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-name-time-mismatch",
+    "what": "a backup named for another time is not written again beside the old one",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (backupFileTime(backup.file) !== next.createdAt) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-key-missing-waits",
+    "what": "with encryption on and the storage key not here, no storage location counts as cleaned",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (encrypted && !key) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts", "src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "cleanup-request-noted-while-public",
+    "what": "a request read while the list is not private here is noted, so a later plain Make private cleans nothing",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "return isHere(listId) ? edit((now) => requestNoted(now, listId, newest)) : undefined;",
+    "mutation": "return undefined;",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-switched-off-waits",
+    "what": "a storage location switched off stays in a cleanup job and is not run",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.setUp));",
+    "mutation": "await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.places));",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-gone-list-keeps-waiting",
+    "what": "a list deleted or left here keeps the parts of its cleanup job that wait",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "if (!list) changed = { waiting, ...(job.browser ? { browser: true as const } : {}) };",
+    "mutation": "if (!list) changed = {};",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts", "src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-seen-moves-forward",
+    "what": "the request taken up only moves forward when one is sent",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "if (next.seen === undefined || next.seen < hlc) next.seen = hlc;",
+    "mutation": "if (next.seen === undefined || next.seen > hlc) next.seen = hlc;",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts"]
+  },
+  {
+    "id": "cleanup-cleared-request-none",
+    "what": "a cleared request field is no request",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "if (stamped === undefined || stamped.value === null) continue;",
+    "mutation": "if (stamped === undefined) continue;",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts"]
+  },
+  {
+    "id": "cleanup-after-round-ready-only",
+    "what": "the cleanup after a round goes only to the storage locations whose part of the round worked",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "await runCleanups(undefined, [...ready]).catch(",
+    "mutation": "await runCleanups().catch(",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "cleanup-switched-off-not-run",
+    "what": "a storage location switched off is not cleaned while it waits",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "(place) => deps.places.includes(place) && (!deps.at || deps.at.includes(place)),",
+    "mutation": "(place) => !deps.at || deps.at.includes(place),",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-asked-browser-failed-waits",
+    "what": "asked for here, the browser’s backups count as cleaned only when none failed",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (inBrowser?.failed === 0) {",
+    "mutation": "if (inBrowser !== undefined) {",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

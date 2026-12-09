@@ -621,15 +621,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   });
 
   /**
-   * A list's turn, after its events were read: a request to take it out of older backups that
-   * came in is taken up (the newest one), and one asked for here goes out, sealed with the
-   * list's key like its other events (which lists may ask is the jobs' to say: private ones).
-   * The stored jobs not readable or writable now: logged, and tried again with the next round.
+   * A list's turn, after its events were read: the newest request to take it out of older
+   * backups in its state is taken up (or noted, for a list not private here), and one asked
+   * for here goes out, sealed with the list's key like its other events (which lists may ask
+   * is the jobs' to say: private ones). Looked for in every round, not only one that read
+   * something: the stored jobs not readable or writable now are logged, and the next round
+   * looks again, also when nothing new arrives for the list.
    */
   async function cleanupRequests(
     list: ListInfo,
     current: ListRecord,
-    pulled: boolean,
     clock: Clock,
     seal: Seal,
     ready: ListPlace[],
@@ -641,10 +642,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('backups-clean-request-error', { message: errorForLog(error) });
       return undefined;
     };
-    if (pulled) {
-      const newest = newestRequest(current.state);
-      if (newest !== undefined) await cleanups.seen(list.id, newest).catch(logged);
-    }
+    const newest = newestRequest(current.state);
+    if (newest !== undefined) await cleanups.seen(list.id, newest).catch(logged);
     // Made private (or public) since this round read the lists: `seal` is the key of before.
     // The next round sends it, sealed with the list's key.
     const now = deps.lists().find((l) => l.id === list.id);
@@ -1044,7 +1043,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             changed = true;
           }
         }
-        await cleanupRequests(list, current, pulled, clock, seal, ready, configured);
+        await cleanupRequests(list, current, clock, seal, ready, configured);
         // Now and then the whole state as a snapshot; what all devices have then goes. Each
         // place on its own: one that fails is said and left out, the others still get the
         // snapshot, and tidying up follows only where it was written.

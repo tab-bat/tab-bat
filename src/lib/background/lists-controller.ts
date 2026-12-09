@@ -1207,7 +1207,7 @@ export class ListsController {
   /**
    * Takes a list made private out of older backups, on the user's request: a job (ids only)
    * for this device's automatic backups in the browser (pinned ones too) and its daily backups
-   * in the storage locations switched on, with the request for the other devices, which goes
+   * in the storage locations set up, with the request for the other devices, which goes
    * out with the list's events. The browser's backups at once; the storage locations between
    * sync rounds, and again after every round until each one is done. Only a list private now:
    * the backups made since hold it sealed with its key, the older ones in the clear. Gives

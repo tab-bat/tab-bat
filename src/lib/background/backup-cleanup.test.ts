@@ -12,7 +12,7 @@ import {
   type LocationKind,
   type OpenedLocation,
 } from '../sync/location-backups';
-import { MAIN_LIST } from '../tree/types';
+import { MAIN_LIST, type ListId } from '../tree/types';
 import { deviceId, listId, TestTree } from '../tree/test-tree';
 import {
   addCleanups,
@@ -76,6 +76,7 @@ describe("this device's daily backups in the storage locations", () => {
       locations: [{ place: 'webdav', store }],
       self: SELF,
       key,
+      encrypted: true,
       machine: machine(SELF),
       edit,
     });
@@ -110,6 +111,7 @@ describe("this device's daily backups in the storage locations", () => {
       locations: [{ place: 'webdav', store }],
       self: SELF,
       key,
+      encrypted: true,
       machine: machine(SELF),
       edit,
     });
@@ -142,6 +144,7 @@ describe("this device's daily backups in the storage locations", () => {
       locations: [{ place: 'local', store }],
       self: SELF,
       key: undefined,
+      encrypted: false,
       machine: machine(SELF),
       edit,
     });
@@ -164,6 +167,7 @@ describe("this device's daily backups in the storage locations", () => {
       locations: [{ place: 'webdav', store }],
       self: SELF,
       key,
+      encrypted: true,
       machine: machine(SELF),
       edit: () => undefined,
     });
@@ -174,11 +178,66 @@ describe("this device's daily backups in the storage locations", () => {
       locations: [{ place: 'server', store: failing }],
       self: SELF,
       key,
+      encrypted: true,
       machine: machine(SELF),
       edit,
     });
     // The one sealed with the key of before cannot be changed; the other waits for a write.
     expect(full).toEqual({ changed: 0, failed: 1, notReached: [{ place: 'server' }], done: [] });
+    expect(store.files).toEqual(before);
+  });
+
+  it('the storage key not here while this device uses encryption: every place waits, nothing written', async () => {
+    // Was a bug: each backup counted as one sealed with a key this device does not have, the
+    // place as done, and the job ended with the list in them once the key was back.
+    const { key } = await generateKey();
+    const store = await storeWith({ [SELF]: [1, 2] }, key);
+    const before = new Map(store.files);
+    const run = (withKey: CryptoKey | undefined, encrypted: boolean) =>
+      cleanLocationBackups({
+        locations: [{ place: 'webdav', name: 'dav.example', store }],
+        self: SELF,
+        key: withKey,
+        encrypted,
+        machine: machine(SELF),
+        edit,
+      });
+    expect(await run(undefined, true)).toEqual({
+      changed: 0,
+      failed: 0,
+      notReached: [{ place: 'webdav', name: 'dav.example' }],
+      done: [],
+    });
+    expect(store.files).toEqual(before);
+    // No encryption here: sealed backups are those this device cannot change at all.
+    expect(await run(undefined, false)).toEqual({
+      changed: 0,
+      failed: 2,
+      notReached: [],
+      done: ['webdav'],
+    });
+    // The key back: cleaned.
+    expect((await run(key, true)).changed).toBe(2);
+  });
+
+  it('a backup whose name says another time than it holds: counted, nothing written beside it', async () => {
+    const store = await storeWith({ [SELF]: [1] });
+    // Renamed by hand, or by a sync program: its name says day 3, it holds day 1.
+    const path = `backups/${SELF}/${dayName(1)}.json`;
+    const text = store.files.get(path)!;
+    store.files.delete(path);
+    store.files.set(`backups/${SELF}/${dayName(3)}.json`, text);
+    const before = new Map(store.files);
+    const done = await cleanLocationBackups({
+      locations: [{ place: 'local', store }],
+      self: SELF,
+      key: undefined,
+      encrypted: false,
+      machine: machine(SELF),
+      edit,
+    });
+    // Written again under the time it holds, it would be a second one, the old one beside it.
+    expect(done).toEqual({ changed: 0, failed: 1, notReached: [], done: ['local'] });
     expect(store.files).toEqual(before);
   });
 
@@ -192,6 +251,7 @@ describe("this device's daily backups in the storage locations", () => {
       locations,
       self: SELF,
       key: undefined,
+      encrypted: false,
       machine: machine(SELF),
       edit,
     });
@@ -231,6 +291,7 @@ describe('a backup in parts written again: its old parts', () => {
         locations: [{ place: 'webdav', store: on }],
         self: SELF,
         key,
+        encrypted: true,
         machine: machine(SELF),
         edit,
       });
@@ -313,8 +374,12 @@ describe('the cleanup jobs, run after every round until done', () => {
     let stored = jobs;
     const logged: unknown[] = [];
     const browserEdits: string[] = [];
-    let browserFails = false;
-    const deps = (places: LocationKind[], lists = [{ id: PLANS, private: true }]) => ({
+    let browserAnswer: 'ok' | 'unreadable' | 'one-failed' = 'ok';
+    const deps = (
+      places: LocationKind[],
+      lists: { id: ListId; private?: boolean }[] = [{ id: PLANS, private: true }],
+      setUp: LocationKind[] = places,
+    ) => ({
       jobs: () => Promise.resolve(stored),
       editJobs: (change: (now: CleanupJobs) => CleanupJobs) => {
         stored = change(stored);
@@ -322,11 +387,11 @@ describe('the cleanup jobs, run after every round until done', () => {
       },
       lists: () => lists,
       places,
+      setUp,
       browser: () => {
         browserEdits.push('run');
-        return browserFails
-          ? Promise.reject(new Error('closed'))
-          : Promise.resolve({ changed: 2, failed: 0 });
+        if (browserAnswer === 'unreadable') return Promise.reject(new Error('closed'));
+        return Promise.resolve({ changed: 2, failed: browserAnswer === 'one-failed' ? 1 : 0 });
       },
       locations: (_edit: unknown, only: readonly LocationKind[]) =>
         Promise.resolve({
@@ -342,7 +407,8 @@ describe('the cleanup jobs, run after every round until done', () => {
       jobs: () => stored,
       logged,
       browserEdits,
-      failBrowser: (on: boolean) => (browserFails = on),
+      failBrowser: (on: boolean | 'one') =>
+        (browserAnswer = on === 'one' ? 'one-failed' : on ? 'unreadable' : 'ok'),
     };
   }
 
@@ -444,11 +510,58 @@ describe('the cleanup jobs, run after every round until done', () => {
     expect(h.jobs()[PLANS]?.browser).toBeUndefined();
   });
 
-  it('a storage location switched off drops out; a list made public drops its job', async () => {
+  it("one of the browser's backups could not be written: they wait, and are tried again", async () => {
+    const h = harness(requested({}, PLANS, [], 5), new Set());
+    h.failBrowser('one');
+    const done = await runCleanupJobs(h.deps([]));
+    // Not done: the one not written still holds the list.
+    expect(done.get(PLANS)?.notReached).toEqual([{ place: 'browser' }]);
+    expect(h.jobs()[PLANS]?.browser).toBe(true);
+    h.failBrowser(false);
+    await runCleanupJobs(h.deps([]));
+    expect(h.jobs()[PLANS]?.browser).toBeUndefined();
+  });
+
+  it('a storage location removed drops out; a list made public drops its job', async () => {
     const h = harness(requested({}, PLANS, ['local', 'webdav'], 5), new Set());
     await runCleanupJobs(h.deps(['local']));
     expect(h.jobs()[PLANS]?.waiting).toEqual(['local']);
     await runCleanupJobs(h.deps(['local'], [{ id: PLANS, private: false }]));
+    expect(h.jobs()).toEqual({});
+  });
+
+  it('a storage location switched off waits, untouched, until it is on again', async () => {
+    // Was a bug: switched off while it waited, it dropped out of the job for good, and its
+    // backups of this device kept the list without a word.
+    const reachable = new Set<LocationKind>(['local', 'webdav']);
+    const h = harness(requested({}, PLANS, ['local', 'webdav'], 5), reachable);
+    const looked: LocationKind[][] = [];
+    const off = h.deps(['local'], undefined, ['local', 'webdav']);
+    await runCleanupJobs({
+      ...off,
+      locations: (edit, only) => {
+        looked.push([...only]);
+        return off.locations(edit, only);
+      },
+    });
+    expect(looked).toEqual([['local']]);
+    expect(h.jobs()[PLANS]?.waiting).toEqual(['webdav']);
+    await runCleanupJobs(h.deps(['local', 'webdav']));
+    expect(h.jobs()[PLANS]).toEqual({ send: 5 });
+  });
+
+  it('a list deleted or left here: the backups that wait are still cleaned of it', async () => {
+    // Was a bug: the job went with the list, and a storage location that was away kept it.
+    const reachable = new Set<LocationKind>();
+    const h = harness(requested({}, PLANS, ['webdav'], 5), reachable);
+    h.failBrowser(true);
+    await runCleanupJobs(h.deps(['webdav'], []));
+    // The request cannot go out any more; what waits stays.
+    expect(h.jobs()[PLANS]).toEqual({ waiting: ['webdav'], browser: true });
+    reachable.add('webdav');
+    h.failBrowser(false);
+    const done = await runCleanupJobs(h.deps(['webdav'], []));
+    expect(done.get(PLANS)).toEqual({ changed: 3, failed: 0, notReached: [] });
     expect(h.jobs()).toEqual({});
   });
 
@@ -483,6 +596,7 @@ describe('the cleanup jobs, run after every round until done', () => {
       only: ['webdav'],
       self: SELF,
       key: undefined,
+      encrypted: false,
       machine: machine(SELF),
       edit,
     });
@@ -522,6 +636,28 @@ describe('the jobs in the browser’s storage', () => {
     lists[0] = { id: PLANS, private: false };
     await stored.request(PLANS, 9);
     expect(await stored.toSend(PLANS)).toBeUndefined();
+  });
+
+  it('a request read while the list is public here is noted: a later plain "Make private" cleans nothing', async () => {
+    // Was a bug: asked for during an earlier private time and read here only while the list
+    // was public, it was taken up once the list was private here again.
+    const lists = [{ id: PLANS, private: false }];
+    const stored = storedCleanups({
+      places: () => Promise.resolve(['server' as const]),
+      lists: () => lists,
+    });
+    await stored.seen(PLANS, 'h1');
+    expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h1' } });
+    lists[0] = { id: PLANS, private: true };
+    await stored.seen(PLANS, 'h1');
+    expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h1' } });
+    // A request asked for in this private time: taken up.
+    await stored.seen(PLANS, 'h2');
+    expect((await stored.jobs())[PLANS]).toEqual({
+      waiting: ['server'],
+      browser: true,
+      seen: 'h2',
+    });
   });
 
   it('a change that changes nothing writes nothing', async () => {
