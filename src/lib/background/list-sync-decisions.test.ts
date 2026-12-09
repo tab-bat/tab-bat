@@ -1392,7 +1392,11 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     await b.round([server, dav]);
     expect(await lockedOn(b)).toEqual([LIST]);
     const listFiles = () =>
-      new Map([...server.store.files].filter(([path]) => path.startsWith(`lists/${LIST}/`)));
+      new Map(
+        [...(server.store as MemoryStore).files].filter(([path]) =>
+          path.startsWith(`lists/${LIST}/`),
+        ),
+      );
     const before = listFiles();
     b.log.mockClear();
     // A quick round with the server alone, and a round in which the other place does not answer.
