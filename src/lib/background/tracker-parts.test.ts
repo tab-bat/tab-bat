@@ -8,7 +8,7 @@ import { listId, TestTree } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, type TreeNode } from '../tree/types';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
-import { privateIds, windowLinks } from './log-context';
+import { privateIds, privateScrubbedLog, windowLinks } from './log-context';
 import { toggleQuickList, type QuickListParts } from './quick-list';
 import { allRemotes } from './remotes';
 import type { RemoteTree } from './sync-engine';
@@ -28,7 +28,23 @@ function sample() {
 
 describe('the log', () => {
   it('links of open windows, without private ones', () => {
-    expect(windowLinks(sample())).toEqual({ w: 1 });
+    expect(windowLinks(sample())).toEqual([{ node: 'w', window: 1 }]);
+  });
+
+  it('links as the log writes them: a window it takes out elsewhere, it takes out there too', () => {
+    const tree = sample();
+    const logged: unknown[] = [];
+    const log = privateScrubbedLog(
+      {
+        tree: () => tree,
+        held: () => false,
+        // Window 1 a private browser window, though its node is in a normal list.
+        privateWindows: () => ({ isPrivate: (id) => id === 1 }),
+      },
+      (_, data) => logged.push(data),
+    );
+    log('start', { window: 1, links: windowLinks(tree) });
+    expect(logged).toEqual([{ window: '(private)', links: [{ node: 'w', window: '(private)' }] }]);
   });
 
   it('private ids: nodes held back, their browser ids, and private windows', () => {

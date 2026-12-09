@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Diagnostic log: the browser tab group ids of private windows are replaced like their window and tab ids, also where a normal tab has the same number. `links` names each window as `{ node, window }`, so that a private browser window is taken out there too. An error is named only by its kind everywhere.
+
 ## 1.3.0 – 2026-12-09
 
 - Diagnostic log: every entry writes ids in full (before, some entries shortened a list's or a device's id to its first 8 characters) and names each kind of id the same way (`node`, `list`, `member`, `place`, `window`, `tab`, `group`; counts as `tabCount` and the like), so that entries match each other and the tree in the saved file without guessing.

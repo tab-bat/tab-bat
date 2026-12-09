@@ -11,7 +11,7 @@ import {
   type BackupData,
   type ImportResult,
 } from '../../backup';
-import { errorForLog } from '../../diagnostics';
+import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
 import { openedForChoosing, openPrivateLists as openLists } from '../../lists/open-private-lists';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
@@ -156,7 +156,7 @@ export function createImportActions(
       // Cleared, and then it failed: everything back as it was, in the same task, so that
       // the tree is never saved empty. What this task changed is all the clear's and the
       // import's (each task's changes are saved before the next one runs).
-      log('replace-undone', { message: error instanceof Error ? error.name : 'error' });
+      log('replace-undone', { message: errorKind(error) });
       const changed = state.sync.tree.pendingChanges();
       state.sync.undo(changed.previous, changed.lists);
       notify(t.background.replaceFailed(reason));

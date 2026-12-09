@@ -4,7 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
-import { errorForLog } from '../diagnostics';
+import { errorForLog, errorKind } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
 import { localNode } from '../shared/apply';
@@ -552,7 +552,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // round tries again; said, so that a place that never empties does not go unnoticed.
         deps.log('list-place-clear-error', {
           list: list.id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
         placeError(place.id, error);
       }
@@ -751,7 +751,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         notDeleted.add(id);
         deps.log('list-delete-failed', {
           list: id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
         continue;
       }
@@ -888,7 +888,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         records.drop(list.id);
         deps.log('list-error', {
           list: list.id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
       }
     }
@@ -1059,7 +1059,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
               deps.log('list-snapshot-error', {
                 list: list.id,
                 place,
-                message: error instanceof Error ? error.name : 'error',
+                message: errorKind(error),
               });
               placeError(place, error);
             },
@@ -1082,7 +1082,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         listErrors.set(list.id, error instanceof Error ? error.message : String(error));
         deps.log('list-error', {
           list: list.id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
       }
     }
@@ -1399,7 +1399,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     } catch (error) {
       deps.log('device-remove-failed', {
         place: place.id,
-        message: error instanceof Error ? error.name : 'error',
+        message: errorKind(error),
       });
     }
   }

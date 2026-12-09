@@ -8,17 +8,25 @@ import type { Tree } from '../tree/tree';
 import { neverStored } from '../tree/private-list';
 import { ROOT_ID, type NodeId } from '../tree/types';
 
-/** Which browser window each open window node is linked to, for the log; private ones left out. */
-export function windowLinks(tree: Pick<Tree, 'childrenOf'>): Record<string, number> {
-  return Object.fromEntries(
-    tree
-      .childrenOf(ROOT_ID)
-      .flatMap((n) =>
-        n.type === 'window' && n.chromeWindowId !== null && !neverStored(n.listId)
-          ? [[n.id, n.chromeWindowId]]
-          : [],
-      ),
-  );
+/** A window node and the browser window it is linked to, as the log names them. */
+export interface WindowLink {
+  node: NodeId;
+  window: number;
+}
+
+/**
+ * Which browser window each open window node is linked to, for the log; private ones left
+ * out. Pairs, not a map from node to window: `scrubPrivate` looks at values under their
+ * kind's name only, never at keys, and so still takes out what is private here.
+ */
+export function windowLinks(tree: Pick<Tree, 'childrenOf'>): WindowLink[] {
+  return tree
+    .childrenOf(ROOT_ID)
+    .flatMap((n) =>
+      n.type === 'window' && n.chromeWindowId !== null && !neverStored(n.listId)
+        ? [{ node: n.id, window: n.chromeWindowId }]
+        : [],
+    );
 }
 
 /**

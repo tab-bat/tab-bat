@@ -594,9 +594,33 @@
     "id": "error-log-no-text",
     "what": "the diagnostic log keeps the kind of an error, never its text",
     "file": "src/lib/diagnostics.ts",
-    "pattern": "/^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error'",
+    "pattern": "return /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';",
     "mutation": "error.message",
     "tests": ["src/lib/diagnostics.test.ts"]
+  },
+  {
+    "id": "log-private-groups",
+    "what": "the diagnostic log takes out the browser group ids of private entries",
+    "file": "src/lib/diagnostics.ts",
+    "pattern": "||\n        (node.type === 'group' && node.chromeGroupId === value);",
+    "mutation": ";",
+    "tests": ["src/lib/diagnostics.test.ts", "src/lib/background/private-sink-table.test.ts"]
+  },
+  {
+    "id": "log-private-any-kind",
+    "what": "a browser id is private in the log if any window, tab or group of that number is",
+    "file": "src/lib/diagnostics.ts",
+    "pattern": "if (same && isHeld(node.id)) return true;",
+    "mutation": "if (same) return isHeld(node.id);",
+    "tests": ["src/lib/diagnostics.test.ts", "src/lib/background/private-sink-table.test.ts"]
+  },
+  {
+    "id": "log-links-as-values",
+    "what": "the log's links hold ids as values under their kind, where scrubPrivate sees them",
+    "file": "src/lib/background/log-context.ts",
+    "pattern": "[{ node: n.id, window: n.chromeWindowId }]",
+    "mutation": "[[n.id, n.chromeWindowId]]",
+    "tests": ["src/lib/background/tracker-parts.test.ts"]
   },
   {
     "id": "session-seen-after-save",

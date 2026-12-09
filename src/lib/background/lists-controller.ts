@@ -5,6 +5,7 @@
  * passed in, so that it runs in a test without a browser.
  */
 import { createBackup, type BackupData } from '../backup';
+import { errorKind } from '../diagnostics';
 import { inEveryLanguage, t } from '../i18n';
 import { firstListStep } from '../lists/empty-first-list';
 import { planImportLists } from '../lists/import-lists';
@@ -304,7 +305,7 @@ export class ListsController {
         // Gone here all the same; the next start tries again.
         this.log('list-delete-unfinished', {
           list: id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
       });
     }

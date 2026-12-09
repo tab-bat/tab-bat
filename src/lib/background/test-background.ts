@@ -29,7 +29,7 @@ import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
-import { privateScrubbedLog } from './log-context';
+import { privateScrubbedLog, windowLinks } from './log-context';
 import { createListSync, type Device, type ListPlace, type ListSync } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -355,7 +355,7 @@ export async function testBackground({
     showTreeWindow: () => Promise.resolve(),
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
-    windowLinks: () => ({}),
+    windowLinks: () => windowLinks(state.sync.tree),
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
