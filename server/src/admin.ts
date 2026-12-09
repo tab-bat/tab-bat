@@ -16,8 +16,15 @@ export interface ListStats {
 export interface Stats {
   lists: ListStats[];
   devices: { id: string; lastWrite: number }[];
-  backups: { device: string; files: number; bytes: number; last: number }[];
+  /** A device's backups: how many, in how many files (a large one lies in parts). */
+  backups: { device: string; backups: number; files: number; bytes: number; last: number }[];
 }
+
+/**
+ * A part of a device's backup too large for one file, beside the backup's own name:
+ * `<time>.part1-0123456789ab.json`. It is a file, not a backup of its own.
+ */
+const BACKUP_PART = /\.part\d{1,3}-[0-9a-f]{12}\.json$/;
 
 /** What lies on the server, by list, device and backup. */
 export function stats(store: Store): Stats {
@@ -44,12 +51,16 @@ export function stats(store: Store): Stats {
     const match = /^devices\/([^/]+)\.json$/.exec(path);
     return match ? [{ id: match[1]!, lastWrite: modified }] : [];
   });
-  const backupsBy = new Map<string, { files: number; bytes: number; last: number }>();
+  const backupsBy = new Map<
+    string,
+    { backups: number; files: number; bytes: number; last: number }
+  >();
   for (const { path, size, modified } of files) {
     const match = /^backups\/([^/]+)\//.exec(path);
     if (!match) continue;
-    const known = backupsBy.get(match[1]!) ?? { files: 0, bytes: 0, last: 0 };
+    const known = backupsBy.get(match[1]!) ?? { backups: 0, files: 0, bytes: 0, last: 0 };
     backupsBy.set(match[1]!, {
+      backups: known.backups + (BACKUP_PART.test(path) ? 0 : 1),
       files: known.files + 1,
       bytes: known.bytes + size,
       last: Math.max(known.last, modified),
