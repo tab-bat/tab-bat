@@ -1123,5 +1123,13 @@
     "pattern": "const open = await deps.inQueue((tree) => {\n      const kept = new Set(",
     "mutation": "const kept = new Set(deps.lists().filter((list) => list.private).map((list) => list.id));\n    const open = await deps.inQueue((tree) => {\n      const keptToo = new Set(",
     "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "cleanup-run-public-recheck",
+    "what": "a list made public while a cleanup run awaits keeps its copy in the backups not cleaned yet",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (madePublic()) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
   }
 ]

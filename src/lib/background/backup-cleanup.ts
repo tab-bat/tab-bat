@@ -346,8 +346,11 @@ export async function runCleanupJobs(deps: CleanupRunDeps): Promise<Map<ListId, 
     // Nothing of this list's job is for this run.
     if (!job.browser && waiting.length === 0) continue;
     const edit = (data: BackupData) => withoutListInClear(data, listId);
+    // Made public here while the run awaits (#295): the backups not cleaned yet keep the list,
+    // and the next run drops its job (`tidiedJobs`). A list gone from here is still cleaned.
+    const madePublic = () => deps.lists().some((l) => l.id === listId && !l.private);
     let result: BackupCleanup = NOTHING_CLEANED;
-    if (job.browser) {
+    if (job.browser && !madePublic()) {
       const inBrowser = await deps.browser(edit).then(
         (done) => done,
         () => undefined,
@@ -363,6 +366,7 @@ export async function runCleanupJobs(deps: CleanupRunDeps): Promise<Map<ListId, 
       }
     }
     for (const place of waiting) {
+      if (madePublic()) break;
       // Not able to look at all (this device's id or the key not readable): it waits.
       const inLocation = await deps.locations(edit, [place]).catch((): LocationCleanup => ({
         ...NOTHING_CLEANED,
