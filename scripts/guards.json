@@ -1231,5 +1231,13 @@
     "pattern": "{ lastOpenRule: 'two' }).linked",
     "mutation": "{ lastOpenRule: 'half' }).linked",
     "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "cleanup-counts-added-up",
+    "what": "what the cleanup runs did for a list is added up, so a request counts a round's run that did its work meanwhile",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "cleanedSoFar.set(listId, addCounts(cleanedSoFar.get(listId), result));",
+    "mutation": "cleanedSoFar.set(listId, addCounts(undefined, result));",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
   }
 ]

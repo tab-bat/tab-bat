@@ -1296,6 +1296,10 @@ describe('lists to be taken out of older backups', () => {
     expect(jobs).toEqual({});
     expect(engine.cleaned(PLANS)).toEqual({ changed: 2, failed: 0 });
     expect(engine.cleaned('list-other' as ListId)).toEqual({ changed: 0, failed: 0 });
+    // A second run for the list (asked for again): added to the first, not in its place.
+    jobs = { [PLANS]: { browser: true } };
+    await engine.cleanBackups(PLANS);
+    expect(engine.cleaned(PLANS)).toEqual({ changed: 4, failed: 0 });
   });
 
   it('with encryption on and the storage key not here: they wait, nothing is looked at', async () => {
