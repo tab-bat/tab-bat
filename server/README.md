@@ -164,7 +164,10 @@ that on an SD card or a network disk. The backups come every `BACKUP_EVERY_HOURS
 the newest one, not at a time of day.
 
 They lie in the same volume as the data, so they help when the database is damaged or a wrong
-`restore` or `delete-list` went through, not when the disk is lost. To keep copies elsewhere,
+`restore` or `delete-list` went through, not when the disk is lost. They are kept by number,
+so `BACKUP_KEEP` intervals after a mistake nobody noticed (a wrong `delete-list`, a volume
+mounted empty) every backup holds the damaged state: `stats` shows the size of each, so that a
+sudden drop is seen in time; copy a good one elsewhere before it rotates out. To keep copies elsewhere,
 copy `/data/backups/` from time to time (a finished backup does not change any more; one still
 being written ends in `.partial`), for example with
 `docker cp tab-bat:/data/backups ./tab-bat-backups`.
@@ -235,8 +238,9 @@ docker exec -it tab-bat tab-bat-server backup <file>
 
 and, with the server stopped, `restore <file>` (see "Putting a backup back").
 
-- `stats`: lists with events and size, devices with their last write, the devices' backups,
-  and the server's own backups with the newest and their size
+- `stats`: lists with events and size, devices with their last write, the devices' backups
+  (how many, and in how many files), and the server's own backups, the newest first, each with
+  its size
 - `delete-list`: a list with its events. Devices that still have it write it back at the next
   sync; deleting it for good is done in Tab-Bat (Settings, Lists)
 - `delete-device`: a device's note and backups (its part of the lists stays, it is their

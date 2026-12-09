@@ -183,8 +183,10 @@ export function listBackups(folder: string): { name: string; bytes: number; at: 
 }
 
 /**
- * The lines `stats` prints about the server's backups in a folder: how many, the newest. A
- * folder that cannot be read is said in the line, as the last part of `stats`.
+ * The lines `stats` prints about the server's backups in a folder: how many and their size
+ * together, then each with its size, the newest first, so that a sudden drop (an emptied
+ * database being backed up) shows before the good ones rotate out. A folder that cannot be
+ * read is said in the line, as the last part of `stats`.
  */
 export function backupSummary(folder: string): string[] {
   let own: ReturnType<typeof listBackups>;
@@ -193,12 +195,12 @@ export function backupSummary(folder: string): string[] {
   } catch (cause) {
     return [`The server's backups: cannot be read (${message(cause)})`];
   }
-  const lines = [`The server's backups (${own.length} in ${folder}):`];
-  if (own[0]) {
-    const total = own.reduce((all, b) => all + b.bytes, 0);
-    lines.push(`  newest ${own[0].name} (${kb(own[0].bytes)}), all ${kb(total)}`);
-  }
-  return lines;
+  if (own.length === 0) return [`The server's backups (0 in ${folder}):`];
+  const total = own.reduce((all, b) => all + b.bytes, 0);
+  return [
+    `The server's backups (${own.length} in ${folder}, all ${kb(total)}, the newest first):`,
+    ...own.map((b) => `  ${b.name}  ${kb(b.bytes)}`),
+  ];
 }
 
 /** The time and a timer, passed in so that the tests need not wait. */

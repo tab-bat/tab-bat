@@ -667,7 +667,7 @@ describe('the backups of a started server', () => {
     assert.match(off.lines.join('\n'), /Automatic backups are off/);
   });
 
-  it('the summary for stats: how many, the newest and all together', () => {
+  it('the summary for stats: how many, all together, and each with its size', () => {
     const data = dir();
     const file = join(data, 'tab-bat.sqlite');
     const store = new Store(file);
@@ -675,14 +675,15 @@ describe('the backups of a started server', () => {
       const folder = backupFolder(file);
       assert.deepEqual(backupSummary(folder), [`The server's backups (0 in ${folder}):`]);
       backUp(store, folder, 7, AT - HOUR);
-      backUp(store, folder, 7, AT);
-      const [head, newest, ...rest] = backupSummary(folder);
-      assert.equal(head, `The server's backups (2 in ${folder}):`);
-      assert.match(
-        newest!,
-        /^ {2}newest tab-bat-2026-12-08-0300\.sqlite \(\d+\.\d KB\), all \d+\.\d KB$/,
-      );
-      assert.deepEqual(rest, []);
+      // A smaller one, as after an emptied database: its size shows beside the older one.
+      writeFileSync(join(folder, backupName(AT)), 'x'.repeat(2048));
+      const older = statSync(join(folder, backupName(AT - HOUR))).size;
+      const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
+      assert.deepEqual(backupSummary(folder), [
+        `The server's backups (2 in ${folder}, all ${kb(older + 2048)}, the newest first):`,
+        '  tab-bat-2026-12-08-0300.sqlite  2.0 KB',
+        `  tab-bat-2026-12-08-0200.sqlite  ${kb(older)}`,
+      ]);
     } finally {
       store.close();
     }
@@ -715,7 +716,7 @@ describe('the backups of a started server', () => {
       );
       assert.match(
         run.stdout,
-        /The server's backups \(2 in .*\):\n {2}newest tab-bat-2026-12-08-0300\.sqlite \(\d+\.\d KB\), all \d+\.\d KB/,
+        /The server's backups \(2 in .*, all \d+\.\d KB, the newest first\):\n {2}tab-bat-2026-12-08-0300\.sqlite {2}\d+\.\d KB\n {2}tab-bat-2026-12-08-0200\.sqlite {2}\d+\.\d KB\n/,
       );
       // A backup folder that cannot be read: said in the last line, not an error.
       rmSync(backupFolder(file), { recursive: true });
