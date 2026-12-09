@@ -82,16 +82,12 @@
       // A key held for a list is never replaced by a later answer.
       listKeys = { ...opened.listKeys, ...before };
       file = { ...file, backup: opened.data };
-      // What was opened now is selected, as the rest of a file usually is wanted; what an
-      // earlier round opened stays as chosen.
+      // What was opened starts unchosen, as the whole dialog does: opening a list to look
+      // into it does not put it into the import.
       const nowOpened = Object.keys(opened.listKeys).filter((id) => !Object.hasOwn(before, id));
-      let openedWindows = 0;
-      for (const w of listWindows(opened.data)) {
-        if (nowOpened.includes(w.listId)) {
-          selected.add(w.id);
-          openedWindows++;
-        }
-      }
+      const openedWindows = listWindows(opened.data).filter((w) =>
+        nowOpened.includes(w.listId),
+      ).length;
       unsealNote = opened.locked > 0 ? t.dialogs.importStillLocked(opened.locked) : undefined;
       keyText = '';
       passphrase = '';

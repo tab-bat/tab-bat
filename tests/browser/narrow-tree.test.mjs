@@ -3,7 +3,10 @@
 // reach comes up above it, also the head of an empty last list, where the stops end (seen in
 // 1.3.0: the head lay under the notice, only a sliver of its focus ring showed). The undo
 // history at 320 px and at 250 px (a 500 px side panel at 200 %) stays inside the page: no
-// scrolling sideways while it is open.
+// scrolling sideways while it is open. The counter in the toolbar ("1 open · 3 windows ·
+// 62 tabs") is never cut at those widths, in English and German, with the sync mark shown:
+// where it does not fit beside the buttons it takes a line below them (seen in 1.3.0: three
+// lines clamped, the end cut off).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupOf, extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';
@@ -169,6 +172,71 @@ test(
     assert.ok((await focused()).clear, 'clear of the notice grown over it');
     await tree.keyboard.press('Escape');
     await tree.setViewport({ width: 500, height: 600 });
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'the counter in the toolbar shows whole in a narrow window, below the buttons if need be',
+  { timeout: 90000 },
+  async () => {
+    // A storage location set up (one that does not answer): the sync mark is a further button.
+    await s.setStorage({
+      sync: {
+        webdav: true,
+        target: 'webdav',
+        connected: ['webdav'],
+        url: 'http://127.0.0.1:9/',
+        user: 'test',
+        password: 'test',
+        folder: 'Tab-Bat',
+        machineName: 'Test',
+        encryption: 'none',
+      },
+    });
+    try {
+      for (const language of ['en', 'de']) {
+        await s.setStorage({ language });
+        for (const width of [500, 320, 250]) {
+          await tree.setViewport({ width, height: 600 });
+          await tree.goto(`${s.base}/tree.html`);
+          await tree.waitForSelector('.toolbar .sync-badge');
+          const seen = await tree.evaluate(() => {
+            const overview = document.querySelector('.toolbar .overview');
+            const toolbar = document.querySelector('.toolbar').getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(overview);
+            const end = [...range.getClientRects()].at(-1);
+            const first = document.querySelector('.toolbar .undo').getBoundingClientRect();
+            const box = overview.getBoundingClientRect();
+            return {
+              text: overview.textContent.trim(),
+              endInside: end.right <= toolbar.right + 0.5 && end.bottom <= toolbar.bottom + 0.5,
+              notClipped: overview.scrollHeight <= overview.clientHeight + 1,
+              notAbove: box.top >= first.top - 2,
+              // Below the buttons, it has its line to itself: no button beside it there.
+              ownLine: (() => {
+                const buttons = [...document.querySelectorAll('.toolbar button')]
+                  .map((button) => button.getBoundingClientRect())
+                  .filter((b) => b.height > 0);
+                const topLine = Math.min(...buttons.map((b) => b.bottom));
+                return box.top < topLine || buttons.every((b) => b.bottom <= box.top + 1);
+              })(),
+            };
+          });
+          const where = `${language} at ${width} px: “${seen.text}”`;
+          assert.ok(seen.endInside, `the counter's end shows, ${where}`);
+          assert.ok(seen.notClipped, `nothing of the counter is cut, ${where}`);
+          assert.ok(seen.notAbove, `the counter is beside or below the buttons, ${where}`);
+          assert.ok(seen.ownLine, `below the buttons, the counter has its own line, ${where}`);
+        }
+      }
+    } finally {
+      const control = await s.control();
+      await control.evaluate(() => globalThis.chrome.storage.local.remove('sync'));
+      await s.setStorage({ language: 'en' });
+      await tree.setViewport({ width: 500, height: 600 });
+    }
     assert.deepEqual(s.errors, []);
   },
 );

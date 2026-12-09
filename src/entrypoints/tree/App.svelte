@@ -373,42 +373,45 @@
     <span class="overview" title={t.tree.overviewTitle(version)}>
       {t.tree.overview(openWindowCount, overview.windows, overview.tabs)}
     </span>
-    <button
-      type="button"
-      class="undo"
-      title={client.undoLabel ? t.tree.undoTitle(client.undoLabel) : t.tree.nothingToUndo}
-      aria-label={t.tree.undo}
-      disabled={!client.undoLabel}
-      onclick={() => client.takeBack('undo')}
-    >
-      <Icon name="undo" />
-    </button>
-    <button
-      type="button"
-      class="undo redo"
-      title={client.redoLabel ? t.tree.redoTitle(client.redoLabel) : t.tree.nothingToRedo}
-      aria-label={t.tree.redo}
-      disabled={!client.redoLabel}
-      onclick={() => client.takeBack('redo')}
-    >
-      <Icon name="redo" />
-    </button>
-    <!-- Several steps at once: the history of undo and redo. -->
-    <UndoHistory {client} />
-    <button
-      type="button"
-      class="undo quick-button"
-      title={t.quickList.open}
-      aria-label={t.quickList.open}
-      onclick={() => (client.quickListOpen = true)}
-    >
-      <Icon name="quick-list" />
-    </button>
-    <!-- The sync at a glance: only when a place is set up. -->
-    <SyncBadge />
-    <Help bind:this={help} {client} />
-    <Menu {client} {openWindowCount} onCleanup={() => void cleanup.open()} />
-    <Cleanup bind:this={cleanup} {client} />
+    <!-- The buttons stay together: the counter goes below them, not between them. -->
+    <div class="actions">
+      <button
+        type="button"
+        class="undo"
+        title={client.undoLabel ? t.tree.undoTitle(client.undoLabel) : t.tree.nothingToUndo}
+        aria-label={t.tree.undo}
+        disabled={!client.undoLabel}
+        onclick={() => client.takeBack('undo')}
+      >
+        <Icon name="undo" />
+      </button>
+      <button
+        type="button"
+        class="undo redo"
+        title={client.redoLabel ? t.tree.redoTitle(client.redoLabel) : t.tree.nothingToRedo}
+        aria-label={t.tree.redo}
+        disabled={!client.redoLabel}
+        onclick={() => client.takeBack('redo')}
+      >
+        <Icon name="redo" />
+      </button>
+      <!-- Several steps at once: the history of undo and redo. -->
+      <UndoHistory {client} />
+      <button
+        type="button"
+        class="undo quick-button"
+        title={t.quickList.open}
+        aria-label={t.quickList.open}
+        onclick={() => (client.quickListOpen = true)}
+      >
+        <Icon name="quick-list" />
+      </button>
+      <!-- The sync at a glance: only when a place is set up. -->
+      <SyncBadge />
+      <Help bind:this={help} {client} />
+      <Menu {client} {openWindowCount} onCleanup={() => void cleanup.open()} />
+      <Cleanup bind:this={cleanup} {client} />
+    </div>
   </header>
 
   <div class="search">
@@ -670,30 +673,45 @@
     /* Above the search and the notice, so that the menu opens over them. */
     z-index: 2;
     display: flex;
+    /*
+     * Where the counter does not fit beside the buttons as one line (a narrow panel, longer
+     * words, large numbers, the sync mark as a further button), it takes a line of its own
+     * below them (the buttons are one item): the first line of a reversed wrap is the
+     * lowest. Decided by the counter's own width, not by a width chosen for one language.
+     */
+    flex-wrap: wrap-reverse;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.25rem 0.5rem;
     padding: 0.4rem 0.5rem 0.4rem 0.75rem;
     background: var(--bg-raised);
     border-bottom: 1px solid var(--border);
   }
 
-  /* Wraps between its parts in a narrow panel instead of being cut. */
+  /*
+   * Its width as one line decides whether it stays beside the buttons; on a line of its own
+   * it wraps between its parts if it must, and nothing of it is cut.
+   */
   .overview {
-    display: -webkit-box;
+    flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    overflow-wrap: anywhere;
     color: var(--text-muted);
     font-size: 0.85em;
     line-height: 1.2;
   }
 
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+
   .undo {
     display: grid;
     place-items: center;
-    margin-left: auto;
     padding: 0.25rem 0.4rem;
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -704,10 +722,6 @@
 
   .redo {
     margin-left: -0.3rem;
-  }
-
-  .undo.quick-button {
-    margin-left: 0;
   }
 
   .quick-overlay {

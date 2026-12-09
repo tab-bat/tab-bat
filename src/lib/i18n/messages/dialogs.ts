@@ -215,7 +215,7 @@ export default defineMessages({
     importUnsealHint: 'Opens them, to choose their windows like the others.',
     importUnsealFailed: 'Tab-Bat did not answer. Try again.',
     importOpened: (lists: number, windows: number) =>
-      `${lists === 1 ? '1 private list' : `${lists} private lists`} opened: ${windows === 1 ? '1 window' : `${windows} windows`}, selected.`,
+      `${lists === 1 ? '1 private list' : `${lists} private lists`} opened: ${windows === 1 ? '1 window' : `${windows} windows`}.`,
     importStorageKeyTitle: 'Backup from a storage location',
     importStorageKeyMissing:
       'This backup is encrypted with the key of its storage location, and this device has no key. Enter the key (TBK-…); it is used for this file only.',
@@ -455,7 +455,7 @@ export default defineMessages({
     importUnsealHint: 'Öffnet sie, damit sich ihre Fenster wie die anderen auswählen lassen.',
     importUnsealFailed: 'Tab-Bat hat nicht geantwortet. Versuch es noch einmal.',
     importOpened: (lists: number, windows: number) =>
-      `${lists === 1 ? '1 private Liste' : `${lists} private Listen`} geöffnet: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}, ausgewählt.`,
+      `${lists === 1 ? '1 private Liste' : `${lists} private Listen`} geöffnet: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}.`,
     importStorageKeyTitle: 'Backup aus einem Speicherort',
     importStorageKeyMissing:
       'Dieses Backup ist mit dem Schlüssel seines Speicherorts verschlüsselt, und auf diesem Gerät liegt kein Schlüssel. Gib den Schlüssel ein (TBK-…); er wird nur für diese Datei verwendet.',

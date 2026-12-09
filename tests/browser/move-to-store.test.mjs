@@ -242,7 +242,8 @@ async function move(fill) {
   const pageSays = await message();
   await settingsPage.close();
 
-  // ... and the import: all windows, the key typed in and opened, each into its list.
+  // ... and the import: the key typed in and opened, all windows, each into its list (what
+  // "Open" opens starts unchosen, as everything in the dialog does).
   const tree = await store.extensionPage('tree.html');
   const fileInput = await tree.waitForSelector('input[type="file"][hidden]');
   await fileInput.uploadFile(exportFile);
@@ -256,6 +257,7 @@ async function move(fill) {
     await waitFor(() => tree.evaluate(() => !document.querySelector('dialog textarea')?.value));
   }
   const groupsAfter = await groupHeads(tree);
+  await clickText(tree, 'All', 'dialog button');
   await tree.evaluate(() => {
     const select = document.querySelector('dialog select');
     const option = [...(select?.options ?? [])].find((o) =>
