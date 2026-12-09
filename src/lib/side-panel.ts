@@ -40,6 +40,31 @@ export function openSidePanel(
   return panel !== 'none';
 }
 
+/**
+ * The browser window of each open side panel, by the connection of its page. Only a page
+ * outside a tab is a panel: the tree page opened in a tab with `?panel=1` is not, and the
+ * shortcut must not close it.
+ */
+export class PanelWindows<Port> {
+  private readonly byPort = new Map<Port, number>();
+
+  announce(port: Port, windowId: number, inTab: boolean): void {
+    if (!inTab) this.byPort.set(port, windowId);
+  }
+
+  forget(port: Port): void {
+    this.byPort.delete(port);
+  }
+
+  windows(): number[] {
+    return [...this.byPort.values()];
+  }
+
+  portsIn(windowId: number): Port[] {
+    return [...this.byPort].filter(([, id]) => id === windowId).map(([port]) => port);
+  }
+}
+
 /** What the side panel shortcut does in a window. */
 export type PanelToggle = 'open' | 'close' | 'ask-page' | 'none';
 
