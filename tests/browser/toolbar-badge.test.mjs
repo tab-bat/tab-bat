@@ -79,13 +79,10 @@ test(
     await badgeIs('!');
     // The round the new setup starts writes its own problem (no key yet, no place named);
     // after it, the status as the test has it.
-    await waitFor(
-      async () => {
-        const { syncStatus } = await s.storage(['syncStatus']);
-        return syncStatus?.error === 'no-key' && !syncStatus.syncing;
-      },
-      { soft: true },
-    );
+    await waitFor(async () => {
+      const { syncStatus } = await s.storage(['syncStatus']);
+      return syncStatus?.error === 'no-key' && !syncStatus.syncing;
+    });
     await s.setStorage({
       syncStatus: { error: 'no-access', errors: { webdav: 'no-access' }, failedAt: Date.now() },
     });

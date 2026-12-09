@@ -113,4 +113,5 @@ test('a saved link takes the label the page gives it', { timeout: 120000 }, asyn
   await click(bare);
   assert.ok(await waitFor(async () => (await saved(bare)).length === 1), 'saved');
   assert.equal((await saved(bare))[0].title, bare);
+  assert.deepEqual(s.errors, []);
 });
