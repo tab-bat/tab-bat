@@ -5,6 +5,7 @@
  *
  * No browser in here: the tree, the places (`EventLog`) and sealing come from outside.
  */
+import { errorKind } from '../diagnostics';
 import { MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
@@ -373,8 +374,7 @@ async function pullPlace(
       }
     } catch (error) {
       // Why, for the diagnostic log: another key, a newer format, or damaged.
-      const reason =
-        error instanceof SyncError ? error.reason : error instanceof Error ? error.name : 'error';
+      const reason = error instanceof SyncError ? error.reason : errorKind(error);
       block(pack, pack.seq, 'unreadable', reason);
       return;
     }

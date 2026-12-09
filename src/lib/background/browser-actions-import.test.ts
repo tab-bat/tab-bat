@@ -79,7 +79,7 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
     toTreeWindow: (message) => views.push(message),
     showTreeWindow: () => Promise.resolve(),
     allRemotes: () => [],
-    windowLinks: () => ({}),
+    windowLinks: () => [],
   };
   const actions = createBrowserActions(bg);
   state.store = store;
