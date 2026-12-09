@@ -648,6 +648,16 @@ export const lockedListsSetting = storage.defineItem<string[]>('local:lockedList
   fallback: [],
 });
 
+/**
+ * Per list locked here, the time of the sealed description that locked it: the lock holds
+ * until a description that opens here is newer, also through rounds that do not reach the
+ * place holding it (`withHeldLocks` in `src/lib/lists/registry.ts`).
+ */
+export const lockedListsAtSetting = storage.defineItem<Record<string, number>>(
+  'local:lockedListsAt',
+  { fallback: {} },
+);
+
 export const listStatusSetting = storage.defineItem<Record<ListId, ListStatus>>(
   'local:listStatus',
   { fallback: {} },

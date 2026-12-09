@@ -829,19 +829,115 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
-    "id": "cleaned-backup-orphans-go",
-    "what": "a backup cleaned of a list loses also the entries below its windows that no parent lists, in any order",
+    "id": "lock-held-across-rounds",
+    "what": "a list locked because a sealed description no key here opens stays locked in a round that does not read the place holding it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const sealedAt = withHeldLocks(invisible, held, kept);",
+    "mutation": "const sealedAt = new Map(invisible);",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-stored",
+    "what": "the time that locked a list is stored, so that the next round still holds the lock",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-only-for-lists-here",
+    "what": "a lock held from before goes when its list is no longer here",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (!isListId(id) || !here.has(id) || !Number.isFinite(at)) continue;",
+    "mutation": "if (!isListId(id) || !Number.isFinite(at)) continue;",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "lock-held-newer-time",
+    "what": "a lock held from before takes the newer of its time and the one this round found",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "sealedAt.set(id, Math.max(at, sealedAt.get(id) ?? at));",
+    "mutation": "sealedAt.set(id, at);",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "lock-held-when-unsure",
+    "what": "a lock held from before stays through a round that could not read the list’s description",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (unsure.has(id) && here.has(id) && after[id] === undefined) after[id] = at;",
+    "mutation": "",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-deleted-here",
+    "what": "a locked list deleted here keeps its lock while its record is here: no public deletion mark goes out, nothing over the private description",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);",
+    "mutation": "const kept = new Set(deps.lists().map((l) => l.id));",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-deleted-here-stored",
+    "what": "the lock of a list deleted here is stored again by a round that still finds it locked",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const goneLocked = [...invisible.keys()].filter((id) => !localIds.has(id) && synced.has(id));",
+    "mutation": "const goneLocked: ListId[] = [];",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-shown-only-here",
+    "what": "a lock held for a list deleted here is not shown or warned about as a locked list here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const lockedNow = (Object.keys(locks) as ListId[]).filter((id) => localIds.has(id));",
+    "mutation": "const lockedNow = Object.keys(locks) as ListId[];",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "backup-list-nowhere-window",
+    "what": "an entry of a list whose parent is none or not there is sealed with the private list and taken out of a cleaned backup",
     "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "stack.push(...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? []));",
-    "mutation": "stack.push(...(byId.get(id)?.children ?? []));",
+    "pattern": "if (node.id !== ROOT_ID && node.listId === listId && nowhere) tops.push(node.id);",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "locked-deletion-never-sent",
+    "what": "a list deleted here while locked that opens here later has its record forgotten: the deletion never goes out, the list arrives again",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "for (const id of openedAfterDeletion(held, invisible, here, synced)) {",
+    "mutation": "for (const id of openedAfterDeletion(held, invisible, here, new Set())) {",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "locked-deletion-never-sent-only-open",
+    "what": "a list deleted here while locked keeps its record while it is still locked",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "isListId(id) && !stillLocked.has(id) && !here.has(id) && synced.has(id),",
+    "mutation": "isListId(id) && !here.has(id) && synced.has(id),",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-orphans-go",
+    "what": "a backup cleaned of a list or with a private list sealed loses also the entries below its windows that no parent lists, in any order",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "const below = (id: NodeId) => [...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? [])];",
+    "mutation": "const below = (id: NodeId) => [...(byId.get(id)?.children ?? [])];",
     "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {
     "id": "cleaned-backup-keeps-root",
     "what": "a list entry naming the root as its child does not take the root out of a cleaned backup",
     "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "if (gone.has(id) || id === ROOT_ID) continue;",
-    "mutation": "if (gone.has(id)) continue;",
+    "pattern": "if (seen.has(id) || id === ROOT_ID) continue;",
+    "mutation": "if (seen.has(id)) continue;",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "backup-list-unlisted-window",
+    "what": "a window of a list that names the root as its parent but that the root does not list is taken out of a cleaned backup and sealed with a private list, with what lies below it",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "const tops = below(ROOT_ID).filter(",
+    "mutation": "const tops = (byId.get(ROOT_ID)?.children ?? []).filter(",
     "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {

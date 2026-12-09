@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { isSnapshotFile, parseAs } from '../guards';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb } from '../lists/record-store';
@@ -16,6 +17,11 @@ import { listId, deviceId, placeId } from '../tree/test-tree';
 
 const LIST = listId('list-sync');
 const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
+
+// Each test a device of its own settings: a lock held by one would hold in the next.
+beforeEach(() => {
+  fakeBrowser.reset();
+});
 
 /** A device's list sync around a tree, with a place whose reading can do something first. */
 function setup({ secret = false } = {}) {
