@@ -129,7 +129,7 @@ function countRetry(error) {
  * it fails, as it does now and then under load (`session.new timed out`): with the profile
  * as it was before the first try, at the same path, so that a later start finds it there.
  * The second try is said in the output and counted (`firefoxStartRetries`, and one line each
- * in `.stats/firefox-start-retries.log`, which the CI run keeps with its other reports), so
+ * in `.stats/firefox-start-retries.log`, a local file only: CI keeps just .stats/browser-tests.xml), so
  * that a Firefox that fails every other start does not stay unseen. A Firefox
  * of the first try that still runs on the profile is stopped first (only one started with
  * this test profile: its path is in the command line).
