@@ -300,7 +300,7 @@ interface SavedDevice {
  * The background's list sync on each device in the "nothing lost" harness: its own tree,
  * lists, databases and settings; a folder copied by a sync program and a shared place that
  * fails now and then. The shared list and a list of its own are active; the others' own lists
- * arrive read only. What the sync says to close, the browser closes.
+ * arrive not loaded. What the sync says to close, the browser closes.
  */
 const syncing: Layer = {
   name: 'list sync',

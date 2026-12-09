@@ -526,9 +526,10 @@ export default defineMessages({
     serverKeyEnter: 'Use this key',
     serverKeyMake: 'Make a new key (first device)',
     syncListsHint:
-      'All lists go into the storage locations set up here; on other devices they show up under Lists, read only at first.',
+      'All lists go into the storage locations set up here. Lists from other devices arrive on this device as “Not loaded”.',
+    syncListsChoose: 'Choose under Lists which ones to load here',
     listsIntro:
-      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved, but out of the way.',
+      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved, but out of the way. A list from another device arrives here as “Not loaded”: set it to “Read only” or “Active” to see it.',
     listsHint:
       'The dot marks the list that takes new windows the browser opens on its own (at start, from other programs). Windows you open from a window of a list stay in that list.',
     listMain: 'My list',
@@ -617,7 +618,7 @@ export default defineMessages({
       `Make “${name}” public again? Every device with access to your storage location sees it then.${openPrivately ? ' Its open private windows close and stay in it, saved.' : ''}`,
     listEnterKey: 'Join a private list: invitation code or key',
     listEnterKeyHint:
-      'With an invitation code (TBL-…) a device that has the list confirms; with the key (TBK-…) it works right away. The list appears after the next sync, read only at first.',
+      'With an invitation code (TBL-…) a device that has the list confirms; with the key (TBK-…) it works right away. The list appears after the next sync as “Not loaded”: set it above to “Read only” or “Active”.',
     listEnterKeyButton: 'Join',
     listInviteHint:
       'Invitation code: enter it on the other device under “Join a private list”, then confirm on both devices. It does not contain the key.',
@@ -1362,9 +1363,10 @@ export default defineMessages({
     serverKeyEnter: 'Diesen Schlüssel verwenden',
     serverKeyMake: 'Neuen Schlüssel anlegen (erstes Gerät)',
     syncListsHint:
-      'Alle Listen kommen in die hier eingerichteten Speicherorte; auf anderen Geräten erscheinen sie unter Listen, zuerst nur lesend.',
+      'Alle Listen kommen in die hier eingerichteten Speicherorte. Listen von anderen Geräten kommen auf diesem Gerät als „Nicht geladen“ an.',
+    syncListsChoose: 'Unter Listen wählen, welche hier geladen werden',
     listsIntro:
-      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg.',
+      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Eine Liste von einem anderen Gerät kommt hier als „Nicht geladen“ an. Stell sie auf „Nur lesen“ oder „Aktiv“, um sie zu sehen.',
     listsHint:
       'Der Punkt markiert die Liste, die neue Fenster bekommt, die der Browser von sich aus öffnet (beim Start, aus anderen Programmen). Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste.',
     listMain: 'Meine Liste',
@@ -1454,7 +1456,7 @@ export default defineMessages({
       `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Die offenen privaten Fenster der Liste werden geschlossen und bleiben in ihr gespeichert.' : ''}`,
     listEnterKey: 'Einer privaten Liste beitreten: Einladungscode oder Schlüssel',
     listEnterKeyHint:
-      'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich, zunächst lesend.',
+      'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich als „Nicht geladen“. Stell sie oben auf „Nur lesen“ oder „Aktiv“.',
     listEnterKeyButton: 'Beitreten',
     listInviteHint:
       'Einladungscode: auf dem anderen Gerät unter „Einer privaten Liste beitreten“ eingeben, dann auf beiden Geräten bestätigen. Er enthält nicht den Schlüssel.',

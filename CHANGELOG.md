@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Lists new to a device arrive there as "Not loaded" instead of read only, also when you set up a new device: nothing of them is in the tree, and a locked private list among them gives no sync warning. Under Settings → Lists you choose which ones to load; loaded, a list shows everything. The storage location settings say so, and again right after a storage location, the server or a setup code is set up, with a link to Settings → Lists. Lists already on a device keep their status.
 - "Make private and remove from older backups" counts the daily backups a sync running at the same moment cleaned for it. Before, the message could say fewer backups were changed than were, or that no older backup held the list, when the sync had just taken it out of the storage location.
 - While entries are on the move (Ctrl+X), and while any other notice shows at the bottom, the row or list head the arrow keys reach comes up above the notice instead of lying under it; that holds for the head of an empty last list too, and for the row with the focus when a notice comes over it. The page has room below its end for a taller notice in a narrow window. The notice of a move names a list's head as a place to choose when the lists' heads show.
 - Lists' heads: as the target of a drag or a move, a head is marked with a line in the drop colour, as a window is, not only grayed. Home and End on a head go to the first and the last row or head of the tree.

@@ -1751,7 +1751,8 @@ describe('lists new to this device arrive not loaded', () => {
     const own = listId('33333333-4444-5555-6666-777777777777');
     const b = device('B', [{ id: own, name: 'Mine', updatedAt: 1 }]);
     await b.round([place]);
-    expect(b.lists().map((l) => l.id).sort()).toEqual([LIST, OTHER, own].sort());
+    const ids = b.lists().map((l) => l.id);
+    expect(ids.sort()).toEqual([LIST, OTHER, own].sort());
     expect(b.status.get(LIST)).toBe('unloaded');
     expect(b.status.get(OTHER)).toBe('unloaded');
     // Its own list has no status: active.
@@ -1789,7 +1790,8 @@ describe('lists new to this device arrive not loaded', () => {
     await b.round([place]);
     expect(b.status.get(LIST)).toBe('passive');
     expect(b.status.has(OTHER)).toBe(false);
-    expect(b.lists().map((l) => l.name).sort()).toEqual(['Job', 'Vacation']);
+    const names = b.lists().map((l) => l.name);
+    expect(names.sort()).toEqual(['Job', 'Vacation']);
   });
 
   it('loaded later, it shows everything; nothing of it is sent as deleted', async () => {

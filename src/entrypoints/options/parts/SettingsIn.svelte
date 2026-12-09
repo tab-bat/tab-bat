@@ -40,12 +40,14 @@
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import { accessSettingName } from '../group-titles';
   import SettingsChanges from '../SettingsChanges.svelte';
+  import ListsArriveHint from './ListsArriveHint.svelte';
 
   /** Settings in from a file or a setup code: a preview of the changes, then take over. */
   let incoming = $state<SettingsFile | undefined>();
   let codeText = $state('');
   let inPassword = $state('');
-  let inMessage = $state<{ text: string; error?: boolean } | undefined>();
+  /** `setUp`: storage locations came along; the hint on lists from other devices follows. */
+  let inMessage = $state<{ text: string; error?: boolean; setUp?: boolean } | undefined>();
   let changes = $state<ReturnType<typeof settingsChanges>>([]);
 
   const reason = (error: unknown) =>
@@ -376,6 +378,7 @@
         ]
           .filter(Boolean)
           .join(' '),
+        ...(access ? { setUp: true } : {}),
       };
       incoming = undefined;
       opened = undefined;
@@ -469,6 +472,9 @@
 {/if}
 <!-- Always there, so that screen readers hear what taking over did when it is filled. -->
 <p class="message" class:error={inMessage?.error} role="status">{inMessage?.text ?? ''}</p>
+{#if inMessage?.setUp}
+  <ListsArriveHint />
+{/if}
 
 <style>
   .intro {
