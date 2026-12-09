@@ -83,7 +83,8 @@ export type HeldLocks = Readonly<Record<string, number>>;
 
 /**
  * The sealed descriptions this round found (`found`), with those that locked a list here in
- * an earlier round (`held`), for the lists still here (`here`): the newer time of each. A
+ * an earlier round (`held`), for the lists still here (`here`: also one deleted here whose
+ * record is still here): the newer time of each. A
  * round that does not reach the place holding the sealed description (it did not answer, or
  * the round goes only to some places) reads only what is left elsewhere, the list as it was
  * before; without the held time it would unlock the list, read its events with the wrong key

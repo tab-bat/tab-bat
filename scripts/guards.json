@@ -832,7 +832,7 @@
     "id": "lock-held-across-rounds",
     "what": "a list locked because a sealed description no key here opens stays locked in a round that does not read the place holding it",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "const sealedAt = withHeldLocks(invisible, held, new Set(deps.lists().map((l) => l.id)));",
+    "pattern": "const sealedAt = withHeldLocks(invisible, held, kept);",
     "mutation": "const sealedAt = new Map(invisible);",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
@@ -866,7 +866,39 @@
     "file": "src/lib/lists/registry.ts",
     "pattern": "if (unsure.has(id) && here.has(id) && after[id] === undefined) after[id] = at;",
     "mutation": "",
-    "tests": ["src/lib/lists/registry.test.ts"]
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-deleted-here",
+    "what": "a locked list deleted here keeps its lock while its record is here: no public deletion mark goes out, nothing over the private description",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);",
+    "mutation": "const kept = new Set(deps.lists().map((l) => l.id));",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-deleted-here-stored",
+    "what": "the lock of a list deleted here is stored again by a round that still finds it locked",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const goneLocked = [...invisible.keys()].filter((id) => !localIds.has(id) && synced.has(id));",
+    "mutation": "const goneLocked: ListId[] = [];",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-shown-only-here",
+    "what": "a lock held for a list deleted here is not shown or warned about as a locked list here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const lockedNow = (Object.keys(locks) as ListId[]).filter((id) => localIds.has(id));",
+    "mutation": "const lockedNow = Object.keys(locks) as ListId[];",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "backup-list-nowhere-window",
+    "what": "an entry of a list whose parent is none or not there is sealed with the private list and taken out of a cleaned backup",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (node.id !== ROOT_ID && node.listId === listId && nowhere) tops.push(node.id);",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {
     "id": "cleaned-backup-orphans-go",

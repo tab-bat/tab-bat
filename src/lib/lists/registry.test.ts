@@ -71,9 +71,10 @@ describe('a lock held from round to round', () => {
     expect(withHeldLocks(found, {}, new Set([a, b]))).toEqual(found);
   });
 
-  it('a description that opens, newer than the held time, unlocks; one older does not', () => {
-    const sealedAt = withHeldLocks(new Map(), { [a]: 20, [b]: 20 }, new Set([a, b]));
-    const opened = new Map([meta(a, 'A', 19), meta(b, 'B', 21)]);
+  it('a description that opens, as new as the held time or newer, unlocks; one older does not', () => {
+    const sealedAt = withHeldLocks(new Map(), { [a]: 20, [b]: 20, [c]: 20 }, new Set([a, b, c]));
+    // `c`: its key entered here opens the very description that locked it.
+    const opened = new Map([meta(a, 'A', 19), meta(b, 'B', 21), meta(c, 'C', 20)]);
     expect(unopenedLists(opened, sealedAt)).toEqual(new Set([a]));
   });
 

@@ -47,7 +47,11 @@ export async function privateListsWithoutKey(
  * The entries of one list in a backup, parents first: its windows (those the root lists, and
  * those that name the root as their parent without being listed: a damaged or half-written
  * backup) and everything below them, also entries no parent lists as a child, in whatever
- * order they are stored. Never the root, also when an entry names it as its child.
+ * order they are stored. Never the root, also when an entry names it as its child. An entry
+ * marked with the list whose parent is none or not there hangs nowhere: it is taken too.
+ * In such a backup an entry listed by a window of another list that names one of this list's
+ * entries as its parent is taken as well: the private side, where sealing keeps it and only
+ * a removal the user asked for takes it out.
  */
 function entriesOfList(nodes: readonly TreeNode[], listId: ListId): TreeNode[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -64,6 +68,10 @@ function entriesOfList(nodes: readonly TreeNode[], listId: ListId): TreeNode[] {
   // entry met twice is taken once).
   const below = (id: NodeId) => [...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? [])];
   const tops = below(ROOT_ID).filter((id) => (byId.get(id)?.listId ?? MAIN_LIST) === listId);
+  for (const node of nodes) {
+    const nowhere = !node.parentId || !byId.has(node.parentId);
+    if (node.id !== ROOT_ID && node.listId === listId && nowhere) tops.push(node.id);
+  }
   const found: TreeNode[] = [];
   const seen = new Set<NodeId>();
   // A loop, not recursion: a deep tree cannot overflow the stack. Reversed, so that the

@@ -459,8 +459,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // as if no place had opened it. A list locked in an earlier round stays locked until what
     // opens is newer than what locked it, also when the place holding that is not read now.
     for (const id of metas.keys()) unsure.delete(id);
+    // Also of a list deleted here whose record is still here: unlocked, its deletion would go
+    // out as a public one, and the next round would put it over the private description.
     const held = await lockedListsAtSetting.getValue();
-    const sealedAt = withHeldLocks(invisible, held, new Set(deps.lists().map((l) => l.id)));
+    const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);
+    const sealedAt = withHeldLocks(invisible, held, kept);
     const locked = unopenedLists(metas, sealedAt);
     invisible.clear();
     for (const [id, at] of sealedAt) {
@@ -744,16 +747,23 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
     }
     deps.onDeletionAsks?.(merged.asked);
-    // Held with the time that locked each, before the list of them the settings show.
+    // Held with the time that locked each, before the list of them the settings show. A list
+    // deleted here while locked stays locked while its record is here: its deletion waits until
+    // the list opens here (made public again), and is never written over the private description.
+    const localIds = new Set(local.map((l) => l.id));
+    const goneLocked = [...invisible.keys()].filter((id) => !localIds.has(id) && synced.has(id));
     const locks = locksAfterRound(
-      merged.locked,
+      [...merged.locked, ...goneLocked],
       invisible,
       unsure,
       held,
-      new Set(local.map((l) => l.id)),
+      new Set([...localIds, ...synced]),
     );
+    // Rounds are the only writer of `lockedListsAt` and run one at a time: what `held` read in
+    // `readMetas` is still what is stored.
     if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);
-    const lockedNow = Object.keys(locks) as ListId[];
+    // Shown only for the lists here.
+    const lockedNow = (Object.keys(locks) as ListId[]).filter((id) => localIds.has(id));
     lockedIds = new Set(lockedNow);
     if (JSON.stringify(lockedNow) !== JSON.stringify(await lockedListsSetting.getValue())) {
       await lockedListsSetting.setValue(lockedNow);

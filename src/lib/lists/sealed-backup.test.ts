@@ -93,6 +93,27 @@ function unlistedOf(list: string, window: string): TreeNode[] {
       parentId: window,
       children: [],
     } as unknown as TreeNode,
+    // Windows of the list that hang nowhere: no parent, or one that is not there.
+    ...['u4', 'u6'].flatMap((id, i) => [
+      {
+        id,
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        parentId: i === 0 ? null : 'gone',
+        children: [`${id}t`],
+        listId: list,
+      } as unknown as TreeNode,
+      {
+        id: `${id}t`,
+        type: 'tab',
+        chromeTabId: null,
+        url: `https://unlisted.example/${id}`,
+        title: 'Unlisted nowhere',
+        parentId: id,
+        children: [],
+      } as unknown as TreeNode,
+    ]),
   ];
 }
 
@@ -166,7 +187,7 @@ describe('private lists in backups', () => {
     // Its key opens all of it again, in the list.
     const opened = await openSealedList(sealed, listId('secret'), key);
     const ids = opened.nodes.map((n) => n.id);
-    for (const id of ['w2', 't2', 'u1', 'u2', 'u3']) expect(ids).toContain(id);
+    for (const id of ['w2', 't2', 'u1', 'u2', 'u3', 'u4t', 'u6t']) expect(ids).toContain(id);
     expect(opened.nodes.find((n) => n.id === 'u1')?.listId).toBe('secret');
     // Without its key: left out, never in the clear.
     const without = await sealPrivateLists(
