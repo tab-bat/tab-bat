@@ -44,7 +44,7 @@ describe('the tab in front of each window', () => {
     expect(fronts.wasInFront(1, 10, 11)).toBe(false);
   });
 
-  it('keeps the tabs in front of the windows that are not private', () => {
+  it('keeps the tabs in front of the windows that are not private', async () => {
     const { store, written } = sessionOf({});
     const fronts = createFrontTabs(store);
     fronts.keep(
@@ -54,7 +54,51 @@ describe('the tab in front of each window', () => {
       ]),
       (windowId) => windowId === 2,
     );
+    await fronts.wasInFront(9, 9, undefined);
     expect(written).toEqual([{ tabsInFront: [[1, 10]] }]);
+  });
+
+  it('keeping before the browser answered at the start: the other windows stay as kept', async () => {
+    const items: Record<string, unknown> = {
+      tabsInFront: [
+        [1, 10],
+        [2, 20],
+      ],
+    };
+    const fronts = createFrontTabs(sessionOf(items).store);
+    // A tab chosen in window 1 woke the background; the start's query has not answered.
+    fronts.activated(1);
+    fronts.keep(new Map([[1, 11]]), () => false);
+    await fronts.wasInFront(9, 9, undefined);
+    expect(items.tabsInFront).toEqual([
+      [1, 11],
+      [2, 20],
+    ]);
+    // The next life: the front tab of window 2 closes, the browser already names its successor.
+    const next = createFrontTabs(sessionOf(items).store);
+    expect(await next.wasInFront(2, 20, 21)).toBe(true);
+  });
+
+  it('the start query answered with a successor: kept as before, not as answered', async () => {
+    const items: Record<string, unknown> = { tabsInFront: [[2, 20]] };
+    const fronts = createFrontTabs(sessionOf(items).store);
+    fronts.activated(1);
+    fronts.keep(
+      new Map([
+        [1, 11],
+        [2, 21],
+        [3, 30],
+      ]),
+      () => false,
+    );
+    await fronts.wasInFront(9, 9, undefined);
+    expect(new Map(items.tabsInFront as [number, number][])).toEqual(
+      new Map([
+        [1, 11],
+        [2, 20],
+        [3, 30],
+      ]),
+    );
   });
 
   it('what the session holds is checked: anything else counts as not known', async () => {

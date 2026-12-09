@@ -49,7 +49,7 @@ export function createBrowserEvents(
 ) {
   const { state, commit, log } = bg;
   const enqueue = commit.enqueue.bind(commit);
-  const { isPrivate, whenKnown } = privateWindows;
+  const { isPrivate, whenKnown, whenAllKnown } = privateWindows;
   /**
    * Notes an event of a browser window in the log, unless the window is private. Asked once
    * the private windows from before the background slept are known: an event that wakes it
@@ -207,7 +207,7 @@ export function createBrowserEvents(
   function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
     state.inFront.set(windowId, tabId);
     fronts.activated(windowId);
-    whenKnown(() => fronts.keep(state.inFront, isPrivate));
+    whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
     enqueue(async () => {
       const sync = state.sync;
       sync.tabActivated(windowId, tabId);

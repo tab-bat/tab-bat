@@ -69,11 +69,23 @@ export function createFrontTabs(session: SessionStore | undefined) {
       before.delete(windowId);
     },
 
-    /** Keeps the tabs in front, of the windows that are not private, for after a sleep. */
+    /**
+     * Keeps the tabs in front, of the windows that are not private, for after a sleep: as the
+     * events named them since waking, else as kept before (what the browser answered at the
+     * start may already name a successor), else as the background has them.
+     */
     keep(inFront: ReadonlyMap<number, number>, isPrivate: (windowId: number) => boolean): void {
-      const pairs = [...inFront].filter(([windowId]) => !isPrivate(windowId));
-      // ignore: in memory only: after a sleep the rule then waits for the browser's events.
-      void session?.set({ [FRONT_SESSION_KEY]: pairs }).catch(() => undefined);
+      const write = () => {
+        const kept = new Map(inFront);
+        for (const [windowId, tabId] of before) {
+          if (!named.has(windowId)) kept.set(windowId, tabId);
+        }
+        const pairs = [...kept].filter(([windowId]) => !isPrivate(windowId));
+        // ignore: in memory only: after a sleep the rule then waits for the browser's events.
+        void session?.set({ [FRONT_SESSION_KEY]: pairs }).catch(() => undefined);
+      };
+      if (loaded) write();
+      else void loading.then(write);
     },
   };
 }

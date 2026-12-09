@@ -389,9 +389,11 @@ test('one by one, tab by tab: opening the window opens its pinned tabs and its n
     'pinned first, the next tab in front',
   );
   assert.equal((await node(b)).chromeTabId, null, 'the other tab stays saved');
-  // Open, it only comes to the front.
+  // Open, it only comes to the front. A request sent after it is handled after it (one queue):
+  // once that one shows, the first is done.
   await s.send({ type: 'restore', nodeId: windowId });
-  await sleep(500);
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'random' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'random'));
   assert.equal((await node(b)).chromeTabId, null);
   assert.deepEqual(s.errors, []);
 });
@@ -412,13 +414,24 @@ test('tab by tab in order: closing the tab in front while the background sleeps'
   assert.ok(await waitFor(async () => (await node(tabs[2]))?.active === true), 'in front');
   const quiet = await s.quiet();
   await s.closeViews();
-  // The background takes in that the views went before it stops.
-  await sleep(300);
-  assert.ok(await s.stopWorker(), 'the background is stopped');
+  // Until it stopped: a view that just went may keep it awake a moment.
+  assert.ok(await waitFor(() => s.stopWorker(), { timeout: 20000 }), 'the background is stopped');
   await quiet.evaluate((id) => chrome.tabs.remove(id), strip[2]);
   const inFront = (id) => quiet.evaluate(async (tab) => (await chrome.tabs.get(tab)).active, id);
   assert.ok(await waitFor(() => inFront(strip[0]), { timeout: 10000 }), 'the leftmost in front');
-  await sleep(500);
+  // Tab-Bat has taken in the tab it brought to the front, after the browser's choice (it keeps
+  // it in the session; read from the quiet page, as a view would open a tab): then nothing
+  // else may come to the front.
+  const kept = () =>
+    quiet.evaluate(
+      async (w, tab) =>
+        ((await chrome.storage.session.get('tabsInFront')).tabsInFront ?? []).some(
+          ([windowId, tabId]) => windowId === w && tabId === tab,
+        ),
+      browserWindow,
+      strip[0],
+    );
+  assert.ok(await waitFor(kept), 'taken in');
   assert.equal(await inFront(strip[0]), true);
   assert.deepEqual(s.errors, []);
 });

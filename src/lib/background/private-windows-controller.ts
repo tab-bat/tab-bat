@@ -155,12 +155,28 @@ export function createPrivateWindowsController(
     return true;
   }
 
-  async function refreshPrivate(): Promise<void> {
-    // ignore: windows unknown: those already noted stay private.
-    const all = await browser.windows.getAll().catch(() => []);
-    for (const window of all) {
-      if (window.incognito && window.id !== undefined) notePrivate(window.id);
-    }
+  /** The last asking of the browser for its private windows (`refreshPrivate`). */
+  let refreshed: Promise<void> = Promise.resolve();
+
+  function refreshPrivate(): Promise<void> {
+    refreshed = (async () => {
+      // ignore: windows unknown: those already noted stay private.
+      const all = await browser.windows.getAll().catch(() => []);
+      for (const window of all) {
+        if (window.incognito && window.id !== undefined) notePrivate(window.id);
+      }
+    })();
+    return refreshed;
+  }
+
+  /**
+   * Runs `step` once every private window open now is known: those from before the background
+   * slept, and those the browser named when asked (after the extension started with private
+   * windows open, no event names them). For what is stored: nothing of a private window may
+   * slip through before the browser answered.
+   */
+  function whenAllKnown(step: () => void): void {
+    whenKnown(() => void refreshed.then(step));
   }
 
   /** A private window as the tree has it: its open tabs, for "keep its tabs". */
@@ -324,6 +340,7 @@ export function createPrivateWindowsController(
   return {
     isPrivate,
     whenKnown,
+    whenAllKnown,
     windowCreated,
     tabSeen,
     windowRemoved,

@@ -314,6 +314,32 @@ describe('a window that works through its tabs', () => {
     });
   });
 
+  it('a private window not yet known after a start: its tab in front is never kept', async () => {
+    const t = await testBackground();
+    // The extension started with a private window open: no event named it, the browser is
+    // asked and has not answered.
+    let answer!: (windows: Browser.windows.Window[]) => void;
+    const pending = new Promise<Browser.windows.Window[]>((resolve) => (answer = resolve));
+    vi.spyOn(browser.windows, 'getAll').mockImplementation(
+      (() => pending) as unknown as typeof browser.windows.getAll,
+    );
+    const refreshed = t.privateWindows.refreshPrivate();
+    t.state.inFront.set(5, 50);
+    t.events.tabActivated({ tabId: 51, windowId: 5 });
+    t.events.tabActivated({ tabId: 10, windowId: 1 });
+    await t.settle();
+    const fronts = () =>
+      t.session.flatMap((items) => (items.tabsInFront ? [items.tabsInFront] : []));
+    expect(fronts()).toEqual([]);
+    answer([{ id: 5, incognito: true } as Browser.windows.Window]);
+    await refreshed;
+    await vi.waitFor(() => expect(fronts().length).toBeGreaterThan(0));
+    expect(fronts().flat(2)).not.toContain(5);
+    expect(fronts().flat(2)).not.toContain(50);
+    expect(fronts().flat(2)).not.toContain(51);
+    expect(fronts().at(-1)).toEqual([[1, 10]]);
+  });
+
   it('the window closed with both its open tabs: it stays closed, nothing opens', async () => {
     const t = await testBackground();
     const { createdTabs, createdWindows } = fakeChrome(t);
