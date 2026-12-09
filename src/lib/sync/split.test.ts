@@ -114,6 +114,40 @@ describe('writing a file whole or in parts', () => {
     expect(store.files.size).toBe(0);
   });
 
+  it('another refusal of the whole file goes up and is not answered with parts', async () => {
+    // Whole is refused as full (507), parts would be taken: still nothing may be split.
+    const written: string[] = [];
+    const store = {
+      put: (path: string, text: string) => {
+        if (text.length === 30)
+          return Promise.reject(Object.assign(new Error('507'), { status: 507 }));
+        written.push(path);
+        return Promise.resolve();
+      },
+    };
+    await expect(putFitting(store, 'f.json', 'q'.repeat(30), layout)).rejects.toThrow('507');
+    expect(written).toEqual([]);
+  });
+
+  it('exactly as many parts as a reader takes are written, one more is refused', async () => {
+    // Parts of two characters; only the list is longer than that, and it is taken.
+    const strict = () => {
+      const store = place(6, true);
+      const put = store.put;
+      store.put = (path, text) =>
+        path === 'f.json' ? (store.files.set(path, text), Promise.resolve()) : put(path, text);
+      return store;
+    };
+    const atLimit = strict();
+    const digests = await putFitting(atLimit, 'f.json', 'v'.repeat(2 * MAX_PARTS), layout);
+    expect(digests).toHaveLength(MAX_PARTS);
+    const over = strict();
+    await expect(
+      putFitting(over, 'f.json', 'v'.repeat(2 * (MAX_PARTS + 1)), layout),
+    ).rejects.toMatchObject({ status: 413 });
+    expect(over.files.size).toBe(0);
+  });
+
   it('a place whose limit cannot be asked now: tried whole', async () => {
     const store = {
       ...place(),
@@ -151,6 +185,13 @@ describe('reading a file in parts', () => {
     const { digests } = await parts(['one ', 'two ']);
     const get = await partsByDigest(['two ', 'something else', 'one ']);
     expect(await joinParts(digests, get)).toBe('one two ');
+  });
+
+  it('of picked files only as many as a reader takes are looked at', async () => {
+    const texts = Array.from({ length: MAX_PARTS + 1 }, (_, i) => `text ${i}`);
+    const get = await partsByDigest(texts);
+    expect(await get(0, await digestOf(texts[MAX_PARTS - 1]!))).toBe(texts[MAX_PARTS - 1]);
+    expect(await get(0, await digestOf(texts[MAX_PARTS]!))).toBeUndefined();
   });
 
   it('a list of parts is checked: digests only, two at least, bounded', () => {
