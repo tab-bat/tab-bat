@@ -101,8 +101,8 @@ describe('what opening a window does', () => {
     const tree = sample({ chromeWindowId: 1, locked: true, nextOnClose: 'order' });
     update(tree, 'p1', { chromeTabId: 11 });
     update(tree, 'a', { chromeTabId: 12 });
-    expect(openingTabs(opensWith(tree.nodes, 'w', { privately: true }))).toEqual(['p1', 'p2', 'b']);
-    expect(opensWith(sample({ chromeWindowId: 1 }).nodes, 'w', { privately: true })).toEqual({
+    expect(openingTabs(opensWith(tree.nodes, 'w', { asClosed: true }))).toEqual(['p1', 'p2', 'b']);
+    expect(opensWith(sample({ chromeWindowId: 1 }).nodes, 'w', { asClosed: true })).toEqual({
       kind: 'whole',
     });
   });

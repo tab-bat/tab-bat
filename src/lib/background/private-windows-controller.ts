@@ -234,7 +234,7 @@ export function createPrivateWindowsController(
         node.type === 'tab'
           ? [node]
           : node.type === 'window' && node.locked
-            ? openingTabs(opensWith(map, nodeId, { privately: true }))
+            ? openingTabs(opensWith(map, nodeId, { asClosed: true }))
                 .map((id) => map.get(id))
                 .filter((n): n is TabNode => n?.type === 'tab')
             : node.type === 'window' || node.type === 'group'
@@ -259,7 +259,7 @@ export function createPrivateWindowsController(
     // none of them it is refused, and with no next tab left that is said.
     const openings = nodeIds.map((id) => ({
       id,
-      opening: opensWith(state.sync.tree.map, id, { privately: true }),
+      opening: opensWith(state.sync.tree.map, id, { asClosed: true }),
     }));
     const refused = openings.find(({ opening }) => opening?.kind === 'refused');
     if (refused !== undefined) return refuseLocked(refused.id);

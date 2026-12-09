@@ -76,7 +76,8 @@ describe('the mark "Open at start" in the menu', () => {
     expect(items(client, 'w').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 's').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 'a').map((i) => i.label)).not.toContain(text.openAtStart);
-    expect(items(client, 'l').map((i) => i.label)).not.toContain(text.openAtStart);
+    // A one-by-one window opens at start as opening it does.
+    expect(items(client, 'l').map((i) => i.label)).toContain(text.openAtStart);
   });
 
   it('follows the mark: takes it off when all carry it, and acts on the selection', () => {

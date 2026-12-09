@@ -28,22 +28,23 @@ export type WindowOpening =
   | { kind: 'tabs'; pinned: NodeId[]; next?: NextChoice; through: boolean };
 
 /**
- * What opening the window `windowId` does. `privately`: a copy of it opens in a private
- * window, also of a window open here, with the same tabs as opening it closed; nothing of the
- * window changes. Undefined: not a window.
+ * What opening the window `windowId` does. `asClosed`: as if it were closed, also when it is
+ * open here, with its open pinned tabs too: for a copy of it in a private window (nothing of
+ * the window changes) and for asking whether it has anything to open at all. Undefined: not
+ * a window.
  */
 export function opensWith(
   nodes: Nodes,
   windowId: NodeId,
-  { privately = false, random = Math.random }: { privately?: boolean; random?: () => number } = {},
+  { asClosed = false, random = Math.random }: { asClosed?: boolean; random?: () => number } = {},
 ): WindowOpening | undefined {
   const window = nodes.get(windowId);
   if (window?.type !== 'window') return undefined;
-  const open = window.chromeWindowId !== null && !privately;
+  const open = window.chromeWindowId !== null && !asClosed;
   if (open) return { kind: 'front' };
   if (!window.locked) return { kind: 'whole' };
   const pinned = tabsInOrder(nodes, windowId)
-    .filter((tab) => tab.pinned && (privately || tab.chromeTabId === null))
+    .filter((tab) => tab.pinned && (asClosed || tab.chromeTabId === null))
     .map((tab) => tab.id);
   if (!window.nextOnClose) {
     return pinned.length > 0 ? { kind: 'tabs', pinned, through: false } : { kind: 'refused' };
