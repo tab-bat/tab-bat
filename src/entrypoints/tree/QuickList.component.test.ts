@@ -89,6 +89,7 @@ describe('the quick list marks one-by-one and tab-by-tab windows', () => {
     tree.tab('x1', 'none');
     tree.window('random', { name: 'Shuffle', nextOnClose: 'random' });
     tree.tab('r1', 'random');
+    tree.window('done', { name: 'Finished', locked: true, nextOnClose: 'order' });
     const { client, sent } = connectedView(tree.nodes);
     render(QuickList, { client, onClose: vi.fn(), onReveal: vi.fn() });
     const entry = (name: string) =>
@@ -115,9 +116,20 @@ describe('the quick list marks one-by-one and tab-by-tab windows', () => {
     setLocale(language);
     const { entry } = marked();
     const q = t.quickList;
-    expect(entry('Reading').title).toContain(q.opensOneByOne('next', false));
-    expect(entry('Start').title).toContain(q.opensOneByOne('pinned', false));
-    expect(entry('Archive').title).toContain(q.opensOneByOne('nothing', false));
+    // Reading has no pinned tab: the tooltip does not claim any.
+    const reading = q.opensOneByOne({ opens: 'next', pinned: false }, false);
+    expect(entry('Reading').title).toContain(reading);
+    expect(reading).not.toBe(q.opensOneByOne({ opens: 'next', pinned: true }, false));
+    expect(entry('Start').title).toContain(
+      q.opensOneByOne({ opens: 'pinned', pinned: true }, false),
+    );
+    expect(entry('Archive').title).toContain(
+      q.opensOneByOne({ opens: 'nothing', pinned: false }, false),
+    );
+    // Tab by tab with no tab left: as a click says, been through, not "pin tabs".
+    expect(entry('Finished').title).toContain(
+      q.opensOneByOne({ opens: 'through', pinned: false }, false),
+    );
     expect(entry('Shuffle').title).toContain(q.restore);
   });
 

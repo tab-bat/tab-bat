@@ -615,12 +615,12 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
           key: k.enter,
           run: () => send({ type: 'activate', nodeId }),
         });
-      } else if (opens !== undefined && opens !== 'nothing') {
+      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.pinned)) {
         show.push({
           label:
-            opens === 'next'
+            opens.opens === 'next'
               ? text.openWithNext
-              : opens === 'random'
+              : opens.opens === 'random'
                 ? text.openWithRandom
                 : text.openPinned,
           key: k.enter,

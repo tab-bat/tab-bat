@@ -61,8 +61,16 @@ export function openingTabs(opening: WindowOpening | undefined): NodeId[] {
   return opening.next ? [...opening.pinned, opening.next.id] : opening.pinned;
 }
 
-/** What a click on a closed one-by-one window opens (see `oneByOneOpens`). */
-export type OneByOneOpens = 'next' | 'random' | 'pinned' | 'nothing';
+/**
+ * What a click on a closed one-by-one window opens (see `oneByOneOpens`): its next tab, a
+ * random tab, only its pinned tabs, nothing as it works tab by tab and none is left
+ * (`through`), or nothing as it has no pinned tab and does not work tab by tab; `pinned`:
+ * its pinned tabs open with it.
+ */
+export type OneByOneOpens = {
+  opens: 'next' | 'random' | 'pinned' | 'through' | 'nothing';
+  pinned: boolean;
+};
 
 /**
  * What a click on a closed one-by-one window opens, for the entries and tooltips that name it:
@@ -71,10 +79,12 @@ export type OneByOneOpens = 'next' | 'random' | 'pinned' | 'nothing';
  */
 export function oneByOneOpens(nodes: Nodes, windowId: NodeId): OneByOneOpens | undefined {
   const opening = opensWith(nodes, windowId);
-  if (opening?.kind === 'refused') return 'nothing';
+  if (opening?.kind === 'refused') return { opens: 'nothing', pinned: false };
   if (opening?.kind !== 'tabs') return undefined;
-  if (opening.next) return opening.next.source === 'order' ? 'next' : 'random';
-  return opening.pinned.length > 0 ? 'pinned' : 'nothing';
+  const pinned = opening.pinned.length > 0;
+  if (opening.next) return { opens: opening.next.source === 'order' ? 'next' : 'random', pinned };
+  if (pinned) return { opens: 'pinned', pinned };
+  return { opens: opening.through ? 'through' : 'nothing', pinned };
 }
 
 /**

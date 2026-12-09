@@ -156,7 +156,7 @@ export default defineMessages({
     nameGroup: 'Gruppe benennen',
     nameWindow: 'Fenster benennen',
     lockedTitle:
-      'Einzeln öffnen: öffnet mit seinen angehefteten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
+      'Einzeln öffnen: öffnet sich mit seinen angehefteten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
     openAtStartTitle: 'Öffnet sich beim Start des Browsers',
     openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',

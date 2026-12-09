@@ -56,7 +56,7 @@ describe('what opening a window does', () => {
     update(tree, 'p1', { pinned: false });
     update(tree, 'p2', { pinned: false });
     expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'refused' });
-    expect(oneByOneOpens(tree.nodes, 'w')).toBe('nothing');
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'nothing', pinned: false });
   });
 
   it('one by one, in order: its pinned tabs and the first saved tab that is not pinned', () => {
@@ -87,14 +87,15 @@ describe('what opening a window does', () => {
     tree.tab('p', 'w', { pinned: true });
     expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'tabs', pinned: ['p'], through: true });
     expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual(['p']);
-    expect(oneByOneOpens(tree.nodes, 'w')).toBe('pinned');
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'pinned', pinned: true });
     update(tree, 'p', { pinned: false });
     // The tab is then the next one; gone, nothing is left at all.
     expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual(['p']);
     remove(tree, 'p');
     expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'tabs', pinned: [], through: true });
     expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual([]);
-    expect(oneByOneOpens(tree.nodes, 'w')).toBe('nothing');
+    // Said as a click says it: been through all tabs, not "pin tabs".
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'through', pinned: false });
   });
 
   it('privately: the same tabs, also of a window open here, open pinned ones included', () => {
@@ -108,11 +109,22 @@ describe('what opening a window does', () => {
   });
 
   it('what a click opens, as entries and tooltips name it', () => {
-    expect(oneByOneOpens(sample({ locked: true, nextOnClose: 'order' }).nodes, 'w')).toBe('next');
-    expect(oneByOneOpens(sample({ locked: true, nextOnClose: 'random' }).nodes, 'w')).toBe(
-      'random',
-    );
-    expect(oneByOneOpens(sample({ locked: true }).nodes, 'w')).toBe('pinned');
+    expect(oneByOneOpens(sample({ locked: true, nextOnClose: 'order' }).nodes, 'w')).toEqual({
+      opens: 'next',
+      pinned: true,
+    });
+    expect(oneByOneOpens(sample({ locked: true, nextOnClose: 'random' }).nodes, 'w')).toEqual({
+      opens: 'random',
+      pinned: true,
+    });
+    expect(oneByOneOpens(sample({ locked: true }).nodes, 'w')).toEqual({
+      opens: 'pinned',
+      pinned: true,
+    });
+    const unpinned = new TestTree();
+    unpinned.window('w', { locked: true, nextOnClose: 'random' });
+    unpinned.tab('a', 'w');
+    expect(oneByOneOpens(unpinned.nodes, 'w')).toEqual({ opens: 'random', pinned: false });
     expect(oneByOneOpens(sample().nodes, 'w')).toBeUndefined();
     expect(oneByOneOpens(sample({ locked: true, chromeWindowId: 1 }).nodes, 'w')).toBeUndefined();
     expect(oneByOneOpens(sample().nodes, 'a')).toBeUndefined();
