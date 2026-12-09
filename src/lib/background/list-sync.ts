@@ -15,6 +15,7 @@ import { notFarAhead } from '../limits';
 import { listFolder } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import {
+  ARRIVED_STATUS,
   boundedMeta,
   listsAfterRound,
   locksAfterRound,
@@ -879,6 +880,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // private, deleted or made here while the round awaited stays as the user left it (a
     // new one in place of the last, too).
     const deletedHere = new Set(merged.deleteHere.filter((id) => !notDeleted.has(id)));
+    // A list new here is not loaded until the user loads it (Settings → Lists). Its status
+    // comes before the list itself: a list without one counts as active, and a round or a
+    // stop in between would load it. New here, it has no stored record; a copy still in
+    // memory is from before it left and goes, or loading it later would take the empty
+    // tree for every entry deleted (a list read only here once cleared that by reading it).
+    for (const id of merged.arrived) {
+      await forget(id);
+      await deps.setStatus(id, ARRIVED_STATUS);
+    }
     await deps.editLists((current) => listsAfterRound(current, local, merged.lists, deletedHere));
     // What the rest of the round works on: the lists it merged, as they are here now.
     const mergedIds = new Set(merged.lists.map((list) => list.id));
@@ -886,8 +896,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const readStates = new Map(roundLists.map((l) => [l.id, keyStateOf(l.id)]));
     /** Whether a list of the round is still as private, and with the key, as read here. */
     const asRead = (id: ListId) => keyStateHolds(id, readStates.get(id));
-    // A list from elsewhere is read only here until it is switched on.
-    for (const id of merged.arrived) await deps.setStatus(id, 'passive');
     /**
      * Writes a list's description into some places (its secret too, if private). Gives the
      * places it went into, or `null` if it cannot go out at all (private, no key here).
@@ -1047,6 +1055,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const status = deps.statusOf(list.id);
         if (status === 'unloaded') {
           passive.delete(list.id);
+          // Never read here (new here and not loaded): a record all the same, with nothing
+          // read into it. Without one, deleting the list here would not count as deleted
+          // here (it would arrive again), and loading it later goes from a record that says
+          // it was not in the tree, so the empty tree is not taken for entries deleted.
+          if (!(await records.load(list.id))) await store(await record(list.id, member, places));
           continue;
         }
         // Read here (active or read only): said in the note, for tidying up.

@@ -292,7 +292,8 @@ describe('a list that leaves this device and comes back while the background run
     expect(a.tree().get('w')).toBeUndefined();
     await a.round([place]);
     expect(a.lists().map((l) => l.id)).toContain(LIST);
-    expect(a.status.get(LIST)).toBe('passive');
+    // Back like a list new here: not loaded until switched on.
+    expect(a.status.get(LIST)).toBe('unloaded');
     a.status.set(LIST, 'active');
     await a.round([place]);
     expect((await sentBy(store, 'A')).filter((e) => e.deleted)).toEqual([]);

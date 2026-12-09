@@ -7,6 +7,15 @@
 import { stampAfter, type ListInfo } from '../tree/lists';
 import { notFarAhead } from '../limits';
 import { isListId, type ListId } from '../tree/types';
+import type { ListStatus } from '../settings';
+
+/**
+ * How a list new to this device is loaded here: not loaded, also when the device is set up
+ * and finds the lists of the others. Nothing of it is in the tree and no lock of it warns;
+ * it stays whole in the storage locations, and loading it (Settings → Lists) reads it all.
+ * Lists already here keep their status.
+ */
+export const ARRIVED_STATUS: ListStatus = 'unloaded';
 
 export interface ListMeta {
   id: ListId;
