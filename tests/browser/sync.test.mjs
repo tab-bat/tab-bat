@@ -561,7 +561,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       const locked = await waitFor(
         async () => {
           await bothRounds();
-          return (await status())?.errors?.lists === 'list-locked';
+          return (await status())?.errors?.locked === 'list-locked';
         },
         { timeout: 30000, every: 600 },
       );
@@ -575,6 +575,21 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       assert.ok(title, 'the tooltip says it');
       assert.ok(!title.includes('Work list'), 'without the name of the list');
       assert.equal(await b.inWorker(() => chrome.action.getBadgeText({})), '!');
+      // Read only on B, it stays shown there as last read, also once B's background started
+      // anew (it was shown from memory only, which a round refills only for a list it reads).
+      const shownOnB = async () => {
+        await rounds([b], 'server');
+        const sent = (await b.messages()).filter((m) => m.type === 'remotes');
+        return sent.at(-1)?.remotes.some((r) => r.machine.id === `list:${work}`);
+      };
+      assert.ok(await waitFor(shownOnB, { timeout: 20000, every: 600 }), 'B shows it read only');
+      await b.closeViews();
+      assert.ok(await b.stopWorker(), 'background of B stopped');
+      assert.ok(
+        await waitFor(shownOnB, { timeout: 30000, every: 600 }),
+        'B still shows it read only after its background started anew',
+      );
+      assert.deepEqual((await b.storage('lockedLists')).lockedLists, [work]);
     },
   );
 

@@ -617,6 +617,10 @@ export function startSyncEngine({
   /** A round now; none runs. */
   function start(quick: boolean): Promise<void> {
     running = (async () => {
+      // A cleanup run not tied to a round (one the user started while a quick round ran, see
+      // `cleanBackups`) ends first: this round's backup and that run's removal of left-over
+      // parts never work on the parts of the same backup at once. `cleaning` never rejects.
+      await cleaning;
       const ready = new Set<LocationKind>();
       readyInRound = ready;
       try {

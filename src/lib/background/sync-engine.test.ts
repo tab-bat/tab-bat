@@ -1216,6 +1216,62 @@ describe('lists to be taken out of older backups', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain(PLANS);
   });
 
+  // Was a race: a run the user started while a quick round ran was tied to no round, and the
+  // next round could write its backup into the folder the run was taking left-over parts from.
+  it('a run started during a quick round ends before the next round starts', async () => {
+    await withServer();
+    // As the real round: the server's own part works, then the round goes on until let go.
+    let letGo: () => void = () => undefined;
+    syncRound.mockImplementation(async (deps, _settings, quick) => {
+      await deps.serverPlace().catch(() => undefined);
+      if (quick) {
+        await deps.placeReady?.('server');
+        await new Promise<void>((resolve) => (letGo = resolve));
+      }
+      return 'done';
+    });
+    // A run that is slow (a large backup): held at its start until let go.
+    let held: Promise<void> = Promise.resolve();
+    let release: () => void = () => undefined;
+    const jobs: CleanupJobs = { [PLANS]: { waiting: ['server'] } };
+    const engine = startSyncEngine({
+      backup: () => Promise.reject(new Error('not in these tests')),
+      lists,
+      onRemotes,
+      onNotice,
+      log,
+      cleanups: {
+        jobs: () => held.then(() => jobs),
+        editJobs: () => Promise.resolve(),
+        lists: () => [{ id: PLANS, private: true }],
+        browser: () => Promise.resolve({ changed: 0, failed: 0 }),
+      },
+    });
+    await settle();
+    expect(rounds()).toEqual(['full']);
+    // A quick round (online again, no live connection), its server part done; the user asks
+    // for the cleanup now.
+    engine.online();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick']);
+    let ran = false;
+    held = new Promise((resolve) => (release = resolve));
+    void engine.cleanBackups(PLANS).then(() => (ran = true));
+    await settle();
+    // The quick round ends; a full round is asked for while the run is still going.
+    letGo();
+    await settle();
+    void engine.now();
+    await settle(1000);
+    expect(rounds()).toEqual(['full', 'quick']);
+    // The run ends: then the round.
+    release();
+    await settle();
+    expect(rounds()).toEqual(['full', 'quick', 'full']);
+    await settle();
+    expect(ran).toBe(true);
+  });
+
   it('with encryption on and the storage key not here: they wait, nothing is looked at', async () => {
     await syncSetting.setValue({
       ...(await syncSetting.getValue()),

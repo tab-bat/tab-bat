@@ -976,6 +976,38 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       }
     }
 
+    /** A read-only list as shown, from what its record holds (as last read here). */
+    const readOnlyTree = (list: ListInfo, current: ListRecord): RemoteTree => ({
+      folder: `list:${list.id}`,
+      machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
+      writtenAt: Date.now(),
+      // Outside: bounded in depth as a loaded list is by its lift.
+      ...readOnlyNodes([...materialize(current.state).values()].map(localNode)),
+    });
+    /** Renamed (here or elsewhere): the read-only list shows its new name (0.35.4). */
+    const renamedShown = (list: ListInfo): boolean => {
+      const shown = passive.get(list.id);
+      if (!shown || shown.machine.name === list.name) return false;
+      passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
+      return true;
+    };
+    /**
+     * A list this round does not read (locked here, its description not sure, its key not
+     * here): read only here, it stays shown as last read, from its stored record, also after
+     * the background started anew, when nothing of it is in memory. Nothing is read from the
+     * places for it, opened with a key or written. Loaded or not loaded here, it is not shown
+     * as a read-only list. Gives whether what is shown changed.
+     */
+    const showAsStored = async (list: ListInfo): Promise<boolean> => {
+      if (deps.statusOf(list.id) !== 'passive') return passive.delete(list.id);
+      if (passive.has(list.id)) return renamedShown(list);
+      const stored = await records.load(list.id);
+      // Never read here: nothing to show, as before.
+      if (!stored || deps.statusOf(list.id) !== 'passive') return false;
+      passive.set(list.id, readOnlyTree(list, stored));
+      return true;
+    };
+
     // Each list's events.
     let changed = false;
     const waitingNow = new Map<string, Set<ListId>>();
@@ -983,12 +1015,21 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const reading = new Set<ListId>();
     for (const list of sendable) {
       try {
-        if (unsure.has(list.id)) continue;
+        if (unsure.has(list.id)) {
+          changed = (await showAsStored(list)) || changed;
+          continue;
+        }
         // Locked here: its key no longer fits; nothing in or out until it does.
-        if (lockedIds.has(list.id)) continue;
+        if (lockedIds.has(list.id)) {
+          changed = (await showAsStored(list)) || changed;
+          continue;
+        }
         const listKey = await keyOf(list, key);
         // Private, and its key not here (yet): it waits.
-        if (list.private && !listKey) continue;
+        if (list.private && !listKey) {
+          changed = (await showAsStored(list)) || changed;
+          continue;
+        }
         const seal = sealWith(listKey);
         const status = deps.statusOf(list.id);
         if (status === 'unloaded') {
@@ -1117,21 +1158,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           }
           changed ||= pulled || events.length > 0;
         } else if (pulled || !passive.has(list.id)) {
-          passive.set(list.id, {
-            folder: `list:${list.id}`,
-            machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
-            writtenAt: Date.now(),
-            // Outside: bounded in depth as a loaded list is by its lift.
-            ...readOnlyNodes([...materialize(current.state).values()].map(localNode)),
-          });
+          passive.set(list.id, readOnlyTree(list, current));
           changed = true;
         } else {
-          // Renamed (here or elsewhere): the read-only list shows its new name (0.35.4).
-          const shown = passive.get(list.id)!;
-          if (shown.machine.name !== list.name) {
-            passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
-            changed = true;
-          }
+          changed = renamedShown(list) || changed;
         }
         await cleanupRequests(list, current, clock, seal, ready, configured, () => asRead(list.id));
         // Now and then the whole state as a snapshot; what all devices have then goes. Each
