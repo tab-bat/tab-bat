@@ -28,7 +28,7 @@ export interface SessionStore {
   set(items: Record<string, unknown>): Promise<void>;
 }
 
-const browserSession: SessionStore | undefined = browser.storage.session && {
+export const browserSession: SessionStore | undefined = browser.storage.session && {
   get: (key) => browser.storage.session.get(key),
   set: (items) => browser.storage.session.set(items),
 };

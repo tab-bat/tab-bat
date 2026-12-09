@@ -338,3 +338,30 @@ test('tab by tab in order: closing the tab in front of three brings the leftmost
   assert.equal((await node(tabs[3])).chromeTabId, null, 'no next tab opened');
   assert.deepEqual(s.errors, []);
 });
+
+// The same while the background sleeps: the close wakes it, and it still knows which tab was
+// in front (kept in the session), so the leftmost comes to the front, not the browser's choice.
+// Last in this file: it closes the views.
+test('tab by tab in order: closing the tab in front while the background sleeps', async () => {
+  const { windowId, tabs } = await importWindow('Asleep three', ['z-1', 'z-2', 'z-3', 'z-4']);
+  const browserWindow = await openTabs(windowId, tabs.slice(0, 3));
+  const strip = await s.run(
+    async (id) => (await chrome.tabs.query({ windowId: id })).map((tab) => tab.id),
+    browserWindow,
+  );
+  await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
+  assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
+  await s.run(async (id) => chrome.tabs.update(id, { active: true }), strip[2]);
+  assert.ok(await waitFor(async () => (await node(tabs[2]))?.active === true), 'in front');
+  const quiet = await s.quiet();
+  await s.closeViews();
+  // The background takes in that the views went before it stops.
+  await sleep(300);
+  assert.ok(await s.stopWorker(), 'the background is stopped');
+  await quiet.evaluate((id) => chrome.tabs.remove(id), strip[2]);
+  const inFront = (id) => quiet.evaluate(async (tab) => (await chrome.tabs.get(tab)).active, id);
+  assert.ok(await waitFor(() => inFront(strip[0]), { timeout: 10000 }), 'the leftmost in front');
+  await sleep(500);
+  assert.equal(await inFront(strip[0]), true);
+  assert.deepEqual(s.errors, []);
+});

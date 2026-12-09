@@ -18,9 +18,6 @@ export const NEXT_TOGETHER_MS = 600;
 /** Windows closing within this time of each other close together (the browser ending). */
 const CLOSING_TOGETHER_MS = 1500;
 
-/** A tab that left the front this long ago still counts as the one in front when it closes. */
-export const LEFT_FRONT_MS = 1000;
-
 /**
  * A next tab to open in a window; `next` undefined: none left, which is said. `stays`: only
  * pinned tabs are left open, so the window stays and the next opens in it; otherwise the tab
@@ -98,21 +95,6 @@ export function nextAfterClosing(
   if (!window) return undefined;
   const next = nextTab(nodes, window.id, window.mode, tabId, new Set([tabId]));
   return window.stays ? { windowId: window.id, next, stays: true } : { windowId: window.id, next };
-}
-
-/**
- * Whether a closed tab was the one in front of its window: the browser may say which tab it
- * brings to the front before it says that the tab closed, so the one that left the front just
- * before (`leftFront`, with when) counts too.
- */
-export function closedInFront(
-  tabId: number,
-  inFront: number | undefined,
-  leftFront: { tabId: number; at: number } | undefined,
-  now: number,
-): boolean {
-  if (inFront === tabId) return true;
-  return leftFront?.tabId === tabId && now - leftFront.at <= LEFT_FRONT_MS;
 }
 
 /**
