@@ -75,4 +75,23 @@ describe('the label of a link', () => {
     document.body.innerHTML = `<a href="https://a.example/z"><img src="p.png"></a>`;
     expect(chooseLinkLabel(linkLabelsInPage('https://a.example/z'), 1000)).toBeUndefined();
   });
+
+  it('takes only links with exactly this address, and related ones of the same origin', () => {
+    document.body.innerHTML = `
+      <a href="https://a.example/xy">Longer address</a>
+      <a href="https://b.example/watch?v=1&pp=abc">Other site</a>
+      <a href="https://a.example/x">Exactly</a>`;
+    expect(linkLabelsInPage('https://a.example/x').map((c) => c.text)).toEqual(['Exactly']);
+    expect(linkLabelsInPage('https://a.example/watch?v=1')).toEqual([]);
+  });
+
+  it('is bounded: in the number of links read and in the length of a label', () => {
+    document.body.innerHTML = Array.from(
+      { length: 100 },
+      (_, i) => `<a href="https://a.example/x">Link ${i}</a>`,
+    ).join('');
+    expect(linkLabelsInPage('https://a.example/x')).toHaveLength(40);
+    document.body.innerHTML = `<a href="https://a.example/y">${'w'.repeat(5000)}</a>`;
+    expect(linkLabelsInPage('https://a.example/y')[0]!.text).toHaveLength(1000);
+  });
 });

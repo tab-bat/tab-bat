@@ -1231,5 +1231,237 @@
     "pattern": "{ lastOpenRule: 'two' }).linked",
     "mutation": "{ lastOpenRule: 'half' }).linked",
     "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "split-parts-bound",
+    "what": "a file needing more parts than any reader takes is refused as too large, one of exactly that many is written",
+    "file": "src/lib/sync/split.ts",
+    "pattern": "pieces.length > MAX_PARTS",
+    "mutation": "pieces.length > MAX_PARTS + 1",
+    "tests": ["src/lib/sync/split.test.ts"]
+  },
+  {
+    "id": "split-other-refusal-up",
+    "what": "only a refusal as too large of the whole file leads to parts; another error goes up",
+    "file": "src/lib/sync/split.ts",
+    "pattern": "if (!refusedAsTooLarge(error)) throw error;",
+    "mutation": "",
+    "tests": ["src/lib/sync/split.test.ts"]
+  },
+  {
+    "id": "split-picked-parts-bound",
+    "what": "of picked files only as many as a reader takes are hashed",
+    "file": "src/lib/sync/split.ts",
+    "pattern": "texts.slice(0, MAX_PARTS)",
+    "mutation": "texts",
+    "tests": ["src/lib/sync/split.test.ts"]
+  },
+  {
+    "id": "snapshot-file-device-name",
+    "what": "only a file named for a device is read as a snapshot (the name becomes a key and a path)",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "if (entry.folder || !isDeviceId(member)) continue;",
+    "mutation": "if (entry.folder) continue;",
+    "tests": ["src/lib/lists/event-log.test.ts"]
+  },
+  {
+    "id": "read-db-change-first-round",
+    "what": "a changed server database id counts only in the first round of a read",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "const another = first && mark !== undefined",
+    "mutation": "const another = mark !== undefined",
+    "tests": ["src/lib/lists/event-log.test.ts"]
+  },
+  {
+    "id": "snapshot-parts-head-bound",
+    "what": "a long text is not looked into as a list of parts",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "data.length <= MAX_PARTS_HEAD",
+    "mutation": "data.length <= MAX_PARTS_HEAD * 1000",
+    "tests": ["src/lib/lists/event-log.test.ts"]
+  },
+  {
+    "id": "link-label-bound",
+    "what": "at most a bounded number of links are read from a page",
+    "file": "src/lib/link-label.ts",
+    "pattern": " && found.length < 40",
+    "mutation": "",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "link-label-same-origin",
+    "what": "a related link must have the same origin as the one asked for",
+    "file": "src/lib/link-label.ts",
+    "pattern": "other.origin !== wanted.origin || ",
+    "mutation": "",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "link-label-exact-address",
+    "what": "a link counts as exact only with the whole address, not as a start of a longer one",
+    "file": "src/lib/link-label.ts",
+    "pattern": "link.href === url",
+    "mutation": "link.href.startsWith(url)",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "link-label-length",
+    "what": "a label from a page is cut to a bounded length",
+    "file": "src/lib/link-label.ts",
+    "pattern": "label.slice(0, 1000)",
+    "mutation": "label",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "window-match-no-shared-page",
+    "what": "a pair that is not identical needs at least one page in common",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "shared.length > 0 &&",
+    "mutation": "shared.length >= 0 &&",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "window-match-identical-not-doubted",
+    "what": "an identical pair is not in doubt because of a rival that is not identical",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "if (pair.identical && !rival.identical) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "window-match-empty-not-identical",
+    "what": "two windows without any page are not identical",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "(blankPairs ? o.urls.length > 0 : oTelling.length > 0)",
+    "mutation": "(blankPairs ? true : oTelling.length > 0)",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "window-match-identical-first",
+    "what": "identical pairs are taken before similar ones",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "Number(b.identical) - Number(a.identical) ||",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "next-pinned-leave-no-next",
+    "what": "pinned tabs going while other pinned tabs stay bring no next tab",
+    "file": "src/lib/background/browser-actions/next-plan.ts",
+    "pattern": "if (stays && pinnedOnly) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
+  },
+  {
+    "id": "next-closing-together-bound",
+    "what": "windows closing less than 1.5 seconds apart count as closing together, those further apart do not",
+    "file": "src/lib/background/browser-actions/next-plan.ts",
+    "pattern": "< CLOSING_TOGETHER_MS",
+    "mutation": "<= CLOSING_TOGETHER_MS",
+    "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
+  },
+  {
+    "id": "sync-lines-state-of-all",
+    "what": "without a place named, the state of all places is said",
+    "file": "src/lib/sync/sync-state.ts",
+    "pattern": "if (lines.length === 0 || (status.error && !ownError)) {",
+    "mutation": "if (status.error && !ownError) {",
+    "tests": ["src/lib/sync/sync-state.test.ts"]
+  },
+  {
+    "id": "undo-steps-kept",
+    "what": "the steps kept per stack are the number the help texts name",
+    "file": "src/lib/undo-history.ts",
+    "pattern": "UNDO_STEPS_KEPT = 30;",
+    "mutation": "UNDO_STEPS_KEPT = 300;",
+    "tests": ["src/lib/undo-history.test.ts"]
+  },
+  {
+    "id": "cleanup-backup-name-matches-time",
+    "what": "a cleaned backup is written back only under a name that matches its time, else a second backup would lie beside the old one",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (backupFileTime(backup.file) !== next.createdAt) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-browser-done-no-failed",
+    "what": "the browser's backups count as cleaned only when none of them failed",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "const browserDone = inBrowser !== undefined && inBrowser.failed === 0;",
+    "mutation": "const browserDone = inBrowser !== undefined;",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-seen-forward",
+    "what": "the newest request taken up only moves forward",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "next.seen === undefined || next.seen < hlc",
+    "mutation": "next.seen === undefined || next.seen > hlc",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts", "src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-cleared-request",
+    "what": "a request field that was cleared is not a request",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "stamped === undefined || stamped.value === null",
+    "mutation": "stamped === undefined",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts", "src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "envelope-picked-size",
+    "what": "a picked backup file above the size limit is refused",
+    "file": "src/lib/sync/backup-envelope.ts",
+    "pattern": "picked.length > MAX_FILE_BYTES",
+    "mutation": "picked.length > MAX_FILE_BYTES * 100",
+    "tests": ["src/lib/sync/backup-envelope.test.ts"]
+  },
+  {
+    "id": "envelope-storage-file-start",
+    "what": "a storage file is recognised by the start of the text only",
+    "file": "src/lib/sync/backup-envelope.ts",
+    "pattern": "text.slice(0, 400)",
+    "mutation": "text",
+    "tests": ["src/lib/sync/backup-envelope.test.ts"]
+  },
+  {
+    "id": "backup-name-time-bound",
+    "what": "a backup name with a time beyond the bound is no backup name",
+    "file": "src/lib/sync/location-backups.ts",
+    "pattern": "time >= 0 && time <= MAX_STAMP",
+    "mutation": "time >= 0",
+    "tests": ["src/lib/sync/location-backups.test.ts"]
+  },
+  {
+    "id": "sealed-emptied-wasopen",
+    "what": "a list of open windows that became empty is dropped from a backup",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "else delete result.wasOpen;",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "sealed-key-not-passphrase",
+    "what": "a list sealed with a key has no key made from a passphrase",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (!entry.passphrase) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "sealed-only-list-private",
+    "what": "the copy taken along when leaving a list is marked private",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "lists: [{ ...list, id: newId, private: true }]",
+    "mutation": "lists: [{ ...list, id: newId }]",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "window-match-clear-margin",
+    "what": "a match is clear when it is better than the next by exactly the margin, not only above it",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "rival.similarity * CLEAR_MARGIN > pair.similarity",
+    "mutation": "rival.similarity * CLEAR_MARGIN >= pair.similarity",
+    "tests": ["src/lib/tree/window-match.test.ts"]
   }
 ]

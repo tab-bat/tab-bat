@@ -289,6 +289,44 @@ describe('pairWindows', () => {
     paired([w('o', ['chrome://newtab/'])], [...saved, blank], { blankPairs: true });
     expect(read).toEqual(['blank']);
   });
+
+  it('identical windows are taken first, whatever the place on the screen', () => {
+    // The second saved window shows the same pages plus a blank one, and lies where the open
+    // window is: it is not identical, the first one is.
+    expect(
+      paired(
+        [w('o', ['x'], at(0))],
+        [w('s1', ['x'], at(500)), w('s2', ['x', 'about:blank'], at(0))],
+      ),
+    ).toEqual(['o=s1']);
+  });
+
+  it('a match exactly as much better than the next one as the margin asks is clear', () => {
+    // Found by search: the rival's similarity times the margin equals the pair's, exactly.
+    const pages = (letters: string) => [...letters].map((letter) => `https://e.com/${letter}`);
+    const open = [
+      { key: 'o0', urls: pages('abdehikl') },
+      { key: 'o1', urls: pages('bdghjk') },
+    ];
+    const saved = [
+      { key: 's0', urls: pages('bcdeg') },
+      { key: 's1', urls: pages('abdk') },
+      { key: 's2', urls: pages('cghijk') },
+    ];
+    expect(paired(open, saved)).toEqual(['o0=s1', 'o1=s2']);
+  });
+
+  it('two windows with no page at all are not the same window', () => {
+    expect(paired([w('o', [])], [w('s', [])], { blankPairs: true })).toEqual([]);
+    expect(paired([w('o', [])], [w('s', ['chrome://newtab/'])], { blankPairs: true })).toEqual([]);
+  });
+
+  it('a window with all its addresses the same is not in doubt because of a window that only resembles it', () => {
+    const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+    expect(
+      paired([w('o', pages)], [w('same', pages), w('close', [...pages.slice(0, 9), 'z'])]),
+    ).toEqual(['o=same']);
+  });
 });
 
 describe('unclearWindows', () => {

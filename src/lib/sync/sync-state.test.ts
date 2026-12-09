@@ -312,6 +312,12 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     ).toEqual([syncStateLine({ kind: 'failed', error: 'timeout', failedAt: AT_1042 }, NOW, 'en')]);
   });
 
+  it('without a problem and without a place named, the state of all is still said', () => {
+    expect(syncProblemLines({}, webdav, {}, NOW, 'en')).toEqual([
+      syncStateLine(syncState({}, 'all', NOW), NOW, 'en'),
+    ]);
+  });
+
   // Was a bug (#262): a locked list was said nowhere but in Settings → Lists.
   it('a locked list needs attention, said as what to do, not as an attempt that failed', () => {
     const locked: SyncStatus = {

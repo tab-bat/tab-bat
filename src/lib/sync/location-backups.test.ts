@@ -77,6 +77,8 @@ describe('the name of a daily backup', () => {
       '2026-13-01T10-20-30-123Z.json',
       '2026-12-01T25-20-30-123Z.json',
       `${'9'.repeat(30)}.json`,
+      // Later than any time Tab-Bat accepts (year 2286), though a day that exists.
+      '9999-12-31T23-59-59-999Z.json',
       '',
     ]) {
       expect(isBackupFileName(name), name).toBe(false);

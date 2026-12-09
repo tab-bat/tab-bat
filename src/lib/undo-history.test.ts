@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { fairIn, HOSTILE } from './test/hostile';
 import { listId } from './tree/test-tree';
-import { historyOf, historyRows, leavesUpTo, stepCount, type HistoryStep } from './undo-history';
+import {
+  historyOf,
+  historyRows,
+  leavesUpTo,
+  stepCount,
+  UNDO_STEPS_KEPT,
+  type HistoryStep,
+} from './undo-history';
 
 const VAULT = listId('vault');
 const DIARY = listId('diary');
 
 describe('the undo history', () => {
+  it('keeps the number of steps the help texts and FEATURES.md name (30)', () => {
+    expect(UNDO_STEPS_KEPT).toBe(30);
+  });
+
   it('gives a stack the next step first, with leaves only where there are some', () => {
     const steps = [
       { label: 'old', at: 1, secret: 'x' },
