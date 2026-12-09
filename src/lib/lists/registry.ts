@@ -106,6 +106,24 @@ export function withHeldLocks(
 }
 
 /**
+ * The lists deleted here while they were locked (a held lock, `held`; the list not here, its
+ * record still here, `synced`) that open here now (no longer locked, `stillLocked`): their key
+ * entered, or made public again. Such a deletion never goes out: the caller forgets their
+ * record and lock, and the list arrives here again like any list from another device. Sent
+ * late, it would delete the list on every device, newer than all that was done with it since.
+ */
+export function openedAfterDeletion(
+  held: HeldLocks,
+  stillLocked: ReadonlyMap<ListId, number>,
+  here: ReadonlySet<ListId>,
+  synced: ReadonlySet<ListId>,
+): ListId[] {
+  return Object.keys(held).filter(
+    (id): id is ListId => isListId(id) && !stillLocked.has(id) && !here.has(id) && synced.has(id),
+  );
+}
+
+/**
  * The locks to hold after a round: each list the round locked (`locked`), with the time of the
  * sealed description that locked it (`sealedAt`), and each held before that the round could
  * not decide (`unsure`: its description not read) and that is still here.

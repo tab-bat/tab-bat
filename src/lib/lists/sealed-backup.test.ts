@@ -187,8 +187,11 @@ describe('private lists in backups', () => {
     // Its key opens all of it again, in the list.
     const opened = await openSealedList(sealed, listId('secret'), key);
     const ids = opened.nodes.map((n) => n.id);
-    for (const id of ['w2', 't2', 'u1', 'u2', 'u3', 'u4t', 'u6t']) expect(ids).toContain(id);
-    expect(opened.nodes.find((n) => n.id === 'u1')?.listId).toBe('secret');
+    for (const id of ['w2', 't2', 'u1', 'u2', 'u3', 'u4', 'u4t', 'u6', 'u6t'])
+      expect(ids).toContain(id);
+    for (const id of ['u1', 'u4', 'u6']) {
+      expect(opened.nodes.find((n) => n.id === id)?.listId).toBe('secret');
+    }
     // Without its key: left out, never in the clear.
     const without = await sealPrivateLists(
       createBackup(unlistedOf('secret', 'w2'), 1, lists),

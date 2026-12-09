@@ -6,6 +6,7 @@ import {
   listsAfterRound,
   locksAfterRound,
   mergeLists,
+  openedAfterDeletion,
   unopenedLists,
   withHeldLocks,
   type ListMeta,
@@ -76,6 +77,16 @@ describe('a lock held from round to round', () => {
     // `c`: its key entered here opens the very description that locked it.
     const opened = new Map([meta(a, 'A', 19), meta(b, 'B', 21), meta(c, 'C', 20)]);
     expect(unopenedLists(opened, sealedAt)).toEqual(new Set([a]));
+  });
+
+  it('deleted here while locked, open now: its record goes, not its deletion out', () => {
+    const held = { [a]: 20, [b]: 20, [c]: 20 };
+    // `a` opens and is gone here with its record: dropped. `b` still locked; `c` still here.
+    expect(openedAfterDeletion(held, new Map([[b, 20]]), new Set([c]), new Set([a, b, c]))).toEqual(
+      [a],
+    );
+    // No record left: nothing to drop.
+    expect(openedAfterDeletion(held, new Map(), new Set(), new Set())).toEqual([]);
   });
 
   it('kept: the lists the round locked, with their time, and those it could not decide', () => {

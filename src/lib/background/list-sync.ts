@@ -19,6 +19,7 @@ import {
   listsAfterRound,
   locksAfterRound,
   mergeLists,
+  openedAfterDeletion,
   unopenedLists,
   withHeldLocks,
   type DeletionAsk,
@@ -717,6 +718,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
     const synced = new Set(await records.ids());
+    // Deleted here while locked, open here now: that deletion never goes out. Its record goes,
+    // and the list arrives again like one from another device.
+    const here = new Set(deps.lists().map((l) => l.id));
+    for (const id of openedAfterDeletion(held, invisible, here, synced)) {
+      await forget(id);
+      synced.delete(id);
+      passive.delete(id);
+      deps.log('list-locked-deletion-dropped', { list: id });
+    }
     const before = new Map(deps.lists().map((l) => [l.id, Boolean(l.private)]));
     // In use here: changed here lately, or with open windows. Deleted elsewhere, such
     // a list is kept and the user asked. Only asked of lists with a deletion mark.

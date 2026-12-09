@@ -1461,7 +1461,8 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     expect(await lockedOn(b)).toEqual([LIST]);
   });
 
-  it('a locked list deleted here: no deletion mark goes out, nothing public over the private description', async () => {
+  /** B with the list locked, then deleted there, after a quick round and a full one. */
+  async function lockedThenDeleted() {
     const { server, dav, a, b } = await publicOnBoth();
     await makePrivate(a, true, Date.now(), [dav], [server, dav]);
     await b.round([server, dav]);
@@ -1473,10 +1474,17 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
     expect((await described(server)).deletedAt).toBeUndefined();
     await b.round([server, dav]);
+    return { server, dav, a, b };
+  }
+  const noDeletion = async (...places: ListPlace[]) => {
+    for (const place of places) expect((await described(place)).deletedAt).toBeUndefined();
+  };
+
+  it('a locked list deleted here: no deletion mark goes out, nothing public over the private description', async () => {
+    const { server, dav, a, b } = await lockedThenDeleted();
     // Its key cannot be proven here: the deletion stays here, and the private description stays.
     expect((await described(dav)).private).toBe(true);
-    expect((await described(dav)).deletedAt).toBeUndefined();
-    expect((await described(server)).deletedAt).toBeUndefined();
+    await noDeletion(server, dav);
     // Not shown as locked here, where the list is gone; the lock is still held for its record.
     expect(await lockedOn(b)).toEqual([]);
     expect(b.sync.lockedLoaded()).toEqual([]);
@@ -1486,11 +1494,33 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     // A, holding the key, is not touched.
     await a.round([server, dav]);
     expect(a.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
-    // Made public again: the lock goes, and the deletion made here goes out as for any public list.
+  });
+
+  it('deleted here while locked, then made public again: the deletion never goes out, the list arrives again', async () => {
+    const { server, dav, a, b } = await lockedThenDeleted();
     await makePrivate(a, false, Date.now() + 1000, [server, dav], [server, dav]);
     await b.round([server, dav]);
     expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({});
-    expect((await described(dav)).deletedAt).toBeDefined();
+    await noDeletion(server, dav);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+    expect(b.status.get(LIST)).toBe('passive');
+    expect(b.log).toHaveBeenCalledWith('list-locked-deletion-dropped', { list: LIST });
+    await a.round([server, dav]);
+    expect(a.deleted).toEqual([]);
+    expect(a.lists()).toEqual([expect.objectContaining({ id: LIST })]);
+  });
+
+  it('deleted here while locked, then its key entered: the deletion never goes out, the list arrives private', async () => {
+    const { server, dav, a, b } = await lockedThenDeleted();
+    await b.keys.addPendingListKey((await a.keys.loadListKey(LIST))!);
+    await b.round([server, dav]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({});
+    await noDeletion(server, dav);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
+    await a.round([server, dav]);
+    expect(a.deleted).toEqual([]);
+    expect(a.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
   });
 
   it('private, public and private again, the server away at the end: locked here', async () => {

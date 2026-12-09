@@ -901,6 +901,22 @@
     "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {
+    "id": "locked-deletion-never-sent",
+    "what": "a list deleted here while locked that opens here later has its record forgotten: the deletion never goes out, the list arrives again",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "for (const id of openedAfterDeletion(held, invisible, here, synced)) {",
+    "mutation": "for (const id of openedAfterDeletion(held, invisible, here, new Set())) {",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "locked-deletion-never-sent-only-open",
+    "what": "a list deleted here while locked keeps its record while it is still locked",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "isListId(id) && !stillLocked.has(id) && !here.has(id) && synced.has(id),",
+    "mutation": "isListId(id) && !here.has(id) && synced.has(id),",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
     "id": "cleaned-backup-orphans-go",
     "what": "a backup cleaned of a list or with a private list sealed loses also the entries below its windows that no parent lists, in any order",
     "file": "src/lib/lists/sealed-backup.ts",
