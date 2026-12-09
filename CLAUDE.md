@@ -9,6 +9,7 @@ Open source browser extension (Chrome and Firefox) that manages windows and tabs
 - [docs/PITFALLS.md](docs/PITFALLS.md): mistakes that already happened. Read the matching sections before changing sync, storage, private data or browser event handling.
 - [docs/RELEASING.md](docs/RELEASING.md): checks and release steps.
 - [docs/FEATURES.md](docs/FEATURES.md): what Tab-Bat can do.
+- [docs/WRITING.md](docs/WRITING.md): how user-facing texts are written. Read it before writing or rewriting one.
 
 ## Principles
 

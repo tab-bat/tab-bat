@@ -92,6 +92,7 @@ The pull request template repeats this list. Each item is a question; for "no" o
 
 ## Texts and interface
 
+- **Writing:** plain prose without machine-sounding patterns, every fact kept: [docs/WRITING.md](docs/WRITING.md).
 - **Glossary:** one word per thing ([src/lib/i18n/GLOSSARY.md](src/lib/i18n/GLOSSARY.md)): tree, list, storage location, device, sync, backup, key, private window, private list. `terms.test.ts` rejects words marked as not to use.
 - **Languages:** every user-facing text exists in every language the app offers (TypeScript checks this), written for each language, not translated word by word. A contribution in English is enough; the maintainers help with the rest. Texts with counts are functions of the count. In German, address the user informally ("du").
 - **Wording:** say what an option does, not why it exists; say "browser", not "Chrome", unless it is Chrome only. "›" marks a submenu, "…" an entry that opens a dialog or asks for input.

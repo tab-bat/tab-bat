@@ -78,7 +78,7 @@ export const home: Record<Language, HomeText> = {
   en: {
     title: 'Tab-Bat: all your windows and tabs as one tree',
     heading: 'All your windows and tabs as one tree.',
-    lead: 'Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while. A browser extension for Chrome and Firefox, open source.',
+    lead: 'Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own. It keeps the windows you close: named ones for good, the others in the archive for a while. Tab-Bat is an open source browser extension for Chrome and Firefox.',
     shotAlt:
       'The Tab-Bat tree: three open windows with their tabs nested below them, one named and one a favorite, and below a section named “Later” saved windows with a note.',
     keyMessagesLabel: 'In short',
@@ -96,12 +96,12 @@ export const home: Record<Language, HomeText> = {
       {
         title: 'Sync without an account',
         label: 'folder (Chrome) · WebDAV · Tab-Bat server',
-        text: 'Through a storage location you choose, end-to-end encrypted by default, also between Chrome and Firefox.',
+        text: 'Your lists sync through a storage location you choose, end-to-end encrypted by default. This works between Chrome and Firefox too.',
       },
       {
         title: 'Private windows stay private',
         label: 'stored only if you choose',
-        text: 'They show in the tree while they are open and are never stored, unless you keep one in a list or set a private list to open its windows privately.',
+        text: 'They show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list or set a private list to open its windows privately.',
       },
       {
         title: 'Open source and free',
@@ -112,28 +112,28 @@ export const home: Record<Language, HomeText> = {
     states: {
       heading: 'Open, saved, archived',
       intro:
-        'Every window and tab in the tree is in one of three states, as the first step of the setup explains:',
+        'Every window and tab in the tree is in one of three states. The setup explains them in its first step.',
       items: [
         {
           term: 'Open',
-          text: 'Open in the browser right now: colored icons, open windows on a lightly colored ground.',
+          text: 'Open in the browser right now. Its icon is in color, and an open window has a lightly colored background.',
         },
         {
           term: 'Saved',
-          text: 'Closed in the browser, kept in the tree in gray. Opening it brings it back in its place, with its tabs, groups and window position.',
+          text: 'Closed in the browser and kept in the tree, in gray. When you open it, it comes back in its place, with its tabs, groups and window position.',
         },
         {
           term: 'Archive',
-          text: 'Unnamed windows you close go to the archive at the end of their list. Each list keeps the last 20 by default; you can keep more, all or none.',
+          text: 'When you close an unnamed window, it goes to the archive at the end of its list. By default each list keeps the last 20 there, and you can keep more, all or none.',
         },
       ],
-      note: 'A window stays saved for good when it is named, a favorite, holds a favorite tab group or is set to “Open tabs one by one only”. A window with notes keeps its notes and its tabs with a note or a favorite mark. A single tab you close in the browser goes, unless it has a note or a favorite mark; “Close and keep” in Tab-Bat keeps it.',
+      note: 'A window stays saved for good when it is named, a favorite, holds a favorite tab group or is set to “Open tabs one by one only”. A window with notes keeps its notes and its tabs with a note or a favorite mark. A single tab you close in the browser is not kept unless it has a note or a favorite mark. Closed with “Close and keep” in Tab-Bat, it stays.',
       shotAlt:
         'The first step of Tab-Bat’s setup over the tree, “How Tab-Bat works”: the three states Open, Saved and Archive, each with a line that explains it.',
     },
     features: {
       heading: 'What it does',
-      intro: 'In short; the features page has every part in detail.',
+      intro: 'A short overview. The features page describes every part in detail.',
       more: 'All features',
       groups: [
         {
@@ -142,7 +142,7 @@ export const home: Record<Language, HomeText> = {
             'Tabs below the tab they came from, as child tabs',
             'Named windows, notes, separators and sections',
             'The browser’s tab groups, both ways',
-            'Clean-up of old and duplicate tabs, when the tree has grown',
+            'Cleaning up old and duplicate tabs when the tree has grown',
             'Built for large trees with hundreds of windows and thousands of tabs',
           ],
         },
@@ -161,7 +161,7 @@ export const home: Record<Language, HomeText> = {
             'Search by title, address, note and window name, in your own words',
             'From the address bar: tb, a space, and what you are looking for',
             'Favorites and the quick list (Alt+Shift+F)',
-            'If you switch it on, search in the text of the pages you load (off by default; the text stays on your device)',
+            'Optional search in the text of the pages you load: off by default, and the text stays on your device',
           ],
         },
         {
@@ -209,7 +209,7 @@ export const home: Record<Language, HomeText> = {
         'A WebDAV server',
         'A Tab-Bat server you run yourself',
       ],
-      key: 'By default your lists are encrypted on your device, with a key only your devices have. Write it down: without it, nobody can read them again.',
+      key: 'By default your lists are encrypted on your device, with a key only your devices have. Write the key down. Without it, nobody can read your lists again.',
       more: 'How sync works, and what never syncs',
       shotAlt:
         'Three lists in the tree: “Home” folded, “Work” with saved windows, and the private list “Health” with its mark. Below them the open windows of another device, read only.',
@@ -217,8 +217,8 @@ export const home: Record<Language, HomeText> = {
     tabsOutliner: {
       heading: 'Coming from Tabs Outliner',
       paragraphs: [
-        'Tab-Bat is inspired by Tabs Outliner, which has shown windows and tabs as a tree for many years. It is an independent program without any code from it and has no affiliation with its developer.',
-        'Tab-Bat imports Tabs Outliner exports (menu ⋯ → “Import …”): groups become sections, and notes, separators and nesting come along. An import adds saved windows and overwrites nothing, unless you choose to replace everything.',
+        'Tab-Bat is inspired by Tabs Outliner, which has shown windows and tabs as a tree for many years. Tab-Bat is an independent program. It does not contain any code from Tabs Outliner and has no affiliation with its developer.',
+        'Tab-Bat imports Tabs Outliner exports (menu ⋯ → “Import …”). Groups become sections, and notes, separators and nesting come along. An import adds saved windows and overwrites nothing, unless you choose to replace everything.',
       ],
       more: 'Moving from Tabs Outliner',
     },
@@ -233,7 +233,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Open source',
       licence:
         'Tab-Bat is free software under the GNU Affero General Public License (AGPL-3.0-or-later).',
-      name: 'The name Tab-Bat and its icon are not under that licence: a modified version uses a name and icon of its own.',
+      name: 'The name Tab-Bat and its icon are not under that licence. A modified version uses a name and icon of its own.',
       repo: 'Source code, questions and bug reports:',
       repoLink: 'Tab-Bat on GitHub',
       made: 'Tab-Bat is made by one maintainer together with Claude, an AI model by Anthropic.',
@@ -242,7 +242,7 @@ export const home: Record<Language, HomeText> = {
   de: {
     title: 'Tab-Bat: alle Fenster und Tabs als ein Baum',
     heading: 'Alle Fenster und Tabs als ein Baum.',
-    lead: 'Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem eigenen Fenster, und hebt geschlossene Fenster auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv. Eine Erweiterung für Chrome und Firefox, Open Source.',
+    lead: 'Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem eigenen Fenster. Es hebt geschlossene Fenster auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv. Tab-Bat ist eine Open-Source-Erweiterung für Chrome und Firefox.',
     shotAlt:
       'Der Baum von Tab-Bat: drei offene Fenster mit ihren Tabs darunter, eines benannt und eines ein Favorit, und unter einem Abschnitt namens „Später“ gespeicherte Fenster mit einer Notiz.',
     keyMessagesLabel: 'In Kürze',
@@ -250,7 +250,7 @@ export const home: Record<Language, HomeText> = {
       {
         title: 'Fenster schließen, später wieder öffnen',
         label: 'gespeicherte Fenster · Archiv · Rückgängig',
-        text: 'Benannte Fenster und Favoriten bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Rückgängig nimmt fast jede Änderung zurück, und automatische Backups halten ältere Stände.',
+        text: 'Benannte Fenster und Favoriten bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Rückgängig nimmt fast jede Änderung zurück, und automatische Backups bewahren ältere Stände auf.',
       },
       {
         title: 'Deine Daten bleiben deine',
@@ -260,12 +260,12 @@ export const home: Record<Language, HomeText> = {
       {
         title: 'Abgleich ohne Konto',
         label: 'Ordner (Chrome) · WebDAV · Tab-Bat-Server',
-        text: 'Über einen Speicherort, den du wählst, standardmäßig Ende-zu-Ende-verschlüsselt, auch zwischen Chrome und Firefox.',
+        text: 'Deine Listen gleichen sich über einen Speicherort ab, den du wählst, standardmäßig Ende-zu-Ende-verschlüsselt. Das geht auch zwischen Chrome und Firefox.',
       },
       {
         title: 'Private Fenster bleiben privat',
         label: 'nur gespeichert, wenn du willst',
-        text: 'Sie stehen im Baum, solange sie offen sind, und werden nie gespeichert, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen.',
+        text: 'Solange sie offen sind, stehen sie im Baum. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen.',
       },
       {
         title: 'Open Source und kostenlos',
@@ -276,28 +276,28 @@ export const home: Record<Language, HomeText> = {
     states: {
       heading: 'Offen, gespeichert, archiviert',
       intro:
-        'Jedes Fenster und jeder Tab im Baum ist in einem von drei Zuständen, wie der erste Schritt der Einrichtung erklärt:',
+        'Jedes Fenster und jeder Tab im Baum ist in einem von drei Zuständen. Die Einrichtung erklärt sie im ersten Schritt.',
       items: [
         {
           term: 'Offen',
-          text: 'Gerade im Browser offen: farbige Symbole, offene Fenster leicht farbig hinterlegt.',
+          text: 'Gerade im Browser offen. Die Symbole sind farbig, offene Fenster leicht farbig hinterlegt.',
         },
         {
           term: 'Gespeichert',
-          text: 'Im Browser geschlossen, im Baum grau behalten. Öffnen holt es an seiner Stelle zurück, mit seinen Tabs, Gruppen und seiner Fensterposition.',
+          text: 'Im Browser geschlossen, im Baum grau aufgehoben. Öffnest du es, kommt es an seiner Stelle zurück, mit seinen Tabs, Gruppen und seiner Fensterposition.',
         },
         {
           term: 'Archiv',
-          text: 'Unbenannte Fenster, die du schließt, kommen ins Archiv am Ende ihrer Liste. Jede Liste hält standardmäßig die letzten 20; du kannst mehr, alle oder keine behalten.',
+          text: 'Schließt du ein unbenanntes Fenster, kommt es ins Archiv am Ende seiner Liste. Jede Liste behält dort standardmäßig die letzten 20, du kannst aber auch mehr, alle oder keine behalten.',
         },
       ],
-      note: 'Ein Fenster bleibt dauerhaft gespeichert, wenn es benannt ist, ein Favorit ist, eine Tabgruppe als Favorit hat oder auf „Nur einzeln öffnen“ steht. Ein Fenster mit Notizen behält seine Notizen und seine Tabs mit Notiz oder Favoritenmarke. Ein einzelner Tab, den du im Browser schließt, geht, außer er hat eine Notiz oder Favoritenmarke; „Schließen und behalten“ in Tab-Bat behält ihn.',
+      note: 'Ein Fenster bleibt dauerhaft gespeichert, wenn es benannt ist, ein Favorit ist, eine Tabgruppe als Favorit hat oder auf „Nur einzeln öffnen“ steht. Ein Fenster mit Notizen behält seine Notizen und seine Tabs mit Notiz oder Favoritenmarke. Schließt du einen einzelnen Tab im Browser, bleibt er nur mit Notiz oder Favoritenmarke erhalten. Mit „Schließen und behalten“ in Tab-Bat bleibt er auch ohne.',
       shotAlt:
         'Der erste Schritt der Einrichtung von Tab-Bat über dem Baum, „So funktioniert Tab-Bat“: die drei Zustände Offen, Gespeichert und Archiv, jeder mit einer Zeile, die ihn erklärt.',
     },
     features: {
       heading: 'Was es kann',
-      intro: 'In Kürze; die Seite „Funktionen“ zeigt jeden Teil genauer.',
+      intro: 'Ein kurzer Überblick. Die Seite „Funktionen“ beschreibt jeden Teil genauer.',
       more: 'Alle Funktionen',
       groups: [
         {
@@ -306,7 +306,7 @@ export const home: Record<Language, HomeText> = {
             'Tabs unter dem Tab, aus dem sie kamen, als Unter-Tabs',
             'Benannte Fenster, Notizen, Trenner und Abschnitte',
             'Die Tabgruppen des Browsers, in beide Richtungen',
-            'Aufräumen alter und doppelter Tabs, wenn der Baum gewachsen ist',
+            'Alte und doppelte Tabs aufräumen, wenn der Baum gewachsen ist',
             'Auch für große Bäume mit Hunderten Fenstern und Tausenden Tabs',
           ],
         },
@@ -315,7 +315,7 @@ export const home: Record<Language, HomeText> = {
           points: [
             'Fenster und Tabs schließen und behalten, um sie später wieder zu öffnen',
             'Ein gespeichertes Fenster als Ganzes öffnen, nur die zuletzt offenen Tabs oder Tab für Tab',
-            '„Andere Tabs schließen und behalten“, mit einem Rückgängig zurückgenommen',
+            '„Andere Tabs schließen und behalten“; ein Rückgängig nimmt es zurück',
             'Rückgängig für fast jede Änderung, bis zu 30 Schritte',
           ],
         },
@@ -325,7 +325,7 @@ export const home: Record<Language, HomeText> = {
             'Suche nach Titel, Adresse, Notiz und Fenstername, in deinen eigenen Worten',
             'Aus der Adressleiste: tb, ein Leerzeichen und wonach du suchst',
             'Favoriten und die Schnellwahl (Alt+Umschalt+F)',
-            'Wenn du es einschaltest, Suche im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät)',
+            'Auf Wunsch auch im Text der Seiten suchen, die du lädst: standardmäßig aus, der Text bleibt auf deinem Gerät',
           ],
         },
         {
@@ -333,7 +333,7 @@ export const home: Record<Language, HomeText> = {
           points: [
             'Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“',
             'Jedes Gerät wählt, welche Listen es zeigt',
-            'Private Fenster im Baum, und private Listen mit eigenem Schlüssel',
+            'Private Fenster im Baum und private Listen mit eigenem Schlüssel',
           ],
         },
         {
@@ -349,7 +349,7 @@ export const home: Record<Language, HomeText> = {
           title: 'Sicherheitsnetz',
           points: [
             'Automatische Backups, auch vor jedem Update von Tab-Bat',
-            'Jeder Speicherort hält ein Backup je Gerät und Tag',
+            'Jeder Speicherort bewahrt ein Backup je Gerät und Tag auf',
             'Export und Import: Tab-Bat-Dateien, Exporte von Tabs Outliner, Lesezeichen-Dateien, die Liste von OneTab (auch eine dort kopierte Gruppe), der HTML-Export von OneTab und der JSON-Export von Session Buddy',
             'Auf Wunsch ein Backup in den Download-Ordner',
           ],
@@ -366,14 +366,14 @@ export const home: Record<Language, HomeText> = {
     sync: {
       heading: 'Abgleich und Speicherorte',
       intro:
-        'Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab, auch zwischen Chrome und Firefox. Das kann sein:',
+        'Ein Speicherort, den du wählst, bewahrt deine Listen außerhalb des Browsers auf und gleicht sie zwischen deinen Geräten ab, auch zwischen Chrome und Firefox. Infrage kommen:',
       kindsLabel: 'Speicherort',
       kinds: [
         'Ein Ordner, den das Programm deiner Cloud abgleicht: OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing … (nur Chrome)',
         'Ein WebDAV-Server',
         'Ein Tab-Bat-Server, den du selbst betreibst',
       ],
-      key: 'Standardmäßig werden deine Listen auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben. Schreib ihn auf: Ohne ihn kann niemand sie wieder lesen.',
+      key: 'Standardmäßig verschlüsselt Tab-Bat deine Listen auf deinem Gerät, mit einem Schlüssel, den nur deine Geräte haben. Schreib den Schlüssel auf. Ohne ihn kann niemand deine Listen wieder lesen.',
       more: 'Wie der Abgleich funktioniert und was nie abgeglichen wird',
       shotAlt:
         'Drei Listen im Baum: „Zuhause“ eingeklappt, „Arbeit“ mit gespeicherten Fenstern und die private Liste „Gesundheit“ mit ihrem Zeichen. Darunter die offenen Fenster eines anderen Geräts, nur lesend.',
@@ -381,8 +381,8 @@ export const home: Record<Language, HomeText> = {
     tabsOutliner: {
       heading: 'Umstieg von Tabs Outliner',
       paragraphs: [
-        'Tab-Bat ist von Tabs Outliner inspiriert, das Fenster und Tabs seit vielen Jahren als Baum zeigt. Es ist ein eigenständiges Programm ohne Code daraus und hat nichts mit dessen Entwickler zu tun.',
-        'Tab-Bat importiert die Exportdateien von Tabs Outliner (Menü ⋯ → „Importieren …“): Gruppen werden zu Abschnitten, Notizen, Trenner und die Verschachtelung kommen mit. Ein Import fügt gespeicherte Fenster hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen.',
+        'Tab-Bat ist von Tabs Outliner inspiriert, das Fenster und Tabs seit vielen Jahren als Baum zeigt. Tab-Bat ist ein eigenständiges Programm ohne Code von Tabs Outliner und hat nichts mit dessen Entwickler zu tun.',
+        'Tab-Bat importiert die Exportdateien von Tabs Outliner (Menü ⋯ → „Importieren …“). Aus Gruppen werden Abschnitte; Notizen, Trenner und die Verschachtelung kommen mit. Ein Import fügt gespeicherte Fenster hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen.',
       ],
       more: 'Der Umstieg von Tabs Outliner',
     },
@@ -397,10 +397,10 @@ export const home: Record<Language, HomeText> = {
       heading: 'Open Source',
       licence:
         'Tab-Bat ist freie Software unter der GNU Affero General Public License (AGPL-3.0-or-later).',
-      name: 'Der Name Tab-Bat und sein Symbol fallen nicht unter diese Lizenz: Eine veränderte Fassung braucht einen eigenen Namen und ein eigenes Symbol.',
+      name: 'Der Name Tab-Bat und sein Symbol fallen nicht unter diese Lizenz. Eine veränderte Fassung braucht einen eigenen Namen und ein eigenes Symbol.',
       repo: 'Quellcode, Fragen und Fehlermeldungen:',
       repoLink: 'Tab-Bat auf GitHub',
-      made: 'Tab-Bat entsteht durch einen Maintainer zusammen mit Claude, einem KI-Modell von Anthropic.',
+      made: 'Ein Maintainer entwickelt Tab-Bat zusammen mit Claude, einem KI-Modell von Anthropic.',
     },
   },
 };
