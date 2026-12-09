@@ -73,9 +73,11 @@ import {
 } from '../tree/types';
 import {
   addCleanups,
-  NOTHING_CLEANED,
+  cleanedBy,
+  NOTHING_COUNTED,
   storedCleanups,
   type BackupCleanup,
+  type CleanupCount,
   type StoredCleanups,
 } from './backup-cleanup';
 import { afterRun, madePublic, waitingFor } from '../lists/backup-cleanups';
@@ -188,6 +190,11 @@ export interface ListsDeps {
    * run, and the job waits.
    */
   runCleanups?: (listId: ListId) => Promise<Map<ListId, BackupCleanup>>;
+  /**
+   * What every cleanup run so far did for a list, added up (`SyncEngine.cleaned`): a run of a
+   * sync round may take up the job while the request runs, and its work counts too.
+   */
+  cleaned?: (listId: ListId) => CleanupCount;
 }
 
 /**
@@ -1243,6 +1250,8 @@ export class ListsController {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
     if (!list.private) throw new Error(t.background.listNotPrivate);
+    // Taken before the job exists: every run that cleans for it after this counts.
+    const before = this.deps.cleaned?.(listId) ?? NOTHING_COUNTED;
     // The job first: a stop or a failure after it only does the work later.
     await this.cleanups.request(listId, this.now());
     const edit = (data: BackupData) => withoutListInClear(data, listId);
@@ -1261,14 +1270,19 @@ export class ListsController {
       ? await this.deps.runCleanups(listId).then((done) => done.get(listId))
       : undefined;
     const waiting = own(await this.cleanups.jobs(), listId);
+    // A round's run that took up the job meanwhile (a storage location's part of it worked)
+    // did the work this request's own run then found done: it counts too.
+    const byRuns = cleanedBy(
+      before,
+      this.deps.cleaned?.(listId) ?? NOTHING_COUNTED,
+      inLocations ?? NOTHING_COUNTED,
+    );
     const done = addCleanups(
       { changed: inBrowser?.changed ?? 0, failed: 0, notReached: [] },
-      inLocations
-        ? {
-            ...inLocations,
-            notReached: inLocations.notReached.filter((n) => n.place !== 'browser'),
-          }
-        : NOTHING_CLEANED,
+      {
+        ...byRuns,
+        notReached: (inLocations?.notReached ?? []).filter((n) => n.place !== 'browser'),
+      },
     );
     // What still waits, as the job has it now.
     const notReached = waitingFor(waiting).map(

@@ -29,6 +29,7 @@ import {
 } from '../tree/types';
 import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { storedCleanups } from './backup-cleanup';
+import { afterRun } from '../lists/backup-cleanups';
 import { Commit } from './commit';
 import { createListSync, type ListPlace } from './list-sync';
 import {
@@ -1661,6 +1662,33 @@ describe('lists controller: a list made private taken out of older backups', () 
     const entry = logged.find((l) => l.kind === 'backups-cleaned');
     expect(entry?.data).toEqual({ changed: before.length, failed: 1, waiting: 1 });
     expect(JSON.stringify(logged)).not.toMatch(/Holiday|trip|example\.com|list-plans/);
+  });
+
+  // Was a race: a sync round's run took up the job while the request ran and cleaned the
+  // storage location; the request's own run found nothing left, and the answer counted only
+  // the browser's backups.
+  it('a round that cleaned a storage location meanwhile: its backups count in the answer', async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve(['webdav' as const]),
+      lists: () => [{ id: PLANS, private: true }],
+    });
+    let soFar = { changed: 5, failed: 1 };
+    const t = await setup(lists, {
+      log: () => undefined,
+      cleanups,
+      cleaned: () => soFar,
+      runCleanups: async (listId) => {
+        // The round's run: one daily backup written without the list, the job done.
+        soFar = { changed: soFar.changed + 1, failed: soFar.failed };
+        await cleanups.edit((now) => afterRun(now, listId, { browser: false, places: ['webdav'] }));
+        // This request's own run: nothing left to do.
+        return new Map([[listId, { changed: 0, failed: 0, notReached: [] }]]);
+      },
+    });
+    await t.ctl.makePrivate(PLANS, true);
+    vi.spyOn(t.store, 'editBackups').mockResolvedValueOnce({ changed: 2, failed: 0 });
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer).toEqual({ ok: true, value: { changed: 3, failed: 0, notReached: [] } });
   });
 
   it('without the sync running: the browser’s backups now, the storage locations wait for it', async () => {

@@ -75,6 +75,37 @@ export function addCleanups(a: BackupCleanup, b: BackupCleanup): BackupCleanup {
   };
 }
 
+/** The counts of what cleanup runs did, without what waits. */
+export interface CleanupCount {
+  changed: number;
+  failed: number;
+}
+
+export const NOTHING_COUNTED: CleanupCount = { changed: 0, failed: 0 };
+
+/** Counts added up; `a` may be none yet. */
+export function addCounts(a: CleanupCount | undefined, b: CleanupCount): CleanupCount {
+  return { changed: (a?.changed ?? 0) + b.changed, failed: (a?.failed ?? 0) + b.failed };
+}
+
+/**
+ * What the cleanup runs did for one request, from the counts taken before it (`before`, ahead
+ * of storing its job) and after it (`after`): any run counts, also one of a sync round that
+ * took up the job while the request ran (its storage location's part worked meanwhile), not
+ * only the run the request itself started (`own`), which then found nothing left. Never less
+ * than `own`: counts that went back (the sync engine started anew) say nothing.
+ */
+export function cleanedBy(
+  before: CleanupCount,
+  after: CleanupCount,
+  own: CleanupCount,
+): CleanupCount {
+  return {
+    changed: Math.max(after.changed - before.changed, own.changed),
+    failed: Math.max(after.failed - before.failed, own.failed),
+  };
+}
+
 /**
  * Two runs one after the other, per list: what both did, and what still waits after the
  * later one (a list the later one did not look at had nothing left to do).

@@ -16,6 +16,8 @@ import { MAIN_LIST, type ListId } from '../tree/types';
 import { deviceId, listId, TestTree } from '../tree/test-tree';
 import {
   addCleanups,
+  addCounts,
+  cleanedBy,
   cleanLocationBackups,
   laterRun,
   runCleanupJobs,
@@ -642,6 +644,26 @@ describe('the cleanup jobs, run after every round until done', () => {
     expect(done).toEqual({ changed: 1, failed: 0, notReached: [], done: ['webdav'] });
     const [text] = local.files.values();
     expect(holdsPlans((await decodeEnvelope(text!)).backup)).toBe(true);
+  });
+});
+
+describe('what a request counts', () => {
+  it('every run since it began, also a round that took up its job; never less than its own', () => {
+    const before = { changed: 4, failed: 1 };
+    // A round's run cleaned one, the request's own run then found nothing left.
+    expect(
+      cleanedBy(before, addCounts(before, { changed: 1, failed: 0 }), { changed: 0, failed: 0 }),
+    ).toEqual({ changed: 1, failed: 0 });
+    // Only its own run.
+    expect(
+      cleanedBy(before, addCounts(before, { changed: 2, failed: 1 }), { changed: 2, failed: 1 }),
+    ).toEqual({ changed: 2, failed: 1 });
+    // Counts that went back (the sync engine started anew): its own run.
+    expect(cleanedBy(before, { changed: 0, failed: 0 }, { changed: 1, failed: 0 })).toEqual({
+      changed: 1,
+      failed: 0,
+    });
+    expect(addCounts(undefined, { changed: 1, failed: 2 })).toEqual({ changed: 1, failed: 2 });
   });
 });
 

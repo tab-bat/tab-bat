@@ -118,7 +118,7 @@ import {
   type BrowserStartDeps,
 } from './browser-start';
 import { locationsSetUp, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
-import { storedCleanups } from './backup-cleanup';
+import { NOTHING_COUNTED, storedCleanups } from './backup-cleanup';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
@@ -401,6 +401,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     syncNow: () => void state.syncEngine?.now(),
     cleanups: backupCleanups,
     runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
+    cleaned: (listId) => state.syncEngine?.cleaned(listId) ?? NOTHING_COUNTED,
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
