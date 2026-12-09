@@ -302,7 +302,8 @@ describe('pairWindows', () => {
   });
 
   it('a match exactly as much better than the next one as the margin asks is clear', () => {
-    // Found by search: the rival's similarity times the margin equals the pair's, exactly.
+    // Found by search, on purpose: the rival's similarity times the margin equals the pair's
+    // on an exact float boundary, which only `>` and not `>=` counts as clear.
     const pages = (letters: string) => [...letters].map((letter) => `https://e.com/${letter}`);
     const open = [
       { key: 'o0', urls: pages('abdehikl') },

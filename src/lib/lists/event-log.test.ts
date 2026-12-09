@@ -9,6 +9,7 @@ import {
   type ServerEvents,
 } from './event-log';
 import type { DeviceId } from '../guards';
+import { fairIn, HOSTILE } from '../test/hostile';
 import { MAX_PARTS, MAX_POST_CHARS } from '../limits';
 import { ServerError } from '../shared/server-client';
 import { PRIVATE_LIST, ROOT_ID } from '../tree/types';
@@ -253,6 +254,11 @@ describe('a snapshot too large for a place', () => {
     await log.writeSnapshot(list, a, '{"v":1,"data":"small"}');
     store.files.set('lists/l/snapshots/not a device.json', '{"v":1,"data":"other"}');
     store.files.set('lists/l/snapshots/..json', '{"v":1,"data":"other"}');
+    // Whatever someone else puts there under a name: path separators, dots, very long, unicode.
+    for (const hostile of HOSTILE) {
+      if (typeof hostile.value !== 'string' || fairIn(hostile, ['id'])) continue;
+      store.files.set(`lists/l/snapshots/${hostile.value}.json`, '{"v":1,"data":"other"}');
+    }
     expect(await log.readSnapshots(list)).toEqual([{ member: a, data: '{"v":1,"data":"small"}' }]);
   });
 

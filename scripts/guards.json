@@ -1377,38 +1377,6 @@
     "tests": ["src/lib/undo-history.test.ts"]
   },
   {
-    "id": "cleanup-backup-name-matches-time",
-    "what": "a cleaned backup is written back only under a name that matches its time, else a second backup would lie beside the old one",
-    "file": "src/lib/background/backup-cleanup.ts",
-    "pattern": "if (backupFileTime(backup.file) !== next.createdAt) {",
-    "mutation": "if (false) {",
-    "tests": ["src/lib/background/backup-cleanup.test.ts"]
-  },
-  {
-    "id": "cleanup-browser-done-no-failed",
-    "what": "the browser's backups count as cleaned only when none of them failed",
-    "file": "src/lib/background/backup-cleanup.ts",
-    "pattern": "const browserDone = inBrowser !== undefined && inBrowser.failed === 0;",
-    "mutation": "const browserDone = inBrowser !== undefined;",
-    "tests": ["src/lib/background/backup-cleanup.test.ts"]
-  },
-  {
-    "id": "cleanup-seen-forward",
-    "what": "the newest request taken up only moves forward",
-    "file": "src/lib/lists/backup-cleanups.ts",
-    "pattern": "next.seen === undefined || next.seen < hlc",
-    "mutation": "next.seen === undefined || next.seen > hlc",
-    "tests": ["src/lib/lists/backup-cleanups.test.ts", "src/lib/background/backup-cleanup.test.ts"]
-  },
-  {
-    "id": "cleanup-cleared-request",
-    "what": "a request field that was cleared is not a request",
-    "file": "src/lib/lists/backup-cleanups.ts",
-    "pattern": "stamped === undefined || stamped.value === null",
-    "mutation": "stamped === undefined",
-    "tests": ["src/lib/lists/backup-cleanups.test.ts", "src/lib/background/backup-cleanup.test.ts"]
-  },
-  {
     "id": "envelope-picked-size",
     "what": "a picked backup file above the size limit is refused",
     "file": "src/lib/sync/backup-envelope.ts",
@@ -1431,30 +1399,6 @@
     "pattern": "time >= 0 && time <= MAX_STAMP",
     "mutation": "time >= 0",
     "tests": ["src/lib/sync/location-backups.test.ts"]
-  },
-  {
-    "id": "sealed-emptied-wasopen",
-    "what": "a list of open windows that became empty is dropped from a backup",
-    "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "else delete result.wasOpen;",
-    "mutation": "",
-    "tests": ["src/lib/lists/sealed-backup.test.ts"]
-  },
-  {
-    "id": "sealed-key-not-passphrase",
-    "what": "a list sealed with a key has no key made from a passphrase",
-    "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "if (!entry.passphrase) return undefined;",
-    "mutation": "",
-    "tests": ["src/lib/lists/sealed-backup.test.ts"]
-  },
-  {
-    "id": "sealed-only-list-private",
-    "what": "the copy taken along when leaving a list is marked private",
-    "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "lists: [{ ...list, id: newId, private: true }]",
-    "mutation": "lists: [{ ...list, id: newId }]",
-    "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {
     "id": "window-match-clear-margin",

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import help from './i18n/messages/help';
+import { textsIn } from './i18n/define';
 import { fairIn, HOSTILE } from './test/hostile';
 import { listId } from './tree/test-tree';
 import {
@@ -14,8 +16,10 @@ const VAULT = listId('vault');
 const DIARY = listId('diary');
 
 describe('the undo history', () => {
-  it('keeps the number of steps the help texts and FEATURES.md name (30)', () => {
-    expect(UNDO_STEPS_KEPT).toBe(30);
+  it('keeps the number of steps the help texts name', () => {
+    for (const language of ['en', 'de'] as const) {
+      expect(JSON.stringify(textsIn(help, language).undoText)).toContain(String(UNDO_STEPS_KEPT));
+    }
   });
 
   it('gives a stack the next step first, with leaves only where there are some', () => {
