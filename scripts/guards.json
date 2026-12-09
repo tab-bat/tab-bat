@@ -830,10 +830,10 @@
   },
   {
     "id": "cleaned-backup-orphans-go",
-    "what": "a backup cleaned of a list loses also the entries below its windows that no parent lists",
+    "what": "a backup cleaned of a list loses also the entries below its windows that no parent lists, in any order",
     "file": "src/lib/lists/sealed-backup.ts",
-    "pattern": "if (node.parentId !== null && gone.has(node.parentId)) gone.add(node.id);",
-    "mutation": "",
+    "pattern": "stack.push(...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? []));",
+    "mutation": "stack.push(...(byId.get(id)?.children ?? []));",
     "tests": ["src/lib/lists/sealed-backup.test.ts"]
   },
   {
@@ -894,10 +894,10 @@
   },
   {
     "id": "cleanup-request-noted-while-public",
-    "what": "a request read while the list is not private here is noted, so a later plain Make private cleans nothing",
+    "what": "a request read while the list was not private in the round is noted only, so a plain Make private cleans nothing",
     "file": "src/lib/background/backup-cleanup.ts",
-    "pattern": "return isHere(listId) ? edit((now) => requestNoted(now, listId, newest)) : undefined;",
-    "mutation": "return undefined;",
+    "pattern": "if (!inRound || !isPrivate(listId)) {",
+    "mutation": "if (!isPrivate(listId)) {",
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
   },
   {
@@ -955,5 +955,29 @@
     "pattern": "if (inBrowser?.failed === 0) {",
     "mutation": "if (inBrowser !== undefined) {",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-request-noted-now-public",
+    "what": "a request read while the list is not private here now is noted only",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (!inRound || !isPrivate(listId)) {",
+    "mutation": "if (!inRound) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-made-public-drops",
+    "what": "a list made public drops its cleanup job at once, so deleting it soon after cleans nothing",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (madePublicNow.length > 0) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-key-changed-ready",
+    "what": "a place whose key was changed elsewhere is cleaned with the key here, before the new key no longer opens this device’s backups",
+    "file": "src/lib/background/sync-round.ts",
+    "pattern": "if (problem === 'key-changed') await ready(target);",
+    "mutation": "",
+    "tests": ["src/lib/background/sync-round.test.ts"]
   }
 ]

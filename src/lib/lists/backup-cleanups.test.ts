@@ -14,6 +14,7 @@ import {
   afterRun,
   cleanupJobsOf,
   isPending,
+  madePublic,
   newestRequest,
   requested,
   requestEvent,
@@ -115,6 +116,19 @@ describe('a cleanup job', () => {
     });
     const still: CleanupJobs = { [PLANS]: { waiting: ['webdav'] } };
     expect(tidiedJobs(still, lists, ['webdav', 'local'])).toBe(still);
+  });
+
+  it('made public: the job goes at once, what was taken up stays; others are left as they are', () => {
+    const jobs: CleanupJobs = {
+      [PLANS]: { waiting: ['webdav'], browser: true, send: 3, seen: 'h1' },
+      [OTHER]: { waiting: ['local'] },
+    };
+    expect(madePublic(jobs, [PLANS])).toEqual({
+      [PLANS]: { seen: 'h1' },
+      [OTHER]: { waiting: ['local'] },
+    });
+    const done: CleanupJobs = { [PLANS]: { seen: 'h1' } };
+    expect(madePublic(done, [PLANS, listId('list-none')])).toBe(done);
   });
 
   it('as stored: only what a job can hold, anything else counts as none', () => {

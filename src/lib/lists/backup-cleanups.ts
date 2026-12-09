@@ -82,7 +82,7 @@ function withJob(jobs: CleanupJobs, listId: ListId, job: CleanupJob): CleanupJob
 
 /**
  * Asked for here at `at`: the browser's backups and those in `places` (the storage locations
- * switched on now), and the request for the other devices.
+ * set up now, switched on or not), and the request for the other devices.
  */
 export function requested(
   jobs: CleanupJobs,
@@ -117,6 +117,10 @@ export function newestRequest(state: RoomState): Hlc | undefined {
 /** Whether a request is newer than the newest one taken up or noted before. */
 const isNew = (job: CleanupJob, newest: Hlc): boolean =>
   job.seen === undefined || job.seen < newest;
+
+/** Whether a list's request is newer than the newest one taken up or noted before. */
+export const isNewRequest = (jobs: CleanupJobs, listId: ListId, newest: Hlc): boolean =>
+  isNew(own(jobs, listId) ?? {}, newest);
 
 /**
  * A request from the list's events, read while the list is private here: a newer one than
@@ -186,6 +190,26 @@ export function afterRun(jobs: CleanupJobs, listId: ListId, done: CleanupDone): 
   return withJob(jobs, listId, next);
 }
 
+/** A list's job once the list is public: only what was taken up stays. */
+const publicJob = (job: CleanupJob): CleanupJob =>
+  job.seen === undefined ? {} : { seen: job.seen };
+
+/**
+ * The jobs of the lists `ids`, made public here: each drops its job (its backups hold it in
+ * the clear rightly), at once, so that a list deleted soon after is not taken out of them as
+ * a list that went while private. Gives `jobs` itself when none of them has a job.
+ */
+export function madePublic(jobs: CleanupJobs, ids: readonly ListId[]): CleanupJobs {
+  let next = jobs;
+  for (const id of ids) {
+    const job = own(jobs, id);
+    if (job && JSON.stringify(publicJob(job)) !== JSON.stringify(job)) {
+      next = withJob(next, id, publicJob(job));
+    }
+  }
+  return next;
+}
+
 /**
  * The jobs for what is here now. A list no longer private drops its job (made public again,
  * its backups hold it in the clear rightly); what was taken up (`seen`) stays while the list
@@ -205,7 +229,7 @@ export function tidiedJobs(
     const waiting = (job.waiting ?? []).filter((p) => setUp.includes(p));
     let changed: CleanupJob;
     if (!list) changed = { waiting, ...(job.browser ? { browser: true as const } : {}) };
-    else if (!list.private) changed = job.seen === undefined ? {} : { seen: job.seen };
+    else if (!list.private) changed = publicJob(job);
     else changed = { ...job, waiting };
     if (JSON.stringify(withJob({}, id, changed)[id]) === JSON.stringify(job)) continue;
     next = withJob(next, id, changed);

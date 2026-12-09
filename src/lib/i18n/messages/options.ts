@@ -582,13 +582,15 @@ export default defineMessages({
     listKeyWriteDown:
       'Write this key down and keep it safe. Without it the list is lost once no device has it any more.',
     listPrivateConfirm: (name: string) =>
-      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there. Older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups” also takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations; the rest of each backup stays. A storage location that cannot be reached now is tried again with every sync until it is done. Your other devices that have the list do the same with their own backups when they next sync, a device without its key only once its key is entered there (devices with an older Tab-Bat keep it in theirs until they are replaced). This cannot be undone. Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
+      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there. Older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups” also takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations; the rest of each backup stays. A storage location that cannot be reached now, or is switched off, is cleaned as soon as a sync reaches it again. Your other devices that have the list do the same with their own backups when they next sync, a device without its key only once its key is entered there (devices with an older Tab-Bat keep it in theirs until they are replaced). This cannot be undone. Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
     listMakePrivateClean: 'Make private and remove from older backups',
     listCleaning: (name: string) => `Removing “${name}” from this device’s older backups …`,
     listCleanBrowser: 'the automatic backups in the browser',
     listCleanLocations: 'the storage locations',
     listCleanWaiting: (places: string[]) =>
       `Removing from older backups: waiting for ${places.join(', ')}.`,
+    listCleanWaitingGone: (count: number, places: string[]) =>
+      `${count === 1 ? 'A list deleted or left here is' : `${count} lists deleted or left here are`} still being removed from older backups: waiting for ${places.join(', ')}.`,
     listCleaned: (name: string, changed: number, failed: number, notReached: string[]) =>
       [
         changed === 0
@@ -604,7 +606,7 @@ export default defineMessages({
             ? `${failed} backups could not be changed and still hold it.`
             : '',
         notReached.length > 0
-          ? `Still waiting for: ${notReached.join(', ')}. Tried again with every sync until it is done.`
+          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it (with the key of the storage location on this device), one that is switched off once it is on again.`
           : '',
       ]
         .filter(Boolean)
@@ -1416,7 +1418,7 @@ export default defineMessages({
     listKeyWriteDown:
       'Schreib dir diesen Schlüssel auf und bewahre ihn sicher auf. Ohne ihn ist die Liste verloren, sobald kein Gerät sie mehr hat.',
     listPrivateConfirm: (name: string) =>
-      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“ nimmt sie außerdem aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten; der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar ist, wird bei jedem Abgleich erneut versucht, bis es erledigt ist. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups, bei ihrem nächsten Abgleich, ein Gerät ohne ihren Schlüssel erst, wenn dort ihr Schlüssel eingegeben ist (Geräte mit einem älteren Tab-Bat behalten sie in ihren, bis sie ersetzt werden). Das lässt sich nicht rückgängig machen. Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
+      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“ nimmt sie außerdem aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten; der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar oder ausgeschaltet ist, wird bereinigt, sobald ein Abgleich ihn wieder erreicht. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups, bei ihrem nächsten Abgleich, ein Gerät ohne ihren Schlüssel erst, wenn dort ihr Schlüssel eingegeben ist (Geräte mit einem älteren Tab-Bat behalten sie in ihren, bis sie ersetzt werden). Das lässt sich nicht rückgängig machen. Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
     listMakePrivateClean: 'Privat machen und aus älteren Backups entfernen',
     listCleaning: (name: string) =>
       `„${name}“ wird aus den älteren Backups dieses Geräts entfernt …`,
@@ -1424,6 +1426,8 @@ export default defineMessages({
     listCleanLocations: 'die Speicherorte',
     listCleanWaiting: (places: string[]) =>
       `Entfernen aus älteren Backups: wartet auf ${places.join(', ')}.`,
+    listCleanWaitingGone: (count: number, places: string[]) =>
+      `${count === 1 ? 'Eine hier gelöschte oder verlassene Liste wird' : `${count} hier gelöschte oder verlassene Listen werden`} noch aus älteren Backups entfernt: wartet auf ${places.join(', ')}.`,
     listCleaned: (name: string, changed: number, failed: number, notReached: string[]) =>
       [
         changed === 0
@@ -1439,7 +1443,7 @@ export default defineMessages({
             ? `${failed} Backups ließen sich nicht ändern und enthalten sie noch.`
             : '',
         notReached.length > 0
-          ? `Wartet noch auf: ${notReached.join(', ')}. Wird bei jedem Abgleich erneut versucht, bis es erledigt ist.`
+          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht (mit dem Schlüssel des Speicherorts auf diesem Gerät), ein ausgeschalteter erst, wenn er wieder eingeschaltet ist.`
           : '',
       ]
         .filter(Boolean)

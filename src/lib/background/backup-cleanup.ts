@@ -19,6 +19,7 @@ import {
   afterRun,
   cleanupJobsOf,
   isPending,
+  isNewRequest,
   requested,
   requestNoted,
   requestSent,
@@ -240,8 +241,11 @@ export interface StoredCleanups {
   request(listId: ListId, at: number): Promise<unknown>;
   toSend(listId: ListId): Promise<number | undefined>;
   sent(listId: ListId, at: number, hlc: Hlc): Promise<unknown>;
-  /** The newest request in a list's events: taken up once, for a list private here. */
-  seen(listId: ListId, newest: Hlc): Promise<unknown>;
+  /**
+   * The newest request in a list's events: taken up once, for a list private here and in the
+   * round that read it (`inRound`); noted otherwise.
+   */
+  seen(listId: ListId, newest: Hlc, inRound: boolean): Promise<unknown>;
 }
 
 /**
@@ -274,11 +278,15 @@ export function storedCleanups({
     // Only for a list private here: made public again meanwhile, nothing goes out.
     toSend: async (listId) => (isPrivate(listId) ? own(await jobs(), listId)?.send : undefined),
     sent: (listId, at, hlc) => edit((now) => requestSent(now, listId, at, hlc)),
-    seen: async (listId, newest) => {
-      // Not private here: noted only, so that it does not clean once the list is private
-      // again without being asked to.
-      if (!isPrivate(listId)) {
-        return isHere(listId) ? edit((now) => requestNoted(now, listId, newest)) : undefined;
+    seen: async (listId, newest, inRound) => {
+      if (!isHere(listId)) return;
+      // Known already (the common case, in every round): nothing more to read or write.
+      if (!isNewRequest(await jobs(), listId, newest)) return;
+      // Not private here, in the round that read it or now: noted only, so that it does not
+      // clean once the list is private again without being asked to (a plain "Make private"
+      // while the round ran included).
+      if (!inRound || !isPrivate(listId)) {
+        return edit((now) => requestNoted(now, listId, newest));
       }
       const on = await places();
       return edit((now) => seenRequest(now, listId, newest, on));
@@ -291,7 +299,7 @@ export interface CleanupRunDeps {
   jobs(): Promise<CleanupJobs>;
   /** Changes the stored jobs as they are then. */
   editJobs(change: (now: CleanupJobs) => CleanupJobs): Promise<unknown>;
-  /** The lists here now: only a private one is cleaned. */
+  /** The lists here now: a list public here drops its job; one gone keeps what waits. */
   lists(): readonly { id: ListId; private?: boolean }[];
   /** The storage locations switched on here now: only those are cleaned. */
   places: readonly LocationKind[];

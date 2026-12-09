@@ -621,17 +621,17 @@ describe('the jobs in the browser’s storage', () => {
     expect(await stored.toSend(PLANS)).toBeUndefined();
     // Its own request, read back: not taken up again.
     await stored.edit((now) => afterRun(now, PLANS, { browser: true, places: ['server'] }));
-    await stored.seen(PLANS, 'h1');
+    await stored.seen(PLANS, 'h1', true);
     expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h1' } });
-    await stored.seen(PLANS, 'h2');
+    await stored.seen(PLANS, 'h2', true);
     expect((await stored.jobs())[PLANS]).toEqual({
       waiting: ['server'],
       browser: true,
       seen: 'h2',
     });
-    // A list that is not private here takes nothing up and sends nothing.
+    // A list that is not here takes nothing up and sends nothing.
     const other = listId('list-other');
-    await stored.seen(other, 'h3');
+    await stored.seen(other, 'h3', true);
     expect((await stored.jobs())[other]).toBeUndefined();
     lists[0] = { id: PLANS, private: false };
     await stored.request(PLANS, 9);
@@ -646,17 +646,21 @@ describe('the jobs in the browser’s storage', () => {
       places: () => Promise.resolve(['server' as const]),
       lists: () => lists,
     });
-    await stored.seen(PLANS, 'h1');
+    // Private in the round that read it, public by now: noted.
+    await stored.seen(PLANS, 'h1', true);
     expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h1' } });
     lists[0] = { id: PLANS, private: true };
-    await stored.seen(PLANS, 'h1');
+    await stored.seen(PLANS, 'h1', true);
     expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h1' } });
+    // Read in a round where the list was public, made private (plainly) while it ran: noted.
+    await stored.seen(PLANS, 'h2', false);
+    expect(await stored.jobs()).toEqual({ [PLANS]: { seen: 'h2' } });
     // A request asked for in this private time: taken up.
-    await stored.seen(PLANS, 'h2');
+    await stored.seen(PLANS, 'h3', true);
     expect((await stored.jobs())[PLANS]).toEqual({
       waiting: ['server'],
       browser: true,
-      seen: 'h2',
+      seen: 'h3',
     });
   });
 

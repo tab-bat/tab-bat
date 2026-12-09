@@ -382,8 +382,9 @@ describe('a list taken out of a backup in the clear', () => {
     const damaged = createBackup(
       [
         ...nodes,
-        orphan('o1', 'w1', 'https://orphan.example/1'),
+        // Stored before the orphan it is below: found all the same.
         orphan('o2', 'o1', 'https://orphan.example/2'),
+        orphan('o1', 'w1', 'https://orphan.example/1'),
       ],
       1,
       lists,

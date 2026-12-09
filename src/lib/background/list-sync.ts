@@ -152,8 +152,8 @@ export interface ListSyncDeps {
     toSend(id: ListId): Promise<number | undefined>;
     /** The request asked for at `at` is in the list's packs, stamped `hlc`. */
     sent(id: ListId, at: number, hlc: Hlc): Promise<unknown>;
-    /** The newest request in the list's events. */
-    seen(id: ListId, newest: Hlc): Promise<unknown>;
+    /** The newest request in the list's events; `inRound`: the list private in this round. */
+    seen(id: ListId, newest: Hlc, inRound: boolean): Promise<unknown>;
   };
   /**
    * The databases for the lists' records and keys, by namespace: several devices in
@@ -643,7 +643,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       return undefined;
     };
     const newest = newestRequest(current.state);
-    if (newest !== undefined) await cleanups.seen(list.id, newest).catch(logged);
+    if (newest !== undefined) {
+      await cleanups.seen(list.id, newest, Boolean(list.private)).catch(logged);
+    }
     // Made private (or public) since this round read the lists: `seal` is the key of before.
     // The next round sends it, sealed with the list's key.
     const now = deps.lists().find((l) => l.id === list.id);
