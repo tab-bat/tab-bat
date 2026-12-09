@@ -19,6 +19,10 @@ function filled(): Store {
   store.addEvents('b', 'dev1', [{ seq: 1, data: 'c' }]);
   store.put('devices/dev1.json', 'note');
   store.put('backups/dev1/2026.json', 'backup');
+  // A backup too large for one file: the backup's own file and its parts.
+  store.put('backups/dev2/2026-12-08T10-00-00-000Z.json', 'first');
+  store.put('backups/dev2/2026-12-08T10-00-00-000Z.part1-0123456789ab.json', 'second');
+  store.put('backups/dev2/2026-12-08T10-00-00-000Z.part2-0123456789ab.json', 'third');
   return store;
 }
 
@@ -38,8 +42,11 @@ describe('looking after the server', () => {
       ['dev1'],
     );
     assert.deepEqual(
-      s.backups.map((b) => [b.device, b.files]),
-      [['dev1', 1]],
+      s.backups.map((b) => [b.device, b.backups, b.files]),
+      [
+        ['dev1', 1, 1],
+        ['dev2', 1, 3],
+      ],
     );
   });
 
@@ -54,7 +61,10 @@ describe('looking after the server', () => {
     assert.deepEqual(deleteDevice(store, 'dev1'), { backups: 1 });
     const s = stats(store);
     assert.equal(s.devices.length, 0);
-    assert.equal(s.backups.length, 0);
+    assert.deepEqual(
+      s.backups.map((b) => b.device),
+      ['dev2'],
+    );
     // Its part of the lists stays: it is the lists' content.
     assert.equal(s.lists[0]!.events, 2);
   });

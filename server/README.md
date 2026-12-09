@@ -136,8 +136,9 @@ the data file), named by its time in UTC, such as `tab-bat-2026-12-08-0300.sqlit
 comes a minute after the start, unless the newest one there is younger than the interval; after
 a restart the server goes on from the newest one. It keeps the newest seven and deletes older
 ones, only files it wrote itself (exactly that name, in that folder): whatever else you put
-there stays. A backup that fails (a full disk) is written to the log and tried again at the
-next time; the server goes on. Backups named in the future (written while the machine's clock
+there stays. A backup that fails (a full disk) is written to the log and tried again an hour
+later, then after two hours, four and so on, at the latest at the next time; the server goes
+on. Backups named in the future (written while the machine's clock
 was ahead) are neither counted among those kept nor deleted until that time comes, and the log
 names them once: remove them by hand if they are not wanted. The folder and the backups can be
 read by the server's user only; the data file has the system's usual rights, so on a machine
@@ -149,9 +150,18 @@ with other users (without Docker) limit them to the server's user as well.
 | `BACKUP_KEEP`        | How many are kept, default `7` (1 to 1000)                                  |
 
 The backups take about the size of the database times `BACKUP_KEEP` (`stats` shows both), on
-the same disk. They do not count against `MAX_DATA_MB`: that limit is for what the devices
-store, and a backup never makes their sync fail for lack of space. Keep enough room on the disk
-for them.
+the same disk, and one more while a backup is written: the oldest goes only once the new one is
+complete. They do not count against `MAX_DATA_MB`: that limit is for what the devices store,
+and a backup never makes their sync fail for lack of space. Keep enough room on the disk for
+them. When the disk is full, no backup can be written and none is deleted: the backups stay at
+the state of the day the disk filled, and the log line of each failed try is the only sign.
+Make room then, for example by deleting the oldest files in `backups/` (lowering `BACKUP_KEEP`
+alone does not help: older ones go only after a new backup was written).
+
+While a backup is written, the server answers nothing: devices wait, or try again later, and
+lose nothing. It takes about two seconds for a database of 300 MB on a fast SSD, many times
+that on an SD card or a network disk. The backups come every `BACKUP_EVERY_HOURS` counted from
+the newest one, not at a time of day.
 
 They lie in the same volume as the data, so they help when the database is damaged or a wrong
 `restore` or `delete-list` went through, not when the disk is lost. To keep copies elsewhere,

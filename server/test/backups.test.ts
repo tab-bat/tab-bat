@@ -31,6 +31,7 @@ import {
   futureBackups,
   listBackups,
   nextBackupAt,
+  retryAfterMs,
   scheduleBackups,
   toPrune,
   type BackupClock,
@@ -123,6 +124,15 @@ describe('backup names', () => {
     const before = backupName(AT - 2 * HOUR);
     const ahead = [backupName(AT + 365 * 24 * HOUR), backupName(AT + 12 * HOUR)];
     assert.equal(nextBackupAt([...ahead, before], AT, every), AT + 22 * HOUR);
+  });
+
+  it('after a failure waits an hour, doubling with each further one, at most an interval', () => {
+    assert.deepEqual(
+      [1, 2, 3, 4, 5, 6].map((failures) => retryAfterMs(failures, 24 * HOUR) / HOUR),
+      [1, 2, 4, 8, 16, 24],
+    );
+    assert.equal(retryAfterMs(1, 1 * HOUR), HOUR);
+    assert.equal(retryAfterMs(2000, 8760 * HOUR), 8760 * HOUR);
   });
 
   it('names in the future are neither counted nor pruned', () => {
@@ -385,7 +395,7 @@ describe('the schedule', () => {
     }
   });
 
-  it('a backup that fails is logged and tried again at the next time', () => {
+  it('a backup that fails is tried again an hour later, then after two, four, … hours', () => {
     const data = dir();
     const folder = join(data, 'backups');
     // A file where the folder should be: the backup cannot be written.
@@ -403,11 +413,22 @@ describe('the schedule', () => {
     });
     try {
       assert.doesNotThrow(() => time.fire());
-      assert.ok(out.lines.some((line) => /^! Backup failed, next try in 24 h: /.test(line)));
-      assert.equal(time.waits.at(-1)!.ms, 24 * HOUR);
+      assert.ok(out.lines.at(-1)!.startsWith('! Backup failed, next try in 1 h: '));
+      assert.equal(time.waits.at(-1)!.ms, HOUR);
+      time.fire();
+      assert.ok(out.lines.at(-1)!.startsWith('! Backup failed, next try in 2 h: '));
+      assert.equal(time.waits.at(-1)!.ms, 2 * HOUR);
       rmSync(folder);
       time.fire();
-      assert.deepEqual(readdirSync(folder), ['tab-bat-2026-12-09-0301.sqlite']);
+      // 03:01, failed; 04:01, failed; 06:01 written. The next comes one interval later.
+      assert.deepEqual(readdirSync(folder), ['tab-bat-2026-12-08-0601.sqlite']);
+      assert.equal(time.waits.at(-1)!.ms, 24 * HOUR);
+      // A failure after a written backup starts again at an hour.
+      rmSync(folder, { recursive: true });
+      writeFileSync(folder, 'in the way');
+      time.fire();
+      assert.ok(out.lines.at(-1)!.startsWith('! Backup failed, next try in 1 h: '));
+      assert.equal(time.waits.at(-1)!.ms, HOUR);
     } finally {
       schedule.stop();
       store.close();
@@ -683,13 +704,14 @@ describe('the backups of a started server', () => {
       store.addEvents('l1', 'a', [{ seq: 1, data: 'x' }]);
       store.put('devices/d1.json', '{}');
       store.put('backups/d1/one.json', '{}');
+      store.put('backups/d1/one.part1-0123456789ab.json', '{}');
       backUp(store, backupFolder(file), 7, AT - HOUR);
       backUp(store, backupFolder(file), 7, AT);
       const run = stats();
       assert.equal(run.status, 0, run.stderr);
       assert.match(
         run.stdout,
-        /Lists \(1\):\n {2}l1 .*\n\nDevices \(1\):\n {2}d1 .*\n\nThe devices' backups \(1 devices\):\n {2}d1 {2}1 files/,
+        /Lists \(1\):\n {2}l1 .*\n\nDevices \(1\):\n {2}d1 .*\n\nThe devices' backups \(1 devices\):\n {2}d1 {2}1 backups in 2 files /,
       );
       assert.match(
         run.stdout,

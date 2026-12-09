@@ -8,8 +8,8 @@
  * the schedule says so in the log: the order and the next time come from the backups that are
  * known to be older.
  *
- * A backup that fails is written to the log and tried again at the next time; it never stops
- * the server. The time is passed in (`BackupClock`), so that the tests need not wait.
+ * A backup that fails is written to the log and tried again an hour later, then after two, four
+ * and so on, never later than the next time; it never stops the server. The time is passed in (`BackupClock`), so that the tests need not wait.
  */
 import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,6 +27,16 @@ const PARTIAL = /^tab-bat-\d{4}-\d{2}-\d{2}-\d{4}\.sqlite\.partial$/;
 export const FIRST_AFTER_MS = 60 * 1000;
 /** The longest a timer waits before it looks again (timers end at about 24.8 days). */
 const LONGEST_WAIT_MS = 24 * HOUR;
+
+/**
+ * How long to wait after `failures` backups in a row failed: an hour after the first, doubling
+ * after each further one, at most one interval. A passing fault (a file held by another program)
+ * costs an hour, not a whole interval; a full disk, which every try fills up to the last byte
+ * before it fails, is not tried every hour for days.
+ */
+export function retryAfterMs(failures: number, everyMs: number): number {
+  return Math.min(HOUR * 2 ** Math.max(0, failures - 1), everyMs);
+}
 
 /** The folder of the automatic backups, next to the data file. */
 export function backupFolder(dataFile: string): string {
@@ -241,6 +251,8 @@ export function scheduleBackups(options: {
   let due = Math.max(nextBackupAt(names, start, everyMs), start + FIRST_AFTER_MS);
   let cancel: (() => void) | undefined;
   let stopped = false;
+  // Backups that failed in a row, for the wait before the next try.
+  let failures = 0;
   // The future names already said, so that the log names them once, not at every backup.
   const saidFuture = new Set<string>();
   const sayFuture = (future: string[]) => {
@@ -283,11 +295,15 @@ export function scheduleBackups(options: {
           error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
         }
         sayFuture(done.future);
+        failures = 0;
+        due = at + everyMs;
       } catch (cause) {
-        // The next time tries again; the server goes on.
-        error(`Backup failed, next try in ${options.everyHours} h: ${message(cause)}`);
+        // Tried again sooner than the next time; the server goes on.
+        failures += 1;
+        const retry = retryAfterMs(failures, everyMs);
+        error(`Backup failed, next try in ${retry / HOUR} h: ${message(cause)}`);
+        due = at + retry;
       }
-      due = at + everyMs;
     }
     plan();
   };

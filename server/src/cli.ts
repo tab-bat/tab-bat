@@ -91,7 +91,10 @@ try {
       for (const device of s.devices) console.log(`  ${device.id}  last ${time(device.lastWrite)}`);
       console.log(`\nThe devices' backups (${s.backups.length} devices):`);
       for (const b of s.backups) {
-        console.log(`  ${b.device}  ${b.files} files (${kb(b.bytes)}), last ${time(b.last)}`);
+        const inFiles = b.files === b.backups ? '' : ` in ${b.files} files`;
+        console.log(
+          `  ${b.device}  ${b.backups} backups${inFiles} (${kb(b.bytes)}), last ${time(b.last)}`,
+        );
       }
       console.log(`\n${backupSummary(backupFolder(file)).join('\n')}`);
       break;
