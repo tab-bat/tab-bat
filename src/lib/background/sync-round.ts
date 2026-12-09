@@ -210,7 +210,7 @@ export async function syncRound(
     await deps.setStatus({ error: 'no-key', errors: {}, failedAt: deps.now() });
     return 'skipped';
   }
-  const errors: Partial<Record<SyncTarget | 'server' | 'lists', string>> = {};
+  const errors: NonNullable<SyncStatus['errors']> = {};
   if (serverError.message) errors.server = serverError.message;
   const stores: { target: SyncTarget; store: SyncStore; folder: string }[] = [];
   for (const target of targets) {
@@ -350,11 +350,12 @@ export async function syncRound(
     await lists.round(places, key, machine, configured);
     read = places.length > 0;
     // A locked list is skipped without an error of its own: said, since only the user gets
-    // past it (its key entered), and before packs that wait, which pass by themselves. Not
-    // for one set to "Not loaded" here: the user chose to do without it on this device.
-    if (lists.lockedLoaded().length > 0) errors.lists = LIST_LOCKED;
+    // past it (its key entered), on a line of its own before the lists' other problems, which
+    // it does not hide. Not for one set to "Not loaded" here: the user chose to do without it
+    // on this device.
+    if (lists.lockedLoaded().length > 0) errors.locked = LIST_LOCKED;
     // Packs that wait (a gap, one that does not open): said, not hidden.
-    if (lists.waiting().length > 0) errors.lists ??= t.background.listPacksWaiting;
+    if (lists.waiting().length > 0) errors.lists = t.background.listPacksWaiting;
     // A list that failed: said; the others went on.
     const [failed] = lists.listErrors().values();
     if (failed !== undefined) errors.lists ??= failed;
@@ -381,7 +382,7 @@ export async function syncRound(
   const failed = Object.keys(errors).length > 0;
   // Each problem of this round with its time, for "Last attempt failed at …".
   for (const place of Object.keys(errors)) {
-    if (place === 'lists') continue;
+    if (place === 'lists' || place === 'locked') continue;
     const placeId = place as SyncTarget | 'server';
     placeStatus[placeId] = { ...placeStatus[placeId], failedAt: endedAt };
   }

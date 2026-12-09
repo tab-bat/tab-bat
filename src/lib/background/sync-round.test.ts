@@ -14,6 +14,7 @@ import {
   type RoundDeps,
 } from './sync-round';
 import { BACKUPS_KEPT } from '../limits';
+import { t as tr } from '../i18n';
 import { LIST_LOCKED } from '../sync/badge';
 import { deviceId, placeId } from '../tree/test-tree';
 
@@ -423,15 +424,34 @@ describe('sync round: places, backups and status', () => {
     t.lists.setLocked(['list-1']);
     t.lists.setWaiting(['list-2']);
     await syncRound(t.deps, settings());
-    expect(t.status().errors?.lists).toBe(LIST_LOCKED);
+    expect(t.status().errors?.locked).toBe(LIST_LOCKED);
     expect(t.status().error).toBe(LIST_LOCKED);
+    // The packs that wait are said beside it, not hidden by it.
+    expect(t.status().errors?.lists).toBe(tr.background.listPacksWaiting);
     // The round itself went through.
     expect(t.status().lastFetch).toBeDefined();
     // Its key entered: gone with the next round.
     t.lists.setLocked([]);
     t.lists.setWaiting([]);
     await syncRound(t.deps, settings());
+    expect(t.status().errors?.locked).toBeUndefined();
     expect(t.status().errors?.lists).toBeUndefined();
+  });
+
+  // Was a bug: a locked list took the lists' one problem, and a list that failed in the same
+  // round was said nowhere until the lock ended.
+  it('a locked list and a list that failed: both said, the lock first', async () => {
+    const t = setup();
+    t.lists.setLocked(['list-1']);
+    t.lists.setListErrors(new Map([['list-2', 'cannot be read']]));
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.locked).toBe(LIST_LOCKED);
+    expect(t.status().errors?.lists).toBe('cannot be read');
+    expect(t.status().error).toBe(LIST_LOCKED);
+    // No storage location gets the time of a failure for either, and neither is taken for one.
+    expect(t.status().places?.webdav?.failedAt).toBeUndefined();
+    expect(Object.keys(t.status().places ?? {})).not.toContain('locked');
+    expect(Object.keys(t.status().places ?? {})).not.toContain('lists');
   });
 
   // Was a bug (#282): a list made private elsewhere, never private here, kept the warning
@@ -441,6 +461,7 @@ describe('sync round: places, backups and status', () => {
     t.lists.setLocked(['list-1']);
     t.lists.setLockedLoaded([]);
     await syncRound(t.deps, settings());
+    expect(t.status().errors?.locked).toBeUndefined();
     expect(t.status().errors?.lists).toBeUndefined();
     expect(t.status().error).toBeUndefined();
   });

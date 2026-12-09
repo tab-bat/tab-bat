@@ -458,7 +458,12 @@ export interface SyncStatus {
   lastBackup?: number;
   /** The first problem, for the heading; `errors` has them per target. */
   error?: string;
-  errors?: Partial<Record<SyncTarget | 'server' | 'lists', string>>;
+  /**
+   * Per target, and two of the lists in all of them: `locked`, a list locked here (only the
+   * user gets past it), and `lists`, any other (packs that wait, a list that failed). Each
+   * its own, so that one does not hide the other.
+   */
+  errors?: Partial<Record<SyncTarget | 'server' | 'lists' | 'locked', string>>;
   /** When the last round that ended with a problem ended: the time `error` is from. */
   failedAt?: number;
   /**

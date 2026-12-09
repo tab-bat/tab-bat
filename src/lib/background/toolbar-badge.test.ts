@@ -247,7 +247,7 @@ describe('a locked list on the toolbar icon', () => {
     const badge = ready(deps);
     badge.syncChanged({
       settings: webdav,
-      status: { error: LIST_LOCKED, errors: { lists: LIST_LOCKED } },
+      status: { error: LIST_LOCKED, errors: { locked: LIST_LOCKED } },
     });
     await settle();
     expect(last(state.written)).toEqual({ text: '!', color: BADGE_PROBLEM_COLOR });

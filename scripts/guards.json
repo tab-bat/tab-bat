@@ -1165,6 +1165,14 @@
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
   },
   {
+    "id": "round-waits-for-cleanup-run",
+    "what": "a round starts only after a cleanup run not tied to a round has ended, so the two never work on the same backup's parts",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "`cleaning` never rejects.\n      await cleaning;",
+    "mutation": "`cleaning` never rejects.",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
     "id": "last-open-min-two",
     "what": "a saved window is matched by its tabs open at close only with two pages in common, where nobody asked for the link",
     "file": "src/lib/tree/window-match.ts",

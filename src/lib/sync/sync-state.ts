@@ -65,8 +65,11 @@ function latest(times: (number | undefined)[]): number | undefined {
   return known.length > 0 ? Math.max(...known) : undefined;
 }
 
-/** What a state is asked for: a storage location, the lists in all of them, or everything. */
-export type StateOf = PlaceKey | 'lists' | 'all';
+/**
+ * What a state is asked for: a storage location, the lists in all of them (a list locked
+ * here, or their other problems), or everything.
+ */
+export type StateOf = PlaceKey | 'lists' | 'locked' | 'all';
 
 /** Whether a round runs now that goes to `place` (any place for the lists and for all). */
 function running(status: SyncStatus, place: StateOf, now: number): boolean {
@@ -74,7 +77,7 @@ function running(status: SyncStatus, place: StateOf, now: number): boolean {
   if (!syncing || now - syncing.since >= SYNCING_STALE_MS || now < syncing.since - 60_000) {
     return false;
   }
-  return place === 'all' || place === 'lists'
+  return place === 'all' || place === 'lists' || place === 'locked'
     ? syncing.places.length > 0
     : syncing.places.includes(place);
 }
@@ -87,7 +90,7 @@ function running(status: SyncStatus, place: StateOf, now: number): boolean {
 export function syncState(status: SyncStatus, place: StateOf, now: number): SyncState {
   const places = status.places ?? {};
   const all = place === 'all';
-  const own = all || place === 'lists' ? undefined : places[place];
+  const own = all || place === 'lists' || place === 'locked' ? undefined : places[place];
   const error = all
     ? (status.error ?? Object.values(status.errors ?? {}).find(Boolean))
     : status.errors?.[place];
@@ -131,8 +134,11 @@ export function syncNeedsAttention(
   return kind === 'failed' || kind === 'retrying';
 }
 
-/** Where a problem of the sync can be: a storage location, or the lists in all of them. */
-export type ProblemPlace = PlaceKey | 'lists';
+/**
+ * Where a problem of the sync can be: a storage location, or the lists in all of them, where
+ * a list locked here is a problem of its own beside the others.
+ */
+export type ProblemPlace = PlaceKey | 'lists' | 'locked';
 
 /**
  * The storage locations set up that have a problem now, and the lists if they have one of
@@ -147,11 +153,13 @@ export function syncProblemPlaces(
   const errors = status.errors ?? {};
   const targets = syncTargets(settings);
   const serverOn = server.server !== undefined && server.server.enabled !== false;
-  const order: ProblemPlace[] = ['webdav', 'local', 'server', 'lists'];
+  const order: ProblemPlace[] = ['webdav', 'local', 'server', 'locked', 'lists'];
   return order.filter(
     (place) =>
       Boolean(errors[place]) &&
-      (place === 'lists' || (place === 'server' ? serverOn : targets.includes(place))),
+      (place === 'lists' ||
+        place === 'locked' ||
+        (place === 'server' ? serverOn : targets.includes(place))),
   );
 }
 
@@ -205,6 +213,7 @@ export function problemPlaceName(place: ProblemPlace): string {
     case 'server':
       return t.options.server;
     case 'lists':
+    case 'locked':
       return t.options.storageListsShort;
   }
 }
