@@ -908,6 +908,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       // Made private or public elsewhere: what this device sent with the other key is gone.
       const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
       if (!rekeyed.has(list.id) && !there) continue;
+      // Made private (or public) since this round read the lists: it would go out anew with
+      // the key of before, and its mark go as if it went out with the new one. The mark stays,
+      // and the next round sends it with the key of now.
+      const now = deps.lists().find((l) => l.id === list.id);
+      if (Boolean(now?.private) !== Boolean(list.private)) continue;
       const listKey = await keyOf(list, key);
       if (list.private && !listKey) continue;
       try {
@@ -1018,9 +1023,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           deps.log('list-events-ahead', { list: list.id, count: heldNow });
         }
         // Still loaded and still here, checked in the queue itself: hidden, unloaded or left
-        // while reading, the list would look emptied, and that would go out as deleted.
+        // while reading, the list would look emptied, and that would go out as deleted. Made
+        // private (or public) while reading: `seal` is the key of before, and what was added
+        // since would go out with it, in the clear if the places are not encrypted. The next
+        // round sends it anew, sealed with the list's key.
         const stillHere = () =>
-          deps.statusOf(list.id) === 'active' && deps.lists().some((l) => l.id === list.id);
+          deps.statusOf(list.id) === 'active' &&
+          deps
+            .lists()
+            .some((l) => l.id === list.id && Boolean(l.private) === Boolean(list.private));
         if (active) {
           passive.delete(list.id);
           const { value: result, saved } = await deps.inQueueSaved((tree) =>
@@ -1246,19 +1257,21 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     lists: ListInfo[],
     reading: ReadonlySet<ListId>,
   ) {
-    // Private windows and windows of private lists never go out, not even as an id.
-    const kept = new Set(
-      deps
-        .lists()
-        .filter((list) => list.private)
-        .map((list) => list.id),
-    );
-    const open = await deps.inQueue((tree) =>
-      openForNote(
+    // Private windows and windows of private lists never go out, not even as an id. Which
+    // lists are private is read in the queue, with the tree: one made private just before
+    // has its windows left out.
+    const open = await deps.inQueue((tree) => {
+      const kept = new Set(
+        deps
+          .lists()
+          .filter((list) => list.private)
+          .map((list) => list.id),
+      );
+      return openForNote(
         tree.root.children.map((id) => tree.get(id)),
         (listId) => neverStored(listId) || kept.has(listId),
-      ),
-    );
+      );
+    });
     const now = Date.now();
     // Its own note, newer than this device last wrote it: another installation with the same
     // id writes there (a copied browser profile). This one takes a new id.
