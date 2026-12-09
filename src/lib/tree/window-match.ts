@@ -19,6 +19,12 @@ export interface MatchWindow<K> {
   key: K;
   /** The addresses of its tabs, in order, blank pages included. */
   urls: readonly string[];
+  /**
+   * For a saved window: the addresses of the tabs that were open when it closed (some of
+   * `urls`), where it remembers them. Those are what the browser brings back, so the window
+   * is also known by them alone: three tabs that were open of ten saved ones pair.
+   */
+  lastOpen?: readonly string[];
   /** Where it is (or was) on the screen: tells windows with the same tabs apart. */
   bounds?: WindowBounds;
 }
@@ -35,7 +41,23 @@ export interface MatchOptions<O, S> {
    * one more at every start. Anywhere else a new window would take on a saved one.
    */
   blankPairs?: boolean;
+  /**
+   * How a saved window counts by the tabs that were open when it closed (`lastOpen`). One
+   * page that was open proves nothing about which window it is, so where nobody asked for the
+   * link it takes more than the half rule:
+   * - `exact` (the default; a window the browser just opened): the open window shows just
+   *   those pages, at least two of them, as a reopen from the browser's history does;
+   * - `two` (the start, where restored tabs may come back without an address): the half
+   *   rule, with at least two pages in common;
+   * - `half` (the menu and an import, asked for by the user): the half rule alone.
+   */
+  lastOpenRule?: LastOpenRule;
 }
+
+export type LastOpenRule = 'exact' | 'two' | 'half';
+
+/** The fewest different pages a match by the tabs open at close needs where nobody asked for it. */
+export const LAST_OPEN_MIN = 2;
 
 /**
  * How much better than the next one a match has to be to count as clear: its similarity at
@@ -56,41 +78,62 @@ interface Pair<O, S> {
 /**
  * The pairs of open and saved windows to link, best first. Every window is in one pair at
  * most; windows without a clear match are in none. A pair needs at least half of the pages
- * of the larger window in the other one (or all addresses the same).
+ * of the larger window in the other one (or all addresses the same); a saved window that
+ * remembers which of its tabs were open when it closed counts with those alone as well
+ * (`lastOpen`), and the better of the two counts.
  */
 export function pairWindows<O, S>(
   open: readonly MatchWindow<O>[],
   saved: readonly MatchWindow<S>[],
-  { mayPair = () => true, preferred = () => false, blankPairs = false }: MatchOptions<O, S> = {},
+  {
+    mayPair = () => true,
+    preferred = () => false,
+    blankPairs = false,
+    lastOpenRule = 'exact',
+  }: MatchOptions<O, S> = {},
 ): { open: O; saved: S }[] {
   const weight = rarity(open, saved);
-  const known = new Map<MatchWindow<unknown>, { telling: string[]; pages: string }>();
-  for (const w of [...open, ...saved]) {
-    const tellingUrls = telling(w.urls);
-    known.set(w, { telling: tellingUrls, pages: JSON.stringify([...tellingUrls].sort()) });
-  }
+  const known = new Map<MatchWindow<unknown>, Known>();
+  for (const o of open) known.set(o, knownBy(o));
+  // Only saved windows that share an address with an open one can pair (or, where asked
+  // for, one of blank pages only): the others are not looked at, so that a tree of
+  // thousands of saved windows costs little at every event of a new window.
+  const openUrls = new Set(open.flatMap((o) => known.get(o)!.telling));
+  const near = saved.filter(
+    (s) => s.urls.some((url) => openUrls.has(url)) || (blankPairs && s.urls.every(isBlankPage)),
+  );
+  for (const s of near) known.set(s, knownBy(s));
   const pairs: Pair<O, S>[] = [];
   for (const o of open) {
     const oTelling = known.get(o)!.telling;
-    for (const s of saved) {
-      const sTelling = known.get(s)!.telling;
-      const shared = common(oTelling, sTelling);
+    for (const s of near) {
+      const { telling: sTelling, lastOpen } = known.get(s)!;
       // Windows of blank pages only are alike without being the same window: a new
       // window (only a new tab) must not take on a saved window that showed one. At a
       // start, the windows open before may (`blankPairs`).
       const identical =
         (blankPairs ? o.urls.length > 0 : oTelling.length > 0) && sameAddresses(o.urls, s.urls);
-      const enough =
-        identical ||
-        (shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sTelling.length));
-      if (!enough || !mayPair(o.key, s.key)) continue;
-      const both = sum(shared, weight);
-      const all = sum(oTelling, weight) + sum(sTelling, weight) - both;
+      // The saved window by all its tabs, and by those that were open when it closed.
+      let similarity = -1;
+      for (const sView of lastOpen ? [sTelling, lastOpen] : [sTelling]) {
+        const shared = common(oTelling, sView);
+        const half =
+          shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sView.length);
+        const enough =
+          sView === sTelling
+            ? identical || half
+            : lastOpenEnough(lastOpenRule, oTelling, sView, shared, half);
+        if (!enough) continue;
+        const both = sum(shared, weight);
+        const all = sum(oTelling, weight) + sum(sView, weight) - both;
+        similarity = Math.max(similarity, all > 0 ? both / all : 1);
+      }
+      if (similarity < 0 || !mayPair(o.key, s.key)) continue;
       pairs.push({
         open: o,
         saved: s,
         identical,
-        similarity: all > 0 ? both / all : 1,
+        similarity,
         preferred: preferred(s.key),
         distance: boundsDistance(o.bounds, s.bounds),
       });
@@ -151,16 +194,51 @@ export function unclearWindows<O, S>(
   { mayPair = () => true }: Pick<MatchOptions<O, S>, 'mayPair'> = {},
 ): O[] {
   const linked = new Set(pairs.map((p) => p.open));
-  const savedTelling = saved.map((s) => ({ key: s.key, telling: telling(s.urls) }));
-  return open
+  const left = open
     .filter((o) => !linked.has(o.key))
-    .filter((o) => {
-      const oTelling = telling(o.urls);
-      return savedTelling.some(
-        (s) => common(oTelling, s.telling).length > 0 && mayPair(o.key, s.key),
-      );
-    })
-    .map((o) => o.key);
+    .map((o) => ({ key: o.key, telling: new Set(telling(o.urls)) }));
+  const leftUrls = new Set(left.flatMap((o) => [...o.telling]));
+  const unclear = new Set<O>();
+  for (const s of saved) {
+    if (!s.urls.some((url) => leftUrls.has(url))) continue;
+    for (const o of left) {
+      if (s.urls.some((url) => o.telling.has(url)) && mayPair(o.key, s.key)) unclear.add(o.key);
+    }
+  }
+  return left.filter((o) => unclear.has(o.key)).map((o) => o.key);
+}
+
+/** Whether an open window matches a saved one by its tabs open at close (`lastOpenRule`). */
+function lastOpenEnough(
+  rule: LastOpenRule,
+  oTelling: readonly string[],
+  lastOpen: readonly string[],
+  shared: readonly string[],
+  half: boolean,
+): boolean {
+  if (rule === 'half') return half;
+  if (new Set(shared).size < LAST_OPEN_MIN) return false;
+  if (rule === 'two') return half;
+  return sameAddresses(oTelling, lastOpen);
+}
+
+interface Known {
+  /** Its telling addresses. */
+  telling: string[];
+  /** The telling addresses of the tabs open when it closed, where it has any. */
+  lastOpen?: string[];
+  /** Its telling addresses as one sorted string, to find windows with the same pages. */
+  pages: string;
+}
+
+function knownBy(w: MatchWindow<unknown>): Known {
+  const tellingUrls = telling(w.urls);
+  const lastOpen = w.lastOpen && telling(w.lastOpen);
+  return {
+    telling: tellingUrls,
+    lastOpen: lastOpen?.length && lastOpen.length < tellingUrls.length ? lastOpen : undefined,
+    pages: JSON.stringify([...tellingUrls].sort()),
+  };
 }
 
 /** Whether `rival` (sharing a window with `pair`) leaves it in doubt. */

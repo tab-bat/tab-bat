@@ -212,7 +212,8 @@ export function createImportActions(
     candidateIds: string[],
     preferred: ReadonlySet<string> = new Set(),
   ): Promise<{ linked: number; unclear: number }> {
-    const result = state.sync.adoptOpenWindows(candidateIds, preferred);
+    // Asked for by the user: one page that was open is enough here (see `MatchOptions`).
+    const result = state.sync.adoptOpenWindows(candidateIds, preferred, { lastOpenRule: 'half' });
     const { linked, unclear } = result;
     // Reported by the caller; not a step of its own.
     state.sync.takeAdopted();

@@ -177,8 +177,10 @@ export function treeStartDeps(
     inQueue: (step) => commit.inQueueAsync(step),
     nodes: () => state.sync.tree.map,
     adopt: (ids) => {
-      // Silent, as the start's own matching: the windows came back as they were.
-      if (state.sync.adoptOpenWindows(ids).linked > 0) log('start-adopted', { nodes: ids });
+      // Silent, as the start's own matching: the windows came back as they were. By its
+      // rule, too: by the tabs open at close only with two pages in common at least.
+      if (state.sync.adoptOpenWindows(ids, new Set(), { lastOpenRule: 'two' }).linked > 0)
+        log('start-adopted', { nodes: ids });
       state.sync.takeAdopted();
     },
     detach: async (windowId) => {
