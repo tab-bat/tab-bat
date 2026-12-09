@@ -471,6 +471,18 @@ describe('which keys the tree takes', () => {
     expect(routeKey({ ...key('ArrowDown'), altKey: true }, head, free)).toBe('none');
     expect(routeKey(key(' '), head, free)).toBe('none');
   });
+  it("Home and End on a list's head go to the tree, as from a row; on other buttons they do not", () => {
+    const head = inside('button', '[data-list-head]');
+    for (const edge of ['Home', 'End']) {
+      expect(routeKey(key(edge), head, free)).toBe('tree');
+      expect(routeKey(key(edge), inside('button'), free)).toBe('none');
+      expect(routeKey(key(edge, { ctrl: true }), head, free)).toBe('none');
+      // With Shift they would stretch the selection to the far end: not from a head.
+      expect(routeKey(key(edge, { shift: true }), head, free)).toBe('none');
+    }
+    // Shift with the arrows still goes on, as from a row.
+    expect(routeKey(key('ArrowDown', { shift: true }), head, free)).toBe('tree');
+  });
 });
 
 describe("the lists' heads among the rows", () => {
@@ -571,6 +583,14 @@ describe("the lists' heads among the rows", () => {
     expect([...stub.client.selection]).toEqual(['d']);
     handle(stub, onHead(LATER, 'ArrowDown'));
     expect(stub.client.focusId).toBe('w3');
+  });
+
+  it('on a head Home goes to the first stop and End to the last', () => {
+    const { stub, heads } = withHeads('d');
+    expect(handle(stub, onHead(WORK, 'Home'))).toBe(true);
+    expect(heads).toEqual([MAIN_LIST]);
+    expect(handle(stub, onHead(WORK, 'End'))).toBe(true);
+    expect(stub.client.focusId).toBe('e');
   });
 
   it('on a head ← folds its list and → unfolds it, or goes on when it is open', () => {

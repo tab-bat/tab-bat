@@ -3,6 +3,8 @@
  * a mark in local storage and the toolbar button's badge. A background that stops while
  * saving fails loses what was not saved; the next start finds the mark and says so.
  */
+import { errorKind } from '../diagnostics';
+
 export interface SaveMarkDeps {
   /** The stored mark: when saving started failing, or null. */
   read(): Promise<number | null>;
@@ -39,7 +41,7 @@ export function saveMark(deps: SaveMarkDeps): SaveMark {
   };
   // The mark is a hint on top of the notices in the views: a failure is logged, no more.
   const fail = (what: string, error: unknown) =>
-    deps.log('save-mark-error', { what, message: error instanceof Error ? error.name : 'error' });
+    deps.log('save-mark-error', { what, message: errorKind(error) });
   return {
     async atStart() {
       // ignore: not readable is no mark: the notices of this run still reach the views.

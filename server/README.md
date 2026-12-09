@@ -136,10 +136,12 @@ the data file), named by its time in UTC, such as `tab-bat-2026-12-08-0300.sqlit
 comes a minute after the start, unless the newest one there is younger than the interval; after
 a restart the server goes on from the newest one. It keeps the newest seven and deletes older
 ones, only files it wrote itself (exactly that name, in that folder): whatever else you put
-there stays. A backup that fails (a full disk) is written to the log and tried again at the
-next time; the server goes on. Backups named in the future (written while the machine's clock
-was ahead) are neither counted among those kept nor deleted until that time comes, and the log
-names them once: remove them by hand if they are not wanted. The folder and the backups can be
+there stays. A backup that fails (a full disk) is written to the log and tried again an hour
+later, then after two hours, four and so on, but never later than it would have come without
+the failure (by default 1, 3, 7, 15 and 24 hours after the first failed try, then once a day);
+the server goes on. Backups named in the future (written while the machine's clock was ahead)
+are neither counted among those kept nor deleted until that time comes, and the log names them
+once: remove them by hand if they are not wanted. The folder and the backups can be
 read by the server's user only; the data file has the system's usual rights, so on a machine
 with other users (without Docker) limit them to the server's user as well.
 
@@ -149,14 +151,28 @@ with other users (without Docker) limit them to the server's user as well.
 | `BACKUP_KEEP`        | How many are kept, default `7` (1 to 1000)                                  |
 
 The backups take about the size of the database times `BACKUP_KEEP` (`stats` shows both), on
-the same disk. They do not count against `MAX_DATA_MB`: that limit is for what the devices
-store, and a backup never makes their sync fail for lack of space. Keep enough room on the disk
-for them.
+the same disk, and one more while a backup is written: the oldest goes only once the new one is
+complete. They do not count against `MAX_DATA_MB`: that limit is for what the devices store,
+and a backup never makes their sync fail for lack of space. Keep enough room on the disk for
+them. When the disk is full, no backup can be written and none is deleted: the backups stay at
+the state of the day the disk filled, and the log line of each failed try is the only sign.
+Make room then, for example by deleting the oldest files in `backups/` (lowering `BACKUP_KEEP`
+alone does not help: older ones go only after a new backup was written).
+
+While a backup is written, the server answers nothing: devices wait, or try again later, and
+lose nothing. It takes about two seconds for a database of 300 MB on a fast SSD, many times
+that on an SD card or a network disk. The image's health check waits 5 seconds for an answer:
+a backup that takes longer, or a try that fills a slow full disk before it fails, can make a
+check fail (three in a row mark the container unhealthy). The backups come every
+`BACKUP_EVERY_HOURS` counted from the newest one, not at a time of day.
 
 They lie in the same volume as the data, so they help when the database is damaged or a wrong
-`restore` or `delete-list` went through, not when the disk is lost. To keep copies elsewhere,
-copy `/data/backups/` from time to time (a finished backup does not change any more; one still
-being written ends in `.partial`), for example with
+`restore` or `delete-list` went through, not when the disk is lost. They are kept by number,
+so `BACKUP_KEEP` intervals after a mistake nobody noticed (a wrong `delete-list` or
+`delete-device`) every backup holds the damaged state: `stats` shows the size of each, so that
+a sudden drop is seen in time; copy a good one elsewhere before it rotates out. To keep copies
+elsewhere, copy `/data/backups/` from time to time (a finished backup does not change any more;
+one still being written ends in `.partial`), for example with
 `docker cp tab-bat:/data/backups ./tab-bat-backups`.
 
 What a backup holds: everything as it was at that time, including lists deleted or made private
@@ -225,8 +241,9 @@ docker exec -it tab-bat tab-bat-server backup <file>
 
 and, with the server stopped, `restore <file>` (see "Putting a backup back").
 
-- `stats`: lists with events and size, devices with their last write, the devices' backups,
-  and the server's own backups with the newest and their size
+- `stats`: lists with events and size, devices with their last write, the devices' backups
+  (how many, and in how many files), and the server's own backups, the newest first, each with
+  its size
 - `delete-list`: a list with its events. Devices that still have it write it back at the next
   sync; deleting it for good is done in Tab-Bat (Settings, Lists)
 - `delete-device`: a device's note and backups (its part of the lists stays, it is their

@@ -9,7 +9,8 @@ import {
   type ServerEvents,
 } from './event-log';
 import type { DeviceId } from '../guards';
-import { MAX_POST_CHARS } from '../limits';
+import { fairIn, HOSTILE } from '../test/hostile';
+import { MAX_PARTS, MAX_POST_CHARS } from '../limits';
 import { ServerError } from '../shared/server-client';
 import { PRIVATE_LIST, ROOT_ID } from '../tree/types';
 import { deviceId, listId } from '../tree/test-tree';
@@ -52,6 +53,25 @@ describe('reading the server', () => {
     world.asked = [];
     await log.read(listId('l'), second.cursor);
     expect(world.asked).toEqual([4]);
+  });
+
+  it('a database that changes only between two rounds of one read is not read again from the start', async () => {
+    const asked: number[] = [];
+    const server = {
+      events: (_room: string, after: number) => {
+        asked.push(after);
+        const events = [after + 1, after + 2]
+          .filter((pos) => pos <= 6)
+          .map((pos) => ({ pos, member: deviceId('a'), seq: pos, data: 'x' }));
+        return Promise.resolve({ events, last: 6, db: asked.length === 1 ? 'one' : 'two' });
+      },
+    } as unknown as ServerEvents;
+    const read = await new ServerLog(server).read(listId('l'), {
+      '@pos': 2,
+      '@db': databaseMark('one'),
+    });
+    expect(asked).toEqual([2, 4]);
+    expect(read.packs.map((pack) => pack.seq)).toEqual([3, 4, 5, 6]);
   });
 
   it('an older server without a database id: as before', async () => {
@@ -227,6 +247,28 @@ describe('a snapshot too large for a place', () => {
     expect(listed.v).toBe(2);
     expect(listed.data).toBeUndefined();
     expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('x') }]);
+  });
+
+  it('a file not named for a device is no snapshot, whatever it holds', async () => {
+    const { store, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, '{"v":1,"data":"small"}');
+    store.files.set('lists/l/snapshots/not a device.json', '{"v":1,"data":"other"}');
+    store.files.set('lists/l/snapshots/..json', '{"v":1,"data":"other"}');
+    // Whatever someone else puts there under a name: path separators, dots, very long, unicode.
+    for (const hostile of HOSTILE) {
+      if (typeof hostile.value !== 'string' || fairIn(hostile, ['id'])) continue;
+      store.files.set(`lists/l/snapshots/${hostile.value}.json`, '{"v":1,"data":"other"}');
+    }
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: '{"v":1,"data":"small"}' }]);
+  });
+
+  it('a long text is no list of parts, though it reads as one', async () => {
+    const { store, log } = smallFiles(2000);
+    const digest = 'a'.repeat(64);
+    // A list of parts padded with blanks beyond what any list takes: kept as the text it is.
+    const text = `{"v":2,"parts":["${digest}","${digest}"]}${' '.repeat(MAX_PARTS * 70 + 100)}`;
+    store.files.set(head, text);
+    expect(await log.readSnapshots(list)).toEqual([{ member: a, data: text }]);
   });
 
   it('one that fits stays one file of the old format', async () => {

@@ -44,6 +44,20 @@ const ids = (t: Background) => [...t.state.sync.tree.all()].map((node) => node.i
 
 afterEach(() => vi.restoreAllMocks());
 
+describe('how a saved window counts by the tabs open when it closed', () => {
+  it('the menu asks for the half rule; the start takes two pages at least', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'reading', ['r0', 'r1']);
+    const adopt = vi.spyOn(t.state.sync, 'adoptOpenWindows');
+
+    await t.fromView({ type: 'link-open-windows' });
+    expect(adopt.mock.calls.at(-1)?.[2]).toEqual({ lastOpenRule: 'half' });
+
+    t.startDeps.adopt(['reading']);
+    expect(adopt.mock.calls.at(-1)?.[2]).toEqual({ lastOpenRule: 'two' });
+  });
+});
+
 describe('the mark "Open at start"', () => {
   it('goes on windows and sections that can carry it, is one undo step, and comes off', async () => {
     const t = await testBackground();

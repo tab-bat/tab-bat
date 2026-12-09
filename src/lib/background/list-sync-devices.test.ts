@@ -56,6 +56,7 @@ function device(
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([]),
+    keyChanges: () => 0,
     rekeyDone: () => Promise.resolve(),
     renameList: () => Promise.resolve(),
     log: () => undefined,
@@ -235,6 +236,44 @@ describe('a request to take a private list out of older backups', () => {
     expect(late.seen.at(-1)).toBe(asking.sent[0]!.hlc);
     expect(a.tree.get('w')).toBeDefined();
   });
+
+  it('one that could not be noted is looked for again in the next round, with nothing new', async () => {
+    // Was a bug: looked for only in a round that read something new, so a request whose job
+    // could not be stored waited for the list's next change, for a quiet list maybe never.
+    const store = new MemoryStore();
+    const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+    run++;
+    const asking = jobs(42);
+    const noted: string[] = [];
+    let failing = true;
+    const a = device(
+      'A',
+      place,
+      [{ id: LIST, name: 'Holiday', private: true }],
+      `a${run}`,
+      asking.deps,
+    );
+    const b = device('B', place, [], `b${run}`, {
+      ...jobs().deps,
+      seen: (_id: unknown, newest: string) => {
+        if (failing) return Promise.reject(new Error('storage closed'));
+        noted.push(newest);
+        return Promise.resolve();
+      },
+    });
+    const key = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, key);
+    await b.keys.saveListKey(LIST, key);
+    await a.round();
+    await b.round();
+    expect(noted).toEqual([]);
+    const seq = (await b.records.load(LIST))!.cursors;
+    failing = false;
+    await b.round();
+    // Nothing new was read, and the request is noted all the same.
+    expect((await b.records.load(LIST))!.cursors).toEqual(seq);
+    expect(noted).toEqual([asking.sent[0]!.hlc]);
+  });
 });
 
 /** What a device of the list sync keeps, to come back to it old. */
@@ -308,6 +347,7 @@ const syncing: Layer = {
           return Promise.resolve();
         },
         rekeyed: () => Promise.resolve([]),
+        keyChanges: () => 0,
         rekeyDone: () => Promise.resolve(),
         renameList: () => Promise.resolve(),
         log: () => undefined,

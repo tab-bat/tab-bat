@@ -11,6 +11,7 @@ import {
   syncStateShort,
   syncNeedsAttention,
   problemPlaceName,
+  syncProblemKey,
   syncProblemLines,
   syncProblemPlaces,
   triesAgain,
@@ -301,6 +302,27 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     expect(syncProblemLines(two, both, server, NOW, 'en').join('\n')).not.toMatch(/example/);
   });
 
+  it('the key of the problems: a second place failing changes it, a time or a retry does not', () => {
+    const one: SyncStatus = {
+      error: 'timeout',
+      errors: { webdav: 'timeout' },
+      failedAt: AT_1042,
+      places: { webdav: { failedAt: AT_1042 } },
+    };
+    const key = syncProblemKey(one, webdav, server);
+    expect(syncProblemKey({ ...one, failedAt: NOW, places: {} }, webdav, server)).toBe(key);
+    expect(
+      syncProblemKey({ ...one, syncing: { since: NOW, places: ['webdav'] } }, webdav, server),
+    ).toBe(key);
+    // The server starts failing too, while WebDAV keeps failing: news.
+    const two = { ...one, errors: { webdav: 'timeout', server: 'no-key' } };
+    expect(syncProblemKey(two, webdav, server)).not.toBe(key);
+    // WebDAV fails otherwise: news as well.
+    expect(syncProblemKey({ ...one, errors: { webdav: 'no-access' } }, webdav, server)).not.toBe(
+      key,
+    );
+  });
+
   it('a problem of the round no place has comes first; none named: the state of all', () => {
     const round: SyncStatus = { ...failed, error: 'lists: boom' };
     const lines = syncProblemLines(round, webdav, {}, NOW, 'en');
@@ -312,11 +334,17 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     ).toEqual([syncStateLine({ kind: 'failed', error: 'timeout', failedAt: AT_1042 }, NOW, 'en')]);
   });
 
+  it('without a problem and without a place named, the state of all is still said', () => {
+    expect(syncProblemLines({}, webdav, {}, NOW, 'en')).toEqual([
+      syncStateLine(syncState({}, 'all', NOW), NOW, 'en'),
+    ]);
+  });
+
   // Was a bug (#262): a locked list was said nowhere but in Settings → Lists.
   it('a locked list needs attention, said as what to do, not as an attempt that failed', () => {
     const locked: SyncStatus = {
       error: LIST_LOCKED,
-      errors: { lists: LIST_LOCKED },
+      errors: { locked: LIST_LOCKED },
       failedAt: AT_1042,
       places: { webdav: { lastSync: AT_1042 } },
     };
@@ -333,6 +361,27 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     expect(syncProblemLines(locked, webdav, {}, NOW, 'de')).toEqual([
       `Listen: ${t.options.syncListLocked}`,
     ]);
+  });
+
+  // Was a bug: a locked list took the lists' one problem, and another list's failure in the
+  // same round was said nowhere.
+  it('a locked list and another problem of the lists: a line each, the lock first', () => {
+    const both: SyncStatus = {
+      error: LIST_LOCKED,
+      errors: { lists: 'cannot be read', locked: LIST_LOCKED },
+      failedAt: AT_1042,
+      places: { webdav: { lastSync: AT_1042 } },
+    };
+    expect(syncNeedsAttention(both, webdav, {}, NOW)).toBe(true);
+    const lines = syncProblemLines(both, webdav, {}, NOW, 'en');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(`Lists: ${t.options.syncListLocked}`);
+    expect(lines[1]).toMatch(/^Lists: Last attempt failed at .*cannot be read/);
+    expect(syncState(both, 'lists', NOW)).toMatchObject({
+      kind: 'failed',
+      error: 'cannot be read',
+    });
+    expect(syncState(both, 'locked', NOW)).toMatchObject({ kind: 'failed', error: LIST_LOCKED });
   });
 
   it('names the places as the settings do, in German too', () => {

@@ -1269,8 +1269,14 @@
       <span class="hint">{allLine}</span>
       <button class="btn" type="button" onclick={syncNow}>{t.options.syncNow}</button>
     </div>
-    {#if status.errors?.lists}
-      <p class="message error">{placeName('lists')}: {lineOf('lists')}</p>
+    {#if status.errors?.locked || status.errors?.lists}
+      <!-- A locked list and the lists' other problems each on a line: one never hides the other. -->
+      {#if status.errors?.locked}
+        <p class="message error">{placeName('lists')}: {lineOf('locked')}</p>
+      {/if}
+      {#if status.errors?.lists}
+        <p class="message error">{placeName('lists')}: {lineOf('lists')}</p>
+      {/if}
     {:else if status.error && Object.keys(status.errors ?? {}).length === 0}
       <p class="message error">{lineOf('all')}</p>
     {/if}

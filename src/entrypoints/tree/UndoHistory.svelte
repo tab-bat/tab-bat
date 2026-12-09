@@ -47,9 +47,14 @@
   /**
    * Below the button, its right edge at the button's; where that would leave the window on
    * the left (a narrow window, large text), moved right until it is inside, by the margin.
+   * At most as wide as the page without its scrollbar (which `100vw` counts as room), so that
+   * the page never scrolls sideways for it.
    */
   function keepInView(panel: HTMLElement) {
     const margin = 8;
+    const room = document.documentElement.clientWidth - 2 * margin;
+    panel.style.maxWidth = `min(24rem, ${room}px)`;
+    panel.style.minWidth = `min(16rem, ${room}px)`;
     const left = panel.getBoundingClientRect().left;
     if (left < margin) panel.style.right = `${left - margin}px`;
   }
@@ -89,7 +94,7 @@
             <!-- The time runs down: the oldest step at the top, an arrow down to "Now". -->
             <div class="older" aria-hidden="true">{t.tree.historyOlder}</div>
             <div class="steps past">
-              {#each undoRows as row (row.count)}
+              {#each undoRows as row (row.key)}
                 <button
                   type="button"
                   role="menuitem"
@@ -110,7 +115,7 @@
         {#if redoRows.length > 0}
           <div role="group" aria-label={t.tree.historyRedo}>
             <div class="steps undone">
-              {#each redoRows as row (row.count)}
+              {#each redoRows as row (row.key)}
                 <button
                   type="button"
                   role="menuitem"
@@ -170,7 +175,8 @@
     display: flex;
     flex-direction: column;
     width: max-content;
-    min-width: 16rem;
+    /* keepInView narrows both to the page without its scrollbar. */
+    min-width: min(16rem, calc(100vw - 1rem));
     max-width: min(24rem, calc(100vw - 1rem));
     /* Reachable also in a low window or at 200 %. */
     max-height: calc(100vh - 3rem);
@@ -267,10 +273,20 @@
     position: absolute;
     bottom: 0;
     left: calc(var(--line) - 5px);
-    border-top: 7px solid var(--text-muted);
-    border-right: 5px solid transparent;
-    border-left: 5px solid transparent;
+    width: 10px;
+    height: 7px;
+    background: var(--text-muted);
+    /* A shape, not borders: forced colours draw every border, a triangle of them as a square. */
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
     content: '';
+  }
+
+  /* Forced colours would drop the background: the arrow's head in the colour of the text. */
+  @media (forced-colors: active) {
+    .steps::after {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
   }
 
   /* From the dot of "Now" on, dashed: what Redo would do again, in its order. */

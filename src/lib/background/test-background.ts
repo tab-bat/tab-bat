@@ -29,7 +29,7 @@ import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
-import { privateScrubbedLog } from './log-context';
+import { privateScrubbedLog, windowLinks } from './log-context';
 import { createListSync, type Device, type ListPlace, type ListSync } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -355,7 +355,7 @@ export async function testBackground({
     showTreeWindow: () => Promise.resolve(),
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
-    windowLinks: () => ({}),
+    windowLinks: () => windowLinks(state.sync.tree),
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
@@ -510,6 +510,7 @@ export async function testBackground({
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
+      keyChanges: (id) => listsCtl.keyChangeCount(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
       log,
@@ -646,6 +647,13 @@ function numbersIn(value: unknown): number[] {
   return Object.values(value).flatMap(numbersIn);
 }
 
+/** Every key of the objects in a value, at any depth. */
+function keysIn(value: unknown): string[] {
+  if (value === null || typeof value !== 'object') return [];
+  const inner = Object.values(value).flatMap(keysIn);
+  return Array.isArray(value) ? inner : [...Object.keys(value), ...inner];
+}
+
 /** What else identifies private entries: their node ids, and their windows' and tabs' ids. */
 export interface PrivateIds {
   nodes?: readonly NodeId[];
@@ -729,6 +737,11 @@ export async function expectNoSink(
   for (const entry of t.logged) {
     check(`log ${entry.kind}`, entry);
     if (numbersIn(entry.data).some((n) => numbers.has(n))) reached.push(`log ${entry.kind}: id`);
+    // An id goes into the log as a value, where `scrubPrivate` sees it, never as a key.
+    const keyed = keysIn(entry.data).filter(
+      (key) => nodeIds.includes(key) || t.state.sync.tree.get(key) !== undefined,
+    );
+    if (keyed.length > 0) reached.push(`log ${entry.kind}: id as key`);
   }
   // The session's memory may name private windows and entries by id, for when the background
   // wakes; their content only in the private list's own key.

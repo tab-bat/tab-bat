@@ -12,6 +12,7 @@ import type { BrowserWindow, TreeSync } from '../tree/sync';
 import type { NodeId } from '../tree/types';
 import type { Commit } from './commit';
 import type { ListsController } from './lists-controller';
+import type { WindowLink } from './log-context';
 import type { RemoteTree, SyncEngine } from './sync-engine';
 
 export interface BackgroundState {
@@ -105,7 +106,7 @@ export interface Background {
   /** The other computers, the read-only lists. */
   allRemotes(): RemoteTree[];
   /** Which browser window each open window node is linked to, for the log. */
-  windowLinks(): Record<string, number>;
+  windowLinks(): WindowLink[];
 }
 
 /**

@@ -328,7 +328,8 @@ test('tab by tab in order: closing the tab in front of three brings the leftmost
   assert.ok(await waitFor(async () => (await node(windowId))?.nextOnClose === 'order'));
   // The third is in front; the browser would bring the second when it closes.
   await s.run(async (id) => chrome.tabs.update(id, { active: true }), strip[2]);
-  await sleep(300);
+  // Until Tab-Bat has it as the tab in front (it must know which one closes).
+  assert.ok(await waitFor(async () => (await node(tabs[2]))?.active === true), 'in front');
   await s.run(async (id) => chrome.tabs.remove(id), strip[2]);
   const inFront = (id) => s.run(async (tab) => (await chrome.tabs.get(tab)).active, id);
   assert.ok(await waitFor(() => inFront(strip[0])), 'the leftmost tab is in front');

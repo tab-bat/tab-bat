@@ -8,8 +8,11 @@
  * the schedule says so in the log: the order and the next time come from the backups that are
  * known to be older.
  *
- * A backup that fails is written to the log and tried again at the next time; it never stops
- * the server. The time is passed in (`BackupClock`), so that the tests need not wait.
+ * A backup that fails is written to the log and tried again an hour later, then after two, four
+ * and so on hours, but never later than the time it would have come without the failure (one
+ * interval after the first failed try, then every interval); it never stops the server. A
+ * backup that was written counts as written, whatever fails after it. The time is passed in
+ * (`BackupClock`), so that the tests need not wait.
  */
 import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,6 +30,16 @@ const PARTIAL = /^tab-bat-\d{4}-\d{2}-\d{2}-\d{4}\.sqlite\.partial$/;
 export const FIRST_AFTER_MS = 60 * 1000;
 /** The longest a timer waits before it looks again (timers end at about 24.8 days). */
 const LONGEST_WAIT_MS = 24 * HOUR;
+
+/**
+ * How long to wait after `failures` backups in a row failed: an hour after the first, doubling
+ * after each further one, at most one interval. A passing fault (a file held by another program)
+ * costs an hour, not a whole interval; a full disk, which every try fills up to the last byte
+ * before it fails, is not tried every hour for days.
+ */
+export function retryAfterMs(failures: number, everyMs: number): number {
+  return Math.min(HOUR * 2 ** Math.max(0, failures - 1), everyMs);
+}
 
 /** The folder of the automatic backups, next to the data file. */
 export function backupFolder(dataFile: string): string {
@@ -106,6 +119,8 @@ export interface BackupDone {
   notRemoved: { name: string; reason: string }[];
   /** The server's backups named later than the backup's time (the clock was ahead). */
   future: string[];
+  /** Why nothing was tidied after the backup (its size or the folder could not be read). */
+  notTidied?: string;
 }
 
 /**
@@ -142,9 +157,16 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
     }
     renameSync(partial, target);
     written = name;
-    bytes = statSync(target).size;
   }
-  const names = namesIn(folder);
+  const kept = written === undefined ? {} : { written };
+  // From here the backup is there: what fails is said, not thrown.
+  let names: string[];
+  try {
+    if (written !== undefined) bytes = statSync(target).size;
+    names = namesIn(folder);
+  } catch (cause) {
+    return { ...kept, pruned: [], notRemoved: [], future: [], notTidied: message(cause) };
+  }
   const notRemoved: BackupDone['notRemoved'] = [];
   const remove = (old: string) => {
     try {
@@ -158,7 +180,7 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
   for (const leftover of names.filter((n) => PARTIAL.test(n))) remove(leftover);
   const pruned = toPrune(names, keep, at).filter(remove);
   const future = futureBackups(names, at);
-  return { ...(written === undefined ? {} : { written, bytes }), pruned, notRemoved, future };
+  return { ...kept, ...(bytes === undefined ? {} : { bytes }), pruned, notRemoved, future };
 }
 
 /** The server's backups in a folder, the newest first, for the overview (`stats`). */
@@ -173,8 +195,10 @@ export function listBackups(folder: string): { name: string; bytes: number; at: 
 }
 
 /**
- * The lines `stats` prints about the server's backups in a folder: how many, the newest. A
- * folder that cannot be read is said in the line, as the last part of `stats`.
+ * The lines `stats` prints about the server's backups in a folder: how many and their size
+ * together, then each with its size, the newest first, so that a sudden drop (an emptied
+ * database being backed up) shows before the good ones rotate out. A folder that cannot be
+ * read is said in the line, as the last part of `stats`.
  */
 export function backupSummary(folder: string): string[] {
   let own: ReturnType<typeof listBackups>;
@@ -183,12 +207,12 @@ export function backupSummary(folder: string): string[] {
   } catch (cause) {
     return [`The server's backups: cannot be read (${message(cause)})`];
   }
-  const lines = [`The server's backups (${own.length} in ${folder}):`];
-  if (own[0]) {
-    const total = own.reduce((all, b) => all + b.bytes, 0);
-    lines.push(`  newest ${own[0].name} (${kb(own[0].bytes)}), all ${kb(total)}`);
-  }
-  return lines;
+  if (own.length === 0) return [`The server's backups (0 in ${folder}):`];
+  const total = own.reduce((all, b) => all + b.bytes, 0);
+  return [
+    `The server's backups (${own.length} in ${folder}, all ${kb(total)}, the newest first):`,
+    ...own.map((b) => `  ${b.name}  ${kb(b.bytes)}`),
+  ];
 }
 
 /** The time and a timer, passed in so that the tests need not wait. */
@@ -241,6 +265,10 @@ export function scheduleBackups(options: {
   let due = Math.max(nextBackupAt(names, start, everyMs), start + FIRST_AFTER_MS);
   let cancel: (() => void) | undefined;
   let stopped = false;
+  // Backups that failed in a row, for the wait before the next try.
+  let failures = 0;
+  // After a failure: when the next backup would have come without it, the latest next try.
+  let regular: number | undefined;
   // The future names already said, so that the log names them once, not at every backup.
   const saidFuture = new Set<string>();
   const sayFuture = (future: string[]) => {
@@ -254,6 +282,22 @@ export function scheduleBackups(options: {
     );
   };
   sayFuture(futureBackups(names, start));
+  const say = (done: BackupDone) => {
+    const removed = done.pruned.length > 0 ? `, ${done.pruned.length} older removed` : '';
+    if (done.written) {
+      const size = done.bytes === undefined ? '' : ` (${kb(done.bytes)})`;
+      log(`Backup: ${join(folder, done.written)}${size}${removed}`);
+    } else if (removed) {
+      log(`Backup: ${done.pruned.length} older removed`);
+    }
+    for (const { name, reason } of done.notRemoved) {
+      error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
+    }
+    if (done.notTidied !== undefined) {
+      error(`Backup: written, but older ones not looked at: ${done.notTidied}`);
+    }
+    sayFuture(done.future);
+  };
 
   // What the clock should say when the timer runs.
   let expected = start;
@@ -269,25 +313,34 @@ export function scheduleBackups(options: {
     const at = clock.now();
     // The clock went back while the timer ran: the next backup moves back with it, so that it
     // still comes one interval after the last one, not when the clock reaches its old time.
-    if (at < expected) due -= expected - at;
+    if (at < expected) {
+      due -= expected - at;
+      if (regular !== undefined) regular -= expected - at;
+    }
     if (at >= due) {
+      let done: BackupDone | undefined;
       try {
-        const done = backUp(store, folder, keep, at);
-        const removed = done.pruned.length > 0 ? `, ${done.pruned.length} older removed` : '';
-        if (done.written) {
-          log(`Backup: ${join(folder, done.written)} (${kb(done.bytes!)})${removed}`);
-        } else if (removed) {
-          log(`Backup: ${done.pruned.length} older removed`);
-        }
-        for (const { name, reason } of done.notRemoved) {
-          error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
-        }
-        sayFuture(done.future);
+        done = backUp(store, folder, keep, at);
       } catch (cause) {
-        // The next time tries again; the server goes on.
-        error(`Backup failed, next try in ${options.everyHours} h: ${message(cause)}`);
+        // Tried again sooner than the next time; the server goes on.
+        failures += 1;
+        // The time the backup would have come without the failures: never tried later.
+        if (regular === undefined || regular <= at) regular = at + everyMs;
+        due = Math.min(at + retryAfterMs(failures, everyMs), regular);
+        const hours = Math.round((due - at) / (HOUR / 10)) / 10;
+        error(`Backup failed, next try in ${hours} h: ${message(cause)}`);
       }
-      due = at + everyMs;
+      if (done) {
+        // Written: whatever goes wrong in saying so does not make it a failure.
+        failures = 0;
+        regular = undefined;
+        due = at + everyMs;
+        try {
+          say(done);
+        } catch (cause) {
+          error(`Backup written, but not all of it said: ${message(cause)}`);
+        }
+      }
     }
     plan();
   };

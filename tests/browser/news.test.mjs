@@ -160,10 +160,13 @@ test('after the update from 1.0.0: once, with "More" and ×', { timeout: 90000 }
     timeout: 20000,
   });
   // The milestones after 1.0 up to the version, oldest to newest: "New in 1.1:", or a range.
-  const minor = version.split('.').slice(0, 2).join('.');
+  // The newest milestone with news can be older than the version running (a fresh minor
+  // version whose news entry is still empty).
+  const versionMinor = version.split('.').slice(0, 2).join('.');
   const since = milestones.filter(
-    (m) => compareMilestones(m, '1.0') > 0 && compareMilestones(m, minor) <= 0,
+    (m) => compareMilestones(m, '1.0') > 0 && compareMilestones(m, versionMinor) <= 0,
   );
+  const minor = since[0] ?? versionMinor;
   const oldest = since.at(-1) ?? minor;
   const span = oldest === minor ? minor : `${oldest} to ${minor}`;
   const line = await lineText(page);

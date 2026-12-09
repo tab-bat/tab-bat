@@ -46,7 +46,12 @@
   let lists = $state<ListInfo[]>(listsSetting.fallback);
   let status = $state<Record<string, ListStatus>>({});
   let defaultList = $state(defaultListSetting.fallback);
-  void listsSetting.getValue().then((value) => (lists = value));
+  /** Read once: before, a list with a job would look gone. */
+  let listsRead = $state(false);
+  void listsSetting.getValue().then((value) => {
+    lists = value;
+    listsRead = true;
+  });
   void listStatusSetting.getValue().then((value) => (status = value));
   void defaultListSetting.getValue().then((value) => (defaultList = value));
   listsSetting.watch((value) => (lists = value));
@@ -396,6 +401,19 @@
     if (places.length === 0) return undefined;
     return t.options.listCleanWaiting(places.map((place) => placeLabel({ place })));
   }
+  /** Lists deleted or left here whose backups still wait: they have no row of their own. */
+  const cleanupGone = $derived.by(() => {
+    if (!listsRead) return undefined;
+    const gone = Object.entries(cleanups).filter(
+      ([id, job]) => waitingFor(job).length > 0 && !lists.some((list) => list.id === id),
+    );
+    if (gone.length === 0) return undefined;
+    const places = [...new Set(gone.flatMap(([, job]) => waitingFor(job)))];
+    return t.options.listCleanWaitingGone(
+      gone.length,
+      places.map((place) => placeLabel({ place })),
+    );
+  });
 
   /** Takes a list just made private out of this device's older backups, and says how it went. */
   async function cleanBackups(list: ListInfo) {
@@ -849,6 +867,9 @@
       {/if}
     {/each}
   </ul>
+  {#if cleanupGone}
+    <p class="hint cleanup-waiting">{cleanupGone}</p>
+  {/if}
   {#each incoming as join (join.id)}
     <div class="question" role="group" aria-live="polite">
       <p>{t.options.listJoinAsks(`${join.name} · ${join.browser}`, listLabel(join.listId))}</p>

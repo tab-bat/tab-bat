@@ -58,6 +58,65 @@ const lists = [
   { id: listId('secret'), name: 'Diary', private: true },
 ];
 
+/**
+ * A damaged backup: a window of the list that names the root as its parent but that the
+ * root does not list, with a tab below it, and a tab below one of the list's listed windows
+ * that this window does not list.
+ */
+function unlistedOf(list: string, window: string): TreeNode[] {
+  return [
+    ...nodes,
+    {
+      id: 'u1',
+      type: 'window',
+      chromeWindowId: null,
+      createdAt: 0,
+      parentId: ROOT_ID,
+      children: ['u2'],
+      listId: list,
+    } as TreeNode,
+    {
+      id: 'u2',
+      type: 'tab',
+      chromeTabId: null,
+      url: 'https://unlisted.example/window',
+      title: 'Unlisted window',
+      parentId: 'u1',
+      children: [],
+    } as unknown as TreeNode,
+    {
+      id: 'u3',
+      type: 'tab',
+      chromeTabId: null,
+      url: 'https://unlisted.example/tab',
+      title: 'Unlisted tab',
+      parentId: window,
+      children: [],
+    } as unknown as TreeNode,
+    // Windows of the list that hang nowhere: no parent, or one that is not there.
+    ...['u4', 'u6'].flatMap((id, i) => [
+      {
+        id,
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        parentId: i === 0 ? null : 'gone',
+        children: [`${id}t`],
+        listId: list,
+      } as unknown as TreeNode,
+      {
+        id: `${id}t`,
+        type: 'tab',
+        chromeTabId: null,
+        url: `https://unlisted.example/${id}`,
+        title: 'Unlisted nowhere',
+        parentId: id,
+        children: [],
+      } as unknown as TreeNode,
+    ]),
+  ];
+}
+
 describe('private lists in backups', () => {
   it('names the private lists left out as their key is not here', async () => {
     const { key } = await generateKey();
@@ -111,6 +170,36 @@ describe('private lists in backups', () => {
     expect(sealed.sealed).toBeUndefined();
     // The backup says that it is not complete.
     expect(sealed.missing).toEqual([listId('secret')]);
+  });
+
+  it('a damaged backup: a window the root does not list, and what lies below, is sealed too', async () => {
+    const { key } = await generateKey();
+    const sealed = await sealPrivateLists(
+      createBackup(unlistedOf('secret', 'w2'), 1, lists),
+      [listId('secret')],
+      async () => key,
+    );
+    expect(sealed.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w1', 't1']);
+    const text = JSON.stringify(sealed);
+    for (const clear of ['unlisted.example', 'Unlisted', 'secret.example', 'Diary']) {
+      expect(text).not.toContain(clear);
+    }
+    // Its key opens all of it again, in the list.
+    const opened = await openSealedList(sealed, listId('secret'), key);
+    const ids = opened.nodes.map((n) => n.id);
+    for (const id of ['w2', 't2', 'u1', 'u2', 'u3', 'u4', 'u4t', 'u6', 'u6t'])
+      expect(ids).toContain(id);
+    for (const id of ['u1', 'u4', 'u6']) {
+      expect(opened.nodes.find((n) => n.id === id)?.listId).toBe('secret');
+    }
+    // Without its key: left out, never in the clear.
+    const without = await sealPrivateLists(
+      createBackup(unlistedOf('secret', 'w2'), 1, lists),
+      [listId('secret')],
+      async () => undefined,
+    );
+    expect(without.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w1', 't1']);
+    expect(without.missing).toEqual([listId('secret')]);
   });
 
   it('a backup with every key here misses nothing', async () => {
@@ -229,6 +318,11 @@ describe('the copy taken along when leaving a private list', () => {
     expect(copy.lists).toEqual([{ id: listId('new'), name: 'Diary', private: true }]);
   });
 
+  it('marked private also when the backup does not say so', () => {
+    const copy = onlyList(createBackup(nodes, 1, lists), listId('a'), listId('new'));
+    expect(copy.lists).toEqual([{ id: listId('new'), name: 'Work', private: true }]);
+  });
+
   it('sealed with a passphrase: nothing in the clear, the passphrase alone opens it', async () => {
     const copy = onlyList(createBackup(nodes, 1, lists), listId('secret'), listId('new'));
     const sealed = await sealWithPassphrase(copy, listId('new'), 'correct horse', 100_000);
@@ -249,6 +343,15 @@ describe('the copy taken along when leaving a private list', () => {
     );
     expect(opened.nodes.map((n) => n.id)).toContain('t2');
     expect(opened.lists).toContainEqual({ id: listId('new'), name: 'Diary', private: true });
+  });
+
+  it('a list sealed with its key, not a passphrase: no key is made of what is typed', async () => {
+    const sealed = await sealPrivateLists(
+      createBackup(nodes, 1, lists),
+      [listId('secret')],
+      async () => (await generateKey()).key,
+    );
+    expect(keyForPassphrase(sealed.sealed![0]!, 'correct horse')).toBeUndefined();
   });
 
   it('a file asking for too few or too many rounds is not taken for one with a passphrase', () => {
@@ -351,5 +454,61 @@ describe('a list taken out of a backup in the clear', () => {
     const backup = createBackup(nodes, 1, lists);
     const rootless = { ...backup, nodes: backup.nodes.filter((n) => n.id !== ROOT_ID) };
     expect(() => withoutListInClear(rootless, work)).toThrow();
+  });
+
+  it('a damaged backup: entries below its windows that no parent lists go too, nothing of the list left', () => {
+    // A tab whose window goes but does not name it (a backup half written), and one below that.
+    const orphan = (id: string, parentId: string, url: string): TreeNode =>
+      ({
+        id,
+        type: 'tab',
+        chromeTabId: null,
+        url,
+        title: `Orphan ${id}`,
+        parentId,
+        children: [],
+      }) as unknown as TreeNode;
+    const damaged = createBackup(
+      [
+        ...nodes,
+        // Stored before the orphan it is below: found all the same.
+        orphan('o2', 'o1', 'https://orphan.example/2'),
+        orphan('o1', 'w1', 'https://orphan.example/1'),
+      ],
+      1,
+      lists,
+    );
+    const cleaned = withoutListInClear(damaged, work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    const text = JSON.stringify(cleaned);
+    for (const clear of ['orphan.example', 'Orphan', 'https://open', 'Work']) {
+      expect(text).not.toContain(clear);
+    }
+  });
+
+  it('a damaged backup: a window of the list the root does not list goes too, with what lies below', () => {
+    const cleaned = withoutListInClear(createBackup(unlistedOf('a', 'w1'), 1, lists), work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    const text = JSON.stringify(cleaned);
+    for (const clear of ['unlisted.example', 'Unlisted', 'https://open', 'Work']) {
+      expect(text).not.toContain(clear);
+    }
+  });
+
+  it('an entry of the list that names the root as its child: the root and the other lists stay', () => {
+    const looped = createBackup(
+      nodes.map((n) => (n.id === 'w1' ? ({ ...n, children: ['t1', ROOT_ID] } as TreeNode) : n)),
+      1,
+      lists,
+    );
+    const cleaned = withoutListInClear(looped, work)!;
+    expect(cleaned.nodes.map((n) => n.id)).toEqual([ROOT_ID, 'w2', 't2']);
+    expect(cleaned.nodes.find((n) => n.id === ROOT_ID)?.children).toEqual(['w2']);
+  });
+
+  it('open windows all of the list: the backup names none open any more', () => {
+    const backup = { ...createBackup(nodes, 1, lists), wasOpen: ['w1'] };
+    const cleaned = withoutListInClear(backup, work)!;
+    expect('wasOpen' in cleaned).toBe(false);
   });
 });

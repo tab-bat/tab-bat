@@ -222,6 +222,66 @@ describe('saved windows taking over open ones', () => {
       ]);
     });
 
+    describe('a saved window that was only partly open', () => {
+      const pages = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'];
+      /** "Reading": ten tabs, seven closed and kept, then the window saved and closed. */
+      function reading(...open: BrowserWindow[]) {
+        const sync = newSync();
+        sync.reconcile([win(1, pages), ...open]);
+        const node = sync.tree.root.children[0]!;
+        sync.rename(node, 'Reading');
+        for (const i of [3, 4, 5, 6, 7, 8, 9]) sync.saveTab(sync.nodeOfTab(100 + i)!.id);
+        sync.saveWindow(node);
+        sync.windowRemoved(1);
+        sync.finishPendingClosings();
+        return { sync, node };
+      }
+
+      const half = { lastOpenRule: 'half' } as const;
+
+      it('is linked to a window of the tabs that were open when it closed', () => {
+        const { sync, node } = reading(win(7, ['r0', 'r1', 'r2']));
+
+        expect(sync.adoptOpenWindows([node], new Set(), half)).toEqual({ linked: 1, unclear: 0 });
+        expect(shape(sync)).toEqual([
+          `Reading@7[r0#700,r1#701,r2#702,${pages
+            .slice(3)
+            .map((p) => `${p}°`)
+            .join(',')}]`,
+        ]);
+      });
+
+      it('not to a window of two of its tabs that were not open', () => {
+        const { sync, node } = reading(win(7, ['r4', 'r8']));
+
+        expect(sync.adoptOpenWindows([node], new Set(), half)).toEqual({ linked: 0, unclear: 1 });
+        expect(shape(sync).at(-1)).toBe('-@7[r4#700,r8#701]');
+      });
+
+      it('by its one open page only when the user asks for the link', () => {
+        const one = () => {
+          const sync = newSync();
+          sync.reconcile([win(1, pages), win(7, ['r0'])]);
+          const node = sync.tree.root.children[0]!;
+          sync.rename(node, 'Reading');
+          for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9]) sync.saveTab(sync.nodeOfTab(100 + i)!.id);
+          sync.saveWindow(node);
+          sync.windowRemoved(1);
+          sync.finishPendingClosings();
+          return { sync, node };
+        };
+        const asked = one();
+        expect(asked.sync.adoptOpenWindows([asked.node], new Set(), half).linked).toBe(1);
+        // Not asked for (a start, a new window, and by default): one page proves nothing.
+        for (const options of [{ lastOpenRule: 'two' }, { lastOpenRule: 'exact' }, {}] as const) {
+          const notAsked = one();
+          expect(notAsked.sync.adoptOpenWindows([notAsked.node], new Set(), options).linked).toBe(
+            0,
+          );
+        }
+      });
+    });
+
     it('takes the window with the most tabs in common first, then the more specific one', () => {
       const sync = saved(win(7, ['a', 'b']), win(8, ['a']));
 

@@ -117,8 +117,8 @@ import {
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
-import { locationsOn, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
-import { storedCleanups } from './backup-cleanup';
+import { locationsSetUp, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { NOTHING_COUNTED, storedCleanups } from './backup-cleanup';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
@@ -208,7 +208,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /**
    * Notes an event or action in the diagnostic log, saved a moment later. Ids of private
    * things are taken out: nodes of the private list (or never-stored ones), and browser
-   * windows and tabs of private windows. Before the tree and the parts exist nothing is
+   * windows, tabs and tab groups of private windows. Before the tree and the parts exist nothing is
    * private.
    */
   const log = privateScrubbedLog(
@@ -379,7 +379,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   /** Lists to be taken out of older backups, on this device and on the others. */
   const backupCleanups = storedCleanups({
-    places: locationsOn,
+    places: locationsSetUp,
     lists: () => listsCtl.lists,
   });
   const listsCtl = new ListsController({
@@ -401,6 +401,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     syncNow: () => void state.syncEngine?.now(),
     cleanups: backupCleanups,
     runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
+    cleaned: (listId) => state.syncEngine?.cleaned(listId) ?? NOTHING_COUNTED,
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
@@ -892,6 +893,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
+      keyChanges: (id) => listsCtl.keyChangeCount(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
       log,

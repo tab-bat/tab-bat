@@ -594,8 +594,43 @@
     "id": "error-log-no-text",
     "what": "the diagnostic log keeps the kind of an error, never its text",
     "file": "src/lib/diagnostics.ts",
-    "pattern": "/^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error'",
-    "mutation": "error.message",
+    "pattern": "return /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';",
+    "mutation": "return error.message;",
+    "tests": ["src/lib/diagnostics.test.ts"]
+  },
+  {
+    "id": "log-private-groups",
+    "what": "the diagnostic log takes out the browser group ids of private entries",
+    "file": "src/lib/diagnostics.ts",
+    "pattern": "||\n        (node.type === 'group' && node.chromeGroupId === value);",
+    "mutation": ";",
+    "tests": ["src/lib/diagnostics.test.ts", "src/lib/background/private-sink-table.test.ts"]
+  },
+  {
+    "id": "log-private-any-kind",
+    "what": "a browser id is private in the log if any window, tab or group of that number is",
+    "file": "src/lib/diagnostics.ts",
+    "pattern": "if (same && isHeld(node.id)) return true;",
+    "mutation": "if (same) return isHeld(node.id);",
+    "tests": ["src/lib/diagnostics.test.ts", "src/lib/background/private-sink-table.test.ts"]
+  },
+  {
+    "id": "log-links-as-values",
+    "what": "the log's links hold ids as values under their kind, where scrubPrivate sees them",
+    "file": "src/lib/background/log-context.ts",
+    "pattern": "[{ node: n.id, window: n.chromeWindowId }]",
+    "mutation": "[[n.id, n.chromeWindowId]]",
+    "tests": [
+      "src/lib/background/tracker-parts.test.ts",
+      "src/lib/background/private-sink-table.test.ts"
+    ]
+  },
+  {
+    "id": "log-old-links-dropped",
+    "what": "links of the old shape, saved by an older version, are left out when the log loads",
+    "file": "src/lib/diagnostics.ts",
+    "pattern": "if ('links' in data && !Array.isArray(data.links)) delete data.links;",
+    "mutation": "",
     "tests": ["src/lib/diagnostics.test.ts"]
   },
   {
@@ -792,5 +827,593 @@
     "pattern": "this.matchRestoredWindows(windows, wereOpen, used, { blankPairs: true });",
     "mutation": "this.matchRestoredWindows(windows, wereOpen, used);",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "lock-held-across-rounds",
+    "what": "a list locked because a sealed description no key here opens stays locked in a round that does not read the place holding it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const sealedAt = withHeldLocks(invisible, held, kept);",
+    "mutation": "const sealedAt = new Map(invisible);",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-stored",
+    "what": "the time that locked a list is stored, so that the next round still holds the lock",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-only-for-lists-here",
+    "what": "a lock held from before goes when its list is no longer here",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (!isListId(id) || !here.has(id) || !Number.isFinite(at)) continue;",
+    "mutation": "if (!isListId(id) || !Number.isFinite(at)) continue;",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "lock-held-newer-time",
+    "what": "a lock held from before takes the newer of its time and the one this round found",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "sealedAt.set(id, Math.max(at, sealedAt.get(id) ?? at));",
+    "mutation": "sealedAt.set(id, at);",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "lock-held-when-unsure",
+    "what": "a lock held from before stays through a round that could not read the list’s description",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (unsure.has(id) && here.has(id) && after[id] === undefined) after[id] = at;",
+    "mutation": "",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-deleted-here",
+    "what": "a locked list deleted here keeps its lock while its record is here: no public deletion mark goes out, nothing over the private description",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);",
+    "mutation": "const kept = new Set(deps.lists().map((l) => l.id));",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-held-deleted-here-stored",
+    "what": "the lock of a list deleted here is stored again by a round that still finds it locked",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const goneLocked = [...invisible.keys()].filter((id) => !localIds.has(id) && synced.has(id));",
+    "mutation": "const goneLocked: ListId[] = [];",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "lock-shown-only-here",
+    "what": "a lock held for a list deleted here is not shown or warned about as a locked list here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const lockedNow = (Object.keys(locks) as ListId[]).filter((id) => localIds.has(id));",
+    "mutation": "const lockedNow = Object.keys(locks) as ListId[];",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "backup-list-nowhere-window",
+    "what": "an entry of a list whose parent is none or not there is sealed with the private list and taken out of a cleaned backup",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (node.id !== ROOT_ID && node.listId === listId && nowhere) tops.push(node.id);",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "locked-deletion-never-sent",
+    "what": "a list deleted here while locked that opens here later has its record forgotten: the deletion never goes out, the list arrives again",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "for (const id of openedAfterDeletion(held, invisible, here, synced)) {",
+    "mutation": "for (const id of openedAfterDeletion(held, invisible, here, new Set())) {",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "locked-deletion-never-sent-only-open",
+    "what": "a list deleted here while locked keeps its record while it is still locked",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "isListId(id) && !stillLocked.has(id) && !here.has(id) && synced.has(id),",
+    "mutation": "isListId(id) && !here.has(id) && synced.has(id),",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-orphans-go",
+    "what": "a backup cleaned of a list or with a private list sealed loses also the entries below its windows that no parent lists, in any order",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "const below = (id: NodeId) => [...(byId.get(id)?.children ?? []), ...(byParent.get(id) ?? [])];",
+    "mutation": "const below = (id: NodeId) => [...(byId.get(id)?.children ?? [])];",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-keeps-root",
+    "what": "a list entry naming the root as its child does not take the root out of a cleaned backup",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (seen.has(id) || id === ROOT_ID) continue;",
+    "mutation": "if (seen.has(id)) continue;",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "backup-list-unlisted-window",
+    "what": "a window of a list that names the root as its parent but that the root does not list is taken out of a cleaned backup and sealed with a private list, with what lies below it",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "const tops = below(ROOT_ID).filter(",
+    "mutation": "const tops = (byId.get(ROOT_ID)?.children ?? []).filter(",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "cleaned-backup-no-empty-open",
+    "what": "a cleaned backup whose open windows were all of the list names none open",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "    else delete result.wasOpen;\n",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "leave-copy-private",
+    "what": "the copy taken along on leaving is marked private",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "lists: [{ ...list, id: newId, private: true }]",
+    "mutation": "lists: [{ ...list, id: newId }]",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "passphrase-key-only-for-passphrase",
+    "what": "no passphrase key is made for a list sealed with its own key",
+    "file": "src/lib/lists/sealed-backup.ts",
+    "pattern": "if (!entry.passphrase) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/lists/sealed-backup.test.ts"]
+  },
+  {
+    "id": "cleanup-browser-failed-waits",
+    "what": "the browser’s backups count as cleaned only when none failed",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "inBrowser !== undefined && inBrowser.failed === 0",
+    "mutation": "inBrowser !== undefined",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-name-time-mismatch",
+    "what": "a backup named for another time is not written again beside the old one",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (backupFileTime(backup.file) !== next.createdAt) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-key-missing-waits",
+    "what": "with encryption on and the storage key not here, no storage location counts as cleaned",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (encrypted && !key) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts", "src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "cleanup-request-noted-while-public",
+    "what": "a request read while the list was not private in the round is noted only, so a plain Make private cleans nothing",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (!inRound || !isPrivate(listId)) {",
+    "mutation": "if (!isPrivate(listId)) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-switched-off-waits",
+    "what": "a storage location switched off stays in a cleanup job and is not run",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.setUp));",
+    "mutation": "await deps.editJobs((now) => tidiedJobs(now, deps.lists(), deps.places));",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-gone-list-keeps-waiting",
+    "what": "a list deleted or left here keeps the parts of its cleanup job that wait",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "if (!list) changed = { waiting, ...(job.browser ? { browser: true as const } : {}) };",
+    "mutation": "if (!list) changed = {};",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts", "src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-seen-moves-forward",
+    "what": "the request taken up only moves forward when one is sent",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "if (next.seen === undefined || next.seen < hlc) next.seen = hlc;",
+    "mutation": "if (next.seen === undefined || next.seen > hlc) next.seen = hlc;",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts"]
+  },
+  {
+    "id": "cleanup-cleared-request-none",
+    "what": "a cleared request field is no request",
+    "file": "src/lib/lists/backup-cleanups.ts",
+    "pattern": "if (stamped === undefined || stamped.value === null) continue;",
+    "mutation": "if (stamped === undefined) continue;",
+    "tests": ["src/lib/lists/backup-cleanups.test.ts"]
+  },
+  {
+    "id": "cleanup-after-round-ready-only",
+    "what": "the cleanup after a round goes only to the storage locations whose part of the round worked",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "await runCleanups(undefined, [...ready]).catch(",
+    "mutation": "await runCleanups().catch(",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "cleanup-switched-off-not-run",
+    "what": "a storage location switched off is not cleaned while it waits",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "(place) => deps.places.includes(place) && (!deps.at || deps.at.includes(place)),",
+    "mutation": "(place) => !deps.at || deps.at.includes(place),",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-asked-browser-failed-waits",
+    "what": "asked for here, the browser’s backups count as cleaned only when none failed",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (inBrowser?.failed === 0) {",
+    "mutation": "if (inBrowser !== undefined) {",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-request-noted-now-public",
+    "what": "a request read while the list is not private here now is noted only",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (!inRound || !isPrivate(listId)) {",
+    "mutation": "if (!inRound) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "cleanup-made-public-drops",
+    "what": "a list made public drops its cleanup job at once, so deleting it soon after cleans nothing",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (madePublicNow.length > 0) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-key-changed-ready",
+    "what": "a place whose key was changed elsewhere is cleaned with the key here, before the new key no longer opens this device’s backups",
+    "file": "src/lib/background/sync-round.ts",
+    "pattern": "if (problem === 'key-changed') await ready(target);",
+    "mutation": "",
+    "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-content",
+    "what": "a list made private or public, or given a new key, during a round gives no content from the tree to that round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "deps.lists().some((l) => l.id === list.id) &&\n          asRead(list.id);",
+    "mutation": "deps.lists().some((l) => l.id === list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-rekey",
+    "what": "a key change is not taken as sent by a round that read the list with the key of before (checked before the resend and again before its mark goes)",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-state-counts-key",
+    "what": "a new key for a list that stays private counts as a change of its key during a round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return now.private === read.private && now.keyChanges === read.keyChanges;",
+    "mutation": "return now.private === read.private;",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-meta",
+    "what": "a round writes no description of a list from before it was made private, public or given a new key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (read && !keyStateHolds(meta.id, read)) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "cleanup-request-key-recheck",
+    "what": "a request to clean older backups is not sealed with the key a list had when the round read it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead()) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "device-note-private-in-queue",
+    "what": "the device note reads which lists are private in the same queue step as the open windows",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const open = await deps.inQueue((tree) => {\n      const kept = new Set(",
+    "mutation": "const kept = new Set(deps.lists().filter((list) => list.private).map((list) => list.id));\n    const open = await deps.inQueue((tree) => {\n      const keptToo = new Set(",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "cleanup-run-public-recheck",
+    "what": "a list made public while a cleanup run awaits keeps its copy in the backups not cleaned yet",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (madePublic()) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-rekey-done",
+    "what": "a key change made while the places are emptied keeps its mark for the next round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-clear",
+    "what": "a key change while the places are emptied leaves the places not emptied yet due, with nothing written there",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead()) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "key-change-counted-early",
+    "what": "a key change counts before the new key is saved, so that a round sees it at once",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "not only once the lists are written (#295).\n    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);",
+    "mutation": "not only once the lists are written (#295).",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-run-public-recheck-browser",
+    "what": "a list made public before a cleanup run reaches the browser's backups keeps its copy there",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (job.browser && !madePublic()) {",
+    "mutation": "if (job.browser) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "round-waits-for-cleanup-run",
+    "what": "a round starts only after a cleanup run not tied to a round has ended, so the two never work on the same backup's parts",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "`cleaning` never rejects.\n      await cleaning;",
+    "mutation": "`cleaning` never rejects.",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "last-open-min-two",
+    "what": "a saved window is matched by its tabs open at close only with two pages in common, where nobody asked for the link",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "if (new Set(shared).size < LAST_OPEN_MIN) return false;",
+    "mutation": "",
+    "tests": [
+      "src/lib/tree/window-match.test.ts",
+      "src/lib/tree/fresh.test.ts",
+      "src/lib/tree/sync.test.ts"
+    ]
+  },
+  {
+    "id": "last-open-exact",
+    "what": "a new window takes on a saved window by its tabs open at close only when it shows just those pages",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "return sameAddresses(oTelling, lastOpen);",
+    "mutation": "return half;",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/fresh.test.ts"]
+  },
+  {
+    "id": "last-open-default-exact",
+    "what": "matching by the tabs open at close is the strictest unless a caller asks for less",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "    lastOpenRule = 'exact',",
+    "mutation": "    lastOpenRule = 'half',",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "last-open-fresh-exact",
+    "what": "a new window is matched by the tabs open at close with the strictest rule",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      lastOpenRule: 'exact',",
+    "mutation": "      lastOpenRule: 'half',",
+    "tests": ["src/lib/tree/fresh.test.ts"]
+  },
+  {
+    "id": "last-open-adopt-default-exact",
+    "what": "adopting open windows uses the strictest rule for the tabs open at close unless asked",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "{ openIds, lastOpenRule = 'exact' }",
+    "mutation": "{ openIds, lastOpenRule = 'half' }",
+    "tests": ["src/lib/tree/adopt.test.ts"]
+  },
+  {
+    "id": "last-open-start-two",
+    "what": "the second pass of a start needs two pages in common by the tabs open at close",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      { lastOpenRule: 'two' },",
+    "mutation": "      { lastOpenRule: 'half' },",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "last-open-late-start-two",
+    "what": "the late adoption at a start needs two pages in common by the tabs open at close",
+    "file": "src/lib/background/browser-start.ts",
+    "pattern": "{ lastOpenRule: 'two' }).linked",
+    "mutation": "{ lastOpenRule: 'half' }).linked",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "split-parts-bound",
+    "what": "a file needing more parts than any reader takes is refused as too large, one of exactly that many is written",
+    "file": "src/lib/sync/split.ts",
+    "pattern": "pieces.length > MAX_PARTS",
+    "mutation": "pieces.length > MAX_PARTS + 1",
+    "tests": ["src/lib/sync/split.test.ts"]
+  },
+  {
+    "id": "split-other-refusal-up",
+    "what": "only a refusal as too large of the whole file leads to parts; another error goes up",
+    "file": "src/lib/sync/split.ts",
+    "pattern": "if (!refusedAsTooLarge(error)) throw error;",
+    "mutation": "",
+    "tests": ["src/lib/sync/split.test.ts"]
+  },
+  {
+    "id": "split-picked-parts-bound",
+    "what": "of picked files only as many as a reader takes are hashed",
+    "file": "src/lib/sync/split.ts",
+    "pattern": "texts.slice(0, MAX_PARTS)",
+    "mutation": "texts",
+    "tests": ["src/lib/sync/split.test.ts"]
+  },
+  {
+    "id": "snapshot-file-device-name",
+    "what": "only a file named for a device is read as a snapshot (the name becomes a key and a path)",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "if (entry.folder || !isDeviceId(member)) continue;",
+    "mutation": "if (entry.folder) continue;",
+    "tests": ["src/lib/lists/event-log.test.ts"]
+  },
+  {
+    "id": "read-db-change-first-round",
+    "what": "a changed server database id counts only in the first round of a read",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "const another = first && mark !== undefined",
+    "mutation": "const another = mark !== undefined",
+    "tests": ["src/lib/lists/event-log.test.ts"]
+  },
+  {
+    "id": "snapshot-parts-head-bound",
+    "what": "a long text is not looked into as a list of parts",
+    "file": "src/lib/lists/event-log.ts",
+    "pattern": "data.length <= MAX_PARTS_HEAD",
+    "mutation": "data.length <= MAX_PARTS_HEAD * 1000",
+    "tests": ["src/lib/lists/event-log.test.ts"]
+  },
+  {
+    "id": "link-label-bound",
+    "what": "at most a bounded number of links are read from a page",
+    "file": "src/lib/link-label.ts",
+    "pattern": " && found.length < 40",
+    "mutation": "",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "link-label-same-origin",
+    "what": "a related link must have the same origin as the one asked for",
+    "file": "src/lib/link-label.ts",
+    "pattern": "other.origin !== wanted.origin || ",
+    "mutation": "",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "link-label-exact-address",
+    "what": "a link counts as exact only with the whole address, not as a start of a longer one",
+    "file": "src/lib/link-label.ts",
+    "pattern": "link.href === url",
+    "mutation": "link.href.startsWith(url)",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "link-label-length",
+    "what": "a label from a page is cut to a bounded length",
+    "file": "src/lib/link-label.ts",
+    "pattern": "label.slice(0, 1000)",
+    "mutation": "label",
+    "tests": ["src/lib/link-label.test.ts"]
+  },
+  {
+    "id": "window-match-no-shared-page",
+    "what": "a pair that is not identical needs at least one page in common",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "shared.length > 0 &&",
+    "mutation": "shared.length >= 0 &&",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "window-match-identical-not-doubted",
+    "what": "an identical pair is not in doubt because of a rival that is not identical",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "if (pair.identical && !rival.identical) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "window-match-empty-not-identical",
+    "what": "two windows without any page are not identical",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "(blankPairs ? o.urls.length > 0 : oTelling.length > 0)",
+    "mutation": "(blankPairs ? true : oTelling.length > 0)",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "window-match-identical-first",
+    "what": "identical pairs are taken before similar ones",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "Number(b.identical) - Number(a.identical) ||",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "next-pinned-leave-no-next",
+    "what": "pinned tabs going while other pinned tabs stay bring no next tab",
+    "file": "src/lib/background/browser-actions/next-plan.ts",
+    "pattern": "if (stays && pinnedOnly) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
+  },
+  {
+    "id": "next-closing-together-bound",
+    "what": "windows closing less than 1.5 seconds apart count as closing together, those further apart do not",
+    "file": "src/lib/background/browser-actions/next-plan.ts",
+    "pattern": "< CLOSING_TOGETHER_MS",
+    "mutation": "<= CLOSING_TOGETHER_MS",
+    "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
+  },
+  {
+    "id": "sync-lines-state-of-all",
+    "what": "without a place named, the state of all places is said",
+    "file": "src/lib/sync/sync-state.ts",
+    "pattern": "if (lines.length === 0 || (status.error && !ownError)) {",
+    "mutation": "if (status.error && !ownError) {",
+    "tests": ["src/lib/sync/sync-state.test.ts"]
+  },
+  {
+    "id": "undo-steps-kept",
+    "what": "the steps kept per stack are the number the help texts name",
+    "file": "src/lib/undo-history.ts",
+    "pattern": "UNDO_STEPS_KEPT = 30;",
+    "mutation": "UNDO_STEPS_KEPT = 300;",
+    "tests": ["src/lib/undo-history.test.ts"]
+  },
+  {
+    "id": "envelope-picked-size",
+    "what": "a picked backup file above the size limit is refused",
+    "file": "src/lib/sync/backup-envelope.ts",
+    "pattern": "picked.length > MAX_FILE_BYTES",
+    "mutation": "picked.length > MAX_FILE_BYTES * 100",
+    "tests": ["src/lib/sync/backup-envelope.test.ts"]
+  },
+  {
+    "id": "envelope-storage-file-start",
+    "what": "a storage file is recognised by the start of the text only",
+    "file": "src/lib/sync/backup-envelope.ts",
+    "pattern": "text.slice(0, 400)",
+    "mutation": "text",
+    "tests": ["src/lib/sync/backup-envelope.test.ts"]
+  },
+  {
+    "id": "backup-name-time-bound",
+    "what": "a backup name with a time beyond the bound is no backup name",
+    "file": "src/lib/sync/location-backups.ts",
+    "pattern": "time >= 0 && time <= MAX_STAMP",
+    "mutation": "time >= 0",
+    "tests": ["src/lib/sync/location-backups.test.ts"]
+  },
+  {
+    "id": "window-match-clear-margin",
+    "what": "a match is clear when it is better than the next by exactly the margin, not only above it",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "rival.similarity * CLEAR_MARGIN > pair.similarity",
+    "mutation": "rival.similarity * CLEAR_MARGIN >= pair.similarity",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "cleanup-counts-added-up",
+    "what": "what the cleanup runs did for a list is added up, so a request counts a round's run that did its work meanwhile",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "cleanedSoFar.set(listId, addCounts(cleanedSoFar.get(listId), result));",
+    "mutation": "cleanedSoFar.set(listId, addCounts(undefined, result));",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
   }
 ]

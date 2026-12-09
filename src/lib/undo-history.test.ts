@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
+import help from './i18n/messages/help';
+import { textsIn } from './i18n/define';
 import { fairIn, HOSTILE } from './test/hostile';
 import { listId } from './tree/test-tree';
-import { historyOf, historyRows, leavesUpTo, stepCount, type HistoryStep } from './undo-history';
+import {
+  historyOf,
+  historyRows,
+  leavesUpTo,
+  stepCount,
+  UNDO_STEPS_KEPT,
+  type HistoryStep,
+} from './undo-history';
 
 const VAULT = listId('vault');
 const DIARY = listId('diary');
 
 describe('the undo history', () => {
+  it('keeps the number of steps the help texts name', () => {
+    for (const language of ['en', 'de'] as const) {
+      expect(JSON.stringify(textsIn(help, language).undoText)).toContain(String(UNDO_STEPS_KEPT));
+    }
+  });
+
   it('gives a stack the next step first, with leaves only where there are some', () => {
     const steps = [
       { label: 'old', at: 1, secret: 'x' },
@@ -44,6 +59,22 @@ describe('the undo history', () => {
       rows.map((row) => (row.kind === 'now' ? 'now' : `${row.step.label}:${row.count}`)),
     ).toEqual(['u2:2', 'u1:1', 'now', 'r1:1']);
     expect(historyRows({ undo: [], redo: [] })).toEqual([{ kind: 'now' }]);
+  });
+
+  it('keys each row by its step, the same while newer steps come; two alike apart', () => {
+    const keysOf = (undo: HistoryStep[]) =>
+      historyRows({ undo, redo: [] }).flatMap((row) => (row.kind === 'now' ? [] : [row.key]));
+    const older = [
+      { label: 'Rename', at: 5 },
+      { label: 'Rename', at: 5 },
+      { label: 'Import', at: 2 },
+    ];
+    const before = keysOf(older);
+    expect(new Set(before).size).toBe(3);
+    // A step arrives (as the next to undo): the rows that were there keep their keys.
+    const after = keysOf([{ label: 'Rename', at: 5 }, ...older]);
+    expect(after.slice(0, 3)).toEqual(before);
+    expect(new Set(after).size).toBe(4);
   });
 
   it('a count from a view: a whole number from 1 to the steps kept, else 1', () => {

@@ -248,6 +248,29 @@ test(
       const closed = await settled();
       assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
       assert.equal(closed.y, at, 'the list stays while the menu closes');
+      // Entries on the move (Ctrl+X): each row the arrow keys reach shows above the notice
+      // that floats at the bottom meanwhile.
+      await tree.evaluate(() => {
+        const rows = [...document.querySelectorAll('.tree .row[data-id] .main')];
+        rows.find((row) => row.getBoundingClientRect().top > window.innerHeight / 3)?.focus();
+      });
+      await tree.keyboard.down('Control');
+      await tree.keyboard.press('x');
+      await tree.keyboard.up('Control');
+      await tree.waitForSelector('.notice');
+      const covered = [];
+      for (let i = 0; i < 40; i++) {
+        await tree.keyboard.press('ArrowDown');
+        const clear = await tree.evaluate(() => {
+          const active = document.activeElement;
+          const box = active.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return Boolean(hit && active.contains(hit));
+        });
+        if (!clear) covered.push(i);
+      }
+      assert.deepEqual(covered, [], 'no row the arrow keys reach is under the notice');
+      await tree.keyboard.press('Escape');
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
@@ -313,7 +336,10 @@ test(
         // kind, what failed, since when (unless the round the setup starts has written a
         // problem of no place first); no address, nothing private, no hint about the click.
         const title = () => s.run(() => chrome.action.getTitle({}));
-        const problemTitle = await title();
+        const problemTitle = await waitFor(async () => {
+          const shown = await title();
+          return /^(Sync problem|Problem beim Abgleich)\.\n\S/.test(shown) ? shown : undefined;
+        });
         assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)\.\n\S/);
         assert.doesNotMatch(problemTitle, /click|klick/i);
         assert.ok(!problemTitle.includes('127.0.0.1'), problemTitle);

@@ -160,6 +160,18 @@ describe('making a list private, with its older backups', () => {
     await vi.waitFor(() => expect(screen.queryByText(text)).toBeNull());
   });
 
+  it('a list deleted or left here whose backups still wait is said below the lists', async () => {
+    background();
+    await editValue(backupCleanupsSetting, (): CleanupJobs => ({
+      [listId('list-gone')]: { waiting: ['webdav'] },
+    }));
+    render(App);
+    const text = t.options.listCleanWaitingGone(1, [t.options.lineWebdav(undefined)]);
+    await vi.waitFor(() => expect(screen.getByText(text)).toBeTruthy());
+    await editValue(backupCleanupsSetting, () => ({}));
+    await vi.waitFor(() => expect(screen.queryByText(text)).toBeNull());
+  });
+
   // Was a bug (#257): a list locked because it was made private elsewhere was said to have
   // had its key changed, and its backups here to be sealed, though it was public here.
   it('a public list locked here says it was made private elsewhere, and backups hold it readable', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scrollDelta } from './scroll-position';
+import { clearOfBottom, scrollDelta } from './scroll-position';
 
 // A page from 100 (below the toolbar) to 700: 600 high, so 80 px stay above a window.
 const view = { viewTop: 100, viewBottom: 700, stickyHeight: 28 };
@@ -36,5 +36,22 @@ describe('scrollDelta', () => {
   it('puts a row outside of windows into the middle', () => {
     const row = { top: 1000, bottom: 1026 };
     expect(scrollDelta({ ...view, row })).toBe(1013 - 400);
+  });
+});
+
+describe('clearOfBottom', () => {
+  // A notice covers the page from 640 down; the top ends at 100.
+  it('scrolls a row under the notice up above it, with a gap', () => {
+    expect(clearOfBottom({ top: 630, bottom: 656 }, 640, 100)).toBe(656 + 4 - 640);
+  });
+
+  it('leaves a row that is clear, and any row while nothing covers the bottom', () => {
+    expect(clearOfBottom({ top: 500, bottom: 526 }, 640, 100)).toBe(0);
+    expect(clearOfBottom({ top: 630, bottom: 656 }, undefined, 100)).toBe(0);
+  });
+
+  it('never takes the top of a tall element up under the top of the page', () => {
+    expect(clearOfBottom({ top: 120, bottom: 700 }, 640, 100)).toBe(20);
+    expect(clearOfBottom({ top: 90, bottom: 700 }, 640, 100)).toBe(0);
   });
 });

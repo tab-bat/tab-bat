@@ -21,6 +21,26 @@ let tree;
 let secretId;
 let normalId;
 
+/** The ids of the two windows, as each test finds them itself. */
+async function windowIds() {
+  const nodes = await s.nodes();
+  const id = (name) => nodes.find((n) => n.name === name).id;
+  secretId = id('Secret window');
+  normalId = id('Normal window');
+}
+
+/** The list the normal window is in. */
+const listOfNormal = async () => (await s.nodes()).find((n) => n.id === normalId)?.listId ?? 'main';
+
+/** The start of a test that moves the normal window: it is in the main list, Work is empty. */
+async function normalWindowInMain() {
+  await windowIds();
+  if ((await listOfNormal()) !== 'main') {
+    await s.send({ type: 'move-to-list', nodeIds: [normalId], listId: 'main' });
+    await waitFor(async () => (await listOfNormal()) === 'main');
+  }
+}
+
 const focusedRow = () => tree.evaluate(() => document.activeElement?.closest('.row')?.dataset.id);
 
 before(async () => {
@@ -73,10 +93,7 @@ test(
   'a repeated Enter does not move entries out of a private list',
   { timeout: 60000 },
   async () => {
-    const nodes = await s.nodes();
-    const id = (name) => nodes.find((n) => n.name === name).id;
-    secretId = id('Secret window');
-    normalId = id('Normal window');
+    await windowIds();
     const row = await tree.waitForSelector(`.row[data-id="${secretId}"] .main`);
     await row.focus();
     await tree.keyboard.down('Control');
@@ -107,7 +124,8 @@ test(
   'entries cut with Ctrl+X go into an empty list through its head',
   { timeout: 60000 },
   async () => {
-    const listOf = async () => (await s.nodes()).find((n) => n.id === normalId)?.listId ?? 'main';
+    await normalWindowInMain();
+    const listOf = listOfNormal;
     const cut = async () => {
       const row = await tree.waitForSelector(`.row[data-id="${normalId}"] .main`);
       await row.focus();
@@ -149,11 +167,7 @@ test(
       await tree.keyboard.press(key);
       if (ctrl) await tree.keyboard.up('Control');
     };
-    // The window of the test before back in the main list: Work is empty again.
-    await press('z', true);
-    await waitFor(
-      async () => ((await s.nodes()).find((n) => n.id === normalId)?.listId ?? 'main') === 'main',
-    );
+    await normalWindowInMain();
     const tab = (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url('normal'));
     assert.equal(tab.parentId, normalId);
     const windowRow = await tree.waitForSelector(`.row[data-id="${normalId}"] .main`);

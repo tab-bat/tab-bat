@@ -9,6 +9,7 @@ import {
   listKeyWrongSetting,
   listJoinsSetting,
   listRequestsSetting,
+  lockedListsAtSetting,
   lockedListsSetting,
   removedDevicesSetting,
 } from '../settings';
@@ -54,7 +55,7 @@ function device(name: string, lists: ListInfo[] = []) {
   const asks: DeletionAsk[][] = [];
   const deletedNotices: [string, string | undefined][] = [];
   const namespace = `${name}${run}`;
-  const sync = createListSync({
+  const deps: Parameters<typeof createListSync>[0] = {
     inQueue: (step) => Promise.resolve(step(tree)),
     inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
@@ -78,6 +79,8 @@ function device(name: string, lists: ListInfo[] = []) {
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([...rekeyed]),
+    // No key changes here but those the lists show.
+    keyChanges: () => 0,
     rekeyDone: (id) => {
       rekeyed.delete(id);
       return Promise.resolve();
@@ -90,7 +93,9 @@ function device(name: string, lists: ListInfo[] = []) {
     onDeletionAsks: (now) => asks.push(now),
     onDeletedElsewhere: (listName, by) => deletedNotices.push([listName, by]),
     namespace,
-  });
+  };
+  /** The background as it runs; `restart` starts it anew, with nothing in memory. */
+  let sync = createListSync(deps);
   const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
   let settings: Record<string, unknown> = {};
   /** Runs a step with this device's settings in the browser's storage. */
@@ -106,7 +111,13 @@ function device(name: string, lists: ListInfo[] = []) {
   return {
     name,
     tree,
-    sync,
+    get sync() {
+      return sync;
+    },
+    /** The background started anew: the databases and settings stay, memory is empty. */
+    restart: () => {
+      sync = createListSync(deps);
+    },
     self,
     status,
     deleted,
@@ -1296,6 +1307,80 @@ describe('joining a private list through the list sync', () => {
   });
 });
 
+describe('a read-only list a round does not read, after the background started anew', () => {
+  const shownTabs = (d: ReturnType<typeof device>) =>
+    d.sync
+      .passive()
+      .flatMap((p) =>
+        p.nodes.filter((n) => n.type === 'tab').map((n) => n.type === 'tab' && n.title),
+      );
+  /** A private list of A, read only on B with its key; B's background then started anew. */
+  async function privateReadOnlyOnB() {
+    const { store, place, a, b, key } = await privateOnA();
+    await b.keys.addPendingListKey(key);
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('passive');
+    expect(shownTabs(b)).toEqual(['Hotel']);
+    b.restart();
+    expect(b.sync.passive()).toEqual([]);
+    return { store, place, a, b };
+  }
+
+  it('its description not read this round (unsure): shown from its record', async () => {
+    const { store, b } = await privateReadOnlyOnB();
+    const fail = () => Promise.reject(new Error('offline'));
+    const down = placeOn(
+      Object.assign(Object.create(store) as MemoryStore, {
+        get: (path: string) => (path === secret() ? fail() : store.get(path)),
+      }),
+    );
+    const listFiles = () =>
+      new Map([...store.files].filter(([path]) => path.startsWith(`lists/${LIST}/`)));
+    const files = listFiles();
+    await b.round([down]);
+    expect(shownTabs(b)).toEqual(['Hotel']);
+    // Nothing of the list written.
+    expect(listFiles()).toEqual(files);
+  });
+
+  it('its key not here: shown from its record, nothing written', async () => {
+    const { b } = await privateReadOnlyOnB();
+    await b.keys.clearListKey(LIST);
+    const empty = new MemoryStore();
+    await b.round([placeOn(empty)]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
+    expect(shownTabs(b)).toEqual(['Hotel']);
+    expect([...empty.files.keys()].filter((path) => path.startsWith('lists/'))).toEqual([]);
+  });
+
+  it('no place opened at all: shown from its record all the same', async () => {
+    const { b } = await privateReadOnlyOnB();
+    await b.round([]);
+    expect(shownTabs(b)).toEqual(['Hotel']);
+  });
+
+  it('set to another status while its record is read: not shown', async () => {
+    const { b } = await privateReadOnlyOnB();
+    // The record is read from the database (nothing in memory after the start): the status
+    // changes while it is read.
+    const get = IDBObjectStore.prototype.get;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (
+      this: IDBObjectStore,
+      query: IDBValidKey | IDBKeyRange,
+    ) {
+      if (this.name === 'records' && query === LIST) b.status.set(LIST, 'unloaded');
+      return get.call(this, query);
+    });
+    try {
+      await b.round([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(b.sync.passive()).toEqual([]);
+  });
+});
+
 describe('a list made private elsewhere, one place still holding it as it was', () => {
   // Was a bug: any place whose description of the list opened kept a device without the new
   // key on the list as it was, also when it was older than the private one another place held.
@@ -1308,7 +1393,7 @@ describe('a list made private elsewhere, one place still holding it as it was', 
   const described = async (place: ListPlace) =>
     JSON.parse(
       await openText(undefined, (await place.store.get(meta()))!, { context: `meta|${LIST}` }),
-    ) as { name: string; private?: boolean; updatedAt: number };
+    ) as { name: string; private?: boolean; updatedAt: number; deletedAt?: number };
   /** A public list of A on both places, B following it. */
   async function publicOnBoth() {
     const { server, dav } = places();
@@ -1382,6 +1467,224 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
     expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
     for (const place of [server, dav]) expect((await described(place)).private).toBe(true);
+  });
+
+  it('locked, then rounds without the place that holds the private description: still locked', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    // The server is away while A makes the list private: it keeps the public description.
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    const listFiles = () =>
+      new Map(
+        [...(server.store as MemoryStore).files].filter(([path]) =>
+          path.startsWith(`lists/${LIST}/`),
+        ),
+      );
+    const before = listFiles();
+    b.log.mockClear();
+    // A quick round with the server alone, and a round in which the other place does not answer.
+    const silent = placeOn(
+      Object.assign(Object.create(dav.store) as MemoryStore, {
+        list: () => Promise.reject(new Error('offline')),
+        get: () => Promise.reject(new Error('offline')),
+      }),
+      dav.id,
+    );
+    for (const reached of [[server], [server, silent]]) {
+      await b.as(() => b.sync.round(reached, undefined, b.self, [server.id, dav.id]));
+      expect(await lockedOn(b)).toEqual([LIST]);
+      expect(b.sync.lockedLoaded()).toEqual([LIST]);
+    }
+    // Nothing of the list read with the wrong key or written with the storage key alone.
+    expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
+    expect(listFiles()).toEqual(before);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    // Made public again by A, newer, where only the server holds it: B follows without the other.
+    await makePrivate(a, false, Date.now() + 1000, [server], [server, dav]);
+    await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
+    expect(await lockedOn(b)).toEqual([]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+  });
+
+  // Was a bug: a read-only list was shown from what the background held in memory, refilled
+  // only by a round that reads the list. Locked, no round reads it: after a restart of the
+  // background it was shown nowhere.
+  it('locked and read only here, the background started anew: still shown as last read, still locked', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    expect(b.status.get(LIST)).toBe('passive');
+    const shown = () =>
+      b.sync.passive().map((p) => ({
+        name: p.machine.name,
+        tabs: p.nodes.filter((n) => n.type === 'tab').map((n) => n.type === 'tab' && n.title),
+      }));
+    const before = shown();
+    expect(before).toEqual([{ name: 'Holiday', tabs: ['Hotel'] }]);
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(shown()).toEqual(before);
+    const listFiles = () =>
+      [server, dav].map(
+        (place) =>
+          new Map(
+            [...(place.store as MemoryStore).files].filter(([path]) =>
+              path.startsWith(`lists/${LIST}/`),
+            ),
+          ),
+      );
+    const files = listFiles();
+    b.restart();
+    expect(b.sync.passive()).toEqual([]);
+    b.log.mockClear();
+    expect(await b.round([server, dav])).toBe(true);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(b.sync.lockedLoaded()).toEqual([LIST]);
+    expect(shown()).toEqual(before);
+    // Nothing of the list read with the wrong key, and nothing written.
+    expect(b.log).not.toHaveBeenCalledWith('list-pack-waiting', expect.anything());
+    expect(listFiles()).toEqual(files);
+    // Renamed here while locked: shown with its new name.
+    b.setLists(b.lists().map((l) => (l.id === LIST ? { ...l, name: 'Trip' } : l)));
+    await b.round([server, dav]);
+    expect(shown()).toEqual([{ name: 'Trip', tabs: ['Hotel'] }]);
+    // Set to "Not loaded" here: no longer shown, also after another restart.
+    b.status.set(LIST, 'unloaded');
+    await b.round([server, dav]);
+    expect(b.sync.passive()).toEqual([]);
+    b.restart();
+    await b.round([server, dav]);
+    expect(b.sync.passive()).toEqual([]);
+  });
+
+  // Was a bug: active here when it was locked, changed here, then set to read only: the
+  // record from before the lock was shown over the entries parked with the list.
+  it('locked while active here, changed, then read only: the record from before is not shown', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    b.status.set(LIST, 'active');
+    await b.round([server, dav]);
+    expect(hasTab(b, 'Hotel')).toBe(true);
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    b.tree.insert(
+      {
+        id: 'added',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://example.com/added',
+        title: 'Added while locked',
+        pinned: false,
+        active: false,
+      },
+      'w',
+    );
+    b.status.set(LIST, 'passive');
+    await b.round([server, dav]);
+    expect(b.sync.passive()).toEqual([]);
+    b.restart();
+    await b.round([server, dav]);
+    expect(b.sync.passive()).toEqual([]);
+  });
+
+  it("a held lock and the list's key entered: unlocked by the round that reaches the place holding it", async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    await b.keys.addPendingListKey((await a.keys.loadListKey(LIST))!);
+    // A quick round without that place: still locked, the key still waiting.
+    await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(await b.keys.pendingListKeys()).toHaveLength(1);
+    expect(b.lists()[0]?.private).toBeUndefined();
+    // With it: the key opens the very description that locked the list.
+    await b.round([server, dav]);
+    expect(await lockedOn(b)).toEqual([]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({});
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
+    expect(await b.keys.pendingListKeys()).toEqual([]);
+  });
+
+  it('a held lock through a round that could not read the private description: still locked', async () => {
+    const { server, dav, a, b } = await publicOnBoth();
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    // Only the place holding it, and its sealed description not read there.
+    const unread = placeOn(
+      Object.assign(Object.create(dav.store) as MemoryStore, {
+        get: (path: string) =>
+          path === secret() ? Promise.reject(new Error('offline')) : dav.store.get(path),
+      }),
+      dav.id,
+    );
+    await b.as(() => b.sync.round([unread], undefined, b.self, [server.id, dav.id]));
+    expect(await lockedOn(b)).toEqual([LIST]);
+    // Then the server alone, with the list as it was: still locked.
+    await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
+    expect(await lockedOn(b)).toEqual([LIST]);
+  });
+
+  /** B with the list locked, then deleted there, after a quick round and a full one. */
+  async function lockedThenDeleted() {
+    const { server, dav, a, b } = await publicOnBoth();
+    await makePrivate(a, true, Date.now(), [dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({
+      [LIST]: expect.any(Number),
+    });
+    // Deleted here (as the settings do), then a quick round with the server alone, then a full one.
+    b.setLists([]);
+    await b.as(() => b.sync.round([server], undefined, b.self, [server.id, dav.id]));
+    expect((await described(server)).deletedAt).toBeUndefined();
+    await b.round([server, dav]);
+    return { server, dav, a, b };
+  }
+  const noDeletion = async (...places: ListPlace[]) => {
+    for (const place of places) expect((await described(place)).deletedAt).toBeUndefined();
+  };
+
+  it('a locked list deleted here: no deletion mark goes out, nothing public over the private description', async () => {
+    const { server, dav, a, b } = await lockedThenDeleted();
+    // Its key cannot be proven here: the deletion stays here, and the private description stays.
+    expect((await described(dav)).private).toBe(true);
+    await noDeletion(server, dav);
+    // Not shown as locked here, where the list is gone; the lock is still held for its record.
+    expect(await lockedOn(b)).toEqual([]);
+    expect(b.sync.lockedLoaded()).toEqual([]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({
+      [LIST]: expect.any(Number),
+    });
+    // A, holding the key, is not touched.
+    await a.round([server, dav]);
+    expect(a.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
+  });
+
+  it('deleted here while locked, then made public again: the deletion never goes out, the list arrives again', async () => {
+    const { server, dav, a, b } = await lockedThenDeleted();
+    await makePrivate(a, false, Date.now() + 1000, [server, dav], [server, dav]);
+    await b.round([server, dav]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({});
+    await noDeletion(server, dav);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+    expect(b.status.get(LIST)).toBe('passive');
+    expect(b.log).toHaveBeenCalledWith('list-locked-deletion-dropped', { list: LIST });
+    await a.round([server, dav]);
+    expect(a.deleted).toEqual([]);
+    expect(a.lists()).toEqual([expect.objectContaining({ id: LIST })]);
+  });
+
+  it('deleted here while locked, then its key entered: the deletion never goes out, the list arrives private', async () => {
+    const { server, dav, a, b } = await lockedThenDeleted();
+    await b.keys.addPendingListKey((await a.keys.loadListKey(LIST))!);
+    await b.round([server, dav]);
+    expect(await b.as(() => lockedListsAtSetting.getValue())).toEqual({});
+    await noDeletion(server, dav);
+    expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
+    await a.round([server, dav]);
+    expect(a.deleted).toEqual([]);
+    expect(a.lists()).toEqual([expect.objectContaining({ id: LIST, private: true })]);
   });
 
   it('private, public and private again, the server away at the end: locked here', async () => {

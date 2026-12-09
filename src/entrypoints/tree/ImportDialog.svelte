@@ -1,5 +1,6 @@
 <script lang="ts">
   import { explainError } from '@/lib/errors';
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import {
     listWindows,
@@ -81,19 +82,45 @@
       // A key held for a list is never replaced by a later answer.
       listKeys = { ...opened.listKeys, ...before };
       file = { ...file, backup: opened.data };
-      // What was opened now is selected, as the rest of a file usually is wanted; what an
-      // earlier round opened stays as chosen.
-      for (const w of listWindows(opened.data)) {
-        if (Object.hasOwn(opened.listKeys, w.listId) && !Object.hasOwn(before, w.listId)) {
-          selected.add(w.id);
-        }
-      }
+      // What was opened starts unchosen, as the whole dialog does: opening a list to look
+      // into it does not put it into the import.
+      const nowOpened = Object.keys(opened.listKeys).filter((id) => !Object.hasOwn(before, id));
+      const openedWindows = listWindows(opened.data).filter((w) =>
+        nowOpened.includes(w.listId),
+      ).length;
       unsealNote = opened.locked > 0 ? t.dialogs.importStillLocked(opened.locked) : undefined;
       keyText = '';
       passphrase = '';
+      if (nowOpened.length > 0) {
+        // Emptied first: a status region speaks only a text that changed, and a second list
+        // opened may come with the same numbers.
+        openedSaid = '';
+        await tick();
+        openedSaid = t.dialogs.importOpened(nowOpened.length, openedWindows);
+        await focusOpened(nowOpened);
+      }
     } finally {
       unsealing = false;
     }
+  }
+
+  /** What "Open" opened, said to screen readers (the group appears above, out of sight). */
+  let openedSaid = $state('');
+
+  /**
+   * After "Open": the focus to what it opened, the first such list's checkbox, when the key
+   * field and the button went with the last list to open (the focus would fall to the page).
+   */
+  async function focusOpened(lists: readonly string[]) {
+    await tick();
+    if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+    const group = [...dialog.querySelectorAll<HTMLElement>('[data-list]')].find((element) =>
+      lists.includes(element.dataset.list ?? ''),
+    );
+    (
+      group?.querySelector<HTMLElement>('input[type="checkbox"]') ??
+      dialog.querySelector<HTMLElement>('.windows input[type="checkbox"]')
+    )?.focus();
   }
 
   const windows = $derived(file ? listWindows(file.backup) : []);
@@ -171,6 +198,7 @@
     passphrase = '';
     listKeys = {};
     unsealNote = undefined;
+    openedSaid = '';
     target = targets[0]?.id ?? 'keep';
     selected.clear();
     dialog.showModal();
@@ -280,7 +308,7 @@
           {#each groups as group, index (group.listId)}
             {@const headId = `importdialog-list-${index}`}
             {@const state = chosenState(group.windows, selected)}
-            <li class="group">
+            <li class="group" data-list={group.listId}>
               <div class="list-name">
                 {#if group.windows.length > 0}
                   <label>
@@ -341,6 +369,8 @@
         <span class="muted">{unsealNote ?? t.dialogs.importUnsealHint}</span>
       </div>
     {/if}
+
+    <p class="sr-only" role="status">{openedSaid}</p>
 
     {#if targets.length > 1}
       <label class="target">
@@ -503,14 +533,17 @@
     font-style: italic;
   }
 
+  /* The buttons wrap below the count where they do not fit beside it (narrow, German). */
   .footer {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 0.4rem;
   }
 
   .footer .muted {
-    flex: 1;
+    flex: 1 1 8rem;
     font-size: 0.9em;
   }
 
@@ -544,10 +577,18 @@
     border-bottom: none;
   }
 
+  /* The choice may wrap below its label and shrink: never wider than the dialog. */
   .target {
     display: flex;
-    gap: 0.5rem;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
     align-items: center;
     margin: 0.5rem 0;
+  }
+
+  .target select {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: 100%;
   }
 </style>

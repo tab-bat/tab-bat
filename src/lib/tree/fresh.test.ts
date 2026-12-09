@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TreeSync, type BrowserTab, type BrowserWindow } from './sync';
 import { Tree } from './tree';
 import { ROOT_ID, type TabNode, type WindowNode } from './types';
@@ -74,6 +74,69 @@ describe('windows and tabs opened by another program', () => {
     openOneByOne(sync, ['a', 'b', 'x']);
 
     expect(shape(sync)).toEqual(['Vacation[a,b,c°,d°,x]']);
+  });
+
+  describe('a saved window that was only partly open', () => {
+    /** "Reading" (r0 to r5) beside "Vacation", with only the pages `open` open when it closed. */
+    function partly(open: string[]) {
+      const { sync } = setup();
+      const pages = ['r0', 'r1', 'r2', 'r3', 'r4', 'r5'];
+      sync.reconcile([{ id: 2, tabs: pages.map((p, i) => tab(20 + i, 2, p)) }]);
+      const reading = sync.tree.root.children.at(-1)!;
+      sync.rename(reading, 'Reading');
+      for (const [i, p] of pages.entries()) {
+        if (!open.includes(p)) sync.saveTab(sync.nodeOfTab(20 + i)!.id);
+      }
+      sync.saveWindow(reading);
+      sync.windowRemoved(2);
+      sync.finishPendingClosings();
+      return sync;
+    }
+    const saved = 'Reading°[r0°,r1°,r2°,r3°,r4°,r5°]';
+
+    it('is taken on by a window of just its open tabs, two or more', () => {
+      const sync = partly(['r0', 'r1']);
+
+      // The browser brings that window back from its history.
+      openOneByOne(sync, ['r0', 'r1']);
+
+      expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]', 'Reading[r0,r1,r2°,r3°,r4°,r5°]']);
+    });
+
+    it('not by a new window that goes to its one open page', () => {
+      const sync = partly(['r0']);
+      const newTab = tab(70, 7, 'x', { url: 'chrome://newtab/' });
+      sync.syncWindow({ id: 7, tabs: [newTab] });
+      sync.syncWindow({ id: 7, tabs: [tab(70, 7, 'r0')] });
+
+      expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]', saved, '-[r0]']);
+    });
+
+    it('not by a window of one of its two open pages', () => {
+      const sync = partly(['r0', 'r1']);
+
+      openOneByOne(sync, ['r0']);
+
+      expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]', saved, '-[r0]']);
+    });
+
+    it('not by a window of its open pages and another one', () => {
+      const sync = partly(['r0']);
+
+      openOneByOne(sync, ['x', 'r0']);
+
+      expect(shape(sync)).toEqual(['Vacation°[a°,b°,c°,d°]', saved, '-[x,r0]']);
+    });
+  });
+
+  it('a new window showing only blank pages is not compared with the saved windows', () => {
+    const { sync } = setup();
+    const adopt = vi.spyOn(sync, 'adoptOpenWindows');
+
+    sync.syncWindow({ id: 7, tabs: [tab(70, 7, 'x', { url: 'chrome://newtab/' })] });
+    expect(adopt).not.toHaveBeenCalled();
+    sync.syncWindow({ id: 7, tabs: [tab(70, 7, 'q')] });
+    expect(adopt).toHaveBeenCalledTimes(1);
   });
 
   it('later tabs of that window link to the saved ones', () => {

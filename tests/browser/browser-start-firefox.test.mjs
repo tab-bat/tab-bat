@@ -74,10 +74,12 @@ test(
       },
       { timeout: 30000, every: 500, soft: true },
     );
-    // A moment more, in which nothing may open twice.
+    assert.ok(started, `started as marked (tabs: ${(await tabs()).join(', ')})`);
+    // Tab-Bat has linked the open window to its entry; then a moment more, in which nothing
+    // may open twice.
+    await waitFor(async () => typeof (await windowOf())?.chromeWindowId === 'number');
     await sleep(3000);
     const all = await windows();
-    assert.ok(started, `started as marked (tabs: ${(await tabs()).join(', ')})`);
     assert.equal(all.filter((w) => w.tabs.includes(daily)).length, 1, 'opened once');
     assert.deepEqual(
       all.filter((w) => w.tabs.includes('about:home')),
@@ -91,7 +93,7 @@ test(
       [],
       'no other window left',
     );
-    assert.notEqual((await windowOf()).chromeWindowId, null, 'linked to its entry');
+    assert.equal(typeof (await windowOf()).chromeWindowId, 'number', 'linked to its entry');
     const hint = await waitFor(
       async () => (await s.storage('startWindowHintShown')).startWindowHintShown,
       { timeout: 20000, soft: true },
@@ -100,7 +102,11 @@ test(
 
     // A window the user opens after the start, with only a new tab: nothing closes it.
     const later = await s.run(() => browser.windows.create({}).then((w) => w.id));
-    // Waits on purpose: the test asserts that nothing closes it.
+    // Tab-Bat has seen it (its entry is in the tree); then a wait on purpose: the test asserts
+    // that nothing closes it.
+    await waitFor(async () =>
+      (await s.nodes()).some((n) => n.type === 'window' && n.chromeWindowId === later),
+    );
     await sleep(3000);
     assert.ok(
       (await s.run(() => browser.windows.getAll())).some((w) => w.id === later),
@@ -204,8 +210,11 @@ test(
       { timeout: 30000, every: 500, soft: true },
     );
     assert.ok(restored, `Firefox brought both windows back (tabs: ${(await tabs()).join(', ')})`);
-    // Waits on purpose: Tab-Bat's start must not open the marked window a second time.
-    await waitFor(async () => (await windowOf())?.chromeWindowId, { timeout: 20000 });
+    // Waits on purpose: Tab-Bat's start must not open the marked window a second time. Once
+    // it has linked the restored window to its entry, it has looked at it.
+    await waitFor(async () => typeof (await windowOf())?.chromeWindowId === 'number', {
+      timeout: 20000,
+    });
     await sleep(4000);
     const all = await windows();
     assert.equal(all.filter((w) => w.tabs.includes(daily)).length, 1, 'the marked window once');

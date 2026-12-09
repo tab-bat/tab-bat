@@ -5,6 +5,7 @@
  * passed in, so that it runs in a test without a browser.
  */
 import { createBackup, type BackupData } from '../backup';
+import { errorKind } from '../diagnostics';
 import { inEveryLanguage, t } from '../i18n';
 import { firstListStep } from '../lists/empty-first-list';
 import { planImportLists } from '../lists/import-lists';
@@ -72,12 +73,14 @@ import {
 } from '../tree/types';
 import {
   addCleanups,
-  NOTHING_CLEANED,
+  cleanedBy,
+  NOTHING_COUNTED,
   storedCleanups,
   type BackupCleanup,
+  type CleanupCount,
   type StoredCleanups,
 } from './backup-cleanup';
-import { afterRun, waitingFor } from '../lists/backup-cleanups';
+import { afterRun, madePublic, waitingFor } from '../lists/backup-cleanups';
 import { own } from '../guards';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
@@ -187,6 +190,11 @@ export interface ListsDeps {
    * run, and the job waits.
    */
   runCleanups?: (listId: ListId) => Promise<Map<ListId, BackupCleanup>>;
+  /**
+   * What every cleanup run so far did for a list, added up (`SyncEngine.cleaned`): a run of a
+   * sync round may take up the job while the request runs, and its work counts too.
+   */
+  cleaned?: (listId: ListId) => CleanupCount;
 }
 
 /**
@@ -304,7 +312,7 @@ export class ListsController {
         // Gone here all the same; the next start tries again.
         this.log('list-delete-unfinished', {
           list: id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
       });
     }
@@ -932,6 +940,20 @@ export class ListsController {
       if (next !== now) this.noteWritten(JSON.stringify(next));
       return next;
     });
+    // Made public here or elsewhere: a job to take it out of older backups goes now, not only
+    // with the next cleanup run, which would take a list deleted meanwhile for one that went
+    // while private.
+    const madePublicNow = before
+      .filter((list) => list.private && after.some((l) => l.id === list.id && !l.private))
+      .map((list) => list.id);
+    if (madePublicNow.length > 0) {
+      await this.cleanups
+        .edit((now) => madePublic(now, madePublicNow))
+        .catch((error: unknown) => {
+          // ignore: logged; the next cleanup run drops the job, as for a list public then.
+          this.log('backups-clean-public-error', { message: errorKind(error) });
+        });
+    }
     return { before, after };
   }
 
@@ -1004,6 +1026,14 @@ export class ListsController {
     if (!other) return;
     await this.settings.setDefaultList(other.id);
     this.defaultList = other.id;
+  }
+
+  /**
+   * How often a list's key changed while this background runs: a round compares it with
+   * what it read together with the lists before it sends anything of the list (#295).
+   */
+  keyChangeCount(id: ListId): number {
+    return this.keyChanges.get(id) ?? 0;
   }
 
   /**
@@ -1163,6 +1193,9 @@ export class ListsController {
     // after the new key is saved would else leave the places sealed with the old one for
     // good. Marked and not changed (a stop, a failure) only sends the list once more.
     await this.settings.editRekeyed(withId(listId));
+    // Counted before the key is saved, too: a round that read the lists before sees the
+    // change at once, not only once the lists are written (#295).
+    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);
     try {
       if (on) {
         const generated = await generateKey();
@@ -1207,7 +1240,7 @@ export class ListsController {
   /**
    * Takes a list made private out of older backups, on the user's request: a job (ids only)
    * for this device's automatic backups in the browser (pinned ones too) and its daily backups
-   * in the storage locations switched on, with the request for the other devices, which goes
+   * in the storage locations set up, with the request for the other devices, which goes
    * out with the list's events. The browser's backups at once; the storage locations between
    * sync rounds, and again after every round until each one is done. Only a list private now:
    * the backups made since hold it sealed with its key, the older ones in the clear. Gives
@@ -1217,6 +1250,8 @@ export class ListsController {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
     if (!list.private) throw new Error(t.background.listNotPrivate);
+    // Taken before the job exists: every run that cleans for it after this counts.
+    const before = this.deps.cleaned?.(listId) ?? NOTHING_COUNTED;
     // The job first: a stop or a failure after it only does the work later.
     await this.cleanups.request(listId, this.now());
     const edit = (data: BackupData) => withoutListInClear(data, listId);
@@ -1235,14 +1270,19 @@ export class ListsController {
       ? await this.deps.runCleanups(listId).then((done) => done.get(listId))
       : undefined;
     const waiting = own(await this.cleanups.jobs(), listId);
+    // A round's run that took up the job meanwhile (a storage location's part of it worked)
+    // did the work this request's own run then found done: it counts too.
+    const byRuns = cleanedBy(
+      before,
+      this.deps.cleaned?.(listId) ?? NOTHING_COUNTED,
+      inLocations ?? NOTHING_COUNTED,
+    );
     const done = addCleanups(
       { changed: inBrowser?.changed ?? 0, failed: 0, notReached: [] },
-      inLocations
-        ? {
-            ...inLocations,
-            notReached: inLocations.notReached.filter((n) => n.place !== 'browser'),
-          }
-        : NOTHING_CLEANED,
+      {
+        ...byRuns,
+        notReached: (inLocations?.notReached ?? []).filter((n) => n.place !== 'browser'),
+      },
     );
     // What still waits, as the job has it now.
     const notReached = waitingFor(waiting).map(
