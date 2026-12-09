@@ -1022,10 +1022,6 @@ export class ListsController {
   }
 
   /**
-   * The lists whose key change is still to go out, for a round of the sync. The key changes
-   * are counted before the read: one that ends after this is not this round's to mark done.
-   */
-  /**
    * How often a list's key changed while this background runs: a round compares it with
    * what it read together with the lists before it sends anything of the list (#295).
    */
@@ -1033,6 +1029,10 @@ export class ListsController {
     return this.keyChanges.get(id) ?? 0;
   }
 
+  /**
+   * The lists whose key change is still to go out, for a round of the sync. The key changes
+   * are counted before the read: one that ends after this is not this round's to mark done.
+   */
   async rekeyedForRound(): Promise<ListId[]> {
     this.keyChangesSeen = new Map(this.keyChanges);
     return this.settings.rekeyed();
@@ -1186,6 +1186,9 @@ export class ListsController {
     // after the new key is saved would else leave the places sealed with the old one for
     // good. Marked and not changed (a stop, a failure) only sends the list once more.
     await this.settings.editRekeyed(withId(listId));
+    // Counted before the key is saved, too: a round that read the lists before sees the
+    // change at once, not only once the lists are written (#295).
+    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);
     try {
       if (on) {
         const generated = await generateKey();

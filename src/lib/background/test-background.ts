@@ -510,6 +510,7 @@ export async function testBackground({
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
+      keyChanges: (id) => listsCtl.keyChangeCount(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
       log,

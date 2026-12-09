@@ -90,6 +90,7 @@ function device(name: string, lists: ListInfo[] = [{ id: LIST, name: 'Holiday' }
         });
       },
       rekeyed: () => Promise.resolve([]),
+      keyChanges: () => 0,
       rekeyDone: () => Promise.resolve(),
       renameList: () => Promise.resolve(),
       log: () => undefined,

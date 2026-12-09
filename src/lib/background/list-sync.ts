@@ -130,10 +130,9 @@ export interface ListSyncDeps {
   rekeyDone: (id: ListId) => Promise<void>;
   /**
    * How often the key of a list changed here since the background started (made private, a
-   * new key, public again); read in one step with the lists. Without it only the change
-   * between private and public counts.
+   * new key, public again); read in one step with the lists.
    */
-  keyChanges?: (id: ListId) => number;
+  keyChanges: (id: ListId) => number;
   /** Gives a list another id (and name), everywhere here: the first list, once. */
   renameList: (from: ListId, to: ListId, name: string) => Promise<void>;
   log: (kind: string, data?: Record<string, unknown>) => void;
@@ -258,7 +257,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   /** A list's privacy and key here now (#295). */
   const keyStateOf = (id: ListId): KeyState => ({
     private: Boolean(deps.lists().find((l) => l.id === id)?.private),
-    keyChanges: deps.keyChanges?.(id) ?? 0,
+    keyChanges: deps.keyChanges(id),
   });
   /**
    * Whether a list is still as private, and with the key, as the round read it. Made private

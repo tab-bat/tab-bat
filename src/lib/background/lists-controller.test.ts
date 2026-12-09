@@ -697,6 +697,7 @@ describe('lists controller: leaving a list during a sync round', () => {
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
       log: () => undefined,
       onDevices: () => undefined,
@@ -1101,6 +1102,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
       log: () => undefined,
       onDevices: () => undefined,
@@ -1229,6 +1231,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
       log: () => undefined,
       onDevices: () => undefined,
@@ -1444,6 +1447,26 @@ describe('lists controller: the marks of key changes to send', () => {
     expect(await t.ctl.rekeyedForRound()).toEqual([SECRET]);
     await t.ctl.rekeyDone(SECRET);
     expect(t.values.rekeyed).toEqual([]);
+  });
+
+  // #295: a sync round compares the count with what it read with the lists.
+  it('counts each key change of a list, already before its new key is saved', async () => {
+    const t = await setup(lists);
+    expect(t.ctl.keyChangeCount(SECRET)).toBe(0);
+    const save = t.keys.saveListKey.bind(t.keys);
+    let atSave: number | undefined;
+    t.keys.saveListKey = (id, key) => {
+      atSave = t.ctl.keyChangeCount(SECRET);
+      return save(id, key);
+    };
+    await t.ctl.makePrivate(SECRET, true);
+    expect(atSave).toBeGreaterThan(0);
+    const after = t.ctl.keyChangeCount(SECRET);
+    // Another list's change leaves it; made public, it counts again.
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.ctl.keyChangeCount(SECRET)).toBe(after);
+    await t.ctl.makePrivate(SECRET, false);
+    expect(t.ctl.keyChangeCount(SECRET)).toBeGreaterThan(after);
   });
 
   it('a round that ends while the key change is still being stored leaves the list marked', async () => {

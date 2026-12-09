@@ -1131,5 +1131,37 @@
     "pattern": "if (madePublic()) break;",
     "mutation": "",
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-rekey-done",
+    "what": "a key change made while the places are emptied keeps its mark for the next round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "round-key-recheck-clear",
+    "what": "a key change while the places are emptied leaves the places not emptied yet due, with nothing written there",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!asRead()) break;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "key-change-counted-early",
+    "what": "a key change counts before the new key is saved, so that a round sees it at once",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "not only once the lists are written (#295).\n    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);",
+    "mutation": "not only once the lists are written (#295).",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "cleanup-run-public-recheck-browser",
+    "what": "a list made public before a cleanup run reaches the browser's backups keeps its copy there",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "if (job.browser && !madePublic()) {",
+    "mutation": "if (job.browser) {",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
   }
 ]

@@ -452,6 +452,42 @@ describe('a private list goes only by its own key', () => {
       });
     });
 
+    it('a new key again while the places are emptied: the rest stays due, the mark stays', async () => {
+      await recordDb().forget(LIST);
+      const a = setup({ secret: true });
+      await saveListKey(LIST, (await generateKey()).key);
+      const two = new MemoryStore();
+      const second: ListPlace = { id: placeId('two'), store: two, log: new FileLog(two) };
+      const both = [placeId('folder'), placeId('two')];
+      await a.sync.round([a.place, second], undefined, device, both);
+      // A new key, between two rounds.
+      const middle = (await generateKey()).key;
+      await saveListKey(LIST, middle);
+      a.rekeyed.add(LIST);
+      a.keyChanged(LIST);
+      // And another while the round empties the first place.
+      const last = (await generateKey()).key;
+      const clear = a.place.log.clear;
+      a.place.log.clear = async (...args) => {
+        a.place.log.clear = clear;
+        await clear(...args);
+        await saveListKey(LIST, last);
+        a.keyChanged(LIST);
+      };
+      await a.sync.round([a.place, second], undefined, device, both);
+      // The second place is left as it was: nothing there is sealed with the key in between.
+      const opens = async (key: CryptoKey) =>
+        openText(key, two.files.get(`lists/${LIST}/secret.json`)!, {
+          context: `secret|${LIST}`,
+        }).then(Boolean, () => false);
+      expect(await opens(middle)).toBe(false);
+      expect(a.rekeyed.has(LIST)).toBe(true);
+      // The next round empties both and sends the list with the key of now.
+      await a.sync.round([a.place, second], undefined, device, both);
+      expect(a.rekeyed.has(LIST)).toBe(false);
+      expect(await opens(last)).toBe(true);
+    });
+
     it('a request to take it out of older backups waits for the next round', async () => {
       let ask: number | undefined;
       let sent = 0;

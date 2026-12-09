@@ -530,6 +530,26 @@ describe('the cleanup jobs, run after every round until done', () => {
     expect(h.jobs()).toEqual({});
   });
 
+  it("a list made public while the run reads its jobs: the browser's backups keep it", async () => {
+    const h = harness(requested({}, PLANS, ['local'], 5), new Set(['local']));
+    const lists = [{ id: PLANS, private: true }];
+    const deps = h.deps(['local'], lists);
+    const looked: LocationKind[][] = [];
+    await runCleanupJobs({
+      ...deps,
+      jobs: () => {
+        lists[0] = { id: PLANS, private: false };
+        return deps.jobs();
+      },
+      locations: (edit, only) => {
+        looked.push([...only]);
+        return deps.locations(edit, only);
+      },
+    });
+    expect(h.browserEdits).toEqual([]);
+    expect(looked).toEqual([]);
+  });
+
   it('a list made public while the run cleans: the places after that keep it', async () => {
     const h = harness(requested({}, PLANS, ['local', 'webdav'], 5), new Set(['local', 'webdav']));
     const lists = [{ id: PLANS, private: true }];
