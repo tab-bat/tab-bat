@@ -339,6 +339,63 @@ test('tab by tab in order: closing the tab in front of three brings the leftmost
   assert.deepEqual(s.errors, []);
 });
 
+// One by one: opening the closed window opens its pinned tabs, its start tabs, and, tab by
+// tab, its next tab, which comes to the front; the other tabs stay saved.
+test('one by one, tab by tab: opening the window opens its pinned tabs and its next tab', async () => {
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      {
+        id: 'start',
+        name: 'Start tabs',
+        locked: true,
+        nextOnClose: 'order',
+        tabs: [
+          { id: 'sp', url: pages.url('start-pinned'), pinned: true, active: true },
+          { id: 'sa', url: pages.url('start-a') },
+          { id: 'sb', url: pages.url('start-b') },
+        ],
+      },
+    ]),
+  });
+  await waitFor(async () => (await s.nodes()).some((n) => n.name === 'Start tabs'));
+  const nodes = await s.nodes();
+  const windowId = nodes.find((n) => n.name === 'Start tabs').id;
+  const [p, a, b] = ['start-pinned', 'start-a', 'start-b'].map(
+    (name) => nodes.find((n) => n.url === pages.url(name)).id,
+  );
+  await s.send({ type: 'restore', nodeId: windowId });
+  assert.ok(
+    await waitFor(async () => (await node(a))?.chromeTabId != null && (await node(p))?.chromeTabId),
+    'the pinned tab and the next tab opened',
+  );
+  const browserWindow = (await node(windowId)).chromeWindowId;
+  const strip = await s.run(
+    async (id) =>
+      (await chrome.tabs.query({ windowId: id })).map((tab) => ({
+        id: tab.id,
+        pinned: tab.pinned,
+        active: tab.active,
+      })),
+    browserWindow,
+  );
+  assert.deepEqual(
+    strip.map((tab) => [tab.pinned, tab.active]),
+    [
+      [true, false],
+      [false, true],
+    ],
+    'pinned first, the next tab in front',
+  );
+  assert.equal((await node(b)).chromeTabId, null, 'the other tab stays saved');
+  // Open, it only comes to the front.
+  await s.send({ type: 'restore', nodeId: windowId });
+  await sleep(500);
+  assert.equal((await node(b)).chromeTabId, null);
+  assert.deepEqual(s.errors, []);
+});
+
 // The same while the background sleeps: the close wakes it, and it still knows which tab was
 // in front (kept in the session), so the leftmost comes to the front, not the browser's choice.
 // Last in this file: it closes the views.

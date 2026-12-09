@@ -6,7 +6,7 @@
  * one just closes, and when the current one closes beside several others, the window's own
  * rule picks the tab that comes to the front.
  */
-import { nextTab, tabsInOrder, type NextOnClose } from '../../tree/next-tab';
+import { nextTab, tabsInOrder, type NextChoice, type NextOnClose } from '../../tree/next-tab';
 import { windowOf } from '../../tree/rules';
 import type { NodeId, TabNode, TreeNode, WindowNode } from '../../tree/types';
 
@@ -27,6 +27,8 @@ export interface NextPlan {
   windowId: NodeId;
   next?: NodeId;
   stays?: boolean;
+  /** In order, no saved tab followed: the next is the first from the top, which is said. */
+  wrapped?: boolean;
 }
 
 /** The open tabs of a window that stay when `going` goes, in the window's order. */
@@ -62,6 +64,12 @@ function workingWindow(
   return { id: window.id, mode: window.nextOnClose, stays };
 }
 
+/** The part of a plan that the choice of the next tab gives. */
+function planned(next: NextChoice | undefined): Pick<NextPlan, 'next' | 'wrapped'> {
+  if (!next) return { next: undefined };
+  return next.wrapped ? { next: next.id, wrapped: true } : { next: next.id };
+}
+
 /**
  * Tabs the user deletes in Tab-Bat: the next tab of their window, worked out before they go
  * (after the last of them, none of them). Undefined when the window does not work through
@@ -75,8 +83,11 @@ export function nextBeforeDeleting(
 ): (NextPlan & { mode: NextOnClose }) | undefined {
   const window = workingWindow(nodes, tabIds, openedAt, now);
   if (!window) return undefined;
-  const next = nextTab(nodes, window.id, window.mode, tabIds.at(-1), new Set(tabIds));
-  return { windowId: window.id, next, mode: window.mode };
+  const next = nextTab(nodes, window.id, window.mode, {
+    after: tabIds.at(-1),
+    exclude: new Set(tabIds),
+  });
+  return { windowId: window.id, mode: window.mode, ...planned(next) };
 }
 
 /**
@@ -93,8 +104,8 @@ export function nextAfterClosing(
 ): NextPlan | undefined {
   const window = workingWindow(nodes, [tabId], openedAt, now);
   if (!window) return undefined;
-  const next = nextTab(nodes, window.id, window.mode, tabId, new Set([tabId]));
-  return window.stays ? { windowId: window.id, next, stays: true } : { windowId: window.id, next };
+  const next = nextTab(nodes, window.id, window.mode, { after: tabId, exclude: new Set([tabId]) });
+  return { windowId: window.id, ...planned(next), ...(window.stays ? { stays: true } : {}) };
 }
 
 /**

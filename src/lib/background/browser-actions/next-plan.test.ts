@@ -42,6 +42,25 @@ describe('the next tab when tabs are deleted', () => {
     });
   });
 
+  it('no saved tab after it: the first from the top, said as such', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('p', 'w', { pinned: true });
+    tree.tab('b', 'w');
+    tree.tab('c', 'w', { chromeTabId: 3 });
+    expect(nextBeforeDeleting(tree.nodes, ['c'], new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+      wrapped: true,
+      mode: 'order',
+    });
+    expect(nextAfterClosing(tree.nodes, 'c', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+      wrapped: true,
+    });
+  });
+
   it('nothing for a window that does not work through its tabs, or is saved', () => {
     expect(nextBeforeDeleting(sample(), ['d'], new Map(), NOW)).toBeUndefined();
     expect(

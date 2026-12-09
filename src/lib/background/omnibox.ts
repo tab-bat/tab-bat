@@ -68,9 +68,10 @@ export function omniboxHandlers(
       }
       const id = node.id;
       if (isOpen(node)) return actions.activate(id);
-      // Many tabs at once, or a locked window: shown in the tree, where the user decides.
+      // Many tabs at once: shown in the tree, where the user decides. A window set to one by
+      // one only opens as opening it anywhere does (or shows in the tree, saying why not).
       const many = state.openWarning > 0 && sync.tabsToOpen(id) > state.openWarning;
-      if (many || sync.blockedByLock(id)) {
+      if (many) {
         void bg.showTreeWindow().then(() => bg.toTreeWindow({ type: 'reveal', nodeId: id }));
         return;
       }

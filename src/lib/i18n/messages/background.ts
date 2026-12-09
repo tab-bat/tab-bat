@@ -50,7 +50,7 @@ export default defineMessages({
     unlock: 'Open as a whole again',
     keepFromArchive: 'Keep in the list',
     lockedWindow: (title: string) =>
-      `“${title}” opens one by one only, not as a whole. Open its tabs one by one or select several.`,
+      `“${title}” opens one by one only, not as a whole. Pin tabs to open them with the window, or open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove favorite',
     insertNote: 'Insert note',
@@ -144,6 +144,7 @@ export default defineMessages({
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
     nextTabDone: 'You have been through all tabs of this window.',
+    nextTabWrapped: 'Back to the top of the window',
     privateEntriesLeft: (count: number) =>
       count === 1
         ? '1 entry of a private list not loaded here left out'
@@ -289,7 +290,7 @@ export default defineMessages({
     unlock: 'Wieder als Ganzes öffnen',
     keepFromArchive: 'In der Liste behalten',
     lockedWindow: (title: string) =>
-      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Öffne die Tabs einzeln oder wähle mehrere aus.`,
+      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Hefte Tabs an, damit sie mit dem Fenster aufgehen, oder öffne die Tabs einzeln oder wähle mehrere aus.`,
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Favorit entfernen',
     insertNote: 'Notiz einfügen',
@@ -391,6 +392,7 @@ export default defineMessages({
     splitRefused:
       'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',
     nextTabDone: 'Alle Tabs dieses Fensters sind durch.',
+    nextTabWrapped: 'Wieder oben im Fenster',
     privateEntriesLeft: (count: number) =>
       count === 1
         ? '1 Eintrag einer hier nicht geladenen privaten Liste ausgelassen'
