@@ -98,8 +98,8 @@ export default defineMessages({
     remoteDamaged: 'cannot be read',
     noJumpBack: 'No jump to go back from yet.',
     noLastOpen: 'Which tabs were open last is not known for this window.',
-    moveModeNotice: (count: number) =>
-      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row and press Enter. Esc cancels.`,
+    moveModeNotice: (count: number, heads: boolean) =>
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row${heads ? ' or a list’s head' : ''} and press Enter. Esc cancels.`,
     moveModeCancel: 'Cancel',
     noActiveTab: 'No active tab known.',
     noOpenWindows: 'No open windows.',
@@ -235,8 +235,8 @@ export default defineMessages({
     remoteDamaged: 'nicht lesbar',
     noJumpBack: 'Noch kein Sprung, zu dem es zurückgeht.',
     noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
-    moveModeNotice: (count: number) =>
-      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile wählen und Enter drücken. Esc bricht ab.`,
+    moveModeNotice: (count: number, heads: boolean) =>
+      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? ' oder den Kopf einer Liste' : ''} wählen und Enter drücken. Esc bricht ab.`,
     moveModeCancel: 'Abbrechen',
     noActiveTab: 'Kein aktiver Tab bekannt.',
     noOpenWindows: 'Keine offenen Fenster.',

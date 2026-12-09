@@ -1,0 +1,174 @@
+// The tree with a notice at the bottom and in a narrow window. While entries are on the move
+// (Ctrl+X), the notice floats over the lowest rows: every row and list head the arrow keys
+// reach comes up above it, also the head of an empty last list, where the stops end (seen in
+// 1.3.0: the head lay under the notice, only a sliver of its focus ring showed). The undo
+// history at 320 px and at 250 px (a 500 px side panel at 200 %) stays inside the page: no
+// scrolling sideways while it is open.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { backupOf, extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';
+
+const TABS = 30;
+let s;
+let tree;
+
+const tabsOf = (prefix) =>
+  Array.from({ length: TABS }, (_, i) => ({
+    id: `${prefix}${i}`,
+    url: `https://${prefix}${i}.example.com/`,
+    title: `${prefix} ${i}`,
+  }));
+
+before(async () => {
+  s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
+  for (const [id, name] of [
+    ['work', 'Work'],
+    ['empty', 'Empty'],
+  ]) {
+    await s.ask({ type: 'lists-edit', edit: { kind: 'create', id, name, archiveSize: 50 } });
+  }
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: {
+      ...backupOf([
+        { id: 'first', name: 'First window', tabs: tabsOf('first') },
+        { id: 'other', name: 'Work window', listId: 'work', tabs: tabsOf('other') },
+      ]),
+      lists: [
+        { id: 'work', name: 'Work' },
+        { id: 'empty', name: 'Empty' },
+      ],
+    },
+  });
+  await waitFor(async () => (await s.nodes()).some((n) => n.name === 'Work window'));
+  await s.setStorage({ language: 'en' });
+  tree = await s.browser.newPage();
+  tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+  await tree.setViewport({ width: 500, height: 600 });
+  await tree.goto(`${s.base}/tree.html`);
+  await tree.waitForSelector('.tree .list-head');
+});
+after(async () => {
+  await s?.close();
+  removeTempDirs();
+});
+
+/**
+ * What has the focus, and whether it is what shows at its middle (nothing over it); for a
+ * list's head its list, for a row its id.
+ */
+const focused = () =>
+  tree.evaluate(() => {
+    const active = document.activeElement;
+    const box = active.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return {
+      head: active.closest('[data-list-head]')?.dataset.listHead,
+      row: active.closest('.row')?.dataset.id,
+      clear: Boolean(hit && active.contains(hit)),
+    };
+  });
+
+test(
+  'while entries are on the move, no row or head the arrow keys reach is under the notice',
+  { timeout: 120000 },
+  async () => {
+    const nodes = await s.nodes();
+    const first = nodes.find((n) => n.name === 'First window').id;
+    const row = await tree.waitForSelector(`.row[data-id="${first}"] .main`);
+    await row.focus();
+    await tree.keyboard.down('Control');
+    await tree.keyboard.press('x');
+    await tree.keyboard.up('Control');
+    await tree.waitForSelector('.notice');
+    const covered = [];
+    let at = await focused();
+    for (let i = 0; i < 4 * TABS && at.head !== 'empty'; i++) {
+      await tree.keyboard.press('ArrowDown');
+      at = await focused();
+      if (!at.clear) covered.push(at.head ?? at.row);
+    }
+    assert.equal(at.head, 'empty', 'the arrow keys end on the head of the empty list');
+    assert.deepEqual(covered, [], 'every stop shows above the notice');
+    // Enter puts the window into the empty list: that is what the user saw.
+    await tree.keyboard.press('Enter');
+    await waitFor(async () => (await s.nodes()).find((n) => n.id === first)?.listId === 'empty');
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'the undo history in a narrow window: nothing to scroll sideways',
+  { timeout: 60000 },
+  async () => {
+    for (const width of [320, 250]) {
+      await tree.setViewport({ width, height: 600 });
+      const button = await tree.waitForSelector('.history-button:not([disabled])');
+      await button.click();
+      await tree.waitForSelector('.history-items');
+      const sizes = await tree.evaluate(() => {
+        const box = document.querySelector('.history-items').getBoundingClientRect();
+        const page = document.documentElement;
+        return {
+          sideways: page.scrollWidth - page.clientWidth,
+          left: box.left,
+          right: page.clientWidth - box.right,
+          // The time of the step to undo next shows whole.
+          ago: (() => {
+            const ago = document.querySelector('.history-items [data-next] .ago');
+            return ago ? ago.getBoundingClientRect().right <= page.clientWidth : true;
+          })(),
+        };
+      });
+      assert.ok(
+        sizes.sideways <= 0,
+        `at ${width} px the page scrolls ${sizes.sideways} px sideways`,
+      );
+      assert.ok(sizes.left >= 0 && sizes.right >= 0, `at ${width} px the history is inside`);
+      assert.ok(sizes.ago, `at ${width} px the time of a step shows whole`);
+      await tree.keyboard.press('Escape');
+      await tree.waitForSelector('.history-items', { hidden: true });
+    }
+    await tree.setViewport({ width: 500, height: 600 });
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'a notice that comes or grows over the row with the focus brings that row up above it',
+  { timeout: 60000 },
+  async () => {
+    await tree.setViewport({ width: 320, height: 600 });
+    // No notice from before.
+    await tree.evaluate(() => document.querySelector('.notice button[aria-label]')?.click());
+    await tree.waitForSelector('.notice', { hidden: true });
+    // The focus by keyboard on the lowest row in view.
+    const row = await tree.waitForSelector('.tree .row[data-id] .main');
+    await row.focus();
+    await tree.keyboard.press('ArrowDown');
+    await tree.evaluate(() => {
+      const rows = [...document.querySelectorAll('.tree .row[data-id] .main')];
+      rows.findLast((r) => r.getBoundingClientRect().bottom <= window.innerHeight - 4)?.focus();
+    });
+    const frames = () =>
+      tree.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+    // A short notice comes ("S" with no jump to go back from) ...
+    await tree.keyboard.press('s');
+    await tree.waitForSelector('.notice');
+    await frames();
+    assert.ok((await focused()).clear, 'clear of the short notice');
+    // ... and grows into the longer one of a move: the same notice, a longer text.
+    await tree.keyboard.down('Control');
+    await tree.keyboard.press('x');
+    await tree.keyboard.up('Control');
+    await tree.waitForSelector('.row.dragging');
+    await frames();
+    assert.ok((await focused()).clear, 'clear of the notice grown over it');
+    await tree.keyboard.press('Escape');
+    await tree.setViewport({ width: 500, height: 600 });
+    assert.deepEqual(s.errors, []);
+  },
+);

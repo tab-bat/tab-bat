@@ -446,7 +446,10 @@ describe('TreeClient', () => {
     const row = {
       getBoundingClientRect: () => ({ top: 100, bottom: 120, height: 20 }),
       closest: () => null,
-      querySelector: () => ({ focus: () => undefined }),
+      querySelector: () => ({
+        focus: () => undefined,
+        getBoundingClientRect: () => ({ top: 100, bottom: 120 }),
+      }),
     };
     vi.stubGlobal('document', { querySelector: () => row, querySelectorAll: () => [] });
     vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollBy: () => undefined });

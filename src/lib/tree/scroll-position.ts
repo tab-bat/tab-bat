@@ -45,3 +45,20 @@ export function scrollDelta({
   const top = viewTop + (windowRow && windowRow.top !== row.top ? stickyHeight : 0);
   return (row.top + row.bottom) / 2 - (top + viewBottom) / 2;
 }
+
+/**
+ * How far to scroll down so that an element ends above what covers the bottom of the page
+ * (a notice floating there), with a small gap: 0 when it is clear already or nothing covers
+ * it (`coveredFrom` undefined). An element too tall for the room in between keeps its top in
+ * view: it never goes up under the top (`viewTop`).
+ */
+export function clearOfBottom(
+  element: { top: number; bottom: number },
+  coveredFrom: number | undefined,
+  viewTop: number,
+  gap = 4,
+): number {
+  if (coveredFrom === undefined) return 0;
+  const delta = Math.min(element.bottom + gap - coveredFrom, element.top - viewTop);
+  return Math.max(0, delta);
+}

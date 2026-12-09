@@ -248,6 +248,29 @@ test(
       const closed = await settled();
       assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
       assert.equal(closed.y, at, 'the list stays while the menu closes');
+      // Entries on the move (Ctrl+X): each row the arrow keys reach shows above the notice
+      // that floats at the bottom meanwhile.
+      await tree.evaluate(() => {
+        const rows = [...document.querySelectorAll('.tree .row[data-id] .main')];
+        rows.find((row) => row.getBoundingClientRect().top > window.innerHeight / 3)?.focus();
+      });
+      await tree.keyboard.down('Control');
+      await tree.keyboard.press('x');
+      await tree.keyboard.up('Control');
+      await tree.waitForSelector('.notice');
+      const covered = [];
+      for (let i = 0; i < 40; i++) {
+        await tree.keyboard.press('ArrowDown');
+        const clear = await tree.evaluate(() => {
+          const active = document.activeElement;
+          const box = active.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return Boolean(hit && active.contains(hit));
+        });
+        if (!clear) covered.push(i);
+      }
+      assert.deepEqual(covered, [], 'no row the arrow keys reach is under the notice');
+      await tree.keyboard.press('Escape');
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });

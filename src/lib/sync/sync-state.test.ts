@@ -11,6 +11,7 @@ import {
   syncStateShort,
   syncNeedsAttention,
   problemPlaceName,
+  syncProblemKey,
   syncProblemLines,
   syncProblemPlaces,
   triesAgain,
@@ -299,6 +300,27 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     ]);
     // Never the address of a place, only its kind.
     expect(syncProblemLines(two, both, server, NOW, 'en').join('\n')).not.toMatch(/example/);
+  });
+
+  it('the key of the problems: a second place failing changes it, a time or a retry does not', () => {
+    const one: SyncStatus = {
+      error: 'timeout',
+      errors: { webdav: 'timeout' },
+      failedAt: AT_1042,
+      places: { webdav: { failedAt: AT_1042 } },
+    };
+    const key = syncProblemKey(one, webdav, server);
+    expect(syncProblemKey({ ...one, failedAt: NOW, places: {} }, webdav, server)).toBe(key);
+    expect(
+      syncProblemKey({ ...one, syncing: { since: NOW, places: ['webdav'] } }, webdav, server),
+    ).toBe(key);
+    // The server starts failing too, while WebDAV keeps failing: news.
+    const two = { ...one, errors: { webdav: 'timeout', server: 'no-key' } };
+    expect(syncProblemKey(two, webdav, server)).not.toBe(key);
+    // WebDAV fails otherwise: news as well.
+    expect(syncProblemKey({ ...one, errors: { webdav: 'no-access' } }, webdav, server)).not.toBe(
+      key,
+    );
   });
 
   it('a problem of the round no place has comes first; none named: the state of all', () => {

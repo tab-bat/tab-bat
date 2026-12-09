@@ -28,7 +28,7 @@
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
-  import { TreeClient } from './tree-client.svelte';
+  import { keepClearOfNotice, TreeClient } from './tree-client.svelte';
   import { ContainerOffer } from './container-offer';
 
   const version = appVersion();
@@ -62,6 +62,37 @@
   /** The height of the toolbar and search, under which the window head sticks. */
   let topHeight = $state(0);
   let main: HTMLElement;
+
+  /**
+   * While a notice floats at the bottom, what it covers is a covered part like the top
+   * (--covered-bottom: its height and its distance from the edge): the page gets that much
+   * room below its end, and the keyboard's focus in the tree, when the notice comes or grows
+   * over it, comes up above it (see keepClearOfNotice for each later focus).
+   */
+  function coverBottom(notice: HTMLElement) {
+    const root = document.documentElement.style;
+    // The notice stays while its text changes: a longer one grows over the focus as well.
+    let covered = 0;
+    const observer = new ResizeObserver(() => {
+      const fromEdge = window.innerHeight - notice.getBoundingClientRect().bottom;
+      const height = notice.offsetHeight + fromEdge + 4;
+      root.setProperty('--covered-bottom', `${height}px`);
+      const grew = height > covered;
+      covered = height;
+      if (!grew) return;
+      const focused = document.activeElement;
+      if (focused?.closest('.tree') && focused.matches(':focus-visible')) {
+        keepClearOfNotice(focused);
+      }
+    });
+    observer.observe(notice);
+    return {
+      destroy() {
+        observer.disconnect();
+        root.removeProperty('--covered-bottom');
+      },
+    };
+  }
 
   function focusSearch() {
     searchInput.focus();
@@ -525,7 +556,7 @@
 -->
 <div role="status">
   {#if client.notice}
-    <div class="notice">
+    <div class="notice" use:coverBottom>
       <span>{client.notice}</span>
       {#if client.noticeAction}
         {@const action = client.noticeAction}
@@ -876,10 +907,13 @@
   }
 
   /* Room below the list to start a selection rectangle. */
-  /* Room below the list, so that a notice at the bottom covers nothing. */
+  /*
+   * Room below the list, so that a notice at the bottom covers nothing: as high as the
+   * notice shown (taller in a narrow window), at least the usual one.
+   */
   main {
     min-height: calc(100vh - 6rem);
-    padding-bottom: 4rem;
+    padding-bottom: max(4rem, var(--covered-bottom, 0px));
     user-select: none;
   }
 
@@ -888,10 +922,12 @@
    * head (--covered-top, set by StickyWindow). A margin of what is in the list, not a
    * padding of the page: the browser applies a page's padding to everything, also to the
    * toolbar, which stays in place within it, and scrolled the list by half its height for
-   * each focus there (opening the menu, the search).
+   * each focus there (opening the menu, the search). Likewise above a notice at the
+   * bottom (--covered-bottom, set while one shows).
    */
   main :global(*) {
     scroll-margin-top: var(--covered-top, 0);
+    scroll-margin-bottom: var(--covered-bottom, 0);
   }
 
   .lasso {

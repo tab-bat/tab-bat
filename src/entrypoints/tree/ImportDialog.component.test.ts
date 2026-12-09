@@ -383,6 +383,24 @@ describe('choosing windows by the list they come from', () => {
     expect(box('Vault window').checked).toBe(true);
   });
 
+  it('opened: said, and the focus on what it opened, not lost with the key field', async () => {
+    const { key } = await generateKey();
+    const { open } = shownUnsealing();
+    await open(await exportFile(key));
+    await fireEvent.input(screen.getByPlaceholderText('TBK-…'), {
+      target: { value: codeFromBytes((await exportRaw(key))!) },
+    });
+    const button = screen.getByRole('button', { name: 'Open' });
+    button.focus();
+    await fireEvent.click(button);
+    await waitFor(() => expect(document.activeElement).toBe(box('Vault 1')));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    const status = screen
+      .getAllByRole('status')
+      .find((element) => element.textContent === t.dialogs.importOpened(1, 1));
+    expect(status).toBeTruthy();
+  });
+
   it('a wrong key: the private list stays nameless', async () => {
     const { key } = await generateKey();
     const { open } = shownUnsealing();
