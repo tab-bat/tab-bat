@@ -82,9 +82,10 @@ tester.run('log-ids', plugin.rules['log-ids'], {
     "log('x', { message: String(error).slice(0, 200) });",
     "log('x', { tabs: tabIds.slice(0, 20) });",
     "log('x', { extra: { text: text.slice(-5) } });",
-    // Other receivers' `log` and `add` are not the diagnostic log.
-    "logger.log('x', { nodeId: id.slice(0, 8) });",
-    "server.log('x', { tabs: list.length });",
+    "log('x', { reason: error.message.substring(0, 80) });",
+    // Not the diagnostic log.
+    "Math.log('x', { tabs: list.length });",
+    // Another object's `add` is not the diagnostic log.
     "set.add('x', { nodeId: id.slice(0, 8) });",
     "this.add('x', { nodeId: 1 });",
     // Data held in a const that is clean; a helper's result is not looked at.
@@ -121,6 +122,16 @@ tester.run('log-ids', plugin.rules['log-ids'], {
     { code: "log('x', { openerTab: ids.shortId(tab) });", errors: logIds('short') },
     { code: "log('x', { nodes: ids.map((id) => id.slice(0, 8)) });", errors: logIds('short') },
     { code: "log('x', id.slice(0, 8));", errors: logIds('short') },
+    // A shortened id is not text: under `id`, `parent`, in a text field's template, as one string.
+    { code: "log('x', { id: node.id.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { parent: parentId.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { message: `closed ${tab.id.slice(0, 8)}` });", errors: logIds('short') },
+    { code: "log('x', { nodes: id.slice(0, 8) });", errors: logIds('short') },
+    { code: "log('x', { other: value.slice(0, 8) });", errors: logIds('short') },
+    // The log through other objects.
+    { code: "bg.log('x', { node: id.slice(0, 8) });", errors: logIds('short') },
+    { code: "this.bg.log('x', { nodeId });", errors: logIds('name') },
+    { code: "const d = deps; d.log('x', { tabs: closed.length });", errors: logIds('count') },
     // Data that is not written in the call.
     {
       code: "const data = { nodeId, list: l.slice(0, 4) }; log('x', data);",

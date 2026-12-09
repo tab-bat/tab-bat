@@ -2,16 +2,15 @@
  * `tab-bat/log-ids` (the ids in the diagnostic log, see `src/lib/diagnostics.ts`).
  *
  * Looks at the data of a diagnostic log entry: every object written in the arguments of a call
- * of `log(...)`, `logUnlessPrivate(...)`, `deps.log(...)`, `this.log(...)`, `this.deps.log(...)`
- * or `diagnostics.add(...)` (not `console.log`, not another object's `log`), also one held in a
+ * of `log(...)`, `logUnlessPrivate(...)`, `something.log(...)` or `diagnostics.add(...)` (not `console.log`), also one held in a
  * `const` of the same file (`const data = { ... }; log('x', data)`). What a function returns
  * (`log('view', describeMessage(...))`) is not looked at. Reports:
  * - a shortened id: `.slice(0, n)`, `.slice(2, 10)`, `.slice(-n)`, `.substring(...)`,
  *   `.substr(...)`, `.split(...)[0]` or a helper called `short...`, `truncate...` and the like,
  *   under a field named after a kind (`node`, `openerTab`, ...) or not under a field. The log
  *   holds full ids, so that an entry matches another one and the tree in the saved file
- *   without guessing. Text that is no id (`message: text.slice(0, 200)`) and a capped list
- *   (`tabs: tabIds.slice(0, 20)`) are not reported.
+ *   without guessing. Not reported: text under a known text field that is no id
+ *   (`message: String(error).slice(0, 200)`), and a capped list (`tabs: tabIds.slice(0, 20)`).
  * - a field named like a property of an object (`nodeId`, `listIds`, `tabID`, `node_id`): the
  *   field is named after the kind of id (`node`, `lists`), or a role and the kind (`openerTab`).
  * - a count under the name of a kind (`tabs: closed.length`, `tabs: count`, `tabs: n + 1`):
@@ -66,9 +65,12 @@ function isLogCall(node) {
     return false;
   }
   const name = callee.property.name;
+  // `add` is too common a name: only on the log's own receivers.
   if (name === 'add')
     return callee.object.type !== 'ThisExpression' && isLogReceiver(callee.object);
-  return (name === 'log' || name === 'logUnlessPrivate') && isLogReceiver(callee.object);
+  if (name !== 'log' && name !== 'logUnlessPrivate') return false;
+  // Any other object's `log` counts (`bg.log`, `this.bg.log`, an alias), but the console's.
+  return !(callee.object.type === 'Identifier' && ['console', 'Math'].includes(callee.object.name));
 }
 
 const keyName = (property) => {
@@ -138,19 +140,48 @@ function isShortening(node) {
   return SHORTENER.test(name);
 }
 
+/** Fields that hold text, never an id. */
+const TEXT_FIELD =
+  /^(?:message|text|title|url|error|reason|detail|details|description|label|note|comment|hint|stack|summary)$/;
+
+/** The last name of an expression: `id` for `id`, `tabIds` for `a.tabIds`. */
+function lastName(node) {
+  if (node.type === 'Identifier') return node.name;
+  if (node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier')
+    return node.property.name;
+  return undefined;
+}
+
+/** Whether what is cut looks like an id or a kind of ids (`id`, `tab.id`, `tabIds`, `node`). */
+function looksLikeId(object) {
+  const name = lastName(object);
+  return name !== undefined && (/id/i.test(name) || KIND_FIELD.test(name));
+}
+
 /**
- * Whether a shortening is not about an id: it sits under a field that is no kind of id
- * (`message: text.slice(0, 200)`), or it is the whole value of a plural field (a capped list,
- * `tabs: tabIds.slice(0, 20)`).
+ * Whether a shortening is not about an id. Two cases only: it cuts something that does not look
+ * like an id under a known text field (`message: String(error).slice(0, 200)`; not an id, not
+ * inside a template string with one), or it is the whole value of a plural kind's field and cuts
+ * a list by its plural name (a capped list, `tabs: tabIds.slice(0, 20)`). Everything else is
+ * reported: a shortened private id would stay in the log, `scrubPrivate` only blanks full ids.
  */
 function isNoIdShortening(node) {
+  if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false;
+  const object = node.callee.object;
   for (let at = node; at.parent; at = at.parent) {
     const parent = at.parent;
     if (parent.type === 'Property' && parent.value === at) {
       const name = keyName(parent);
       if (name === undefined) return false;
-      if (!KIND_FIELD.test(name)) return true;
-      return node === at && node.type === 'CallExpression' && name.endsWith('s');
+      if (TEXT_FIELD.test(name)) return !looksLikeId(object);
+      const listName = lastName(object);
+      return (
+        node === at &&
+        PLURALS.has(name) &&
+        listName !== undefined &&
+        listName.endsWith('s') &&
+        calleeName(node) === 'slice'
+      );
     }
   }
   return false;

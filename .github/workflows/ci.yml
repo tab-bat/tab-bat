@@ -139,8 +139,9 @@ jobs:
           BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: |
           # On a release or hotfix branch every push checks the whole version: from where the
-          # branch left main (as the script's own default), not from the push's "before", so
-          # that a file below the mark does not turn green with the next push.
+          # branch left origin/main (the script's default is a local main, which CI does not
+          # have), not from the push's "before", so that a file below the mark does not turn
+          # green with the next push.
           case "$BRANCH" in
             release/* | hotfix/*)
               node scripts/check-coverage.mjs --base origin/main
