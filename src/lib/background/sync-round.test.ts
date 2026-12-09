@@ -448,8 +448,10 @@ describe('sync round: places, backups and status', () => {
     expect(t.status().errors?.locked).toBe(LIST_LOCKED);
     expect(t.status().errors?.lists).toBe('cannot be read');
     expect(t.status().error).toBe(LIST_LOCKED);
-    // No storage location gets the time of a failure for either.
+    // No storage location gets the time of a failure for either, and neither is taken for one.
     expect(t.status().places?.webdav?.failedAt).toBeUndefined();
+    expect(Object.keys(t.status().places ?? {})).not.toContain('locked');
+    expect(Object.keys(t.status().places ?? {})).not.toContain('lists');
   });
 
   // Was a bug (#282): a list made private elsewhere, never private here, kept the warning

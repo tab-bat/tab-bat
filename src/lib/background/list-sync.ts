@@ -313,6 +313,42 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     return records.forget(id);
   }
 
+  /** A read-only list as shown, from what its record holds (as last read here). */
+  const readOnlyTree = (list: ListInfo, current: ListRecord): RemoteTree => ({
+    folder: `list:${list.id}`,
+    machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
+    writtenAt: Date.now(),
+    // Outside: bounded in depth as a loaded list is by its lift.
+    ...readOnlyNodes([...materialize(current.state).values()].map(localNode)),
+  });
+  /** Renamed (here or elsewhere): the read-only list shows its new name (0.35.4). */
+  const renamedShown = (list: ListInfo): boolean => {
+    const shown = passive.get(list.id);
+    if (!shown || shown.machine.name === list.name) return false;
+    passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
+    return true;
+  };
+  /**
+   * A list a round does not read (locked here, its description not sure, its key not here,
+   * or no place opened at all): read only here, it stays shown as last read, from its stored
+   * record, also after the background started anew, when nothing of it is in memory. Nothing
+   * is read from the places for it, opened with a key or written. Loaded or not loaded here,
+   * it is not shown as a read-only list. A record last read while the list was active here
+   * is not shown either: what was changed in the tree since (while it was locked) is parked
+   * with the list, and the lists controller shows that, newer than the record. Gives whether
+   * what is shown changed.
+   */
+  const showAsStored = async (list: ListInfo): Promise<boolean> => {
+    if (deps.statusOf(list.id) !== 'passive') return passive.delete(list.id);
+    if (passive.has(list.id)) return renamedShown(list);
+    const stored = await records.load(list.id);
+    // Never read here, or last read as active: nothing from the record. Asked again after
+    // the await: set to another status meanwhile, it is not shown.
+    if (!stored || stored.active || deps.statusOf(list.id) !== 'passive') return false;
+    passive.set(list.id, readOnlyTree(list, stored));
+    return true;
+  };
+
   function record(id: ListId, member: DeviceId, places: ListPlace[]): Promise<ListRecord> {
     return records.take(id, async () => {
       const made = newListRecord(id, member);
@@ -731,7 +767,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     listErrors = new Map();
     lastSelf = self;
     lastKey = key;
-    if (places.length === 0) return false;
+    if (places.length === 0) {
+      // No place opened (all away, right after a start too): the read-only lists stay shown
+      // as last read, from their records once the background started anew.
+      let shown = false;
+      for (const list of deps.lists()) {
+        if (!isListId(list.id)) continue;
+        shown = (await showAsStored(list)) || shown;
+      }
+      return shown;
+    }
     const member = self.id;
     const device = self.name;
 
@@ -975,38 +1020,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         });
       }
     }
-
-    /** A read-only list as shown, from what its record holds (as last read here). */
-    const readOnlyTree = (list: ListInfo, current: ListRecord): RemoteTree => ({
-      folder: `list:${list.id}`,
-      machine: { id: `list:${list.id}`, name: list.name, browser: '', app: '' },
-      writtenAt: Date.now(),
-      // Outside: bounded in depth as a loaded list is by its lift.
-      ...readOnlyNodes([...materialize(current.state).values()].map(localNode)),
-    });
-    /** Renamed (here or elsewhere): the read-only list shows its new name (0.35.4). */
-    const renamedShown = (list: ListInfo): boolean => {
-      const shown = passive.get(list.id);
-      if (!shown || shown.machine.name === list.name) return false;
-      passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
-      return true;
-    };
-    /**
-     * A list this round does not read (locked here, its description not sure, its key not
-     * here): read only here, it stays shown as last read, from its stored record, also after
-     * the background started anew, when nothing of it is in memory. Nothing is read from the
-     * places for it, opened with a key or written. Loaded or not loaded here, it is not shown
-     * as a read-only list. Gives whether what is shown changed.
-     */
-    const showAsStored = async (list: ListInfo): Promise<boolean> => {
-      if (deps.statusOf(list.id) !== 'passive') return passive.delete(list.id);
-      if (passive.has(list.id)) return renamedShown(list);
-      const stored = await records.load(list.id);
-      // Never read here: nothing to show, as before.
-      if (!stored || deps.statusOf(list.id) !== 'passive') return false;
-      passive.set(list.id, readOnlyTree(list, stored));
-      return true;
-    };
 
     // Each list's events.
     let changed = false;
