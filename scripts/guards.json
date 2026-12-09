@@ -1086,10 +1086,10 @@
   },
   {
     "id": "round-key-recheck-rekey",
-    "what": "a key change is not taken as sent by a round that read the list with the key of before",
+    "what": "a key change is not taken as sent by a round that read the list with the key of before (checked before the resend and again before its mark goes)",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (!asRead(list.id)) continue;",
-    "mutation": "",
+    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
     "tests": ["src/lib/background/list-sync.test.ts"]
   },
   {

@@ -434,14 +434,22 @@ describe('a private list goes only by its own key', () => {
         a.rekeyed.add(LIST);
         a.keyChanged(LIST);
       });
-      const meta = async () =>
-        openText(undefined, a.store.files.get(`lists/${LIST}/meta.json`)!, {
-          context: `meta|${LIST}`,
-        });
+      const path = `lists/${LIST}/meta.json`;
+      const open = (text: string) => openText(undefined, text, { context: `meta|${LIST}` });
+      // Every description written, also one written over later in the same round.
+      const written: string[] = [];
+      const put = a.store.put.bind(a.store);
+      a.store.put = async (at, text) => {
+        if (at === path) written.push(await open(text));
+        return put(at, text);
+      };
       await a.sync.round([a.place], undefined, device);
-      expect(await meta()).not.toContain('Secret name');
+      expect(written.filter((text) => text.includes('Secret name'))).toEqual([]);
       await a.sync.round([a.place], undefined, device);
-      expect(JSON.parse(await meta())).toMatchObject({ private: true, name: '' });
+      expect(JSON.parse(await open(a.store.files.get(path)!))).toMatchObject({
+        private: true,
+        name: '',
+      });
     });
 
     it('a request to take it out of older backups waits for the next round', async () => {
