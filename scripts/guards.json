@@ -1163,5 +1163,65 @@
     "pattern": "if (job.browser && !madePublic()) {",
     "mutation": "if (job.browser) {",
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "last-open-min-two",
+    "what": "a saved window is matched by its tabs open at close only with two pages in common, where nobody asked for the link",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "if (shared.length < LAST_OPEN_MIN) return false;",
+    "mutation": "",
+    "tests": [
+      "src/lib/tree/window-match.test.ts",
+      "src/lib/tree/fresh.test.ts",
+      "src/lib/tree/sync.test.ts"
+    ]
+  },
+  {
+    "id": "last-open-exact",
+    "what": "a new window takes on a saved window by its tabs open at close only when it shows just those pages",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "return sameAddresses(oTelling, lastOpen);",
+    "mutation": "return half;",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/fresh.test.ts"]
+  },
+  {
+    "id": "last-open-default-exact",
+    "what": "matching by the tabs open at close is the strictest unless a caller asks for less",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "    lastOpenRule = 'exact',",
+    "mutation": "    lastOpenRule = 'half',",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "last-open-fresh-exact",
+    "what": "a new window is matched by the tabs open at close with the strictest rule",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      lastOpenRule: 'exact',",
+    "mutation": "      lastOpenRule: 'half',",
+    "tests": ["src/lib/tree/fresh.test.ts"]
+  },
+  {
+    "id": "last-open-adopt-default-exact",
+    "what": "adopting open windows uses the strictest rule for the tabs open at close unless asked",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "{ openIds, lastOpenRule = 'exact' }",
+    "mutation": "{ openIds, lastOpenRule = 'half' }",
+    "tests": ["src/lib/tree/adopt.test.ts"]
+  },
+  {
+    "id": "last-open-start-two",
+    "what": "the second pass of a start needs two pages in common by the tabs open at close",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      { lastOpenRule: 'two' },",
+    "mutation": "      { lastOpenRule: 'half' },",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "last-open-late-start-two",
+    "what": "the late adoption at a start needs two pages in common by the tabs open at close",
+    "file": "src/lib/background/browser-start.ts",
+    "pattern": "{ lastOpenRule: 'two' }).linked",
+    "mutation": "{ lastOpenRule: 'half' }).linked",
+    "tests": ["src/lib/background/view-messages.test.ts"]
   }
 ]

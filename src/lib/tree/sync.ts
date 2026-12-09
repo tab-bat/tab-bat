@@ -13,7 +13,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { pairWindows, unclearWindows } from './window-match';
+import { pairWindows, unclearWindows, type LastOpenRule } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -732,10 +732,13 @@ export class TreeSync {
         windowNodeId: n.id,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
+    // By the tabs open at close only with two pages in common at least: one page that was
+    // open (a start page) proves nothing about which window it is.
     this.matchRestoredWindows(
       windows.filter((w) => !w.incognito),
       saved,
       used,
+      { lastOpenRule: 'two' },
     );
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);
@@ -750,11 +753,13 @@ export class TreeSync {
    * window has none. `preferred` windows win ties. Only unnamed open windows with nothing but
    * open tabs take part; others belong to the tree already. Returns how many were linked and
    * how many that share a page with a candidate were left without a clear match.
+   * `lastOpenRule`: how a saved window counts by the tabs open when it closed (see
+   * `MatchOptions`); the strictest unless the user asked for the link.
    */
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    { openIds }: { openIds?: NodeId[] } = {},
+    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
   ): { linked: number; unclear: number } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
@@ -793,6 +798,7 @@ export class TreeSync {
     const pairs = pairWindows(openWindows, savedWindows, {
       mayPair,
       preferred: (savedId) => preferred.has(savedId),
+      lastOpenRule,
     });
     const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
     for (const { open: openId, saved: savedId } of pairs) {
@@ -1236,7 +1242,11 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }).linked === 0) {
+    const adopted = this.adoptOpenWindows(candidates, new Set(), {
+      openIds: [windowNodeId],
+      lastOpenRule: 'exact',
+    });
+    if (adopted.linked === 0) {
       return;
     }
     // The window is still filling in (another program opens its tabs one by one): its other
@@ -1277,7 +1287,10 @@ export class TreeSync {
     windows: BrowserWindow[],
     candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
-    { blankPairs = false } = {},
+    {
+      blankPairs = false,
+      lastOpenRule,
+    }: { blankPairs?: boolean; lastOpenRule?: LastOpenRule } = {},
   ): void {
     const free = windows.filter((browserWindow) => !used.windows.has(browserWindow.id));
     const pairs = pairWindows(
@@ -1289,17 +1302,16 @@ export class TreeSync {
       candidates.map((candidate) => ({
         key: candidate,
         urls: candidate.tabs.map((t) => t.url),
-        // (Read from the tree: the candidates of the windows open before were taken before
-        // their windows were unlinked.)
-        lastOpen: lastOpenUrls(
-          candidate.tabs.map((t) => (this.tree.get(t.id) as TabNode | undefined) ?? t),
-        ),
+        // Only where a rule for it is given: the windows open before are known by the tabs
+        // that were open, all of `tabs` (their flags, taken before the unlinking, may be old).
+        lastOpen: lastOpenRule ? lastOpenUrls(candidate.tabs) : undefined,
         bounds: (this.tree.get(candidate.windowNodeId) as WindowNode | undefined)?.bounds,
       })),
       {
         mayPair: (browserWindow, candidate) =>
           Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
         blankPairs,
+        lastOpenRule,
       },
     );
 

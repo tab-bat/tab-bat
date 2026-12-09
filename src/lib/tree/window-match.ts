@@ -41,7 +41,23 @@ export interface MatchOptions<O, S> {
    * one more at every start. Anywhere else a new window would take on a saved one.
    */
   blankPairs?: boolean;
+  /**
+   * How a saved window counts by the tabs that were open when it closed (`lastOpen`). One
+   * page that was open proves nothing about which window it is, so where nobody asked for the
+   * link it takes more than the half rule:
+   * - `exact` (the default; a window the browser just opened): the open window shows just
+   *   those pages, at least two of them, as a reopen from the browser's history does;
+   * - `two` (the start, where restored tabs may come back without an address): the half
+   *   rule, with at least two pages in common;
+   * - `half` (the menu and an import, asked for by the user): the half rule alone.
+   */
+  lastOpenRule?: LastOpenRule;
 }
+
+export type LastOpenRule = 'exact' | 'two' | 'half';
+
+/** The fewest pages a match by the tabs open at close needs where nobody asked for it. */
+export const LAST_OPEN_MIN = 2;
 
 /**
  * How much better than the next one a match has to be to count as clear: its similarity at
@@ -69,7 +85,12 @@ interface Pair<O, S> {
 export function pairWindows<O, S>(
   open: readonly MatchWindow<O>[],
   saved: readonly MatchWindow<S>[],
-  { mayPair = () => true, preferred = () => false, blankPairs = false }: MatchOptions<O, S> = {},
+  {
+    mayPair = () => true,
+    preferred = () => false,
+    blankPairs = false,
+    lastOpenRule = 'exact',
+  }: MatchOptions<O, S> = {},
 ): { open: O; saved: S }[] {
   const weight = rarity(open, saved);
   const known = new Map<MatchWindow<unknown>, Known>();
@@ -96,9 +117,12 @@ export function pairWindows<O, S>(
       let similarity = -1;
       for (const sView of lastOpen ? [sTelling, lastOpen] : [sTelling]) {
         const shared = common(oTelling, sView);
+        const half =
+          shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sView.length);
         const enough =
-          identical ||
-          (shared.length > 0 && shared.length * 2 >= Math.max(oTelling.length, sView.length));
+          sView === sTelling
+            ? identical || half
+            : lastOpenEnough(lastOpenRule, oTelling, sView, shared, half);
         if (!enough) continue;
         const both = sum(shared, weight);
         const all = sum(oTelling, weight) + sum(sView, weight) - both;
@@ -182,6 +206,20 @@ export function unclearWindows<O, S>(
     }
   }
   return left.filter((o) => unclear.has(o.key)).map((o) => o.key);
+}
+
+/** Whether an open window matches a saved one by its tabs open at close (`lastOpenRule`). */
+function lastOpenEnough(
+  rule: LastOpenRule,
+  oTelling: readonly string[],
+  lastOpen: readonly string[],
+  shared: readonly string[],
+  half: boolean,
+): boolean {
+  if (rule === 'half') return half;
+  if (shared.length < LAST_OPEN_MIN) return false;
+  if (rule === 'two') return half;
+  return sameAddresses(oTelling, lastOpen);
 }
 
 interface Known {
