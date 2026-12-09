@@ -97,6 +97,29 @@ describe('the diagnostic log keeps no text', () => {
     expect(JSON.stringify(cleaned)).not.toContain(SECRET);
     expect(cleaned[1]).toEqual(old[1]);
   });
+
+  it('of entries saved before: ids as keys go, tab groups of a private window are replaced', () => {
+    const old = [
+      { t: 1, kind: 'start', data: { newSession: true, links: { 'node-1': 5 } } },
+      { t: 2, kind: 'adopted', data: { nodes: ['a'], links: [{ node: 'a', window: 5 }] } },
+      {
+        t: 3,
+        kind: 'apply-groups',
+        data: { window: '(private)', join: [{ group: 7, tabs: ['(private)'] }] },
+      },
+      { t: 4, kind: 'apply-groups', data: { window: 3, join: [{ group: 8, tabs: [30] }] } },
+    ];
+    expect(cleanOldEntries(old)).toEqual([
+      { t: 1, kind: 'start', data: { newSession: true } },
+      old[1],
+      {
+        t: 3,
+        kind: 'apply-groups',
+        data: { window: '(private)', join: [{ group: '(private)', tabs: ['(private)'] }] },
+      },
+      old[3],
+    ]);
+  });
 });
 
 describe('the diagnostic log itself', () => {

@@ -595,7 +595,7 @@
     "what": "the diagnostic log keeps the kind of an error, never its text",
     "file": "src/lib/diagnostics.ts",
     "pattern": "return /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';",
-    "mutation": "error.message",
+    "mutation": "return error.message;",
     "tests": ["src/lib/diagnostics.test.ts"]
   },
   {
@@ -620,7 +620,18 @@
     "file": "src/lib/background/log-context.ts",
     "pattern": "[{ node: n.id, window: n.chromeWindowId }]",
     "mutation": "[[n.id, n.chromeWindowId]]",
-    "tests": ["src/lib/background/tracker-parts.test.ts"]
+    "tests": [
+      "src/lib/background/tracker-parts.test.ts",
+      "src/lib/background/private-sink-table.test.ts"
+    ]
+  },
+  {
+    "id": "log-old-links-dropped",
+    "what": "links of the old shape, saved by an older version, are left out when the log loads",
+    "file": "src/lib/diagnostics.ts",
+    "pattern": "if ('links' in data && !Array.isArray(data.links)) delete data.links;",
+    "mutation": "",
+    "tests": ["src/lib/diagnostics.test.ts"]
   },
   {
     "id": "session-seen-after-save",

@@ -646,6 +646,13 @@ function numbersIn(value: unknown): number[] {
   return Object.values(value).flatMap(numbersIn);
 }
 
+/** Every key of the objects in a value, at any depth. */
+function keysIn(value: unknown): string[] {
+  if (value === null || typeof value !== 'object') return [];
+  const inner = Object.values(value).flatMap(keysIn);
+  return Array.isArray(value) ? inner : [...Object.keys(value), ...inner];
+}
+
 /** What else identifies private entries: their node ids, and their windows' and tabs' ids. */
 export interface PrivateIds {
   nodes?: readonly NodeId[];
@@ -729,6 +736,11 @@ export async function expectNoSink(
   for (const entry of t.logged) {
     check(`log ${entry.kind}`, entry);
     if (numbersIn(entry.data).some((n) => numbers.has(n))) reached.push(`log ${entry.kind}: id`);
+    // An id goes into the log as a value, where `scrubPrivate` sees it, never as a key.
+    const keyed = keysIn(entry.data).filter(
+      (key) => nodeIds.includes(key) || t.state.sync.tree.get(key) !== undefined,
+    );
+    if (keyed.length > 0) reached.push(`log ${entry.kind}: id as key`);
   }
   // The session's memory may name private windows and entries by id, for when the background
   // wakes; their content only in the private list's own key.

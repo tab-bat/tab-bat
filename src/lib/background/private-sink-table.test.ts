@@ -670,6 +670,15 @@ describe('the check itself', () => {
     w.t.logged.push({ kind: 'made-up', data: { node: w.one, window: PRIVATE_WINDOW } });
     await expect(expectNoSink(w.t, w.secret, { ids: w.ids })).rejects.toThrow(/log made-up/);
   });
+
+  it('finds an id used as a key in the log, also of a normal entry', async () => {
+    const w = await privateWorld();
+    const normal = w.t.state.sync.nodeOfTab(NORMAL_TAB)!.id;
+    w.t.logged.push({ kind: 'made-up', data: { links: { [normal]: NORMAL_WINDOW } } });
+    await expect(expectNoSink(w.t, w.secret, { ids: w.ids })).rejects.toThrow(
+      /log made-up: id as key/,
+    );
+  });
 });
 
 describe('every message from a view, on a private window', () => {
@@ -771,9 +780,17 @@ describe('what the tracker does on its own', () => {
     const w = await privateWorld();
     w.t.log('made-up', { links: windowLinks(w.t.state.sync.tree) });
     const links = w.t.logged.at(-1)?.data?.links as { node: string; window: unknown }[];
-    expect(links.map((link) => link.window)).toContain(NORMAL_WINDOW);
+    expect(links.map((link) => link.window)).toEqual([NORMAL_WINDOW]);
     expect(JSON.stringify(links)).not.toContain(w.window);
     await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
+
+  it('its links take out the private browser window of a list that opens privately', async () => {
+    const k = await kinds['list that opens privately']();
+    k.t.log('made-up', { links: windowLinks(k.t.state.sync.tree) });
+    const links = k.t.logged.at(-1)?.data?.links as { node: string; window: unknown }[];
+    expect(links.map((link) => link.window)).toEqual(['(private)']);
+    await expectNoSink(k.t, k.secret, { keptIn: LIST, ids: { numbers: [OPEN_WINDOW] } });
   });
 
   it('switching the page search on reads the open pages, never those of a private window', async () => {

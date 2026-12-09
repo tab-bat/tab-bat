@@ -245,11 +245,25 @@ export function errorKind(error: unknown): string {
   return /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';
 }
 
-/** Entries saved by older versions that still carry text: left out when loading. */
+/**
+ * Entries saved by older versions, cleaned when loading: what still carries text is left out,
+ * `links` of the old shape (browser windows under node ids as keys, which `scrubPrivate`
+ * cannot see) goes, and the tab groups that `apply-groups` named in a private window are
+ * replaced as the filter replaces them now.
+ */
 export function cleanOldEntries(entries: DiagnosticEntry[]): DiagnosticEntry[] {
-  return entries.map((entry) =>
-    entry.kind === 'view' && entry.data ? { ...entry, data: describeMessage(entry.data) } : entry,
-  );
+  return entries.map((entry) => {
+    if (!entry.data) return entry;
+    if (entry.kind === 'view') return { ...entry, data: describeMessage(entry.data) };
+    const data = { ...entry.data };
+    if ('links' in data && !Array.isArray(data.links)) delete data.links;
+    if (entry.kind === 'apply-groups' && data.window === PRIVATE_MARK && Array.isArray(data.join)) {
+      data.join = data.join.map((join: unknown) =>
+        join && typeof join === 'object' ? { ...join, group: PRIVATE_MARK } : join,
+      );
+    }
+    return { ...entry, data };
+  });
 }
 
 /**

@@ -53,7 +53,7 @@ export interface PrivateIdParts<T extends Pick<Tree, 'get' | 'all'>> {
 
 /**
  * Whether a value in a log entry is the id of something private: a node of the private list
- * (or a never-stored one), or a browser window or tab of a private window. Asked before the
+ * (or a never-stored one), or a browser window, tab or tab group of a private window. Asked before the
  * tree and the parts exist: nothing is private then.
  */
 export function privateIds<T extends Pick<Tree, 'get' | 'all'>>(
