@@ -61,7 +61,7 @@ import {
   syncSetting,
   syncTargets,
 } from '../settings';
-import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
+import { SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
@@ -351,6 +351,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
    */
   let forTreeWindow: ToViewMessage[] = [];
 
+  /** The browser window of each open side panel, by its view. */
+  const panelWindows = new Map<Browser.runtime.Port, number>();
+
   /** The tree window's view; not the list in a side panel. */
   function isTreeView(port: Browser.runtime.Port): boolean {
     return isTreePageUrl(port.sender?.url) && !port.sender?.url?.includes(SIDE_PANEL_QUERY);
@@ -534,7 +537,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   browser.commands?.onCommand.addListener((command, tab) => {
     // The side panel may only open right on the key press, so before anything else.
     if (command === COMMANDS.sidePanel) {
-      if (!openSidePanel(tab?.windowId)) {
+      const askPage = (windowId: number) => {
+        for (const [port, id] of panelWindows)
+          if (id === windowId) port.postMessage({ type: 'close-panel' });
+      };
+      if (!toggleSidePanel(tab?.windowId, panelWindows.values(), askPage)) {
         // A browser without a side panel for extensions: say so in the tree window.
         void showTreeWindow();
         toTreeWindow(notice(t.background.sidePanelUnavailable));
@@ -1141,8 +1148,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   const acceptView = (port: Browser.runtime.Port) => {
     views.add(port);
-    port.onDisconnect.addListener(() => views.delete(port));
+    port.onDisconnect.addListener(() => {
+      views.delete(port);
+      panelWindows.delete(port);
+    });
     port.onMessage.addListener((message: FromViewMessage) => {
+      if (message.type === 'panel-window') {
+        panelWindows.set(port, message.windowId);
+        return;
+      }
       // Receiving the message is all a ping is for.
       if (message.type === 'ping') return;
       log('view', describeMessage(message as unknown as Record<string, unknown>));
