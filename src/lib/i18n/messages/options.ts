@@ -606,7 +606,7 @@ export default defineMessages({
             ? `${failed} backups could not be changed and still hold it.`
             : '',
         notReached.length > 0
-          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it (with the key of the storage location on this device), one that is switched off once it is on again.`
+          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it; with encryption on, only while its key is on this device; one that is switched off once it is on again.`
           : '',
       ]
         .filter(Boolean)
@@ -1443,7 +1443,7 @@ export default defineMessages({
             ? `${failed} Backups ließen sich nicht ändern und enthalten sie noch.`
             : '',
         notReached.length > 0
-          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht (mit dem Schlüssel des Speicherorts auf diesem Gerät), ein ausgeschalteter erst, wenn er wieder eingeschaltet ist.`
+          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht; mit Verschlüsselung nur, solange der Schlüssel auf diesem Gerät ist; ein ausgeschalteter erst, wenn er wieder eingeschaltet ist.`
           : '',
       ]
         .filter(Boolean)

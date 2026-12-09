@@ -640,8 +640,10 @@ export function startSyncEngine({
       // Lists to be taken out of older backups: what still waits, after each full round and
       // before the next one starts, in the storage locations whose own part of this round
       // worked (opened, the key here and fitting the place's): the round wrote nothing into
-      // the others, and neither does this. The browser's backups in any case. A failure waits
-      // for the next round.
+      // the others, and neither does this. One exception: a place whose key was changed
+      // elsewhere counts as ready (`placeReady`), as this device's own backups there are
+      // still sealed with the key here and are cleaned with it. The browser's backups in any
+      // case. A failure waits for the next round.
       if (!quick) {
         await runCleanups(undefined, [...ready]).catch((error: unknown) => {
           log('backups-clean-error', { message: errorForLog(error) });
