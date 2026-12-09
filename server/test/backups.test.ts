@@ -435,6 +435,64 @@ describe('the schedule', () => {
     }
   });
 
+  it('the tries after a failure never come later than the backup would have come', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    writeFileSync(folder, 'in the way');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      ...quiet(),
+    });
+    try {
+      const first = AT + FIRST_AFTER_MS;
+      const tries: number[] = [];
+      for (let i = 0; i < 7; i++) {
+        time.fire();
+        tries.push((schedule.due - first) / HOUR);
+      }
+      // 1, 3, 7, 15 hours after the first failed try, then the time it would have come
+      // anyway (24), then every interval.
+      assert.deepEqual(tries, [1, 3, 7, 15, 24, 48, 72]);
+    } finally {
+      schedule.stop();
+      store.close();
+    }
+  });
+
+  it('a backup written counts as written, also when saying so fails', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const errors: string[] = [];
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      log: () => {
+        throw new Error('log is gone');
+      },
+      error: (line) => errors.push(line),
+    });
+    try {
+      time.fire();
+      assert.deepEqual(readdirSync(folder), ['tab-bat-2026-12-08-0301.sqlite']);
+      assert.deepEqual(errors, ['Backup written, but not all of it said: log is gone']);
+      assert.equal(time.waits.at(-1)!.ms, 24 * HOUR);
+    } finally {
+      schedule.stop();
+      store.close();
+    }
+  });
+
   it('a file it cannot remove is logged, not taken for a failed backup', () => {
     const data = dir();
     const folder = join(data, 'backups');
@@ -706,14 +764,17 @@ describe('the backups of a started server', () => {
       store.put('devices/d1.json', '{}');
       store.put('backups/d1/one.json', '{}');
       store.put('backups/d1/one.part1-0123456789ab.json', '{}');
+      store.put('backups/d2/two.json', '{}');
       backUp(store, backupFolder(file), 7, AT - HOUR);
       backUp(store, backupFolder(file), 7, AT);
       const run = stats();
       assert.equal(run.status, 0, run.stderr);
       assert.match(
         run.stdout,
-        /Lists \(1\):\n {2}l1 .*\n\nDevices \(1\):\n {2}d1 .*\n\nThe devices' backups \(1 devices\):\n {2}d1 {2}1 backups in 2 files /,
+        /Lists \(1\):\n {2}l1 .*\n\nDevices \(1\):\n {2}d1 .*\n\nThe devices' backups \(2 devices\):\n {2}d1 {2}1 backups in 2 files \(/,
       );
+      // A device whose backups are one file each: no "in … files".
+      assert.match(run.stdout, /\n {2}d2 {2}1 backups \(\d+\.\d KB\), last /);
       assert.match(
         run.stdout,
         /The server's backups \(2 in .*, all \d+\.\d KB, the newest first\):\n {2}tab-bat-2026-12-08-0300\.sqlite {2}\d+\.\d KB\n {2}tab-bat-2026-12-08-0200\.sqlite {2}\d+\.\d KB\n/,

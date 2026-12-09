@@ -23,6 +23,8 @@ function filled(): Store {
   store.put('backups/dev2/2026-12-08T10-00-00-000Z.json', 'first');
   store.put('backups/dev2/2026-12-08T10-00-00-000Z.part1-0123456789ab.json', 'second');
   store.put('backups/dev2/2026-12-08T10-00-00-000Z.part2-0123456789ab.json', 'third');
+  // Not a part: its digest is not twelve hex digits, so it is a backup of its own.
+  store.put('backups/dev2/2026-12-09T10-00-00-000Z.part1-notadigest00.json', 'fourth');
   return store;
 }
 
@@ -45,7 +47,7 @@ describe('looking after the server', () => {
       s.backups.map((b) => [b.device, b.backups, b.files]),
       [
         ['dev1', 1, 1],
-        ['dev2', 1, 3],
+        ['dev2', 2, 4],
       ],
     );
   });

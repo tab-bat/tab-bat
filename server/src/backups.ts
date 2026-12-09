@@ -9,7 +9,10 @@
  * known to be older.
  *
  * A backup that fails is written to the log and tried again an hour later, then after two, four
- * and so on, never later than the next time; it never stops the server. The time is passed in (`BackupClock`), so that the tests need not wait.
+ * and so on hours, but never later than the time it would have come without the failure (one
+ * interval after the first failed try, then every interval); it never stops the server. A
+ * backup that was written counts as written, whatever fails after it. The time is passed in
+ * (`BackupClock`), so that the tests need not wait.
  */
 import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -116,6 +119,8 @@ export interface BackupDone {
   notRemoved: { name: string; reason: string }[];
   /** The server's backups named later than the backup's time (the clock was ahead). */
   future: string[];
+  /** Why nothing was tidied after the backup (its size or the folder could not be read). */
+  notTidied?: string;
 }
 
 /**
@@ -152,9 +157,16 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
     }
     renameSync(partial, target);
     written = name;
-    bytes = statSync(target).size;
   }
-  const names = namesIn(folder);
+  const kept = written === undefined ? {} : { written };
+  // From here the backup is there: what fails is said, not thrown.
+  let names: string[];
+  try {
+    if (written !== undefined) bytes = statSync(target).size;
+    names = namesIn(folder);
+  } catch (cause) {
+    return { ...kept, pruned: [], notRemoved: [], future: [], notTidied: message(cause) };
+  }
   const notRemoved: BackupDone['notRemoved'] = [];
   const remove = (old: string) => {
     try {
@@ -168,7 +180,7 @@ export function backUp(store: Store, folder: string, keep: number, at: number): 
   for (const leftover of names.filter((n) => PARTIAL.test(n))) remove(leftover);
   const pruned = toPrune(names, keep, at).filter(remove);
   const future = futureBackups(names, at);
-  return { ...(written === undefined ? {} : { written, bytes }), pruned, notRemoved, future };
+  return { ...kept, ...(bytes === undefined ? {} : { bytes }), pruned, notRemoved, future };
 }
 
 /** The server's backups in a folder, the newest first, for the overview (`stats`). */
@@ -255,6 +267,8 @@ export function scheduleBackups(options: {
   let stopped = false;
   // Backups that failed in a row, for the wait before the next try.
   let failures = 0;
+  // After a failure: when the next backup would have come without it, the latest next try.
+  let regular: number | undefined;
   // The future names already said, so that the log names them once, not at every backup.
   const saidFuture = new Set<string>();
   const sayFuture = (future: string[]) => {
@@ -268,6 +282,22 @@ export function scheduleBackups(options: {
     );
   };
   sayFuture(futureBackups(names, start));
+  const say = (done: BackupDone) => {
+    const removed = done.pruned.length > 0 ? `, ${done.pruned.length} older removed` : '';
+    if (done.written) {
+      const size = done.bytes === undefined ? '' : ` (${kb(done.bytes)})`;
+      log(`Backup: ${join(folder, done.written)}${size}${removed}`);
+    } else if (removed) {
+      log(`Backup: ${done.pruned.length} older removed`);
+    }
+    for (const { name, reason } of done.notRemoved) {
+      error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
+    }
+    if (done.notTidied !== undefined) {
+      error(`Backup: written, but older ones not looked at: ${done.notTidied}`);
+    }
+    sayFuture(done.future);
+  };
 
   // What the clock should say when the timer runs.
   let expected = start;
@@ -283,28 +313,33 @@ export function scheduleBackups(options: {
     const at = clock.now();
     // The clock went back while the timer ran: the next backup moves back with it, so that it
     // still comes one interval after the last one, not when the clock reaches its old time.
-    if (at < expected) due -= expected - at;
+    if (at < expected) {
+      due -= expected - at;
+      if (regular !== undefined) regular -= expected - at;
+    }
     if (at >= due) {
+      let done: BackupDone | undefined;
       try {
-        const done = backUp(store, folder, keep, at);
-        const removed = done.pruned.length > 0 ? `, ${done.pruned.length} older removed` : '';
-        if (done.written) {
-          log(`Backup: ${join(folder, done.written)} (${kb(done.bytes!)})${removed}`);
-        } else if (removed) {
-          log(`Backup: ${done.pruned.length} older removed`);
-        }
-        for (const { name, reason } of done.notRemoved) {
-          error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
-        }
-        sayFuture(done.future);
-        failures = 0;
-        due = at + everyMs;
+        done = backUp(store, folder, keep, at);
       } catch (cause) {
         // Tried again sooner than the next time; the server goes on.
         failures += 1;
-        const retry = retryAfterMs(failures, everyMs);
-        error(`Backup failed, next try in ${retry / HOUR} h: ${message(cause)}`);
-        due = at + retry;
+        // The time the backup would have come without the failures: never tried later.
+        if (regular === undefined || regular <= at) regular = at + everyMs;
+        due = Math.min(at + retryAfterMs(failures, everyMs), regular);
+        const hours = Math.round((due - at) / (HOUR / 10)) / 10;
+        error(`Backup failed, next try in ${hours} h: ${message(cause)}`);
+      }
+      if (done) {
+        // Written: whatever goes wrong in saying so does not make it a failure.
+        failures = 0;
+        regular = undefined;
+        due = at + everyMs;
+        try {
+          say(done);
+        } catch (cause) {
+          error(`Backup written, but not all of it said: ${message(cause)}`);
+        }
       }
     }
     plan();
