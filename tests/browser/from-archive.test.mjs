@@ -214,6 +214,8 @@ test('a window opened from the archive', async (t) => {
       },
       { timeout: 10000 },
     );
+    // Past the grace period of a closed window, in which it could still go to the archive.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     const nodes = await s.nodes();
     assert.equal(nodes.find((n) => n.id === nodeId).archivedAt, undefined, 'stays in the list');
     assert.deepEqual(

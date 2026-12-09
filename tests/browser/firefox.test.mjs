@@ -313,7 +313,10 @@ test(
         // kind, what failed, since when (unless the round the setup starts has written a
         // problem of no place first); no address, nothing private, no hint about the click.
         const title = () => s.run(() => chrome.action.getTitle({}));
-        const problemTitle = await title();
+        const problemTitle = await waitFor(async () => {
+          const shown = await title();
+          return /^(Sync problem|Problem beim Abgleich)\.\n\S/.test(shown) ? shown : undefined;
+        });
         assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)\.\n\S/);
         assert.doesNotMatch(problemTitle, /click|klick/i);
         assert.ok(!problemTitle.includes('127.0.0.1'), problemTitle);

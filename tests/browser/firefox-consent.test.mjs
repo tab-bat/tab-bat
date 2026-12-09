@@ -163,7 +163,8 @@ test(
       assert.equal(line.state.requests, serverRequests, 'no request to the server');
       // Nor over the live connection: none opened again, and none left open.
       assert.equal(line.state.upgrades, serverUpgrades, 'no live connection opened');
-      assert.equal(line.live(), 0, 'no live connection open');
+      // A socket closed on the browser's side may take a moment to be noticed here.
+      await waitFor(async () => line.live() === 0);
       assert.ok(!folderText().includes(held), 'the new window is not in the folder');
       assert.ok(!serverText().includes(held), 'nor on the server');
       assert.ok(folderText().includes(before1), 'nothing was deleted in the folder');

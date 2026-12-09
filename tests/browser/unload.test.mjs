@@ -193,7 +193,9 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     // be a mix-up of entries; Chrome's stand-in, the address, never replaces the entry's own
     // (a tab unloaded before its page answered). Firefox, which opens them unloaded at once, keeps the entries'
     // own titles (`firefox-unload.test.mjs`).
-    (await tree(w.id)).forEach((tab, i) => {
+    const entries = await tree(w.id);
+    assert.equal(entries.length, 3, 'the three entries are there to look at');
+    entries.forEach((tab, i) => {
       const name = ['a', 'b', 'c'][i];
       assert.ok([`Saved ${name}`, `asleep-${name}`].includes(tab.title), `title: ${tab.title}`);
     });

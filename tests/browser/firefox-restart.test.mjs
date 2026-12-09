@@ -76,12 +76,17 @@ test(
         },
         { timeout: 30000, every: 500, soft: true },
       );
-      // A moment more, in which nothing may open twice.
-      await sleep(2000);
       assert.ok(
         opened,
         `round ${round}: opened with its pages (tabs: ${(await tabs()).join(', ')})`,
       );
+      // Tab-Bat has linked the window to its entry; then a moment more, in which nothing may
+      // open twice.
+      await waitFor(
+        async () => typeof (await s.nodes()).find((n) => n.id === id)?.chromeWindowId === 'number',
+        { timeout: 20000 },
+      );
+      await sleep(2000);
       assert.equal(
         (await tabs()).filter((url) => daily.includes(url)).length,
         daily.length,
@@ -90,7 +95,7 @@ test(
 
       const nodes = await s.nodes();
       const node = nodes.find((n) => n.id === id);
-      assert.notEqual(node.chromeWindowId, null, `round ${round}: linked to its window`);
+      assert.equal(typeof node?.chromeWindowId, 'number', `round ${round}: linked to its window`);
       const entries = nodes.filter((n) => n.type === 'tab' && n.parentId === id);
       assert.deepEqual(
         entries
@@ -103,11 +108,7 @@ test(
       // Every entry from before is still there with its address, linked or not.
       for (const entry of before) {
         const now = nodes.find((n) => n.id === entry.id);
-        if (entry.url === other || daily.includes(entry.url)) {
-          assert.equal(now?.url, entry.url, `round ${round}: ${entry.url} kept`);
-        } else if (now) {
-          assert.equal(now.url, entry.url, `round ${round}: an entry keeps its address`);
-        }
+        assert.equal(now?.url, entry.url, `round ${round}: ${entry.url} kept`);
       }
     }
     assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
