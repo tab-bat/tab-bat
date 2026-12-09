@@ -52,7 +52,7 @@ export function diagnosticsFileName(createdAt: number): string {
  * `<kind>Count` (`tabCount`) or `count`. `links` pairs window nodes with browser windows
  * (`[{ node, window }]`): ids are values under their kind's name, never keys, so that
  * `scrubPrivate` sees them. `view` entries are the view's message with the allowed fields only
- * (`describeMessage`), so they keep the message's names (`nodeId`, `listId`, `nodeIds`). Ids of
+ * (`describeMessage`), so they keep the message's names (`nodeId`, `listId`, `nodeIds`); the tree in the saved file keeps the browser's own names (`chromeWindowId`, `chromeTabId`, `chromeGroupId`, see `describeNode`). Ids of
  * private nodes, windows, tabs and tab groups are replaced (`scrubPrivate`); an error is
  * logged by its kind only (`errorKind`, `errorForLog`). Lint checks the names and that no id
  * is shortened (`tab-bat/log-ids`).
