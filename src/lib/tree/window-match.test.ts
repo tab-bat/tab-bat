@@ -250,6 +250,10 @@ describe('pairWindows', () => {
       // One of two that were open.
       expect(paired([w('o', ['a'])], [only(['a', 'b'])], rule('two'))).toEqual([]);
       expect(paired([w('o', ['a'])], [only(['a', 'b'])], rule('exact'))).toEqual([]);
+      // One page open twice is one page, not two.
+      const twice = [w('o', ['a', 'a'])];
+      expect(paired(twice, [only(['a', 'a'])], rule('two'))).toEqual([]);
+      expect(paired(twice, [only(['a', 'a'])], rule('exact'))).toEqual([]);
       // A page that was open and one that was not.
       expect(paired([w('o', ['x', 'a'])], [only(['a'])], rule('two'))).toEqual([]);
       expect(paired([w('o', ['x', 'a'])], [only(['a'])], rule('exact'))).toEqual([]);

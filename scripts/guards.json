@@ -1168,7 +1168,7 @@
     "id": "last-open-min-two",
     "what": "a saved window is matched by its tabs open at close only with two pages in common, where nobody asked for the link",
     "file": "src/lib/tree/window-match.ts",
-    "pattern": "if (shared.length < LAST_OPEN_MIN) return false;",
+    "pattern": "if (new Set(shared).size < LAST_OPEN_MIN) return false;",
     "mutation": "",
     "tests": [
       "src/lib/tree/window-match.test.ts",

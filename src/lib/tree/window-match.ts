@@ -56,7 +56,7 @@ export interface MatchOptions<O, S> {
 
 export type LastOpenRule = 'exact' | 'two' | 'half';
 
-/** The fewest pages a match by the tabs open at close needs where nobody asked for it. */
+/** The fewest different pages a match by the tabs open at close needs where nobody asked for it. */
 export const LAST_OPEN_MIN = 2;
 
 /**
@@ -217,7 +217,7 @@ function lastOpenEnough(
   half: boolean,
 ): boolean {
   if (rule === 'half') return half;
-  if (shared.length < LAST_OPEN_MIN) return false;
+  if (new Set(shared).size < LAST_OPEN_MIN) return false;
   if (rule === 'two') return half;
   return sameAddresses(oTelling, lastOpen);
 }
