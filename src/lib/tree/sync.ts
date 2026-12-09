@@ -13,7 +13,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { pairWindows, unclearWindows } from './window-match';
+import { pairWindows, unclearWindows, type LastOpenRule } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -719,7 +719,8 @@ export class TreeSync {
 
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
-    // window became a saved or archived one. Such windows are matched by all their tabs.
+    // window became a saved or archived one. Such windows are matched by all their tabs,
+    // and by those that were open when they closed (what the browser brings back).
     // Never a private window: the browser does not restore those, so one open now was open
     // before (an extension update), and a saved window of a list that opens privately whose
     // tabs it shares by half would take in its other tabs, stored in that list from then on.
@@ -731,10 +732,13 @@ export class TreeSync {
         windowNodeId: n.id,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
+    // By the tabs open at close only with two pages in common at least: one page that was
+    // open (a start page) proves nothing about which window it is.
     this.matchRestoredWindows(
       windows.filter((w) => !w.incognito),
       saved,
       used,
+      { lastOpenRule: 'two' },
     );
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);
@@ -749,11 +753,13 @@ export class TreeSync {
    * window has none. `preferred` windows win ties. Only unnamed open windows with nothing but
    * open tabs take part; others belong to the tree already. Returns how many were linked and
    * how many that share a page with a candidate were left without a clear match.
+   * `lastOpenRule`: how a saved window counts by the tabs open when it closed (see
+   * `MatchOptions`); the strictest unless the user asked for the link.
    */
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    { openIds }: { openIds?: NodeId[] } = {},
+    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
   ): { linked: number; unclear: number } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
@@ -783,6 +789,7 @@ export class TreeSync {
     const savedWindows = candidates.map((c) => ({
       key: c.node.id,
       urls: c.tabs.map((t) => t.url),
+      lastOpen: lastOpenUrls(c.tabs),
       bounds: c.node.bounds,
     }));
     // A private window never takes a normal saved window, nor the other way, and a private
@@ -791,6 +798,7 @@ export class TreeSync {
     const pairs = pairWindows(openWindows, savedWindows, {
       mayPair,
       preferred: (savedId) => preferred.has(savedId),
+      lastOpenRule,
     });
     const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
     for (const { open: openId, saved: savedId } of pairs) {
@@ -1222,6 +1230,11 @@ export class TreeSync {
     if (!this.isFresh(this.freshWindows, windowNodeId)) return;
     const since = this.freshWindows.get(windowNodeId)!;
     const chromeWindowId = (this.tree.get(windowNodeId) as WindowNode).chromeWindowId;
+    // While it shows only blank pages it matches no saved window: not worth a look at all.
+    const telling = this.tree
+      .descendantsOf(windowNodeId)
+      .some((n) => n.type === 'tab' && n.chromeTabId !== null && !isBlankPage(n.url));
+    if (!telling) return;
     const candidates = this.tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
@@ -1229,7 +1242,11 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }).linked === 0) {
+    const adopted = this.adoptOpenWindows(candidates, new Set(), {
+      openIds: [windowNodeId],
+      lastOpenRule: 'exact',
+    });
+    if (adopted.linked === 0) {
       return;
     }
     // The window is still filling in (another program opens its tabs one by one): its other
@@ -1270,7 +1287,10 @@ export class TreeSync {
     windows: BrowserWindow[],
     candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
-    { blankPairs = false } = {},
+    {
+      blankPairs = false,
+      lastOpenRule,
+    }: { blankPairs?: boolean; lastOpenRule?: LastOpenRule } = {},
   ): void {
     const free = windows.filter((browserWindow) => !used.windows.has(browserWindow.id));
     const pairs = pairWindows(
@@ -1282,12 +1302,16 @@ export class TreeSync {
       candidates.map((candidate) => ({
         key: candidate,
         urls: candidate.tabs.map((t) => t.url),
+        // Only where a rule for it is given: the windows open before are known by the tabs
+        // that were open, all of `tabs` (their flags, taken before the unlinking, may be old).
+        lastOpen: lastOpenRule ? lastOpenUrls(candidate.tabs) : undefined,
         bounds: (this.tree.get(candidate.windowNodeId) as WindowNode | undefined)?.bounds,
       })),
       {
         mayPair: (browserWindow, candidate) =>
           Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
         blankPairs,
+        lastOpenRule,
       },
     );
 
@@ -3052,4 +3076,13 @@ function remember<K, V extends { at: number }>(
     if (value.at - at <= maxAgeMs) break;
     map.delete(k);
   }
+}
+
+/**
+ * The addresses of a saved window's tabs that were open when it closed, for matching (see
+ * `MatchWindow.lastOpen`); none where it remembers none.
+ */
+function lastOpenUrls(tabs: readonly TabNode[]): string[] | undefined {
+  const open = tabs.filter((t) => t.openAtClose === true);
+  return open.length > 0 ? open.map((t) => t.url) : undefined;
 }

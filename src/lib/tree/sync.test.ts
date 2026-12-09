@@ -1130,6 +1130,67 @@ describe('TreeSync', () => {
       expect((windowNodeOf(second, 9) as WindowNode).archivedAt).toBeUndefined();
     });
 
+    it('matches a restored window that already counted as closed by the tabs open then', () => {
+      const ids = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+      const first = newSync();
+      first.reconcile([win(1, ids)]);
+      first.rename(windowNodeOf(first, 1).id, 'Reading');
+      // Seven tabs closed and kept; a slow shutdown makes the window a saved one.
+      for (const id of ids.slice(3)) first.saveTab(first.nodeOfTab(id)!.id);
+      first.windowRemoved(1);
+      first.finishPendingClosings();
+
+      const url = (id: number) => ({ url: `https://example.com/${id}` });
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          { id: 7, tabs: [10, 11, 12].map((id, i) => tab(70 + i, 7, url(id))) },
+          // Two of its tabs that were not open: a window of its own.
+          { id: 8, tabs: [14, 18].map((id, i) => tab(80 + i, 8, url(id))) },
+        ],
+        { newSession: true },
+      );
+
+      expect(shape(second)).toEqual([
+        [7, [70, 71, 72, null, null, null, null, null, null, null]],
+        [8, [80, 81]],
+      ]);
+      expect((windowNodeOf(second, 7) as WindowNode).name).toBe('Reading');
+    });
+
+    it('a start page that was the one open tab of a window counted as closed takes nothing', () => {
+      const ids = [10, 11, 12, 13, 14, 15];
+      const first = newSync();
+      // A named window and an unnamed one (it goes to the archive), each with one tab open.
+      first.reconcile([win(1, ids), win(2, [20, 21, 22])]);
+      const reading = windowNodeOf(first, 1);
+      const other = windowNodeOf(first, 2);
+      first.rename(reading.id, 'Reading');
+      for (const id of [...ids.slice(1), 21, 22]) first.saveTab(first.nodeOfTab(id)!.id);
+      first.windowRemoved(1);
+      first.windowRemoved(2);
+      first.finishPendingClosings();
+
+      // A start without the last session: the start pages are those two pages.
+      const url = (id: number) => ({ url: `https://example.com/${id}` });
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          { id: 7, tabs: [tab(70, 7, url(10))] },
+          { id: 8, tabs: [tab(80, 8, url(20))] },
+        ],
+        { newSession: true },
+      );
+
+      // Both open windows are windows of their own; the old ones stay as they were.
+      expect((second.tree.get(reading.id) as WindowNode).chromeWindowId).toBeNull();
+      expect(second.tree.childrenOf(reading.id)).toHaveLength(6);
+      expect((second.tree.get(other.id) as WindowNode).chromeWindowId).toBeNull();
+      for (const id of [7, 8]) {
+        expect([reading.id, other.id]).not.toContain(windowNodeOf(second, id).id);
+      }
+    });
+
     it('prefers the window that was open over a saved one with the same tabs', () => {
       const first = newSync();
       first.reconcile([win(1, [10]), win(2, [20])]);
