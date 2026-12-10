@@ -4,7 +4,7 @@
  * works with the keyboard, and in the whole view Esc in the search and its ✕ clear the
  * filter together with the search. Nothing of it is stored.
  */
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
@@ -213,5 +213,20 @@ describe('the state filter in the tree view', () => {
     await choose(/Only open/);
     await fireEvent.keyDown(searchBox(), { key: 'Escape' });
     await vi.waitFor(() => expect(shownRows()).toHaveLength(7));
+  });
+
+  it('leaves nothing running once the view closes, also a row it was about to show', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    await treeView();
+    await choose(/Only open/);
+    await fireEvent.input(searchBox(), { target: { value: 'live' } });
+    await fireEvent.keyDown(searchBox(), { key: 'Enter' });
+    await vi.waitFor(() => expect(shownRows()).toEqual(['open', 'live']));
+    // Clearing brings the focused hit into view: rows have no height here, so that waits.
+    await fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    await vi.waitFor(() => expect(shownRows()).toHaveLength(7));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    cleanup();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

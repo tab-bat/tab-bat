@@ -218,6 +218,10 @@ export class TreeClient {
   /** What closing a notice with its × means, for notices that ask (see `closeNotice`). */
   private noticeClose: { message: string; run: () => void } | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The ping to the background while connected. */
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  /** The next look for a row that is to be shown (`whenShown`). */
+  private shownTimer: ReturnType<typeof setTimeout> | undefined;
   /** The automatic backups, once asked for with `list-backups`. */
   backups = $state<BackupInfo[] | undefined>();
   /**
@@ -726,9 +730,12 @@ export class TreeClient {
     this.port = port;
     this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
+    clearInterval(this.heartbeat);
     const heartbeat = setInterval(() => this.send({ type: 'ping' }), HEARTBEAT_INTERVAL_MS);
+    this.heartbeat = heartbeat;
     port.onDisconnect.addListener(() => {
       clearInterval(heartbeat);
+      if (this.heartbeat === heartbeat) this.heartbeat = undefined;
       this.port = undefined;
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
@@ -737,6 +744,21 @@ export class TreeClient {
       this.followRelease = undefined;
       setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
+  }
+
+  /**
+   * The view closes: nothing it started runs on (the ping, a notice closing, following the
+   * active tab, the wait for a row to be shown).
+   */
+  stop(): void {
+    clearInterval(this.heartbeat);
+    this.heartbeat = undefined;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = undefined;
+    clearTimeout(this.followRelease);
+    this.followRelease = undefined;
+    clearTimeout(this.shownTimer);
+    this.shownTimer = undefined;
   }
 
   /** Shows a notice; a `transient` one closes by itself after a few seconds. */
@@ -829,6 +851,21 @@ export class TreeClient {
   private panelStarted = false;
 
   /**
+   * Runs once a row is in the page and shown: the rows appear once the background confirms an
+   * expanding, and the list draws them in the next frame. Gives up after about a second. A newer
+   * wait replaces one still going, so two rows are not placed against each other.
+   */
+  private whenShown(id: NodeId, then: () => void, tries = 20): void {
+    clearTimeout(this.shownTimer);
+    this.shownTimer = undefined;
+    const row = rowElement(id);
+    if (row && row.getBoundingClientRect().height > 0) then();
+    else if (tries > 0) {
+      this.shownTimer = setTimeout(() => this.whenShown(id, then, tries - 1), 50);
+    }
+  }
+
+  /**
    * Opening, the side panel scrolls to the window it is in (its active tab), as far as that is
    * shown: it unfolds nothing, selects nothing and is no jump to come back from.
    */
@@ -841,7 +878,7 @@ export class TreeClient {
       archiveOpen: this.archiveOpen,
       hiddenLists: this.hiddenLists,
     });
-    if (id !== undefined) whenShown(id, () => placeRow(id));
+    if (id !== undefined) this.whenShown(id, () => placeRow(id));
   }
   /** Until when a window opened for a saved one gets the side panel too (after a click). */
   private panelFollowUntil = 0;
@@ -1473,7 +1510,7 @@ export class TreeClient {
     if (plan.openArchive) this.toggleArchive();
     if (plan.openList !== undefined) this.toggleList(plan.openList);
     if (select) this.select(id);
-    whenShown(id, () => {
+    this.whenShown(id, () => {
       placeRow(id);
       // Only brought into view: the focus stays where it is.
       if (!select) return;
@@ -1896,16 +1933,6 @@ function rowTop(id: NodeId): number | undefined {
     if (top !== undefined) return top;
   }
   return undefined;
-}
-
-/**
- * Runs once a row is in the page and shown: the rows appear once the background confirms an
- * expanding, and the list draws them in the next frame. Gives up after about a second.
- */
-function whenShown(id: NodeId, then: () => void, tries = 20): void {
-  const row = rowElement(id);
-  if (row && row.getBoundingClientRect().height > 0) then();
-  else if (tries > 0) setTimeout(() => whenShown(id, then, tries - 1), 50);
 }
 
 /**
