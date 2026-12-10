@@ -1,23 +1,23 @@
 {
   "server/src/cli.ts": {
-    "lines": 91.54,
-    "branches": 50
+    "lines": 91.72,
+    "branches": 58.82
   },
   "src/entrypoints/options/time.ts": {
     "lines": 28.57,
     "branches": 33.33
   },
   "src/entrypoints/tree/context-menu-items.ts": {
-    "lines": 73.1,
-    "branches": 76.67
+    "lines": 74.17,
+    "branches": 79
   },
   "src/entrypoints/tree/keyboard.ts": {
-    "lines": 74.53,
-    "branches": 72.42
+    "lines": 74.62,
+    "branches": 72.61
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 79.18,
-    "branches": 69.17
+    "lines": 81.66,
+    "branches": 72.64
   },
   "src/lib/background/browser-io.ts": {
     "lines": 75,
@@ -28,12 +28,12 @@
     "branches": 69.44
   },
   "src/lib/background/omnibox.ts": {
-    "lines": 75,
-    "branches": 79.16
+    "lines": 81.25,
+    "branches": 86.36
   },
   "src/lib/background/view-messages.ts": {
-    "lines": 90.28,
-    "branches": 71.72
+    "lines": 91.98,
+    "branches": 75.98
   },
   "src/lib/favicon.ts": {
     "lines": 56.96,
@@ -50,10 +50,6 @@
   "src/lib/local-build.ts": {
     "lines": 86.36,
     "branches": 83.33
-  },
-  "src/lib/options-link.ts": {
-    "lines": 54.54,
-    "branches": 33.33
   },
   "src/lib/theme.ts": {
     "lines": 0,
