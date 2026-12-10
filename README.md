@@ -8,7 +8,7 @@ An open-source browser extension for Chrome and Firefox that manages windows and
 - **Sync without an account:** a storage location you choose (a folder your cloud syncs (Chrome), WebDAV, or a [Tab-Bat server](server/README.md) you run yourself) keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted by default.
 - **Safety net:** automatic backups, export and import, and an import from Tabs Outliner, OneTab, Session Buddy and bookmark files.
 
-Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics. Details: [Privacy](docs/PRIVACY.md).
+Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics. Details: [Privacy](docs/PRIVACY.md).
 
 The interface is available in English and German and follows the browser's language.
 

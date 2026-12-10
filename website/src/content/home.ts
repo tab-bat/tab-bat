@@ -195,7 +195,7 @@ export const home: Record<Language, HomeText> = {
     privacy: {
       heading: 'Privacy',
       statement:
-        'Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.',
+        'Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.',
       more: 'There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab’s icon from the tab’s website.',
       policyLink: 'What is stored where, and what a storage location can still see',
     },
@@ -227,7 +227,7 @@ export const home: Record<Language, HomeText> = {
       versions: 'Tab-Bat runs in Chrome 116 or newer and in Firefox 140 or newer.',
       others:
         'Other Chromium browsers such as Edge, Brave and Vivaldi run the Chrome version and should work, but are not tested.',
-      only: 'Only these two listings and the releases of the repository are Tab-Bat.',
+      only: 'The real Tab-Bat comes only from these two store listings and the releases on GitHub.',
     },
     openSource: {
       heading: 'Open source',
@@ -359,8 +359,8 @@ export const home: Record<Language, HomeText> = {
     privacy: {
       heading: 'Datenschutz',
       statement:
-        'Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.',
-      more: 'Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website.',
+        'Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.',
+      more: 'Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden.',
       policyLink: 'Was wo gespeichert ist und was ein Speicherort trotzdem sieht',
     },
     sync: {
@@ -391,7 +391,7 @@ export const home: Record<Language, HomeText> = {
       versions: 'Tab-Bat läuft in Chrome ab Version 116 und in Firefox ab Version 140.',
       others:
         'Andere Chromium-Browser wie Edge, Brave und Vivaldi nutzen die Chrome-Version und sollten funktionieren, sind aber nicht getestet.',
-      only: 'Nur diese beiden Einträge und die Releases des Repositorys sind Tab-Bat.',
+      only: 'Das echte Tab-Bat gibt es nur über diese beiden Store-Einträge und die Releases auf GitHub.',
     },
     openSource: {
       heading: 'Open Source',

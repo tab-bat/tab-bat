@@ -43,7 +43,7 @@ WAS ES KANN
 
 DATENSCHUTZ
 
-Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.
+Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
 Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website. Mehr dazu: https://tab-bat.com/de/datenschutz/
 
@@ -90,7 +90,7 @@ Neu in 1.4:
 The German text for AMO's privacy policy field, if the listing gets one per language:
 
 ```text
-Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.
+Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
 Tab-Bat hat kein Konto, keinen Server des Entwicklers, keine Analyse, kein Tracking, keine Werbung und keinen nachgeladenen Code. Es verkauft keine Daten und gibt sie an niemanden weiter.
 

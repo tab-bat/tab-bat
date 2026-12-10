@@ -4,7 +4,7 @@
 
 Tab-Bat ist eine Browser-Erweiterung, die Fenster und Tabs als Baum verwaltet. Diese Seite sagt, was sie speichert, wo, und was den Browser verlässt. Sie ist die Datenschutzerklärung für die Store-Einträge.
 
-**Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.**
+**Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.**
 
 Tab-Bat hat kein Konto, keinen Server des Entwicklers, keine Analyse, kein Tracking, keine Werbung und keinen nachgeladenen Code. Es verkauft keine Daten und gibt keine an irgendwen weiter.
 

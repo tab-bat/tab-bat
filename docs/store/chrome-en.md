@@ -43,7 +43,7 @@ WHAT IT DOES
 
 PRIVACY
 
-Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.
+Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.
 
 There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. What is stored where, and what a storage location can still see: https://tab-bat.com/en/privacy/
 

@@ -49,7 +49,7 @@ WHAT IT DOES
 
 PRIVACY
 
-Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.
+Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.
 
 When you connect WebDAV or a Tab-Bat server, Firefox asks you to share "browsing activity". With Tab-Bat these are the addresses and titles of your tabs, and they go only to your own storage location, never to the developer. There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. Details: https://tab-bat.com/en/privacy/
 
@@ -109,7 +109,7 @@ Read by AMO from the package (`browser_specific_settings.gecko.data_collection_p
 AMO's privacy policy field takes text. Paste this, or the whole of [PRIVACY.md](../PRIVACY.md):
 
 ```text
-Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.
+Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.
 
 Tab-Bat has no account, no server of the developer, no analytics, no tracking, no advertising and no remote code. It does not sell or share data with anyone.
 

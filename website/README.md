@@ -49,7 +49,7 @@ It is inspired by Tabs Outliner, which has shown "windows and tabs as a tree" fo
 In this order of weight:
 
 1. **All windows and tabs as one tree, and the windows you close are kept:** named ones for good as saved windows, the others in the archive for a while; undo for almost everything; automatic backups.
-2. **Your data stays yours.** The one privacy statement, word for word: "Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics."
+2. **Your data stays yours.** The one privacy statement, word for word: "Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics."
 3. **Sync without an account,** through a storage location you choose: a folder your cloud's program syncs (Chrome only), WebDAV, or a Tab-Bat server you run yourself. Also between Chrome and Firefox.
 4. **Private windows stay private:** shown while open, never stored unless you keep one; private lists with a key of their own.
 5. **Open source and free,** in both stores, in English and German.
