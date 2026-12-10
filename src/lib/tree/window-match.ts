@@ -71,6 +71,8 @@ interface Pair<O, S> {
   /** All addresses the same, blank pages included, and at least one not blank. */
   identical: boolean;
   similarity: number;
+  /** Found by all the saved window's tabs, not only by those open when it closed. */
+  byAllTabs: boolean;
   preferred: boolean;
   distance: number;
 }
@@ -80,7 +82,8 @@ interface Pair<O, S> {
  * most; windows without a clear match are in none. A pair needs at least half of the pages
  * of the larger window in the other one (or all addresses the same); a saved window that
  * remembers which of its tabs were open when it closed counts with those alone as well
- * (`lastOpen`), and the better of the two counts.
+ * (`lastOpen`), and the better of the two counts. `byAllTabs`: the pair was found by all the
+ * saved window's tabs, not only by those open when it closed.
  */
 export function pairWindows<O, S>(
   open: readonly MatchWindow<O>[],
@@ -91,7 +94,7 @@ export function pairWindows<O, S>(
     blankPairs = false,
     lastOpenRule = 'exact',
   }: MatchOptions<O, S> = {},
-): { open: O; saved: S }[] {
+): { open: O; saved: S; byAllTabs: boolean }[] {
   const weight = rarity(open, saved);
   const known = new Map<MatchWindow<unknown>, Known>();
   for (const o of open) known.set(o, knownBy(o));
@@ -115,6 +118,7 @@ export function pairWindows<O, S>(
         (blankPairs ? o.urls.length > 0 : oTelling.length > 0) && sameAddresses(o.urls, s.urls);
       // The saved window by all its tabs, and by those that were open when it closed.
       let similarity = -1;
+      let byAllTabs = false;
       for (const sView of lastOpen ? [sTelling, lastOpen] : [sTelling]) {
         const shared = common(oTelling, sView);
         const half =
@@ -124,6 +128,7 @@ export function pairWindows<O, S>(
             ? identical || half
             : lastOpenEnough(lastOpenRule, oTelling, sView, shared, half);
         if (!enough) continue;
+        if (sView === sTelling) byAllTabs = true;
         const both = sum(shared, weight);
         const all = sum(oTelling, weight) + sum(sView, weight) - both;
         similarity = Math.max(similarity, all > 0 ? both / all : 1);
@@ -134,6 +139,7 @@ export function pairWindows<O, S>(
         saved: s,
         identical,
         similarity,
+        byAllTabs,
         preferred: preferred(s.key),
         distance: boundsDistance(o.bounds, s.bounds),
       });
@@ -160,7 +166,7 @@ export function pairWindows<O, S>(
 
   const usedOpen = new Set<MatchWindow<O>>();
   const usedSaved = new Set<MatchWindow<S>>();
-  const linked: { open: O; saved: S }[] = [];
+  const linked: { open: O; saved: S; byAllTabs: boolean }[] = [];
   const free = (p: Pair<O, S>) => !usedOpen.has(p.open) && !usedSaved.has(p.saved);
   // A pair in doubt may become clear once its rival is taken by a better match: again until
   // a round links nothing more.
@@ -176,7 +182,7 @@ export function pairWindows<O, S>(
       if (doubt) continue;
       usedOpen.add(pair.open);
       usedSaved.add(pair.saved);
-      linked.push({ open: pair.open.key, saved: pair.saved.key });
+      linked.push({ open: pair.open.key, saved: pair.saved.key, byAllTabs: pair.byAllTabs });
       found = true;
     }
   }
