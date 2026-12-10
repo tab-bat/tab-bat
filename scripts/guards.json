@@ -1511,5 +1511,21 @@
     "pattern": "!rekeyCanGo(await this.records.load(listId), status === 'active')",
     "mutation": "false",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "locked-list-only-new-key-goes-out",
+    "what": "of the lists locked here, only one given a new key here is written anew",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);",
+    "mutation": "const newKeyHere = list.private && here > (lockedAt ?? 0);",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-skips-locked",
+    "what": "a key change of a list locked here does not empty the storage locations",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (lockedIds.has(list.id) || unsure.has(list.id)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   }
 ]

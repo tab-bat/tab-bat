@@ -190,7 +190,7 @@ export interface Merged {
 export interface Unopened {
   /**
    * Read, and none of the keys here opens them: not for this device (any more). With the
-   * time of the description: a list changed here after it (a new key here) is written anew.
+   * time of the description; a list given a new key here is written anew.
    */
   invisible?: ReadonlyMap<ListId, number>;
   /** Not read this time (the place did not answer): left as they are. */
@@ -207,6 +207,11 @@ export interface Unopened {
    * with the list's key saying it was made public. Only these become public here.
    */
   proven?: ReadonlySet<ListId>;
+  /**
+   * Lists whose key changed here, not yet out: of the lists locked here, only one of these,
+   * private here, is written anew.
+   */
+  rekeyedHere?: ReadonlySet<ListId>;
 }
 
 /**
@@ -300,9 +305,11 @@ export function mergeLists(
       continue;
     }
     // In doubt, keep: a list the key here no longer opens is locked, not deleted. Only a
-    // private list changed here after it (a new key here) is written anew: a public
-    // description never goes over a private one, however new it is here.
-    if (lockedAt !== undefined && (!list.private || here <= lockedAt)) {
+    // private list given a new key here after it is written anew; any other change made here
+    // waits until the list opens here. A public description never goes over a private one,
+    // however new it is here.
+    const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);
+    if (lockedAt !== undefined && !newKeyHere) {
       lists.push(list);
       locked.push(list.id);
       continue;

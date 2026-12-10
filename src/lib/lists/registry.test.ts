@@ -385,18 +385,46 @@ describe('list ids that are not list ids', () => {
 });
 
 describe('a new key here', () => {
-  it('a list changed here after the description it cannot open is written anew', () => {
+  it('a list given a new key here after the description it cannot open is written anew', () => {
     const merged = mergeLists(
       [{ id: listId('a'), name: 'Secret', updatedAt: 9, private: true }],
       new Map(),
       new Set([listId('a')]),
       100,
-      { invisible: new Map([[listId('a'), 5]]) },
+      { invisible: new Map([[listId('a'), 5]]), rekeyedHere: new Set([listId('a')]) },
     );
     expect(merged.deleteHere).toEqual([]);
+    expect(merged.locked).toEqual([]);
     expect(merged.write).toEqual([
       { id: listId('a'), name: 'Secret', updatedAt: 9, private: true },
     ]);
+  });
+
+  it('a locked private list changed here otherwise (renamed, say): still locked, nothing written', () => {
+    const merged = mergeLists(
+      [{ id: listId('a'), name: 'Renamed', updatedAt: 9, private: true }],
+      new Map(),
+      new Set([listId('a')]),
+      100,
+      { invisible: new Map([[listId('a'), 5]]) },
+    );
+    expect(merged.write).toEqual([]);
+    expect(merged.locked).toEqual(['a']);
+    expect(merged.lists).toEqual([
+      { id: listId('a'), name: 'Renamed', updatedAt: 9, private: true },
+    ]);
+  });
+
+  it('made public here while locked: still locked, nothing written', () => {
+    const merged = mergeLists(
+      [{ id: listId('a'), name: 'Secret', updatedAt: 9 }],
+      new Map(),
+      new Set([listId('a')]),
+      100,
+      { invisible: new Map([[listId('a'), 5]]), rekeyedHere: new Set([listId('a')]) },
+    );
+    expect(merged.write).toEqual([]);
+    expect(merged.locked).toEqual(['a']);
   });
 });
 

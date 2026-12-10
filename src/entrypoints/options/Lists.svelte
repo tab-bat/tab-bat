@@ -795,9 +795,12 @@
                 <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
                   {t.options.listNewKey}
                 </button>
-                <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
-                  {t.options.listMakePublic}
-                </button>
+                <!-- Locked here, the key of now is elsewhere: making it public waits for it. -->
+                {#if !locked.includes(list.id)}
+                  <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
+                    {t.options.listMakePublic}
+                  </button>
+                {/if}
               {/if}
             {:else if statusOf(list.id) !== 'unloaded'}
               <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>

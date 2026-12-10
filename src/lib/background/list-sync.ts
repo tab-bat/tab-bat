@@ -840,6 +840,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       inUse: (id) => inUse.has(id),
       device: `${self.name} · ${self.browser}`,
       proven,
+      rekeyedHere: rekeyed,
     });
     if (merged.keptPrivate.length > 0) {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
@@ -1011,6 +1012,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       // Made private or public elsewhere: what this device sent with the other key is gone.
       const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
       if (!rekeyed.has(list.id) && !there) continue;
+      // Locked here, or its description not read: nothing in or out, as for its events. The
+      // mark stays until the list opens here.
+      if (lockedIds.has(list.id) || unsure.has(list.id)) continue;
       // Its record must hold what the places hold: one nothing was read into (not loaded here,
       // or not read since it was loaded) would empty them and send nothing back. The mark stays.
       // The settings offer no key change for such a list; this holds for one marked all the same.

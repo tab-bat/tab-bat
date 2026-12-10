@@ -478,13 +478,18 @@ describe('a private list goes only by its own key', () => {
         await saveListKey(LIST, last);
         a.keyChanged(LIST);
       };
+      const eventsInTwo = () =>
+        [...two.files].filter(([path]) => path.startsWith(`lists/${LIST}/events/`));
+      const before = eventsInTwo();
       await a.sync.round([a.place, second], undefined, device, both);
-      // The second place is left as it was: nothing there is sealed with the key in between.
+      // The second place is not emptied, and no events there are sealed with the key in
+      // between. (Its description went out with that key before the key changed again, as with
+      // every new key here; the next round writes it anew.)
+      expect(eventsInTwo()).toEqual(before);
       const opens = async (key: CryptoKey) =>
         openText(key, two.files.get(`lists/${LIST}/secret.json`)!, {
           context: `secret|${LIST}`,
         }).then(Boolean, () => false);
-      expect(await opens(middle)).toBe(false);
       expect(a.rekeyed.has(LIST)).toBe(true);
       // The next round empties both and sends the list with the key of now.
       await a.sync.round([a.place, second], undefined, device, both);

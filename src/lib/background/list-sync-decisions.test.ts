@@ -1997,3 +1997,114 @@ describe('lists new to this device arrive not loaded', () => {
     ).toBe(true);
   });
 });
+
+describe('a list locked by a new key elsewhere', () => {
+  const lockedOn = (d: ReturnType<typeof device>) => d.as(() => lockedListsSetting.getValue());
+  /** A private list on A and B; A gives it a new key, B (with the key of before) is locked. */
+  async function newKeyOnA(lockB = true) {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const t0 = Date.now() - 100_000;
+    const a = device('A', [{ id: LIST, name: 'Secret', private: true, updatedAt: t0 }]);
+    withTab(a);
+    const before = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, before);
+    await a.round([place]);
+    const b = device('B', [{ id: LIST, name: 'Secret', private: true, updatedAt: t0 }]);
+    await b.keys.saveListKey(LIST, before);
+    await b.round([place]);
+    await a.round([place]);
+    const now = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, now);
+    a.setLists([{ id: LIST, name: 'Secret', private: true, updatedAt: t0 + 1000 }]);
+    a.rekeyed.add(LIST);
+    await a.round([place]);
+    if (lockB) {
+      await b.round([place]);
+      expect(await lockedOn(b)).toEqual([LIST]);
+    }
+    const opensWith = async (key: CryptoKey) =>
+      openText(key, (await store.get(secret()))!, { context: `secret|${LIST}` }).then(
+        () => true,
+        () => false,
+      );
+    const files = () =>
+      [...store.files.keys()].filter((f) => f.includes('/events/') || f.includes('/snapshots/'));
+    return { store, place, a, b, before, now, t0, opensWith, files };
+  }
+
+  it('renamed here: the lock holds, the description stays as it is', async () => {
+    const { place, a, b, before, now, t0, opensWith, files } = await newKeyOnA();
+    b.setLists([{ id: LIST, name: 'Renamed', private: true, updatedAt: t0 + 2000 }]);
+    b.tree.insert(
+      { id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'B' },
+      ROOT_ID,
+    );
+    await b.round([place]);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(Object.keys(await b.as(() => lockedListsAtSetting.getValue()))).toEqual([LIST]);
+    expect(await opensWith(now)).toBe(true);
+    expect(await opensWith(before)).toBe(false);
+    expect(files().some((f) => f.includes('dev-B'))).toBe(false);
+    await a.round([place]);
+    expect(await lockedOn(a)).toEqual([]);
+    // Kept here; with the key of now entered, the rename goes out.
+    expect(b.lists()[0]?.name).toBe('Renamed');
+    await b.keys.addPendingListKey(now);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([]);
+    await a.round([place]);
+    expect(a.lists()[0]?.name).toBe('Renamed');
+    expect(await lockedOn(a)).toEqual([]);
+  });
+
+  it('renamed here before the round that finds the lock: the lock holds', async () => {
+    const { place, b, before, now, t0, opensWith } = await newKeyOnA(false);
+    b.setLists([{ id: LIST, name: 'Renamed', private: true, updatedAt: t0 + 2000 }]);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(await opensWith(now)).toBe(true);
+    expect(await opensWith(before)).toBe(false);
+  });
+
+  it('made public here: the lock holds, the storage location stays as it is', async () => {
+    const { store, place, a, b, now, t0, opensWith, files } = await newKeyOnA();
+    a.tree.insert(
+      { id: 'wa', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'A' },
+      ROOT_ID,
+    );
+    await a.round([place]);
+    const kept = files();
+    expect(kept.length).toBeGreaterThan(0);
+    b.setLists([{ id: LIST, name: 'Secret', updatedAt: t0 + 2000 }]);
+    b.rekeyed.add(LIST);
+    await b.round([place]);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    expect(files()).toEqual(kept);
+    expect(await opensWith(now)).toBe(true);
+    const described = JSON.parse(
+      await openText(undefined, (await store.get(meta()))!, { context: `meta|${LIST}` }),
+    ) as { name: string; private?: boolean };
+    expect(described).toEqual(expect.objectContaining({ name: '', private: true }));
+    // The change waits until the list opens here.
+    expect(b.rekeyed.has(LIST)).toBe(true);
+    expect(b.log).not.toHaveBeenCalledWith('list-place-cleared', expect.anything());
+    await a.round([place]);
+    expect(await lockedOn(a)).toEqual([]);
+  });
+
+  it('a new key here after the lock: the list goes out with it, unlocked', async () => {
+    const { place, b, before, t0, opensWith } = await newKeyOnA();
+    const mine = (await generateKey()).key;
+    await b.keys.saveListKey(LIST, mine);
+    b.setLists([{ id: LIST, name: 'Secret', private: true, updatedAt: t0 + 2000 }]);
+    b.rekeyed.add(LIST);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([]);
+    expect(await opensWith(mine)).toBe(true);
+    expect(await opensWith(before)).toBe(false);
+    expect(b.rekeyed.has(LIST)).toBe(false);
+  });
+});
