@@ -1221,6 +1221,43 @@ export function readable(text) {
   return out;
 }
 
+/**
+ * In the open context menu, with the keys only: ↓ to `entry` (one that opens a list of
+ * choices, such as "Sort windows ›"), Enter; the focus must then be on the list's first entry
+ * (`first`); ↓ to `choice`, Enter. With `escapeFirst`, Esc in the list first, which must put
+ * the focus back on `entry` with the menu open, then Enter again. Fails naming what had the
+ * focus when an entry is not reached.
+ */
+export async function chooseByKeys(page, { entry, first, choice, escapeFirst = false }) {
+  /** The label of the menu entry with the focus, else what has it. */
+  const focused = () =>
+    page.evaluate(() => {
+      const active = document.activeElement;
+      return active?.closest('.context-menu')
+        ? active.querySelector('.label')?.textContent.trim()
+        : `outside the menu: ${active?.tagName}`;
+    });
+  const reach = async (label) => {
+    for (let i = 0; i < 30 && (await focused()) !== label; i++) {
+      await page.keyboard.press('ArrowDown');
+    }
+    const at = await focused();
+    if (at !== label) throw new Error(`"${label}" not reached by ↓, the focus is on: ${at}`);
+  };
+  await page.waitForSelector('.context-menu [role="menuitem"]', { timeout: 10000 });
+  await reach(entry);
+  await page.keyboard.press('Enter');
+  await waitFor(async () => (await focused()) === first);
+  if (escapeFirst) {
+    await page.keyboard.press('Escape');
+    await waitFor(async () => (await focused()) === entry);
+    await page.keyboard.press('Enter');
+    await waitFor(async () => (await focused()) === first);
+  }
+  await reach(choice);
+  await page.keyboard.press('Enter');
+}
+
 /** Files below a folder, recursively. */
 export function filesBelow(dir) {
   const out = [];

@@ -11,6 +11,11 @@ export interface MenuKeysOptions {
   returnTo?: HTMLElement | null;
   /** Focus the first entry when the menu opens (not for a menu opened by the mouse). */
   focusFirst?: boolean;
+  /**
+   * Esc first goes here: true when it did something else than closing (back one level, out
+   * of a list of choices); then the menu stays open.
+   */
+  onEscape?: () => boolean;
 }
 
 const ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
@@ -68,6 +73,7 @@ export function menuKeys(menu: HTMLElement, options: MenuKeysOptions) {
     if (event.key === 'Escape' || event.key === 'Tab') {
       if (event.key === 'Escape') event.preventDefault();
       event.stopPropagation();
+      if (event.key === 'Escape' && current.onEscape?.()) return;
       current.onClose();
       return;
     }

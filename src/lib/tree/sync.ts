@@ -3,7 +3,7 @@ import { closingOutcome } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
-import { fitToOrder } from './fit-order';
+import { fitToOrder, longestIncreasing } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
@@ -201,10 +201,68 @@ export function fieldsUndone(
   for (const key of new Set([...fields.keys(), ...then.keys()])) {
     const value = fields.get(key);
     if (JSON.stringify(value) === JSON.stringify(then.get(key))) continue;
-    if (value === undefined) next.delete(key);
+    if (key === 'children')
+      next.set(key, childrenUndone(before.children, after.children, now.children));
+    else if (value === undefined) next.delete(key);
     else next.set(key, value);
   }
   return Object.fromEntries(next) as unknown as TreeNode;
+}
+
+/**
+ * What undo makes of a list of children (the top level of all lists, a window's entries)
+ * that a step changed, from the list before the step, right after it and now: only the
+ * step's own changes are taken back, on the list as it is now.
+ *
+ * - The entries the step moved go back to their place before it: each right after the
+ *   entry that was before it then (else before the one that was after it). Which ones the
+ *   step moved: those outside the longest run that kept its order through the step.
+ * - Every earlier entry that is gone now (taken out by the step, or gone since) gets its old
+ *   place the same way, for the case that the undo brings it back; what the step put in goes.
+ * - Which of two entries that changed places counts as moved is the longest run's choice;
+ *   their order comes back either way, only an entry that came since between them may end
+ *   up on either side.
+ * - Everything else keeps its place of now: an entry that came since, and the order of
+ *   entries the step did not move, changed since here or on another device.
+ */
+export function childrenUndone(
+  before: readonly NodeId[],
+  after: readonly NodeId[],
+  now: readonly NodeId[],
+): NodeId[] {
+  const wasBefore = new Set(before);
+  const wasAfter = new Set(after);
+  const isNow = new Set(now);
+  const position = new Map(before.map((id, i) => [id, i]));
+  const kept = new Set(
+    longestIncreasing(
+      after.filter((id) => wasBefore.has(id)),
+      (id) => position.get(id)!,
+    ),
+  );
+  /**
+   * Put back at its old place: moved by the step and still here, or gone now (taken out by the
+   * step, or gone since). One that the undo does not bring back, or that hangs elsewhere now,
+   * `repair` takes out again: it keeps only children that name this parent.
+   */
+  const back = new Set(
+    before.filter((id) => !isNow.has(id) || (wasAfter.has(id) && !kept.has(id))),
+  );
+  const result = now.filter((id) => !back.has(id) && (wasBefore.has(id) || !wasAfter.has(id)));
+  const placed = new Set(result);
+  for (const [i, id] of before.entries()) {
+    if (!back.has(id)) continue;
+    let at = -1;
+    for (let j = i - 1; j >= 0 && at < 0; j--) {
+      if (placed.has(before[j]!)) at = result.indexOf(before[j]!) + 1;
+    }
+    for (let j = i + 1; j < before.length && at < 0; j++) {
+      if (placed.has(before[j]!)) at = result.indexOf(before[j]!);
+    }
+    result.splice(at < 0 ? result.length : at, 0, id);
+    placed.add(id);
+  }
+  return result;
 }
 
 /**
